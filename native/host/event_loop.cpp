@@ -1,0 +1,418 @@
+#include "event_loop.h"
+
+#include "host.h"
+#include "js_util.h"
+#include "platform.h"
+#include "text.h"
+
+#include <algorithm>
+#include <system_error>
+#include <utility>
+
+namespace null3d::host {
+
+namespace {
+
+thread_local EventLoop* tls_loop = nullptr;
+
+} // namespace
+
+EventLoop::EventLoop(Host& host, std::string name)
+	: host_(host), name_(std::move(name)) {}
+
+EventLoop::~EventLoop() {
+	Stop();
+}
+
+EventLoop* EventLoop::Current() {
+	return tls_loop;
+}
+
+bool EventLoop::OnThread() const {
+	return tls_loop == this;
+}
+
+bool EventLoop::Start(std::function<bool(std::string*)> setup, std::string* error) {
+	std::lock_guard<std::mutex> thread_lock(thread_mutex_);
+	if (thread_.joinable()) {
+		if (error != nullptr) *error = "the event loop is already started";
+		return false;
+	}
+	{
+		std::lock_guard<std::mutex> lock(start_mutex_);
+		started_ = false;
+		start_error_.clear();
+	}
+	std::string thread_error;
+	thread_ = host_.platform().StartHelperThread(
+		[this, setup = std::move(setup)]() mutable { ThreadMain(std::move(setup)); },
+		&thread_error);
+	if (!thread_.joinable()) {
+		if (error != nullptr) {
+			*error = thread_error.empty() ? "cannot start the JavaScript thread" : thread_error;
+		}
+		return false;
+	}
+	std::unique_lock<std::mutex> lock(start_mutex_);
+	start_condition_.wait(lock, [this] { return started_; });
+	if (error != nullptr) *error = start_error_;
+	return start_error_.empty();
+}
+
+void EventLoop::ThreadMain(std::function<bool(std::string*)> setup) {
+	tls_loop = this;
+	group_ = JSContextGroupCreate();
+	if (group_ != nullptr) {
+		context_ = JSGlobalContextCreateInGroup(group_, nullptr);
+	}
+	std::string error;
+	bool ok = context_ != nullptr;
+	if (ok) {
+		JSStringRef name = MakeJsString(name_.data(), name_.size());
+		if (name != nullptr) {
+			JSGlobalContextSetName(context_, name);
+			JSStringRelease(name);
+		}
+		global_ = JSContextGetGlobalObject(context_);
+		if (setup) ok = setup(&error);
+	}
+	if (!ok && error.empty()) error = "cannot create the JavaScriptCore context";
+	{
+		std::lock_guard<std::mutex> lock(start_mutex_);
+		start_error_ = ok ? std::string() : error;
+		started_ = true;
+	}
+	start_condition_.notify_all();
+	if (ok) RunLoop();
+	Cleanup();
+	tls_loop = nullptr;
+}
+
+void EventLoop::Cleanup() {
+	timers_.clear();
+	frame_callbacks_.clear();
+	if (cleanup_) {
+		auto cleanup = std::move(cleanup_);
+		cleanup_ = nullptr;
+		try {
+			cleanup();
+		} catch (...) {
+		}
+	}
+	if (context_ != nullptr) {
+		for (const auto& entry : protected_values_) {
+			for (size_t remaining = entry.second; remaining > 0; --remaining) {
+				JSValueUnprotect(context_, entry.first);
+			}
+		}
+	}
+	protected_values_.clear();
+	helpers_ = nullptr;
+	global_ = nullptr;
+	if (context_ != nullptr) {
+		JSGlobalContextRelease(context_);
+		context_ = nullptr;
+	}
+	if (group_ != nullptr) {
+		JSContextGroupRelease(group_);
+		group_ = nullptr;
+	}
+}
+
+void EventLoop::RequestStop() {
+	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		stopping_state_ = true;
+		stopping_flag_.store(true, std::memory_order_release);
+		tasks_.clear();
+	}
+	state_condition_.notify_all();
+}
+
+void EventLoop::Stop() {
+	if (OnThread()) {
+		RequestStop();
+		return;
+	}
+	std::lock_guard<std::mutex> lock(thread_mutex_);
+	RequestStop();
+	if (thread_.joinable()) thread_.join();
+}
+
+bool EventLoop::Post(std::function<void()> task) {
+	if (!task) return false;
+	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		if (stopping_state_) return false;
+		tasks_.push_back(std::move(task));
+	}
+	state_condition_.notify_one();
+	return true;
+}
+
+bool EventLoop::PostFrame(double time_ms) {
+	std::weak_ptr<EventLoop> weak = weak_from_this();
+	return Post([weak, time_ms] {
+		if (std::shared_ptr<EventLoop> loop = weak.lock()) {
+			if (!loop->stopping()) loop->DeliverFrame(time_ms);
+		}
+	});
+}
+
+bool EventLoop::RunSync(const std::function<void()>& task) {
+	if (!task) return true;
+	if (OnThread()) {
+		task();
+		return true;
+	}
+	auto state = std::make_shared<SyncTask>();
+	const bool posted = Post([state, task] {
+		try {
+			task();
+			state->ran = true;
+		} catch (...) {
+			state->error = std::current_exception();
+		}
+		{
+			std::lock_guard<std::mutex> lock(state->mutex);
+			state->done = true;
+		}
+		state->condition.notify_all();
+	});
+	if (!posted) return false;
+	std::unique_lock<std::mutex> lock(state->mutex);
+	state->condition.wait(lock, [&] { return state->done; });
+	if (state->error) std::rethrow_exception(state->error);
+	return state->ran;
+}
+
+bool EventLoop::PopTask(std::function<void()>& task) {
+	std::lock_guard<std::mutex> lock(state_mutex_);
+	if (tasks_.empty()) return false;
+	task = std::move(tasks_.front());
+	tasks_.pop_front();
+	return true;
+}
+
+void EventLoop::RunLoop() {
+	for (;;) {
+		if (stopping_flag_.load(std::memory_order_acquire)) return;
+		if (RunDueTimer()) continue;
+		std::function<void()> task;
+		if (PopTask(task)) {
+			try {
+				if (task) task();
+			} catch (const std::exception& failure) {
+				const std::string message =
+					std::string("event loop task failed: ") + failure.what();
+				if (uncaught_handler_) uncaught_handler_(message);
+				else host_.Report(message.data(), message.size());
+			} catch (...) {
+				constexpr char message[] = "event loop task failed";
+				if (uncaught_handler_) uncaught_handler_(message);
+				else host_.Report(message, sizeof(message) - 1);
+			}
+			continue;
+		}
+		std::unique_lock<std::mutex> lock(state_mutex_);
+		if (stopping_state_ || !tasks_.empty()) continue;
+		const auto deadline = NextTimerDeadline();
+		if (deadline != std::chrono::steady_clock::time_point::max()) {
+			state_condition_.wait_until(lock, deadline, [this] {
+				return stopping_state_ || !tasks_.empty();
+			});
+		} else {
+			state_condition_.wait(
+				lock, [this] { return stopping_state_ || !tasks_.empty(); });
+		}
+	}
+}
+
+std::chrono::steady_clock::time_point EventLoop::NextTimerDeadline() const {
+	bool any = false;
+	std::chrono::steady_clock::time_point earliest{};
+	for (const auto& entry : timers_) {
+		const Timer& timer = entry.second;
+		if (timer.firing || timer.cancelled) continue;
+		if (!any || timer.due < earliest) {
+			earliest = timer.due;
+			any = true;
+		}
+	}
+	return any ? earliest : std::chrono::steady_clock::time_point::max();
+}
+
+bool EventLoop::RunDueTimer() {
+	const auto now = std::chrono::steady_clock::now();
+	uint64_t chosen = 0;
+	std::chrono::steady_clock::time_point earliest{};
+	for (const auto& entry : timers_) {
+		const Timer& timer = entry.second;
+		if (timer.firing || timer.cancelled || timer.due > now) continue;
+		if (chosen == 0 || timer.due < earliest || (timer.due == earliest && entry.first < chosen)) {
+			chosen = entry.first;
+			earliest = timer.due;
+		}
+	}
+	if (chosen == 0) return false;
+	auto it = timers_.find(chosen);
+	if (it == timers_.end()) return false;
+	JSObjectRef callback = it->second.callback;
+	const bool repeating = it->second.repeating;
+	const double interval_ms = it->second.interval_ms;
+	it->second.firing = true;
+	InvokeCallback(callback, 0, nullptr, "timer callback");
+	it = timers_.find(chosen);
+	if (it == timers_.end()) return true;
+	if (it->second.cancelled || !repeating) {
+		JSObjectRef old = it->second.callback;
+		timers_.erase(it);
+		UnprotectTracked(old);
+	} else {
+		it->second.firing = false;
+		const double wait_ms = interval_ms > 0 ? interval_ms : 1.0;
+		it->second.due = std::chrono::steady_clock::now() +
+			std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+				std::chrono::duration<double, std::milli>(wait_ms));
+	}
+	return true;
+}
+
+void EventLoop::InvokeCallback(
+	JSObjectRef function, size_t argc, const JSValueRef argv[], const std::string& label) {
+	if (function == nullptr || context_ == nullptr) return;
+	JSValueRef exception = nullptr;
+	try {
+		JSObjectCallAsFunction(context_, function, nullptr, argc, argv, &exception);
+	} catch (...) {
+		ReportException(context_, nullptr, label);
+		return;
+	}
+	if (exception != nullptr) ReportException(context_, exception, label);
+}
+
+void EventLoop::ReportException(
+	JSContextRef context, JSValueRef exception, const std::string& label) {
+	std::string text = JsExceptionText(context != nullptr ? context : context_, exception);
+	if (!label.empty()) text = label + ": " + text;
+	if (uncaught_handler_) uncaught_handler_(text);
+	else host_.Report(text.data(), text.size());
+}
+
+void EventLoop::SetUncaughtHandler(std::function<void(const std::string&)> handler) {
+	uncaught_handler_ = std::move(handler);
+}
+
+void EventLoop::SetHelpers(JSObjectRef helpers) {
+	if (helpers_ != nullptr) UnprotectTracked(helpers_);
+	helpers_ = helpers;
+	if (helpers_ != nullptr) ProtectTracked(helpers_);
+}
+
+void EventLoop::ProtectTracked(JSValueRef value) {
+	if (value == nullptr || context_ == nullptr) return;
+	JSValueProtect(context_, value);
+	++protected_values_[value];
+}
+
+void EventLoop::UnprotectTracked(JSValueRef value) {
+	if (value == nullptr || context_ == nullptr) return;
+	auto it = protected_values_.find(value);
+	if (it == protected_values_.end()) return;
+	JSValueUnprotect(context_, value);
+	if (--it->second == 0) protected_values_.erase(it);
+}
+
+JSValueRef EventLoop::CallHelper(
+	const char* name, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (helpers_ == nullptr || context_ == nullptr) {
+		return ThrowError(context_, exception, "the JavaScript host helpers are not installed");
+	}
+	JSStringRef key = JSStringCreateWithUTF8CString(name);
+	if (key == nullptr) {
+		return ThrowError(context_, exception, "cannot make a JavaScript helper name");
+	}
+	JSValueRef function_value = JSObjectGetProperty(context_, helpers_, key, exception);
+	JSStringRelease(key);
+	if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context_);
+	if (function_value == nullptr || !JSValueIsObject(context_, function_value)) {
+		return ThrowError(context_, exception, std::string("missing helper ") + name);
+	}
+	JSObjectRef function = JSValueToObject(context_, function_value, exception);
+	if (function == nullptr || (exception != nullptr && *exception != nullptr)) {
+		return JSValueMakeUndefined(context_);
+	}
+	return JSObjectCallAsFunction(context_, function, helpers_, argc, argv, exception);
+}
+
+uint64_t EventLoop::AddTimer(
+	JSObjectRef callback, double delay_ms, double interval_ms, bool repeating,
+	JSValueRef* exception) {
+	if (callback == nullptr || !JSObjectIsFunction(context_, callback)) {
+		ThrowTypeError(context_, exception, "a timer callback must be a function");
+		return 0;
+	}
+	if (!(delay_ms > 0) || delay_ms > 2147483647.0) delay_ms = 0;
+	if (!(interval_ms > 0) || interval_ms > 2147483647.0) interval_ms = 0;
+	const uint64_t id = next_id_++;
+	Timer timer;
+	timer.callback = callback;
+	timer.due = std::chrono::steady_clock::now() +
+		std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+			std::chrono::duration<double, std::milli>(delay_ms));
+	timer.interval_ms = interval_ms;
+	timer.repeating = repeating;
+	ProtectTracked(callback);
+	timers_[id] = timer;
+	return id;
+}
+
+bool EventLoop::ClearTimer(uint64_t id) {
+	auto it = timers_.find(id);
+	if (it == timers_.end()) return false;
+	if (it->second.firing) {
+		it->second.cancelled = true;
+		return true;
+	}
+	JSObjectRef callback = it->second.callback;
+	timers_.erase(it);
+	UnprotectTracked(callback);
+	return true;
+}
+
+uint64_t EventLoop::AddFrameCallback(JSObjectRef callback, JSValueRef* exception) {
+	if (callback == nullptr || !JSObjectIsFunction(context_, callback)) {
+		ThrowTypeError(context_, exception, "a frame callback must be a function");
+		return 0;
+	}
+	const uint64_t id = next_id_++;
+	ProtectTracked(callback);
+	frame_callbacks_[id] = callback;
+	return id;
+}
+
+bool EventLoop::CancelFrame(uint64_t id) {
+	auto it = frame_callbacks_.find(id);
+	if (it == frame_callbacks_.end()) return false;
+	JSObjectRef callback = it->second;
+	frame_callbacks_.erase(it);
+	UnprotectTracked(callback);
+	return true;
+}
+
+void EventLoop::DeliverFrame(double time_ms) {
+	std::vector<uint64_t> ids;
+	ids.reserve(frame_callbacks_.size());
+	for (const auto& entry : frame_callbacks_) ids.push_back(entry.first);
+	for (uint64_t id : ids) {
+		auto it = frame_callbacks_.find(id);
+		if (it == frame_callbacks_.end()) continue;
+		JSObjectRef callback = it->second;
+		frame_callbacks_.erase(it);
+		JSValueRef argument = JSValueMakeNumber(context_, time_ms);
+		InvokeCallback(callback, 1, &argument, "frame callback");
+		UnprotectTracked(callback);
+	}
+}
+
+} // namespace null3d::host

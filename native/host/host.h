@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -16,6 +17,11 @@
 #include <vector>
 
 namespace null3d::host {
+
+class EventLoop;
+class FrameHub;
+struct SerializedMessage;
+struct WorkerHandle;
 
 // The core's MAX_WORKERS. The host starts no more threads than the core can name.
 inline constexpr uint32_t kMaxJobWorkers = 255;
@@ -91,9 +97,31 @@ public:
 	}
 	bool engine_active() const { return engine_active_.load(std::memory_order_acquire); }
 
-	// The active host for callback entries. Worker threads use the process-wide host; the sketch
-	// thread uses its current script's host.
+	// The active host for callback entries.
 	static Host* Current();
+
+	// Posts a frame request to the platform frame clock.
+	void RequestPlatformFrame();
+	EventLoop* main_loop() const { return main_loop_.get(); }
+
+	// Worker hooks for the main JavaScript context.
+	bool InstallWorkerMainHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exception);
+	// Worker messaging, called on the main JavaScript thread by the worker hooks.
+	JSValueRef StartWorkerHook(
+		JSContextRef context, JSObjectRef controls, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef PostToWorkerHook(
+		JSContextRef context, JSObjectRef controls, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef TerminateWorkerHook(
+		JSContextRef context, JSObjectRef controls, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	// Worker runtime entries, called from a worker thread.
+	void PostToMainFromWorker(uint64_t id, std::shared_ptr<SerializedMessage> message);
+	void PostWorkerErrorFromWorker(uint64_t id, std::string message);
+	void RegisterFrameLoop(const std::shared_ptr<EventLoop>& loop);
+	// Number of worker JavaScript threads that are still registered.
+	size_t active_workers() const { return active_workers_.load(std::memory_order_acquire); }
 
 	// The glue calls these around core calls that control the engine's workers and memory.
 	void PrepareInitEngine();
@@ -110,12 +138,20 @@ public:
 	size_t job_threads() const;
 
 private:
-	void ReleaseContext();
+	bool RunScriptOnMain(
+		const std::string& source, const std::string& filename, std::string* error);
+	void CleanupMainJs();
+	void ShutdownWorkersOnMainThread();
 	void WorkerLoop(uint32_t index);
 	void* JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const;
 
 	Platform& platform_;
-	JSGlobalContextRef context_ = nullptr;
+	std::shared_ptr<FrameHub> frame_hub_;
+	std::shared_ptr<EventLoop> main_loop_;
+	std::map<uint64_t, std::shared_ptr<WorkerHandle>> workers_;
+	uint64_t next_worker_id_ = 1;
+	std::atomic<size_t> active_workers_{0};
+	JSContextRef context_ = nullptr;
 	JSObjectRef glue_object_ = nullptr;
 	JSObjectRef memory_object_ = nullptr;
 	std::unique_ptr<MemoryBridge> memory_;
@@ -125,7 +161,7 @@ private:
 	std::atomic<uint32_t> job_worker_count_{0};
 	mutable std::mutex workers_mutex_;
 	bool stopping_workers_ = false;
-	std::vector<std::thread> workers_;
+	std::vector<std::thread> job_workers_;
 	mutable std::mutex call_handler_mutex_;
 	JobWorkerCallHandler call_handler_;
 	std::atomic<uint32_t> peak_job_workers_{0};

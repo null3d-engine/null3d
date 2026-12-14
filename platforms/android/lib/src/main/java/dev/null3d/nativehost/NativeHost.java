@@ -1,6 +1,9 @@
 package dev.null3d.nativehost;
 
 import android.content.res.AssetManager;
+import android.content.res.Resources;
+import android.os.Build;
+import android.util.DisplayMetrics;
 import android.view.Surface;
 
 import java.io.IOException;
@@ -19,7 +22,17 @@ public final class NativeHost implements AutoCloseable {
 
     public NativeHost(AssetManager assets) {
         if (assets == null) throw new IllegalArgumentException("assets is null");
-        handle = nativeCreate(assets);
+        final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
+        final String userAgent =
+                "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ") null3D";
+        final int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
+        handle = nativeCreate(
+                assets,
+                userAgent,
+                cores,
+                metrics.density,
+                metrics.widthPixels,
+                metrics.heightPixels);
         if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
     }
 
@@ -102,7 +115,13 @@ public final class NativeHost implements AutoCloseable {
         if (handle == 0) throw new IllegalStateException("the native host is closed");
     }
 
-    private static native long nativeCreate(AssetManager assets);
+    private static native long nativeCreate(
+            AssetManager assets,
+            String userAgent,
+            int hardwareConcurrency,
+            float devicePixelRatio,
+            int screenWidth,
+            int screenHeight);
 
     private static native boolean nativeAttachSurface(long handle, Surface surface);
 

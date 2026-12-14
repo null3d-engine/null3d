@@ -337,6 +337,7 @@ The Android platform provides:
   app marks its scripts `noCompress`.
 - an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
   surface and stops frame callbacks while the core memory stays.
+- device facts from the app's display size, density, core count and Android version.
 
 These parts are stubs or open in this slice:
 
@@ -388,8 +389,40 @@ Each service is one part of the host interface:
 - **Lifecycle.** A pause stops the clock and releases the surface. The core keeps its memory.
 
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
-queue, assets, helper thread and lifecycle services. Its image decode and audio services return
-clear errors until their decoders and mixer land. Section 6 gives its build and smoke test.
+queue, assets, helper thread, device facts and lifecycle services. Its image decode and audio
+services return clear errors until their decoders and mixer land. Section 6 gives its build and
+smoke test.
+
+### The native host API
+
+The shared host runs every JavaScript context on its own thread with an event loop. Scripts,
+timers, frame callbacks, image decode completions and worker messages run on that context's
+thread. JavaScriptCore drains microtasks when each script or callback returns, so Promise
+continuations advance before the next callback.
+
+The host installs its services on `globalThis.__null3dHost` beside the job controls:
+
+- Clock, timers and log: `now`, `requestFrame`, `cancelFrame`, `setTimeout`, `clearTimeout`,
+  `setInterval`, `clearInterval`, `queueMicrotask` and `log`.
+- App files: `readAsset` and `readAssetRange`. A path that holds a URL scheme throws an `Error`
+  that names the URL. The TypeScript fetch layer rejects network URLs outside the app base. Range
+  reads need assets stored uncompressed.
+- Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
+  `TypeError`.
+- Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,
+  screen size, app base address and cross-origin flag from the platform.
+- Images: `decodeImage` passes the bytes and the premultiply, colour space, orientation and resize
+  options to the platform decoder, then resolves a Promise with the width, height, format and
+  pixel `ArrayBuffer`.
+- Workers: `startWorker`, `postToWorker` and `terminateWorker` in the main context, and
+  `postToMain` and `setWorkerMessageHandler` in a worker context. A worker loads `worker.js` in a
+  JavaScriptCore group of its own with its worker name and start options. Messages copy
+  structured-clone values and move transferred `ArrayBuffer`s. The copied values include cycles,
+  arrays, plain objects, dates, regular expressions, maps, sets, errors, `ArrayBuffer`s, typed
+  arrays and `DataView`s. Uncloneable values throw an `Error`.
+
+The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
+error. Section 6 lists the Android stubs.
 
 ## 8. Tests and devices
 

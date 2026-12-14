@@ -41,7 +41,12 @@ set_target_properties(jsc PROPERTIES IMPORTED_LOCATION "${NULL3D_JSC_LIB}")
 add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/memory_bridge.cpp"
     "${NULL3D_ROOT}/native/host/text.cpp"
+    "${NULL3D_ROOT}/native/host/js_util.cpp"
     "${NULL3D_ROOT}/native/host/platform.cpp"
+    "${NULL3D_ROOT}/native/host/event_loop.cpp"
+    "${NULL3D_ROOT}/native/host/host_hooks.cpp"
+    "${NULL3D_ROOT}/native/host/structured_clone.cpp"
+    "${NULL3D_ROOT}/native/host/worker.cpp"
     "${NULL3D_ROOT}/native/host/host.cpp"
     "${NULL3D_ROOT}/native/host/jsc_glue.cpp"
     android_platform.cpp

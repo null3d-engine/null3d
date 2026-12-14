@@ -131,6 +131,98 @@ JSValueRef MakeJsStringValue(JSContextRef context, const char* bytes, size_t len
 	return value;
 }
 
+JSValueRef MakeJsStringValueFromUnits(JSContextRef context, const JSChar* units, size_t length) {
+	static const JSChar empty = 0;
+	JSStringRef string = JSStringCreateWithCharacters(
+		units != nullptr && length > 0 ? units : &empty, units != nullptr ? length : 0);
+	if (string == nullptr) return nullptr;
+	JSValueRef value = JSValueMakeString(context, string);
+	JSStringRelease(string);
+	return value;
+}
+
+bool DecodeUtf8ToUnits(
+	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out) {
+	out.clear();
+	out.reserve(length);
+	size_t at = 0;
+	while (at < length) {
+		const uint8_t lead = bytes[at];
+		if (lead < 0x80) {
+			out.push_back(static_cast<JSChar>(lead));
+			++at;
+			continue;
+		}
+		int extra = 0;
+		uint32_t code = 0;
+		uint8_t lower = 0x80;
+		uint8_t upper = 0xbf;
+		if (lead >= 0xc2 && lead <= 0xdf) {
+			extra = 1;
+			code = lead & 0x1f;
+		} else if (lead == 0xe0) {
+			extra = 2;
+			code = lead & 0x0f;
+			lower = 0xa0;
+		} else if (lead >= 0xe1 && lead <= 0xec) {
+			extra = 2;
+			code = lead & 0x0f;
+		} else if (lead == 0xed) {
+			extra = 2;
+			code = lead & 0x0f;
+			upper = 0x9f;
+		} else if (lead >= 0xee && lead <= 0xef) {
+			extra = 2;
+			code = lead & 0x0f;
+		} else if (lead == 0xf0) {
+			extra = 3;
+			code = lead & 0x07;
+			lower = 0x90;
+		} else if (lead >= 0xf1 && lead <= 0xf3) {
+			extra = 3;
+			code = lead & 0x07;
+		} else if (lead == 0xf4) {
+			extra = 3;
+			code = lead & 0x07;
+			upper = 0x8f;
+		} else {
+			if (fatal) return false;
+			out.push_back(0xfffd);
+			++at;
+			continue;
+		}
+		size_t next_at = at + 1;
+		bool valid = true;
+		uint32_t scalar = code;
+		uint8_t min_byte = lower;
+		uint8_t max_byte = upper;
+		for (int k = 0; k < extra; ++k) {
+			if (next_at >= length) {
+				valid = false;
+				break;
+			}
+			const uint8_t next = bytes[next_at];
+			if (next < min_byte || next > max_byte) {
+				valid = false;
+				break;
+			}
+			scalar = (scalar << 6) | (next & 0x3f);
+			min_byte = 0x80;
+			max_byte = 0xbf;
+			++next_at;
+		}
+		if (!valid) {
+			if (fatal) return false;
+			out.push_back(0xfffd);
+			at = next_at;
+			continue;
+		}
+		AppendUtf16(out, scalar);
+		at = next_at;
+	}
+	return true;
+}
+
 bool JsValueToUtf8(
 	JSContextRef context, JSValueRef value, std::string& out, JSValueRef* exception) {
 	JSValueRef failure = nullptr;
@@ -160,6 +252,36 @@ JSValueRef ThrowError(JSContextRef context, JSValueRef* exception, const std::st
 		*exception = error;
 	}
 	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ThrowTypeError(
+	JSContextRef context, JSValueRef* exception, const std::string& message) {
+	if (exception != nullptr && *exception != nullptr) {
+		return JSValueMakeUndefined(context);
+	}
+	JSStringRef key = JSStringCreateWithUTF8CString("TypeError");
+	if (key != nullptr) {
+		JSValueRef failure = nullptr;
+		JSObjectRef global = JSContextGetGlobalObject(context);
+		JSValueRef constructor_value = JSObjectGetProperty(context, global, key, &failure);
+		JSStringRelease(key);
+		if (failure == nullptr && constructor_value != nullptr &&
+			JSValueIsObject(context, constructor_value)) {
+			JSObjectRef constructor = JSValueToObject(context, constructor_value, &failure);
+			if (failure == nullptr && constructor != nullptr &&
+				JSObjectIsConstructor(context, constructor)) {
+				JSValueRef argument = MakeJsStringValue(context, message.data(), message.size());
+				JSObjectRef error = JSObjectCallAsConstructor(
+					context, constructor, argument != nullptr ? 1 : 0,
+					argument != nullptr ? &argument : nullptr, &failure);
+				if (failure == nullptr && error != nullptr && exception != nullptr) {
+					*exception = error;
+					return JSValueMakeUndefined(context);
+				}
+			}
+		}
+	}
+	return ThrowError(context, exception, message);
 }
 
 bool SetJsProperty(

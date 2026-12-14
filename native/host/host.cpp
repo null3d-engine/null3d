@@ -1,5 +1,8 @@
 #include "host.h"
 
+#include "event_loop.h"
+#include "host_hooks.h"
+#include "js_util.h"
 #include "jsc_glue.h"
 #include "null3d.h"
 #include "text.h"
@@ -14,21 +17,10 @@ namespace null3d::host {
 namespace {
 
 std::atomic<Host*> g_host{nullptr};
-thread_local Host* tls_host = nullptr;
 
 void ClearHostPointer(Host* host) {
 	Host* expected = host;
 	g_host.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
-}
-
-std::string ExceptionText(JSContextRef context, JSValueRef exception) {
-	if (exception == nullptr) return "unknown JavaScript exception";
-	std::string text;
-	JSValueRef ignored = nullptr;
-	if (!JsValueToUtf8(context, exception, text, &ignored) || text.empty()) {
-		return "JavaScript exception";
-	}
-	return text;
 }
 
 JSValueRef HostSetJobWorkersYielded(
@@ -67,12 +59,7 @@ JSValueRef HostWakeJobWorkers(
 	return JSValueMakeUndefined(context);
 }
 
-bool InstallHostControls(JSContextRef context, JSObjectRef global, JSValueRef* exception) {
-	JSObjectRef controls = JSObjectMake(context, nullptr, nullptr);
-	if (controls == nullptr) {
-		ThrowError(context, exception, "cannot create the native host controls");
-		return false;
-	}
+bool InstallJobControls(JSContextRef context, JSObjectRef controls, JSValueRef* exception) {
 	const struct {
 		const char* name;
 		JSObjectCallAsFunctionCallback callback;
@@ -82,29 +69,63 @@ bool InstallHostControls(JSContextRef context, JSObjectRef global, JSValueRef* e
 		{"wakeJobWorkers", &HostWakeJobWorkers},
 	};
 	for (const auto& entry : entries) {
-		JSStringRef key = JSStringCreateWithUTF8CString(entry.name);
-		if (key == nullptr) {
-			ThrowError(context, exception, "cannot make a native host control name");
+		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {
 			return false;
 		}
-		JSObjectRef function =
-			JSObjectMakeFunctionWithCallback(context, key, entry.callback);
-		if (function == nullptr) {
-			JSStringRelease(key);
-			ThrowError(
-				context, exception,
-				std::string("cannot make the native host control ") + entry.name);
-			return false;
-		}
-		JSObjectSetProperty(
-			context, controls, key, function, kJSPropertyAttributeNone, exception);
-		JSStringRelease(key);
-		if (exception != nullptr && *exception != nullptr) return false;
 	}
-	return SetJsProperty(context, global, "__null3dHost", controls, exception);
+	return true;
 }
 
 } // namespace
+
+class FrameHub {
+public:
+	explicit FrameHub(Platform* platform) : platform_(platform) {}
+
+	void AddLoop(const std::shared_ptr<EventLoop>& loop) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (closed_ || loop == nullptr) return;
+		loops_.push_back(loop);
+	}
+
+	void OnPlatformFrame(double time_ms) {
+		std::vector<std::shared_ptr<EventLoop>> loops;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (closed_) return;
+			std::vector<std::weak_ptr<EventLoop>> kept;
+			kept.reserve(loops_.size());
+			for (const std::weak_ptr<EventLoop>& weak : loops_) {
+				if (std::shared_ptr<EventLoop> loop = weak.lock()) {
+					kept.push_back(loop);
+					loops.push_back(loop);
+				}
+			}
+			loops_.swap(kept);
+		}
+		for (const std::shared_ptr<EventLoop>& loop : loops) loop->PostFrame(time_ms);
+	}
+
+	void RequestFrame() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (closed_ || platform_ == nullptr) return;
+		platform_->RequestFrame();
+	}
+
+	void Close() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		closed_ = true;
+		loops_.clear();
+		platform_ = nullptr;
+	}
+
+private:
+	std::mutex mutex_;
+	bool closed_ = false;
+	Platform* platform_ = nullptr;
+	std::vector<std::weak_ptr<EventLoop>> loops_;
+};
+
 
 extern "C" double Null3dHostNowCallback() {
 	Host* host = g_host.load(std::memory_order_acquire);
@@ -124,33 +145,28 @@ extern "C" void Null3dHostReportCallback(const char* bytes, size_t length) {
 Host::Host(Platform& platform) : platform_(platform) {}
 
 Host::~Host() {
-	if (core_host_set_) {
-		const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);
-		StopJobWorkers();
-		if (had_engine) null3d_destroyEngine();
-		job_worker_count_.store(0, std::memory_order_relaxed);
+	if (frame_hub_) {
+		platform_.SetFrameCallback(nullptr);
+		frame_hub_->Close();
 	}
-	ReleaseContext();
+	if (main_loop_) {
+		main_loop_->Stop();
+		main_loop_.reset();
+	}
+	frame_hub_.reset();
+	memory_.reset();
+	memory_object_ = nullptr;
+	glue_object_ = nullptr;
+	context_ = nullptr;
 	ClearHostPointer(this);
 }
 
 Host* Host::Current() {
-	Host* host = tls_host;
-	return host != nullptr ? host : g_host.load(std::memory_order_acquire);
-}
-
-void Host::ReleaseContext() {
-	memory_.reset();
-	memory_object_ = nullptr;
-	glue_object_ = nullptr;
-	if (context_ != nullptr) {
-		JSGlobalContextRelease(context_);
-		context_ = nullptr;
-	}
+	return g_host.load(std::memory_order_acquire);
 }
 
 bool Host::Initialize(std::string* error) {
-	if (context_ != nullptr) {
+	if (main_loop_ != nullptr) {
 		if (error != nullptr) *error = "the host is already initialized";
 		return false;
 	}
@@ -158,54 +174,113 @@ bool Host::Initialize(std::string* error) {
 		if (error != nullptr) *error = "another host is active in this process";
 		return false;
 	}
-	auto fail = [&](const std::string& message) {
-		if (error != nullptr) *error = message;
-		ReleaseContext();
-		ClearHostPointer(this);
-		return false;
-	};
 	g_host.store(this, std::memory_order_release);
 
 	Null3dHost core_host{};
 	core_host.now = &Null3dHostNowCallback;
 	core_host.wantJobWorkers = &Null3dHostWantJobWorkersCallback;
 	core_host.report = &Null3dHostReportCallback;
-	if (!null3d_set_host(core_host)) return fail("the core already has a host");
+	if (!null3d_set_host(core_host)) {
+		ClearHostPointer(this);
+		if (error != nullptr) *error = "the core already has a host";
+		return false;
+	}
 	core_host_set_ = true;
 
-	context_ = JSGlobalContextCreate(nullptr);
-	if (context_ == nullptr) return fail("cannot create a JavaScriptCore context");
-
-	JSValueRef exception = nullptr;
-	JSObjectRef global = JSContextGetGlobalObject(context_);
-	glue_object_ = JSObjectMake(context_, nullptr, nullptr);
-	if (glue_object_ == nullptr) return fail("cannot create the glue object");
-	if (!InstallGlue(context_, glue_object_, &glue_function_count_, &exception)) {
-		return fail("cannot install the glue: " + ExceptionText(context_, exception));
+	frame_hub_ = std::make_shared<FrameHub>(&platform_);
+	platform_.SetFrameCallback(
+		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
+	main_loop_ = std::make_shared<EventLoop>(*this, "main");
+	auto setup = [this](std::string* setup_error) -> bool {
+		EventLoop& loop = *main_loop_;
+		JSContextRef context = loop.context();
+		context_ = context;
+		auto fail = [&](const std::string& message) {
+			if (setup_error != nullptr) *setup_error = message;
+			memory_.reset();
+			memory_object_ = nullptr;
+			glue_object_ = nullptr;
+			context_ = nullptr;
+			return false;
+		};
+		JSValueRef exception = nullptr;
+		JSObjectRef global = loop.global();
+		glue_object_ = JSObjectMake(context, nullptr, nullptr);
+		if (glue_object_ == nullptr) return fail("cannot create the glue object");
+		if (!InstallGlue(context, glue_object_, &glue_function_count_, &exception)) {
+			return fail("cannot install the glue: " + JsExceptionText(context, exception));
+		}
+		if (!SetJsProperty(context, global, "glue", glue_object_, &exception)) {
+			return fail("cannot bind the glue object: " + JsExceptionText(context, exception));
+		}
+		JSObjectRef memory_object = JSObjectMake(context, nullptr, nullptr);
+		if (memory_object == nullptr) return fail("cannot create the memory object");
+		memory_object_ = memory_object;
+		memory_ = std::make_unique<MemoryBridge>(context, memory_object);
+		exception = nullptr;
+		if (!memory_->Refresh(&exception)) {
+			return fail("cannot wrap the core memory: " + JsExceptionText(context, exception));
+		}
+		if (!SetJsProperty(context, global, "memory", memory_object, &exception)) {
+			return fail("cannot bind the memory object: " + JsExceptionText(context, exception));
+		}
+		exception = nullptr;
+		if (!InstallRuntimeHelpers(loop, &exception)) {
+			return fail("cannot install the host helpers: " + JsExceptionText(context, exception));
+		}
+		JSObjectRef controls = JSObjectMake(context, nullptr, nullptr);
+		if (controls == nullptr) return fail("cannot create the native host controls");
+		if (!InstallJobControls(context, controls, &exception)) {
+			return fail("cannot bind the job controls: " + JsExceptionText(context, exception));
+		}
+		if (!InstallCommonHostHooks(loop, controls, &exception)) {
+			return fail("cannot bind the host services: " + JsExceptionText(context, exception));
+		}
+		if (!InstallWorkerMainHooks(loop, controls, &exception)) {
+			return fail("cannot bind the worker controls: " + JsExceptionText(context, exception));
+		}
+		if (!SetJsProperty(context, global, "__null3dHost", controls, &exception)) {
+			return fail("cannot bind the native host controls: " + JsExceptionText(context, exception));
+		}
+		loop.SetCleanup([this] { CleanupMainJs(); });
+		return true;
+	};
+	std::string start_error;
+	if (!main_loop_->Start(std::move(setup), &start_error)) {
+		frame_hub_->Close();
+		platform_.SetFrameCallback(nullptr);
+		main_loop_.reset();
+		frame_hub_.reset();
+		ClearHostPointer(this);
+		if (error != nullptr) *error = start_error;
+		return false;
 	}
-	if (!SetJsProperty(context_, global, "glue", glue_object_, &exception)) {
-		return fail("cannot bind the glue object: " + ExceptionText(context_, exception));
-	}
-
-	JSObjectRef memory_object = JSObjectMake(context_, nullptr, nullptr);
-	if (memory_object == nullptr) return fail("cannot create the memory object");
-	memory_object_ = memory_object;
-	memory_ = std::make_unique<MemoryBridge>(context_, memory_object);
-	exception = nullptr;
-	if (!memory_->Refresh(&exception)) {
-		return fail("cannot wrap the core memory: " + ExceptionText(context_, exception));
-	}
-	if (!SetJsProperty(context_, global, "memory", memory_object, &exception)) {
-		return fail("cannot bind the memory object: " + ExceptionText(context_, exception));
-	}
-	exception = nullptr;
-	if (!InstallHostControls(context_, global, &exception)) {
-		return fail("cannot bind the native host controls: " + ExceptionText(context_, exception));
-	}
+	RegisterFrameLoop(main_loop_);
 	return true;
 }
 
-bool Host::RunScript(
+void Host::RegisterFrameLoop(const std::shared_ptr<EventLoop>& loop) {
+	if (frame_hub_ && loop) frame_hub_->AddLoop(loop);
+}
+
+void Host::RequestPlatformFrame() {
+	if (frame_hub_) frame_hub_->RequestFrame();
+}
+
+void Host::CleanupMainJs() {
+	ShutdownWorkersOnMainThread();
+	if (core_host_set_) {
+		const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);
+		StopJobWorkers();
+		if (had_engine) null3d_destroyEngine();
+		job_worker_count_.store(0, std::memory_order_relaxed);
+	}
+	memory_.reset();
+	memory_object_ = nullptr;
+	glue_object_ = nullptr;
+}
+
+bool Host::RunScriptOnMain(
 	const std::string& source, const std::string& filename, std::string* error) {
 	if (context_ == nullptr) {
 		if (error != nullptr) *error = "the host is not initialized";
@@ -219,11 +294,6 @@ bool Host::RunScript(
 		if (error != nullptr) *error = "cannot encode the script";
 		return false;
 	}
-	struct CurrentGuard {
-		Host* previous;
-		explicit CurrentGuard(Host* host) : previous(tls_host) { tls_host = host; }
-		~CurrentGuard() { tls_host = previous; }
-	} guard(this);
 	JSValueRef exception = nullptr;
 	JSValueRef result =
 		JSEvaluateScript(context_, script, JSContextGetGlobalObject(context_), url, 1, &exception);
@@ -231,20 +301,48 @@ bool Host::RunScript(
 	JSStringRelease(script);
 	(void)result;
 	if (exception != nullptr) {
-		if (error != nullptr) {
-			*error = filename + ": " + ExceptionText(context_, exception);
-		}
+		if (error != nullptr) *error = filename + ": " + JsExceptionText(context_, exception);
 		return false;
 	}
 	return true;
 }
 
-bool Host::CheckMemoryBridge(std::string* error) {
-	if (memory_ == nullptr) {
-		if (error != nullptr) *error = "the memory bridge is not installed";
+bool Host::RunScript(
+	const std::string& source, const std::string& filename, std::string* error) {
+	if (!main_loop_) {
+		if (error != nullptr) *error = "the host is not initialized";
 		return false;
 	}
-	return memory_->Verify(error);
+	bool ok = false;
+	const bool ran = main_loop_->RunSync(
+		[&] { ok = RunScriptOnMain(source, filename, error); });
+	if (!ran) {
+		if (error != nullptr) *error = "the host is stopping";
+		return false;
+	}
+	return ok;
+}
+
+bool Host::CheckMemoryBridge(std::string* error) {
+	if (!main_loop_) {
+		if (error != nullptr) *error = "the host is not initialized";
+		return false;
+	}
+	bool ok = false;
+	std::string result;
+	const bool ran = main_loop_->RunSync([&] {
+		if (memory_ == nullptr) {
+			result = "the memory bridge is not installed";
+			return;
+		}
+		ok = memory_->Verify(&result);
+	});
+	if (!ran) {
+		if (error != nullptr) *error = "the host is stopping";
+		return false;
+	}
+	if (error != nullptr) *error = result;
+	return ok;
 }
 
 bool Host::ConfigureSurface(
@@ -267,6 +365,7 @@ void Host::Pause() {
 
 void Host::Resume() {
 	platform_.Resume();
+	if (frame_hub_) frame_hub_->RequestFrame();
 }
 
 void* Host::JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const {
@@ -411,18 +510,18 @@ void Host::StartJobWorkers() {
 	{
 		std::lock_guard<std::mutex> lock(workers_mutex_);
 		if (!engine_active_.load(std::memory_order_acquire) || stopping_workers_ ||
-			job_worker_count_.load(std::memory_order_acquire) == 0 || !workers_.empty()) {
+			job_worker_count_.load(std::memory_order_acquire) == 0 || !job_workers_.empty()) {
 			return;
 		}
 		count = job_worker_count_.load(std::memory_order_acquire);
 		try {
-			workers_.reserve(count);
+			job_workers_.reserve(count);
 			for (uint32_t index = 0; index < count; ++index) {
-				workers_.emplace_back([this, index] { WorkerLoop(index); });
+				job_workers_.emplace_back([this, index] { WorkerLoop(index); });
 				worker_threads_started_.fetch_add(1, std::memory_order_relaxed);
 			}
 		} catch (const std::system_error&) {
-			failed.swap(workers_);
+			failed.swap(job_workers_);
 		}
 		if (failed.empty()) {
 			const uint32_t previous = peak_job_workers_.load(std::memory_order_relaxed);
@@ -444,7 +543,7 @@ void Host::StopJobWorkers() {
 	{
 		std::lock_guard<std::mutex> lock(workers_mutex_);
 		stopping_workers_ = true;
-		joining.swap(workers_);
+		joining.swap(job_workers_);
 	}
 	null3d_stop_job_workers();
 	for (std::thread& worker : joining) {
@@ -456,7 +555,7 @@ void Host::StopJobWorkers() {
 
 size_t Host::job_threads() const {
 	std::lock_guard<std::mutex> lock(workers_mutex_);
-	return workers_.size();
+	return job_workers_.size();
 }
 
 } // namespace null3d::host

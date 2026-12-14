@@ -56,6 +56,9 @@ bool ReadBytes(AAsset* asset, uint8_t* out, size_t length, const std::string& pa
 
 AndroidPlatform::AndroidPlatform(AAssetManager* assets)
 	: assets_(assets), start_(std::chrono::steady_clock::now()) {
+	device_info_.user_agent = "null3D Android API " + std::to_string(android_get_device_api_level());
+	const unsigned cores = std::thread::hardware_concurrency();
+	device_info_.hardware_concurrency = cores > 0 ? cores : 1;
 	if (android_get_device_api_level() >= 30) {
 		thermal_acquire_ =
 			reinterpret_cast<ThermalAcquireFn>(dlsym(RTLD_DEFAULT, "AThermal_acquireManager"));
@@ -449,8 +452,10 @@ bool AndroidPlatform::ReadAssetRange(
 	return ReadBytes(asset.get(), bytes->data(), bytes->size(), path, error);
 }
 
-void AndroidPlatform::DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) {
+void AndroidPlatform::DecodeImage(
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
 	(void)bytes;
+	(void)options;
 	if (done) {
 		done(false, DecodedImage{}, "image decoding is not implemented on Android yet");
 	}
@@ -493,6 +498,14 @@ void AndroidPlatform::Resume() {
 
 bool AndroidPlatform::paused() const {
 	return paused_.load(std::memory_order_acquire);
+}
+
+void AndroidPlatform::SetDeviceInfo(const DeviceFacts& facts) {
+	device_info_ = facts;
+}
+
+DeviceFacts AndroidPlatform::DeviceInfo() const {
+	return device_info_;
 }
 
 } // namespace null3d::host

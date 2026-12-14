@@ -41,6 +41,20 @@ bool WaitUntil(const std::function<bool()>& predicate, int timeout_ms) {
 	return predicate();
 }
 
+bool WaitForScript(
+	null3d::host::Host& host, const std::string& script, int timeout_ms,
+	std::string* last_error) {
+	const auto deadline =
+		std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+	std::string error;
+	while (std::chrono::steady_clock::now() < deadline) {
+		if (host.RunScript(script, "wait-check.js", &error)) return true;
+		if (last_error != nullptr) *last_error = error;
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	}
+	return false;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -68,9 +82,66 @@ int main(int argc, char** argv) {
 	std::atomic<bool> helper_ran{false};
 	std::atomic<uint32_t> job_call_mask{0};
 
+	struct DecodeCapture {
+		std::mutex mutex;
+		bool seen = false;
+		null3d::host::ImageDecodeOptions options;
+		std::vector<uint8_t> bytes;
+	};
+	DecodeCapture decode_capture;
+	std::vector<std::thread> decode_threads;
+
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_root;
 	options.log_stream = &captured_log;
+	options.device_info = {
+		"null3D-test/1",
+		3,
+		true,
+		6,
+		2.0,
+		800,
+		600,
+		"https://appassets.androidplatform.net/",
+		true,
+	};
+	options.decode_image = [&](std::vector<uint8_t> bytes,
+							   null3d::host::ImageDecodeOptions decode_options,
+							   null3d::host::ImageDecodeCallback done) {
+		{
+			std::lock_guard<std::mutex> lock(decode_capture.mutex);
+			if (!decode_capture.seen) {
+				decode_capture.seen = true;
+				decode_capture.options = decode_options;
+				decode_capture.bytes = bytes;
+			}
+		}
+		decode_threads.emplace_back(
+			[bytes = std::move(bytes), done = std::move(done)]() mutable {
+				null3d::host::DecodedImage image;
+				if (bytes.size() == 4) {
+					image.width = 8;
+					image.height = 4;
+					if (bytes[0] == 1) {
+						image.format = null3d::host::DecodedImage::Format::Rgba8Unorm;
+						image.pixels = {9, 8, 7, 6};
+					} else if (bytes[0] == 5) {
+						image.format =
+							null3d::host::DecodedImage::Format::Rgba8UnormSrgb;
+						image.pixels = {1, 2, 3, 4};
+					} else if (bytes[0] == 9) {
+						image.format = null3d::host::DecodedImage::Format::Bgra8Unorm;
+						image.pixels = {5, 6, 7, 8};
+					} else {
+						done(false, {}, "decoder rejected the bytes");
+						return;
+					}
+					done(true, std::move(image), "");
+					return;
+				}
+				done(false, {}, "decoder rejected the bytes");
+			});
+	};
 	null3d::host::HeadlessPlatform platform(options);
 	std::string error;
 
@@ -242,18 +313,21 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
-	bool decoded_called = false;
-	std::string decoded_error;
-	platform.DecodeImage(
-		std::vector<uint8_t>{1, 2, 3},
-		[&](bool ok, null3d::host::DecodedImage, std::string message) {
-			decoded_called = true;
-			if (ok) decoded_error = "reported success";
-			else decoded_error = std::move(message);
-		});
-	if (!decoded_called || decoded_error.empty()) {
-		std::fprintf(stderr, "headless image decode stub did not report its limit\n");
-		return 1;
+	{
+		bool decoded_called = false;
+		std::string decoded_error;
+		null3d::host::HeadlessPlatform stub_platform;
+		stub_platform.DecodeImage(
+			std::vector<uint8_t>{1, 2, 3}, null3d::host::ImageDecodeOptions{},
+			[&](bool ok, null3d::host::DecodedImage, std::string message) {
+				decoded_called = true;
+				if (ok) decoded_error = "reported success";
+				else decoded_error = std::move(message);
+			});
+		if (!decoded_called || decoded_error.empty()) {
+			std::fprintf(stderr, "headless image decode stub did not report its limit\n");
+			return 1;
+		}
 	}
 
 	std::thread helper =
@@ -326,7 +400,8 @@ int main(int argc, char** argv) {
 	captured_log.clear();
 	constexpr size_t kCoreCalls = NULL3D_EXPECTED_CORE_CALLS;
 	if (!host.RunScript(
-			"globalThis.expectedCoreCalls = " + std::to_string(kCoreCalls) + ";",
+			"globalThis.expectedCoreCalls = " + std::to_string(kCoreCalls) +
+				"; globalThis.__testAssetName = \"" + asset_name + "\";",
 			"test-setup.js", &error)) {
 		std::fprintf(stderr, "test setup failed: %s\n", error.c_str());
 		return 1;
@@ -336,6 +411,17 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
+	if (!host.RunScript(
+			"globalThis.__afterScriptMicro = 0;\n"
+			"Promise.resolve().then(() => { globalThis.__afterScriptMicro = 1; });",
+			"micro-script.js", &error) ||
+		!host.RunScript(
+			"if (globalThis.__afterScriptMicro !== 1) "
+			"throw new Error('microtasks did not drain after a script');",
+			"micro-check.js", &error)) {
+		std::fprintf(stderr, "microtask drain after a script failed: %s\n", error.c_str());
+		return 1;
+	}
 	if (host.glue_function_count() != kCoreCalls) {
 		std::fprintf(
 			stderr, "host installed %zu core calls, expected %zu\n",
@@ -552,6 +638,63 @@ int main(int argc, char** argv) {
 	}
 	if (host.memory_wrap_count() < 2) {
 		std::fprintf(stderr, "host memory wrap count fell after job control\n");
+		return 1;
+	}
+
+	if (!host.RunScript(
+			"if (typeof globalThis.__startHostHookTests !== 'function') "
+			"throw new Error('host hook tests are missing');\n"
+			"globalThis.__hostHookTestsDone = false;\n"
+			"globalThis.__hostHookTestsError = '';\n"
+			"globalThis.__startHostHookTests();",
+			"host-hook-tests-start.js", &error)) {
+		std::fprintf(stderr, "cannot start host hook tests: %s\n", error.c_str());
+		return 1;
+	}
+	std::string hook_test_error;
+	if (!WaitForScript(
+			host,
+			"if (!globalThis.__hostHookTestsDone) throw new Error('host hook tests still running');"
+			"\nif (globalThis.__hostHookTestsError) throw new Error(globalThis.__hostHookTestsError);",
+			15000, &hook_test_error)) {
+		std::fprintf(stderr, "host hook tests failed: %s\n", hook_test_error.c_str());
+		for (std::thread& thread : decode_threads) {
+			if (thread.joinable()) thread.join();
+		}
+		return 1;
+	}
+	for (std::thread& thread : decode_threads) {
+		if (thread.joinable()) thread.join();
+	}
+	if (host.active_workers() != 0) {
+		std::fprintf(stderr, "host left %zu worker JavaScript threads\n", host.active_workers());
+		return 1;
+	}
+	{
+		std::lock_guard<std::mutex> lock(decode_capture.mutex);
+		if (!decode_capture.seen) {
+			std::fprintf(stderr, "the host image decode hook did not call the platform decoder\n");
+			return 1;
+		}
+		if (decode_capture.options.premultiply_alpha !=
+				null3d::host::PremultiplyAlpha::Premultiply ||
+			decode_capture.options.color_space_conversion !=
+				null3d::host::ColorSpaceConversion::None ||
+			decode_capture.options.image_orientation !=
+				null3d::host::ImageOrientation::FlipY ||
+			decode_capture.options.resize_width != 2 ||
+			decode_capture.options.resize_height != 1 ||
+			decode_capture.options.resize_quality != null3d::host::ResizeQuality::High) {
+			std::fprintf(stderr, "the host image decode hook passed wrong options\n");
+			return 1;
+		}
+		if (decode_capture.bytes != std::vector<uint8_t>{1, 2, 3, 4}) {
+			std::fprintf(stderr, "the host image decode hook passed wrong bytes\n");
+			return 1;
+		}
+	}
+	if (captured_log.str().find("[info] host hook log test") == std::string::npos) {
+		std::fprintf(stderr, "the host log hook wrote no log line\n");
 		return 1;
 	}
 

@@ -30,6 +30,8 @@ public:
 	// Queues one input event for PollInput.
 	void PushInput(const InputEvent& event);
 	uint32_t surface_configure_count() const;
+	// Sets the device facts before the host starts.
+	void SetDeviceInfo(const DeviceFacts& facts);
 
 	double NowMs() const override;
 	void Log(const char* bytes, size_t length) override;
@@ -54,7 +56,8 @@ public:
 		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
 		std::string* error) override;
 
-	void DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) override;
+	void DecodeImage(
+		std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) override;
 	std::thread StartHelperThread(std::function<void()> entry, std::string* error) override;
 
 	bool StartAudio(
@@ -64,6 +67,8 @@ public:
 	void Pause() override;
 	void Resume() override;
 	bool paused() const override;
+
+	DeviceFacts DeviceInfo() const override;
 
 private:
 	void FrameThreadMain();
@@ -104,6 +109,7 @@ private:
 	ThermalAcquireFn thermal_acquire_ = nullptr;
 	ThermalStatusFn thermal_status_ = nullptr;
 	ThermalReleaseFn thermal_release_ = nullptr;
+	DeviceFacts device_info_;
 };
 
 } // namespace null3d::host

@@ -30,6 +30,22 @@ struct HeadlessPlatformOptions {
 	bool surface_transparent = true;
 	// Stream that Log writes to, or null for the standard error stream. It must outlive the platform.
 	std::ostream* log_stream = nullptr;
+	// Facts that the device facts hook reports; a zero hardware count uses the machine's count.
+	DeviceFacts device_info{
+		"null3D/headless",
+		0,
+		false,
+		0,
+		1.0,
+		1280,
+		720,
+		"https://appassets.androidplatform.net/",
+		true,
+	};
+	// Image decoder for tests, which receives the bytes and options. Without it, decodeImage
+	// reports that the headless host has no decoder.
+	std::function<void(std::vector<uint8_t>, ImageDecodeOptions, ImageDecodeCallback)>
+		decode_image;
 };
 
 // A windowless platform for CI and headless tests: no native window, surface, or audio output.
@@ -63,7 +79,8 @@ public:
 		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
 		std::string* error) override;
 
-	void DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) override;
+	void DecodeImage(
+		std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) override;
 	std::thread StartHelperThread(std::function<void()> entry, std::string* error) override;
 
 	bool StartAudio(
@@ -73,6 +90,8 @@ public:
 	void Pause() override;
 	void Resume() override;
 	bool paused() const override;
+
+	DeviceFacts DeviceInfo() const override;
 
 	uint32_t surface_configure_count() const {
 		return surface_configure_count_.load(std::memory_order_relaxed);

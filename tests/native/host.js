@@ -333,3 +333,715 @@ check(glue.destroyEngine() === undefined, 'second destroyEngine did not return u
 const thirdCode = initEngine(0, 0);
 check(thirdCode === 0, `initEngine(0) returned ${thirdCode}, last error ${glue.lastErrorCode()}`);
 check(glue.destroyEngine() === undefined, 'third destroyEngine did not return undefined');
+
+function expectThrow(call, type, text) {
+	let thrown = null;
+	try {
+		call();
+	} catch (error) {
+		thrown = error;
+	}
+	check(thrown !== null, `expected an error${text ? ` with "${text}"` : ''}`);
+	if (type) check(thrown instanceof type, `expected ${type.name}, got ${thrown}`);
+	if (text) {
+		const message = String(thrown?.message ? thrown.message : thrown);
+		check(message.includes(text), `expected error with "${text}", got "${message}"`);
+	}
+	return thrown;
+}
+
+function expectRejects(promise, text) {
+	return promise.then(
+		() => {
+			throw new Error(`expected rejection${text ? ` with "${text}"` : ''}`);
+		},
+		(error) => {
+			if (text) {
+				const message = String(error?.message ? error.message : error);
+				check(message.includes(text), `expected rejection with "${text}", got "${message}"`);
+			}
+			return error;
+		},
+	);
+}
+
+async function runHostHookTests() {
+	const host = globalThis.__null3dHost;
+	const delay = (ms) => new Promise((resolve) => host.setTimeout(resolve, ms));
+	const waitFor = (predicate, label, timeoutMs = 4000) => {
+		const start = host.now();
+		return new Promise((resolve, reject) => {
+			const step = () => {
+				let value;
+				try {
+					value = predicate();
+				} catch (error) {
+					reject(error);
+					return;
+				}
+				if (value) {
+					resolve(value);
+					return;
+				}
+				if (host.now() - start > timeoutMs) {
+					reject(new Error(`${label} timed out`));
+					return;
+				}
+				host.setTimeout(step, 5);
+			};
+			step();
+		});
+	};
+
+	for (const name of [
+		'setJobWorkersYielded',
+		'stopJobWorkersThroughControlBlock',
+		'wakeJobWorkers',
+		'now',
+		'requestFrame',
+		'cancelFrame',
+		'setTimeout',
+		'clearTimeout',
+		'setInterval',
+		'clearInterval',
+		'queueMicrotask',
+		'log',
+		'readAsset',
+		'readAssetRange',
+		'utf8Encode',
+		'utf8Decode',
+		'deviceFacts',
+		'decodeImage',
+		'startWorker',
+		'postToWorker',
+		'terminateWorker',
+	]) {
+		check(typeof host[name] === 'function', `__null3dHost.${name} is not a function`);
+	}
+	check(host.postToMain === undefined, 'the main host has postToMain');
+	check(host.setWorkerMessageHandler === undefined, 'the main host has setWorkerMessageHandler');
+
+	const firstNow = host.now();
+	check(typeof firstNow === 'number' && Number.isFinite(firstNow), 'now() is not a number');
+	await delay(15);
+	const secondNow = host.now();
+	check(secondNow >= firstNow && secondNow - firstNow >= 5, 'now() did not advance');
+
+	host.log('info', 'host hook log test');
+	expectThrow(() => host.log('verbose', 'x'), TypeError, 'log level');
+	expectThrow(() => host.log(42, 'x'), TypeError);
+
+	const encoded = new Uint8Array(host.utf8Encode('Aé😀'));
+	check(
+		Array.from(encoded).join(',') === '65,195,169,240,159,152,128',
+		`utf8Encode wrote ${Array.from(encoded).join(',')}`,
+	);
+	check(
+		Array.from(new Uint8Array(host.utf8Encode('\ud800'))).join(',') === '239,191,189',
+		'utf8Encode did not replace a lone surrogate',
+	);
+	check(new Uint8Array(host.utf8Encode()).length === 0, 'utf8Encode() was not empty');
+	const decoded = host.utf8Decode(encoded.buffer);
+	check(decoded === 'Aé😀', `utf8Decode returned ${JSON.stringify(decoded)}`);
+	check(host.utf8Decode(new ArrayBuffer(0)) === '', 'utf8Decode of empty bytes was not empty');
+	check(
+		host.utf8Decode(new Uint8Array([0xe2, 0x82]).buffer) === '�',
+		'utf8Decode did not replace a cut sequence once',
+	);
+	check(
+		host.utf8Decode(new Uint8Array([0xe2, 0x28, 0xa1]).buffer) === '�(�',
+		'utf8Decode mishandled an invalid continuation',
+	);
+	expectThrow(() => host.utf8Decode(new Uint8Array([0xff]).buffer, true), TypeError, 'UTF-8');
+	expectThrow(() => host.utf8Decode('nope'), TypeError);
+	check(
+		host.utf8Decode(new Uint8Array([1]).buffer, true) === '\u0001',
+		'fatal decode rejected valid bytes',
+	);
+
+	const facts = host.deviceFacts();
+	check(facts && typeof facts === 'object', 'deviceFacts returned no object');
+	check(facts.userAgent === 'null3D-test/1', `userAgent is ${facts.userAgent}`);
+	check(facts.hardwareConcurrency === 3, `hardwareConcurrency is ${facts.hardwareConcurrency}`);
+	check(facts.deviceMemory === 6, `deviceMemory is ${facts.deviceMemory}`);
+	check(facts.devicePixelRatio === 2, `devicePixelRatio is ${facts.devicePixelRatio}`);
+	check(facts.screenWidth === 800 && facts.screenHeight === 600, 'screen size differs');
+	check(
+		facts.locationHref === 'https://appassets.androidplatform.net/',
+		`locationHref is ${facts.locationHref}`,
+	);
+	check(facts.crossOriginIsolated === true, 'crossOriginIsolated is not true');
+
+	const assetName = globalThis.__testAssetName;
+	const whole = host.readAsset(assetName);
+	check(
+		whole instanceof ArrayBuffer && whole.byteLength > 100,
+		'readAsset returned no script bytes',
+	);
+	const wholeBytes = new Uint8Array(whole);
+	const piece = new Uint8Array(host.readAssetRange(assetName, 10, 24));
+	check(piece.length === 24, `readAssetRange returned ${piece.length} bytes`);
+	for (let i = 0; i < piece.length; i++) {
+		check(piece[i] === wholeBytes[10 + i], `readAssetRange differs at ${i}`);
+	}
+	check(
+		host.readAssetRange(assetName, wholeBytes.length, 8).byteLength === 0,
+		'readAssetRange at the exact end was not empty',
+	);
+	expectThrow(() => host.readAsset('missing-asset.js'), Error, 'missing-asset.js');
+	expectThrow(() => host.readAsset('../escape.js'), Error);
+	expectThrow(
+		() => host.readAsset('https://example.com/file.js'),
+		Error,
+		'https://example.com/file.js',
+	);
+	expectThrow(() => host.readAssetRange(assetName, -1, 1), Error, 'non-negative');
+	expectThrow(() => host.readAssetRange(assetName, 0, -1), Error, 'non-negative');
+	expectThrow(
+		() => host.readAssetRange(assetName, wholeBytes.length + 1, 1),
+		Error,
+		'past the end',
+	);
+
+	const microOrder = [];
+	await new Promise((resolve) => {
+		Promise.resolve().then(() => microOrder.push('p1'));
+		host.queueMicrotask(() => microOrder.push('micro'));
+		Promise.resolve().then(() => microOrder.push('p2'));
+		host.queueMicrotask(resolve);
+	});
+	check(microOrder.join(',') === 'p1,micro,p2', `microtask order was ${microOrder.join(',')}`);
+
+	const timerOrder = [];
+	await new Promise((resolve) => {
+		host.setTimeout(() => {
+			timerOrder.push('t1');
+			Promise.resolve().then(() => timerOrder.push('m1'));
+		}, 0);
+		host.setTimeout(() => {
+			timerOrder.push('t2');
+			resolve();
+		}, 0);
+	});
+	check(timerOrder.join(',') === 't1,m1,t2', `timer order was ${timerOrder.join(',')}`);
+
+	let cancelledFired = false;
+	const cancelledId = host.setTimeout(() => {
+		cancelledFired = true;
+	}, 5);
+	host.clearTimeout(cancelledId);
+	await delay(30);
+	check(!cancelledFired, 'clearTimeout did not cancel the timer');
+	expectThrow(() => host.setTimeout(42, 0), TypeError);
+	expectThrow(() => host.setInterval(42, 0), TypeError);
+
+	const intervalTicks = [];
+	await new Promise((resolve) => {
+		let count = 0;
+		const id = host.setInterval(() => {
+			count += 1;
+			intervalTicks.push(count);
+			if (count === 3) {
+				host.clearInterval(id);
+				resolve();
+			}
+		}, 5);
+	});
+	await delay(25);
+	check(intervalTicks.join(',') === '1,2,3', `interval ticks were ${intervalTicks.join(',')}`);
+
+	const frameTimes = [];
+	const frameIds = [];
+	await new Promise((resolve) => {
+		const onFrame = (time) => {
+			frameTimes.push(time);
+			if (frameTimes.length < 2) frameIds.push(host.requestFrame(onFrame));
+			else resolve();
+		};
+		frameIds.push(host.requestFrame(onFrame));
+	});
+	check(
+		frameTimes.length === 2 && typeof frameTimes[0] === 'number' && frameTimes[1] >= frameTimes[0],
+		`frame times were ${frameTimes.join(',')}`,
+	);
+	check(
+		frameIds.every((id) => typeof id === 'number' && id > 0),
+		'frame ids were not positive numbers',
+	);
+	let cancelledFrame = false;
+	const frameCancel = host.requestFrame(() => {
+		cancelledFrame = true;
+	});
+	host.cancelFrame(frameCancel);
+	await delay(50);
+	check(!cancelledFrame, 'cancelFrame did not cancel the frame callback');
+	const frameOrder = [];
+	await new Promise((resolve) => {
+		host.requestFrame(() => frameOrder.push(1));
+		host.requestFrame(() => {
+			frameOrder.push(2);
+			resolve();
+		});
+	});
+	check(frameOrder.join(',') === '1,2', `frame callback order was ${frameOrder.join(',')}`);
+	expectThrow(() => host.requestFrame(42), TypeError);
+
+	const decodeOptions = {
+		premultiplyAlpha: 'premultiply',
+		colorSpaceConversion: 'none',
+		imageOrientation: 'flipY',
+		resizeWidth: 2,
+		resizeHeight: 1,
+		resizeQuality: 'high',
+	};
+	const image1 = await host.decodeImage(new Uint8Array([1, 2, 3, 4]).buffer, decodeOptions);
+	check(
+		image1.width === 8 && image1.height === 4 && image1.format === 'rgba8',
+		`decoded image 1 was ${image1.width}x${image1.height} ${image1.format}`,
+	);
+	check(image1.pixels instanceof ArrayBuffer, 'decoded pixels are not an ArrayBuffer');
+	check(
+		Array.from(new Uint8Array(image1.pixels)).join(',') === '9,8,7,6',
+		'decoded pixels 1 differ',
+	);
+	const image2 = await host.decodeImage(new Uint8Array([5, 6, 7, 8]).buffer, {
+		premultiplyAlpha: 'none',
+		colorSpaceConversion: 'default',
+		imageOrientation: 'from-image',
+		resizeQuality: 'low',
+	});
+	check(image2.format === 'rgba8-srgb', `decoded image 2 format is ${image2.format}`);
+	const image3 = await host.decodeImage(new Uint8Array([9, 10, 11, 12]).buffer, {
+		premultiplyAlpha: 'none',
+		colorSpaceConversion: 'default',
+		imageOrientation: 'from-image',
+		resizeQuality: 'medium',
+	});
+	check(image3.format === 'bgra8', `decoded image 3 format is ${image3.format}`);
+	await expectRejects(
+		host.decodeImage(new Uint8Array([255]).buffer, {
+			premultiplyAlpha: 'none',
+			colorSpaceConversion: 'default',
+			imageOrientation: 'from-image',
+			resizeQuality: 'low',
+		}),
+		'decoder rejected the bytes',
+	);
+	expectThrow(
+		() =>
+			host.decodeImage(new ArrayBuffer(0), {
+				premultiplyAlpha: 'bad',
+				colorSpaceConversion: 'default',
+				imageOrientation: 'from-image',
+				resizeQuality: 'low',
+			}),
+		TypeError,
+		'premultiplyAlpha',
+	);
+	expectThrow(() => host.decodeImage('not bytes', decodeOptions), TypeError);
+
+	globalThis.__null3dStartOptions = '?mood=Night&test=1';
+
+	const startWorkerState = (key) => {
+		const state = { messages: [], errors: [] };
+		state.id = host.startWorker(
+			key,
+			(data) => state.messages.push(data),
+			(message) => state.errors.push(String(message)),
+		);
+		state.waitMessage = (predicate, label) => waitFor(() => state.messages.find(predicate), label);
+		state.waitError = (predicate, label) => waitFor(() => state.errors.find(predicate), label);
+		return state;
+	};
+
+	const worker = startWorkerState('main-worker');
+	const ready = await worker.waitMessage((data) => data && data.kind === 'ready', 'worker ready');
+	check(ready.name === 'main-worker', `worker name is ${ready.name}`);
+	check(ready.startOptions === '?mood=Night&test=1', `start options are ${ready.startOptions}`);
+	for (const name of [
+		'now',
+		'requestFrame',
+		'cancelFrame',
+		'setTimeout',
+		'clearTimeout',
+		'setInterval',
+		'clearInterval',
+		'queueMicrotask',
+		'log',
+		'readAsset',
+		'readAssetRange',
+		'utf8Encode',
+		'utf8Decode',
+		'deviceFacts',
+		'decodeImage',
+		'postToMain',
+		'setWorkerMessageHandler',
+	]) {
+		check(ready.api[name] === 'function', `worker hook ${name} is ${ready.api[name]}`);
+	}
+	for (const name of ['startWorker', 'postToWorker', 'terminateWorker']) {
+		check(ready.api[name] === 'undefined', `worker hook ${name} is ${ready.api[name]}`);
+	}
+
+	const shared = { shared: true };
+	const cycle = { name: 'cycle' };
+	cycle.self = cycle;
+	const cloneBuffer = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
+	const cloneData = new DataView(cloneBuffer, 4, 4);
+	const cloneTyped = new Int32Array(cloneBuffer, 4, 1);
+	const cloneValue = {
+		undef: undefined,
+		nil: null,
+		yes: true,
+		no: false,
+		zero: -0,
+		nan: NaN,
+		inf: Infinity,
+		ninf: -Infinity,
+		big: 12345678901234567890n,
+		text: 'héllo 😀 \ud800',
+		// biome-ignore lint/suspicious/noSparseArray: the test checks that structured clone keeps holes
+		list: [1, , 3],
+		map: new Map([
+			['a', 1],
+			[shared, 2],
+		]),
+		set: new Set([shared, 'x']),
+		date: new Date(123456789),
+		regex: /ab+c/gi,
+		error: new TypeError('boom'),
+		buffer: cloneBuffer,
+		dataView: cloneData,
+		typed: cloneTyped,
+		float16: typeof Float16Array === 'function' ? new Float16Array([1.5, 2.5, 3.5]) : undefined,
+		cycle,
+		first: shared,
+		second: shared,
+		sparse: { a: undefined },
+	};
+	host.postToWorker(worker.id, { kind: 'echo', value: cloneValue });
+	const echo = await worker.waitMessage(
+		(data) => data && data.kind === 'echo' && data.value && data.value.big !== undefined,
+		'echo message',
+	);
+	const cloned = echo.value;
+	check(cloned.undef === undefined && cloned.nil === null, 'undefined or null changed');
+	check(cloned.yes === true && cloned.no === false, 'booleans changed');
+	check(Object.is(cloned.zero, -0), '-0 changed');
+	check(Number.isNaN(cloned.nan), 'NaN changed');
+	check(cloned.inf === Infinity && cloned.ninf === -Infinity, 'infinities changed');
+	check(cloned.big === 12345678901234567890n, `BigInt changed to ${cloned.big}`);
+	check(cloned.text === 'héllo 😀 \ud800', `text changed to ${JSON.stringify(cloned.text)}`);
+	check(
+		Array.isArray(cloned.list) &&
+			cloned.list.length === 3 &&
+			cloned.list[0] === 1 &&
+			!(1 in cloned.list) &&
+			cloned.list[2] === 3,
+		'array holes or values changed',
+	);
+	check(cloned.map instanceof Map && cloned.map.get('a') === 1, 'Map changed');
+	check(cloned.map.get(cloned.first) === 2, 'Map key identity was not kept');
+	check(
+		cloned.set instanceof Set && cloned.set.has('x') && cloned.set.has(cloned.first),
+		'Set changed',
+	);
+	check(cloned.date instanceof Date && cloned.date.getTime() === 123456789, 'Date changed');
+	check(
+		cloned.regex instanceof RegExp && cloned.regex.source === 'ab+c' && cloned.regex.flags === 'gi',
+		'RegExp changed',
+	);
+	check(cloned.error instanceof TypeError && cloned.error.message === 'boom', 'Error changed');
+	check(
+		cloned.buffer instanceof ArrayBuffer && cloned.buffer !== cloneBuffer,
+		'buffer was not copied',
+	);
+	check(
+		Array.from(new Uint8Array(cloned.buffer)).join(',') === '1,2,3,4,5,6,7,8',
+		'buffer bytes changed',
+	);
+	check(
+		new Uint8Array(cloneBuffer).join(',') === '1,2,3,4,5,6,7,8',
+		'original buffer was detached',
+	);
+	check(
+		cloned.dataView instanceof DataView &&
+			cloned.dataView.byteOffset === 4 &&
+			cloned.dataView.byteLength === 4 &&
+			cloned.dataView.buffer === cloned.buffer,
+		'DataView identity or bounds changed',
+	);
+	check(
+		cloned.typed instanceof Int32Array &&
+			cloned.typed.byteOffset === 4 &&
+			cloned.typed.length === 1 &&
+			cloned.typed.buffer === cloned.buffer,
+		'typed array identity or bounds changed',
+	);
+	if (typeof Float16Array === 'function') {
+		check(
+			cloned.float16 instanceof Float16Array &&
+				cloned.float16.length === 3 &&
+				cloned.float16[0] === 1.5 &&
+				cloned.float16[2] === 3.5,
+			'Float16Array changed',
+		);
+	}
+	check(cloned.cycle.self === cloned.cycle, 'cycle was not kept');
+	check(cloned.first === cloned.second, 'shared reference was not kept');
+	check(
+		cloned.sparse && 'a' in cloned.sparse && cloned.sparse.a === undefined,
+		'sparse object changed',
+	);
+
+	const transferBuffer = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
+	const transferView = new Uint8Array(transferBuffer, 2, 4);
+	host.postToWorker(worker.id, { kind: 'transfer', value: transferBuffer, view: transferView }, [
+		transferBuffer,
+	]);
+	check(transferBuffer.byteLength === 0, 'postToWorker did not detach the transferred buffer');
+	check(transferView.byteLength === 0, 'postToWorker did not detach a view of the buffer');
+	const transferReply = await worker.waitMessage(
+		(data) => data && data.kind === 'transfer-reply',
+		'transfer reply',
+	);
+	check(transferReply.before.join(',') === '1,2,3,4,5,6,7,8', 'worker read wrong bytes');
+	check(
+		transferReply.sharedBefore === 4 && transferReply.isViewBuffer === true,
+		'worker view changed',
+	);
+	check(
+		transferReply.buffer instanceof ArrayBuffer &&
+			transferReply.buffer.byteLength === 8 &&
+			transferReply.view instanceof Uint8Array &&
+			transferReply.view.buffer === transferReply.buffer &&
+			transferReply.view.byteOffset === 2 &&
+			transferReply.view.length === 4,
+		'transferred reply buffer or view changed',
+	);
+	check(Array.from(transferReply.view).join(',') === '3,4,5,6', 'transferred reply bytes changed');
+	const transferDetached = await worker.waitMessage(
+		(data) => data && data.kind === 'transfer-detached',
+		'transfer detached message',
+	);
+	check(
+		transferDetached.bufferLength === 0 && transferDetached.viewLength === 0,
+		'worker did not detach its transferred buffer',
+	);
+
+	host.postToWorker(worker.id, { kind: 'undetached' });
+	const undetached = await worker.waitMessage(
+		(data) => data && data.kind === 'undetached',
+		'undetached reply',
+	);
+	check(
+		undetached.before.join(',') === '7,8,9' &&
+			Array.from(new Uint8Array(undetached.buffer)).join(',') === '7,8,9' &&
+			undetached.view.buffer === undetached.buffer,
+		'worker to main transfer changed bytes',
+	);
+	const undetachedDetached = await worker.waitMessage(
+		(data) => data && data.kind === 'undetached-detached',
+		'undetached detached message',
+	);
+	check(
+		undetachedDetached.bufferLength === 0 && undetachedDetached.viewLength === 0,
+		'worker did not detach its own transferred buffer',
+	);
+
+	const duplicateBuffer = new ArrayBuffer(4);
+	expectThrow(
+		() =>
+			host.postToWorker(worker.id, { value: duplicateBuffer }, [duplicateBuffer, duplicateBuffer]),
+		Error,
+		'more than once',
+	);
+	check(duplicateBuffer.byteLength === 4, 'a duplicate transfer detached the buffer');
+	expectThrow(() => host.postToWorker(worker.id, { value: 1 }, [new Uint8Array(4)]), TypeError);
+	expectThrow(() => host.postToWorker(worker.id, { fn: () => 1 }), Error, 'function');
+	expectThrow(
+		() => host.postToWorker(worker.id, { promise: Promise.resolve(1) }),
+		Error,
+		'Promise',
+	);
+	expectThrow(() => host.postToWorker(999999, { value: 1 }), Error, 'not running');
+
+	const workerScriptBytes = new Uint8Array(host.readAsset('worker.js'));
+	host.postToWorker(worker.id, { kind: 'asset' });
+	const assetReply = await worker.waitMessage(
+		(data) => data && data.kind === 'asset',
+		'asset reply',
+	);
+	check(assetReply.length === workerScriptBytes.length, `worker read ${assetReply.length} bytes`);
+	check(assetReply.missing.includes('missing-worker-asset'), 'worker missing asset error differs');
+	check(
+		assetReply.range.join(',') === Array.from(workerScriptBytes.slice(0, 16)).join(','),
+		'worker asset range differs',
+	);
+
+	host.postToWorker(worker.id, { kind: 'text' });
+	const textReply = await worker.waitMessage((data) => data && data.kind === 'text', 'text reply');
+	check(textReply.decoded === 'worker ✓', `worker decoded ${textReply.decoded}`);
+	check(
+		textReply.encoded.join(',') === '119,111,114,107,101,114,32,226,156,147' &&
+			textReply.fatalThrows === true,
+		'worker text hooks differ',
+	);
+
+	host.postToWorker(worker.id, { kind: 'timer' });
+	const timerReply = await worker.waitMessage(
+		(data) => data && data.kind === 'timer',
+		'timer reply',
+	);
+	check(
+		timerReply.order.join(',') === 'micro,promise,timeout',
+		`worker timer order was ${timerReply.order.join(',')}`,
+	);
+
+	host.postToWorker(worker.id, { kind: 'interval' });
+	await worker.waitMessage(
+		(data) => data && data.kind === 'interval' && data.count === 3,
+		'interval reply',
+	);
+	await delay(25);
+	const intervals = worker.messages.filter((data) => data && data.kind === 'interval');
+	check(intervals.length === 3, `worker interval ran ${intervals.length} times`);
+
+	host.postToWorker(worker.id, { kind: 'frame' });
+	const frameRequested = await worker.waitMessage(
+		(data) => data && data.kind === 'frame-requested',
+		'worker frame requested',
+	);
+	check(typeof frameRequested.id === 'number' && frameRequested.id > 0, 'worker frame id differs');
+	const workerFrame = await worker.waitMessage(
+		(data) => data && data.kind === 'frame',
+		'worker frame',
+	);
+	check(
+		workerFrame.type === 'number' && Number.isFinite(workerFrame.time),
+		'worker frame time differs',
+	);
+
+	host.postToWorker(worker.id, { kind: 'facts' });
+	const factsReply = await worker.waitMessage(
+		(data) => data && data.kind === 'facts',
+		'facts reply',
+	);
+	check(
+		factsReply.facts.userAgent === facts.userAgent &&
+			factsReply.facts.hardwareConcurrency === facts.hardwareConcurrency &&
+			factsReply.facts.devicePixelRatio === facts.devicePixelRatio &&
+			factsReply.facts.screenWidth === facts.screenWidth &&
+			factsReply.facts.screenHeight === facts.screenHeight &&
+			factsReply.facts.locationHref === facts.locationHref &&
+			factsReply.facts.crossOriginIsolated === facts.crossOriginIsolated,
+		'worker device facts differ',
+	);
+
+	host.postToWorker(worker.id, { kind: 'throw' });
+	await worker.waitError((message) => message.includes('worker handler failed'), 'worker error');
+	host.postToWorker(worker.id, { kind: 'echo', value: 'after-error' });
+	const afterError = await worker.waitMessage(
+		(data) => data && data.kind === 'echo' && data.value === 'after-error',
+		'worker echo after error',
+	);
+	check(afterError.value === 'after-error', 'worker did not answer after a handler error');
+
+	const delayed = startWorkerState('delayed');
+	host.postToWorker(delayed.id, { kind: 'echo', value: 'early' });
+	const earlyEcho = await delayed.waitMessage(
+		(data) => data && data.kind === 'echo' && data.value === 'early',
+		'queued early echo',
+	);
+	check(earlyEcho.value === 'early', 'queued message was lost');
+	await delayed.waitMessage((data) => data && data.kind === 'ready', 'delayed ready');
+
+	const failing = startWorkerState('fail');
+	await failing.waitError(
+		(message) => message.includes('worker setup failed'),
+		'worker setup error',
+	);
+	expectThrow(() => host.postToWorker(failing.id, { value: 1 }), Error, 'not running');
+
+	const endless = startWorkerState('endless-worker');
+	await endless.waitMessage((data) => data && data.kind === 'ready', 'endless ready');
+	host.postToWorker(endless.id, { kind: 'endless' });
+	await endless.waitMessage(
+		(data) => data && data.kind === 'endless' && data.count >= 2,
+		'endless messages',
+	);
+	const messagesBeforeTerminate = endless.messages.length;
+	host.terminateWorker(endless.id);
+	await delay(80);
+	check(
+		endless.messages.length === messagesBeforeTerminate,
+		'the terminated worker sent more messages',
+	);
+	expectThrow(() => host.postToWorker(endless.id, { value: 1 }), Error, 'not running');
+	check(host.terminateWorker(999999) === undefined, 'terminateWorker returned a value');
+	expectThrow(() => host.startWorker('x', () => {}, 42), TypeError);
+
+	const decodeProbe = new Uint8Array([1, 2, 3, 4]).buffer;
+	const decodeProbeResult = await host.decodeImage(decodeProbe, decodeOptions);
+	check(decodeProbeResult.width === 8, 'the probe image did not decode');
+	const utfProbe = new Uint8Array([65]).buffer;
+	check(host.utf8Decode(utfProbe) === 'A', 'the probe UTF-8 text differs');
+	const readProbe = host.readAsset('worker.js');
+	const readProbeLength = readProbe.byteLength;
+	host.postToWorker(worker.id, { kind: 'echo', value: decodeProbe });
+	await worker.waitMessage(
+		(data) =>
+			data &&
+			data.kind === 'echo' &&
+			data.value instanceof ArrayBuffer &&
+			data.value.byteLength === 4 &&
+			new Uint8Array(data.value)[0] === 1,
+		'echo of the decode buffer',
+	);
+	host.postToWorker(
+		worker.id,
+		{ kind: 'transfer', value: decodeProbe, view: new Uint8Array(decodeProbe) },
+		[decodeProbe],
+	);
+	check(decodeProbe.byteLength === 0, 'decodeImage input became undetachable');
+	host.postToWorker(worker.id, { kind: 'echo', value: utfProbe });
+	host.postToWorker(
+		worker.id,
+		{ kind: 'transfer', value: utfProbe, view: new Uint8Array(utfProbe) },
+		[utfProbe],
+	);
+	check(utfProbe.byteLength === 0, 'utf8Decode input became undetachable');
+	host.postToWorker(worker.id, { kind: 'echo', value: readProbe });
+	await worker.waitMessage(
+		(data) =>
+			data &&
+			data.kind === 'echo' &&
+			data.value instanceof ArrayBuffer &&
+			data.value.byteLength === readProbeLength,
+		'echo of the asset buffer',
+	);
+	host.postToWorker(
+		worker.id,
+		{ kind: 'transfer', value: readProbe, view: new Uint8Array(readProbe) },
+		[readProbe],
+	);
+	check(readProbe.byteLength === 0, 'readAsset buffer became undetachable');
+
+	host.terminateWorker(worker.id);
+	host.terminateWorker(delayed.id);
+	host.terminateWorker(failing.id);
+	expectThrow(() => host.postToWorker(worker.id, { value: 1 }), Error, 'not running');
+}
+
+globalThis.__startHostHookTests = () => {
+	(async () => {
+		try {
+			await runHostHookTests();
+			globalThis.__hostHookTestsError = '';
+		} catch (error) {
+			globalThis.__hostHookTestsError = String(error?.stack ? error.stack : error);
+		} finally {
+			globalThis.__hostHookTestsDone = true;
+		}
+	})();
+};

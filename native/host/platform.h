@@ -91,6 +91,50 @@ struct InputEvent {
 	uint32_t flags = 0;
 };
 
+// Facts about the device that the JavaScript host reports to the page code.
+struct DeviceFacts {
+	std::string user_agent = "null3D";
+	uint32_t hardware_concurrency = 1;
+	bool has_device_memory = false;
+	double device_memory_gb = 0;
+	double device_pixel_ratio = 1;
+	uint32_t screen_width = 0;
+	uint32_t screen_height = 0;
+	std::string location_href = "https://appassets.androidplatform.net/";
+	bool cross_origin_isolated = true;
+};
+
+enum class PremultiplyAlpha : uint8_t {
+	None,
+	Premultiply,
+};
+
+enum class ColorSpaceConversion : uint8_t {
+	None,
+	Default,
+};
+
+enum class ImageOrientation : uint8_t {
+	FromImage,
+	FlipY,
+};
+
+enum class ResizeQuality : uint8_t {
+	Low,
+	Medium,
+	High,
+};
+
+struct ImageDecodeOptions {
+	PremultiplyAlpha premultiply_alpha = PremultiplyAlpha::None;
+	ColorSpaceConversion color_space_conversion = ColorSpaceConversion::Default;
+	ImageOrientation image_orientation = ImageOrientation::FromImage;
+	// A zero side keeps the decoded image's size on that axis.
+	uint32_t resize_width = 0;
+	uint32_t resize_height = 0;
+	ResizeQuality resize_quality = ResizeQuality::Low;
+};
+
 struct DecodedImage {
 	enum class Format : uint8_t {
 		Rgba8Unorm,
@@ -151,9 +195,10 @@ public:
 		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
 		std::string* error) = 0;
 
-	// Image decode: decode image bytes away from the JavaScript thread when a decoder exists, then
-	// call done. A platform without a decoder may call done inline with an error.
-	virtual void DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) = 0;
+	// Image decode: decode image bytes with the given options away from the JavaScript thread when a
+	// decoder exists, then call done. A platform without a decoder may call done inline with an error.
+	virtual void DecodeImage(
+		std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) = 0;
 
 	// Helper thread: runs entry on a new thread. Returns a joinable thread, or a non-joinable thread
 	// and sets error.
@@ -169,6 +214,9 @@ public:
 	virtual void Pause() = 0;
 	virtual void Resume() = 0;
 	virtual bool paused() const = 0;
+
+	// Device facts for the JavaScript host, such as the user agent, screen size and app address.
+	virtual DeviceFacts DeviceInfo() const = 0;
 };
 
 } // namespace null3d::host

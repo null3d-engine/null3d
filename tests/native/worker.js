@@ -1,0 +1,181 @@
+// Helper script for the shared host tests. It runs as a classic script in a worker JavaScriptCore
+// context and answers the messages that tests/native/host.js sends.
+
+// biome-ignore lint/suspicious/noRedundantUseStrict: the script runs as a classic script in JavaScriptCore
+'use strict';
+
+const host = globalThis.__null3dHost;
+const workerName = globalThis.__null3dWorkerName;
+const startOptions =
+	typeof globalThis.__null3dStartOptions === 'string' ? globalThis.__null3dStartOptions : null;
+
+if (workerName === 'fail') throw new Error('worker setup failed');
+
+function handle(message) {
+	if (message === null || typeof message !== 'object') {
+		host.postToMain({ kind: 'echo', value: message });
+		return;
+	}
+	switch (message.kind) {
+		case 'echo':
+			host.postToMain({ kind: 'echo', value: message.value });
+			break;
+		case 'transfer': {
+			const bytes = new Uint8Array(message.value);
+			host.postToMain(
+				{
+					kind: 'transfer-reply',
+					buffer: message.value,
+					view: message.view,
+					before: Array.from(bytes.slice(0, 8)),
+					sharedBefore: message.view.byteLength,
+					isViewBuffer: message.view.buffer === message.value,
+				},
+				[message.value],
+			);
+			host.postToMain({
+				kind: 'transfer-detached',
+				bufferLength: message.value.byteLength,
+				viewLength: message.view.byteLength,
+			});
+			break;
+		}
+		case 'undetached': {
+			const buffer = new Uint8Array([7, 8, 9]).buffer;
+			const view = new Uint8Array(buffer);
+			host.postToMain({ kind: 'undetached', buffer, view, before: Array.from(view) }, [buffer]);
+			host.postToMain({
+				kind: 'undetached-detached',
+				bufferLength: buffer.byteLength,
+				viewLength: view.byteLength,
+			});
+			break;
+		}
+		case 'asset': {
+			const bytes = host.readAsset('worker.js');
+			let missing = '';
+			try {
+				host.readAsset('missing-worker-asset.js');
+			} catch (error) {
+				missing = String(error?.message ? error.message : error);
+			}
+			const range = Array.from(new Uint8Array(host.readAssetRange('worker.js', 0, 16)));
+			host.postToMain({
+				kind: 'asset',
+				length: bytes.byteLength,
+				missing,
+				range,
+			});
+			break;
+		}
+		case 'text': {
+			const encoded = host.utf8Encode('worker ✓');
+			let fatalThrows = false;
+			try {
+				host.utf8Decode(new Uint8Array([0xff]).buffer, true);
+			} catch (error) {
+				fatalThrows = error instanceof TypeError;
+			}
+			host.postToMain({
+				kind: 'text',
+				encoded: Array.from(new Uint8Array(encoded)),
+				decoded: host.utf8Decode(encoded),
+				fatalThrows,
+			});
+			break;
+		}
+		case 'timer': {
+			const order = [];
+			host.queueMicrotask(() => order.push('micro'));
+			Promise.resolve().then(() => order.push('promise'));
+			host.setTimeout(() => {
+				order.push('timeout');
+				host.postToMain({ kind: 'timer', order });
+			}, 0);
+			break;
+		}
+		case 'interval': {
+			let count = 0;
+			const id = host.setInterval(() => {
+				count += 1;
+				host.postToMain({ kind: 'interval', count });
+				if (count >= 3) host.clearInterval(id);
+			}, 5);
+			break;
+		}
+		case 'endless': {
+			let count = 0;
+			host.setInterval(() => {
+				count += 1;
+				host.postToMain({ kind: 'endless', count });
+			}, 5);
+			break;
+		}
+		case 'frame': {
+			const id = host.requestFrame((time) => {
+				host.postToMain({ kind: 'frame', time, type: typeof time });
+			});
+			host.postToMain({ kind: 'frame-requested', id });
+			break;
+		}
+		case 'facts': {
+			const facts = host.deviceFacts();
+			host.postToMain({
+				kind: 'facts',
+				facts: {
+					userAgent: facts.userAgent,
+					hardwareConcurrency: facts.hardwareConcurrency,
+					devicePixelRatio: facts.devicePixelRatio,
+					screenWidth: facts.screenWidth,
+					screenHeight: facts.screenHeight,
+					locationHref: facts.locationHref,
+					crossOriginIsolated: facts.crossOriginIsolated,
+				},
+			});
+			break;
+		}
+		case 'throw':
+			throw new Error('worker handler failed');
+		default:
+			host.postToMain({ kind: 'unknown', value: message.kind });
+	}
+}
+
+function install() {
+	host.setWorkerMessageHandler(handle);
+	host.postToMain({
+		kind: 'ready',
+		name: workerName,
+		startOptions,
+		api: {
+			now: typeof host.now,
+			requestFrame: typeof host.requestFrame,
+			cancelFrame: typeof host.cancelFrame,
+			setTimeout: typeof host.setTimeout,
+			clearTimeout: typeof host.clearTimeout,
+			setInterval: typeof host.setInterval,
+			clearInterval: typeof host.clearInterval,
+			queueMicrotask: typeof host.queueMicrotask,
+			log: typeof host.log,
+			readAsset: typeof host.readAsset,
+			readAssetRange: typeof host.readAssetRange,
+			utf8Encode: typeof host.utf8Encode,
+			utf8Decode: typeof host.utf8Decode,
+			deviceFacts: typeof host.deviceFacts,
+			decodeImage: typeof host.decodeImage,
+			postToMain: typeof host.postToMain,
+			setWorkerMessageHandler: typeof host.setWorkerMessageHandler,
+			startWorker: typeof host.startWorker,
+			postToWorker: typeof host.postToWorker,
+			terminateWorker: typeof host.terminateWorker,
+		},
+	});
+}
+
+if (workerName === 'delayed') {
+	host.queueMicrotask(() => {
+		host.setTimeout(install, 10);
+	});
+} else {
+	install();
+}

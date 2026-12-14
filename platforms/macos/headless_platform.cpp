@@ -58,6 +58,10 @@ HeadlessPlatform::HeadlessPlatform(HeadlessPlatformOptions options)
 	: options_(std::move(options)), start_(std::chrono::steady_clock::now()),
 	  next_tick_(start_) {
 	if (options_.display_interval_ms <= 0) options_.display_interval_ms = 1000.0 / 60.0;
+	if (options_.device_info.hardware_concurrency == 0) {
+		const unsigned count = std::thread::hardware_concurrency();
+		options_.device_info.hardware_concurrency = count > 0 ? count : 1;
+	}
 	clock_thread_ = std::thread([this] { FrameLoop(); });
 }
 
@@ -292,8 +296,14 @@ bool HeadlessPlatform::ReadAssetRange(
 	return true;
 }
 
-void HeadlessPlatform::DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) {
+void HeadlessPlatform::DecodeImage(
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
+	if (options_.decode_image) {
+		options_.decode_image(std::move(bytes), options, std::move(done));
+		return;
+	}
 	(void)bytes;
+	(void)options;
 	if (done) {
 		done(false, DecodedImage{}, "image decoding is not available on the headless host");
 	}
@@ -344,6 +354,10 @@ void HeadlessPlatform::Resume() {
 
 bool HeadlessPlatform::paused() const {
 	return paused_.load(std::memory_order_acquire);
+}
+
+DeviceFacts HeadlessPlatform::DeviceInfo() const {
+	return options_.device_info;
 }
 
 } // namespace null3d::host

@@ -91,6 +91,11 @@ std::string SelfCheck(null3d::host::AndroidPlatform& platform) {
 		return "the display interval is invalid";
 	}
 	(void)platform.Thermal();
+	const DeviceFacts facts = platform.DeviceInfo();
+	if (facts.user_agent.empty() || facts.hardware_concurrency == 0 || facts.screen_width == 0 ||
+		facts.screen_height == 0 || facts.location_href.empty()) {
+		return "the device facts are incomplete";
+	}
 	if (platform.paused()) return "the platform is paused during its self check";
 
 	InputEvent stale;
@@ -153,7 +158,7 @@ std::string SelfCheck(null3d::host::AndroidPlatform& platform) {
 		std::string error;
 	};
 	auto decode_state = std::make_shared<DecodeWait>();
-	platform.DecodeImage({}, [decode_state](bool ok, DecodedImage, std::string message) {
+	platform.DecodeImage({}, ImageDecodeOptions{}, [decode_state](bool ok, DecodedImage, std::string message) {
 		{
 			std::lock_guard<std::mutex> lock(decode_state->mutex);
 			decode_state->ok = ok;
@@ -191,7 +196,8 @@ std::string SelfCheck(null3d::host::AndroidPlatform& platform) {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeCreate(
-	JNIEnv* env, jclass, jobject assets_object) {
+	JNIEnv* env, jclass, jobject assets_object, jstring user_agent_text,
+	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height) {
 	if (assets_object == nullptr) {
 		ThrowIllegalState(env, "the Android asset manager is null");
 		return 0;
@@ -201,10 +207,20 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 		ThrowIllegalState(env, "cannot get the Android asset manager");
 		return 0;
 	}
+	null3d::host::DeviceFacts facts;
+	facts.user_agent = FromJava(env, user_agent_text);
+	if (facts.user_agent.empty()) facts.user_agent = "null3D Android";
+	facts.hardware_concurrency = hardware_concurrency > 0 ? static_cast<uint32_t>(hardware_concurrency) : 1;
+	facts.has_device_memory = false;
+	facts.device_pixel_ratio = device_pixel_ratio > 0 ? device_pixel_ratio : 1.0;
+	facts.screen_width = screen_width > 0 ? static_cast<uint32_t>(screen_width) : 0;
+	facts.screen_height = screen_height > 0 ? static_cast<uint32_t>(screen_height) : 0;
 	AndroidHost* host = nullptr;
 	try {
 		host = new AndroidHost(assets);
+		host->platform.SetDeviceInfo(facts);
 	} catch (const std::exception& failure) {
+		delete host;
 		ThrowIllegalState(env, std::string("cannot create the native host: ") + failure.what());
 		return 0;
 	}
