@@ -10,7 +10,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type AndroidAbi, buildNative, parseAndroidAbi, run } from '../build-native';
+import { ANDROID_TARGETS, buildNative, ndkTools, parseAndroidAbi, run } from '../build-native';
+import { checkJscExports, verifyJscBuild } from '../lib/jsc-build';
 import {
 	checkLibraryPageSize,
 	findZipalign,
@@ -29,12 +30,13 @@ import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 const ROOT = join(import.meta.dir, '../..');
 const ANDROID = join(ROOT, 'platforms/android');
 const WITH_LIVE = process.argv.includes('--live');
+const PREPARE_ONLY = process.argv.includes('--prepare-only');
+const REUSE_NATIVE = process.argv.includes('--reuse-native');
 const LIVE_APK = join(ANDROID, 'live/build/outputs/apk/debug/live-debug.apk');
 const JSC_DIR = join(ROOT, 'bench/native-h2/jsc-choice/engines/webkit2545');
-const JSC_SHA256: Readonly<Record<AndroidAbi, string>> = {
-	'arm64-v8a': 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862',
-	x86_64: '43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36',
-};
+if (PREPARE_ONLY && (REUSE_NATIVE || WITH_LIVE)) {
+	throw new Error('--prepare-only cannot be combined with --reuse-native or --live');
+}
 const abiFlag = process.argv.indexOf('--abi');
 if (abiFlag !== -1 && process.argv[abiFlag + 1] === undefined)
 	throw new Error('--abi needs an Android ABI');
@@ -65,17 +67,39 @@ if (!existsSync(JSC_LIB)) {
 		`missing ${JSC_LIB}; run bench/native-h2/jsc-choice/scripts/build-webkit.sh first`,
 	);
 }
-const digest = hashBytes(readFileSync(JSC_LIB));
-if (digest !== JSC_SHA256[ABI]) {
-	throw new Error(
-		`${JSC_LIB} has SHA-256 ${digest}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
+const jsc = verifyJscBuild({
+	root: ROOT,
+	abi: ABI,
+	library: JSC_LIB,
+	manifestPath: join(JSC_DIR, 'build-manifest.json'),
+});
+console.log(`libjsc.so: ${jsc.sha256} (${jsc.builderOs})`);
+if (!jsc.pinned) {
+	console.warn(
+		`libjsc.so has no pinned hash for ${jsc.builderOs}; after review add ${jsc.sha256} to JSC_PINNED_SHA256 in tools/lib/jsc-build.ts`,
 	);
 }
+checkJscExports(JSC_LIB, ROOT, ndkTools());
 
-const native = await buildNative({ android: true, abi: ABI });
-console.log(`core library: ${native.path}`);
-const decoders = await buildNativeDecoders({ target: 'android', abi: ABI });
-console.log(`decoder library: ${decoders.library}`);
+function reusedFile(path: string, message: string): string {
+	requireFile(path, message);
+	return path;
+}
+
+const nativePath = REUSE_NATIVE
+	? reusedFile(
+			join(ROOT, `target/${ANDROID_TARGETS[ABI]}/release/libnull3d_native.so`),
+			'--reuse-native needs the prepared native core library',
+		)
+	: (await buildNative({ android: true, abi: ABI })).path;
+console.log(`core library: ${nativePath}`);
+const decodersLibrary = REUSE_NATIVE
+	? reusedFile(
+			join(ROOT, `target/native-decoders/build/android-${ABI}/libnull3d_decoders.a`),
+			'--reuse-native needs the prepared decoder library',
+		)
+	: (await buildNativeDecoders({ target: 'android', abi: ABI })).library;
+console.log(`decoder library: ${decodersLibrary}`);
 const dawn = await prepareDawn('android', ABI);
 console.log(`dawn library: ${dawn.library}`);
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
@@ -86,6 +110,12 @@ if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 		`${cxxShared.path} has SHA-256 ${hashBytes(readFileSync(cxxShared.path))}, expected the NDK runtime ${cxxShared.sha256}`,
 	);
 }
+if (PREPARE_ONLY) {
+	console.log(`prepared core library: ${nativePath}`);
+	console.log(`prepared decoder library: ${decodersLibrary}`);
+	console.log(`prepared dawn library: ${dawn.library}`);
+	process.exit(0);
+}
 
 await run([
 	join(ANDROID, 'gradlew'),
@@ -94,8 +124,8 @@ await run([
 	ANDROID,
 	`-Pnull3dAbi=${ABI}`,
 	`-Pnull3dJscDir=${JSC_DIR}`,
-	`-Pnull3dNativeLib=${native.path}`,
-	`-Pnull3dDecodersLib=${decoders.library}`,
+	`-Pnull3dNativeLib=${nativePath}`,
+	`-Pnull3dDecodersLib=${decodersLibrary}`,
 	`-Pnull3dDawnLib=${dawn.library}`,
 	`-Pnull3dDawnInclude=${dawn.include_dir}`,
 	`-Pnull3dDawnNoticesDir=${dawnNoticesDir}`,
@@ -121,10 +151,8 @@ for (const entry of aarEntries) {
 	checkLibraryPageSize(`AAR ${entry.name}`, bytes);
 	checkNoMachineFolders(bytes, remap.folders, `AAR ${entry.name}`);
 	const hash = hashBytes(bytes);
-	if (name === 'libjsc.so' && hash !== JSC_SHA256[ABI]) {
-		throw new Error(
-			`the AAR's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
-		);
+	if (name === 'libjsc.so' && hash !== jsc.sha256) {
+		throw new Error(`the AAR's libjsc.so has SHA-256 ${hash}, expected ${jsc.sha256}`);
 	}
 	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
 		throw new Error(
@@ -182,10 +210,8 @@ function checkApk(
 		checkLibraryPageSize(`${label} ${entry.name}`, content);
 		checkNoMachineFolders(content, remap.folders, `${label} ${entry.name}`);
 		const hash = hashBytes(content);
-		if (name === 'libjsc.so' && hash !== JSC_SHA256[ABI]) {
-			throw new Error(
-				`${label}'s libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
-			);
+		if (name === 'libjsc.so' && hash !== jsc.sha256) {
+			throw new Error(`${label}'s libjsc.so has SHA-256 ${hash}, expected ${jsc.sha256}`);
 		}
 		if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
 			throw new Error(

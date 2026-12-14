@@ -78,9 +78,10 @@ bun scripts/check-exports.ts --library <libjsc.so> --headers <include/JavaScript
 results have these hashes. The build maps builder paths out of the library with prefix maps,
 including both `/private/tmp` and `/tmp` spellings, and writes `engines/webkit2545/build-manifest.json`.
 A second build in another directory with the same pinned tools gave the same bytes for both
-libraries. The measured build's manifest is in this folder as `build-manifest.json`. The test apps
-build for arm64 only; the x86_64 library is built and alignment-checked, but no device or emulator
-has run it.
+libraries. The measured build's manifest is in this folder as `build-manifest.json`. The Gradle
+modules take either ABI with `null3dAbi`; CI builds x86_64 and draws the small sketch on an
+emulator, while no phone has run the x86_64 library. `tools/lib/jsc-build.ts` verifies a library
+against its manifest, alignment, exports and the pinned hash for its builder operating system.
 
 | Processor | SHA-256 |
 | --- | --- |

@@ -258,6 +258,12 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   `43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36`. CMake spells a path under
   `/private/tmp` as `/tmp`, so the script maps both spellings to one prefix. CI builds once,
   publishes the artifact and its SHA-256, and records the tool versions in the manifest.
+- **Each builder OS has its own pinned hashes.** The hashes above come from a macOS builder. A
+  Linux builder with the same pinned Android tools can make different bytes because host tools take
+  part in the build. `tools/lib/jsc-build.ts` checks a built library against its manifest, pinned
+  inputs, build flags, NDK and tool versions, output hash, 16 KB alignment and exported API symbols.
+  A pinned hash exists per builder OS and ABI; a new builder OS, such as the first Linux CI build,
+  is accepted after those checks pass, and its hash is then recorded in that table.
 
 ## Consequences
 
