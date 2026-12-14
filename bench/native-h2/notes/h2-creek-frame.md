@@ -105,9 +105,11 @@ differs by mean 0.916 of 255, max 179, and 55.053% of pixels differ by at least 
 written limits file was not changed after the run. The Galaxy S24 requirement of A0 is open; a person
 who did not build the change must look at the Galaxy S24 and Pixel 9 pictures.
 
-The difference is concentrated on tree canopies and other cutout foliage; the cliffs, water, sky,
-statue and buildings otherwise match closely. The over-16-level mask holds 6,380 pixels, almost all
-in tree crowns: the top tiles are 512,64; 576,64; 736,96; 768,96 and 192,192. The largest single
+The difference is concentrated on tree canopies and other cutout foliage, with smaller differences
+on water edges; the cliffs, sky, statue and buildings match closely. The over-16-level mask holds
+6,380 pixels, almost all in tree crowns: the top tiles are 512,64; 576,64; 736,96; 768,96 and
+192,192. 85.2% of pixels differ by at most one level, and the mean signed difference is about -0.12
+levels (the S24 picture is slightly darker). The largest single
 difference is at 460,85, where the Pixel 9 and emulator pictures show sky (193,191,197) and the
 Galaxy S24 shows a leaf (99,41,18). The record's foliage shader moves vertices with wind and
 trigonometric functions and discards cutout pixels below an alpha threshold. A wrong format or
@@ -122,6 +124,17 @@ cutout foliage and wind-driven vertices, not an observed rendering or replay fau
 loosened without the plan's rule and reviewer decision; the picture did not pass step 5 and is not
 the Galaxy S24 reference. The evidence pictures are `results/galaxys24-app-low.png` and its
 difference maps `results/galaxys24-vs-pixel9-diff.png` and `results/galaxys24-vs-pixel9-over16.png`.
+The review page for the required person look is `results/s24-look.html`; it shows the side-by-side
+pictures, difference maps, the 132 failing tiles and crops of the worst tiles.
+
+A second Galaxy S24 session repeated the run with the same app and the same written limits. It also
+had 0 validation errors, equal calls, 0 changed shaders, the same GPU-side picture SHA-256 and a
+byte-identical PNG (SHA-256 `4bf6b2cfba…c008cc488`), and the same judge refused it with the same
+figures. The picture is deterministic across the two sessions, so the difference is a stable GPU
+result and not run-to-run noise. These two runs alone cannot tell a precision or filtering difference
+from an S24 driver defect. Their records are `results/galaxys24-app-run.json`,
+`results/galaxys24-app-run-2.json`, `results/galaxys24-app-log.txt` and
+`results/galaxys24-app-log-2.txt`.
 
 ## Where the reference comes from
 
