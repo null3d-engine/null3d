@@ -1987,6 +1987,39 @@ describe('SketchRunner', () => {
 		}
 	});
 
+	it('clears the post tables that a swap frees before the textures go', async () => {
+		const cleared: string[] = [];
+		const { runner, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+			answers: {
+				setGrade: (texture: number) => {
+					cleared.push(`grade ${texture}`);
+					return 0;
+				},
+				setLut: (texture: number) => {
+					cleared.push(`lut ${texture}`);
+					return 0;
+				},
+			},
+		});
+		try {
+			await runner.swap(
+				defineSketch(() => ({})),
+				'http://localhost/swapped.ts',
+				undefined,
+				{
+					stage: () => {},
+				},
+			);
+			// The setup's grading and lookup tables go with the scene, so the core names none before
+			// the store frees their textures.
+			expect(cleared).toContain('grade 0');
+			expect(cleared).toContain('lut 0');
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('warns once, from the first frame in which the grid cells ran out', async () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => {});
 		try {

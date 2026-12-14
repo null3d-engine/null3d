@@ -956,6 +956,19 @@ export class Post implements ViewHolder {
 		return this.gradeSettled;
 	}
 
+	/**
+	 * @internal Clears the built-in grading table and the color lookup table, which a scene swap
+	 * frees with the rest of the setup's textures. The next setup sets its own, and the core grades
+	 * with none until then, so no frame binds a texture that is gone.
+	 */
+	resetSceneResources(): void {
+		const { core } = this;
+		this.lut = false;
+		core.check(core.glue.setLut(0), 'post.set', undefined, true);
+		// Turning the grading off also drops a bake that the old scene started with its count.
+		this.setGrading(false);
+	}
+
 	/** Turns depth of field on with the settings that `dof` gives, or off with `false`. */
 	private setDof(dof: DofSettings | false, values: Float32Array): void {
 		this.dof = dof !== false;

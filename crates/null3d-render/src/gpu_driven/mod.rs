@@ -2675,26 +2675,17 @@ impl GpuDrivenRenderer {
         // The environment's map may have finished its upload, or gone, with this frame's texture
         // work, so the views read it from here on.
         // So may the reflection probes' array, which the probes' work makes again.
+        // The texture work can also free the array that the last frame's probe grid named, so the
+        // grid is read again before any rebind uses it.
         let (environment, lit) = self.settings.environment_map(ids::BLANK_ENVIRONMENT);
         let probes = self.settings.probes().array();
-        if environment != self.bound_environment || probes != self.bound_probes {
+        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
+        if environment != self.bound_environment
+            || probes != self.bound_probes
+            || probe_grid != self.bound_probe_grid
+        {
             self.bound_environment = environment;
             self.bound_probes = probes;
-            for index in 0..views {
-                let view = ViewId::from_index(index);
-                let inputs = FrameInputs {
-                    environment,
-                    ..frame_inputs(
-                        light_owner(self.lights_made, view),
-                        view,
-                        probe_array(probes),
-                    )
-                };
-                self.bind_frame(list, view, inputs)?;
-            }
-        }
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
-        if probe_grid != self.bound_probe_grid {
             self.bound_probe_grid = probe_grid;
             for index in 0..views {
                 let view = ViewId::from_index(index);
