@@ -577,6 +577,38 @@ How the pictures were made:
 5. Judge with
    `node bench/native-h2/creek-frame/web/compare.mjs results/reference-chrome-live.png results/live-emulator-low.png --diff results/live-vs-reference-diff.png`.
 
+## A1 Creek load frame test, stated before the run
+
+The tested source commit is `4feb3ad8e54684b4e9573c40682467ad2a39ebe0`. Its arm64 live APK has
+SHA-256 `850c318009380255eb90de6ca25a4d880762ed1c90a8737718ac3872e0ee7e26`. Both runs use the
+same live APK in normal live mode (no hold), at 960 x 540, density 160, pixel ratio 1, Low preset,
+WebGPU, indirect draws, and the single build with the sketch and render on the main thread. The
+helper-thread run uses the default worker path. The inline run adds the `inline_workers` extra,
+which sets the test-only `__null3dTestInlineWorkers` switch and runs the glTF worker's tasks on the
+sketch thread between frames.
+
+The probe starts before `createEngine` and stops after `engine.settled` and the 500 ms settle wait,
+when `__creekReady` becomes true. It requests one animation frame per display frame on the sketch
+thread and records each interval between callbacks with the host monotonic clock. The longest
+frame is the largest interval. A stall is an interval of at least 50 ms, three display periods at
+60 Hz. The probe logs frame count, run duration, first frame and ready times, mean and p50/p95/p99
+intervals, and counts at 50, 100 and 250 ms. A concurrent `engine.measure(100, { slowMs: 50 })`
+starts after `createEngine` resolves. It logs the slow presented frames within the load window,
+their interval, main-thread CPU busy time and phases, and the overall CPU and interval percentiles.
+The emulator's draw-list replay is expected to cost substantial CPU time per frame, so the slow
+frame phases are recorded beside the callback intervals.
+
+Both modes use the same conditions:
+
+- Emulator `h2-jsc-16k`, Android API 36, 16 KiB pages, `-gpu host -memory 6144 -no-window
+  -no-audio -no-boot-anim -no-snapshot`, `wm size 960x540`, `wm density 160`.
+- Helper run: `adb -s emulator-5582 shell am start -W -n
+  dev.null3d.nativehost.live/.CreekActivity --ez load_probe true`.
+- Inline run: the same command with `--ez inline_workers true`.
+- One run in each mode; a repeat run checks any stall that is not clearly different.
+- Only the live app sets the test flags. Shipped defaults, the web build and its sizes do not
+  change.
+
 ## A1 Pixel 9 live engine picture test, stated before the run
 
 This test is stated before any BrowserStack session for the Pixel 9 live engine picture. No cloud
