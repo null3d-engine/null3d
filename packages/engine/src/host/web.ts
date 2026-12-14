@@ -246,6 +246,27 @@ export function createWebHost(): Host {
 		createAbortController(): HostAbortControllerLike {
 			return new globalThis.AbortController() as unknown as HostAbortControllerLike;
 		},
+		createCanvas(options) {
+			const doc = (
+				globalThis as {
+					document?: {
+						createElement?: (tag: string) => {
+							width?: number;
+							height?: number;
+							style?: Record<string, unknown>;
+						};
+					};
+				}
+			).document;
+			if (doc === undefined || typeof doc.createElement !== 'function')
+				throw new Error('null3D: a canvas cannot be created in this context without document.');
+			const canvas = doc.createElement('canvas');
+			if (options?.width !== undefined) canvas.width = options.width;
+			if (options?.height !== undefined) canvas.height = options.height;
+			if (options?.style !== undefined && canvas.style !== undefined)
+				Object.assign(canvas.style, options.style);
+			return canvas as unknown as ReturnType<Host['createCanvas']>;
+		},
 		deviceFacts(): HostDeviceFacts {
 			return facts();
 		},

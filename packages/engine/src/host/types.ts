@@ -8,6 +8,78 @@ export type HostLogLevel = 'debug' | 'info' | 'warn' | 'error';
 /** A value that an in-thread message or worker post can transfer. */
 export type HostTransferable = object;
 
+/** A platform canvas's bounding rectangle in CSS pixels. */
+export interface HostCanvasRectLike {
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+	readonly top: number;
+	readonly right: number;
+	readonly bottom: number;
+	readonly left: number;
+}
+
+/** The inline style of a host canvas. */
+export interface HostCanvasStyle {
+	width?: string;
+	height?: string;
+	[key: string]: unknown;
+}
+
+/** The options of the host canvas configuration. */
+export interface HostCanvasConfiguration {
+	device: unknown;
+	format: string;
+	alphaMode?: 'opaque' | 'premultiplied';
+	usage?: number;
+	viewFormats?: readonly string[];
+}
+
+/** What the native host installs for createCanvasContext. */
+export interface NativeCanvasContextHooks {
+	resize(width: number, height: number): void;
+	configure(configuration: HostCanvasConfiguration): void;
+	unconfigure(): void;
+	getCurrentTexture(): unknown;
+}
+
+/** The WebGPU context operations that a host canvas gives. */
+export interface HostCanvasContextLike {
+	readonly canvas: HostCanvasLike;
+	configure(configuration: HostCanvasConfiguration): void;
+	unconfigure(): void;
+	getCurrentTexture(): unknown;
+}
+
+/** The options of host.createCanvas. */
+export interface HostCanvasOptions {
+	width?: number;
+	height?: number;
+	style?: Readonly<Record<string, string>>;
+}
+
+/** A canvas that a host makes: the browser's canvas on the web, or the native surface wrapper. */
+export interface HostCanvasLike {
+	width: number;
+	height: number;
+	readonly style: HostCanvasStyle;
+	readonly clientWidth: number;
+	readonly clientHeight: number;
+	getContext(contextId: string, options?: unknown): HostCanvasContextLike | null;
+	getBoundingClientRect(): HostCanvasRectLike;
+	addEventListener(type: string, listener: (event: unknown) => void, options?: unknown): void;
+	removeEventListener(type: string, listener: (event: unknown) => void): void;
+	setAttribute(name: string, value: string): void;
+	removeAttribute(name: string): void;
+	getAttribute(name: string): string | null;
+	remove(): void;
+	setPointerCapture?(pointerId: number): void;
+	releasePointerCapture?(pointerId: number): void;
+	requestPointerLock?(options?: unknown): Promise<void>;
+	transferControlToOffscreen?(): unknown;
+}
+
 /** The image decode options that the host's createImageBitmap takes. */
 export interface HostImageBitmapOptions {
 	premultiplyAlpha?: 'default' | 'none' | 'premultiply';
@@ -97,6 +169,7 @@ export interface NativeHostHooks {
 	terminateWorker?(id: number): void;
 	postToMain?(data: unknown, transfer?: HostTransferable[]): void;
 	setWorkerMessageHandler?(handler: (data: unknown) => void): void;
+	createCanvasContext?(): NativeCanvasContextHooks;
 	setJobWorkersYielded?(yielded: boolean): boolean;
 	stopJobWorkersThroughControlBlock?(): boolean;
 	wakeJobWorkers?(): void;
@@ -337,6 +410,7 @@ export interface Host {
 	createHeaders(init?: HostHeadersInit): HostHeadersLike;
 	createResponse(body?: HostResponseBody, init?: HostResponseInit): HostResponseLike;
 	createAbortController(): HostAbortControllerLike;
+	createCanvas(options?: HostCanvasOptions): HostCanvasLike;
 	deviceFacts(): HostDeviceFacts;
 	navigator(): HostNavigatorLike;
 	screen(): HostScreenLike;

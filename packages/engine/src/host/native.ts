@@ -3,6 +3,7 @@
 // as URL, Blob, Response and structured clone, in TypeScript. The hooks are read on each call, so
 // a test can replace them and a worker thread can share the same implementation.
 
+import { createNativeCanvas } from './canvas.ts';
 import {
 	cloneValue,
 	decodeBase64,
@@ -465,6 +466,9 @@ export function createNativeHost(): Host {
 		},
 		createAbortController() {
 			return new HostAbortController();
+		},
+		createCanvas(options) {
+			return createNativeCanvas(requireHooks, options);
 		},
 		deviceFacts(): HostDeviceFacts {
 			return facts();

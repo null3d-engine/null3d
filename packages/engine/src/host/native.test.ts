@@ -926,3 +926,181 @@ describe('native helpers exported directly', () => {
 		});
 	});
 });
+
+describe('native canvas', () => {
+	it('wraps one WebGPU context per canvas and calls resize from size changes and configure', async () => {
+		const resizes: [number, number][] = [];
+		const configs: unknown[] = [];
+		let unconfigured = 0;
+		let textureCalls = 0;
+		const texture = { width: 640, height: 360 };
+		const raw = {
+			resize(width: number, height: number) {
+				resizes.push([width, height]);
+			},
+			configure(config: unknown) {
+				configs.push(config);
+			},
+			unconfigure() {
+				unconfigured += 1;
+			},
+			getCurrentTexture() {
+				textureCalls += 1;
+				return texture;
+			},
+		};
+		let created = 0;
+		await withMock(
+			async (_mock, api) => {
+				const canvas = api.createCanvas();
+				expect(canvas.width).toBe(300);
+				expect(canvas.height).toBe(150);
+				const context = canvas.getContext('webgpu');
+				expect(context).not.toBeNull();
+				expect(canvas.getContext('webgpu')).toBe(context);
+				expect(context?.canvas).toBe(canvas);
+				expect(created).toBe(1);
+				expect(resizes).toEqual([]);
+
+				canvas.width = 640;
+				expect(resizes).toEqual([[640, 150]]);
+				canvas.height = 360;
+				expect(resizes).toEqual([
+					[640, 150],
+					[640, 360],
+				]);
+				const configuration = {
+					device: { marker: 'device' },
+					format: 'rgba8unorm',
+					alphaMode: 'opaque' as const,
+				};
+				context?.configure(configuration);
+				expect(resizes).toEqual([
+					[640, 150],
+					[640, 360],
+					[640, 360],
+				]);
+				expect(configs).toEqual([configuration]);
+				expect(context?.getCurrentTexture()).toBe(texture);
+				expect(textureCalls).toBe(1);
+				context?.unconfigure();
+				expect(unconfigured).toBe(1);
+
+				expect(() => canvas.getContext('webgl2')).toThrow(/WebGPU context.*webgl2/);
+				expect(() => {
+					canvas.width = 0;
+				}).toThrow(RangeError);
+				expect(() => {
+					canvas.height = Number.NaN;
+				}).toThrow(RangeError);
+			},
+			{
+				createCanvasContext() {
+					created += 1;
+					return raw;
+				},
+			},
+		);
+	});
+
+	it('sizes a pre-sized canvas when its context is created', async () => {
+		const resizes: [number, number][] = [];
+		await withMock(
+			async (_mock, api) => {
+				const canvas = api.createCanvas({ width: 800, height: 450 });
+				expect(canvas.width).toBe(800);
+				expect(canvas.height).toBe(450);
+				canvas.getContext('webgpu');
+				expect(resizes).toEqual([[800, 450]]);
+				expect(() => api.createCanvas({ width: 0 })).toThrow(RangeError);
+			},
+			{
+				createCanvasContext() {
+					return {
+						resize(width: number, height: number) {
+							resizes.push([width, height]);
+						},
+						configure() {},
+						unconfigure() {},
+						getCurrentTexture() {
+							return null;
+						},
+					};
+				},
+			},
+		);
+	});
+
+	it('gives style, attributes, listeners and clear unsupported canvas errors', async () => {
+		await withMock(
+			async (_mock, api) => {
+				const canvas = api.createCanvas({
+					style: { width: '640px', height: '360px', display: 'block' },
+				});
+				expect(canvas.style).toEqual({
+					width: '640px',
+					height: '360px',
+					display: 'block',
+				});
+				expect(canvas.clientWidth).toBe(640);
+				expect(canvas.clientHeight).toBe(360);
+				expect(canvas.getBoundingClientRect()).toEqual({
+					x: 0,
+					y: 0,
+					width: 640,
+					height: 360,
+					top: 0,
+					right: 640,
+					bottom: 360,
+					left: 0,
+				});
+				canvas.setAttribute('data-null3d-loading', 'loading');
+				expect(canvas.getAttribute('data-null3d-loading')).toBe('loading');
+				canvas.removeAttribute('data-null3d-loading');
+				expect(canvas.getAttribute('data-null3d-loading')).toBeNull();
+				const events: string[] = [];
+				const listener = (event: unknown) => events.push((event as { kind: string }).kind);
+				canvas.addEventListener('pointermove', listener);
+				(
+					canvas as unknown as { dispatchEvent(event: { type: string; kind: string }): void }
+				).dispatchEvent({ type: 'pointermove', kind: 'move' });
+				canvas.removeEventListener('pointermove', listener);
+				(
+					canvas as unknown as { dispatchEvent(event: { type: string; kind: string }): void }
+				).dispatchEvent({ type: 'pointermove', kind: 'move2' });
+				expect(events).toEqual(['move']);
+				expect(() => canvas.setPointerCapture?.(1)).not.toThrow();
+				expect(() => canvas.releasePointerCapture?.(1)).not.toThrow();
+				await expect(canvas.requestPointerLock?.()).rejects.toThrow(/pointer lock/);
+				expect(() => canvas.transferControlToOffscreen?.()).toThrow(/offscreen/);
+				canvas.remove();
+			},
+			{
+				createCanvasContext() {
+					return {
+						resize() {},
+						configure() {},
+						unconfigure() {},
+						getCurrentTexture() {
+							return null;
+						},
+					};
+				},
+			},
+		);
+	});
+
+	it('fails clearly when the canvas context hook is missing or invalid', async () => {
+		await withMock(async (_mock, api) => {
+			const canvas = api.createCanvas();
+			expect(() => canvas.getContext('webgpu')).toThrow(/createCanvasContext/);
+		});
+		await withMock(
+			async (_mock, api) => {
+				const canvas = api.createCanvas();
+				expect(() => canvas.getContext('webgpu')).toThrow(/invalid canvas context/);
+			},
+			{ createCanvasContext: () => ({}) as never },
+		);
+	});
+});

@@ -3,6 +3,7 @@
 // otherwise. `host` forwards each call to the current implementation, so a test can install the
 // native hooks after importing this module.
 
+export { createNativeCanvas, NativeCanvas, NativeCanvasContext } from './canvas.ts';
 export {
 	HostAbortController,
 	HostBlob,

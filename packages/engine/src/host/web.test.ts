@@ -442,3 +442,46 @@ describe('web host', () => {
 		expect(cleared).toEqual([undefined, undefined]);
 	});
 });
+
+describe('web canvas creation', () => {
+	it('creates a canvas with document and applies its options', () => {
+		const api = createWebHost();
+		const made: { tag?: string; canvas?: Record<string, unknown> } = {};
+		const style: Record<string, unknown> = {};
+		const canvas = {
+			width: 300,
+			height: 150,
+			style,
+			getContext: () => null,
+		};
+		const result = installGlobals(
+			{
+				document: {
+					createElement(tag: string) {
+						made.tag = tag;
+						made.canvas = canvas;
+						return canvas;
+					},
+				},
+			},
+			() =>
+				api.createCanvas({
+					width: 640,
+					height: 360,
+					style: { width: '50%', display: 'block' },
+				}),
+		);
+		expect(made.tag).toBe('canvas');
+		expect(result).toBe(canvas as never);
+		expect(canvas.width).toBe(640);
+		expect(canvas.height).toBe(360);
+		expect(style).toEqual({ width: '50%', display: 'block' });
+	});
+
+	it('fails clearly without document', () => {
+		const api = createWebHost();
+		expect(() => installGlobals({ document: undefined }, () => api.createCanvas())).toThrow(
+			/document/,
+		);
+	});
+});
