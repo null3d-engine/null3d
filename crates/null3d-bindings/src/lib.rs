@@ -28,6 +28,10 @@ const PLACE: &str = "@FUNCTIONS@\n";
 /// The longest line of the header.
 const WIDTH: usize = 100;
 
+/// The modules that the bindings use for support code rather than calls. Each carries
+/// `#[doc(hidden)]` in the engine's source, so the generator accepts it.
+const SUPPORT_MODULES: [&str; 3] = ["constants", "heap", "host"];
+
 /// Words that C or C++ keeps for itself, which the header gives a final underscore where an argument
 /// has one as its name.
 const KEPT_WORDS: [&str; 12] = [
@@ -343,14 +347,16 @@ fn camel_case(name: &str) -> String {
 
 /// Stops the build on an item that could hold a public function where [`Calls::parse`] does not
 /// look: a module written out in the file, a module in another file, a re-export, or a macro.
-/// A public module marked `#[doc(hidden)]` holds support code for the bindings, not calls.
+/// Only the named support modules, marked `#[doc(hidden)]`, are accepted without inspection.
 fn check_hides_no_call(item: &Item) {
     match item {
         Item::Mod(module) => {
-            if matches!(module.vis, Visibility::Public(_)) && is_hidden(&module.attrs) {
-                return;
-            }
             if module.content.is_none() && matches!(module.vis, Visibility::Public(_)) {
+                let support = SUPPORT_MODULES.iter().any(|name| module.ident == *name)
+                    && is_hidden(&module.attrs);
+                if support {
+                    return;
+                }
                 panic!(
                     "{}: a public module in another file could hold a call that no binding has",
                     module.ident
@@ -549,8 +555,24 @@ mod tests {
 
     #[test]
     fn a_hidden_support_module_does_not_stop_the_build() {
-        let calls = Calls::parse("pub fn top() {}\n#[doc(hidden)]\npub mod support;");
+        let calls = Calls::parse("pub fn top() {}\n#[doc(hidden)]\npub mod heap;");
         assert_eq!(calls.0.len(), 1);
         assert_eq!(calls.0[0].name, "top");
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "support: a public module in another file could hold a call that no binding has"
+    )]
+    fn a_hidden_module_not_used_by_the_bindings_stops_the_build() {
+        Calls::parse("pub fn top() {}\n#[doc(hidden)]\npub mod support;");
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "sneaky: a call stands at the top of the file, not in the module support"
+    )]
+    fn a_public_function_in_a_hidden_inline_module_stops_the_build() {
+        Calls::parse("pub fn top() {}\n#[doc(hidden)]\npub mod support { pub fn sneaky() {} }");
     }
 }

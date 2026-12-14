@@ -212,6 +212,10 @@ hand:
   or an emulator.
 - `bun run build:native --android` builds the library for `arm64-v8a`, and checks its functions and
   its 16 KB page alignment.
+- `bun run test:native` builds its native library with `web-math`, the web build's mathematics, so
+  that it compares exact bits. Shipped libraries use the system's mathematics. On macOS and arm64
+  Android, a shipped library differs from the web core in some uploaded float bytes, where a result
+  ends in another last digit. The comparison does not measure a shipped library.
 
 The WebAssembly path keeps its speed and its size. The TypeScript layer chooses where `glue` comes
 from, and stops the job workers through the host (section 5).
@@ -235,7 +239,7 @@ The core owns its memory. JavaScript sees it through ArrayBuffers that copy noth
   growths.
 - Never free the old block, and keep the moved counter where `CoreMemory` reads it.
 - Never pass a raw pointer through JavaScript, because Android tags the high bits.
-- A 32-bit process cannot hold the range, so `armeabi-v7a` cannot run the core. Build `arm64-v8a` and
+- A 32-bit process cannot hold the range, so `armeabi-v7a` cannot run the core. Ship `arm64-v8a` and
   `x86_64` alone.
 
 The sketch and the replay run on one JavaScript thread first, as the single-threaded web build does.
@@ -257,13 +261,14 @@ the iOS simulator and macOS. The build checks the SHA-256 of every archive, and 
 in a shared cache.
 
 ```sh
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 bun run build:native --android
 ```
 
 - The core builds for 64-bit targets only (section 5). The `build:native` command builds
   `libnull3d_native.so` for `arm64-v8a` with NDK 28.2.13676358, and checks its functions and its
-  16 KB page alignment.
+  16 KB page alignment. An `x86_64` build uses the same crate and the `x86_64-linux-android` target.
+  No command builds it yet.
 - The Android library holds `libnull3d_native.so`, `libwebgpu_dawn.so`, `libjsc.so`, and the
   shared host with its JNI layer.
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
