@@ -6,6 +6,7 @@
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';

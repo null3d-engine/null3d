@@ -5,6 +5,7 @@
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
+import { setTimeout } from '../host/services/timers';
 import { QUALITY_SETTINGS } from '../quality/presets';
 import { type Build, coreUrls } from '../shared/core';
 import { compileWasm, type MemoryLimits, readMemoryLimits, type WasmError } from '../shared/wasm';
@@ -114,7 +115,7 @@ export function maximumPages(limits: MemoryLimits, maximumMiB: number): number {
 	return Math.max(limits.initial, Math.min(limits.maximum ?? wanted, wanted));
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(() => resolve(), ms));
 
 /**
  * Creates the shared memory, trying again while the browser refuses it. A browser refuses a new

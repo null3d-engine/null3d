@@ -11,6 +11,7 @@
 // So the page also ends every parked worker when it goes away, and when the browser refuses the
 // memory of a new engine.
 
+import { setTimeout } from '../host/services/timers';
 import { abortable } from './abortable';
 
 /** An engine's hold on a canvas or on the page's core, from its start until it has stopped. */
@@ -52,7 +53,7 @@ export class Holder {
 
 /** Resolves after the tasks queued now have run, such as the handlers of a start that settled. */
 function laterTask(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, 0));
+	return new Promise((resolve) => setTimeout(() => resolve(), 0));
 }
 
 /**

@@ -146,7 +146,6 @@
 		"ResizeObserver": 1
 	},
 	"packages/engine/src/page/capabilities.ts": {
-		"clearTimeout": 1,
 		"crossOriginIsolated": 1,
 		"devicePixelRatio": 1,
 		"document": 1,
@@ -155,7 +154,6 @@
 		"navigator.gpu": 1,
 		"navigator.hardwareConcurrency": 1,
 		"OffscreenCanvas": 3,
-		"setTimeout": 1,
 		"URL": 1,
 		"Worker": 1
 	},
@@ -228,23 +226,19 @@
 		"requestAnimationFrame": 3
 	},
 	"packages/engine/src/page/loader.ts": {
-		"setTimeout": 1,
 		"WebAssembly": 1
 	},
 	"packages/engine/src/page/main-thread.ts": {
 		"PerformanceObserver": 3
 	},
 	"packages/engine/src/page/memory-pool.ts": {
-		"addEventListener": 1,
-		"clearTimeout": 1,
-		"setTimeout": 1
+		"addEventListener": 1
 	},
 	"packages/engine/src/page/ownership.ts": {
 		"addEventListener": 1,
 		"document": 1,
 		"MutationObserver": 2,
-		"removeEventListener": 1,
-		"setTimeout": 1
+		"removeEventListener": 1
 	},
 	"packages/engine/src/page/pointer-lock.ts": {
 		"document": 6
@@ -263,28 +257,22 @@
 	},
 	"packages/engine/src/page/start-marker.ts": {
 		"addEventListener": 1,
-		"clearTimeout": 1,
 		"localStorage": 1,
 		"performance": 1,
-		"removeEventListener": 1,
-		"setTimeout": 1
+		"removeEventListener": 1
 	},
 	"packages/engine/src/page/stats-switch.ts": {
 		"console": 1
 	},
 	"packages/engine/src/page/stop-jobs.ts": {
-		"clearTimeout": 1,
-		"performance": 2,
-		"setTimeout": 1
+		"performance": 2
 	},
 	"packages/engine/src/page/switches.ts": {
 		"URLSearchParams": 2
 	},
 	"packages/engine/src/page/texture-watch.ts": {
-		"clearTimeout": 1,
 		"console": 1,
-		"document": 5,
-		"setTimeout": 1
+		"document": 5
 	},
 	"packages/engine/src/page/videos.ts": {
 		"cancelAnimationFrame": 1,
@@ -517,7 +505,6 @@
 	"packages/engine/src/sketch/define-sketch.ts": {
 		"console": 1,
 		"location": 2,
-		"setTimeout": 1,
 		"URL": 2
 	},
 	"packages/engine/src/sketch/input-off.ts": {

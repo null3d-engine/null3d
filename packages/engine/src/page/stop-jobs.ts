@@ -13,6 +13,7 @@
 // frame jobs instead of blocking.
 
 import { nativeHostHooks } from '../host/native-hooks.ts';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import { Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 

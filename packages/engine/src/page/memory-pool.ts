@@ -2,6 +2,7 @@
 // page starts. Safari gives each of the first 8 WebAssembly memories of a page a large range of
 // address space, and refuses a new memory while a dropped one still holds its range, for as long
 // as the page keeps asking. An engine that takes a kept memory asks the browser for none (D-98).
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import { MemoryViews, memoryBytes } from '../shared/memory-views';
 
 /** WebAssembly memory comes in pages of 64 KiB. */
