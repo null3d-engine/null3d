@@ -71,7 +71,10 @@ Pixel 9 reference passed: 0.000% of pixels past the threshold, mean 0.000, max 0
 its limits. Every RGB value equals the Pixel 9 reference.
 
 The evidence is `results/pixel9-app-low.png`, `results/pixel9-app-run.json` and
-`results/pixel9-app-log-3.txt`. The runner first tried App Automate's driver, which has no
+`results/pixel9-app-log-3.txt`. The run names build commit `a8d632fa9` and APK SHA-256
+`08c331261af0…`; its record names engine commit `c6d9cf893` and core `0ebc8cd5…b66e3a`, the same
+core as the references. Later branch commits change no engine pages or core. The runner first tried
+App Automate's driver, which has no
 `mobile: pullFile` and keeps `adb_shell` disabled for `mobile: shell`. The first two sessions ran the
 app correctly and logged the same RGBA hash, 0 errors, equal calls and 0 changed shaders, but the
 runner rejected them because it could not copy the picture. The runner now also uses Appium's legacy
@@ -187,7 +190,8 @@ So the order explains the whole difference between Chrome and the program on mac
 ### Handling the read-back class on a phone run
 
 The cause of the read-back class is not known, so a correct phone replay could still draw it and
-be refused by the tile limits. The rule proposed for review is:
+be refused by the tile limits. The decided rule is
+[D-478](../../../.dev/decisions/D-478-creek-read-back-picture-class.md):
 
 - A plain replay that fails the unchanged checks with the class's signature (about 7.4% of pixels
   differ from its own phone reference, mean near 0.08, max near 35, with two tiles near 1.09 and
@@ -200,7 +204,7 @@ be refused by the tile limits. The rule proposed for review is:
 - The first Pixel 9 run records the class of picture it sees, and the same rule applies to the
   Galaxy S24.
 
-This rule waits for reviewer acceptance before any phone run.
+D-478 records this rule as decided for the A0 trial. It applies to every phone run.
 
 ## What the record needs
 
