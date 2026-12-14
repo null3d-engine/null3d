@@ -1,15 +1,15 @@
 {
 	"limits": {
-		"file": "/Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/results/limits-galaxy-s24.json",
+		"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24.json",
 		"whole": {
 			"share": 0.0014380787037037036,
 			"mean": 1
 		},
 		"raisedTiles": 82
 	},
-	"reference": "/Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/results/reference-chrome-pixel9.png",
-	"picture": "/Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/results/pixel9-app-low.png",
-	"record": "/Users/ram/orca/workspaces/null3d/cuskeel/target/native-h2/creek-frame/low",
+	"reference": "bench/native-h2/creek-frame/results/reference-chrome-pixel9.png",
+	"picture": "bench/native-h2/creek-frame/results/pixel9-app-low.png",
+	"record": "target/native-h2/creek-frame/low",
 	"right": true,
 	"controls": {
 		"referenceItself": {

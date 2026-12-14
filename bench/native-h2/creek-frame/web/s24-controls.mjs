@@ -10,7 +10,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { writeJson } from '../../runner/lib/util.mjs';
 import { breaks, readRecord, writeChanged } from './broken.mjs';
 import { judge } from './compare.mjs';
@@ -200,13 +200,13 @@ rmSync(resolve(target, 's24-bloom-draw-removed'), { recursive: true, force: true
 rmSync(resolve(target, 's24-invalid-call'), { recursive: true, force: true });
 writeJson(out, {
 	limits: {
-		file: limitsPath,
+		file: relative(repo, limitsPath),
 		whole: limits.whole,
 		raisedTiles: limits.tiles.filter((tile) => tile.share > 0.01 || tile.mean > 1).length,
 	},
-	reference: referencePath,
-	picture: picturePath,
-	record,
+	reference: relative(repo, referencePath),
+	picture: relative(repo, picturePath),
+	record: relative(repo, record),
 	right,
 	controls,
 });
