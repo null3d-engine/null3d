@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { cloneValue } from './helpers.ts';
+import { cloneValue, HostImageBitmap } from './helpers.ts';
 import { createNativeHost, installWorkerScope, type NativeWorkerScope } from './index.ts';
 import { LocalMessagePort } from './messages.ts';
 import type { HostMessageChannelLike, NativeHostHooks } from './types.ts';
@@ -319,6 +319,54 @@ describe('native MessagePort tunnel', () => {
 					ports: [],
 				}),
 			).toThrow(/missing/);
+		} finally {
+			b.restore();
+		}
+	});
+});
+
+describe('native ImageBitmap tunnel', () => {
+	it('transfers ImageBitmap pixels through a MessagePort tunnel', () => {
+		const b = bridge();
+		try {
+			const host = createNativeHost();
+			const worker = host.createWorker('worker.js?worker=gltf');
+			const channel = host.createMessageChannel();
+			const mainPort = channel.port2;
+			const received: unknown[] = [];
+			mainPort.onmessage = (event) => received.push(event.data);
+			b.target.onmessage = (event) => {
+				const data = event.data as { type?: string; port?: LocalMessagePort } | undefined;
+				if (data?.type !== 'image-port' || data.port === undefined) return;
+				const port = data.port;
+				const image = new HostImageBitmap(
+					2,
+					1,
+					new Uint8ClampedArray([9, 8, 7, 6, 5, 4, 3, 2]),
+					'bgra8',
+				);
+				port.postMessage({ image, label: 'image' }, [image]);
+				expect(image.isClosed).toBe(true);
+			};
+			worker.postMessage({ type: 'image-port', port: channel.port1 }, [channel.port1]);
+			expect(received).toHaveLength(1);
+			const payload = received[0] as { image: HostImageBitmap; label: string };
+			expect(payload.label).toBe('image');
+			expect(payload.image).toBeInstanceOf(HostImageBitmap);
+			expect(payload.image.width).toBe(2);
+			expect(payload.image.height).toBe(1);
+			expect(payload.image.format).toBe('bgra8');
+			expect([...(payload.image.data as Uint8ClampedArray)]).toEqual([9, 8, 7, 6, 5, 4, 3, 2]);
+			const sent = b.workerPosts.at(-1) as Post;
+			expect(sent.transfer).toHaveLength(1);
+			expect(sent.transfer?.[0]).toBeInstanceOf(ArrayBuffer);
+			const envelope = sent.data as {
+				__null3dHostTunnel?: number;
+				bitmaps?: { id: string; width: number; format: string }[];
+			};
+			expect(envelope.__null3dHostTunnel).toBe(1);
+			expect(envelope.bitmaps?.[0]?.width).toBe(2);
+			expect(envelope.bitmaps?.[0]?.format).toBe('bgra8');
 		} finally {
 			b.restore();
 		}

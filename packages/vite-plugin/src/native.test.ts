@@ -328,6 +328,8 @@ export async function loadPanorama() {
 `,
 			'node_modules/@null3d/engine/workers/gltf-worker.ts':
 				"export const worker = 'gltf-worker-code';\n",
+			'node_modules/@null3d/engine/host/worker.ts':
+				'export function installNativeWorkerScope() { globalThis.__hostInstalled = true; }\n',
 			'node_modules/@null3d/engine/workers/panorama-worker.ts':
 				"export const worker = 'panorama-worker-code';\n",
 			'node_modules/@null3d/engine/workers/sketch-worker.ts':
@@ -364,6 +366,10 @@ export default defineSketch(() => ({}));
 		expect(sketch).toContain('does not start the engine');
 		expect(worker).toContain('gltf-worker-code');
 		expect(worker).toContain('panorama-worker-code');
+		expect(worker).toContain('__hostInstalled');
+		expect(worker.indexOf('__hostInstalled')).toBeLessThan(
+			worker.indexOf('globalThis.__null3dWorkers'),
+		);
 		expect(worker).not.toContain('sketch-worker-code');
 		// Both core glue assets survive and are referenced by the sketch script.
 		const glues = filesIn(join(out, 'assets')).filter((name) => name.startsWith('null3d-'));

@@ -128,6 +128,10 @@ export class NativeCanvas implements HostCanvasLike {
 		return styled === undefined ? this.heightValue : cssPixels(styled, this.heightValue);
 	}
 
+	get isConnected(): boolean {
+		return true;
+	}
+
 	getContext(contextId: string, _options?: unknown): HostCanvasContextLike | null {
 		if (String(contextId).toLowerCase() !== 'webgpu')
 			throw new Error(

@@ -1019,6 +1019,7 @@ describe('native canvas', () => {
 				const canvas = api.createCanvas();
 				expect(canvas.width).toBe(300);
 				expect(canvas.height).toBe(150);
+				expect(canvas.isConnected).toBe(true);
 				const context = canvas.getContext('webgpu');
 				expect(context).not.toBeNull();
 				expect(canvas.getContext('webgpu')).toBe(context);

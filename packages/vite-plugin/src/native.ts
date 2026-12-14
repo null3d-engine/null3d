@@ -1360,6 +1360,30 @@ export async function nativeSketchEntrySource(
 	return lines.join('\n');
 }
 
+/** The engine host worker bootstrap, when the engine package in this build ships one. */
+function nativeHostWorkerBootstrap(state: NativeState): string | undefined {
+	const ids = [...state.workers.values(), ...state.tasks.values()];
+	for (const id of ids) {
+		const clean = id.split('?')[0] ?? id;
+		if (!/\/workers\/[^/]+\.[cm]?[jt]sx?$/.test(clean)) continue;
+		for (const relativePath of ['../host/worker.ts', '../host/worker.js']) {
+			const candidate = resolve(dirname(clean), relativePath);
+			if (existsSync(candidate)) return candidate;
+		}
+	}
+	const engine = join(state.root, 'node_modules', '@null3d', 'engine');
+	for (const relativePath of [
+		'src/host/worker.ts',
+		'lib/host/worker.js',
+		'host/worker.ts',
+		'host/worker.js',
+	]) {
+		const candidate = join(engine, relativePath);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
+}
+
 /** The plugin that the helper script's Vite build uses. */
 function nativeWorkerPlugin(state: NativeState): Plugin {
 	const virtual = '\0null3d-native-worker-entry';
@@ -1368,6 +1392,12 @@ function nativeWorkerPlugin(state: NativeState): Plugin {
 	const tasks = [...state.tasks];
 	const taskBase = `${state.assetBase}${state.workerScript}?task=`;
 	const lines: string[] = [];
+	const bootstrap = nativeHostWorkerBootstrap(state);
+	if (bootstrap !== undefined)
+		lines.push(
+			`import { installNativeWorkerScope as __null3dInstallNativeWorkerScope } from ${JSON.stringify(normalizePath(bootstrap))};`,
+		);
+	if (bootstrap !== undefined) lines.push('__null3dInstallNativeWorkerScope();');
 	lines.push('const __null3dWorkers = {');
 	for (const [key, id] of entries)
 		lines.push(`  ${JSON.stringify(key)}: () => import(${JSON.stringify(normalizePath(id))}),`);

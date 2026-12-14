@@ -3,7 +3,7 @@
 // implementations, and the tunnel that moves virtual MessagePorts through postToWorker and
 // postToMain. A port that a message transfers leaves this context and is rebuilt at the receiver.
 
-import { cloneValue } from './helpers.ts';
+import { cloneValue, HostImageBitmap } from './helpers.ts';
 import type {
 	HostBroadcastChannelLike,
 	HostErrorEventLike,
@@ -28,6 +28,17 @@ export interface TunnelPortMeta {
 	readonly peerId: string;
 }
 
+/** The metadata of one transferred ImageBitmap, with the buffer that carries its pixels. */
+interface TunnelBitmapMeta {
+	readonly id: string;
+	readonly width: number;
+	readonly height: number;
+	readonly format: string;
+	readonly byteOffset: number;
+	readonly byteLength: number;
+	readonly buffer: ArrayBuffer;
+}
+
 /** Where the tunnel sends its envelopes and registers the ports it receives. */
 export interface TunnelConnection {
 	post(data: unknown, transfer: HostTransferable[]): void;
@@ -41,6 +52,7 @@ export type DecodedTunnelMessage =
 
 const TUNNEL_MARKER = '__null3dHostTunnel';
 const PORT_DESCRIPTOR = '__null3dHostPort';
+const BITMAP_DESCRIPTOR = '__null3dHostBitmap';
 const PORT_NONCE = Math.random().toString(36).slice(2, 10);
 let nextPortId = 0;
 
@@ -89,11 +101,22 @@ function isPortDescriptor(value: unknown): value is Record<string, string> {
 	);
 }
 
+function isBitmapDescriptor(value: unknown): value is Record<string, string> {
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+	const keys = Object.keys(value);
+	return (
+		keys.length === 1 &&
+		keys[0] === BITMAP_DESCRIPTOR &&
+		typeof (value as Record<string, unknown>)[BITMAP_DESCRIPTOR] === 'string'
+	);
+}
+
 function isTunnelEnvelope(value: unknown): value is {
 	readonly [TUNNEL_MARKER]: 1;
 	readonly kind: 'message' | 'port';
 	readonly data: unknown;
 	readonly ports?: readonly TunnelPortMeta[];
+	readonly bitmaps?: readonly unknown[];
 	readonly target?: unknown;
 } {
 	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -101,15 +124,35 @@ function isTunnelEnvelope(value: unknown): value is {
 	return record[TUNNEL_MARKER] === 1 && (record.kind === 'message' || record.kind === 'port');
 }
 
-function replacePortReferences(
+const BITMAP_IDS = new WeakMap<HostImageBitmap, string>();
+function bitmapIdOf(bitmap: HostImageBitmap): string {
+	let id = BITMAP_IDS.get(bitmap);
+	if (id === undefined) {
+		id = makePortId();
+		BITMAP_IDS.set(bitmap, id);
+	}
+	return id;
+}
+function bitmapIdsFor(bitmap: HostImageBitmap): string | undefined {
+	return BITMAP_IDS.get(bitmap);
+}
+
+function replaceTransferReferences(
 	value: unknown,
-	ids: ReadonlySet<string>,
+	portIds: ReadonlySet<string>,
+	bitmapIds: ReadonlySet<string>,
 	seen: Map<object, unknown>,
 ): unknown {
 	if (value instanceof LocalMessagePort) {
-		if (!ids.has(value.id))
+		if (!portIds.has(value.id))
 			throw new Error('A MessagePort in a message must be listed in its transfer list.');
 		return { [PORT_DESCRIPTOR]: value.id };
+	}
+	if (value instanceof HostImageBitmap) {
+		const id = bitmapIdsFor(value);
+		if (id === undefined || !bitmapIds.has(id))
+			throw new Error('An ImageBitmap in a message must be listed in its transfer list.');
+		return { [BITMAP_DESCRIPTOR]: id };
 	}
 	if (value === null || typeof value !== 'object') return value;
 	if (
@@ -126,7 +169,7 @@ function replacePortReferences(
 		const outRecord = out as unknown as Record<string, unknown>;
 		const source = value as unknown as Record<string, unknown>;
 		for (const key of Object.keys(value)) {
-			outRecord[key] = replacePortReferences(source[key], ids, seen);
+			outRecord[key] = replaceTransferReferences(source[key], portIds, bitmapIds, seen);
 		}
 		return out;
 	}
@@ -134,13 +177,16 @@ function replacePortReferences(
 		const out = new Map();
 		seen.set(value, out);
 		for (const [key, entry] of value)
-			out.set(replacePortReferences(key, ids, seen), replacePortReferences(entry, ids, seen));
+			out.set(
+				replaceTransferReferences(key, portIds, bitmapIds, seen),
+				replaceTransferReferences(entry, portIds, bitmapIds, seen),
+			);
 		return out;
 	}
 	if (value instanceof Set) {
 		const out = new Set();
 		seen.set(value, out);
-		for (const entry of value) out.add(replacePortReferences(entry, ids, seen));
+		for (const entry of value) out.add(replaceTransferReferences(entry, portIds, bitmapIds, seen));
 		return out;
 	}
 	const proto = Object.getPrototypeOf(value);
@@ -148,7 +194,8 @@ function replacePortReferences(
 		const out = proto === null ? Object.create(null) : {};
 		seen.set(value, out);
 		const source = value as Record<string, unknown>;
-		for (const key of Object.keys(source)) out[key] = replacePortReferences(source[key], ids, seen);
+		for (const key of Object.keys(source))
+			out[key] = replaceTransferReferences(source[key], portIds, bitmapIds, seen);
 		return out;
 	}
 	return value;
@@ -157,6 +204,7 @@ function replacePortReferences(
 function replaceIncomingPorts(
 	value: unknown,
 	ports: ReadonlyMap<string, LocalMessagePort>,
+	bitmaps: ReadonlyMap<string, HostImageBitmap>,
 	seen: Map<object, unknown>,
 ): unknown {
 	if (isPortDescriptor(value)) {
@@ -165,6 +213,13 @@ function replaceIncomingPorts(
 		if (port === undefined)
 			throw new Error('A transferred MessagePort is missing from its message.');
 		return port;
+	}
+	if (isBitmapDescriptor(value)) {
+		const id = value[BITMAP_DESCRIPTOR] as string;
+		const bitmap = bitmaps.get(id);
+		if (bitmap === undefined)
+			throw new Error('A transferred ImageBitmap is missing from its message.');
+		return bitmap;
 	}
 	if (value === null || typeof value !== 'object') return value;
 	if (
@@ -179,7 +234,7 @@ function replaceIncomingPorts(
 		seen.set(value, value);
 		const record = value as unknown as Record<string, unknown>;
 		for (const key of Object.keys(value)) {
-			record[key] = replaceIncomingPorts(record[key], ports, seen);
+			record[key] = replaceIncomingPorts(record[key], ports, bitmaps, seen);
 		}
 		return value;
 	}
@@ -187,13 +242,16 @@ function replaceIncomingPorts(
 		const out = new Map();
 		seen.set(value, out);
 		for (const [key, entry] of value)
-			out.set(replaceIncomingPorts(key, ports, seen), replaceIncomingPorts(entry, ports, seen));
+			out.set(
+				replaceIncomingPorts(key, ports, bitmaps, seen),
+				replaceIncomingPorts(entry, ports, bitmaps, seen),
+			);
 		return out;
 	}
 	if (value instanceof Set) {
 		const out = new Set();
 		seen.set(value, out);
-		for (const entry of value) out.add(replaceIncomingPorts(entry, ports, seen));
+		for (const entry of value) out.add(replaceIncomingPorts(entry, ports, bitmaps, seen));
 		return out;
 	}
 	const proto = Object.getPrototypeOf(value);
@@ -201,7 +259,7 @@ function replaceIncomingPorts(
 		seen.set(value, value);
 		const record = value as Record<string, unknown>;
 		for (const key of Object.keys(record))
-			record[key] = replaceIncomingPorts(record[key], ports, seen);
+			record[key] = replaceIncomingPorts(record[key], ports, bitmaps, seen);
 		return value;
 	}
 	return value;
@@ -211,6 +269,7 @@ interface EncodedPayload {
 	readonly data: unknown;
 	readonly transfer: HostTransferable[];
 	readonly ports: TunnelPortMeta[];
+	readonly bitmaps: TunnelBitmapMeta[];
 }
 
 function encodePayload(
@@ -219,23 +278,65 @@ function encodePayload(
 	connection: TunnelConnection,
 ): EncodedPayload {
 	const localPorts: LocalMessagePort[] = [];
+	const localBitmaps: HostImageBitmap[] = [];
 	const hookTransfer: HostTransferable[] = [];
 	for (const item of transfer) {
 		if (item instanceof LocalMessagePort) localPorts.push(item);
+		else if (item instanceof HostImageBitmap) localBitmaps.push(item);
 		else hookTransfer.push(item);
 	}
-	if (localPorts.length === 0) return { data: message, transfer, ports: [] };
+	if (localPorts.length === 0 && localBitmaps.length === 0)
+		return { data: message, transfer, ports: [], bitmaps: [] };
 	if (new Set(localPorts).size !== localPorts.length)
 		throw new Error('A MessagePort may be transferred only once.');
+	if (new Set(localBitmaps).size !== localBitmaps.length)
+		throw new Error('An ImageBitmap may be transferred only once.');
 	const ports: TunnelPortMeta[] = [];
-	const ids = new Set<string>();
+	const portIds = new Set<string>();
 	for (const port of localPorts) {
 		const meta = port.prepareTransfer(connection);
 		ports.push(meta);
-		ids.add(meta.id);
+		portIds.add(meta.id);
 	}
-	const data = replacePortReferences(message, ids, new Map());
-	return { data, transfer: hookTransfer, ports };
+	const bitmaps: TunnelBitmapMeta[] = [];
+	const bitmapIds = new Set<string>();
+	const addedBuffers = new Set<ArrayBuffer>(
+		hookTransfer.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer),
+	);
+	for (const bitmap of localBitmaps) {
+		if (bitmap.isClosed) throw new Error('A closed ImageBitmap cannot be transferred.');
+		const view = bitmap.data;
+		if (view === undefined) throw new Error('The ImageBitmap has no pixels.');
+		let buffer: ArrayBuffer;
+		let byteOffset = view.byteOffset;
+		let byteLength = view.byteLength;
+		if (view.buffer instanceof ArrayBuffer) buffer = view.buffer;
+		else {
+			const copy = new Uint8Array(view.byteLength);
+			copy.set(view);
+			buffer = copy.buffer;
+			byteOffset = 0;
+			byteLength = copy.byteLength;
+		}
+		if (!addedBuffers.has(buffer)) {
+			hookTransfer.push(buffer);
+			addedBuffers.add(buffer);
+		}
+		const id = bitmapIdOf(bitmap);
+		bitmapIds.add(id);
+		bitmaps.push({
+			id,
+			width: bitmap.width,
+			height: bitmap.height,
+			format: bitmap.format,
+			byteOffset,
+			byteLength,
+			buffer,
+		});
+		bitmap.close();
+	}
+	const data = replaceTransferReferences(message, portIds, bitmapIds, new Map());
+	return { data, transfer: hookTransfer, ports, bitmaps };
 }
 
 function envelope(
@@ -248,6 +349,7 @@ function envelope(
 		kind,
 		data: payload.data,
 		...(payload.ports.length > 0 ? { ports: payload.ports } : {}),
+		...(payload.bitmaps.length > 0 ? { bitmaps: payload.bitmaps } : {}),
 		...(target !== undefined ? { target } : {}),
 	};
 }
@@ -260,7 +362,7 @@ export function postTunnelMessage(
 ): void {
 	const transfer = normalizeTransfer(transferOrOptions);
 	const payload = encodePayload(message, transfer, connection);
-	if (payload.ports.length === 0) {
+	if (payload.ports.length === 0 && payload.bitmaps.length === 0) {
 		connection.post(payload.data, payload.transfer);
 		return;
 	}
@@ -302,7 +404,28 @@ export function decodeTunnelMessage(
 			connection.register(port);
 		}
 	}
-	const payload = replaceIncomingPorts(data.data, ports, new Map());
+	const bitmaps = new Map<string, HostImageBitmap>();
+	if (data.bitmaps !== undefined) {
+		if (!Array.isArray(data.bitmaps))
+			throw new Error('The native host tunnel received an invalid bitmap list.');
+		for (const raw of data.bitmaps) {
+			if (
+				raw === null ||
+				typeof raw !== 'object' ||
+				typeof raw.id !== 'string' ||
+				typeof raw.width !== 'number' ||
+				typeof raw.height !== 'number' ||
+				typeof raw.format !== 'string' ||
+				typeof raw.byteOffset !== 'number' ||
+				typeof raw.byteLength !== 'number' ||
+				!(raw.buffer instanceof ArrayBuffer)
+			)
+				throw new Error('The native host tunnel received invalid bitmap metadata.');
+			const pixels = new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength);
+			bitmaps.set(raw.id, new HostImageBitmap(raw.width, raw.height, pixels, raw.format));
+		}
+	}
+	const payload = replaceIncomingPorts(data.data, ports, bitmaps, new Map());
 	if (data.kind === 'port') {
 		if (typeof data.target !== 'string')
 			throw new Error('The native host tunnel received a port message without a target.');

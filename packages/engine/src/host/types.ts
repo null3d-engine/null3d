@@ -69,6 +69,7 @@ export interface HostCanvasLike {
 	readonly style: HostCanvasStyle;
 	readonly clientWidth: number;
 	readonly clientHeight: number;
+	readonly isConnected: boolean;
 	getContext(contextId: string, options?: unknown): HostCanvasContextLike | null;
 	getBoundingClientRect(): HostCanvasRectLike;
 	addEventListener(type: string, listener: (event: unknown) => void, options?: unknown): void;
