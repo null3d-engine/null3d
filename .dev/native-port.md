@@ -571,8 +571,13 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   `createRenderPipeline`, `createRenderPipelineAsync`, `createComputePipeline`,
   `createComputePipelineAsync`, `createCommandEncoder`, `pushErrorScope`, `popErrorScope` and
   `destroy`.
-- `queue.writeBuffer`, `queue.writeTexture` and `queue.submit`; buffer `mapAsync`,
-  `getMappedRange`, `unmap` and `destroy`; texture `createView` and `destroy`.
+- `queue.writeBuffer`, `queue.writeTexture`, `queue.copyExternalImageToTexture`,
+  `queue.onSubmittedWorkDone` and `queue.submit`; buffer `mapAsync`, `getMappedRange`, `unmap` and
+  `destroy`; texture `createView` and `destroy`; query sets through `device.createQuerySet` and
+  `querySet.destroy`. `copyExternalImageToTexture` reads decoded bitmap objects with RGBA or BGRA
+  bytes, source and destination origins, mip level, copy size and optional vertical flip, and
+  converts channel order for RGBA8 and BGRA8 destination textures. `onSubmittedWorkDone` resolves
+  through the event loop after the queue work completes.
 - Bind group layouts with buffer, sampler, texture and storage texture entries; pipeline layouts
   from layout objects; samplers; bind groups with buffer ranges, samplers, texture views and
   dynamic offsets.
@@ -582,11 +587,12 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   count, mask and alpha-to-coverage. Compute pipelines with automatic or object layout, entry point
   and constants. `getBindGroupLayout` on render and compute pipelines.
 - Command encoders with render passes (color and depth stencil attachments, load and store
-  operations, clear values, resolve targets and depth slices) and compute passes. Render passes set
-  pipelines, bind groups, vertex and index buffers, viewport, scissor, blend constant and stencil
-  reference, and record draws, indexed draws and indirect draws. Compute passes set pipelines and
-  bind groups and record dispatches, including indirect dispatches. Encoders copy buffers and
-  textures, clear buffers and finish command buffers for queue submission.
+  operations, clear values, resolve targets, depth slices and timestamp writes) and compute passes
+  with timestamp writes. Render passes set pipelines, bind groups, vertex and index buffers,
+  viewport, scissor, blend constant and stencil reference, and record draws, indexed draws and
+  indirect draws. Compute passes set pipelines and bind groups and record dispatches, including
+  indirect dispatches. Encoders copy buffers and textures, clear buffers, resolve query sets into
+  buffers and finish command buffers for queue submission.
 - Error scopes for validation, out-of-memory and internal errors. `popErrorScope` resolves with
   null when the scope is clean and with the matching GPU error object otherwise. The
   `GPUValidationError`, `GPUOutOfMemoryError`, `GPUInternalError`, `GPUPipelineError`,
@@ -617,9 +623,8 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   surface generation changes on pause, release and window replacement; the bridge rebuilds a stale
   Dawn surface and the canvas revalidates its configuration on the next use.
 
-The rest of the list above is open: there are no WGSL language feature entries, query sets or
-timestamp writes, `queue.copyExternalImageToTexture`, `queue.onSubmittedWorkDone`, render bundles,
-external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
+The rest of the list above is open: there are no WGSL language feature entries, `queue.writeTimestamp`,
+`occlusionQuerySet`, render bundles, external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
 into the host before writing; it applies the WebGPU element units for typed-array offsets, but later
 work should avoid the copy on the upload path. Mapped ranges check alignment, bounds and overlaps;
 `unmap` and `destroy` detach their `ArrayBuffer` views, transferring a mapped range view throws a

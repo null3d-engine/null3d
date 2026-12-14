@@ -2584,6 +2584,17 @@ async function runWebGpuTests() {
 	);
 	readBuffer.unmap();
 	readBuffer.destroy();
+	let workDoneSettled = false;
+	const submittedWorkDone = device.queue.onSubmittedWorkDone().then((value) => {
+		workDoneSettled = true;
+		return value;
+	});
+	check(submittedWorkDone instanceof Promise, 'onSubmittedWorkDone did not return a Promise');
+	check(!workDoneSettled, 'onSubmittedWorkDone settled synchronously');
+	check(
+		(await submittedWorkDone) === undefined,
+		'onSubmittedWorkDone did not resolve with undefined',
+	);
 	const destroyedMap = await readBuffer.mapAsync(GPUMapMode.READ).then(
 		() => null,
 		(error) => error,
@@ -3345,6 +3356,255 @@ async function runWebGpuTests() {
 	uploadReadback.unmap();
 	uploadReadback.destroy();
 	uploadTexture.destroy();
+
+	// External image copies from decoded bitmap objects.
+	{
+		const externalTexture = device.createTexture({
+			size: [4, 2, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		device.queue.writeTexture(
+			{ texture: externalTexture },
+			new Uint8Array(32).fill(7),
+			{ offset: 0, bytesPerRow: 16, rowsPerImage: 2 },
+			{ width: 4, height: 2, depthOrArrayLayers: 1 },
+		);
+		const bitmap = {
+			width: 3,
+			height: 2,
+			format: 'rgba8',
+			data: new Uint8ClampedArray([
+				1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+			]),
+		};
+		device.queue.copyExternalImageToTexture(
+			{ source: bitmap, origin: { x: 1, y: 0 } },
+			{ texture: externalTexture, mipLevel: 0, origin: { x: 1, y: 1, z: 0 } },
+			[2, 1],
+		);
+		const copyReadback = device.createBuffer({
+			size: 512,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const copyEncoder = device.createCommandEncoder();
+		copyEncoder.copyTextureToBuffer(
+			{ texture: externalTexture },
+			{ buffer: copyReadback, bytesPerRow: 256, rowsPerImage: 2 },
+			[4, 2],
+		);
+		device.queue.submit([copyEncoder.finish()]);
+		await copyReadback.mapAsync(GPUMapMode.READ);
+		const copied = new Uint8Array(copyReadback.getMappedRange());
+		check(
+			copied[0] === 7 &&
+				copied[3] === 7 &&
+				copied[12] === 7 &&
+				copied[15] === 7 &&
+				copied[256] === 7 &&
+				copied[260] === 5 &&
+				copied[261] === 6 &&
+				copied[262] === 7 &&
+				copied[263] === 8 &&
+				copied[264] === 9 &&
+				copied[265] === 10 &&
+				copied[266] === 11 &&
+				copied[267] === 12 &&
+				copied[268] === 7 &&
+				copied[271] === 7,
+			`the external image copy bytes differ: ${Array.from(copied.slice(256, 272))}`,
+		);
+		copyReadback.unmap();
+		copyReadback.destroy();
+		externalTexture.destroy();
+		const bgraSource = {
+			width: 1,
+			height: 1,
+			format: 'bgra8',
+			data: new Uint8ClampedArray([10, 20, 30, 40]),
+		};
+		const bgraTexture = device.createTexture({
+			size: [2, 1, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		device.queue.copyExternalImageToTexture(
+			{ source: bgraSource },
+			{ texture: bgraTexture },
+			[1, 1],
+		);
+		const bgraReadback = device.createBuffer({
+			size: 256,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const bgraEncoder = device.createCommandEncoder();
+		bgraEncoder.copyTextureToBuffer(
+			{ texture: bgraTexture },
+			{ buffer: bgraReadback, bytesPerRow: 256, rowsPerImage: 1 },
+			[1, 1],
+		);
+		device.queue.submit([bgraEncoder.finish()]);
+		await bgraReadback.mapAsync(GPUMapMode.READ);
+		const bgraBytes = new Uint8Array(bgraReadback.getMappedRange());
+		check(
+			bgraBytes[0] === 30 && bgraBytes[1] === 20 && bgraBytes[2] === 10 && bgraBytes[3] === 40,
+			'the BGRA external image copy was not swapped to RGBA',
+		);
+		bgraReadback.unmap();
+		bgraReadback.destroy();
+		bgraTexture.destroy();
+		const noCopyTexture = device.createTexture({
+			size: [1, 1, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.TEXTURE_BINDING,
+		});
+		expectThrows(
+			() =>
+				device.queue.copyExternalImageToTexture(
+					{ source: bgraSource },
+					{ texture: noCopyTexture },
+					[1, 1],
+				),
+			'COPY_DST',
+		);
+		expectThrows(
+			() =>
+				device.queue.copyExternalImageToTexture(
+					{ source: bgraSource },
+					{ texture: bgraTexture },
+					[2, 1],
+				),
+			'outside the image',
+		);
+		expectThrows(
+			() =>
+				device.queue.copyExternalImageToTexture(
+					{ source: { width: 1, height: 1, data: new Uint8Array(3) } },
+					{ texture: bgraTexture },
+					[1, 1],
+				),
+			'pixels do not match',
+		);
+		noCopyTexture.destroy();
+	}
+
+	// Query sets and timestamp writes, when the adapter offers timestamps.
+	if (adapter.features.has('timestamp-query')) {
+		const timestampAdapter = await gpu.requestAdapter({ featureLevel: 'compatibility' });
+		check(timestampAdapter !== null, 'no adapter for timestamp queries');
+		const timestampDevice = await timestampAdapter.requestDevice({
+			requiredFeatures: ['timestamp-query'],
+		});
+		check(
+			timestampDevice.features.has('timestamp-query'),
+			'the timestamp device lacks timestamp-query',
+		);
+		const querySet = timestampDevice.createQuerySet({
+			label: 'timer',
+			type: 'timestamp',
+			count: 4,
+		});
+		check(
+			querySet.label === 'timer' && querySet.type === 'timestamp' && querySet.count === 4,
+			'the query set properties differ',
+		);
+		const resolveBuffer = timestampDevice.createBuffer({
+			size: 32,
+			usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+		});
+		const stampReadback = timestampDevice.createBuffer({
+			size: 32,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const stampTarget = timestampDevice.createTexture({
+			size: [1, 1, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.RENDER_ATTACHMENT,
+		});
+		timestampDevice.pushErrorScope('validation');
+		const stampEncoder = timestampDevice.createCommandEncoder();
+		const stampPass = stampEncoder.beginRenderPass({
+			colorAttachments: [
+				{
+					view: stampTarget.createView(),
+					clearValue: [0, 0, 0, 1],
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+			timestampWrites: {
+				querySet,
+				beginningOfPassWriteIndex: 0,
+				endOfPassWriteIndex: 1,
+			},
+		});
+		stampPass.end();
+		const stampCompute = stampEncoder.beginComputePass({
+			timestampWrites: {
+				querySet,
+				beginningOfPassWriteIndex: 2,
+				endOfPassWriteIndex: 3,
+			},
+		});
+		stampCompute.end();
+		stampEncoder.resolveQuerySet(querySet, 0, 4, resolveBuffer, 0);
+		stampEncoder.copyBufferToBuffer(resolveBuffer, 0, stampReadback, 0, 32);
+		timestampDevice.queue.submit([stampEncoder.finish()]);
+		const stampError = await timestampDevice.popErrorScope();
+		check(
+			stampError === null,
+			`the timestamp pass reported a validation error: ${stampError?.message}`,
+		);
+		await timestampDevice.queue.onSubmittedWorkDone();
+		await stampReadback.mapAsync(GPUMapMode.READ);
+		const stampWords = new Uint32Array(stampReadback.getMappedRange());
+		check(
+			stampWords.some((word) => word !== 0),
+			'resolveQuerySet wrote no timestamp words',
+		);
+		stampReadback.unmap();
+		stampReadback.destroy();
+		resolveBuffer.destroy();
+		stampTarget.destroy();
+		querySet.destroy();
+		expectThrows(
+			() => timestampDevice.createQuerySet({ type: 'timestamp', count: 0 }),
+			'at least one query',
+		);
+		expectThrows(
+			() => timestampDevice.createQuerySet({ type: 'bogus', count: 1 }),
+			'query set type',
+		);
+		const missingWrites = timestampDevice.createCommandEncoder();
+		expectThrows(
+			() =>
+				missingWrites.beginComputePass({
+					timestampWrites: { beginningOfPassWriteIndex: 0 },
+				}),
+			'needs a querySet',
+		);
+		const wrongDeviceQuerySet = timestampDevice.createQuerySet({
+			type: 'timestamp',
+			count: 1,
+		});
+		const otherEncoder = device.createCommandEncoder();
+		expectThrows(
+			() =>
+				otherEncoder.resolveQuerySet(
+					wrongDeviceQuerySet,
+					0,
+					1,
+					device.createBuffer({
+						size: 8,
+						usage: GPUBufferUsage.QUERY_RESOLVE,
+					}),
+					0,
+				),
+			'another device',
+		);
+		wrongDeviceQuerySet.destroy();
+		timestampDevice.destroy();
+	}
 
 	// A cleared canvas texture can be submitted and copied back on the windowless host.
 	canvasContext.resize(8, 8);

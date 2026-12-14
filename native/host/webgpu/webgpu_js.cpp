@@ -33,6 +33,7 @@ enum class HolderKind : uint8_t {
 	Buffer,
 	Texture,
 	TextureView,
+	QuerySet,
 	ShaderModule,
 	RenderPipeline,
 	Queue,
@@ -110,6 +111,11 @@ struct TextureHolder {
 struct TextureViewHolder {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<TextureView> view;
+};
+
+struct QuerySetHolder {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<QuerySet> query_set;
 };
 
 struct ShaderModuleHolder {
@@ -743,6 +749,8 @@ JSValueRef DeviceCreateComputePipeline(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef DeviceCreateComputePipelineAsync(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+
 JSValueRef DeviceCreateCommandEncoder(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef DevicePushErrorScope(
@@ -754,6 +762,8 @@ JSValueRef GetRenderPipelineBindGroupLayout(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef GetComputePipelineBindGroupLayout(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+
 
 JSValueRef EncoderBeginRenderPass(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
@@ -769,6 +779,7 @@ JSValueRef EncoderCopyTextureToTexture(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef EncoderClearBuffer(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
 JSValueRef EncoderFinish(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
@@ -823,6 +834,17 @@ JSValueRef CanvasResize(
 JSValueRef CanvasGetConfiguration(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
+JSValueRef DeviceCreateQuerySet(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QuerySetDestroy(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueOnSubmittedWorkDone(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueCopyExternalImageToTexture(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderResolveQuerySet(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
 JSClassRef GpuClass() {
 	static const JSStaticFunction functions[] = {
 		{"requestAdapter", &GpuRequestAdapter, kJSPropertyAttributeNone},
@@ -868,6 +890,7 @@ JSClassRef DeviceClass() {
 		{"createRenderPipelineAsync", &DeviceCreateRenderPipelineAsync, kJSPropertyAttributeNone},
 		{"createComputePipeline", &DeviceCreateComputePipeline, kJSPropertyAttributeNone},
 		{"createComputePipelineAsync", &DeviceCreateComputePipelineAsync, kJSPropertyAttributeNone},
+		{"createQuerySet", &DeviceCreateQuerySet, kJSPropertyAttributeNone},
 		{"createCommandEncoder", &DeviceCreateCommandEncoder, kJSPropertyAttributeNone},
 		{"pushErrorScope", &DevicePushErrorScope, kJSPropertyAttributeNone},
 		{"popErrorScope", &DevicePopErrorScope, kJSPropertyAttributeNone},
@@ -934,6 +957,21 @@ JSClassRef TextureViewClass() {
 	return cls;
 }
 
+JSClassRef QuerySetClass() {
+	static const JSStaticFunction functions[] = {
+		{"destroy", &QuerySetDestroy, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUQuerySet";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
 JSClassRef ShaderModuleClass() {
 	static JSClassRef cls = [] {
 		JSClassDefinition definition = kJSClassDefinitionEmpty;
@@ -963,6 +1001,8 @@ JSClassRef QueueClass() {
 	static const JSStaticFunction functions[] = {
 		{"writeBuffer", &QueueWriteBuffer, kJSPropertyAttributeNone},
 		{"writeTexture", &QueueWriteTexture, kJSPropertyAttributeNone},
+		{"copyExternalImageToTexture", &QueueCopyExternalImageToTexture, kJSPropertyAttributeNone},
+		{"onSubmittedWorkDone", &QueueOnSubmittedWorkDone, kJSPropertyAttributeNone},
 		{"submit", &QueueSubmit, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
@@ -1070,6 +1110,7 @@ JSClassRef CommandEncoderClass() {
 		{"copyTextureToBuffer", &EncoderCopyTextureToBuffer, kJSPropertyAttributeNone},
 		{"copyTextureToTexture", &EncoderCopyTextureToTexture, kJSPropertyAttributeNone},
 		{"clearBuffer", &EncoderClearBuffer, kJSPropertyAttributeNone},
+		{"resolveQuerySet", &EncoderResolveQuerySet, kJSPropertyAttributeNone},
 		{"finish", &EncoderFinish, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
@@ -1380,6 +1421,61 @@ bool ReadTextureViewObject(
 	std::shared_ptr<TextureViewHolder> holder;
 	if (!GetHolder(context, object, HolderKind::TextureView, &holder, exception)) return false;
 	*out = holder->view;
+	return true;
+}
+
+bool ReadQuerySetObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<QuerySet>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUQuerySet");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<QuerySetHolder> holder;
+	if (!GetHolder(context, object, HolderKind::QuerySet, &holder, exception)) return false;
+	if (!holder->query_set) {
+		ThrowError(context, exception, "the query set is not active");
+		return false;
+	}
+	*out = holder->query_set;
+	return true;
+}
+
+bool ParseTimestampWrites(
+	JSContextRef context, JSValueRef value,
+	std::optional<PassTimestampWritesDesc>* out, JSValueRef* exception) {
+	out->reset();
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "timestampWrites must be an object");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	PassTimestampWritesDesc descriptor;
+	JSValueRef query_set = nullptr;
+	if (!GetProperty(context, object, "querySet", &query_set, exception)) return false;
+	if (IsUndefinedOrNull(context, query_set)) {
+		ThrowTypeError(context, exception, "timestampWrites needs a querySet");
+		return false;
+	}
+	if (!ReadQuerySetObject(context, query_set, &descriptor.query_set, exception)) return false;
+	for (const auto& field : {
+			 std::pair<const char*, std::optional<uint32_t>*>{
+				 "beginningOfPassWriteIndex", &descriptor.beginning_index},
+			 std::pair<const char*, std::optional<uint32_t>*>{
+				 "endOfPassWriteIndex", &descriptor.ending_index},
+		 }) {
+		JSValueRef index_value = nullptr;
+		if (!GetProperty(context, object, field.first, &index_value, exception)) return false;
+		if (IsUndefinedOrNull(context, index_value)) continue;
+		uint32_t index = 0;
+		if (!ReadUint32(context, index_value, field.first, &index, exception)) return false;
+		*field.second = index;
+	}
+	*out = std::move(descriptor);
 	return true;
 }
 
@@ -2945,6 +3041,26 @@ JSObjectRef MakeTextureViewObject(
 	return object;
 }
 
+JSObjectRef MakeQuerySetObject(
+	EventLoop& loop, const std::shared_ptr<QuerySet>& query_set, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	auto holder = std::make_shared<QuerySetHolder>();
+	holder->loop = &loop;
+	holder->query_set = query_set;
+	JSObjectRef object = MakeObject(
+		context, QuerySetClass(),
+		new ObjectHolder<std::shared_ptr<QuerySetHolder>>(HolderKind::QuerySet, holder));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", query_set->label(), exception) ||
+		!SetStringProperty(
+			context, object, "type",
+			query_set->type() == WGPUQueryType_Timestamp ? "timestamp" : "occlusion", exception) ||
+		!SetNumberProperty(context, object, "count", query_set->count(), exception)) {
+		return nullptr;
+	}
+	return object;
+}
+
 JSObjectRef MakeShaderModuleObject(
 	EventLoop& loop, const std::shared_ptr<ShaderModule>& module, JSValueRef* exception) {
 	JSContextRef context = loop.context();
@@ -4409,6 +4525,13 @@ bool ParseRenderPassDesc(
 		}
 		out->depth_stencil = attachment;
 	}
+	JSValueRef timestamp_writes = nullptr;
+	if (!GetProperty(context, object, "timestampWrites", &timestamp_writes, exception)) {
+		return false;
+	}
+	if (!ParseTimestampWrites(context, timestamp_writes, &out->timestamp_writes, exception)) {
+		return false;
+	}
 	return true;
 }
 
@@ -4607,6 +4730,73 @@ JSValueRef DeviceCreateComputePipelineAsync(
 	return promise->promise;
 }
 
+JSValueRef DeviceCreateQuerySet(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef descriptor = ToObject(context, Arg(context, argc, argv, 0), "query set", exception);
+	if (descriptor == nullptr) return JSValueMakeUndefined(context);
+	QuerySetDescriptor query_set;
+	if (!ReadPropertyString(context, descriptor, "label", &query_set.label, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef type_value = nullptr;
+	if (!GetProperty(context, descriptor, "type", &type_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string type_name;
+	if (IsUndefinedOrNull(context, type_value) ||
+		!ReadString(context, type_value, &type_name, exception)) {
+		if (exception == nullptr || *exception == nullptr) {
+			ThrowTypeError(context, exception, "a query set needs a type");
+		}
+		return JSValueMakeUndefined(context);
+	}
+	if (type_name == "timestamp") query_set.type = WGPUQueryType_Timestamp;
+	else if (type_name == "occlusion") query_set.type = WGPUQueryType_Occlusion;
+	else {
+		ThrowTypeError(context, exception, "unknown query set type " + type_name);
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef count_value = nullptr;
+	if (!GetProperty(context, descriptor, "count", &count_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (IsUndefinedOrNull(context, count_value) ||
+		!ReadUint32(context, count_value, "query count", &query_set.count, exception)) {
+		if (exception == nullptr || *exception == nullptr) {
+			ThrowTypeError(context, exception, "a query set needs a count");
+		}
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto created = holder->device->CreateQuerySet(query_set, &error);
+	if (!created) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the query set") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeQuerySetObject(*holder->loop, created, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+JSValueRef QuerySetDestroy(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<QuerySetHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::QuerySet, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->query_set) holder->query_set->Destroy();
+	return JSValueMakeUndefined(context);
+}
 JSValueRef DeviceCreateCommandEncoder(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -4837,6 +5027,236 @@ JSValueRef QueueSubmit(
 	return JSValueMakeUndefined(context);
 }
 
+JSValueRef QueueOnSubmittedWorkDone(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<QueueHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Queue, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the queue is not active");
+		return JSValueMakeUndefined(context);
+	}
+	EventLoop& loop = *holder->loop;
+	auto promise = MakePromise(loop, exception);
+	if (!promise) return JSValueMakeUndefined(context);
+	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	std::string error;
+	holder->device->OnSubmittedWorkDone(
+		[weak_loop, promise](WGPUQueueWorkDoneStatus status, std::string message) {
+			std::shared_ptr<EventLoop> target = weak_loop.lock();
+			if (!target) return;
+			target->Post([target, promise, status, message = std::move(message)]() mutable {
+				if (status == WGPUQueueWorkDoneStatus_Success) {
+					SettlePromise(*target, promise, true, JSValueMakeUndefined(target->context()));
+					return;
+				}
+				RejectPromise(
+					*target, promise,
+					message.empty()
+						? std::string(status == WGPUQueueWorkDoneStatus_CallbackCancelled
+							  ? "the queue work was cancelled"
+							  : "the queue work failed")
+						: message);
+			});
+		},
+		&error);
+	if (!error.empty()) RejectPromiseType(loop, promise, error);
+	return promise->promise;
+}
+JSValueRef QueueCopyExternalImageToTexture(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<QueueHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Queue, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the queue is not active");
+		return JSValueMakeUndefined(context);
+	}
+	if (argc < 3) {
+		ThrowTypeError(
+			context, exception,
+			"copyExternalImageToTexture needs a source, destination and copy size");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef source_object = ToObject(context, argv[0], "external image", exception);
+	if (source_object == nullptr) return JSValueMakeUndefined(context);
+	JSValueRef image_value = nullptr;
+	if (!GetProperty(context, source_object, "source", &image_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (IsUndefinedOrNull(context, image_value) || !JSValueIsObject(context, image_value)) {
+		ThrowTypeError(context, exception, "copyExternalImageToTexture needs an image source");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef image = JSValueToObject(context, image_value, exception);
+	if (image == nullptr) return JSValueMakeUndefined(context);
+	uint32_t image_width = 0;
+	uint32_t image_height = 0;
+	JSValueRef width_value = nullptr;
+	JSValueRef height_value = nullptr;
+	if (!GetProperty(context, image, "width", &width_value, exception) ||
+		!GetProperty(context, image, "height", &height_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (IsUndefinedOrNull(context, width_value) || IsUndefinedOrNull(context, height_value) ||
+		!ReadUint32(context, width_value, "image width", &image_width, exception) ||
+		!ReadUint32(context, height_value, "image height", &image_height, exception)) {
+		if (exception == nullptr || *exception == nullptr) {
+			ThrowTypeError(context, exception, "the image source needs a width and height");
+		}
+		return JSValueMakeUndefined(context);
+	}
+	if (image_width == 0 || image_height == 0) {
+		ThrowError(context, exception, "the image source has no pixels");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef data_value = nullptr;
+	if (!GetProperty(context, image, "data", &data_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint8_t> pixels;
+	if (!ReadByteData(*holder->loop, data_value, &pixels, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	const uint64_t expected_pixels = static_cast<uint64_t>(image_width) * image_height * 4;
+	if (expected_pixels != pixels.size()) {
+		ThrowError(context, exception, "the image pixels do not match its size");
+		return JSValueMakeUndefined(context);
+	}
+	std::string image_format = "rgba8";
+	JSValueRef format_value = nullptr;
+	if (!GetProperty(context, image, "format", &format_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!IsUndefinedOrNull(context, format_value)) {
+		if (!ReadString(context, format_value, &image_format, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (image_format != "rgba8" && image_format != "rgba8-srgb" && image_format != "bgra8") {
+			ThrowTypeError(context, exception, "unknown image format " + image_format);
+			return JSValueMakeUndefined(context);
+		}
+	}
+	const bool source_bgra = image_format == "bgra8";
+	uint32_t source_x = 0;
+	uint32_t source_y = 0;
+	uint32_t source_z = 0;
+	JSValueRef origin_value = nullptr;
+	if (!GetProperty(context, source_object, "origin", &origin_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!ReadOrigin3D(
+			context, origin_value, &source_x, &source_y, &source_z, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (source_z != 0) {
+		ThrowTypeError(context, exception, "the external image origin z must be zero");
+		return JSValueMakeUndefined(context);
+	}
+	bool flip_y = false;
+	if (!ReadBoolProperty(context, source_object, "flipY", false, &flip_y, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	TexelCopyTextureInfoDesc destination;
+	if (!ParseTexelCopyTextureInfo(context, argv[1], &destination, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!destination.texture) {
+		ThrowTypeError(context, exception, "the destination texture is missing");
+		return JSValueMakeUndefined(context);
+	}
+	Extent3DDesc copy_size;
+	if (!ReadExtent3D(context, argv[2], &copy_size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (copy_size.width == 0 || copy_size.height == 0 || copy_size.depth_or_array_layers != 1) {
+		ThrowTypeError(context, exception, "an external image copy must have a 2D size");
+		return JSValueMakeUndefined(context);
+	}
+	const WGPUTextureFormat format = destination.texture->format();
+	bool destination_bgra = false;
+	if (format == WGPUTextureFormat_BGRA8Unorm || format == WGPUTextureFormat_BGRA8UnormSrgb) {
+		destination_bgra = true;
+	} else if (format != WGPUTextureFormat_RGBA8Unorm &&
+			   format != WGPUTextureFormat_RGBA8UnormSrgb) {
+		ThrowTypeError(
+			context, exception,
+			"the destination texture format is not supported for external image copies");
+		return JSValueMakeUndefined(context);
+	}
+	if ((destination.texture->usage() & WGPUTextureUsage_CopyDst) == 0) {
+		ThrowError(context, exception, "the destination texture lacks COPY_DST usage");
+		return JSValueMakeUndefined(context);
+	}
+	if (destination.mip_level >= 32 ||
+		destination.mip_level >= destination.texture->mip_level_count()) {
+		ThrowError(context, exception, "the destination texture has no such mip level");
+		return JSValueMakeUndefined(context);
+	}
+	const uint32_t mip_width =
+		std::max<uint32_t>(1, destination.texture->width() >> destination.mip_level);
+	const uint32_t mip_height =
+		std::max<uint32_t>(1, destination.texture->height() >> destination.mip_level);
+	if (static_cast<uint64_t>(destination.origin_x) + copy_size.width > mip_width ||
+		static_cast<uint64_t>(destination.origin_y) + copy_size.height > mip_height ||
+		destination.origin_z >= destination.texture->depth_or_array_layers()) {
+		ThrowError(context, exception, "the external image copy is outside the texture");
+		return JSValueMakeUndefined(context);
+	}
+	if (static_cast<uint64_t>(source_x) + copy_size.width > image_width ||
+		static_cast<uint64_t>(source_y) + copy_size.height > image_height) {
+		ThrowError(context, exception, "the external image copy is outside the image");
+		return JSValueMakeUndefined(context);
+	}
+	const uint64_t row_bytes = static_cast<uint64_t>(copy_size.width) * 4;
+	if (row_bytes > 0xffffffffull ||
+		static_cast<uint64_t>(copy_size.height) > 0xffffffffull / row_bytes) {
+		ThrowError(context, exception, "the external image copy is too large");
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint8_t> rows(static_cast<size_t>(row_bytes * copy_size.height));
+	for (uint32_t y = 0; y < copy_size.height; y++) {
+		const uint32_t source_row =
+			source_y + (flip_y ? copy_size.height - 1 - y : y);
+		const uint8_t* source = pixels.data() +
+			(static_cast<size_t>(source_row) * image_width + source_x) * 4;
+		uint8_t* target = rows.data() + static_cast<size_t>(y) * row_bytes;
+		for (uint32_t x = 0; x < copy_size.width; x++) {
+			const uint8_t* pixel = source + static_cast<size_t>(x) * 4;
+			uint8_t* out = target + static_cast<size_t>(x) * 4;
+			if (source_bgra != destination_bgra) {
+				out[0] = pixel[2];
+				out[1] = pixel[1];
+				out[2] = pixel[0];
+				out[3] = pixel[3];
+			} else {
+				std::memcpy(out, pixel, 4);
+			}
+		}
+	}
+	TexelCopyBufferLayoutDesc layout;
+	layout.offset = 0;
+	layout.bytes_per_row = static_cast<uint32_t>(row_bytes);
+	layout.rows_per_image = copy_size.height;
+	Extent3DDesc write_size;
+	write_size.width = copy_size.width;
+	write_size.height = copy_size.height;
+	write_size.depth_or_array_layers = 1;
+	std::string error;
+	holder->device->WriteTexture(
+		destination.texture, destination, rows.data(), rows.size(), layout, write_size, &error);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
 JSValueRef EncoderBeginRenderPass(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -4874,6 +5294,7 @@ JSValueRef EncoderBeginComputePass(
 		return JSValueMakeUndefined(context);
 	}
 	std::string label;
+	std::optional<PassTimestampWritesDesc> timestamp_writes;
 	JSValueRef value = Arg(context, argc, argv, 0);
 	if (!IsUndefinedOrNull(context, value)) {
 		JSObjectRef descriptor = ToObject(context, value, "compute pass", exception);
@@ -4881,9 +5302,16 @@ JSValueRef EncoderBeginComputePass(
 		if (!ReadPropertyString(context, descriptor, "label", &label, exception)) {
 			return JSValueMakeUndefined(context);
 		}
+		JSValueRef writes = nullptr;
+		if (!GetProperty(context, descriptor, "timestampWrites", &writes, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (!ParseTimestampWrites(context, writes, &timestamp_writes, exception)) {
+			return JSValueMakeUndefined(context);
+		}
 	}
 	std::string error;
-	auto pass = holder->encoder->BeginComputePass(label, &error);
+	auto pass = holder->encoder->BeginComputePass(label, timestamp_writes, &error);
 	if (!pass) {
 		ThrowError(context, exception, error.empty() ? std::string("cannot begin the compute pass") : error);
 		return JSValueMakeUndefined(context);
@@ -5042,6 +5470,48 @@ JSValueRef EncoderClearBuffer(
 	return JSValueMakeUndefined(context);
 }
 
+JSValueRef EncoderResolveQuerySet(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<QuerySet> query_set;
+	if (!ReadQuerySetObject(context, Arg(context, argc, argv, 0), &query_set, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t first_query = 0;
+	uint32_t query_count = 0;
+	if (!ReadUint32(
+			context, Arg(context, argc, argv, 1), "first query", &first_query, exception) ||
+		!ReadUint32(
+			context, Arg(context, argc, argv, 2), "query count", &query_count, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> destination;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 3), &destination, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t destination_offset = 0;
+	if (argc > 4 && !IsUndefinedOrNull(context, argv[4])) {
+		if (!ReadUnsigned(
+				context, argv[4], "query destination offset", &destination_offset, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+	}
+	std::string error;
+	if (!holder->encoder->ResolveQuerySet(
+			query_set, first_query, query_count, destination, destination_offset, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
 JSValueRef EncoderFinish(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {

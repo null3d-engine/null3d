@@ -288,6 +288,46 @@ globalThis.__smokeGpuReady = false;
 		if (!device.queue || typeof device.queue.writeBuffer !== 'function') {
 			throw new Error('the WebGPU queue is missing');
 		}
+		const workDone = device.queue.onSubmittedWorkDone();
+		if (!(workDone instanceof Promise) || (await workDone) !== undefined) {
+			throw new Error('the Android onSubmittedWorkDone promise differs');
+		}
+		const imageTexture = device.createTexture({
+			size: [2, 1, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		device.queue.copyExternalImageToTexture(
+			{
+				source: {
+					width: 2,
+					height: 1,
+					format: 'rgba8',
+					data: new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]),
+				},
+			},
+			{ texture: imageTexture },
+			[2, 1],
+		);
+		const imageReadback = device.createBuffer({
+			size: 256,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const imageEncoder = device.createCommandEncoder();
+		imageEncoder.copyTextureToBuffer(
+			{ texture: imageTexture },
+			{ buffer: imageReadback, bytesPerRow: 256, rowsPerImage: 1 },
+			[2, 1],
+		);
+		device.queue.submit([imageEncoder.finish()]);
+		await imageReadback.mapAsync(GPUMapMode.READ);
+		const imageBytes = new Uint8Array(imageReadback.getMappedRange());
+		if (imageBytes[0] !== 1 || imageBytes[4] !== 5 || imageBytes[7] !== 8) {
+			throw new Error('the Android external image copy bytes differ');
+		}
+		imageReadback.unmap();
+		imageReadback.destroy();
+		imageTexture.destroy();
 		const buffer = device.createBuffer({
 			size: 16,
 			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,

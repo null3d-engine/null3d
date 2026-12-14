@@ -587,6 +587,40 @@ void PopErrorScopeCallback(
 	if (request->done) request->done(status, type, FromStringView(message));
 }
 
+struct QueueWorkDoneRequest {
+	std::function<void(WGPUQueueWorkDoneStatus, std::string)> done;
+};
+
+void QueueWorkDoneCallback(
+	WGPUQueueWorkDoneStatus status, WGPUStringView message, void* userdata1, void* userdata2) {
+	(void)userdata2;
+	std::unique_ptr<QueueWorkDoneRequest> request(
+		static_cast<QueueWorkDoneRequest*>(userdata1));
+	if (!request) return;
+	if (request->done) request->done(status, FromStringView(message));
+}
+
+bool FillTimestampWrites(
+	Device* device, const std::optional<PassTimestampWritesDesc>& source,
+	WGPUPassTimestampWrites* out, std::string* error) {
+	if (!source.has_value()) return true;
+	if (!source->query_set || source->query_set->handle() == nullptr) {
+		if (error != nullptr) *error = "a timestamp write needs a query set";
+		return false;
+	}
+	if (device == nullptr || source->query_set->device().get() != device) {
+		if (error != nullptr) *error = "the timestamp query set belongs to another device";
+		return false;
+	}
+	*out = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+	out->querySet = source->query_set->handle();
+	out->beginningOfPassWriteIndex =
+		source->beginning_index.value_or(WGPU_QUERY_SET_INDEX_UNDEFINED);
+	out->endOfPassWriteIndex =
+		source->ending_index.value_or(WGPU_QUERY_SET_INDEX_UNDEFINED);
+	return true;
+}
+
 bool ToSurfaceFormat(WGPUTextureFormat format, SurfaceFormat* out) {
 	switch (format) {
 	case WGPUTextureFormat_RGBA8Unorm: *out = SurfaceFormat::Rgba8Unorm; return true;
@@ -1622,6 +1656,49 @@ void Device::CreateComputePipelineAsync(
 	wgpuDeviceCreateComputePipelineAsync(handle_, &storage->descriptor, callback);
 }
 
+std::shared_ptr<QuerySet> Device::CreateQuerySet(
+	const QuerySetDescriptor& descriptor, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	if (descriptor.type != WGPUQueryType_Timestamp &&
+		descriptor.type != WGPUQueryType_Occlusion) {
+		if (error != nullptr) *error = "the query set type is not supported";
+		return nullptr;
+	}
+	if (descriptor.count == 0) {
+		if (error != nullptr) *error = "a query set needs at least one query";
+		return nullptr;
+	}
+	WGPUQuerySetDescriptor raw = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+	raw.label = ToStringView(descriptor.label);
+	raw.type = descriptor.type;
+	raw.count = descriptor.count;
+	WGPUQuerySet set = wgpuDeviceCreateQuerySet(handle_, &raw);
+	if (set == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreateQuerySet returned null";
+		return nullptr;
+	}
+	return std::make_shared<QuerySet>(shared_from_this(), set, descriptor);
+}
+
+void Device::OnSubmittedWorkDone(
+	std::function<void(WGPUQueueWorkDoneStatus, std::string)> done, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || queue_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
+	callback.callback = &QueueWorkDoneCallback;
+	auto* request = new QueueWorkDoneRequest{std::move(done)};
+	callback.userdata1 = request;
+	wgpuQueueOnSubmittedWorkDone(queue_, callback);
+}
+
 std::shared_ptr<CommandEncoder> Device::CreateCommandEncoder(
 	const std::string& label, std::string* error) {
 	if (error != nullptr) error->clear();
@@ -1712,6 +1789,21 @@ void Device::PopErrorScope(
 	auto* request = new ErrorScopeRequest{std::move(done)};
 	callback.userdata1 = request;
 	wgpuDevicePopErrorScope(handle_, callback);
+}
+
+QuerySet::QuerySet(
+	std::shared_ptr<Device> device, WGPUQuerySet handle, const QuerySetDescriptor& descriptor)
+	: device_(std::move(device)), handle_(handle), descriptor_(descriptor) {}
+
+QuerySet::~QuerySet() {
+	if (handle_ != nullptr) {
+		wgpuQuerySetRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+void QuerySet::Destroy() {
+	if (handle_ != nullptr) wgpuQuerySetDestroy(handle_);
 }
 
 Buffer::Buffer(
@@ -2763,12 +2855,18 @@ std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 		depth.stencilClearValue = source.stencil_clear_value;
 		depth.stencilReadOnly = source.stencil_read_only ? WGPU_TRUE : WGPU_FALSE;
 	}
+	WGPUPassTimestampWrites timestamp_writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+	if (!FillTimestampWrites(device_.get(), descriptor.timestamp_writes, &timestamp_writes, error)) {
+		return nullptr;
+	}
 	WGPURenderPassDescriptor raw = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 	raw.label = ToStringView(descriptor.label);
 	raw.colorAttachmentCount = colors.size();
 	raw.colorAttachments = colors.empty() ? nullptr : colors.data();
 	raw.depthStencilAttachment =
 		descriptor.depth_stencil.has_value() ? &depth : nullptr;
+	raw.timestampWrites =
+		descriptor.timestamp_writes.has_value() ? &timestamp_writes : nullptr;
 	WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(handle_, &raw);
 	if (pass == nullptr) {
 		if (error != nullptr) *error = "wgpuCommandEncoderBeginRenderPass returned null";
@@ -2778,10 +2876,14 @@ std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 }
 
 std::shared_ptr<ComputePassEncoder> CommandEncoder::BeginComputePass(
-	const std::string& label, std::string* error) {
+	const std::string& label,
+	const std::optional<PassTimestampWritesDesc>& timestamp_writes, std::string* error) {
 	if (!CheckOpen(error)) return nullptr;
+	WGPUPassTimestampWrites raw_writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+	if (!FillTimestampWrites(device_.get(), timestamp_writes, &raw_writes, error)) return nullptr;
 	WGPUComputePassDescriptor descriptor = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
 	descriptor.label = ToStringView(label);
+	descriptor.timestampWrites = timestamp_writes.has_value() ? &raw_writes : nullptr;
 	WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(handle_, &descriptor);
 	if (pass == nullptr) {
 		if (error != nullptr) *error = "wgpuCommandEncoderBeginComputePass returned null";
@@ -2862,6 +2964,29 @@ bool CommandEncoder::ClearBuffer(
 		return false;
 	}
 	wgpuCommandEncoderClearBuffer(handle_, buffer->handle(), offset, size);
+	return true;
+}
+
+bool CommandEncoder::ResolveQuerySet(
+	const std::shared_ptr<QuerySet>& query_set, uint32_t first_query, uint32_t query_count,
+	const std::shared_ptr<Buffer>& destination, uint64_t destination_offset,
+	std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!query_set || query_set->handle() == nullptr) {
+		if (error != nullptr) *error = "the query set is not valid";
+		return false;
+	}
+	if (!destination || destination->handle() == nullptr) {
+		if (error != nullptr) *error = "the query destination buffer is not valid";
+		return false;
+	}
+	if (query_set->device().get() != device_.get()) {
+		if (error != nullptr) *error = "the query set belongs to another device";
+		return false;
+	}
+	wgpuCommandEncoderResolveQuerySet(
+		handle_, query_set->handle(), first_query, query_count, destination->handle(),
+		destination_offset);
 	return true;
 }
 

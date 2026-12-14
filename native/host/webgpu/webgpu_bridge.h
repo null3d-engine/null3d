@@ -267,10 +267,23 @@ struct RenderPassDepthStencilAttachmentDesc {
 	bool stencil_read_only = false;
 };
 
+struct QuerySetDescriptor {
+	std::string label;
+	WGPUQueryType type = WGPUQueryType_Timestamp;
+	uint32_t count = 0;
+};
+
+struct PassTimestampWritesDesc {
+	std::shared_ptr<class QuerySet> query_set;
+	std::optional<uint32_t> beginning_index;
+	std::optional<uint32_t> ending_index;
+};
+
 struct RenderPassDesc {
 	std::string label;
 	std::vector<RenderPassColorAttachmentDesc> color_attachments;
 	std::optional<RenderPassDepthStencilAttachmentDesc> depth_stencil;
+	std::optional<PassTimestampWritesDesc> timestamp_writes;
 };
 
 const char* FeatureNameString(WGPUFeatureName feature);
@@ -314,6 +327,7 @@ class Buffer;
 struct PendingBufferMap;
 class Texture;
 class TextureView;
+class QuerySet;
 class ShaderModule;
 class RenderPipeline;
 class ComputePipeline;
@@ -457,6 +471,8 @@ public:
 	std::shared_ptr<BindGroup> CreateBindGroup(const BindGroupDesc& descriptor, std::string* error);
 	std::shared_ptr<ComputePipeline> CreateComputePipeline(
 		const ComputePipelineDesc& descriptor, std::string* error);
+	std::shared_ptr<QuerySet> CreateQuerySet(
+		const QuerySetDescriptor& descriptor, std::string* error);
 	void CreateComputePipelineAsync(
 		const ComputePipelineDesc& descriptor,
 		std::function<void(
@@ -475,6 +491,9 @@ public:
 	void PushErrorScope(WGPUErrorFilter filter, std::string* error);
 	void PopErrorScope(
 		std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done,
+		std::string* error);
+	void OnSubmittedWorkDone(
+		std::function<void(WGPUQueueWorkDoneStatus, std::string)> done,
 		std::string* error);
 
 private:
@@ -575,6 +594,27 @@ private:
 	WGPUTexture handle_;
 	TextureDescriptor descriptor_;
 	bool destroyed_ = false;
+};
+
+class QuerySet : public std::enable_shared_from_this<QuerySet> {
+public:
+	QuerySet(std::shared_ptr<Device> device, WGPUQuerySet handle, const QuerySetDescriptor& descriptor);
+	~QuerySet();
+
+	QuerySet(const QuerySet&) = delete;
+	QuerySet& operator=(const QuerySet&) = delete;
+
+	WGPUQuerySet handle() const { return handle_; }
+	WGPUQueryType type() const { return descriptor_.type; }
+	uint32_t count() const { return descriptor_.count; }
+	const std::string& label() const { return descriptor_.label; }
+	std::shared_ptr<Device> device() const { return device_; }
+	void Destroy();
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUQuerySet handle_;
+	QuerySetDescriptor descriptor_;
 };
 
 class TextureView {
@@ -875,7 +915,12 @@ public:
 	std::shared_ptr<RenderPassEncoder> BeginRenderPass(
 		const RenderPassDesc& descriptor, std::string* error);
 	std::shared_ptr<ComputePassEncoder> BeginComputePass(
-		const std::string& label, std::string* error);
+		const std::string& label,
+		const std::optional<PassTimestampWritesDesc>& timestamp_writes, std::string* error);
+	bool ResolveQuerySet(
+		const std::shared_ptr<QuerySet>& query_set, uint32_t first_query, uint32_t query_count,
+		const std::shared_ptr<Buffer>& destination, uint64_t destination_offset,
+		std::string* error);
 	bool CopyBufferToBuffer(
 		const std::shared_ptr<Buffer>& source, uint64_t source_offset,
 		const std::shared_ptr<Buffer>& destination, uint64_t destination_offset, uint64_t size,
