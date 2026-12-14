@@ -19,14 +19,14 @@
 			"test": "probe",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.178,
+			"load": 3.624,
 			"outcome": "ended",
 			"result": {
 				"jitRequested": true,
 				"pageSize": 16384,
-				"contextMs": 103.683125,
-				"pssContextKib": 28863,
-				"pssAfterKib": 43873,
+				"contextMs": 64.370542,
+				"pssContextKib": 28720,
+				"pssAfterKib": 45680,
 				"executableKib": 524288,
 				"api": {
 					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
@@ -94,8 +94,8 @@
 						"memory growth": "yes"
 					},
 					"timing": {
-						"typedArrayLoopMs": 25.569,
-						"objectLoopMs": 12.287
+						"typedArrayLoopMs": 19.706,
+						"objectLoopMs": 14.693
 					}
 				}
 			}
@@ -105,14 +105,14 @@
 			"test": "probe",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.244,
+			"load": 3.624,
 			"outcome": "ended",
 			"result": {
 				"jitRequested": false,
 				"pageSize": 16384,
-				"contextMs": 60.045125,
-				"pssContextKib": 20378,
-				"pssAfterKib": -26621,
+				"contextMs": 131.603417,
+				"pssContextKib": 24063,
+				"pssAfterKib": 24237,
 				"executableKib": 0,
 				"api": {
 					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
@@ -180,8 +180,8 @@
 						"memory growth": "yes"
 					},
 					"timing": {
-						"typedArrayLoopMs": 985.117,
-						"objectLoopMs": 73.636
+						"typedArrayLoopMs": 731.639,
+						"objectLoopMs": 66.537
 					}
 				}
 			}
@@ -191,41 +191,41 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.544,
+			"load": 3.654,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 375, 250],
-				"frameNs": 324.20625,
+				"wrapMinNs": [250, 333, 375],
+				"frameNs": 539.25415,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 23125,
+				"shared": {
+					"pointer": 129330088771584,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 0,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.761,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 1417, 875],
+				"frameNs": 2395.72915,
 				"growthKeepsPointer": true,
 				"growthWrapMedianNs": 500,
 				"shared": {
-					"pointer": 127131703050240,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 0,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.544,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 958, 667],
-				"frameNs": 3130.3521,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 625,
-				"shared": {
-					"pointer": 127131786936320,
+					"pointer": 129332001374208,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -237,14 +237,14 @@
 			"test": "probe",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.544,
+			"load": 3.761,
 			"outcome": "ended",
 			"result": {
 				"jitRequested": true,
 				"pageSize": 16384,
-				"contextMs": 42.271792,
-				"pssContextKib": 25896,
-				"pssAfterKib": 41599,
+				"contextMs": 40.42575,
+				"pssContextKib": 27786,
+				"pssAfterKib": 46462,
 				"executableKib": 524288,
 				"api": {
 					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
@@ -312,8 +312,8 @@
 						"memory growth": "yes"
 					},
 					"timing": {
-						"typedArrayLoopMs": 5.155,
-						"objectLoopMs": 31.118
+						"typedArrayLoopMs": 5.665,
+						"objectLoopMs": 10.719
 					}
 				}
 			}
@@ -323,14 +323,14 @@
 			"test": "probe",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.581,
+			"load": 3.761,
 			"outcome": "ended",
 			"result": {
 				"jitRequested": false,
 				"pageSize": 16384,
-				"contextMs": 57.943333,
-				"pssContextKib": 26818,
-				"pssAfterKib": 35587,
+				"contextMs": 78.138292,
+				"pssContextKib": 27716,
+				"pssAfterKib": 33974,
 				"executableKib": 0,
 				"api": {
 					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
@@ -398,8 +398,8 @@
 						"memory growth": "yes"
 					},
 					"timing": {
-						"typedArrayLoopMs": 762.121,
-						"objectLoopMs": 66.373
+						"typedArrayLoopMs": 718.619,
+						"objectLoopMs": 65.174
 					}
 				}
 			}
@@ -409,672 +409,672 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.293,
+			"load": 3.86,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 333, 291],
+				"frameNs": 649.0625,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 334,
+				"shared": {
+					"pointer": 129332353695744,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.86,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 1250, 1125],
+				"frameNs": 2497.05,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 583208,
+				"shared": {
+					"pointer": 129333192556544,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.191,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 38.114458,
+				"pssContextKib": 32406,
+				"pssAfterKib": 47864,
+				"executableKib": 524288,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": false,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": false,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 9.093,
+						"objectLoopMs": 12.591
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.191,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 10.609041,
+				"pssContextKib": 18478,
+				"pssAfterKib": 30281,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": false,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": false,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 744.824,
+						"objectLoopMs": 64.039
+					}
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.176,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 292, 291],
+				"frameNs": 982.45,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 297084,
+				"shared": {
+					"pointer": 129330357207040,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.176,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 1375, 250],
+				"frameNs": 2560.95835,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 251459,
+				"shared": {
+					"pointer": 129330793414656,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.921,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 41.505792,
+				"pssContextKib": 31005,
+				"pssAfterKib": 46302,
+				"executableKib": 524288,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": false,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": false,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 5.62,
+						"objectLoopMs": 11.155
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.921,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 2.967625,
+				"pssContextKib": 24143,
+				"pssAfterKib": 39800,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": false,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": false,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 691.02,
+						"objectLoopMs": 63.684
+					}
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.767,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 333, 208],
+				"frameNs": 452.78125,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 68541,
+				"shared": {
+					"pointer": 129331128958976,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.767,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 250, 250],
+				"frameNs": 1982.24795,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 250,
+				"shared": {
+					"pointer": 129330944409600,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.545,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": true,
+				"pageSize": 16384,
+				"contextMs": 44.718292,
+				"pssContextKib": 34517,
+				"pssAfterKib": 50409,
+				"executableKib": 524288,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": false,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": false,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 5.544,
+						"objectLoopMs": 16.612
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "probe",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.545,
+			"outcome": "ended",
+			"result": {
+				"jitRequested": false,
+				"pageSize": 16384,
+				"contextMs": 3.358542,
+				"pssContextKib": 19477,
+				"pssAfterKib": 36782,
+				"executableKib": 0,
+				"api": {
+					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
+					"JSObjectGetArrayBufferBytesPtr": true,
+					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
+					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
+					"JSObjectMakeDeferredPromise": true,
+					"JSGlobalContextSetUnhandledRejectionCallback": false,
+					"JSGarbageCollect": true,
+					"JSScriptCreateFromString": false,
+					"JSLoadAndEvaluateModule": false,
+					"JSValueToUInt64": true
+				},
+				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
+				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
+				"promiseRanAfterScript": true,
+				"script": {
+					"syntax": {
+						"optional chaining": "yes",
+						"nullish coalescing": "yes",
+						"logical assignment": "yes",
+						"class fields": "yes",
+						"private fields": "yes",
+						"private methods": "yes",
+						"static blocks": "yes",
+						"numeric separators": "yes",
+						"BigInt literals": "yes",
+						"async functions": "yes",
+						"regexp lookbehind": "yes",
+						"regexp v flag": "yes",
+						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
+					},
+					"library": {
+						"Array.prototype.at": "yes",
+						"Array.prototype.findLast": "yes",
+						"Array.prototype.toSorted": "yes",
+						"Object.hasOwn": "yes",
+						"Object.fromEntries": "yes",
+						"String.prototype.replaceAll": "yes",
+						"String.prototype.matchAll": "yes",
+						"Promise.allSettled": "yes",
+						"Promise.withResolvers": "yes",
+						"Atomics.waitAsync": "wrong answer",
+						"WeakRef": "yes",
+						"FinalizationRegistry": "yes",
+						"BigInt64Array": "yes",
+						"resizable ArrayBuffer": "yes",
+						"SharedArrayBuffer": "yes",
+						"growable SharedArrayBuffer": "yes",
+						"Intl": "yes"
+					},
+					"host": {
+						"performance": "wrong answer",
+						"queueMicrotask": "wrong answer",
+						"setTimeout": "wrong answer",
+						"structuredClone": "wrong answer",
+						"TextEncoder": "wrong answer",
+						"TextDecoder": "wrong answer",
+						"URL": "wrong answer"
+					},
+					"webAssembly": {
+						"global": "yes",
+						"runs a module": "yes",
+						"shared memory": "yes",
+						"memory growth": "yes"
+					},
+					"timing": {
+						"typedArrayLoopMs": 686.592,
+						"objectLoopMs": 61.575
+					}
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.261,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
 				"wrapMinNs": [208, 333, 250],
-				"frameNs": 747.6271,
+				"frameNs": 648.31045,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 2208,
+				"growthWrapMedianNs": 1125,
 				"shared": {
-					"pointer": 127133145890816,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 1,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.293,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 292, 1458],
-				"frameNs": 2620.7375,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 367916,
-				"shared": {
-					"pointer": 127131552055296,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 2,
-			"test": "probe",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 5.293,
-			"outcome": "ended",
-			"result": {
-				"jitRequested": true,
-				"pageSize": 16384,
-				"contextMs": 70.644875,
-				"pssContextKib": 27847,
-				"pssAfterKib": 42886,
-				"executableKib": 524288,
-				"api": {
-					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
-					"JSObjectGetArrayBufferBytesPtr": true,
-					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
-					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
-					"JSObjectMakeDeferredPromise": true,
-					"JSGlobalContextSetUnhandledRejectionCallback": false,
-					"JSGarbageCollect": true,
-					"JSScriptCreateFromString": false,
-					"JSLoadAndEvaluateModule": false,
-					"JSValueToUInt64": true
-				},
-				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
-				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
-				"promiseRanAfterScript": true,
-				"script": {
-					"syntax": {
-						"optional chaining": "yes",
-						"nullish coalescing": "yes",
-						"logical assignment": "yes",
-						"class fields": "yes",
-						"private fields": "yes",
-						"private methods": "yes",
-						"static blocks": "yes",
-						"numeric separators": "yes",
-						"BigInt literals": "yes",
-						"async functions": "yes",
-						"regexp lookbehind": "yes",
-						"regexp v flag": "yes",
-						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
-					},
-					"library": {
-						"Array.prototype.at": "yes",
-						"Array.prototype.findLast": "yes",
-						"Array.prototype.toSorted": "yes",
-						"Object.hasOwn": "yes",
-						"Object.fromEntries": "yes",
-						"String.prototype.replaceAll": "yes",
-						"String.prototype.matchAll": "yes",
-						"Promise.allSettled": "yes",
-						"Promise.withResolvers": "yes",
-						"Atomics.waitAsync": "wrong answer",
-						"WeakRef": "yes",
-						"FinalizationRegistry": "yes",
-						"BigInt64Array": "yes",
-						"resizable ArrayBuffer": "yes",
-						"SharedArrayBuffer": "yes",
-						"growable SharedArrayBuffer": "yes",
-						"Intl": "yes"
-					},
-					"host": {
-						"performance": "wrong answer",
-						"queueMicrotask": "wrong answer",
-						"setTimeout": "wrong answer",
-						"structuredClone": "wrong answer",
-						"TextEncoder": "wrong answer",
-						"TextDecoder": "wrong answer",
-						"URL": "wrong answer"
-					},
-					"webAssembly": {
-						"global": "yes",
-						"runs a module": "yes",
-						"shared memory": "yes",
-						"memory growth": "yes"
-					},
-					"timing": {
-						"typedArrayLoopMs": 5.33,
-						"objectLoopMs": 10.762
-					}
-				}
-			}
-		},
-		{
-			"repeat": 2,
-			"test": "probe",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.51,
-			"outcome": "ended",
-			"result": {
-				"jitRequested": false,
-				"pageSize": 16384,
-				"contextMs": 9.190417,
-				"pssContextKib": 24219,
-				"pssAfterKib": 37328,
-				"executableKib": 0,
-				"api": {
-					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
-					"JSObjectGetArrayBufferBytesPtr": true,
-					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
-					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
-					"JSObjectMakeDeferredPromise": true,
-					"JSGlobalContextSetUnhandledRejectionCallback": false,
-					"JSGarbageCollect": true,
-					"JSScriptCreateFromString": false,
-					"JSLoadAndEvaluateModule": false,
-					"JSValueToUInt64": true
-				},
-				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
-				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
-				"promiseRanAfterScript": true,
-				"script": {
-					"syntax": {
-						"optional chaining": "yes",
-						"nullish coalescing": "yes",
-						"logical assignment": "yes",
-						"class fields": "yes",
-						"private fields": "yes",
-						"private methods": "yes",
-						"static blocks": "yes",
-						"numeric separators": "yes",
-						"BigInt literals": "yes",
-						"async functions": "yes",
-						"regexp lookbehind": "yes",
-						"regexp v flag": "yes",
-						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
-					},
-					"library": {
-						"Array.prototype.at": "yes",
-						"Array.prototype.findLast": "yes",
-						"Array.prototype.toSorted": "yes",
-						"Object.hasOwn": "yes",
-						"Object.fromEntries": "yes",
-						"String.prototype.replaceAll": "yes",
-						"String.prototype.matchAll": "yes",
-						"Promise.allSettled": "yes",
-						"Promise.withResolvers": "yes",
-						"Atomics.waitAsync": "wrong answer",
-						"WeakRef": "yes",
-						"FinalizationRegistry": "yes",
-						"BigInt64Array": "yes",
-						"resizable ArrayBuffer": "yes",
-						"SharedArrayBuffer": "yes",
-						"growable SharedArrayBuffer": "yes",
-						"Intl": "yes"
-					},
-					"host": {
-						"performance": "wrong answer",
-						"queueMicrotask": "wrong answer",
-						"setTimeout": "wrong answer",
-						"structuredClone": "wrong answer",
-						"TextEncoder": "wrong answer",
-						"TextDecoder": "wrong answer",
-						"URL": "wrong answer"
-					},
-					"webAssembly": {
-						"global": "yes",
-						"runs a module": "yes",
-						"shared memory": "yes",
-						"memory growth": "yes"
-					},
-					"timing": {
-						"typedArrayLoopMs": 807.348,
-						"objectLoopMs": 68.232
-					}
-				}
-			}
-		},
-		{
-			"repeat": 2,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 5.51,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 208, 208],
-				"frameNs": 998.43335,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 52584,
-				"shared": {
-					"pointer": 127131988262912,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 2,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.549,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [250, 1500, 1167],
-				"frameNs": 2787.53545,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 458,
-				"shared": {
-					"pointer": 127131166179328,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 3,
-			"test": "probe",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 5.549,
-			"outcome": "ended",
-			"result": {
-				"jitRequested": true,
-				"pageSize": 16384,
-				"contextMs": 104.509125,
-				"pssContextKib": 29832,
-				"pssAfterKib": 47929,
-				"executableKib": 524288,
-				"api": {
-					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
-					"JSObjectGetArrayBufferBytesPtr": true,
-					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
-					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
-					"JSObjectMakeDeferredPromise": true,
-					"JSGlobalContextSetUnhandledRejectionCallback": false,
-					"JSGarbageCollect": true,
-					"JSScriptCreateFromString": false,
-					"JSLoadAndEvaluateModule": false,
-					"JSValueToUInt64": true
-				},
-				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
-				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
-				"promiseRanAfterScript": true,
-				"script": {
-					"syntax": {
-						"optional chaining": "yes",
-						"nullish coalescing": "yes",
-						"logical assignment": "yes",
-						"class fields": "yes",
-						"private fields": "yes",
-						"private methods": "yes",
-						"static blocks": "yes",
-						"numeric separators": "yes",
-						"BigInt literals": "yes",
-						"async functions": "yes",
-						"regexp lookbehind": "yes",
-						"regexp v flag": "yes",
-						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
-					},
-					"library": {
-						"Array.prototype.at": "yes",
-						"Array.prototype.findLast": "yes",
-						"Array.prototype.toSorted": "yes",
-						"Object.hasOwn": "yes",
-						"Object.fromEntries": "yes",
-						"String.prototype.replaceAll": "yes",
-						"String.prototype.matchAll": "yes",
-						"Promise.allSettled": "yes",
-						"Promise.withResolvers": "yes",
-						"Atomics.waitAsync": "wrong answer",
-						"WeakRef": "yes",
-						"FinalizationRegistry": "yes",
-						"BigInt64Array": "yes",
-						"resizable ArrayBuffer": "yes",
-						"SharedArrayBuffer": "yes",
-						"growable SharedArrayBuffer": "yes",
-						"Intl": "yes"
-					},
-					"host": {
-						"performance": "wrong answer",
-						"queueMicrotask": "wrong answer",
-						"setTimeout": "wrong answer",
-						"structuredClone": "wrong answer",
-						"TextEncoder": "wrong answer",
-						"TextDecoder": "wrong answer",
-						"URL": "wrong answer"
-					},
-					"webAssembly": {
-						"global": "yes",
-						"runs a module": "yes",
-						"shared memory": "yes",
-						"memory growth": "yes"
-					},
-					"timing": {
-						"typedArrayLoopMs": 6.941,
-						"objectLoopMs": 18.544
-					}
-				}
-			}
-		},
-		{
-			"repeat": 3,
-			"test": "probe",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.584,
-			"outcome": "ended",
-			"result": {
-				"jitRequested": false,
-				"pageSize": 16384,
-				"contextMs": 10.080959,
-				"pssContextKib": 25615,
-				"pssAfterKib": 38611,
-				"executableKib": 0,
-				"api": {
-					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
-					"JSObjectGetArrayBufferBytesPtr": true,
-					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
-					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
-					"JSObjectMakeDeferredPromise": true,
-					"JSGlobalContextSetUnhandledRejectionCallback": false,
-					"JSGarbageCollect": true,
-					"JSScriptCreateFromString": false,
-					"JSLoadAndEvaluateModule": false,
-					"JSValueToUInt64": true
-				},
-				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
-				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
-				"promiseRanAfterScript": true,
-				"script": {
-					"syntax": {
-						"optional chaining": "yes",
-						"nullish coalescing": "yes",
-						"logical assignment": "yes",
-						"class fields": "yes",
-						"private fields": "yes",
-						"private methods": "yes",
-						"static blocks": "yes",
-						"numeric separators": "yes",
-						"BigInt literals": "yes",
-						"async functions": "yes",
-						"regexp lookbehind": "yes",
-						"regexp v flag": "yes",
-						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
-					},
-					"library": {
-						"Array.prototype.at": "yes",
-						"Array.prototype.findLast": "yes",
-						"Array.prototype.toSorted": "yes",
-						"Object.hasOwn": "yes",
-						"Object.fromEntries": "yes",
-						"String.prototype.replaceAll": "yes",
-						"String.prototype.matchAll": "yes",
-						"Promise.allSettled": "yes",
-						"Promise.withResolvers": "yes",
-						"Atomics.waitAsync": "wrong answer",
-						"WeakRef": "yes",
-						"FinalizationRegistry": "yes",
-						"BigInt64Array": "yes",
-						"resizable ArrayBuffer": "yes",
-						"SharedArrayBuffer": "yes",
-						"growable SharedArrayBuffer": "yes",
-						"Intl": "yes"
-					},
-					"host": {
-						"performance": "wrong answer",
-						"queueMicrotask": "wrong answer",
-						"setTimeout": "wrong answer",
-						"structuredClone": "wrong answer",
-						"TextEncoder": "wrong answer",
-						"TextDecoder": "wrong answer",
-						"URL": "wrong answer"
-					},
-					"webAssembly": {
-						"global": "yes",
-						"runs a module": "yes",
-						"shared memory": "yes",
-						"memory growth": "yes"
-					},
-					"timing": {
-						"typedArrayLoopMs": 728.648,
-						"objectLoopMs": 65.752
-					}
-				}
-			}
-		},
-		{
-			"repeat": 3,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 5.584,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 250, 209],
-				"frameNs": 734.15835,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 1708,
-				"shared": {
-					"pointer": 127131585609728,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 3,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.938,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 208, 1292],
-				"frameNs": 2282.3375,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 291,
-				"shared": {
-					"pointer": 127132273475584,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 4,
-			"test": "probe",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 5.938,
-			"outcome": "ended",
-			"result": {
-				"jitRequested": true,
-				"pageSize": 16384,
-				"contextMs": 44.967875,
-				"pssContextKib": 25323,
-				"pssAfterKib": 40828,
-				"executableKib": 524288,
-				"api": {
-					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
-					"JSObjectGetArrayBufferBytesPtr": true,
-					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
-					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
-					"JSObjectMakeDeferredPromise": true,
-					"JSGlobalContextSetUnhandledRejectionCallback": false,
-					"JSGarbageCollect": true,
-					"JSScriptCreateFromString": false,
-					"JSLoadAndEvaluateModule": false,
-					"JSValueToUInt64": true
-				},
-				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
-				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
-				"promiseRanAfterScript": true,
-				"script": {
-					"syntax": {
-						"optional chaining": "yes",
-						"nullish coalescing": "yes",
-						"logical assignment": "yes",
-						"class fields": "yes",
-						"private fields": "yes",
-						"private methods": "yes",
-						"static blocks": "yes",
-						"numeric separators": "yes",
-						"BigInt literals": "yes",
-						"async functions": "yes",
-						"regexp lookbehind": "yes",
-						"regexp v flag": "yes",
-						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
-					},
-					"library": {
-						"Array.prototype.at": "yes",
-						"Array.prototype.findLast": "yes",
-						"Array.prototype.toSorted": "yes",
-						"Object.hasOwn": "yes",
-						"Object.fromEntries": "yes",
-						"String.prototype.replaceAll": "yes",
-						"String.prototype.matchAll": "yes",
-						"Promise.allSettled": "yes",
-						"Promise.withResolvers": "yes",
-						"Atomics.waitAsync": "wrong answer",
-						"WeakRef": "yes",
-						"FinalizationRegistry": "yes",
-						"BigInt64Array": "yes",
-						"resizable ArrayBuffer": "yes",
-						"SharedArrayBuffer": "yes",
-						"growable SharedArrayBuffer": "yes",
-						"Intl": "yes"
-					},
-					"host": {
-						"performance": "wrong answer",
-						"queueMicrotask": "wrong answer",
-						"setTimeout": "wrong answer",
-						"structuredClone": "wrong answer",
-						"TextEncoder": "wrong answer",
-						"TextDecoder": "wrong answer",
-						"URL": "wrong answer"
-					},
-					"webAssembly": {
-						"global": "yes",
-						"runs a module": "yes",
-						"shared memory": "yes",
-						"memory growth": "yes"
-					},
-					"timing": {
-						"typedArrayLoopMs": 7.538,
-						"objectLoopMs": 19.494
-					}
-				}
-			}
-		},
-		{
-			"repeat": 4,
-			"test": "probe",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 5.623,
-			"outcome": "ended",
-			"result": {
-				"jitRequested": false,
-				"pageSize": 16384,
-				"contextMs": 24.869042,
-				"pssContextKib": 28536,
-				"pssAfterKib": 37218,
-				"executableKib": 0,
-				"api": {
-					"JSObjectMakeArrayBufferWithBytesNoCopy": true,
-					"JSObjectGetArrayBufferBytesPtr": true,
-					"JSObjectMakeTypedArrayWithBytesNoCopy": true,
-					"JSObjectMakeSharedArrayBufferWithBytesNoCopy": false,
-					"JSObjectMakeDeferredPromise": true,
-					"JSGlobalContextSetUnhandledRejectionCallback": false,
-					"JSGarbageCollect": true,
-					"JSScriptCreateFromString": false,
-					"JSLoadAndEvaluateModule": false,
-					"JSValueToUInt64": true
-				},
-				"moduleScript": "threw SyntaxError: Unexpected keyword 'export'",
-				"dynamicImport": "rejected: Error: Could not import the module './other.js'.",
-				"promiseRanAfterScript": true,
-				"script": {
-					"syntax": {
-						"optional chaining": "yes",
-						"nullish coalescing": "yes",
-						"logical assignment": "yes",
-						"class fields": "yes",
-						"private fields": "yes",
-						"private methods": "yes",
-						"static blocks": "yes",
-						"numeric separators": "yes",
-						"BigInt literals": "yes",
-						"async functions": "yes",
-						"regexp lookbehind": "yes",
-						"regexp v flag": "yes",
-						"using declarations": "no: SyntaxError: Unexpected identifier 'a'"
-					},
-					"library": {
-						"Array.prototype.at": "yes",
-						"Array.prototype.findLast": "yes",
-						"Array.prototype.toSorted": "yes",
-						"Object.hasOwn": "yes",
-						"Object.fromEntries": "yes",
-						"String.prototype.replaceAll": "yes",
-						"String.prototype.matchAll": "yes",
-						"Promise.allSettled": "yes",
-						"Promise.withResolvers": "yes",
-						"Atomics.waitAsync": "wrong answer",
-						"WeakRef": "yes",
-						"FinalizationRegistry": "yes",
-						"BigInt64Array": "yes",
-						"resizable ArrayBuffer": "yes",
-						"SharedArrayBuffer": "yes",
-						"growable SharedArrayBuffer": "yes",
-						"Intl": "yes"
-					},
-					"host": {
-						"performance": "wrong answer",
-						"queueMicrotask": "wrong answer",
-						"setTimeout": "wrong answer",
-						"structuredClone": "wrong answer",
-						"TextEncoder": "wrong answer",
-						"TextDecoder": "wrong answer",
-						"URL": "wrong answer"
-					},
-					"webAssembly": {
-						"global": "yes",
-						"runs a module": "yes",
-						"shared memory": "yes",
-						"memory growth": "yes"
-					},
-					"timing": {
-						"typedArrayLoopMs": 732.895,
-						"objectLoopMs": 68.96
-					}
-				}
-			}
-		},
-		{
-			"repeat": 4,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 5.623,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 333, 291],
-				"frameNs": 756.2854,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 500,
-				"shared": {
-					"pointer": 127133414326272,
+					"pointer": 129330088771584,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -1086,18 +1086,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.412,
+			"load": 3.261,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 1291, 708],
-				"frameNs": 2404.3542,
+				"wrapMinNs": [208, 416, 1750],
+				"frameNs": 2458.25835,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 318542,
+				"growthWrapMedianNs": 292,
 				"shared": {
-					"pointer": 127131971485696,
+					"pointer": 129331984596992,
 					"before": 11,
 					"after": 18,
 					"atomics": true

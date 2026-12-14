@@ -97,8 +97,8 @@ from an emulator with Android 16, arm64 and 4 KB pages.
 | `results/pages-16k.json` | Three rounds of `probe`, `bridge` and `replay` |
 | `results/pages-16k-first.json` | One round of all six tests, then part of a second. The bridge still held its lock in every call. The second round stopped when `bridge` on `webkit2545` hung, and that run has no record |
 | `results/bridge-16k-soak.json` | 40 runs of `bridge` on `webkit2545`, after the bridge stopped holding that lock |
-| `results/rebuild-16k.json` | Five rounds of `probe` and `bridge` on `webkit2545` with the rebuilt library |
-| `results/bridge-16k-soak-rebuild.json` | 40 runs of `bridge` on `webkit2545` with the rebuilt library, after the deferred-list change |
+| `results/rebuild-16k.json` | Five rounds of `probe` and `bridge` on `webkit2545` with the rebuilt library and counted dropped list |
+| `results/bridge-16k-soak-rebuild.json` | 40 runs of `bridge` on `webkit2545` with the rebuilt library and counted dropped list |
 | `results/pages-4k.json` | Five rounds of `replay` and `scene`, in the `es2017` bundles, with host load from 2.9 to 7.6 |
 
 Each record holds one run: the engine, the JIT setting, the host's load average before the run, how

@@ -18,18 +18,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.059,
+			"load": 3.4,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 292, 250],
-				"frameNs": 2052.47705,
+				"wrapMinNs": [250, 292, 250],
+				"frameNs": 851.09165,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 349709,
+				"growthWrapMedianNs": 48542,
 				"shared": {
-					"pointer": 127131283619840,
+					"pointer": 129330155880448,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -41,18 +41,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.059,
+			"load": 3.4,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [209, 1000, 1000],
-				"frameNs": 2562.5917,
+				"wrapMinNs": [250, 1292, 291],
+				"frameNs": 2358.4958,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 319375,
+				"growthWrapMedianNs": 375,
 				"shared": {
-					"pointer": 127132206366720,
+					"pointer": 129330122326016,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -64,248 +64,248 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 6.655,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [250, 334, 292],
-				"frameNs": 600.38125,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 500,
-				"shared": {
-					"pointer": 127131401060352,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 1,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.655,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 958, 792],
-				"frameNs": 2439.79795,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 333,
-				"shared": {
-					"pointer": 127133112336384,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 2,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.683,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [209, 292, 291],
-				"frameNs": 505.65625,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 834,
-				"shared": {
-					"pointer": 127131635941376,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 2,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.683,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 1000, 959],
-				"frameNs": 2378.98955,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 370333,
-				"shared": {
-					"pointer": 127132189589504,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 3,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.683,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 375, 208],
-				"frameNs": 561.975,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 1250,
-				"shared": {
-					"pointer": 127131937931264,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 3,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.548,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 834, 334],
-				"frameNs": 2606.93335,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 458,
-				"shared": {
-					"pointer": 127133850533888,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 4,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.548,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 292, 250],
-				"frameNs": 992.8021,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 333,
-				"shared": {
-					"pointer": 127131719827456,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 4,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.664,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [209, 1083, 1042],
-				"frameNs": 2243.7625,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 417,
-				"shared": {
-					"pointer": 127131635941376,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 5,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.664,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 333, 250],
-				"frameNs": 687.25835,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 322792,
-				"shared": {
-					"pointer": 127133011673088,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 5,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.664,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 916, 1208],
-				"frameNs": 2408.5229,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 339083,
-				"shared": {
-					"pointer": 127131199733760,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 6,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.611,
+			"load": 3.288,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
 				"wrapMinNs": [208, 250, 250],
-				"frameNs": 727.9375,
+				"frameNs": 823.53125,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 500,
+				"growthWrapMedianNs": 833,
 				"shared": {
-					"pointer": 127132625797120,
+					"pointer": 129333024784384,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 1,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.288,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 1042, 1125],
+				"frameNs": 2327.45,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 375,
+				"shared": {
+					"pointer": 129330994741248,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.288,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 250, 250],
+				"frameNs": 704.65205,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 959,
+				"shared": {
+					"pointer": 129332336918528,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 2,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.185,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [292, 291, 2000],
+				"frameNs": 2372.9,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 84250,
+				"shared": {
+					"pointer": 129330390761472,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.185,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 334, 250],
+				"frameNs": 614.2354,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 20125,
+				"shared": {
+					"pointer": 129331464503296,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 3,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.451,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [209, 250, 292],
+				"frameNs": 2376.53335,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 333,
+				"shared": {
+					"pointer": 129332437581824,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.451,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 417, 250],
+				"frameNs": 538.9646,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 708,
+				"shared": {
+					"pointer": 129330105548800,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 4,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.451,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 250, 250],
+				"frameNs": 2468.72705,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 402125,
+				"shared": {
+					"pointer": 129330575310848,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 5,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.094,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 292, 250],
+				"frameNs": 565.6125,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 80500,
+				"shared": {
+					"pointer": 129330927632384,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 5,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.094,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 167, 1208],
+				"frameNs": 2522.9875,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 22167,
+				"shared": {
+					"pointer": 129330508201984,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 6,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 5.288,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 291, 250],
+				"frameNs": 706.75625,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 53667,
+				"shared": {
+					"pointer": 129331615498240,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -317,18 +317,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.611,
+			"load": 5.288,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 2250, 1583],
-				"frameNs": 2521.0104,
+				"wrapMinNs": [291, 250, 1750],
+				"frameNs": 2462.6333,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 291,
+				"growthWrapMedianNs": 317250,
 				"shared": {
-					"pointer": 127131132624896,
+					"pointer": 129331414171648,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -340,18 +340,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 6.321,
+			"load": 5.288,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 333, 250],
-				"frameNs": 418.6979,
+				"wrapMinNs": [250, 333, 250],
+				"frameNs": 603.73335,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 917,
+				"growthWrapMedianNs": 500,
 				"shared": {
-					"pointer": 127131887599616,
+					"pointer": 129330508201984,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -363,41 +363,41 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.321,
+			"load": 5.104,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 292, 1166],
-				"frameNs": 2318.4542,
+				"wrapMinNs": [250, 250, 1750],
+				"frameNs": 2361.6125,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 401375,
+				"shared": {
+					"pointer": 129331732938752,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 8,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 5.104,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 291, 250],
+				"frameNs": 586.825,
 				"growthKeepsPointer": true,
 				"growthWrapMedianNs": 292,
 				"shared": {
-					"pointer": 127131115847680,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 8,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.321,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 417, 250],
-				"frameNs": 497.8625,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 3208,
-				"shared": {
-					"pointer": 127131954708480,
+					"pointer": 129330910855168,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -409,18 +409,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.375,
+			"load": 4.855,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 1084, 1458],
-				"frameNs": 2636.33125,
+				"wrapMinNs": [250, 833, 916],
+				"frameNs": 2442.43955,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 250,
+				"growthWrapMedianNs": 293917,
 				"shared": {
-					"pointer": 127131182956544,
+					"pointer": 129332185923584,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -432,18 +432,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 6.375,
+			"load": 4.855,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 417, 291],
-				"frameNs": 626.29375,
+				"wrapMinNs": [208, 375, 250],
+				"frameNs": 691.7375,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 541,
+				"growthWrapMedianNs": 3416,
 				"shared": {
-					"pointer": 127132860678144,
+					"pointer": 129330860523520,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -455,18 +455,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.185,
+			"load": 4.855,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 833, 1000],
-				"frameNs": 2537.325,
+				"wrapMinNs": [250, 1208, 708],
+				"frameNs": 2407.575,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 365083,
+				"growthWrapMedianNs": 292,
 				"shared": {
-					"pointer": 127131065516032,
+					"pointer": 129330625642496,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -478,18 +478,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 6.185,
+			"load": 4.466,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 250, 208],
-				"frameNs": 485.95205,
+				"wrapMinNs": [250, 250, 250],
+				"frameNs": 526.72705,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 417,
+				"growthWrapMedianNs": 29583,
 				"shared": {
-					"pointer": 127133330440192,
+					"pointer": 129331145736192,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -501,18 +501,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.185,
+			"load": 4.466,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 1042, 959],
-				"frameNs": 3370.2396,
+				"wrapMinNs": [250, 1000, 833],
+				"frameNs": 2343.6458,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 250,
+				"growthWrapMedianNs": 90625,
 				"shared": {
-					"pointer": 127131350728704,
+					"pointer": 129330407538688,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -524,156 +524,156 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 7.051,
+			"load": 4.348,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 375, 250],
+				"frameNs": 499.31875,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 2375,
+				"shared": {
+					"pointer": 129331800047616,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 11,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.348,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [250, 708, 333],
+				"frameNs": 2406.1396,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 875,
+				"shared": {
+					"pointer": 129332722794496,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 12,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.348,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
 				"wrapMinNs": [208, 292, 250],
-				"frameNs": 401.31875,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 260666,
-				"shared": {
-					"pointer": 127134001528832,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 11,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 7.051,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 2125, 1583],
-				"frameNs": 2770.56875,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 421958,
-				"shared": {
-					"pointer": 127133766647808,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 12,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.646,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 375, 250],
-				"frameNs": 505.61665,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 333,
-				"shared": {
-					"pointer": 127131132624896,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 12,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.646,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 1042, 2416],
-				"frameNs": 2605.8375,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 250,
-				"shared": {
-					"pointer": 127133649207296,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 13,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.646,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 375, 250],
-				"frameNs": 1056.4396,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 417,
-				"shared": {
-					"pointer": 127134018306048,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 13,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": false,
-			"load": 6.354,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [250, 208, 1875],
-				"frameNs": 2588.64165,
-				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 325417,
-				"shared": {
-					"pointer": 127132810346496,
-					"before": 11,
-					"after": 18,
-					"atomics": true
-				}
-			}
-		},
-		{
-			"repeat": 14,
-			"test": "bridge",
-			"engine": "webkit2545",
-			"jit": true,
-			"load": 6.354,
-			"outcome": "ended",
-			"result": {
-				"passed": 14,
-				"total": 14,
-				"failed": [],
-				"wrapMinNs": [208, 291, 250],
-				"frameNs": 464.0479,
+				"frameNs": 455.79585,
 				"growthKeepsPointer": true,
 				"growthWrapMedianNs": 1166,
 				"shared": {
-					"pointer": 127131417837568,
+					"pointer": 129331934265344,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 12,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 4.08,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 1292, 1125],
+				"frameNs": 2535.04165,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 470875,
+				"shared": {
+					"pointer": 129331682607104,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 13,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 4.08,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 375, 250],
+				"frameNs": 380.80625,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 53458,
+				"shared": {
+					"pointer": 129330088771584,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 13,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": false,
+			"load": 3.913,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 1250, 958],
+				"frameNs": 2485.4875,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 346459,
+				"shared": {
+					"pointer": 129330927632384,
+					"before": 11,
+					"after": 18,
+					"atomics": true
+				}
+			}
+		},
+		{
+			"repeat": 14,
+			"test": "bridge",
+			"engine": "webkit2545",
+			"jit": true,
+			"load": 3.913,
+			"outcome": "ended",
+			"result": {
+				"passed": 14,
+				"total": 14,
+				"failed": [],
+				"wrapMinNs": [208, 292, 291],
+				"frameNs": 841.6875,
+				"growthKeepsPointer": true,
+				"growthWrapMedianNs": 1291,
+				"shared": {
+					"pointer": 129330206212096,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -685,18 +685,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.005,
+			"load": 3.913,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 1125, 1083],
-				"frameNs": 2409.0896,
+				"wrapMinNs": [208, 1166, 208],
+				"frameNs": 2475.53545,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 448000,
+				"growthWrapMedianNs": 250,
 				"shared": {
-					"pointer": 127131803713536,
+					"pointer": 129330222989312,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -708,18 +708,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 6.005,
+			"load": 3.839,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 375, 250],
-				"frameNs": 658.0021,
+				"wrapMinNs": [250, 250, 250],
+				"frameNs": 577.7854,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 1917,
+				"growthWrapMedianNs": 62666,
 				"shared": {
-					"pointer": 127132709683200,
+					"pointer": 129331716161536,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -731,18 +731,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.005,
+			"load": 3.839,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 1959, 750],
-				"frameNs": 2846.67295,
+				"wrapMinNs": [250, 1291, 208],
+				"frameNs": 2542.2479,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 310333,
+				"growthWrapMedianNs": 250,
 				"shared": {
-					"pointer": 127131501723648,
+					"pointer": 129330357207040,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -754,18 +754,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.684,
+			"load": 3.839,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 417, 250],
-				"frameNs": 362.5,
+				"wrapMinNs": [208, 291, 375],
+				"frameNs": 753.94585,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 332917,
+				"growthWrapMedianNs": 958,
 				"shared": {
-					"pointer": 127131233288192,
+					"pointer": 129330608865280,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -777,18 +777,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.684,
+			"load": 3.852,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 1292, 1041],
-				"frameNs": 2411.5917,
+				"wrapMinNs": [208, 1209, 375],
+				"frameNs": 2821.53335,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 500,
+				"growthWrapMedianNs": 338750,
 				"shared": {
-					"pointer": 127131988262912,
+					"pointer": 129330894077952,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -800,18 +800,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.469,
+			"load": 3.852,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 291, 250],
-				"frameNs": 584.775,
+				"wrapMinNs": [208, 333, 250],
+				"frameNs": 478.4521,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 2333,
+				"growthWrapMedianNs": 167542,
 				"shared": {
-					"pointer": 127131099070464,
+					"pointer": 129331145736192,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -823,18 +823,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.469,
+			"load": 3.784,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 1125, 1458],
-				"frameNs": 2444.98125,
+				"wrapMinNs": [250, 1375, 416],
+				"frameNs": 2514.21875,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 384375,
+				"growthWrapMedianNs": 666,
 				"shared": {
-					"pointer": 127133196222464,
+					"pointer": 129330558533632,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -846,18 +846,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.469,
+			"load": 3.784,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 250, 250],
-				"frameNs": 607.5104,
+				"wrapMinNs": [208, 500, 250],
+				"frameNs": 980.9875,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 1250,
+				"growthWrapMedianNs": 1000,
 				"shared": {
-					"pointer": 127134420959232,
+					"pointer": 129331347062784,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -869,18 +869,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 5.992,
+			"load": 3.801,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [208, 2542, 416],
-				"frameNs": 2508.675,
+				"wrapMinNs": [250, 1125, 250],
+				"frameNs": 2172.0042,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 417,
+				"growthWrapMedianNs": 250,
 				"shared": {
-					"pointer": 127132005040128,
+					"pointer": 129332169146368,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -892,18 +892,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": true,
-			"load": 5.992,
+			"load": 3.801,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [209, 250, 291],
-				"frameNs": 738.9521,
+				"wrapMinNs": [250, 333, 292],
+				"frameNs": 713.8208,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 1750,
+				"growthWrapMedianNs": 1416,
 				"shared": {
-					"pointer": 127132474802176,
+					"pointer": 129331045072896,
 					"before": 11,
 					"after": 18,
 					"atomics": true
@@ -915,18 +915,18 @@
 			"test": "bridge",
 			"engine": "webkit2545",
 			"jit": false,
-			"load": 6.072,
+			"load": 3.801,
 			"outcome": "ended",
 			"result": {
 				"passed": 14,
 				"total": 14,
 				"failed": [],
-				"wrapMinNs": [250, 1250, 917],
-				"frameNs": 2036.2396,
+				"wrapMinNs": [250, 1042, 1375],
+				"frameNs": 2417.7042,
 				"growthKeepsPointer": true,
-				"growthWrapMedianNs": 458584,
+				"growthWrapMedianNs": 376250,
 				"shared": {
-					"pointer": 127131384283136,
+					"pointer": 129333008007168,
 					"before": 11,
 					"after": 18,
 					"atomics": true
