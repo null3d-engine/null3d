@@ -155,6 +155,16 @@ describe('native page bootstrap', () => {
 		).toBe(true);
 	});
 
+	it('maps JavaScriptCore stack lines in direct host log calls', () => {
+		const { hooks, logs } = install();
+		const map = JSON.stringify({ sources: ['src/a.ts'], mappings: 'AAAA' });
+		const read = hooks.readAsset.bind(hooks);
+		hooks.readAsset = (path) =>
+			path === 'sketch.js.map' ? (new TextEncoder().encode(map).buffer as ArrayBuffer) : read(path);
+		hooks.log('error', 'boom at sketch.js:1:1');
+		expect(logs).toEqual([['error', 'boom at src/a.ts:1:1']]);
+	});
+
 	it('installs fetch, text, clone, base64 and image helpers over the host', async () => {
 		const { target, calls } = install();
 		const response = await (

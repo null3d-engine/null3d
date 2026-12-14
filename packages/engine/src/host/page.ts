@@ -13,10 +13,32 @@ import {
 } from './helpers.ts';
 import { createNativeHost } from './native.ts';
 import { nativeHostHooks } from './native-hooks.ts';
-import type { Host, HostCanvasLike, HostImageSource } from './types.ts';
+import { SourceMapRemapper } from './source-map.ts';
+import type { Host, HostCanvasLike, HostImageSource, NativeHostHooks } from './types.ts';
 import { HostURL, HostURLSearchParams } from './url.ts';
 
 type PageGlobals = Record<string, unknown>;
+
+const mappedLogHooks = new WeakSet<NativeHostHooks>();
+
+/** Maps stack locations in every log call that reaches the native hooks, including direct hook users. */
+function mapHookLogs(hooks: NativeHostHooks): void {
+	if (mappedLogHooks.has(hooks)) return;
+	mappedLogHooks.add(hooks);
+	const original = hooks.log;
+	const remapper = new SourceMapRemapper((path) => {
+		try {
+			return hooks.utf8Decode(hooks.readAsset(path));
+		} catch {
+			return undefined;
+		}
+	});
+	try {
+		hooks.log = (level, message) => original.call(hooks, level, remapper.remap(String(message)));
+	} catch {
+		// A host that freezes its hooks keeps the log service's own mapping.
+	}
+}
 
 /** The options of installNativePageScope. */
 export interface NativePageScopeOptions {
@@ -252,6 +274,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	const target = options.target ?? (globalThis as unknown as PageGlobals);
 	const host = createNativeHost();
 	const hooks = nativeHostHooks();
+	if (hooks !== undefined) mapHookLogs(hooks);
 	const workerContext =
 		hooks !== undefined &&
 		typeof hooks.startWorker !== 'function' &&
