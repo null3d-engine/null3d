@@ -522,6 +522,7 @@ public:
 	uint64_t size() const { return size_; }
 	WGPUBufferUsage usage() const { return usage_; }
 	const std::string& label() const { return label_; }
+	std::shared_ptr<Device> device() const { return device_; }
 	bool mapped_at_creation() const { return mapped_at_creation_; }
 	bool destroyed() const;
 	bool mapped() const;
@@ -609,12 +610,14 @@ public:
 	uint32_t count() const { return descriptor_.count; }
 	const std::string& label() const { return descriptor_.label; }
 	std::shared_ptr<Device> device() const { return device_; }
+	bool destroyed() const { return destroyed_; }
 	void Destroy();
 
 private:
 	std::shared_ptr<Device> device_;
 	WGPUQuerySet handle_;
 	QuerySetDescriptor descriptor_;
+	bool destroyed_ = false;
 };
 
 class TextureView {

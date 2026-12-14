@@ -589,12 +589,18 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   `destroy`; texture `createView` and `destroy`; query sets through `device.createQuerySet` and
   `querySet.destroy`. `copyExternalImageToTexture` reads decoded bitmap objects with RGBA or BGRA
   bytes, source and destination origins, mip level, copy size and optional vertical flip, and
-  converts channel order for RGBA8 and BGRA8 destination textures. `onSubmittedWorkDone` resolves
-  through the event loop after the queue work completes.
+  converts channel order for RGBA8 and BGRA8 destination textures. It reads only the requested
+  source rows and copies decoded bytes unchanged: destination `premultipliedAlpha` and `colorSpace`
+  conversions are not applied, so callers prepare premultiplied or converted pixels first.
+  `onSubmittedWorkDone` resolves through the event loop after the queue work completes and rejects
+  when the queue work is cancelled or the device is destroyed before it completes.
 - Bind group layouts with buffer, sampler, texture and storage texture entries, whose omitted
   fields take the WebGPU defaults; pipeline layouts from layout objects; samplers; bind groups with
   buffer ranges, samplers, texture views and dynamic offsets, given as an array or typed array,
   including the start and length form of `setBindGroup`.
+- Query sets reject timestamp queries without the `timestamp-query` feature, destroyed query sets
+  reject later timestamp writes and resolves, and query resolve ranges check the query set's type,
+  range, destination usage, alignment, bounds and device.
 - Render pipelines with automatic or object layout, pipeline constants, vertex buffer layouts and
   attributes, blend state per target, depth stencil state, primitive topology, strip index format,
   unclipped depth, front face, cull mode, depth bias, stencil faces and masks, and multisample
@@ -657,7 +663,9 @@ partial mapped ranges, mapped write and read ranges with detach and abort checks
 staging, texture and view creation, bind group layouts, pipeline layouts, samplers, bind groups,
 render and compute pipelines with constants and full pipeline state, pipeline rejection, command
 encoding for render and compute passes, draws and dispatches, bind group layout defaults, typed-array
-and ranged dynamic offsets, texture upload copies, canvas configuration, transaction and texture
+and ranged dynamic offsets, external image copies at mip levels with flipY, BGRA and sRGB
+destinations and overflow-sized dimensions, queue completion after submitted work, query set
+validation and destruction, texture upload copies, canvas configuration, transaction and texture
 identity, canvas submission and clear readback, error scopes
 and constructors, uncaptured errors, device loss, broadcast channels across main and worker
 contexts, and the optional device facts. The Android smoke test covers adapter and device creation

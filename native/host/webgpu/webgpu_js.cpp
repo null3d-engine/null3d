@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1207,6 +1208,85 @@ bool ReadByteData(
 	size_t length = 0;
 	if (!ReadArrayBufferBytes(context, copied, &bytes, &length, exception)) return false;
 	out->assign(bytes, bytes + length);
+	return true;
+}
+
+// Reads an ArrayBuffer or typed-array view without copying it. Values that are not a typed array
+// or ArrayBuffer fall back to a copy in fallback so the caller still sees contiguous bytes.
+bool ReadByteView(
+	EventLoop& loop, JSValueRef value, const uint8_t** data, size_t* length,
+	std::vector<uint8_t>* fallback, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	*data = nullptr;
+	*length = 0;
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected an ArrayBuffer or a view");
+		return false;
+	}
+	JSValueRef type_exception = nullptr;
+	const JSTypedArrayType type = JSValueGetTypedArrayType(context, value, &type_exception);
+	if (type_exception != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = type_exception;
+		return false;
+	}
+	if (type == kJSTypedArrayTypeNone) {
+		if (!ReadByteData(loop, value, fallback, exception)) return false;
+		*data = fallback->empty() ? nullptr : fallback->data();
+		*length = fallback->size();
+		return true;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+	JSValueRef failure = nullptr;
+	if (type == kJSTypedArrayTypeArrayBuffer) {
+		const size_t bytes = JSObjectGetArrayBufferByteLength(context, object, &failure);
+		if (failure != nullptr) {
+			if (exception != nullptr && *exception == nullptr) *exception = failure;
+			return false;
+		}
+		if (bytes > 0) {
+			void* pointer = JSObjectGetArrayBufferBytesPtr(context, object, &failure);
+			if (failure != nullptr) {
+				if (exception != nullptr && *exception == nullptr) *exception = failure;
+				return false;
+			}
+			if (pointer == nullptr) {
+				ThrowError(context, exception, "cannot read the ArrayBuffer bytes");
+				return false;
+			}
+			*data = static_cast<const uint8_t*>(pointer);
+		}
+		*length = bytes;
+		return true;
+	}
+	JSValueRef unit_value = loop.CallHelper("sourceElementSize", 1, &value, exception);
+	if (unit_value == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+	uint64_t element_size = 1;
+	if (!ReadUnsigned(context, unit_value, "element size", &element_size, exception)) {
+		return false;
+	}
+	if (element_size == 0) element_size = 1;
+	void* pointer = JSObjectGetTypedArrayBytesPtr(context, object, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return false;
+	}
+	const size_t elements = JSObjectGetTypedArrayLength(context, object, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return false;
+	}
+	if (elements > std::numeric_limits<size_t>::max() / element_size) {
+		ThrowError(context, exception, "the view is too large");
+		return false;
+	}
+	const size_t bytes = elements * static_cast<size_t>(element_size);
+	if (bytes > 0 && pointer == nullptr) {
+		ThrowError(context, exception, "cannot read the view bytes");
+		return false;
+	}
+	*data = static_cast<const uint8_t*>(pointer);
+	*length = bytes;
 	return true;
 }
 
@@ -5198,12 +5278,19 @@ JSValueRef QueueCopyExternalImageToTexture(
 	if (!GetProperty(context, image, "data", &data_value, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	std::vector<uint8_t> pixels;
-	if (!ReadByteData(*holder->loop, data_value, &pixels, exception)) {
+	const uint8_t* pixel_data = nullptr;
+	size_t pixel_bytes = 0;
+	std::vector<uint8_t> pixel_fallback;
+	if (!ReadByteView(
+			*holder->loop, data_value, &pixel_data, &pixel_bytes, &pixel_fallback, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	const uint64_t expected_pixels = static_cast<uint64_t>(image_width) * image_height * 4;
-	if (expected_pixels != pixels.size()) {
+	if (pixel_bytes % 4 != 0) {
+		ThrowError(context, exception, "the image pixels do not match its size");
+		return JSValueMakeUndefined(context);
+	}
+	const uint64_t pixel_count = pixel_bytes / 4;
+	if (pixel_count % image_width != 0 || pixel_count / image_width != image_height) {
 		ThrowError(context, exception, "the image pixels do not match its size");
 		return JSValueMakeUndefined(context);
 	}
@@ -5302,7 +5389,7 @@ JSValueRef QueueCopyExternalImageToTexture(
 	for (uint32_t y = 0; y < copy_size.height; y++) {
 		const uint32_t source_row =
 			source_y + (flip_y ? copy_size.height - 1 - y : y);
-		const uint8_t* source = pixels.data() +
+		const uint8_t* source = pixel_data +
 			(static_cast<size_t>(source_row) * image_width + source_x) * 4;
 		uint8_t* target = rows.data() + static_cast<size_t>(y) * row_bytes;
 		for (uint32_t x = 0; x < copy_size.width; x++) {

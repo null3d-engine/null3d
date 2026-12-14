@@ -608,8 +608,34 @@ bool FillTimestampWrites(
 		if (error != nullptr) *error = "a timestamp write needs a query set";
 		return false;
 	}
+	if (source->query_set->destroyed()) {
+		if (error != nullptr) *error = "the timestamp query set is destroyed";
+		return false;
+	}
 	if (device == nullptr || source->query_set->device().get() != device) {
 		if (error != nullptr) *error = "the timestamp query set belongs to another device";
+		return false;
+	}
+	if (source->query_set->type() != WGPUQueryType_Timestamp) {
+		if (error != nullptr) *error = "timestamp writes need a timestamp query set";
+		return false;
+	}
+	if (!device->HasFeature(WGPUFeatureName_TimestampQuery)) {
+		if (error != nullptr) *error = "timestamp writes need the timestamp-query feature";
+		return false;
+	}
+	const uint32_t count = source->query_set->count();
+	if (source->beginning_index.has_value() && *source->beginning_index >= count) {
+		if (error != nullptr) *error = "the beginning timestamp index is outside the query set";
+		return false;
+	}
+	if (source->ending_index.has_value() && *source->ending_index >= count) {
+		if (error != nullptr) *error = "the ending timestamp index is outside the query set";
+		return false;
+	}
+	if (source->beginning_index.has_value() && source->ending_index.has_value() &&
+		*source->beginning_index == *source->ending_index) {
+		if (error != nullptr) *error = "the beginning and ending timestamp indices must differ";
 		return false;
 	}
 	*out = WGPU_PASS_TIMESTAMP_WRITES_INIT;
@@ -1672,6 +1698,11 @@ std::shared_ptr<QuerySet> Device::CreateQuerySet(
 		if (error != nullptr) *error = "a query set needs at least one query";
 		return nullptr;
 	}
+	if (descriptor.type == WGPUQueryType_Timestamp &&
+		!HasFeature(WGPUFeatureName_TimestampQuery)) {
+		if (error != nullptr) *error = "timestamp query sets need the timestamp-query feature";
+		return nullptr;
+	}
 	WGPUQuerySetDescriptor raw = WGPU_QUERY_SET_DESCRIPTOR_INIT;
 	raw.label = ToStringView(descriptor.label);
 	raw.type = descriptor.type;
@@ -1803,7 +1834,9 @@ QuerySet::~QuerySet() {
 }
 
 void QuerySet::Destroy() {
+	if (destroyed_) return;
 	if (handle_ != nullptr) wgpuQuerySetDestroy(handle_);
+	destroyed_ = true;
 }
 
 Buffer::Buffer(
@@ -2980,8 +3013,47 @@ bool CommandEncoder::ResolveQuerySet(
 		if (error != nullptr) *error = "the query destination buffer is not valid";
 		return false;
 	}
+	if (query_set->destroyed()) {
+		if (error != nullptr) *error = "the query set is destroyed";
+		return false;
+	}
 	if (query_set->device().get() != device_.get()) {
 		if (error != nullptr) *error = "the query set belongs to another device";
+		return false;
+	}
+	if (query_set->type() != WGPUQueryType_Timestamp) {
+		if (error != nullptr) *error = "resolveQuerySet needs a timestamp query set";
+		return false;
+	}
+	if (query_count == 0) {
+		if (error != nullptr) *error = "resolveQuerySet needs at least one query";
+		return false;
+	}
+	if (first_query > query_set->count() ||
+		query_count > query_set->count() - first_query) {
+		if (error != nullptr) *error = "the query range is outside the query set";
+		return false;
+	}
+	if (destination->destroyed()) {
+		if (error != nullptr) *error = "the query destination buffer is destroyed";
+		return false;
+	}
+	if (destination->device().get() != device_.get()) {
+		if (error != nullptr) *error = "the query destination buffer belongs to another device";
+		return false;
+	}
+	if ((destination->usage() & WGPUBufferUsage_QueryResolve) == 0) {
+		if (error != nullptr) *error = "the query destination buffer lacks QUERY_RESOLVE usage";
+		return false;
+	}
+	if (destination_offset % 8 != 0) {
+		if (error != nullptr) *error = "the query destination offset must be a multiple of 8";
+		return false;
+	}
+	const uint64_t bytes = static_cast<uint64_t>(query_count) * 8;
+	if (destination_offset > destination->size() ||
+		bytes > destination->size() - destination_offset) {
+		if (error != nullptr) *error = "the query destination range is outside the buffer";
 		return false;
 	}
 	wgpuCommandEncoderResolveQuerySet(

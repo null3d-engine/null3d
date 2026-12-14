@@ -2595,6 +2595,39 @@ async function runWebGpuTests() {
 		(await submittedWorkDone) === undefined,
 		'onSubmittedWorkDone did not resolve with undefined',
 	);
+	{
+		const orderedSource = device.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+		});
+		const orderedTarget = device.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		device.queue.writeBuffer(orderedSource, 0, new Uint32Array([11, 22, 33, 44]));
+		const orderedEncoder = device.createCommandEncoder();
+		orderedEncoder.copyBufferToBuffer(orderedSource, 0, orderedTarget, 0, 16);
+		device.queue.submit([orderedEncoder.finish()]);
+		let orderedSettled = false;
+		const orderedDone = device.queue.onSubmittedWorkDone().then(() => {
+			orderedSettled = true;
+			return 'done';
+		});
+		check(!orderedSettled, 'onSubmittedWorkDone settled before its completion microtask');
+		check((await orderedDone) === 'done', 'onSubmittedWorkDone on submitted work did not resolve');
+		await orderedTarget.mapAsync(GPUMapMode.READ);
+		const orderedWords = new Uint32Array(orderedTarget.getMappedRange());
+		check(
+			orderedWords[0] === 11 &&
+				orderedWords[1] === 22 &&
+				orderedWords[2] === 33 &&
+				orderedWords[3] === 44,
+			'the submitted copy was not visible after onSubmittedWorkDone',
+		);
+		orderedTarget.unmap();
+		orderedTarget.destroy();
+		orderedSource.destroy();
+	}
 	const destroyedMap = await readBuffer.mapAsync(GPUMapMode.READ).then(
 		() => null,
 		(error) => error,
@@ -3528,6 +3561,187 @@ async function runWebGpuTests() {
 		bgraReadback.unmap();
 		bgraReadback.destroy();
 		bgraTexture.destroy();
+		expectThrows(
+			() =>
+				device.queue.copyExternalImageToTexture(
+					{
+						source: {
+							width: 2147483648,
+							height: 2147483648,
+							data: new Uint8Array(0),
+						},
+					},
+					{ texture: externalTexture },
+					[1, 1],
+				),
+			'pixels do not match',
+		);
+		expectThrows(
+			() =>
+				device.queue.copyExternalImageToTexture(
+					{ source: bitmap },
+					{ texture: externalTexture, origin: { x: 3, y: 1, z: 0 } },
+					[2, 1],
+				),
+			'outside the texture',
+		);
+		const mipBitmap = {
+			width: 2,
+			height: 2,
+			format: 'rgba8',
+			data: new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+		};
+		const mipTexture = device.createTexture({
+			size: [4, 4, 1],
+			mipLevelCount: 3,
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		device.queue.copyExternalImageToTexture(
+			{ source: mipBitmap },
+			{ texture: mipTexture, mipLevel: 1, origin: { x: 0, y: 0, z: 0 } },
+			[2, 2],
+		);
+		const mipReadback = device.createBuffer({
+			size: 512,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const mipEncoder = device.createCommandEncoder();
+		mipEncoder.copyTextureToBuffer(
+			{ texture: mipTexture, mipLevel: 1 },
+			{ buffer: mipReadback, bytesPerRow: 256, rowsPerImage: 2 },
+			[2, 2],
+		);
+		device.queue.submit([mipEncoder.finish()]);
+		await mipReadback.mapAsync(GPUMapMode.READ);
+		const mipBytes = new Uint8Array(mipReadback.getMappedRange());
+		check(
+			mipBytes[0] === 1 &&
+				mipBytes[1] === 2 &&
+				mipBytes[2] === 3 &&
+				mipBytes[3] === 4 &&
+				mipBytes[4] === 5 &&
+				mipBytes[7] === 8 &&
+				mipBytes[256] === 9 &&
+				mipBytes[259] === 12 &&
+				mipBytes[260] === 13 &&
+				mipBytes[263] === 16,
+			`the mip-level external image copy bytes differ: ${Array.from(mipBytes.slice(0, 8))} / ${Array.from(mipBytes.slice(256, 264))}`,
+		);
+		mipReadback.unmap();
+		mipReadback.destroy();
+		mipTexture.destroy();
+
+		// flipY reverses the source rows, with and without a source origin.
+		const flipBitmap = {
+			width: 3,
+			height: 2,
+			format: 'rgba8',
+			data: new Uint8ClampedArray([
+				10, 10, 10, 255, 20, 20, 20, 255, 30, 30, 30, 255, 40, 40, 40, 255, 50, 50, 50, 255, 60, 60,
+				60, 255,
+			]),
+		};
+		const flipCases = [
+			['whole image', undefined, [40, 50, 10, 20]],
+			['source origin', { x: 1, y: 0 }, [50, 60, 20, 30]],
+		];
+		for (const [label, origin, expected] of flipCases) {
+			const flipTexture = device.createTexture({
+				size: [2, 2, 1],
+				format: 'rgba8unorm',
+				usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+			});
+			device.queue.copyExternalImageToTexture(
+				{ source: flipBitmap, origin, flipY: true },
+				{ texture: flipTexture },
+				[2, 2],
+			);
+			const flipReadback = device.createBuffer({
+				size: 512,
+				usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+			});
+			const flipEncoder = device.createCommandEncoder();
+			flipEncoder.copyTextureToBuffer(
+				{ texture: flipTexture },
+				{ buffer: flipReadback, bytesPerRow: 256, rowsPerImage: 2 },
+				[2, 2],
+			);
+			device.queue.submit([flipEncoder.finish()]);
+			await flipReadback.mapAsync(GPUMapMode.READ);
+			const flipBytes = new Uint8Array(flipReadback.getMappedRange());
+			check(
+				flipBytes[0] === expected[0] &&
+					flipBytes[4] === expected[1] &&
+					flipBytes[256] === expected[2] &&
+					flipBytes[260] === expected[3],
+				`the ${label} flipY external image copy differs: ${Array.from(flipBytes.slice(0, 8))} / ${Array.from(flipBytes.slice(256, 264))}`,
+			);
+			flipReadback.unmap();
+			flipReadback.destroy();
+			flipTexture.destroy();
+		}
+
+		// A BGRA destination takes the swapped channel order; sRGB formats pass bytes through.
+		const bgraDestination = device.createTexture({
+			size: [1, 1, 1],
+			format: 'bgra8unorm',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		const srgbDestination = device.createTexture({
+			size: [1, 1, 1],
+			format: 'rgba8unorm-srgb',
+			usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+		});
+		const channelSource = {
+			width: 1,
+			height: 1,
+			format: 'rgba8-srgb',
+			data: new Uint8ClampedArray([10, 20, 30, 40]),
+		};
+		device.queue.copyExternalImageToTexture(
+			{ source: channelSource },
+			{ texture: bgraDestination },
+			[1, 1],
+		);
+		device.queue.copyExternalImageToTexture(
+			{ source: channelSource },
+			{ texture: srgbDestination },
+			[1, 1],
+		);
+		const channelReadback = device.createBuffer({
+			size: 512,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const channelEncoder = device.createCommandEncoder();
+		channelEncoder.copyTextureToBuffer(
+			{ texture: bgraDestination },
+			{ buffer: channelReadback, bytesPerRow: 256, rowsPerImage: 1 },
+			[1, 1],
+		);
+		channelEncoder.copyTextureToBuffer(
+			{ texture: srgbDestination },
+			{ buffer: channelReadback, offset: 16, bytesPerRow: 256, rowsPerImage: 1 },
+			[1, 1],
+		);
+		device.queue.submit([channelEncoder.finish()]);
+		await channelReadback.mapAsync(GPUMapMode.READ);
+		const channelBytes = new Uint8Array(channelReadback.getMappedRange());
+		check(
+			channelBytes[0] === 30 &&
+				channelBytes[1] === 20 &&
+				channelBytes[2] === 10 &&
+				channelBytes[3] === 40 &&
+				channelBytes[16] === 10 &&
+				channelBytes[17] === 20 &&
+				channelBytes[18] === 30 &&
+				channelBytes[19] === 40,
+			`the destination channel-order external image copy differs: ${Array.from(channelBytes.slice(0, 4))} / ${Array.from(channelBytes.slice(16, 20))}`,
+		);
+		channelReadback.unmap();
+		channelReadback.destroy();
+		bgraDestination.destroy();
+		srgbDestination.destroy();
 		const noCopyTexture = device.createTexture({
 			size: [1, 1, 1],
 			format: 'rgba8unorm',
@@ -3559,6 +3773,15 @@ async function runWebGpuTests() {
 					[1, 1],
 				),
 			'pixels do not match',
+		);
+		expectThrows(
+			() =>
+				device.queue.copyExternalImageToTexture(
+					{ source: bgraSource },
+					{ texture: bgraTexture, mipLevel: 1 },
+					[1, 1],
+				),
+			'no such mip level',
 		);
 		noCopyTexture.destroy();
 	}
@@ -3678,6 +3901,114 @@ async function runWebGpuTests() {
 			'another device',
 		);
 		wrongDeviceQuerySet.destroy();
+
+		const liveQuerySet = timestampDevice.createQuerySet({ type: 'timestamp', count: 4 });
+		const destroyedSet = timestampDevice.createQuerySet({ type: 'timestamp', count: 2 });
+		destroyedSet.destroy();
+		destroyedSet.destroy();
+		const destroyedEncoder = timestampDevice.createCommandEncoder();
+		const destroyedResolve = timestampDevice.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.QUERY_RESOLVE,
+		});
+		expectThrows(
+			() => destroyedEncoder.resolveQuerySet(destroyedSet, 0, 1, destroyedResolve, 0),
+			'destroyed',
+		);
+		expectThrows(
+			() =>
+				destroyedEncoder.beginComputePass({
+					timestampWrites: {
+						querySet: destroyedSet,
+						beginningOfPassWriteIndex: 0,
+						endOfPassWriteIndex: 1,
+					},
+				}),
+			'destroyed',
+		);
+		destroyedResolve.destroy();
+		const rangeEncoder = timestampDevice.createCommandEncoder();
+		expectThrows(
+			() =>
+				rangeEncoder.beginComputePass({
+					timestampWrites: { querySet: liveQuerySet, beginningOfPassWriteIndex: 4 },
+				}),
+			'outside the query set',
+		);
+		expectThrows(
+			() =>
+				rangeEncoder.beginComputePass({
+					timestampWrites: { querySet: liveQuerySet, endOfPassWriteIndex: 4 },
+				}),
+			'outside the query set',
+		);
+		expectThrows(
+			() =>
+				rangeEncoder.beginComputePass({
+					timestampWrites: {
+						querySet: liveQuerySet,
+						beginningOfPassWriteIndex: 1,
+						endOfPassWriteIndex: 1,
+					},
+				}),
+			'must differ',
+		);
+		const noResolveUsage = timestampDevice.createBuffer({
+			size: 32,
+			usage: GPUBufferUsage.COPY_DST,
+		});
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 0, 1, noResolveUsage, 0),
+			'QUERY_RESOLVE',
+		);
+		noResolveUsage.destroy();
+		const tinyResolve = timestampDevice.createBuffer({
+			size: 8,
+			usage: GPUBufferUsage.QUERY_RESOLVE,
+		});
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 0, 2, tinyResolve, 0),
+			'outside the buffer',
+		);
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 0, 1, tinyResolve, 4),
+			'multiple of 8',
+		);
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 4, 1, tinyResolve, 0),
+			'outside the query set',
+		);
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 3, 2, tinyResolve, 0),
+			'outside the query set',
+		);
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 0, 0, tinyResolve, 0),
+			'at least one query',
+		);
+		tinyResolve.destroy();
+		const otherResolve = device.createBuffer({
+			size: 8,
+			usage: GPUBufferUsage.QUERY_RESOLVE,
+		});
+		expectThrows(
+			() => rangeEncoder.resolveQuerySet(liveQuerySet, 0, 1, otherResolve, 0),
+			'another device',
+		);
+		otherResolve.destroy();
+		liveQuerySet.destroy();
+		const plainAdapter = await gpu.requestAdapter({ featureLevel: 'compatibility' });
+		check(plainAdapter !== null, 'no plain adapter for query validation');
+		const plainDevice = await plainAdapter.requestDevice();
+		check(
+			!plainDevice.features.has('timestamp-query'),
+			'the plain device unexpectedly has timestamp-query',
+		);
+		expectThrows(
+			() => plainDevice.createQuerySet({ type: 'timestamp', count: 1 }),
+			'timestamp-query',
+		);
+		plainDevice.destroy();
 		timestampDevice.destroy();
 	}
 
