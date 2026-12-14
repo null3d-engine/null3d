@@ -94,17 +94,16 @@ The Vite plugin stays the one build for scene code, and it gains a native target
   A3 tries it first. The tool must also find WebAssembly that a package keeps inside its
   JavaScript, as Rapier's `-compat` package does. The app must answer the package's calls to the
   `WebAssembly` API.
-- **HTML UI and native UI.** An Android app has no page. Native Android and iOS components sit over
-  a plain scene view, connected by a typed message channel. Messages between the page and the sketch
-  keep their names and shapes, so native UI can answer them. Native labels bind each frame to the UI
-  layer, and the UI layer owns touches inside its bounds when it covers the scene. In-game UI stays
-  supported. React Native is deferred: no wrapper is designed or built now, and the host boundary
-  stays open to one. In-game text has no native Android or iOS equivalent of HTML labels, and an
-  MSDF text add-on is out of scope ([gaps](gaps.md)). The game template needs native UI for its
-  score from `src/page.ts`.
+- **HTML UI and native UI.** An Android app has no page. The starter templates and docs lead with
+  plain native Android UI, and later iOS UI, over a plain scene view connected by a typed message
+  channel. Messages between the page and the sketch keep their names and shapes, so native UI can
+  answer them. Native labels bind each frame to the UI layer, and the UI layer owns touches inside
+  its bounds when it covers the scene. UI drawn inside the game stays available. In-game text has no
+  native Android or iOS equivalent of HTML labels, and an MSDF text add-on is out of scope
+  ([gaps](gaps.md)). The game template needs native UI for its score from `src/page.ts`.
 
-  A clear WebView over the scene could also run the project's own HTML UI. A2 measures what the
-  WebView costs per frame, and a decision record picks the HTML UI path.
+  Whether a clear WebView over the scene also runs the project's own HTML UI stays undecided. A2
+  measures what the WebView costs per frame.
 - **Browser calls.** JavaScriptCore runs the language alone. It has no `fetch`, no timers and no
   `URL`. The table below lists every browser call in the source, and says who supplies it.
 
