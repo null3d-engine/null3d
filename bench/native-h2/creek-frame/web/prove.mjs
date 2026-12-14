@@ -3,19 +3,19 @@
 //
 //   node bench/native-h2/creek-frame/web/prove.mjs [--record <folder>]
 //
-// It needs the program of scripts/build-host.sh, and reference.png and reference-later.png of
-// reference.mjs in the record's folder.
+// It needs the program of scripts/build-host.sh, reference.png and reference-later.png of
+// reference.mjs in the record's folder, and the pinned copy of pin.mjs.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { breaks, readRecord, writeChanged } from './broken.mjs';
 import { judge } from './compare.mjs';
 import { loadPng, option, repo } from './page.mjs';
 
 const target = resolve(repo, 'target/native-h2/creek-frame');
 const record = resolve(option('--record', resolve(target, 'low')));
 const reference = loadPng(resolve(record, 'reference.png'));
-const ops = readFileSync(resolve(record, 'trace.jsonl'), 'utf8').trim().split('\n');
 const { width, height, rgb } = reference;
 let failed = false;
 
@@ -59,13 +59,9 @@ expect(
 // --- The replay ---
 
 const work = resolve(target, 'prove');
-/** Replays changed calls with the native player. The other files are the record's own. */
+/** Replays changed calls with the native player, and judges errors, counts and picture apart. */
 function replay(changed) {
-	rmSync(work, { recursive: true, force: true });
-	mkdirSync(work, { recursive: true });
-	for (const file of ['blobs.bin', 'meta.json'])
-		symlinkSync(resolve(record, file), resolve(work, file));
-	writeFileSync(resolve(work, 'trace.jsonl'), `${changed.join('\n')}\n`);
+	writeChanged(record, work, changed);
 	const run = spawnSync(resolve(target, 'creek-frame'), [work, work], { encoding: 'utf8' });
 	const text = run.stdout + run.stderr;
 	const line = (pattern) =>
@@ -73,52 +69,42 @@ function replay(changed) {
 			.split('\n')
 			.find((each) => pattern.test(each))
 			?.slice(0, 160);
-	const picture = () => {
-		const rgba = readFileSync(resolve(work, 'native.rgba'));
-		return { width, height, rgb: rgba.filter((_, i) => i % 4 !== 3) };
+	const stopped = line(/^FAILED/);
+	if (stopped) return { errors: { passed: false, text: stopped } };
+	const rgba = readFileSync(resolve(work, 'native.rgba'));
+	const picture = { width, height, rgb: rgba.filter((_, i) => i % 4 !== 3) };
+	const errors = line(/^validation errors/);
+	const counts = line(/^calls/);
+	return {
+		errors: { passed: /: 0 /.test(errors), text: errors },
+		counts: { passed: /: equal/.test(counts), text: counts },
+		picture: judge(reference, picture),
 	};
-	return { passed: run.status === 0, line, picture };
 }
 
-const whole = replay(ops);
-report(whole.passed, 'the record as it is', whole.line(/^calls/));
-expect(true, 'its picture', judge(reference, whole.picture()));
+const parts = readRecord(record);
+const whole = replay(parts);
+for (const [name, result] of Object.entries(whole))
+	expect(true, `the record as it is, ${name}`, result);
+for (const [name, { seen, change }] of Object.entries(breaks)) {
+	const results = replay(change(parts));
+	expect(false, `${name}, ${seen}`, results[seen]);
+	const others = Object.entries(results).filter(([result]) => result !== seen);
+	for (const [result, { passed }] of others)
+		console.log(`info     its ${result}: ${passed ? 'passed' : 'refused'}`);
+}
 
-const firstDraw = ops.findIndex((op) => op.startsWith('["draw'));
-const less = replay(ops.filter((_, i) => i !== firstDraw));
-report(!less.passed, 'one call fewer', less.line(/^calls/));
-
-const none = replay(ops.filter((op) => !op.startsWith('["draw')));
-report(!none.passed, 'no draws', none.line(/^calls/));
-expect(false, 'the picture of no draws', judge(reference, none.picture()));
-
-const firstTexture = ops.findIndex((op) => op.startsWith('["createTexture"'));
-const [, , texture, device] = JSON.parse(ops[firstTexture]);
-const UNUSED = 10_000_000;
-const invalid = JSON.stringify([
-	'createTexture',
-	UNUSED,
-	{ ...texture, mipLevelCount: 99 },
-	device,
-]);
-const extra = replay([...ops.slice(0, firstTexture), invalid, ...ops.slice(firstTexture)]);
-report(
-	!extra.passed && !/: 0 /.test(extra.line(/^validation errors/)),
-	'an invalid call',
-	extra.line(/^validation errors/),
-);
-
-const firstShader = ops.findIndex((op) => op.startsWith('["createShaderModule"'));
-const broken = replay(
-	ops.map((op, i) => (i === firstShader ? op.replace('vec4f', 'no_such_type') : op)),
-);
-report(!broken.passed, 'a broken shader', broken.line(/^validation errors|^FAILED/));
-
-const unknown = replay(['["noSuchCall",1]', ...ops]);
-report(!unknown.passed, 'an unknown call', unknown.line(/^FAILED/));
-
-const unmet = replay(ops.map((op) => op.replace('"label":"cull"', '"label":"cull","unknown":1')));
-report(!unmet.passed, 'an unknown field', unmet.line(/^FAILED/));
+// A pinned copy overwrites what the culling shader wrote, so it hides broken culling. This is why
+// no run is accepted by one.
+const pinnedRecord = `${record}-pinned`;
+const pinned = replayPinned();
+console.log(`info   broken culling in the pinned copy: ${pinned.text}`);
+function replayPinned() {
+	writeChanged(pinnedRecord, work, breaks.culling.change(readRecord(pinnedRecord)));
+	spawnSync(resolve(target, 'creek-frame'), [work, work]);
+	const rgba = readFileSync(resolve(work, 'native.rgba'));
+	return judge(reference, { width, height, rgb: rgba.filter((_, i) => i % 4 !== 3) });
+}
 
 // --- What the picture is made of ---
 
@@ -126,14 +112,12 @@ report(!unmet.passed, 'an unknown field', unmet.line(/^FAILED/));
 // it was there before the frame's own draws and uploads wrote it.
 const RENDER_ATTACHMENT = 16;
 const TRANSIENT = 32;
-let nextId = UNUSED;
+let nextId = 10_000_000;
 let filled = 0;
-const magenta = ops.flatMap((line) => {
-	const op = JSON.parse(line);
-	if (op[0] !== 'createTexture') return [line];
+const magenta = parts.ops.flatMap((op) => {
+	if (op[0] !== 'createTexture') return [op];
 	const { size, format, usage, mipLevelCount: mips = 1 } = op[2];
-	if (!(usage & RENDER_ATTACHMENT) || usage & TRANSIENT || format.startsWith('depth'))
-		return [line];
+	if (!(usage & RENDER_ATTACHMENT) || usage & TRANSIENT || format.startsWith('depth')) return [op];
 	filled++;
 	const layers = (Array.isArray(size) ? size[2] : size.depthOrArrayLayers) ?? 1;
 	const encoder = nextId++;
@@ -162,11 +146,12 @@ const magenta = ops.flatMap((line) => {
 		}
 	const commands = nextId++;
 	added.push(['finish', commands, encoder], ['submit', [commands]]);
-	return [line, ...added.map((each) => JSON.stringify(each))];
+	return [op, ...added];
 });
-const stained = replay(magenta);
-console.log(`info   ${filled} textures start magenta; ${stained.line(/^validation errors/)}`);
-expect(true, 'the picture with magenta targets', judge(reference, stained.picture()));
+const stained = replay({ ops: magenta });
+console.log(`info   ${filled} textures start magenta`);
+expect(true, 'magenta targets, errors', stained.errors);
+expect(true, 'magenta targets, picture', stained.picture);
 
 rmSync(work, { recursive: true, force: true });
 if (failed) process.exitCode = 1;
