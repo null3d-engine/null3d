@@ -337,10 +337,6 @@
 		"fetch": 1,
 		"URL": 2
 	},
-	"packages/engine/src/scene/baked-light.ts": {
-		"atob": 1,
-		"btoa": 1
-	},
 	"packages/engine/src/scene/derived-cache.ts": {
 		"caches": 1,
 		"clearTimeout": 2,
