@@ -267,7 +267,8 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   workflow's `jsc-bootstrap` manual input: only the non-caching `native-jsc-bootstrap` job runs, and
   it builds the library, checks it and uploads it with its reported SHA-256 for review. After
   review, the hash is committed to `JSC_PINNED_SHA256`; normal CI then caches and verifies that
-  library.
+  library. The verified Linux x86_64 builder hash is
+  `9d20ffc0d9dde5e880adb3d5cd4d9221f14f2c38484d30548f5b975901937fe0` (37,869,696 bytes).
 
 ## Consequences
 

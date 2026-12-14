@@ -90,6 +90,9 @@ run with the CI workflow's `jsc-bootstrap` input, and commits its reviewed hash.
 | `arm64-v8a` | `f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862` |
 | `x86_64` | `43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36` |
 
+The Linux x86_64 CI builder gives `9d20ffc0d9dde5e880adb3d5cd4d9221f14f2c38484d30548f5b975901937fe0`
+(37,869,696 bytes); its builder hash is pinned beside the macOS hashes.
+
 ## Results
 
 The 16 KB files come from an emulator with Android 16, arm64 and 16 KB pages. The 4 KB file comes

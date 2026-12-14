@@ -74,7 +74,9 @@ export const JSC_PINNED_SHA256: Readonly<Record<JscBuilderOs, Partial<Record<Jsc
 		'arm64-v8a': 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862',
 		x86_64: '43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36',
 	},
-	linux: {},
+	linux: {
+		x86_64: '9d20ffc0d9dde5e880adb3d5cd4d9221f14f2c38484d30548f5b975901937fe0',
+	},
 };
 
 interface JscManifest {

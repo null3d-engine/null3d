@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { verifyJscBuild, verifyJscPin } from './jsc-build.ts';
+import { JSC_PINNED_SHA256, verifyJscBuild, verifyJscPin } from './jsc-build.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const JSC = join(ROOT, 'bench/native-h2/jsc-choice');
@@ -235,6 +235,22 @@ describe('libjsc build verification', () => {
 		const bad = library();
 		bad.writeBigUInt64LE(0x1000n, 64 + 48);
 		expect(() => check(manifestFor(bad), bad)).toThrow(/16 KB page rule/);
+	});
+
+	test('pins the verified Linux x86_64 build', () => {
+		expect(JSC_PINNED_SHA256.linux.x86_64).toBe(
+			'9d20ffc0d9dde5e880adb3d5cd4d9221f14f2c38484d30548f5b975901937fe0',
+		);
+		expect(
+			verifyJscPin({
+				builderOs: 'linux',
+				abi: 'x86_64',
+				sha256: JSC_PINNED_SHA256.linux.x86_64 as string,
+			}),
+		).toBe(true);
+		expect(() =>
+			verifyJscPin({ builderOs: 'linux', abi: 'x86_64', sha256: '0'.repeat(64) }),
+		).toThrow(/expected the pinned build/);
 	});
 
 	test('allows an unpinned build only when a bootstrap caller asks for it', () => {
