@@ -47,6 +47,11 @@
 		if (typeof document !== 'object' || typeof document.createElement !== 'function')
 			throw new Error('the shared native page bootstrap did not install document');
 		const canvas = document.createElement('canvas');
+		const capture = globalThis.__null3dCapture;
+		const hold =
+			capture && typeof capture.hold === 'number' && Number.isFinite(capture.hold)
+				? capture.hold
+				: undefined;
 		const before =
 			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
 		let growing = null;
@@ -55,6 +60,7 @@
 			sketch: 'https://appassets.androidplatform.net/sketch.js',
 			preset: 'low',
 			input: false,
+			...(hold !== undefined ? { hold, maxPixelRatio: 1 } : {}),
 			onProgress: (stage, progress) => {
 				log(
 					'info',
@@ -133,6 +139,72 @@
 				}),
 		);
 		globalThis.__creekFirstFrame = true;
+		if (hold !== undefined) {
+			const held = globalThis.__null3dHold;
+			if (!held || held.ok !== true) {
+				throw new Error('hold mode published no held frame: ' + formatValue(held));
+			}
+			const width = capture.width;
+			const height = capture.height;
+			const ratio = Number(globalThis.devicePixelRatio) || 1;
+			if (
+				held.width !== width ||
+				held.height !== height ||
+				canvas.width !== width ||
+				canvas.height !== height ||
+				ratio !== 1 ||
+				canvas.clientWidth !== width ||
+				canvas.clientHeight !== height
+			) {
+				throw new Error(
+					'the held canvas does not match the capture size: ' +
+						JSON.stringify({
+							held: { width: held.width, height: held.height },
+							canvas: { width: canvas.width, height: canvas.height },
+							css: { width: canvas.clientWidth, height: canvas.clientHeight },
+							ratio,
+						}),
+				);
+			}
+			let present =
+				hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
+			for (let attempt = 0; attempt < 100 && (!present || present.frames < 1); attempt++) {
+				await new Promise((resolve) => hooks.setTimeout(resolve, 50));
+				present =
+					hooks.gpu && typeof hooks.gpu.presentStats === 'function'
+						? hooks.gpu.presentStats()
+						: null;
+			}
+			if (!present || present.frames < 1 || present.surfacePresentFailures > 0) {
+				throw new Error('the held frame did not present: ' + JSON.stringify(present));
+			}
+			log(
+				'info',
+				'NULL3D_CREEK_HOLD ' +
+					JSON.stringify({
+						hold,
+						time: held.time,
+						frame: held.frame,
+						width: held.width,
+						height: held.height,
+						tier: held.tier,
+						directDraws: held.directDraws,
+						clusterPatches: held.clusterPatches,
+						canvas: {
+							width: canvas.width,
+							height: canvas.height,
+							cssWidth: canvas.clientWidth,
+							cssHeight: canvas.clientHeight,
+							ratio,
+						},
+						present,
+						mode: engine.mode,
+						capabilities: engine.capabilities,
+					}),
+			);
+			globalThis.__creekReady = true;
+			return;
+		}
 
 		log('info', 'NULL3D_CREEK_WAIT_SETTLED');
 		await withTimeout(engine.settled, 600000, 'the scene did not settle within 600 s');

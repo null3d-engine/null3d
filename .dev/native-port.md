@@ -372,6 +372,17 @@ sketch files in `platforms/android/live/src/main/assets/` are ignored by git: co
 the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 integration
 harness.
 
+Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
+out a 960 x 540 SurfaceView, sets the page's canvas to the same size, and creates the engine in hold
+mode at 1 second through `__null3dCapture`. The device density must give a device pixel ratio of 1,
+such as `wm density 160`. Once the held frame is drawn and the surface has presented it, the app
+copies the SurfaceView's latest queued canvas buffer into a 960 x 540 bitmap with PixelCopy. It
+writes `creek-live.png` to the app's external and internal files folders and logs
+`NULL3D_CREEK_CAPTURE_PICTURE` with the RGBA SHA-256 and color count. The copy reads the canvas
+surface buffer itself, which the engine configured at 960 x 540, so it contains no window chrome
+and is not scaled from the screen. `boot.js` logs `NULL3D_CREEK_HOLD` with the held frame's time,
+number, tier, draw path, canvas size and presentation count first.
+
 The Android platform provides:
 
 - log to logcat tag `null3d`, a monotonic clock, and surface offers, configuration and release over
