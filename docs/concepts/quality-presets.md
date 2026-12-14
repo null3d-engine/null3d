@@ -115,7 +115,7 @@ Device hints only suggest a preset. A laptop with a weak GPU and a desktop with 
    The sketch's `quality.onChange` handlers hear of each lighter preset in the next frame. A setting that the sketch changed with `quality.set` keeps its value on the lighter preset. The lighter preset also gives the anti-aliasing mode, which the device moves its canvas to before it draws that preset's first frame. Every other setting that a device fixes at start keeps the value it started with.
 
    On a desktop with core WebGPU, a High that holds the target comfortably (within 2% of it) trials Ultra. Ultra is kept, and stored, only when it holds the target through the same window. Otherwise the engine takes High back and stops. The trial never goes above a preset that the visitor picked, and phones and tablets never trial a heavier preset.
-5. The check ends, and `engine.presetChecked` resolves. The [frame-budget governor](#the-frame-budget-governor) waits until then, so the check measures each preset at the full render scale.
+5. When the engine took a preset back, it waits until that preset draws at play's rate again. The check then ends, and `engine.presetChecked` resolves. The [frame-budget governor](#the-frame-budget-governor) waits until then, so the check measures each preset at the full render scale.
 
 The viewer sees the scene from its first frame, so a lighter preset applies in front of the viewer. A sketch that asks for a preset itself with `quality.setPreset` while the check runs ends the check. The sketch's choice then stands, and `engine.mode.presetCheck` stays null.
 
@@ -408,7 +408,7 @@ The controller's rules are in [governor.ts](https://github.com/null3d-engine/nul
 
 </details>
 
-The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
+The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. Ultra is the exception: its render scale never drops in play, so the engine makes the objects that scale the picture up when a sketch first sets a lower one. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
 
 A sketch reads the scale in `quality.renderScale`, and changes the range with `quality.set`:
 

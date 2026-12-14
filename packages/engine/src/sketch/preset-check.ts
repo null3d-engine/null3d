@@ -7,7 +7,8 @@
 // new preset's first frame, and measures again. A step that does not improve the frame rate
 // meaningfully is taken back, so a loaded device does not lose picture quality for no gain. On a
 // desktop with core WebGPU, a High that holds comfortably trials Ultra, and keeps it only when it
-// holds; otherwise the check takes High back. A round during which the page was hidden or paused
+// holds; otherwise the check takes High back. A check that takes a preset back ends once that
+// preset draws at play's rate again. A round during which the page was hidden or paused
 // measures again: a hidden page draws no frames, and the first frame after it carries the hidden
 // time as its interval. The target starts at the refresh rate that the meter read before the
 // check's frames began: a GPU that falls behind slows the frame callbacks, which then read as a
@@ -217,6 +218,15 @@ export async function checkPreset(
 	if (!first) return undefined;
 	targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
 	rounds.push(first);
+	/**
+	 * Ends the check back at the first round's preset. The preset makes its targets and pipelines
+	 * again, so the check ends once that preset draws at play's rate. A page that waits for the
+	 * check then measures steady play. Undefined when the engine stopped.
+	 */
+	const takeBack = async (): Promise<PresetCheck | undefined> => {
+		await host.restore(ended(first.preset), first.preset);
+		return (await settle(host)) ? keep() : undefined;
+	};
 	// A first High that holds comfortably trials the next preset above it, where the GPU path and
 	// the device allow. The visitor's own choice is never trialled above.
 	const trialsUp =
@@ -236,8 +246,7 @@ export async function checkPreset(
 		rounds.push(trial);
 		if (holdsTarget(trial, targetFps)) return keep();
 		// Ultra missed, so the check takes High back and keeps it for this start.
-		await host.restore(ended(first.preset), first.preset);
-		return keep();
+		return takeBack();
 	}
 	if (holdsTarget(first, targetFps)) return keep();
 	if (presetIndex(first.preset) <= presetIndex(floor)) return keep();
@@ -249,6 +258,5 @@ export async function checkPreset(
 	targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
 	rounds.push(lowerRound);
 	// A step that gains too little costs picture quality for nothing, so the check takes it back.
-	if (!improved(first, lowerRound)) await host.restore(ended(first.preset), first.preset);
-	return keep();
+	return improved(first, lowerRound) ? keep() : takeBack();
 }

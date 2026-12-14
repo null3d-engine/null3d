@@ -2,7 +2,7 @@
 // test covers a warm-up and a sustained window without waiting: each drawn frame advances the
 // host's clock by the current preset's frame interval, and records that interval.
 import { expect, test } from 'bun:test';
-import type { CheckTiming, PresetCheck } from '../quality/check';
+import { CHECK_SETTLE_FRAMES, type CheckTiming, type PresetCheck } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
 import { createMetricsBuffer, FrameRecorder, Role } from '../shared/metrics';
 import { type CheckHost, type CheckStart, checkPreset, checkStart } from './preset-check';
@@ -22,6 +22,8 @@ interface HostOptions {
 	resumeAt?: number;
 	/** The check's times, where a test shortens them. */
 	timing?: Partial<CheckTiming>;
+	/** The engine stops once the check has switched back to this preset. */
+	stopsAfterRestore?: QualityPreset;
 	highest?: QualityPreset;
 	desktop?: boolean;
 	userChosen?: boolean;
@@ -53,11 +55,13 @@ function host(options: HostOptions = {}) {
 	const restoreCalls: QualityPreset[] = [];
 	const heard: PresetCheck[] = [];
 	let draws = 0;
+	let restoredAt = 0;
 	const host: CheckHost & {
 		lowerCalls: QualityPreset[];
 		restoreCalls: QualityPreset[];
 		heard: PresetCheck[];
 		draws: number;
+		drawsSinceRestore: number;
 		clock: number;
 	} = {
 		metrics,
@@ -76,6 +80,9 @@ function host(options: HostOptions = {}) {
 		get draws() {
 			return draws;
 		},
+		get drawsSinceRestore() {
+			return draws - restoredAt;
+		},
 		get clock() {
 			return clock;
 		},
@@ -88,8 +95,11 @@ function host(options: HostOptions = {}) {
 			restoreCalls.push(to);
 			heard.push(check);
 			preset = to;
+			restoredAt = draws;
 		},
 		async drawFrame() {
+			const { stopsAfterRestore } = options;
+			if (stopsAfterRestore && restoreCalls.at(-1) === stopsAfterRestore) return false;
 			draws++;
 			frame++;
 			if (!resumed && clock >= resumeAt && resumeMs !== undefined) {
@@ -174,6 +184,23 @@ test('a preset that misses lowers one step, and a step that gains little is take
 	expect(result?.endedAt).toBe('high');
 	// The take-back tells the page that the check ended at the preset it restored.
 	expect(check.heard.at(-1)?.endedAt).toBe('high');
+});
+
+test('a check that takes a preset back ends once that preset draws at play’s rate', async () => {
+	for (const options of [
+		{ rates: { high: 25, medium: 25 } },
+		{ rates: { high: 60, ultra: 40 }, desktop: true },
+	]) {
+		const check = host(options);
+		expect((await checkPreset(check))?.endedAt).toBe('high');
+		expect(check.drawsSinceRestore).toBeGreaterThanOrEqual(CHECK_SETTLE_FRAMES);
+	}
+});
+
+test('an engine that stops while the check takes a preset back gives no result', async () => {
+	const check = host({ rates: { high: 25, medium: 25 }, stopsAfterRestore: 'high' });
+	expect(await checkPreset(check)).toBeUndefined();
+	expect(check.restoreCalls).toEqual(['high']);
 });
 
 test('a lowering that improves the frame rate is kept', async () => {

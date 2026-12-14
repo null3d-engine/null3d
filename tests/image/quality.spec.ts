@@ -19,7 +19,7 @@ import {
 } from '../../packages/engine/src/quality/presets.ts';
 import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
-import { pageResult } from '../lib/page-result.ts';
+import { pageResult, pageResultWhileProgressing } from '../lib/page-result.ts';
 import {
 	HEAVY_SPHERES,
 	HEAVY_SPHERES_SOFTWARE,
@@ -75,10 +75,19 @@ function settingsOf(report: SketchReport): QualitySettings {
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
 
-/** Opens the quality page with these switches, and returns its result. */
+/** The longest that the quality page may go without reporting a new step. */
+const STALL_MS = 30_000;
+
+/**
+ * Opens the quality page with these switches, and returns its result. The preset check takes many
+ * seconds on a slow GPU, so the wait goes on for as long as the page reports new steps. Each page
+ * gives its test the time of two more waits, so a stuck page fails with its last steps before the
+ * test's own limit ends it.
+ */
 async function openQuality(page: Page, query: string): Promise<QualityResult> {
+	test.setTimeout(test.info().timeout + 2 * STALL_MS);
 	await page.goto(`quality.html?${query}`);
-	const result = await pageResult<QualityResult>(page, 30_000);
+	const result = await pageResultWhileProgressing<QualityResult>(page, STALL_MS);
 	expect(result.error).toBeUndefined();
 	return result;
 }
