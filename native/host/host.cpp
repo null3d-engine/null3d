@@ -290,14 +290,16 @@ bool Host::SetJobWorkersYielded(bool yielded) {
 		JobWordPointer(wake_address, sizeof(uint32_t), alignof(uint32_t)) == nullptr) {
 		return false;
 	}
-	std::atomic_ref<uint32_t> yield_word(*yield_pointer);
+	// The NDK's C++ library lacks std::atomic_ref, so the shared word uses the compiler's atomic
+	// builtins on every platform.
 	if (yielded) {
-		yield_word.fetch_add(1, std::memory_order_seq_cst);
+		__atomic_fetch_add(yield_pointer, 1u, __ATOMIC_SEQ_CST);
 	} else {
-		uint32_t current = yield_word.load(std::memory_order_seq_cst);
+		uint32_t current = __atomic_load_n(yield_pointer, __ATOMIC_SEQ_CST);
 		while (current > 0 &&
-			   !yield_word.compare_exchange_weak(
-				   current, current - 1, std::memory_order_seq_cst)) {
+			   !__atomic_compare_exchange_n(
+				   yield_pointer, &current, current - 1, true, __ATOMIC_SEQ_CST,
+				   __ATOMIC_SEQ_CST)) {
 		}
 	}
 	WakeJobWorkers();
@@ -315,8 +317,7 @@ bool Host::StopJobWorkersThroughControlBlock() {
 		JobWordPointer(wake_address, sizeof(uint32_t), alignof(uint32_t)) == nullptr) {
 		return false;
 	}
-	std::atomic_ref<uint8_t> stop_flag(*stop_pointer);
-	stop_flag.store(1, std::memory_order_seq_cst);
+	__atomic_store_n(stop_pointer, static_cast<uint8_t>(1), __ATOMIC_SEQ_CST);
 	WakeJobWorkers();
 	return true;
 }
