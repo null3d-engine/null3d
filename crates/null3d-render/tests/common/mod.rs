@@ -52,7 +52,8 @@ pub struct World<B: FrameBuilder = GpuDrivenRenderer> {
     pub scene: SceneStorage,
     pub batches: BatchTable,
     pub snapshot: FrameSnapshot,
-    pub renderer: B,
+    /// On the heap, so a test that builds or moves several worlds takes little of its thread's stack.
+    pub renderer: Box<B>,
     pub batch: Handle,
     pub camera: Handle,
     pub objects: Vec<Handle>,
@@ -126,7 +127,8 @@ impl<B: FrameBuilder> World<B> {
     /// that `dynamic` makes recompute its rows every frame. A batch that recomputed rows counts as
     /// a change, so a dynamic batch's frames never settle. The batch's rows are static here either
     /// way, so both worlds draw the same scene.
-    pub fn build_with(mut renderer: B, capacity: u32, dynamic: bool) -> World<B> {
+    pub fn build_with(renderer: B, capacity: u32, dynamic: bool) -> World<B> {
+        let mut renderer = Box::new(renderer);
         let jobs = JobSystem::new(0);
         let mut scene = SceneStorage::with_capacity(capacity);
         let mut batches = BatchTable::with_capacity(4);
