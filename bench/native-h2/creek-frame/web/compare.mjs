@@ -1,6 +1,6 @@
 // Compares two pictures of the same size and prints how far apart they are.
 //
-//   node bench/native-h2/creek-frame/web/compare.mjs <reference.png> <picture> [--diff <out.png>]
+//   node bench/native-h2/creek-frame/web/compare.mjs <reference.png> <picture> [--diff <out.png>] [--limits <file>]
 //
 // The picture is a PNG, or the raw RGBA bytes (.rgba) that the native replay writes. Raw bytes are
 // also saved as a PNG beside them. The figures cover the red, green and blue channels, from 0 to
@@ -10,7 +10,7 @@
 // brightened so that they show.
 
 import { readFileSync } from 'node:fs';
-import { compareImages, excesses, TOLERANCE } from '../../../../packages/cli/src/compare.js';
+import { compareImages, TOLERANCE } from '../../../../packages/cli/src/compare.js';
 import { loadPng, option, savePng } from './page.mjs';
 
 /** The differences between two pictures that `loadPng` read. */
@@ -65,7 +65,7 @@ function isBlank({ rgb }) {
 
 const TILE = 32;
 /** A tile's limits: the share of its pixels past the threshold, and its mean in levels. */
-const TILE_LIMITS = { share: 0.01, mean: 1 };
+export const TILE_LIMITS = { share: 0.01, mean: 1 };
 
 function cut({ width, data }, left, top, across, down) {
 	const tile = new Uint8Array(across * down * 4);
@@ -76,46 +76,77 @@ function cut({ width, data }, left, top, across, down) {
 	return { width: across, height: down, data: tile };
 }
 
-/** The tiles whose figures pass a tile's limits, worst first. */
-function badTiles(reference, picture) {
+/**
+ * The share past the threshold and the mean in levels of each tile, row by row, with the same two
+ * figures for the whole picture.
+ */
+export function measure(reference, picture) {
+	const [a, b] = [withAlpha(reference), withAlpha(picture)];
 	const { width, height } = reference;
-	const bad = [];
+	const figures = (left, top, across, down) => {
+		const at = [left, top, across, down];
+		const { share, mean } = compareImages(cut(a, ...at), cut(b, ...at), TOLERANCE.threshold);
+		return { left, top, share, mean: mean.levels };
+	};
+	const tiles = [];
 	for (let top = 0; top < height; top += TILE)
 		for (let left = 0; left < width; left += TILE) {
 			const at = [left, top, Math.min(TILE, width - left), Math.min(TILE, height - top)];
-			const tile = compareImages(cut(reference, ...at), cut(picture, ...at), TOLERANCE.threshold);
-			if (tile.share > TILE_LIMITS.share || tile.mean.levels > TILE_LIMITS.mean)
-				bad.push({ left, top, share: tile.share, mean: tile.mean.levels });
+			tiles.push(figures(...at));
 		}
-	return bad.sort((a, b) => b.share - a.share || b.mean - a.mean);
+	return { whole: figures(0, 0, width, height), tiles };
 }
+
+/** The limits for two pictures of one GPU: those of the image tests, and the same for every tile. */
+export const ONE_GPU = { share: TOLERANCE.maxDiffRatio, mean: TOLERANCE.maxMeanDifference };
 
 /**
  * Whether a picture matches its reference. The whole picture has the limits of the repository's
  * image tests. Each tile has limits of its own, because a small part that is wrong moves the
- * whole picture's figures by little.
+ * whole picture's figures by little. `limits` from limits.mjs replaces both sets, for two GPUs that
+ * draw fine detail in different ways. It never goes below them.
  */
-export function judge(reference, picture) {
+export function judge(reference, picture, limits) {
 	if (reference.width !== picture.width || reference.height !== picture.height)
 		return { passed: false, text: 'refused: the pictures have different sizes' };
 	if (isBlank(reference) || isBlank(picture))
 		return { passed: false, text: 'refused: a picture is blank' };
-	const [a, b] = [withAlpha(reference), withAlpha(picture)];
-	const result = compareImages(a, b, TOLERANCE.threshold);
-	const tiles = badTiles(a, b);
-	const figures = `${(result.share * 100).toFixed(3)}% of pixels past the threshold, mean ${result.mean.levels.toFixed(3)}`;
-	const reasons = excesses(result, TOLERANCE, 'from the reference');
-	if (tiles.length) {
-		const [{ left, top, share, mean }] = tiles;
+	const { whole, tiles } = measure(reference, picture);
+	if (limits && limits.tiles.length !== tiles.length)
+		throw new Error('the limits are for a picture of another size');
+	const percent = (share) => `${(share * 100).toFixed(3)}%`;
+	const reasons = [];
+	const most = limits?.whole ?? ONE_GPU;
+	if (whole.share > most.share)
 		reasons.push(
-			`${tiles.length} tiles past their limits, the worst at ${left},${top} with ${(share * 100).toFixed(1)}% of pixels and mean ${mean.toFixed(2)}`,
+			`${percent(whole.share)} of pixels differ, and at most ${percent(most.share)} may`,
 		);
-	}
+	if (whole.mean > most.mean)
+		reasons.push(`a mean of ${whole.mean.toFixed(2)} levels, and at most ${most.mean.toFixed(2)}`);
+	const bad = tiles
+		.filter((tile, i) => {
+			const limit = limits?.tiles[i] ?? TILE_LIMITS;
+			return tile.share > limit.share || tile.mean > limit.mean;
+		})
+		.sort((a, b) => b.share - a.share || b.mean - a.mean);
+	if (bad.length)
+		reasons.push(
+			`${bad.length} tiles past their limits, the worst at ${bad[0].left},${bad[0].top} with ${percent(bad[0].share)} of pixels and a mean of ${bad[0].mean.toFixed(2)}`,
+		);
 	const passed = reasons.length === 0;
+	const figures = `${percent(whole.share)} of pixels past the threshold, mean ${whole.mean.toFixed(3)}`;
 	return {
 		passed,
 		text: passed ? `passed: ${figures}, no tile past its limits` : `refused: ${reasons.join('; ')}`,
 	};
+}
+
+/** Refuses a comparison unless both sides name the same engine core build. */
+export function sameBuild(first, second) {
+	if (!first?.coreSha256 || !second?.coreSha256)
+		throw new Error('both the reference and the result must name their engine core build');
+	if (first.coreSha256 !== second.coreSha256)
+		throw new Error(`two builds of the engine: ${first.commit} and ${second.commit}`);
 }
 
 function loadPicture(path, { width, height }) {
@@ -133,7 +164,8 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
 		throw new Error('the pictures have different sizes');
 	const result = compare(first, second);
 	console.log(describe(result));
-	const verdict = judge(first, second);
+	const limits = option('--limits');
+	const verdict = judge(first, second, limits && JSON.parse(readFileSync(limits, 'utf8')));
 	console.log(verdict.text);
 	if (!verdict.passed) process.exitCode = 1;
 	const diff = option('--diff');

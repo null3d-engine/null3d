@@ -582,9 +582,12 @@ pub fn range_base() -> Option<usize> {
 }
 
 /// The bytes at the start of the native range that can be read and written. They grow and never
-/// shrink.
+/// shrink, and are none until the range is reserved.
 #[cfg(not(any(target_arch = "wasm32", test)))]
 pub fn range_size() -> u64 {
+    if !memory::reserved() {
+        return 0;
+    }
     bytes(memory::pages())
 }
 

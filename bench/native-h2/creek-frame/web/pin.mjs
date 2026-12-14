@@ -10,7 +10,8 @@
 //
 // The copy makes a few calls more than the record: a buffer and an upload for each list before the
 // culling pass, and a copy for each list after it. It tells the GPU's choice of order from a fault.
-// It is not the record that a run is accepted by.
+// It replaces what the GPU's culling wrote, so it cannot show a fault of the culling, and the
+// copy is marked as a diagnostic. No run is accepted by it.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -89,6 +90,7 @@ writeFileSync(
 	JSON.stringify({
 		...meta,
 		blobs: places,
+		diagnostic: true,
 		counts: { all: countCalls(pinned), frame: countCalls(pinned) },
 		needs: needsOf(pinned),
 		sha256: {

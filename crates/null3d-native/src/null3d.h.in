@@ -86,8 +86,8 @@ bool null3d_set_host(Null3dHost host);
 uint8_t *null3d_memory_base(void);
 
 /**
- * The bytes from the base on that can be read and written. Any call that allocates can raise it, and
- * nothing lowers it. Bytes past it cannot be touched.
+ * The bytes from the base on that can be read and written, or 0 before the range is reserved. Any
+ * call that allocates can raise it, and nothing lowers it. Bytes past it cannot be touched.
  */
 uint64_t null3d_memory_size(void);
 

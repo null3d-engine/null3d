@@ -24,7 +24,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { countCalls } from './counts.mjs';
 import { needsOf } from './needs.mjs';
-import { adapterProfile, launch, option, readBytes, repo, savePng } from './page.mjs';
+import { engineBuild, launch, narrowAdapter, option, readBytes, repo, savePng } from './page.mjs';
 
 const base = process.env.NULL3D_BASE_URL ?? 'http://localhost:5193';
 const defaultQuery =
@@ -37,7 +37,7 @@ const height = Number(option('--height', '540'));
 
 const { browser, page, logs } = await launch(width, height);
 try {
-	await page.addInitScript(`globalThis.__recorderProfile = ${JSON.stringify(adapterProfile)};`);
+	await narrowAdapter(page);
 	await page.addInitScript({ path: new URL('recorder.js', import.meta.url).pathname });
 	const url = `${base}/examples/index.html?${query}`;
 	await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -60,10 +60,6 @@ try {
 	const all = text.split('\n').map((line) => JSON.parse(line));
 	const blobs = await readBytes(page, '__recorderParts.blobs', taken.blobBytes);
 	const [picture] = await readBytes(page, '[__recorderParts.picture]', [width * height * 4]);
-	const engine = await page.evaluate(() => {
-		const { mode, capabilities } = globalThis.__null3dEngine ?? {};
-		return JSON.parse(JSON.stringify({ mode, capabilities }));
-	});
 
 	const packed = pack(all, blobs);
 	mkdirSync(out, { recursive: true });
@@ -89,7 +85,7 @@ try {
 			picture: sha256(rgba),
 		},
 		needs: needsOf(packed.ops),
-		engine,
+		engine: engineBuild(),
 	};
 	writeFileSync(resolve(out, 'meta.json'), JSON.stringify(meta));
 	const { blobs: _, engine: __, ...shown } = meta;

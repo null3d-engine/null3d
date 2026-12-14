@@ -130,6 +130,8 @@ export function presetChangeProblems(
 	for (const name of SKETCH_SETTINGS) if (!LIVE_SETTINGS.includes(name)) start[name] = first[name];
 	const settings = presetSettings(to, start as Partial<QualitySettings>, result.tier);
 	for (const [name, value] of Object.entries(settings)) {
+		// The kind of device sets the governor, and not the preset.
+		if (name === 'governor') continue;
 		// JSON gives Infinity as null.
 		const reported = result.sketch?.settings[name] ?? Number.POSITIVE_INFINITY;
 		if (reported !== value) problems.push(`${name} is ${reported}, not ${value}`);

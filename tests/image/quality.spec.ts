@@ -9,6 +9,11 @@
 // a setting that the engine does not take is refused. A sketch changes the preset, and no frame
 // draws without the pipelines of the new preset.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { recordedWords } from '../../packages/cli/src/shader-words.js';
+import {
+	PERMUTATION_LOD_FADE,
+	PERMUTATION_UPSCALE,
+} from '../../packages/engine/src/generated/gpu.ts';
 import type { PresetCheck } from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
@@ -141,7 +146,30 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 	expect(webgpu.notesAtFirstFrame).toHaveLength(1);
 	const webgl2 = await openQuality(page, 'gpu=webgl2');
 	expect(chosen(webgl2)).toBe('medium');
+	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
+	expect(webgpu.sketch.settings.governor).toBe(false);
+	expect(webgl2.sketch.settings.governor).toBe(false);
 });
+
+test("a recording on a desktop lists the shader that scales a phone's picture", async ({
+	page,
+}) => {
+	// No object casts a shadow here, because a caster's shader can have the same word.
+	await page.goto('quality.html?gpu=webgpu&preset=high&permutations=record&hold=0');
+	expect(await recordedWords(page)).toContain(PERMUTATION_UPSCALE);
+});
+
+for (const gpu of ['webgpu', 'webgl2'])
+	test(`a recording on a desktop lists the shaders that a phone's governor fades levels with on ${gpu}`, async ({
+		page,
+	}) => {
+		const sketch = encodeURIComponent('/tests/pages/sketches/asset-levels-sketch.ts?scene=grid');
+		await page.goto(
+			`image.html?gpu=${gpu}&preset=high&permutations=record&hold=0&size=320x180&sketch=${sketch}`,
+		);
+		const words = (await recordedWords(page)) as number[];
+		expect(words.filter((word) => (word & PERMUTATION_LOD_FADE) !== 0)).not.toEqual([]);
+	});
 
 test.describe('on a phone', () => {
 	test.use({
@@ -161,6 +189,14 @@ test.describe('on a phone', () => {
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
 		// No preset is lighter than Low, so the engine does not check it.
 		expect(result.mode.presetCheck).toBeNull();
+	});
+
+	test('the governor runs on a phone at every preset (D-474)', async ({ page }) => {
+		for (const preset of ['low', 'high'])
+			expect([
+				preset,
+				(await openQuality(page, `gpu=webgpu&preset=${preset}`)).sketch.settings.governor,
+			]).toEqual([preset, true]);
 	});
 });
 
@@ -203,6 +239,8 @@ test('each start that crashed the tab makes the next start lighter', async ({ co
 		2,
 		'webgl2',
 	]);
+	// This start is in the lowest tier, which only the governor can leave, so it runs here too.
+	expect(afterTwo.sketch.settings.governor).toBe(true);
 	await third.close();
 
 	// The third start closed the page normally, so the next start is a normal one again.

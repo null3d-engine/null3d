@@ -86,8 +86,8 @@ bool null3d_set_host(Null3dHost host);
 uint8_t *null3d_memory_base(void);
 
 /**
- * The bytes from the base on that can be read and written. Any call that allocates can raise it, and
- * nothing lowers it. Bytes past it cannot be touched.
+ * The bytes from the base on that can be read and written, or 0 before the range is reserved. Any
+ * call that allocates can raise it, and nothing lowers it. Bytes past it cannot be touched.
  */
 uint64_t null3d_memory_size(void);
 
@@ -436,6 +436,12 @@ bool null3d_drawTablesRebuilt(void);
  * the accumulation off, so a captured frame is the frame the sketch drew once.
  */
 void null3d_setStillEnabled(bool enabled);
+
+/**
+ * Says whether the page records its shader list: the frames then also ask for the pipelines that
+ * measured levels of detail fade with once the governor raises their threshold.
+ */
+void null3d_setListsFades(bool lists);
 
 /**
  * Draws the sky's volumetric clouds with the reference march while `on`, which a development
@@ -2308,6 +2314,7 @@ uint32_t null3d_overlap(uint32_t kind, uint32_t layers);
 	X(patchRanges) \
 	X(drawTablesRebuilt) \
 	X(setStillEnabled) \
+	X(setListsFades) \
 	X(setCloudReference) \
 	X(frameRests) \
 	X(resetGpu) \

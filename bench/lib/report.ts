@@ -380,21 +380,42 @@ export function figureProblem(result: BenchResult): string | undefined {
 	return otherWorkProblem(result.otherWork);
 }
 
-/**
- * The computer's load across a run's pages, in words, with a warning when it reached the load at
- * which timing figures no longer hold.
- */
-export function machineLoadLines(rows: readonly SummaryRow[]): string[] {
-	const loads = rows.flatMap((row) => (row.machineLoad ? [row.machineLoad] : []));
-	if (loads.length === 0) return [];
-	const lowest = Math.min(...loads.map((load) => load.lowest));
-	const highest = Math.max(...loads.map((load) => load.highest));
+/** The load lines for the given ranges: the overall range, and a warning past the quiet limit. */
+function machineLoadRangeLines(ranges: readonly { lowest: number; highest: number }[]): string[] {
+	if (ranges.length === 0) return [];
+	const lowest = Math.min(...ranges.map((range) => range.lowest));
+	const highest = Math.max(...ranges.map((range) => range.highest));
 	const line = `The 1-minute load average ran from ${lowest.toFixed(1)} to ${highest.toFixed(1)} around the pages.`;
 	return highest < QUIET_LOAD
 		? [line]
 		: [
 				`${line} It reached ${QUIET_LOAD} or more, where other work spoils the timing figures: take them again on a quiet computer.`,
 			];
+}
+
+/**
+ * The computer's load across a run's pages, in words, with a warning when it reached the load at
+ * which timing figures no longer hold.
+ */
+export function machineLoadLines(rows: readonly SummaryRow[]): string[] {
+	return machineLoadRangeLines(rows.flatMap((row) => (row.machineLoad ? [row.machineLoad] : [])));
+}
+
+/** The computer's load across the given results, in the same words as `machineLoadLines`. */
+export function machineLoadLinesForResults(results: readonly BenchResult[]): string[] {
+	return machineLoadRangeLines(
+		results.flatMap((result) => {
+			const load = result.machineLoad;
+			return load
+				? [
+						{
+							lowest: Math.min(load.before, load.after),
+							highest: Math.max(load.before, load.after),
+						},
+					]
+				: [];
+		}),
+	);
 }
 
 /**

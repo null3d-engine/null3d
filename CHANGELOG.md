@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.15 - 2026-12-14
+
+### Breaking changes
+
+#### @null3d/engine
+
+- Run the quality governor on phones and tablets, not on desktops ([#847](https://github.com/null3d-engine/null3d/pull/847), [5b4eff993](https://github.com/null3d-engine/null3d/commit/5b4eff9937e97fac8a4a67122dee026b5104fa9f))
+
+### Features
+
+#### @null3d/engine
+
+- Run the quality governor on phones and tablets, not on desktops ([#847](https://github.com/null3d-engine/null3d/pull/847), [5b4eff993](https://github.com/null3d-engine/null3d/commit/5b4eff9937e97fac8a4a67122dee026b5104fa9f))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- End the preset check once a preset it takes back draws steadily ([#845](https://github.com/null3d-engine/null3d/pull/845), [e32c6ac21](https://github.com/null3d-engine/null3d/commit/e32c6ac2159e8b81618e874dde8b5de70b6a2e31))
+
+#### Examples
+
+- Keep the light shafts' camera above the forest floor ([#846](https://github.com/null3d-engine/null3d/pull/846), [1a764314d](https://github.com/null3d-engine/null3d/commit/1a764314d1fd98a7b3bc76e9d5955b0884f0e091))
+- Hold the light shafts' sun and make the cookie hall solid ([#844](https://github.com/null3d-engine/null3d/pull/844), [321888819](https://github.com/null3d-engine/null3d/commit/32188881924123bd0ac382be1d9f54b0378b4791))
+
+### Tests
+
+- Split the light-map debug tests, and give a slow probe test room ([#850](https://github.com/null3d-engine/null3d/pull/850), [f8c023e48](https://github.com/null3d-engine/null3d/commit/f8c023e48b45889cbf00697b985d69ac0c30cef6))
+- Accept the checks of the newest Rust nightly ([#848](https://github.com/null3d-engine/null3d/pull/848), [df67d0a0f](https://github.com/null3d-engine/null3d/commit/df67d0a0f5f9e3c1a96a0062ec58b2922031d5bc))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.14...0.2.15
+
 ## 0.2.14 - 2026-12-14
 
 ### Bug fixes

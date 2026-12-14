@@ -16,4 +16,10 @@ fn main() {
     fs::write(out.join("calls.rs"), calls.native()).expect("the output folder takes the functions");
     fs::write(out.join("null3d.h"), calls.header(&text))
         .expect("the output folder takes the header");
+    // A program that links the library looks for it by this name. Without it, the program would keep
+    // the path that the library had on the computer that built it.
+    let system = env::var("CARGO_CFG_TARGET_OS").expect("cargo names the target's system");
+    if matches!(system.as_str(), "android" | "linux") {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,libnull3d_native.so");
+    }
 }

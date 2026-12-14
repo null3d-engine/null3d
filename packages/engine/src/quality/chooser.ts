@@ -68,6 +68,16 @@ export function gpuOcclusionChoice(
 	return kind === 'desktop' ? undefined : false;
 }
 
+/**
+ * Whether the frame-budget governor runs by default on a kind of device. Phones and tablets slow
+ * down as they heat up, long after the preset check has ended, so they need a guard during play. A
+ * desktop keeps the picture that the check settled on (D-474). A start in the lowest quality tier
+ * runs it on every device, because only the governor can leave the tier.
+ */
+export function governorRuns(kind: DeviceKind, startsLowest: boolean): boolean {
+	return kind !== 'desktop' || startsLowest;
+}
+
 /** A memory reading under this many GB lowers the preset by one. */
 export const LOW_MEMORY_GB = 4;
 

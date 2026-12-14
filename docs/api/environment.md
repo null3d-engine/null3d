@@ -109,7 +109,7 @@ The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#setting
 
 WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
-The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The volumetric clouds demo does this, and takes its steps from the preset that runs.
+The frame-budget governor does not lower `cloudSteps`. A sketch that asks for the march on every preset, phones included, can register a budget with [`quality.setBudget`](quality.md#budgets-for-the-sketchs-own-systems), and set fewer steps as the budget's scale falls. The budget takes steps only while the governor runs, by default on phones and tablets. The volumetric clouds demo does this, and takes its steps from the preset that runs.
 
 The camera's volumetric clouds build up over frames, with or without temporal anti-aliasing. Each frame marches from a new start in each pixel and blends the march into the frames before it. A camera that holds still settles on a clean picture in 64 frames. The march then stops, so the clouds of a still view cost almost nothing.
 

@@ -80,12 +80,13 @@ Other options:
   `--check-result`, it applies the scene checks to a saved result.
 - `--frame` runs the app of `../creek-frame/`, which replays a recorded frame, and reads
   `CREEK_RESULT`. It is described under "Recorded frame runs".
-- `--reference <file>` names the picture that a `--frame` run is judged with.
+- `--reference <file>` names the picture that a `--frame` run is judged with. A `<file>.json`
+  beside it must name the engine build that drew the picture.
 - `--check-result <file>` parses a saved result, log or screen dump and applies the same
   acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
 - `--dry-run` verifies the credentials, the plan and the device names, and prints the planned
-  sessions.
+  sessions. It cannot be used with `--hub`.
 
 To check a saved record without a session:
 
@@ -154,10 +155,21 @@ node bench/native-h2/runner/run.mjs --frame --only pixel9 \
 ```
 
 The runner waits for the app's last line, copies the pictures out of the phone and takes a
-screenshot. A replay counts when it is clean: no validation error, every call made, and no shader
-changed for the driver. The dashboard's status says only that. The record's status is `ok` when the
-picture also passes against the reference. Without a reference from the same GPU the status is
-`picture-not-accepted`, because nothing has judged the picture.
+screenshot. It judges four results for each record: no validation error, every call made, the right
+picture, and no shader changed for the driver. The status is `ok` when all four hold, and `rejected`
+when one does not. A picture that has no reference is not judged, so it is rejected. A record that is
+marked as a diagnostic is never counted.
+
+- `--limits <file>` gives the picture's limits, from `creek-frame/web/limits.mjs`.
+- `--allow-shader-changes <n>` allows changed shaders on a local emulator. An emulator on a Mac's
+  GPU needs 1. Phone runs refuse a non-zero count.
+- `--hub <url> --udid <serial>` uses an Appium server of your own and one local device, with no
+  BrowserStack session. Each run installs the named app again, clears the device log before it
+  starts, and refuses `--dry-run`.
+
+`--frame --check-result <log>` judges a saved log with the picture beside it. The `--hub` mode runs
+the app on an emulator through a local Appium server, waits for its result, copies the full picture
+out and judges it. A cloud device has not run that path yet.
 
 ## Device matrix
 

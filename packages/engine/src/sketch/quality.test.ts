@@ -340,7 +340,7 @@ describe('SketchQuality.lower', () => {
 			cloudSteps: low.cloudSteps,
 			softwareOcclusion: low.softwareOcclusion,
 			parallax: low.parallax,
-			governor: true,
+			governor: low.governor,
 			governorLevels: low.governorLevels,
 			maxAnisotropy: 16,
 			textureMemoryMiB: low.textureMemoryMiB,

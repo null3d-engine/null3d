@@ -24,7 +24,7 @@ describe('readRunOptions', () => {
 			antialias: null,
 			cloudSteps: null,
 			maxPixelRatio: null,
-			governor: true,
+			governor: null,
 			renderScale: null,
 		});
 		expect(read('?hold&n=1000&seconds=2.5&shadows=3&far=1')).toEqual({
@@ -44,7 +44,7 @@ describe('readRunOptions', () => {
 			antialias: null,
 			cloudSteps: null,
 			maxPixelRatio: null,
-			governor: true,
+			governor: null,
 			renderScale: null,
 		});
 		expect(read('?keep&n=500')).toMatchObject({ demo: false, keep: true, count: 500 });
@@ -69,12 +69,15 @@ describe('readRunOptions', () => {
 		expect(read('?hold=3.25').hold).toBe(3.25);
 		expect(read('?hold=0').hold).toBe(0);
 		expect(read('?demo').demo).toBe(true);
-		expect(read('?governor=off').governor).toBe(false);
+		expect(read('?governor=off').governor).toBe('off');
+		expect(read('?governor=on').governor).toBe('on');
 		expect(read('?renderScale=0.5').renderScale).toBe(0.5);
 	});
 
-	test('takes only off for the governor', () => {
-		expect(() => read('governor=on')).toThrow('"on" is not a valid governor. Use ?governor=off.');
+	test('takes only on and off for the governor', () => {
+		expect(() => read('governor=yes')).toThrow(
+			'"yes" is not a valid governor. Use ?governor=on or ?governor=off.',
+		);
 	});
 
 	// The shared path a page builds its engine options with. Every switch that names a quality

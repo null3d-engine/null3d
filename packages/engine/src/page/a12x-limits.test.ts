@@ -35,6 +35,7 @@ const PLAIN: DeviceOptions = {
 	derivedCache: true,
 	occlusionBuffer: undefined,
 	occlusionCheck: true,
+	permutations: undefined,
 	mobile: true,
 };
 

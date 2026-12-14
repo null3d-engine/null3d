@@ -6,11 +6,7 @@
 // refuses a wrapped object. Two things differ from an unrecorded page: textures and the canvas
 // also allow copies out of them, so that the recorder can read the texels of a decoded image and
 // the picture of the last frame. The record keeps the page's own usage flags.
-//
-// `globalThis.__recorderProfile` narrows what the page sees of the adapter, so that a record made
-// on a desktop GPU asks only for what the phones that replay it offer.
 (() => {
-	const profile = globalThis.__recorderProfile ?? {};
 	const ids = new WeakMap();
 	let nextId = 1;
 	/** The record: one array per call, its name first. */
@@ -74,32 +70,6 @@
 	const call = (name, object, ...args) => original.get(name).apply(object, args);
 
 	// --- The adapter, the device and the canvas ---
-
-	if (profile.canvasFormat) GPU.prototype.getPreferredCanvasFormat = () => profile.canvasFormat;
-
-	const features = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, 'features');
-	if (profile.features)
-		Object.defineProperty(GPUAdapter.prototype, 'features', {
-			get() {
-				const offered = features.get.call(this);
-				return new Set(profile.features.filter((name) => offered.has(name)));
-			},
-		});
-	const limits = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, 'limits');
-	if (profile.limits)
-		Object.defineProperty(GPUAdapter.prototype, 'limits', {
-			get() {
-				const offered = limits.get.call(this);
-				const capped = {};
-				for (const name in offered)
-					if (typeof offered[name] === 'number')
-						capped[name] = Math.min(
-							offered[name],
-							profile.limits[name] ?? Number.POSITIVE_INFINITY,
-						);
-				return capped;
-			},
-		});
 
 	patch(
 		GPUAdapter,

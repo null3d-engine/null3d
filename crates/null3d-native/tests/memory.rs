@@ -91,6 +91,10 @@ fn a_full_heap_stops_the_frame_with_its_error_and_draws_again_after_a_free() {
     assert!(null3d_fillHeapForTest(true));
     assert_eq!(frame(1), CoreError::OUT_OF_MEMORY);
     assert_eq!(null3d_lastErrorCode(), CoreError::OUT_OF_MEMORY);
+    // The fill keeps the heap full, but the frame tried to take the reserve back, and another thread
+    // of this process, such as the test harness, may have allocated memory that let it. Filling again
+    // spends the reserve once more while the filled chunks still stand.
+    assert!(null3d_fillHeapForTest(true));
     null3d_fillHeapForTest(false);
     // The frame after the free takes the heap's reserve back, and the next one draws.
     assert_eq!(frame(2), CoreError::OUT_OF_MEMORY);

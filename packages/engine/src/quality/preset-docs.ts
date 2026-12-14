@@ -238,7 +238,7 @@ export const SETTING_DOCS: {
 	governor: {
 		label: 'Frame-budget governor',
 		page: 'concepts/quality-presets.md#the-frame-budget-governor',
-		print: (value) => (value ? 'on' : 'off'),
+		print: () => 'on phones and tablets',
 	},
 	governorLevels: {
 		label: 'Governor raises the level threshold',

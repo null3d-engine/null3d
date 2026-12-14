@@ -1122,6 +1122,46 @@ jobs:
           path: target/.size-base/${{ github.sha }}.json
           key: size-base-${{ github.sha }}
 
+  native-core:
+    # The core's two bindings give the same answers: the WebAssembly build of the build job, and the
+    # native library that apps call through a C header (D-476). The job also builds the library and
+    # the test program for 64-bit Arm Android devices. No runner has such a device, so CI proves that
+    # they compile and link there, and a person runs them on a device or an emulator.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - name: Install the pinned Rust toolchain, with its Android target
+        run: rustup toolchain install && rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: page-wasm
+      - name: Install the Android NDK that the build names
+        run: |
+          version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+      - name: Build the library for Android
+        run: bun run build:native --android
+      - name: Compare the native library with the WebAssembly build
+        run: bun run test:native --android build
+
   shader-compiler:
     # The shader crate's build tests again through the build job's shader compiler, which must give
     # the native build's results. The test that builds every shader splits into shards by build
@@ -2499,6 +2539,7 @@ jobs:
       - size-base
       - size-parts
       - wasm-checks
+      - native-core
       - shader-compiler
       - shader-compiler-plugin
       - packages

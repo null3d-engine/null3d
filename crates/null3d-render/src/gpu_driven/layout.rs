@@ -44,6 +44,7 @@ use crate::frame::{
 };
 use crate::levels::{
     BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
+    measured_fade_pipelines,
 };
 use crate::materials::feature;
 use crate::meshes::MeshStorage;
@@ -1641,31 +1642,40 @@ impl Layout {
         if key_counts.len() as u32 >= MAX_BUCKETS {
             return Err(RecordError::TooManySources { limit: MAX_BUCKETS });
         }
+        let pipelines_of = |pipelines: &mut PipelineCache, pipeline: DrawKey, material: u32| {
+            match drawn {
+                // The outlined layout's buckets draw with both pipelines of the outline mask.
+                Drawn::Outlined => {
+                    let (every, visible) = mask_keys(pipeline);
+                    (
+                        pipelines.id(every.in_pass(targets)),
+                        pipelines.id(visible.in_pass(targets)),
+                    )
+                }
+                Drawn::Casters => shadows.pipelines(pipelines, pipeline),
+                Drawn::Scene => {
+                    let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
+                    pipelines.opaque_with(pipeline, targets, prepass, masked)
+                }
+                Drawn::Motion | Drawn::Subsurface | Drawn::Tone => {
+                    (pipelines.id(pipeline.in_pass(targets)), 0)
+                }
+            }
+        };
+        if settings.lists_fades() && !self.index_instances {
+            for (pipeline, material) in measured_fade_pipelines(key_counts, levels) {
+                pipelines_of(pipelines, pipeline, material);
+            }
+        }
         self.waiting.clear();
         for slot in 0..scene_rows {
             if !skinning.hides(slot) {
                 continue;
             }
             if let Some((pipeline, _, _, _, material, _)) = any_key(slot as usize) {
-                // The outlined layout's buckets draw with both pipelines of the outline mask.
-                let (pipeline, second) = match drawn {
-                    Drawn::Outlined => {
-                        let (every, visible) = mask_keys(pipeline);
-                        (
-                            pipelines.id(every.in_pass(targets)),
-                            pipelines.id(visible.in_pass(targets)),
-                        )
-                    }
-                    Drawn::Casters => shadows.pipelines(pipelines, pipeline),
-                    Drawn::Motion => (pipelines.id(pipeline.in_pass(targets)), 0),
-                    Drawn::Scene => {
-                        let masked = pipeline.mask_prepass_fits() && cuts_mask(material);
-                        pipelines.opaque_with(pipeline, targets, prepass, masked)
-                    }
-                    Drawn::Subsurface | Drawn::Tone => (pipelines.id(pipeline.in_pass(targets)), 0),
-                };
+                let (first, second) = pipelines_of(pipelines, pipeline, material);
                 self.waiting
-                    .extend([pipeline, second].into_iter().filter(|&id| id != 0));
+                    .extend([first, second].into_iter().filter(|&id| id != 0));
             }
         }
 
