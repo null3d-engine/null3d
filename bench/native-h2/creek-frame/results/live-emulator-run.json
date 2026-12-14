@@ -1,9 +1,9 @@
 {
-	"generatedAt": "2026-12-14T21:44:45.174Z",
-	"commit": "681c4f6bdbee03b9bff97f0186d3cd8c61efb5bc",
+	"generatedAt": "2026-12-14T21:55:42.038Z",
+	"commit": "9ee4b77b61a2e32d165ebc368043080b91e6092f",
 	"apk": {
 		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
-		"sha256": "60b1e623b695809be1b8596081efe8384236bddddf2564bf48910cff90de4040"
+		"sha256": "37ed2d1ec8adee270f13516fdbdd9f54cecab351a8c1978b905b009ae9e512cb"
 	},
 	"engine": {
 		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
@@ -53,15 +53,25 @@
 	},
 	"native": {
 		"picture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
-		"pngSha256": "d7887562c9d6f644dbe13e858654fcef7f1cc13957091f27523f4fb020da12d2",
+		"pngSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
 		"rgbaSha256": "5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c",
-		"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer",
+		"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
 		"colors": 80926,
 		"holdFrame": 61,
 		"holdTime": 1,
 		"tier": "webgpu",
 		"directDraws": false,
+		"presentBefore": {
+			"frames": 0,
+			"surfacePresents": 0,
+			"surfacePresentFailures": 0
+		},
 		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"presentDelta": {
 			"frames": 1,
 			"surfacePresents": 1,
 			"surfacePresentFailures": 0
@@ -74,7 +84,7 @@
 	},
 	"reference": {
 		"picture": "bench/native-h2/creek-frame/results/reference-chrome-live.png",
-		"pngSha256": "ffce5d1832b3a61e3ec123623f4ca4d5f790924c58753c9ae6968eed009a297d",
+		"pngSha256": "df082db396fe3c77d0e79032609b056aa64c673112a146a95c6ecd40115588f1",
 		"method": "Chrome page screen screenshot once the canvas alone is settled, no recorder",
 		"log": "bench/native-h2/creek-frame/results/live-emulator-compare.txt"
 	},
@@ -83,14 +93,14 @@
 		"whole": {
 			"sharePastThreshold": 0.000011574074074074073,
 			"sharePastThresholdPercent": 0.0011574074074074073,
-			"meanLevels": 0.440673225308642,
+			"meanLevels": 0.4405324074074074,
 			"pixelsPastThreshold": 6
 		},
 		"maxDifference": 62,
-		"pixelsDifferingAtLeastOnePercent": 63.79378858024691,
-		"pixelsOverOnePercent": 3.0551697530864197,
-		"pixelsOverFourPercent": 0.21161265432098766,
-		"pixelsOverSixteenPercent": 0.008487654320987654,
+		"pixelsDifferingAtLeastOnePercent": 63.785300925925924,
+		"pixelsOverOnePercent": 3.0534336419753085,
+		"pixelsOverFourPercent": 0.20910493827160495,
+		"pixelsOverSixteenPercent": 0.007716049382716049,
 		"failingTiles": 0,
 		"tiles": 510,
 		"passed": true,
