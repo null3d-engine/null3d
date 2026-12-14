@@ -1,6 +1,7 @@
 // The web side of the host interface. Every call goes to the browser's own global at the time it
 // runs, so the browser's behaviour stays the same and a test that replaces a global is seen.
 
+import { utf8Decode, utf8Encode } from './services/text.ts';
 import {
 	clearInterval,
 	clearTimeout,
@@ -199,14 +200,8 @@ export function createWebHost(): Host {
 					: await globalThis.fetch(String(input), init as RequestInit);
 			return response as unknown as HostResponseLike;
 		},
-		utf8Encode(text?: string): Uint8Array {
-			return new globalThis.TextEncoder().encode(text);
-		},
-		utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string {
-			return new globalThis.TextDecoder('utf-8', { fatal: fatal === true }).decode(
-				bytes as unknown as AllowSharedBufferSource,
-			);
-		},
+		utf8Encode,
+		utf8Decode,
 		clone<T>(value: T, options?: { transfer?: ArrayBuffer[] }): T {
 			return options === undefined
 				? globalThis.structuredClone(value)

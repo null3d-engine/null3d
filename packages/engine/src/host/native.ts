@@ -15,6 +15,7 @@ import {
 	HostImageData,
 	HostResponse,
 	type TextCodec,
+	toArrayBuffer,
 	transformDecodedImage,
 } from './helpers.ts';
 import {
@@ -26,6 +27,7 @@ import {
 	normalizeTransfer,
 } from './messages.ts';
 import { requireNativeHostHooks } from './native-hooks.ts';
+import { utf8Decode, utf8Encode } from './services/text.native.ts';
 import {
 	clearInterval,
 	clearTimeout,
@@ -89,29 +91,12 @@ function contentTypeFor(path: string): string | undefined {
 function textCodec(): TextCodec {
 	return {
 		encode(text: string): Uint8Array {
-			return new Uint8Array(requireNativeHostHooks().utf8Encode(text));
+			return utf8Encode(text);
 		},
 		decode(bytes: Uint8Array, fatal = false): string {
-			return requireNativeHostHooks().utf8Decode(toArrayBuffer(bytes), fatal);
+			return utf8Decode(bytes, fatal);
 		},
 	};
-}
-
-function toArrayBuffer(value: unknown): ArrayBuffer {
-	if (value instanceof ArrayBuffer) return value;
-	if (ArrayBuffer.isView(value)) {
-		const view = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-		if (
-			value.buffer instanceof ArrayBuffer &&
-			value.byteOffset === 0 &&
-			value.byteLength === value.buffer.byteLength
-		)
-			return value.buffer;
-		const copy = new Uint8Array(view.byteLength);
-		copy.set(view);
-		return copy.buffer;
-	}
-	throw new TypeError('UTF-8 decode expects an ArrayBuffer or a byte view.');
 }
 
 function formatLogArg(value: unknown): string {
@@ -419,13 +404,8 @@ export function createNativeHost(): Host {
 				href,
 			);
 		},
-		utf8Encode(text?: string): Uint8Array {
-			const hooks = requireNativeHostHooks();
-			return new Uint8Array(hooks.utf8Encode(text === undefined ? undefined : String(text)));
-		},
-		utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string {
-			return requireNativeHostHooks().utf8Decode(toArrayBuffer(bytes), fatal);
-		},
+		utf8Encode,
+		utf8Decode,
 		clone<T>(value: T, options?: { transfer?: ArrayBuffer[] }): T {
 			return cloneValue(value, options);
 		},

@@ -17,6 +17,24 @@ import type {
 	HostResponseLike,
 } from './types.ts';
 
+/** Reads an ArrayBuffer or byte view as an ArrayBuffer, copying a partial view. */
+export function toArrayBuffer(value: unknown): ArrayBuffer {
+	if (value instanceof ArrayBuffer) return value;
+	if (ArrayBuffer.isView(value)) {
+		const view = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+		if (
+			value.buffer instanceof ArrayBuffer &&
+			value.byteOffset === 0 &&
+			value.byteLength === value.buffer.byteLength
+		)
+			return value.buffer;
+		const copy = new Uint8Array(view.byteLength);
+		copy.set(view);
+		return copy.buffer;
+	}
+	throw new TypeError('UTF-8 decode expects an ArrayBuffer or a byte view.');
+}
+
 /** The text codec that blobs and responses use to turn between text and bytes. */
 export interface TextCodec {
 	encode(text: string): Uint8Array;

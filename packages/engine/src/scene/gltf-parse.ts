@@ -16,6 +16,7 @@
 // placement that the asset tool shares, so the worker's bundle holds no engine code.
 
 import { needleLightMap } from '@null3d/baked-light/placement';
+import { utf8Decode } from '../host/services/text';
 import { FILE_LIMITS, FileBudget, type FileLimits, imageSize, imageTooLarge } from './file-limits';
 import {
 	type AnimationData,
@@ -1147,7 +1148,7 @@ export function readContainer(
 	} else text = file;
 	let json: Json;
 	try {
-		json = JSON.parse(new TextDecoder().decode(text)) as Json;
+		json = JSON.parse(utf8Decode(text)) as Json;
 	} catch (error) {
 		broken(`its JSON does not parse: ${error instanceof Error ? error.message : String(error)}`);
 	}

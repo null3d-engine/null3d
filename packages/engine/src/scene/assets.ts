@@ -12,6 +12,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import type { EngineWarning } from '../errors/warnings';
+import { utf8Encode } from '../host/services/text';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
@@ -1045,7 +1046,7 @@ export class Assets {
 		} catch (error) {
 			throw new EngineError('E1108', `${call}() got ${reasonOf(error)}.`);
 		}
-		return new TextEncoder().encode(text);
+		return utf8Encode(text);
 	}
 
 	/**

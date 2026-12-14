@@ -25,6 +25,7 @@
 //
 // This module imports no engine module but types, so the worker that uses it holds no engine code.
 
+import { utf8Encode } from '../host/services/text';
 import type { DerivedCache } from './derived-cache';
 import type { GltfData } from './gltf-parse';
 
@@ -100,7 +101,7 @@ export async function gltfCacheKey(facts: GltfKeyFacts, digest: Digest): Promise
 		}),
 	);
 	const names = [...new Set(facts.extensions)];
-	const rules = new TextEncoder().encode(
+	const rules = utf8Encode(
 		JSON.stringify([facts.url, names, facts.decodedMemoryMiB ?? null, facts.lightMapUv === true]),
 	);
 	return `${facts.fileHash}/${buffers.join(',')}/${hexOf(new Uint8Array(await digest(rules)))}`;
