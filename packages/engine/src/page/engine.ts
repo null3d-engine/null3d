@@ -21,6 +21,13 @@ import {
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import {
+	clearInterval,
+	clearTimeout,
+	queueMicrotask,
+	setInterval,
+	setTimeout,
+} from '../host/services/timers';
+import {
 	maxTargetFps,
 	type PresetCheck,
 	type PresetCheckTiming,

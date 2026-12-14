@@ -177,8 +177,6 @@
 	"packages/engine/src/page/engine.ts": {
 		"AbortController": 1,
 		"addEventListener": 4,
-		"clearInterval": 1,
-		"clearTimeout": 5,
 		"console": 17,
 		"crossOriginIsolated": 1,
 		"CustomEvent": 2,
@@ -193,11 +191,8 @@
 		"navigator.hardwareConcurrency": 1,
 		"navigator.userAgent": 1,
 		"performance": 11,
-		"queueMicrotask": 1,
 		"removeEventListener": 4,
 		"requestAnimationFrame": 5,
-		"setInterval": 1,
-		"setTimeout": 4,
 		"URL": 13,
 		"Worker": 6
 	},
