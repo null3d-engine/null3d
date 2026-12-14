@@ -32,7 +32,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the running engine alive until the activity is destroyed. With the capture extra, it runs the
  * held frame at one second on a 960 x 540 canvas and copies the SurfaceView's queued canvas buffer
  * into a PNG with PixelCopy, without window chrome. With the invalid_call extra it then makes one
- * invalid WebGPU call and requires a validation error count above zero.
+ * invalid WebGPU call and requires a validation error count above zero. With the load_probe extra
+ * it records frame intervals and an engine measurement during engine start and scene loading. With
+ * the inline_workers extra it sets the test-only native switch that runs helper workers on the main
+ * event loop thread.
  */
 public final class CreekActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCreek";
@@ -58,6 +61,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private volatile boolean stopping;
     private boolean captureMode;
     private boolean invalidCallControl;
+    private boolean loadProbe;
+    private boolean inlineWorkers;
     private final Runnable startLive = this::startPendingLive;
 
     @Override
@@ -66,6 +71,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         captureMode = getIntent().getBooleanExtra("capture", false);
         invalidCallControl = captureMode && getIntent().getBooleanExtra("invalid_call", false);
+        loadProbe = getIntent().getBooleanExtra("load_probe", false);
+        inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
         view = new SurfaceView(this);
         view.getHolder().setFormat(PixelFormat.RGBA_8888);
         view.getHolder().addCallback(this);
@@ -303,6 +310,13 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + (invalidCallControl ? ", control: 'invalid-gpu-call'" : "")
                                 + " };";
             }
+            if (loadProbe) {
+                setup +=
+                        "\nglobalThis.__null3dLoadProbe = { enabled: true, inlineWorkers: "
+                                + inlineWorkers
+                                + " };";
+            }
+            if (inlineWorkers) setup += "\nglobalThis.__null3dTestInlineWorkers = true;";
             String error = created.runScript(setup, "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 

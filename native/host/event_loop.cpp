@@ -83,13 +83,13 @@ bool EventLoop::Start(std::function<bool(std::string*)> setup, std::string* erro
 	return start_error_.empty();
 }
 
-void EventLoop::ThreadMain(std::function<bool(std::string*)> setup) {
-	tls_loop = this;
+bool EventLoop::CreateContext(
+	std::function<bool(std::string*)>& setup, std::string* error) {
 	group_ = JSContextGroupCreate();
 	if (group_ != nullptr) {
 		context_ = JSGlobalContextCreateInGroup(group_, nullptr);
 	}
-	std::string error;
+	std::string message;
 	bool ok = context_ != nullptr;
 	if (ok) {
 		JSStringRef name = MakeJsString(name_.data(), name_.size());
@@ -98,9 +98,20 @@ void EventLoop::ThreadMain(std::function<bool(std::string*)> setup) {
 			JSStringRelease(name);
 		}
 		global_ = JSContextGetGlobalObject(context_);
-		if (setup) ok = setup(&error);
+		if (setup) ok = setup(&message);
 	}
-	if (!ok && error.empty()) error = "cannot create the JavaScriptCore context";
+	if (!ok && message.empty()) message = "cannot create the JavaScriptCore context";
+	if (!ok) {
+		if (error != nullptr) *error = message;
+		return false;
+	}
+	return true;
+}
+
+void EventLoop::ThreadMain(std::function<bool(std::string*)> setup) {
+	tls_loop = this;
+	std::string error;
+	const bool ok = CreateContext(setup, &error);
 	{
 		std::lock_guard<std::mutex> lock(start_mutex_);
 		start_error_ = ok ? std::string() : error;
@@ -110,6 +121,27 @@ void EventLoop::ThreadMain(std::function<bool(std::string*)> setup) {
 	if (ok) RunLoop();
 	Cleanup();
 	tls_loop = nullptr;
+}
+
+bool EventLoop::StartInline(std::function<bool(std::string*)> setup, std::string* error) {
+	std::lock_guard<std::mutex> thread_lock(thread_mutex_);
+	if (thread_.joinable() || inline_mode_ || context_ != nullptr) {
+		if (error != nullptr) *error = "the event loop is already started";
+		return false;
+	}
+	inline_mode_ = true;
+	std::string message;
+	EventLoop* previous = tls_loop;
+	tls_loop = this;
+	const bool ok = CreateContext(setup, &message);
+	if (!ok) Cleanup();
+	tls_loop = previous;
+	if (!ok) {
+		inline_mode_ = false;
+		if (error != nullptr) *error = message;
+		return false;
+	}
+	return true;
 }
 
 void EventLoop::Cleanup() {
@@ -166,9 +198,25 @@ void EventLoop::RequestStop() {
 		if (cancelled) state->condition.notify_all();
 	}
 	state_condition_.notify_all();
+	if (inline_mode_) {
+		if (std::shared_ptr<EventLoop> driver = inline_driver_.lock()) driver->WakeInline();
+	}
 }
 
 void EventLoop::Stop() {
+	if (inline_mode_) {
+		RequestStop();
+		if (std::shared_ptr<EventLoop> driver = inline_driver_.lock()) {
+			driver->RemoveInlineLoop(this);
+		}
+		if (!OnThread()) {
+			EventLoop* previous = tls_loop;
+			tls_loop = this;
+			Cleanup();
+			tls_loop = previous;
+		}
+		return;
+	}
 	if (OnThread()) {
 		RequestStop();
 		return;
@@ -178,6 +226,31 @@ void EventLoop::Stop() {
 	if (thread_.joinable()) thread_.join();
 }
 
+void EventLoop::SetInlineDriver(const std::weak_ptr<EventLoop>& driver) {
+	inline_driver_ = driver;
+}
+
+void EventLoop::AddInlineLoop(const std::shared_ptr<EventLoop>& loop) {
+	if (!loop) return;
+	std::lock_guard<std::mutex> lock(inline_mutex_);
+	inline_loops_.push_back(loop);
+}
+
+void EventLoop::RemoveInlineLoop(const EventLoop* loop) {
+	std::lock_guard<std::mutex> lock(inline_mutex_);
+	for (auto it = inline_loops_.begin(); it != inline_loops_.end();) {
+		std::shared_ptr<EventLoop> current = it->lock();
+		if (!current || current.get() == loop) it = inline_loops_.erase(it);
+		else ++it;
+	}
+}
+
+void EventLoop::WakeInline() {
+	std::lock_guard<std::mutex> lock(state_mutex_);
+	inline_wake_ = true;
+	state_condition_.notify_all();
+}
+
 bool EventLoop::Post(std::function<void()> task) {
 	if (!task) return false;
 	{
@@ -185,7 +258,11 @@ bool EventLoop::Post(std::function<void()> task) {
 		if (stopping_state_) return false;
 		tasks_.push_back(std::move(task));
 	}
-	state_condition_.notify_one();
+	if (inline_mode_) {
+		if (std::shared_ptr<EventLoop> driver = inline_driver_.lock()) driver->WakeInline();
+	} else {
+		state_condition_.notify_one();
+	}
 	return true;
 }
 
@@ -240,7 +317,11 @@ bool EventLoop::RunSync(const std::function<void()>& task) {
 		});
 		sync_tasks_.push_back(state);
 	}
-	state_condition_.notify_one();
+	if (inline_mode_) {
+		if (std::shared_ptr<EventLoop> driver = inline_driver_.lock()) driver->WakeInline();
+	} else {
+		state_condition_.notify_one();
+	}
 	std::unique_lock<std::mutex> lock(state->mutex);
 	state->condition.wait(lock, [&] { return state->done; });
 	if (state->error) std::rethrow_exception(state->error);
@@ -289,8 +370,13 @@ void EventLoop::RunLoop() {
 			}
 			continue;
 		}
+		if (PumpInline()) continue;
 		std::unique_lock<std::mutex> lock(state_mutex_);
 		if (stopping_state_ || !tasks_.empty()) continue;
+		if (inline_wake_) {
+			inline_wake_ = false;
+			continue;
+		}
 		auto deadline = NextTimerDeadline();
 		if (poller_) {
 			if (deadline == std::chrono::steady_clock::time_point::max() ||
@@ -298,15 +384,93 @@ void EventLoop::RunLoop() {
 				deadline = next_poll_;
 			}
 		}
+		const auto inline_deadline = NextInlineDeadline();
+		if (inline_deadline < deadline) deadline = inline_deadline;
 		if (deadline != std::chrono::steady_clock::time_point::max()) {
 			state_condition_.wait_until(lock, deadline, [this] {
-				return stopping_state_ || !tasks_.empty();
+				return stopping_state_ || !tasks_.empty() || inline_wake_;
 			});
 		} else {
-			state_condition_.wait(
-				lock, [this] { return stopping_state_ || !tasks_.empty(); });
+			state_condition_.wait(lock, [this] {
+				return stopping_state_ || !tasks_.empty() || inline_wake_;
+			});
 		}
 	}
+}
+
+bool EventLoop::PumpInline() {
+	std::vector<std::shared_ptr<EventLoop>> loops;
+	{
+		std::lock_guard<std::mutex> lock(inline_mutex_);
+		std::vector<std::weak_ptr<EventLoop>> kept;
+		kept.reserve(inline_loops_.size());
+		for (const std::weak_ptr<EventLoop>& weak : inline_loops_) {
+			if (std::shared_ptr<EventLoop> loop = weak.lock()) {
+				kept.push_back(loop);
+				loops.push_back(std::move(loop));
+			}
+		}
+		inline_loops_.swap(kept);
+	}
+	for (const std::shared_ptr<EventLoop>& loop : loops) {
+		if (!loop) continue;
+		if (loop->stopping()) {
+			loop->Stop();
+			continue;
+		}
+		EventLoop* previous = tls_loop;
+		tls_loop = loop.get();
+		bool ran = false;
+		try {
+			ran = loop->RunDueTimer();
+		} catch (const std::exception& failure) {
+			loop->ReportUncaught(std::string("event loop timer failed: ") + failure.what());
+		} catch (...) {
+			loop->ReportUncaught("event loop timer failed");
+		}
+		tls_loop = previous;
+		if (ran) {
+			if (loop->stopping()) loop->Stop();
+			return true;
+		}
+		std::function<void()> task;
+		if (!loop->PopTask(task)) continue;
+		tls_loop = loop.get();
+		try {
+			if (task) task();
+		} catch (const std::exception& failure) {
+			loop->ReportUncaught(std::string("event loop task failed: ") + failure.what());
+		} catch (...) {
+			loop->ReportUncaught("event loop task failed");
+		}
+		tls_loop = previous;
+		if (loop->stopping()) loop->Stop();
+		return true;
+	}
+	return false;
+}
+
+std::chrono::steady_clock::time_point EventLoop::NextInlineDeadline() {
+	std::vector<std::shared_ptr<EventLoop>> loops;
+	{
+		std::lock_guard<std::mutex> lock(inline_mutex_);
+		std::vector<std::weak_ptr<EventLoop>> kept;
+		kept.reserve(inline_loops_.size());
+		for (const std::weak_ptr<EventLoop>& weak : inline_loops_) {
+			if (std::shared_ptr<EventLoop> loop = weak.lock()) {
+				kept.push_back(loop);
+				loops.push_back(std::move(loop));
+			}
+		}
+		inline_loops_.swap(kept);
+	}
+	auto earliest = std::chrono::steady_clock::time_point::max();
+	for (const std::shared_ptr<EventLoop>& loop : loops) {
+		if (!loop || loop->stopping()) continue;
+		const auto deadline = loop->NextTimerDeadline();
+		if (deadline < earliest) earliest = deadline;
+	}
+	return earliest;
 }
 
 std::chrono::steady_clock::time_point EventLoop::NextTimerDeadline() const {

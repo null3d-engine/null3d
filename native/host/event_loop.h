@@ -36,10 +36,21 @@ public:
 	// Starts the thread, creates the context and runs setup on the JavaScript thread. Returns once
 	// the context is ready or setup failed.
 	bool Start(std::function<bool(std::string*)> setup, std::string* error);
+	// Creates the context on the calling thread and runs setup there. Tasks and timers run when the
+	// driver loop pumps this loop, so work on an inline worker shares the driver's thread.
+	bool StartInline(std::function<bool(std::string*)> setup, std::string* error);
 	// Stops the loop and joins its thread. On the loop's own thread it only requests a stop.
 	void Stop();
 	// Requests a stop without joining.
 	void RequestStop();
+	// Makes `driver` pump this inline loop and wakes it when work arrives.
+	void SetInlineDriver(const std::weak_ptr<EventLoop>& driver);
+	// Registers an inline loop that this loop pumps, or removes it again.
+	void AddInlineLoop(const std::shared_ptr<EventLoop>& loop);
+	void RemoveInlineLoop(const EventLoop* loop);
+	// Wakes the driver loop so it pumps the inline loops.
+	void WakeInline();
+	bool inline_mode() const { return inline_mode_; }
 
 	// Posts a task to run on the JavaScript thread. Returns false when the loop is stopping.
 	bool Post(std::function<void()> task);
@@ -124,8 +135,11 @@ private:
 	void ThreadMain(std::function<bool(std::string*)> setup);
 	void RunLoop();
 	void Cleanup();
+	bool CreateContext(std::function<bool(std::string*)>& setup, std::string* error);
 	bool RunDueTimer();
+	bool PumpInline();
 	std::chrono::steady_clock::time_point NextTimerDeadline() const;
+	std::chrono::steady_clock::time_point NextInlineDeadline();
 	bool PopTask(std::function<void()>& task);
 	bool ReportThroughLogHook(const std::string& text);
 	void ReportUncaught(const std::string& text);
@@ -157,6 +171,11 @@ private:
 	std::deque<std::function<void()>> tasks_;
 	std::vector<std::shared_ptr<SyncTask>> sync_tasks_;
 	bool stopping_state_ = false;
+	bool inline_mode_ = false;
+	bool inline_wake_ = false;
+	std::weak_ptr<EventLoop> inline_driver_;
+	std::mutex inline_mutex_;
+	std::vector<std::weak_ptr<EventLoop>> inline_loops_;
 
 	uint64_t next_id_ = 1;
 	std::map<uint64_t, Timer> timers_;

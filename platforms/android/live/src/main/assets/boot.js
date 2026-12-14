@@ -4,6 +4,8 @@
 (async () => {
 	const hooks = globalThis.__null3dHost;
 	const log = (level, message) => hooks.log(level, message);
+	let loadProbe = null;
+	let readyAtMs = null;
 	function withTimeout(promise, ms, message) {
 		let timer;
 		const timeout = new Promise((_, reject) => {
@@ -55,6 +57,79 @@
 		const before =
 			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
 		let growing = null;
+		const probeConfig = globalThis.__null3dLoadProbe;
+		if (probeConfig && probeConfig.enabled === true) {
+			const start = hooks.now();
+			const samples = [];
+			let last = start;
+			let frameId = 0;
+			let active = true;
+			const round = (value) => Math.round(value * 1000) / 1000;
+			const tick = () => {
+				if (!active) return;
+				const now = hooks.now();
+				samples.push({ atMs: now - start, ms: now - last });
+				last = now;
+				frameId = hooks.requestFrame(tick);
+			};
+			frameId = hooks.requestFrame(tick);
+			loadProbe = {
+				mark: () => round(hooks.now() - start),
+				stop(reason, extra) {
+					if (!active) return;
+					active = false;
+					if (frameId) hooks.cancelFrame(frameId);
+					const sorted = samples.map((sample) => sample.ms).sort((a, b) => a - b);
+					const percentile = (fraction) => {
+						if (sorted.length === 0) return null;
+						const index = Math.min(
+							sorted.length - 1,
+							Math.max(0, Math.ceil(fraction * sorted.length) - 1),
+						);
+						return round(sorted[index]);
+					};
+					let longest = null;
+					for (const sample of samples) {
+						if (!longest || sample.ms > longest.ms) longest = sample;
+					}
+					const stallMs =
+						typeof probeConfig.stallMs === 'number' && probeConfig.stallMs > 0
+							? probeConfig.stallMs
+							: 50;
+					const stalls = samples
+						.filter((sample) => sample.ms >= stallMs)
+						.map((sample) => ({ atMs: round(sample.atMs), ms: round(sample.ms) }));
+					const countOver = (threshold) =>
+						samples.filter((sample) => sample.ms >= threshold).length;
+					log(
+						'info',
+						'NULL3D_CREEK_LOAD_FRAMES ' +
+							JSON.stringify({
+								reason,
+								inlineWorkers: probeConfig.inlineWorkers === true,
+								frames: samples.length,
+								durationMs: round(hooks.now() - start),
+								sampledMs: round(last - start),
+								longestMs: longest ? round(longest.ms) : null,
+								longestAtMs: longest ? round(longest.atMs) : null,
+								meanMs: samples.length
+									? round(samples.reduce((sum, sample) => sum + sample.ms, 0) / samples.length)
+									: null,
+								p50Ms: percentile(0.5),
+								p95Ms: percentile(0.95),
+								p99Ms: percentile(0.99),
+								stallMs,
+								stalls: stalls.length,
+								over50Ms: countOver(50),
+								over100Ms: countOver(100),
+								over250Ms: countOver(250),
+								stallSamples: stalls,
+								...(extra || {}),
+							}),
+					);
+				},
+			};
+		}
 		const engine = await globalThis.Null3dSketch.createEngine({
 			canvas,
 			sketch: 'https://appassets.androidplatform.net/sketch.js',
@@ -104,7 +179,90 @@
 					},
 				}),
 		);
+		let measureStartedAtMs = null;
+		if (loadProbe && typeof engine.measure === 'function') {
+			measureStartedAtMs = loadProbe.mark();
+			const seconds =
+				typeof probeConfig.measureSeconds === 'number' && probeConfig.measureSeconds > 0
+					? probeConfig.measureSeconds
+					: 100;
+			const round = (value) => Math.round(value * 1000) / 1000;
+			engine
+				.measure(seconds, { slowMs: 50 })
+				.then((result) => {
+					const slow = Array.isArray(result.slow) ? result.slow : [];
+					const simple = slow.map((frame) => {
+						let busyMs = 0;
+						const threads = (frame.threads || []).map((thread) => {
+							busyMs = Math.max(busyMs, thread.busyMs || 0);
+							return {
+								name: thread.name,
+								busyMs: round(thread.busyMs || 0),
+								phases: (thread.phases || [])
+									.filter((phase) => phase.ms >= 1)
+									.map((phase) => ({ name: phase.name, ms: round(phase.ms) })),
+							};
+						});
+						return {
+							frame: frame.frame,
+							atMs: round(frame.atMs),
+							intervalMs: round(frame.intervalMs),
+							gpuMs: frame.gpuMs === null ? null : round(frame.gpuMs),
+							busyMs: round(busyMs),
+							threads,
+						};
+					});
+					const cutoff =
+						readyAtMs === null || measureStartedAtMs === null
+							? Number.POSITIVE_INFINITY
+							: Math.max(0, readyAtMs - measureStartedAtMs);
+					const loadSlow = simple.filter((frame) => frame.atMs <= cutoff + 500);
+					const maxOf = (frames, key) =>
+						frames.length ? Math.max(...frames.map((frame) => frame[key])) : null;
+					const byInterval = loadSlow
+						.slice()
+						.sort((a, b) => b.intervalMs - a.intervalMs)
+						.slice(0, 5);
+					const byBusy = loadSlow
+						.slice()
+						.sort((a, b) => b.busyMs - a.busyMs)
+						.slice(0, 5);
+					log(
+						'info',
+						'NULL3D_CREEK_LOAD_MEASURE ' +
+							JSON.stringify({
+								inlineWorkers: probeConfig.inlineWorkers === true,
+								seconds: round(result.seconds),
+								frames: result.frames,
+								cpuMs: result.cpuMs,
+								intervalMs: result.intervalMs,
+								gpuMs: result.gpuMs,
+								slowFrames: simple.length,
+								loadSlowFrames: loadSlow.length,
+								loadIntervalMaxMs: maxOf(loadSlow, 'intervalMs'),
+								loadBusyMaxMs: maxOf(loadSlow, 'busyMs'),
+								loadBusyOver50Frames: loadSlow.filter((frame) => frame.busyMs >= 50).length,
+								loadBusyOver100Frames: loadSlow.filter((frame) => frame.busyMs >= 100).length,
+								loadBusyOver250Frames: loadSlow.filter((frame) => frame.busyMs >= 250).length,
+								measureStartedAtMs,
+								readyAtMs,
+								loadCutoffMs: Number.isFinite(cutoff) ? round(cutoff) : null,
+							}),
+					);
+					log(
+						'info',
+						'NULL3D_CREEK_LOAD_MEASURE_SLOW ' +
+							JSON.stringify({
+								inlineWorkers: probeConfig.inlineWorkers === true,
+								byInterval,
+								byBusy,
+							}),
+					);
+				})
+				.catch((error) => log('warn', 'NULL3D_CREEK_LOAD_MEASURE_FAIL ' + formatValue(error)));
+		}
 		await withTimeout(engine.firstFrame, 300000, 'the first frame did not finish within 300 s');
+		const firstFrameAtMs = loadProbe ? loadProbe.mark() : null;
 		log('info', 'NULL3D_CREEK_FIRST_FRAME');
 		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
 		const after =
@@ -294,6 +452,14 @@
 					}
 				};
 			}
+			if (loadProbe) {
+				readyAtMs = loadProbe.mark();
+				loadProbe.stop('hold', {
+					firstFrameAtMs,
+					readyAtMs,
+					mode: engine.mode,
+				});
+			}
 			globalThis.__creekReady = true;
 			return;
 		}
@@ -319,9 +485,18 @@
 					mode: engine.mode,
 				}),
 		);
+		if (loadProbe) {
+			readyAtMs = loadProbe.mark();
+			loadProbe.stop('settled', {
+				firstFrameAtMs,
+				readyAtMs,
+				mode: engine.mode,
+			});
+		}
 		globalThis.__creekReady = true;
 	} catch (error) {
 		const message = error && error.stack ? String(error) + '\n' + error.stack : String(error);
+		if (loadProbe) loadProbe.stop('error', { error: message });
 		log('error', 'NULL3D_CREEK_BOOT_FAIL ' + message);
 		globalThis.__creekError = message;
 	}

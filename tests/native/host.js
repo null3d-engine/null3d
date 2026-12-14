@@ -1909,6 +1909,49 @@ async function runHostHookTests() {
 	);
 	check(workerDecoded.heapBytes === 0, 'the worker heapBytes did not return zero');
 
+	globalThis.__null3dTestInlineWorkers = true;
+	try {
+		const inlineWorker = startWorkerState('inline-main-worker');
+		const inlineReady = await inlineWorker.waitMessage(
+			(data) => data && data.kind === 'ready',
+			'inline worker ready',
+		);
+		check(inlineReady.name === 'inline-main-worker', `inline worker name is ${inlineReady.name}`);
+		host.postToWorker(inlineWorker.id, { kind: 'echo', value: { inline: true } });
+		const inlineEcho = await inlineWorker.waitMessage(
+			(data) => data && data.kind === 'echo',
+			'inline worker echo',
+		);
+		check(
+			inlineEcho.value && inlineEcho.value.inline === true,
+			`the inline worker echo differs: ${JSON.stringify(inlineEcho)}`,
+		);
+		host.postToWorker(inlineWorker.id, { kind: 'timer' });
+		const inlineTimer = await inlineWorker.waitMessage(
+			(data) => data && data.kind === 'timer',
+			'inline worker timer',
+		);
+		check(
+			inlineTimer.order.join(',') === 'micro,promise,timeout',
+			`inline worker timer order was ${inlineTimer.order.join(',')}`,
+		);
+		host.postToWorker(inlineWorker.id, { kind: 'decode' });
+		const inlineDecode = await inlineWorker.waitMessage(
+			(data) => data && (data.kind === 'decode' || data.kind === 'decode-error'),
+			'inline worker decode',
+		);
+		check(
+			inlineDecode.kind === 'decode' &&
+				inlineDecode.width === 8 &&
+				inlineDecode.height === 4 &&
+				inlineDecode.pixels.join(',') === '9,8,7,6',
+			`inline worker decode differs: ${JSON.stringify(inlineDecode)}`,
+		);
+		host.terminateWorker(inlineWorker.id);
+	} finally {
+		globalThis.__null3dTestInlineWorkers = false;
+	}
+
 	const stressWorkers = [];
 	for (let i = 0; i < 3; i++) stressWorkers.push(startWorkerState(`decoder-stress-${i}`));
 	await Promise.all(

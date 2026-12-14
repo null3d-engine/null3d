@@ -196,6 +196,20 @@ function handle(message) {
 			host.postToMain({ kind: 'frame-requested', id });
 			break;
 		}
+		case 'decode': {
+			host.decodeImage(new Uint8Array([1, 2, 3, 4]).buffer, {}).then(
+				(image) =>
+					host.postToMain({
+						kind: 'decode',
+						width: image.width,
+						height: image.height,
+						format: image.format,
+						pixels: Array.from(new Uint8Array(image.pixels)),
+					}),
+				(error) => host.postToMain({ kind: 'decode-error', message: String(error) }),
+			);
+			break;
+		}
 		case 'facts': {
 			const facts = host.deviceFacts();
 			host.postToMain({

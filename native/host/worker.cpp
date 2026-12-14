@@ -46,6 +46,17 @@ bool ReadBroadcastId(
 	return true;
 }
 
+// Reads the test-only switch that runs a helper worker's tasks on the main loop's thread.
+bool InlineWorkersEnabled(JSContextRef context, EventLoop& loop) {
+	JSValueRef failure = nullptr;
+	JSStringRef key = JSStringCreateWithUTF8CString("__null3dTestInlineWorkers");
+	if (key == nullptr) return false;
+	JSValueRef value = JSObjectGetProperty(context, loop.global(), key, &failure);
+	JSStringRelease(key);
+	if (failure != nullptr || value == nullptr) return false;
+	return JSValueIsBoolean(context, value) && JSValueToBoolean(context, value);
+}
+
 bool ReadWorkerId(
 	JSContextRef context, JSValueRef value, uint64_t* id, JSValueRef* exception) {
 	if (value == nullptr || !JSValueIsNumber(context, value)) {
@@ -85,7 +96,7 @@ public:
 	uint64_t id() const { return id_; }
 	bool failed() const { return failed_.load(std::memory_order_acquire); }
 
-	bool Start(std::string* error) {
+	bool Start(bool inline_mode, std::string* error) {
 		loop_ = std::make_shared<EventLoop>(host_, "worker " + key_);
 		loop_->set_attachment(this);
 		auto setup = [this](std::string* setup_error) -> bool {
@@ -134,8 +145,20 @@ public:
 			loop.SetCleanup([this] { host_.CloseBroadcastEndpointsForLoop(*loop_); });
 			return true;
 		};
-		if (!loop_->Start(std::move(setup), error)) return false;
-		host_.RegisterFrameLoop(loop_);
+		if (inline_mode) {
+			EventLoop* driver = host_.main_loop();
+			if (driver == nullptr) {
+				if (error != nullptr) *error = "the main event loop is not available";
+				return false;
+			}
+			loop_->SetInlineDriver(driver->weak_from_this());
+			if (!loop_->StartInline(std::move(setup), error)) return false;
+			// Inline workers run on the driver loop's thread and use no frame callbacks.
+			driver->AddInlineLoop(loop_);
+		} else {
+			if (!loop_->Start(std::move(setup), error)) return false;
+			host_.RegisterFrameLoop(loop_);
+		}
 		std::weak_ptr<WorkerRuntime> weak = weak_from_this();
 		if (!loop_->Post([weak] {
 				if (std::shared_ptr<WorkerRuntime> runtime = weak.lock()) runtime->Boot();
@@ -419,6 +442,7 @@ JSValueRef Host::StartWorkerHook(
 		}
 	}
 
+	const bool inline_mode = InlineWorkersEnabled(context, *loop);
 	const uint64_t id = next_worker_id_++;
 	auto handle = std::make_shared<WorkerHandle>();
 	handle->id = id;
@@ -432,7 +456,7 @@ JSValueRef Host::StartWorkerHook(
 	workers_[id] = handle;
 	active_workers_.fetch_add(1, std::memory_order_acq_rel);
 	std::string error;
-	if (!runtime->Start(&error)) {
+	if (!runtime->Start(inline_mode, &error)) {
 		workers_.erase(id);
 		active_workers_.fetch_sub(1, std::memory_order_acq_rel);
 		loop->UnprotectTracked(on_message);
