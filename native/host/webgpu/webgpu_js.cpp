@@ -4459,14 +4459,7 @@ bool ReadDynamicOffsetsLength(
 	JSContextRef context, JSObjectRef object, uint64_t* total, JSValueRef* exception) {
 	JSValueRef length_value = nullptr;
 	if (!GetProperty(context, object, "length", &length_value, exception)) return false;
-	if (!ReadUnsigned(context, length_value, "dynamic offsets length", total, exception)) {
-		return false;
-	}
-	if (*total > kMaxDynamicOffsets) {
-		ThrowTypeError(context, exception, "too many dynamic offsets");
-		return false;
-	}
-	return true;
+	return ReadUnsigned(context, length_value, "dynamic offsets length", total, exception);
 }
 
 bool ReadDynamicOffsetsRange(
@@ -4484,6 +4477,10 @@ bool ReadDynamicOffsetsRange(
 	}
 	JSObjectRef object = JSValueToObject(context, value, exception);
 	if (object == nullptr) return false;
+	if (count > kMaxDynamicOffsets) {
+		ThrowTypeError(context, exception, "too many dynamic offsets");
+		return false;
+	}
 	uint64_t total = 0;
 	if (!ReadDynamicOffsetsLength(context, object, &total, exception)) return false;
 	if (start > total || count > total - start) {
@@ -4514,6 +4511,10 @@ bool ReadDynamicOffsets(
 	if (object == nullptr) return false;
 	uint64_t total = 0;
 	if (!ReadDynamicOffsetsLength(context, object, &total, exception)) return false;
+	if (total > kMaxDynamicOffsets) {
+		ThrowTypeError(context, exception, "too many dynamic offsets");
+		return false;
+	}
 	out->reserve(static_cast<size_t>(total));
 	for (uint64_t i = 0; i < total; ++i) {
 		uint32_t offset = 0;

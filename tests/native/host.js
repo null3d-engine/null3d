@@ -3453,6 +3453,7 @@ async function runWebGpuTests() {
 			['array-like form', { length: 1, 0: 0 }],
 			['five-argument form', new Uint32Array([0, 256]), 0, 1],
 			['five-argument nonzero start', new Uint32Array([0, 256]), 1, 1],
+			['five-argument long data', new Uint32Array(2048), 0, 1],
 		];
 		for (const [label, ...args] of forms) {
 			device.pushErrorScope('validation');
