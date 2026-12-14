@@ -1,0 +1,54 @@
+name: Native JSC bootstrap
+
+# Builds one x86_64 Android JavaScriptCore library for a builder OS without a committed hash,
+# checks its manifest, alignment and exported symbols, and uploads the library and its hash for
+# review. It never reads or writes the Actions cache. After review, commit the reported SHA-256 to
+# JSC_PINNED_SHA256 in tools/lib/jsc-build.ts; normal CI then caches and verifies that hash.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-jsc-bootstrap
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: "1.4.3"
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install the NDK, CMake and tools that the JavaScriptCore build names
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gperf ruby patch libdigest-sha-perl
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+      - name: Build libjsc for x86_64
+        run: bench/native-h2/jsc-choice/scripts/build-webkit.sh x86_64
+      - name: Verify and report the libjsc hash
+        run: |
+          bun tools/native/verify-jsc.ts --abi x86_64 --symbols --allow-unpinned
+          lib=bench/native-h2/jsc-choice/engines/webkit2545/jniLibs/x86_64/libjsc.so
+          {
+            echo '### libjsc bootstrap hash'
+            echo '```'
+            sha256sum "$lib"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-jsc-bootstrap
+          path: bench/native-h2/jsc-choice/engines/webkit2545
+          retention-days: 7

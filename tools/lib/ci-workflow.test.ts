@@ -1014,6 +1014,58 @@ describe("CI's workflow", () => {
 		expect(missing).toEqual([]);
 	});
 
+	it('verifies the cached JavaScriptCore library and its symbols before any cache save', () => {
+		const job = jobNamed('native-jsc');
+		const steps = job.steps ?? [];
+		const at = (pick: (step: Step) => boolean) => steps.findIndex(pick);
+		const restore = at(({ uses }) => uses === 'actions/cache/restore@v4');
+		const install = at(
+			({ name }) => name === 'Install the NDK and CMake that the JavaScriptCore verification names',
+		);
+		const build = at(({ name }) => name === 'Build libjsc for x86_64');
+		const verify = at(({ name }) => name === 'Verify the libjsc build and its exported symbols');
+		const save = at(({ uses }) => uses === 'actions/cache/save@v4');
+		expect(restore).toBeGreaterThanOrEqual(0);
+		expect(install).toBeGreaterThan(restore);
+		expect(build).toBeGreaterThan(install);
+		expect(verify).toBeGreaterThan(build);
+		expect(save).toBeGreaterThan(verify);
+		expect(steps[install]?.if).toBeUndefined();
+		expect(steps[verify]?.if).toBeUndefined();
+		expect(steps[verify]?.run).toContain('--symbols');
+		expect(steps[verify]?.run).not.toContain('--allow-unpinned');
+		const key = String(steps[restore]?.with?.key ?? '');
+		for (const file of [
+			'tools/lib/jsc-build.ts',
+			'tools/native/verify-jsc.ts',
+			'tools/lib/native-16kb.ts',
+			'bench/native-h2/jsc-choice/scripts/build-webkit.sh',
+			'bench/native-h2/jsc-choice/scripts/manifest.ts',
+		]) {
+			expect(key, file).toContain(file);
+		}
+		expect(key).toContain(expression('env.JSC_CACHE_VERSION'));
+		expect(key).not.toContain('.github/workflows/ci.yml');
+		expect(String(steps[save]?.with?.key ?? '')).toBe(key);
+	});
+
+	it('keeps a non-caching bootstrap workflow for a new JavaScriptCore builder OS', () => {
+		const text = readFileSync(join(ROOT, '.github/workflows/native-jsc-bootstrap.yml'), 'utf8');
+		const parsed = Bun.YAML.parse(text) as {
+			on?: { workflow_dispatch?: unknown };
+			jobs?: Record<string, { steps?: { uses?: string; run?: string }[] }>;
+		};
+		expect(parsed.on?.workflow_dispatch).toBeDefined();
+		expect(text).not.toContain('actions/cache');
+		expect(text).toContain('--allow-unpinned');
+		expect(text).toContain('actions/upload-artifact@v4');
+		expect(
+			Object.values(parsed.jobs ?? {}).every((job) =>
+				(job.steps ?? []).every(({ uses }) => !uses?.startsWith('actions/cache/')),
+			),
+		).toBe(true);
+	});
+
 	it('leaves the image references that a job does not read out of its checkout', () => {
 		// The references are most of a checkout. These jobs read every set, as the reference check
 		// does, or check out history, which a sparse checkout would leave without its files.
