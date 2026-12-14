@@ -153,12 +153,11 @@ public:
 			}
 			loop_->SetInlineDriver(driver->weak_from_this());
 			if (!loop_->StartInline(std::move(setup), error)) return false;
-			// Inline workers run on the driver loop's thread and use no frame callbacks.
 			driver->AddInlineLoop(loop_);
 		} else {
 			if (!loop_->Start(std::move(setup), error)) return false;
-			host_.RegisterFrameLoop(loop_);
 		}
+		host_.RegisterFrameLoop(loop_);
 		std::weak_ptr<WorkerRuntime> weak = weak_from_this();
 		if (!loop_->Post([weak] {
 				if (std::shared_ptr<WorkerRuntime> runtime = weak.lock()) runtime->Boot();

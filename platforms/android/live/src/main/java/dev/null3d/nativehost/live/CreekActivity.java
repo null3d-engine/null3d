@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * invalid WebGPU call and requires a validation error count above zero. With the load_probe extra
  * it records frame intervals and an engine measurement during engine start and scene loading. With
  * the inline_workers extra it sets the test-only native switch that runs helper workers on the main
- * event loop thread.
+ * event loop thread. With the steady_probe extra it measures a fixed window after the scene settles.
  */
 public final class CreekActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCreek";
@@ -63,6 +63,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean invalidCallControl;
     private boolean loadProbe;
     private boolean inlineWorkers;
+    private boolean steadyProbe;
     private final Runnable startLive = this::startPendingLive;
 
     @Override
@@ -73,6 +74,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         invalidCallControl = captureMode && getIntent().getBooleanExtra("invalid_call", false);
         loadProbe = getIntent().getBooleanExtra("load_probe", false);
         inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
+        steadyProbe = getIntent().getBooleanExtra("steady_probe", false);
         view = new SurfaceView(this);
         view.getHolder().setFormat(PixelFormat.RGBA_8888);
         view.getHolder().addCallback(this);
@@ -317,6 +319,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + " };";
             }
             if (inlineWorkers) setup += "\nglobalThis.__null3dTestInlineWorkers = true;";
+            if (steadyProbe) setup += "\nglobalThis.__null3dSteadyProbe = { enabled: true };";
             String error = created.runScript(setup, "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 

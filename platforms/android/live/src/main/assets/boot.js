@@ -58,17 +58,20 @@
 			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
 		let growing = null;
 		const probeConfig = globalThis.__null3dLoadProbe;
+		const steadyConfig = globalThis.__null3dSteadyProbe;
 		if (probeConfig && probeConfig.enabled === true) {
 			const start = hooks.now();
 			const samples = [];
-			let last = start;
+			let firstCallbackAtMs = null;
+			let last = null;
 			let frameId = 0;
 			let active = true;
 			const round = (value) => Math.round(value * 1000) / 1000;
 			const tick = () => {
 				if (!active) return;
 				const now = hooks.now();
-				samples.push({ atMs: now - start, ms: now - last });
+				if (firstCallbackAtMs === null) firstCallbackAtMs = now - start;
+				else samples.push({ atMs: now - start, ms: now - last });
 				last = now;
 				frameId = hooks.requestFrame(tick);
 			};
@@ -108,8 +111,10 @@
 								reason,
 								inlineWorkers: probeConfig.inlineWorkers === true,
 								frames: samples.length,
+								startupToFirstCallbackMs:
+									firstCallbackAtMs === null ? null : round(firstCallbackAtMs),
 								durationMs: round(hooks.now() - start),
-								sampledMs: round(last - start),
+								sampledMs: last === null ? 0 : round(last - start - (firstCallbackAtMs ?? 0)),
 								longestMs: longest ? round(longest.ms) : null,
 								longestAtMs: longest ? round(longest.atMs) : null,
 								meanMs: samples.length
@@ -494,6 +499,38 @@
 			});
 		}
 		globalThis.__creekReady = true;
+		if (steadyConfig && steadyConfig.enabled === true && typeof engine.measure === 'function') {
+			const seconds =
+				typeof steadyConfig.seconds === 'number' && steadyConfig.seconds > 0
+					? steadyConfig.seconds
+					: 10;
+			const round = (value) => Math.round(value * 1000) / 1000;
+			try {
+				const result = await engine.measure(seconds, { slowMs: 50 });
+				log(
+					'info',
+					'NULL3D_CREEK_STEADY ' +
+						JSON.stringify({
+							seconds: round(result.seconds),
+							frames: result.frames,
+							presentedFrames: result.intervalMs ? result.intervalMs.count : null,
+							presentedFps: round(result.presentedFps),
+							updatedFps: round(result.updatedFps),
+							cpuMs: result.cpuMs,
+							intervalMs: result.intervalMs,
+							gpuMs: result.gpuMs,
+							gpuLatencyMs: result.gpuLatencyMs,
+							refreshHz: result.refreshHz,
+							slowMs: 50,
+							slowFrames: result.slow ? result.slow.length : null,
+							perSecond: result.perSecond,
+							mode: engine.mode,
+						}),
+				);
+			} catch (error) {
+				log('warn', 'NULL3D_CREEK_STEADY_FAIL ' + formatValue(error));
+			}
+		}
 	} catch (error) {
 		const message = error && error.stack ? String(error) + '\n' + error.stack : String(error);
 		if (loadProbe) loadProbe.stop('error', { error: message });

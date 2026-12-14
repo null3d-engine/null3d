@@ -1947,6 +1947,23 @@ async function runHostHookTests() {
 				inlineDecode.pixels.join(',') === '9,8,7,6',
 			`inline worker decode differs: ${JSON.stringify(inlineDecode)}`,
 		);
+		host.postToWorker(inlineWorker.id, { kind: 'frame' });
+		const inlineFrameRequested = await inlineWorker.waitMessage(
+			(data) => data && data.kind === 'frame-requested',
+			'inline worker frame requested',
+		);
+		check(
+			typeof inlineFrameRequested.id === 'number' && inlineFrameRequested.id > 0,
+			'inline worker frame id differs',
+		);
+		const inlineFrame = await inlineWorker.waitMessage(
+			(data) => data && data.kind === 'frame',
+			'inline worker frame',
+		);
+		check(
+			inlineFrame.type === 'number' && Number.isFinite(inlineFrame.time),
+			'inline worker frame time differs',
+		);
 		host.terminateWorker(inlineWorker.id);
 	} finally {
 		globalThis.__null3dTestInlineWorkers = false;
