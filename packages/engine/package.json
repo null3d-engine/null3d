@@ -81,6 +81,11 @@
 			"types": "./lib/host/services/text.d.ts",
 			"default": "./lib/host/services/text.js"
 		},
+		"./host/services/url": {
+			"null3d-source": "./src/host/services/url.ts",
+			"types": "./lib/host/services/url.d.ts",
+			"default": "./lib/host/services/url.js"
+		},
 		"./host/services/timers": {
 			"null3d-source": "./src/host/services/timers.ts",
 			"types": "./lib/host/services/timers.d.ts",

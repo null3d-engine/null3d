@@ -27,6 +27,7 @@ describe('importProblem', () => {
 			'@null3d/engine/host/services/log',
 			'@null3d/engine/host/services/text',
 			'@null3d/engine/host/services/timers',
+			'@null3d/engine/host/services/url',
 			'@null3d/controls',
 			'three',
 			'./local.ts',

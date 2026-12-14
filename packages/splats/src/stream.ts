@@ -7,6 +7,7 @@
 // body spoiled, and reports a chunk that stays unreachable. A chunk that arrives after the view
 // moved away stays loaded but takes no row: the selection's counts decide which chunks draw.
 import { clearTimeout, setTimeout } from '@null3d/engine/host/services/timers';
+import { url as hostUrl } from '@null3d/engine/host/services/url';
 import { chunkFrom, type SplatChunk } from './chunks';
 import { checkSplats, type SplatData, splatsError } from './format';
 
@@ -142,7 +143,7 @@ export function parseStreamIndex(
 		let address: string;
 		try {
 			address =
-				base === undefined ? new URL(url, 'http://localhost/').href : new URL(url, base).href;
+				base === undefined ? hostUrl(url, 'http://localhost/').href : hostUrl(url, base).href;
 		} catch {
 			throw splatsError(
 				2112,

@@ -561,9 +561,6 @@
 	"packages/engine/src/workers/tasks.ts": {
 		"performance": 2
 	},
-	"packages/impostors/src/load.ts": {
-		"URL": 1
-	},
 	"packages/sound/src/sound.ts": {
 		"crossOriginIsolated": 1,
 		"URL": 1
@@ -586,13 +583,10 @@
 	},
 	"packages/splats/src/stream.ts": {
 		"AbortController": 1,
-		"fetch": 1,
-		"URL": 2
+		"fetch": 1
 	},
 	"packages/splats/src/system.ts": {
-		"fetch": 1,
-		"location": 1,
-		"URL": 2
+		"fetch": 1
 	},
 	"packages/terrain/src/terrain-builder.ts": {
 		"import.meta.url": 2,

@@ -15,6 +15,7 @@
 //   @null3d/engine/host/services/log
 //   @null3d/engine/host/services/text
 //   @null3d/engine/host/services/timers
+//   @null3d/engine/host/services/url
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -3614,6 +3615,11 @@ export declare function clearTimeout(id?: number): void;
 export declare function queueMicrotask(callback: () => void): void;
 export declare function setInterval(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
 export declare function setTimeout(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+
+// Entry point @null3d/engine/host/services/url
+
+export declare function locationHref(): string;
+export declare function url(input: URL | string, base?: URL | string): URL;
 
 // Entry point @null3d/engine/levels-planner
 

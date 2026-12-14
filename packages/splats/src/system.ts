@@ -24,6 +24,7 @@ import {
 import { log } from '@null3d/engine/host/services/log';
 import { utf8Decode } from '@null3d/engine/host/services/text';
 import { setTimeout } from '@null3d/engine/host/services/timers';
+import { url as hostUrl, locationHref } from '@null3d/engine/host/services/url';
 import { chunkSplats } from './chunks';
 import { splatsFeature } from './feature';
 import { checkSplats, type SplatData, splatsError } from './format';
@@ -625,13 +626,10 @@ function differs(a: Float32Array, b: Float32Array): boolean {
  * an SPZ file, which the reader decodes whole.
  */
 async function readSource(url: string | URL): Promise<Source> {
-	const address =
-		url instanceof URL
-			? url
-			: new URL(
-					url,
-					(globalThis as { location?: { href: string } }).location?.href ?? 'http://localhost/',
-				);
+	const address = hostUrl(
+		typeof url === 'string' ? url : url.href,
+		locationHref() || 'http://localhost/',
+	);
 	const response = await fetch(address);
 	if (!response.ok)
 		throw splatsError(
