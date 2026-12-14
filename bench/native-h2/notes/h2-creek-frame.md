@@ -719,8 +719,74 @@ The expected evidence files are `pixel9-live-app-low.png`, `pixel9-live-app-run.
 `pixel9-live-app-log.txt`, `reference-chrome-pixel9-live.png` and `.json`,
 `reference-chrome-pixel9-live-later.png` and `.json`, `pixel9-live-invalid-call.png`,
 `pixel9-live-invalid-call.json`, `pixel9-live-invalid-call-log.txt`, `pixel9-live-vs-reference-diff.png`,
-`pixel9-live-controls.json`, and a non-builder look record or page. No cloud run for this test has
-started yet.
+`pixel9-live-controls.json`, and a non-builder look record or page.
+
+### A1 Pixel 9 live engine picture result (partial: invalid-call control blocked)
+
+The Pixel 9 references and live picture ran at checkout commit
+`40773d9605212af7fe8d66d03e8d11624965f137` with the approved APK
+`a1fbe132f7ff5cbe82272bb9bcb8c39185d89d160db083a38571e217307dea26` (source
+`cd32437d158d83ccc277a0c9e5e8b7c30018517b`, core
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`). The picture passes the
+one-machine limits against the Pixel 9 Chrome reference. The invalid-GPU-call control is blocked by
+BrowserStack App Automate testing time, so the full controls file and the non-builder look are
+pending. This test is not yet complete.
+
+- **Reference at hold 1 (Automate Mobile session `b1b57b81`).** The preflight passed, two fresh
+  loads were byte-identical, and the PNG SHA-256 is
+  `4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149`, the same file as the earlier
+  accepted Pixel 9 reference. The same-session canvas and read-back pictures were exactly identical
+  (differ 0%, mean 0, max 0). The saved-evidence `readBackDelta` check against the same-core desktop
+  pair passed: `matched: false`, correlation `0.0293`, candidate-to-screen mean `0.3448`,
+  candidate-to-read-back mean `0.3930`; the pair paths, hashes and cores are in
+  `reference-chrome-pixel9-live.png.json`. Evidence: `reference-chrome-pixel9-live.png`,
+  `reference-chrome-pixel9-live.png.json`, `reference-chrome-pixel9-live-log.txt` and the second,
+  device and read-back pictures.
+- **Later reference at hold 1.0166667 (session `ba44ba28`).** The two loads were byte-identical,
+  held time 1.0166667, frame 63, WebGPU and indirect draw path; class fallback passed with
+  saved-evidence correlation `0.0236`. PNG SHA-256
+  `0e56c08976ef10c5e3f395a1314cd16936815c8db55f9b8b0e29975acb919dde`. Evidence:
+  `reference-chrome-pixel9-live-later.png`, its `.json` and
+  `reference-chrome-pixel9-live-later-log.txt`.
+- **First reference session (`64a1e2d2`).** The old same-session threshold refused its candidate
+  even though the candidate matched the accepted reference hash and both loads agreed. Its evidence
+  is kept as `reference-chrome-pixel9-live-64a1e2d2.json`, `...-log.txt`, `-device.png`,
+  `-load-1.png`, `-load-2.png` and `-load-1-read-back.png`.
+- **Live picture (App Automate session `7c597e56`).** The app was uploaded from APK `a1fbe132…` as
+  `bs://4310e7047ea35cf7a09a79da2f82f0f691784369`. The log shows hold 1, frame 61, WebGPU,
+  `directDraws: false`, canvas 960 x 540 at ratio 1, and present deltas of 1 frame, 1 surface
+  present and 0 failures. Picture PNG SHA-256 is
+  `b88f3d7c6368fdc43aff905cd4f8f5071392209db0bd89dcedc97bcc2cc8c8b6`, RGBA SHA-256 is
+  `ddf82f613ac98550aad8caa17d0c0e0be116ecdc50b4ef64e20b1ba471ebada6`, colors 81068. Evidence:
+  `pixel9-live-app-low.png`, `pixel9-live-app-run.json`, `pixel9-live-app-log.txt`.
+- **Judge.** `pixel9-live-compare.txt`: mean 0.3155 of 255, max 62, 63.483% of pixels differ by at
+  least one level, 2.504% by more than 1, 0.067% by more than 4 and 0.005% by more than 16. The
+  verdict is passed: 6 of 518,400 pixels past the threshold (0.001%, limit 0.1%), mean 0.431 (limit
+  1), max 62, and no tile past its limits. Evidence: `pixel9-live-compare.txt`,
+  `pixel9-live-vs-reference-diff.png`, `pixel9-live-vs-reference-side-by-side.png`.
+- **Controls.** The full `live-controls.mjs` run and `pixel9-live-controls.json` are pending because
+  the invalid-call result is missing. The other controls were checked locally on the Pixel 9 pair:
+  the reference itself and the live picture pass; black, black against black, red/blue swap and
+  one-pixel shift are refused; the later frame is refused with 38 tiles past their limits; the
+  bloom-draw-removed smallest draw from the pinned record is refused at 128,224 with mean 1.09.
+- **Invalid-call blocker.** The invalid GPU call session could not start. The upload attempt
+  answered 403: `ApiError: the app upload failed with 403:
+  {"error":"[BROWSERSTACK_TESTING_TIME_LIMIT_EXHAUSTED]App Automate testing time has expired.
+  Contact BrowserStack Support at https://www.browserstack.com/contact for extending your Free
+  Trial."}`. Retrying with the already uploaded app URL answered at `POST /session`:
+  `AppiumError: POST /session: App Automate testing time has expired. Contact BrowserStack Support
+  at https://www.browserstack.com/contact for extending your Free Trial.` The retry error file was
+  written at 2026-12-15 06:47:44 +08. The App Automate plan at that time was `Free`, with 5 parallel
+  sessions allowed and 0 running; the separate Automate Mobile plan was still available. No
+  invalid-call result or log exists, and no alternative control was substituted. The error is kept
+  in `pixel9-live-invalid-call-error.txt`.
+- **Pending.** When App Automate testing time is extended, run step 4 once with APK `a1fbe132…` or
+  the uploaded `bs://4310e704…` app, then `live-controls.mjs` and the non-builder look. There is no
+  need to rerun the references or the picture. The picture pass stands; controls and look remain
+  open.
+
+The non-builder look page is not made yet; `pixel9-live-vs-reference-side-by-side.png` and
+`pixel9-live-vs-reference-diff.png` are ready for that look.
 
 ## A1 Galaxy S20 Android 10 small-sketch proof outline
 
