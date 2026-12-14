@@ -30,6 +30,18 @@ export interface NetworkUse {
  * or an address from the sketch. The vendored glue holds a fallback that downloads its WebAssembly.
  */
 export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
+	'packages/engine/src/host/types.ts': {
+		fetch: 1,
+		why: "declares the host interface's fetch method and makes no request",
+	},
+	'packages/engine/src/host/native.ts': {
+		fetch: 1,
+		why: "declares the native host fetch for the app's own assets, which rejects network addresses",
+	},
+	'packages/engine/src/host/web.ts': {
+		fetch: 5,
+		why: "passes the host's fetch and asset reads to the browser's own fetch, for the addresses that the page or the sketch names",
+	},
 	'packages/engine/src/page/early-core.ts': {
 		fetch: 1,
 		why: "starts the engine core's own file, beside the engine's code",

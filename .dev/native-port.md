@@ -112,7 +112,7 @@ of an object that a group already holds, so the first run on a phone can still f
 | Frame clock: `requestAnimationFrame` | The draw loops, page code and sound | The platform's frame clock | A1 |
 | Timers: `setTimeout`, `setInterval`, `queueMicrotask` | All parts | The shared host | A1 |
 | Log and clock: `console`, `performance` | All parts | The shared host, with the platform's log and clock | A1 |
-| Downloads: `fetch`, `Response`, `AbortController` | The loaders, sound, splats and Island | The shared host, over the platform's files and network | A1 for the app's files, A2 for range reads and the network |
+| Downloads: `fetch`, `Response`, `Headers`, `AbortController` | The loaders, sound, splats and Island | The shared host, over the platform's files and network | A1 for the app's files, A2 for range reads and the network |
 | Addresses: `URL`, `URLSearchParams`, `import.meta.url` | The loaders and most sketches | The shared host and the build | A1 |
 | Text and copies: `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `structuredClone` | glTF, the caches, baked light and splats | The shared host | A1 |
 | Blobs: `Blob` | glTF, downloads, panoramas and splats | The shared host | A1 |

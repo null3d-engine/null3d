@@ -31,7 +31,7 @@ const GROUPS: Readonly<Record<string, readonly string[]>> = {
 	'Frame clock': ['requestAnimationFrame', 'cancelAnimationFrame'],
 	Timers: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'],
 	'Log and clock': ['console', 'performance'],
-	Downloads: ['fetch', 'Response', 'AbortController'],
+	Downloads: ['fetch', 'Response', 'Headers', 'AbortController'],
 	Addresses: ['URL', 'URLSearchParams', 'import.meta.url'],
 	'Text and copies': ['TextEncoder', 'TextDecoder', 'atob', 'btoa', 'structuredClone'],
 	Blobs: ['Blob'],
