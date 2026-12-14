@@ -47,8 +47,10 @@ JavaScriptCore can call the deallocator on its collector's thread, while the Jav
 for that collection inside an API call. A lock that the JavaScript thread holds across such a call
 then stops both threads for good. This happened once, with WebKitGTK 2.54.5 on Android
 ([D-477](../../../.dev/decisions/D-477-android-javascriptcore-build.md)), because the bridge held one
-lock in every call. The bridge's deallocator now only lists the dropped block, and the JavaScript
-thread releases it at its next call. The runs in this note used the earlier lock.
+lock in every call. The bridge's deallocator now adds the dropped block to a lock-protected list
+without allocating, and every bridge function drains that list on entry, on the JavaScript thread.
+The runs in this note used the earlier lock. The Android soak on WebKitGTK and the host build ran
+after the change; the iOS apps have not run again with it.
 
 There is no `JSObjectMakeSharedArrayBufferWithBytesNoCopy` in either header. A native block cannot
 become a `SharedArrayBuffer` through the public API. This matters only if JavaScript workers must

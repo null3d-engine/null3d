@@ -4,9 +4,10 @@
 // as the last JavaScript object that views it.
 //
 // JavaScriptCore can call the deallocator on its collector's thread, while the JavaScript thread
-// waits for the collection inside any API call. So the deallocator calls no JavaScriptCore function
-// and takes no lock that is held across one. It lists the block, and the JavaScript thread releases
-// it at its next call. Everything else here runs on the JavaScript thread alone.
+// waits for the collection inside any API call. So the deallocator calls no JavaScriptCore function,
+// allocates nothing, and takes no lock that is held across one. It links the block into a
+// lock-protected list, and every bridge function drains that list on entry, on the JavaScript
+// thread. Everything else here runs on the JavaScript thread alone.
 
 #include "zc_bridge.h"
 
@@ -25,7 +26,6 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <vector>
 
 namespace {
 
@@ -36,12 +36,14 @@ struct Block {
 	int refs;
 	bool reservation;
 	JSObjectRef cached;
+	/** The next block the collector dropped, or the next in a drain. */
+	Block* droppedNext;
 };
 
 JSContextRef gContext = nullptr;
 std::map<int, Block*> gBlocks;
-/** Blocks whose buffers the collector dropped. The lock covers this list and nothing else. */
-std::vector<Block*> gDropped;
+/** Head of the list of blocks whose buffers the collector dropped. The lock covers this list only. */
+Block* gDropped = nullptr;
 std::mutex gDroppedLock;
 int gNextId = 1;
 int gDeallocated = 0;
@@ -101,21 +103,24 @@ void Release(Block* block) {
 	delete block;
 }
 
-/** Releases the blocks that the collector dropped since the last call. JavaScript thread only. */
+/** Releases the blocks that the collector dropped since the last drain. JavaScript thread only. */
 void ReleaseDropped() {
-	std::vector<Block*> dropped;
+	Block* dropped = nullptr;
 	{
 		std::lock_guard<std::mutex> guard(gDroppedLock);
-		dropped.swap(gDropped);
+		dropped = gDropped;
+		gDropped = nullptr;
 	}
-	for (Block* block : dropped) {
+	while (dropped) {
+		Block* next = dropped->droppedNext;
+		dropped->droppedNext = nullptr;
 		gDeallocated++;
-		Release(block);
+		Release(dropped);
+		dropped = next;
 	}
 }
 
 Block* BlockById(JSContextRef context, JSValueRef* exception, double id) {
-	ReleaseDropped();
 	int key = static_cast<int>(id);
 	auto found = gBlocks.find(key);
 	if (found == gBlocks.end()) {
@@ -142,8 +147,10 @@ void NoopDeallocator(void* bytes, void* context) {
 
 void BufferDeallocator(void* bytes, void* context) {
 	(void)bytes;
+	Block* block = static_cast<Block*>(context);
 	std::lock_guard<std::mutex> guard(gDroppedLock);
-	gDropped.push_back(static_cast<Block*>(context));
+	block->droppedNext = gDropped;
+	gDropped = block;
 }
 
 double MonotonicNs() {
@@ -164,11 +171,13 @@ double MonotonicNs() {
 
 JSValueRef NowNs(JSContextRef context, JSObjectRef, JSObjectRef, size_t, const JSValueRef[],
                  JSValueRef*) {
+	ReleaseDropped();
 	return JSValueMakeNumber(context, MonotonicNs());
 }
 
 JSValueRef Alloc(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                  const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	double requested = NumberArg(context, argv, argc, 0);
 	if (requested <= 0 || requested > 1.0e9) {
 		return ThrowError(context, exception, "allocation size is out of range");
@@ -178,7 +187,7 @@ JSValueRef Alloc(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 		return ThrowError(context, exception, "native allocation failed");
 	}
 	memset(pointer, 0, static_cast<size_t>(requested));
-	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr};
+	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr, nullptr};
 	gBlocks[block->id] = block;
 	gLiveBytes += static_cast<long long>(block->size);
 	gLiveBlocks++;
@@ -187,13 +196,16 @@ JSValueRef Alloc(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef Free(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                 JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (block) Release(block);
 	return JSValueMakeUndefined(context);
 }
 
+/** Frees a block that no ArrayBuffer views. Test helper only. */
 JSValueRef ForceFree(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                      const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block) return JSValueMakeUndefined(context);
 	block->refs = 1;
@@ -203,6 +215,7 @@ JSValueRef ForceFree(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc
 
 JSValueRef GrowCopy(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                     const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* old = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!old) return JSValueMakeUndefined(context);
@@ -220,7 +233,7 @@ JSValueRef GrowCopy(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 		memset(static_cast<unsigned char*>(pointer) + copied, 0,
 		       static_cast<size_t>(requested) - copied);
 	}
-	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr};
+	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr, nullptr};
 	gBlocks[block->id] = block;
 	gLiveBytes += static_cast<long long>(block->size);
 	gLiveBlocks++;
@@ -235,6 +248,7 @@ double PointerValue(const void* pointer) {
 
 JSValueRef BlockPointer(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                         const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block) return JSValueMakeUndefined(context);
 	return JSValueMakeNumber(context, PointerValue(block->ptr));
@@ -242,6 +256,7 @@ JSValueRef BlockPointer(JSContextRef context, JSObjectRef, JSObjectRef, size_t a
 
 JSValueRef BlockSize(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                 JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block) return JSValueMakeUndefined(context);
 	return JSValueMakeNumber(context, static_cast<double>(block->size));
@@ -254,6 +269,7 @@ JSObjectRef WrapBlock(JSContextRef context, Block* block, size_t length, JSValue
 
 JSValueRef Wrap(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                 JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -268,6 +284,7 @@ JSValueRef Wrap(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, con
 
 JSValueRef WrapNoop(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                     const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -281,6 +298,7 @@ JSValueRef WrapNoop(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef WrapCached(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                       const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -298,6 +316,7 @@ JSValueRef WrapCached(JSContextRef context, JSObjectRef, JSObjectRef, size_t arg
 
 JSValueRef CurrentBuffer(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                          const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block || !block->cached) return JSValueMakeUndefined(context);
 	return block->cached;
@@ -305,6 +324,7 @@ JSValueRef CurrentBuffer(JSContextRef context, JSObjectRef, JSObjectRef, size_t 
 
 JSValueRef Reserve(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                    const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	double requested = NumberArg(context, argv, argc, 0);
 	if (requested <= 0 || requested > 4.0e9) {
 		return ThrowError(context, exception, "reservation size is out of range");
@@ -314,7 +334,7 @@ JSValueRef Reserve(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 	if (pointer == MAP_FAILED) {
 		return ThrowError(context, exception, "address space reservation failed");
 	}
-	Block* block = new Block{gNextId++, pointer, size, 1, true, nullptr};
+	Block* block = new Block{gNextId++, pointer, size, 1, true, nullptr, nullptr};
 	gBlocks[block->id] = block;
 	gLiveBytes += static_cast<long long>(block->size);
 	gLiveBlocks++;
@@ -323,6 +343,7 @@ JSValueRef Reserve(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef Commit(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                   const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -338,6 +359,7 @@ JSValueRef Commit(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef WrapReserved(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                         const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -352,6 +374,7 @@ JSValueRef WrapReserved(JSContextRef context, JSObjectRef, JSObjectRef, size_t a
 
 JSValueRef WrapTyped(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                      const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	std::string type = StringArg(context, argv, argc, 2);
@@ -390,6 +413,7 @@ JSValueRef WrapTyped(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc
 
 JSValueRef ArrayBufferPointer(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                               const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	if (argc < 1) return ThrowError(context, exception, "missing ArrayBuffer");
 	JSObjectRef object = JSValueToObject(context, argv[0], exception);
 	if (!object) return JSValueMakeUndefined(context);
@@ -400,6 +424,7 @@ JSValueRef ArrayBufferPointer(JSContextRef context, JSObjectRef, JSObjectRef, si
 
 JSValueRef TypedArrayPointer(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                              const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	if (argc < 1) return ThrowError(context, exception, "missing typed array");
 	JSObjectRef object = JSValueToObject(context, argv[0], exception);
 	if (!object) return JSValueMakeUndefined(context);
@@ -414,6 +439,7 @@ JSValueRef TypedArrayPointer(JSContextRef context, JSObjectRef, JSObjectRef, siz
  */
 JSValueRef SharedBufferProbe(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                              const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	if (argc < 2) return ThrowError(context, exception, "missing typed array or value");
 	JSObjectRef object = JSValueToObject(context, argv[0], exception);
 	if (!object) return JSValueMakeUndefined(context);
@@ -432,6 +458,7 @@ JSValueRef SharedBufferProbe(JSContextRef context, JSObjectRef, JSObjectRef, siz
 template <typename T>
 JSValueRef ReadValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                      const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double offset = NumberArg(context, argv, argc, 1);
 	if (!CheckRange(context, exception, block, offset, sizeof(T))) {
@@ -445,6 +472,7 @@ JSValueRef ReadValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc
 template <typename T>
 JSValueRef WriteValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                       const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double offset = NumberArg(context, argv, argc, 1);
 	double number = NumberArg(context, argv, argc, 2);
@@ -459,6 +487,7 @@ JSValueRef WriteValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t arg
 
 JSValueRef Memmove(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                    const JSValueRef argv[], JSValueRef* exception) {
+	ReleaseDropped();
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double destination = NumberArg(context, argv, argc, 1);
 	double source = NumberArg(context, argv, argc, 2);
@@ -476,14 +505,15 @@ JSValueRef Memmove(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef Collect(JSContextRef context, JSObjectRef, JSObjectRef, size_t, const JSValueRef[],
                    JSValueRef*) {
+	ReleaseDropped();
 	JSGarbageCollect(context);
 	return JSValueMakeUndefined(context);
 }
 
 JSValueRef Counter(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                    const JSValueRef argv[], JSValueRef* exception) {
-	(void)exception;
 	ReleaseDropped();
+	(void)exception;
 	std::string name = StringArg(context, argv, argc, 0);
 	long long value = 0;
 	if (name == "deallocated") value = gDeallocated;
@@ -495,6 +525,7 @@ JSValueRef Counter(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef Log(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                JSValueRef*) {
+	ReleaseDropped();
 	std::string text = StringArg(context, argv, argc, 0);
 	if (gLog) gLog(text.c_str(), gLogContext);
 	return JSValueMakeUndefined(context);
@@ -502,6 +533,7 @@ JSValueRef Log(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, cons
 
 JSValueRef Finish(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                   const JSValueRef argv[], JSValueRef*) {
+	ReleaseDropped();
 	std::string json = StringArg(context, argv, argc, 0);
 	FILE* file = fopen(gOutputPath.c_str(), "wb");
 	if (file) {
