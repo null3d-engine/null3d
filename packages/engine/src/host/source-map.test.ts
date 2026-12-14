@@ -66,4 +66,34 @@ describe('native log service', () => {
 		log('error', error);
 		expect(logs).toEqual([['error', 'Error: boom\nfoo@src/a.ts:2:1']]);
 	});
+
+	it('shares one remapper between service logs and direct hook logs', () => {
+		let reads = 0;
+		const logs: [HostLogLevel, string][] = [];
+		const hooks = {
+			log(level: HostLogLevel, message: string) {
+				logs.push([level, message]);
+			},
+			readAsset(path: string) {
+				reads++;
+				if (path !== 'sketch.js.map') throw new Error('missing');
+				return new TextEncoder().encode(MAP).buffer;
+			},
+			utf8Decode(bytes: ArrayBuffer) {
+				return new TextDecoder().decode(new Uint8Array(bytes));
+			},
+		} as unknown as NativeHostHooks;
+		(globalThis as { __null3dHost?: unknown }).__null3dHost = hooks;
+		const error = new Error('boom');
+		error.stack = 'Error: boom\nfoo@sketch.js:2:5';
+		log('error', error);
+		hooks.log('error', 'bar@sketch.js:1:1');
+		log('error', error);
+		expect(reads).toBe(1);
+		expect(logs).toEqual([
+			['error', 'Error: boom\nfoo@src/a.ts:2:1'],
+			['error', 'bar@src/a.ts:1:1'],
+			['error', 'Error: boom\nfoo@src/a.ts:2:1'],
+		]);
+	});
 });
