@@ -155,8 +155,8 @@ the web and on the native host, and compare the pictures by the rules of section
 that breaks a platform then fails on that platform's row. The three starter templates are in the set,
 so a new project starts from code that every platform runs.
 
-A1 adds the first such job to CI: the emulator starts the library and draws one small scene. Each
-later milestone adds its sketches to that job.
+A1 adds the first such job to CI: the emulator starts the library and draws one small sketch. Later
+milestones add the sketches that a software GPU draws in time (section 8).
 
 ## 3. Repository layout
 
@@ -304,7 +304,7 @@ Each service is one part of the host interface:
 | Where | What it judges | What it cannot judge |
 | --- | --- | --- |
 | Emulator with the computer's GPU (`-gpu host`) | Each change: pictures against the web build, input, rotation, pause and resume | Phone speed and phone drivers |
-| Emulator with SwiftShader | The same in CI, where no GPU exists, from A1 | Speed of any kind |
+| Emulator with SwiftShader | Small sketches in CI, where no GPU exists, from A1 | Creek at its full size, and speed of any kind |
 | macOS in CI | From A1: the shared host and the core build and draw with no Android code | The Android layer |
 | BrowserStack App Automate | Real phones: drivers, frame rate, start time and long runs | Figures that need a known heat state |
 
@@ -324,6 +324,23 @@ log. The production runner starts from it, and reads one result format from ever
 A cloud phone can be warm or shared. A speed figure counts only when the checks in
 [Native H2 benchmarks](native-h2-bench.md#result-checks) pass, and a milestone needs the same result
 from two sessions. Run one session at a time, and keep each short.
+
+### What CI draws
+
+CI has no GPU, so its emulator draws with SwiftShader, on the processor. One trial frame of Creek at
+Low and 960 x 540 waited about 174 seconds for SwiftShader on a development computer. That figure is
+one run, and it is far too slow for a job on every pull request. The work is therefore split:
+
+- **On each pull request**, the job draws a small sketch of its own at 320 x 180. The sketch has one
+  compressed glTF model with KTX2 textures, a light with a shadow and one effect. So it passes
+  through the loader, both A1 decoders, the helper thread and several render passes. The whole job
+  may take 10 minutes, and the drawing one of them. When it takes longer, make the sketch smaller.
+- **Before a change to the host or the core merges**, its author draws full Creek on the emulator
+  with `-gpu host`, and gives the result in the pull request.
+- **At each milestone**, full Creek draws on the phones of the table above.
+
+Each shared sketch joins the CI job only when SwiftShader draws it within one minute. The others keep
+the second and third kind of run.
 
 ### When a picture counts
 
@@ -352,28 +369,49 @@ path, so it is no reference. These phones are judged by how far two other GPUs a
 
 1. Draw the same frame on the emulator with `-gpu host` and on the Pixel 9. Each must first pass
    against its own reference.
-2. Measure how far those two pictures differ: the share of pixels, the mean difference, and the same
-   two figures in the worst tile of 32 x 32 pixels. The tiles catch a small object that is missing.
-3. Multiply each figure by 1.5, because a third GPU can lie further from the Pixel 9 than the
-   emulator does. A limit never goes below the one-machine limit above. Write the four limits down
-   before the phone runs.
-4. Check that the limits still refuse every wrong picture in the list below. If one passes, the
-   limits are too wide for that frame, so choose a frame where the two GPUs agree better.
+2. Cut both pictures into tiles of 32 x 32 pixels. In each tile, measure the share of pixels that
+   differ and the mean difference. Measure both for the whole picture as well.
+3. Each tile's limits are 1.5 times that tile's own figures, because a third GPU can lie further from
+   the Pixel 9 than the emulator does. The whole picture's limits follow the same rule. A tile's
+   limit is never below 1% of pixels and one level, and the picture's never below the one-machine
+   limits. Keep the limits in a file before the phone runs.
+4. Check that the limits still refuse every wrong picture in the list below. If one passes, choose a
+   frame where the two GPUs agree better.
 5. Compare the phone's picture with the Pixel 9's under those limits. A person who did not build the
    change then looks at both pictures.
 
 A picture that passes all five becomes the phone's reference for that frame. Every new demo and every
 intended change of the picture starts again from step 1. No limit has a number yet, because no
-correct native picture exists to measure.
+correct picture from a Pixel 9 exists to measure.
+
+Each tile needs its own limits because foliage and water differ most between GPUs. One limit for all
+tiles comes from the noisiest one, and then a calm tile can lose an object. A test on three Creek
+pictures from two renderers shows it. They were 320 pixels wide, and square patches were erased where
+the change was clear:
+
+| Erased patch | One limit for all tiles passes | A limit for each tile passes |
+| --- | ---: | ---: |
+| 8 x 8 | 88 of 89 | 23 of 89 |
+| 16 x 16 | 49 of 111 | 4 of 111 |
+| 24 x 24 | 14 of 130 | 0 of 130 |
+
+The rule still misses some faults. About one in four missing objects of 8 x 8 pixels passes, and most
+smaller ones do. So does a larger object in a tile where the two GPUs already differ much, and a
+brightness error of one level. The person in step 5 is the only check for these. The test used no
+phone, so repeat it on the first Pixel 9 picture.
 
 ### Prove that the check can fail
 
 A comparison counts only when it can fail. With each result, show that the same script refuses:
 
 - a solid black picture, and black compared with black;
-- the frame with one visible draw removed;
+- the frame without its smallest visible draw;
 - red and blue swapped, and a shift of one pixel;
 - the frame one step later.
+
+To find that draw, replay the frame without each draw in turn, and take the smallest change that a
+person can see. Name the draw in the result, with the number of pixels that it changes. The check is
+proved for a fault of that size, and not for a smaller one.
 
 Add one invalid GPU call as well: the count of validation errors must then be above zero. The spikes
 show the need. Their picture check passed on three devices, and the picture was solid black.
@@ -388,6 +426,7 @@ Frame time here is the measured time divided by the frames drawn. The median int
 because it moves in whole steps of the display's refresh. Compare the builds this way:
 
 1. Run the web and native builds in turns on the same phone model, for seven pairs of 60 seconds.
+   Swap the order in each pair, so that the warmer phone does not always meet the same build.
 2. Divide the native frame time by the web's in each pair, and take the median of the seven.
 3. The native build passes when that median is 1.05 or less.
 
@@ -398,8 +437,9 @@ pairs have a standard deviation of 5%, two equal builds pass about 98 times in 1
 well as the verdict.
 
 Two runs are little evidence for that 5%. So each phone first runs seven pairs of the web build
-against itself. When the standard deviation of those ratios is above 5%, use longer runs or more
-pairs, and keep the margin.
+against itself. At a standard deviation of 10%, both rates fall to 86 in 100, and it takes about 21
+pairs to bring them back to 97. So a phone whose own figure is above 5% needs more pairs or longer
+runs, and the margin stays.
 
 The Galaxy S24 has only WebGL2 in Chrome, so its web figure is another GPU path. Report it,
 and do not use it to pass A2.
@@ -414,7 +454,9 @@ Sound has no picture, so it has three checks of its own:
 - **The mixed sound.** Chrome renders the same scene to a file through an offline audio context, and
   the native mixer renders it with no device. In each block of 20 ms, the level of each channel must
   agree within 1 dB wherever the sound is above -60 dB. One decibel is about the smallest change that
-  a listener hears. A missing voice, swapped channels and a sound 100 ms late must each fail.
+  a listener hears. A missing voice, swapped channels and a sound 100 ms late must each fail. Test
+  both panning modes. Chrome's HRTF mode uses its own ear measurements, and its limiter has its own
+  curve, so the native mixer must copy both to pass.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
 
@@ -423,11 +465,11 @@ Sound has no picture, so it has three checks of its own:
 | Milestone | Deliverable | Done when |
 | --- | --- | --- |
 | A0 | The recorded replay: an Android app draws one Creek frame that a browser recorded | Each phone meets the recording's list of needs. The picture passes section 8 on the emulator, the Pixel 9 and the Galaxy S24. Every recorded call runs, none is skipped or repaired, and no validation error appears |
-| A1 | The base, then the live engine's frame: the seam, `null3d-native`, the host interface, the shared C++ host, the memory bridge, the native build of one sketch, and the parts that load Creek | The parity test of section 4 passes. The live engine draws A0's frame in an Android app, and it passes section 8 on the same devices. On the Galaxy S20 with Android 10, the app starts and draws the CI job's small scene, which passes section 8. The web build's pictures and speed hold. CI runs the emulator job and the macOS job |
+| A1 | The base, then the live engine's frame: the seam, `null3d-native`, the host interface, the shared C++ host, the memory bridge, the native build of one sketch, and the parts that load Creek | The parity test of section 4 passes. The live engine draws A0's frame in an Android app, and it passes section 8 on the same devices. On the Galaxy S20 with Android 10, the app starts and draws the CI job's small sketch, which passes section 8. The web build's pictures and speed hold. CI runs the emulator job and the macOS job |
 | A2 | An interactive Creek | Touch, assets, rotation, pause and resume work. On the Pixel 9 and the Galaxy S25, the median ratio of native to web frame time is 1.05 or less, by the rules of section 8 |
 | A3 | Sound, and the other parts that were WebAssembly | Terrain, wind, splats, Draco and the mesh level modules run on the phones, and their demos' pictures pass section 8. Sound passes its three checks there. The choice for other packages is recorded, and the physics guide's example runs |
 | A4 | One project, two builds, with the finished commands | The three templates and the shared sketches build for the web and Android from one source, with the commands above. Each runs on a phone, its picture passes section 8, and the game template shows its score |
-| A5 | Release | The library is published, the docs and skills cover it, CI runs every shared sketch on the emulator, and the device table passes |
+| A5 | Release | The library is published, the docs and skills cover it, CI runs each shared sketch that fits its time limit, the others pass on the emulator with a GPU, and the device table passes |
 
 A0 and A1 answer two questions. A0 asks whether Dawn and a phone's driver draw a real Creek frame
 from a list of calls. It uses no live engine, no native core and no loader, so a pass says nothing
@@ -462,8 +504,9 @@ A1's work has this order, because each step needs the one before:
 No spike has drawn a correct frame. They ran the recorded commands with no validation error, and the
 picture that they read back is solid black or empty. Their workload was also not a full Creek frame.
 
-Later platforms start from A1. iOS adds its surface, clock, files, input, audio and packaging. A
-desktop host adds a window, a mouse and a keyboard.
+Later platforms start from A1. iOS adds its surface, clock, files, input, audio and packaging. Its
+host must not report Safari's user agent, or the engine times the two draw paths and may change path.
+A desktop host adds a window, a mouse and a keyboard.
 
 ## 10. Decisions to make
 
