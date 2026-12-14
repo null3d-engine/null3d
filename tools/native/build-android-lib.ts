@@ -1,6 +1,7 @@
 // Builds the Android library (AAR) and the smoke app (APK), with the Rust core, the chosen
-// JavaScriptCore library and the shared C++ host. Run from the repository root:
-//   bun tools/native/build-android-lib.ts
+// JavaScriptCore library and the shared C++ host. Pass --live to build the live app's APK too.
+// Run from the repository root:
+//   bun tools/native/build-android-lib.ts [--live]
 //
 // libjsc.so comes from bench/native-h2/jsc-choice/scripts/build-webkit.sh and is not in git. The
 // script checks its pinned SHA-256, the packaged libraries' hashes and contents, and Google Play's
@@ -22,6 +23,8 @@ import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
 const ROOT = join(import.meta.dir, '../..');
 const ANDROID = join(ROOT, 'platforms/android');
+const WITH_LIVE = process.argv.includes('--live');
+const LIVE_APK = join(ANDROID, 'live/build/outputs/apk/debug/live-debug.apk');
 const JSC_DIR = join(ROOT, 'bench/native-h2/jsc-choice/engines/webkit2545');
 const JSC_LIB = join(JSC_DIR, 'jniLibs/arm64-v8a/libjsc.so');
 const JSC_SHA256 = 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862';
@@ -86,10 +89,12 @@ await run([
 	`-Pnull3dCxxSharedLib=${cxxShared.path}`,
 	':lib:assembleDebug',
 	':app:assembleDebug',
+	...(WITH_LIVE ? [':live:assembleDebug'] : []),
 ]);
 
 requireFile(AAR, 'the Gradle build wrote no AAR');
 requireFile(APK, 'the Gradle build wrote no smoke APK');
+if (WITH_LIVE) requireFile(LIVE_APK, 'the Gradle build wrote no live APK');
 
 const remap = rustMachine(ROOT);
 const aarBytes = readFileSync(AAR);

@@ -48,6 +48,9 @@ platforms/android/live/src/main/assets/sketch.js
 platforms/android/live/src/main/assets/worker.js
 platforms/android/live/src/main/assets/null3d-native.json
 platforms/android/live/src/main/assets/null3d-third-party-notices.txt
+platforms/android/live/src/main/assets/sketch.js.map
+platforms/android/live/src/main/assets/worker.js.map
+platforms/android/live/src/main/assets/tests/
 
 # Generated files, which `bun install`, the git hooks and `bun run docs` write (tools/lib/generated.ts,
 # D-105). Written pages link to them.

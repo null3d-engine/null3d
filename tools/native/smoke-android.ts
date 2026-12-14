@@ -7,8 +7,8 @@
 // NULL3D_ANDROID_SMOKE_OK or NULL3D_ANDROID_SMOKE_FAIL to logcat tag Null3DSmoke.
 
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { androidAdb } from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const APK = join(ROOT, 'platforms/android/app/build/outputs/apk/debug/app-debug.apk');
@@ -21,30 +21,8 @@ const serial = serialFlag !== -1 ? args[serialFlag + 1] : process.env.ANDROID_SE
 if (serialFlag !== -1 && !serial) throw new Error('--serial needs a device serial');
 if (!existsSync(APK)) throw new Error(`missing ${APK}; run bun tools/native/build-android-lib.ts`);
 
-/** The Android SDK's adb, or adb from PATH. */
-function findAdb(): string {
-	if (process.env.ADB) return process.env.ADB;
-	const sdk =
-		process.env.ANDROID_HOME ??
-		join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk');
-	const candidate = join(sdk, 'platform-tools/adb');
-	return existsSync(candidate) ? candidate : 'adb';
-}
-
-const ADB = findAdb();
-
-function adb(argv: string[], allowFailure = false): string {
-	const result = Bun.spawnSync([ADB, ...(serial ? ['-s', serial] : []), ...argv]);
-	const output = result.stdout.toString() + result.stderr.toString();
-	if (result.exitCode !== 0 && !allowFailure) {
-		throw new Error(`adb ${argv.join(' ')} failed:\n${output}`);
-	}
-	return output;
-}
-
-function shell(command: string, allowFailure = false): string {
-	return adb(['shell', command], allowFailure);
-}
+const device = androidAdb(serial);
+const { adb, shell } = device;
 
 console.log(`device: ${adb(['get-state']).trim()}`);
 const apiLevel = Number(shell('getprop ro.build.version.sdk').trim());
