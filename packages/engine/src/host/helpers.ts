@@ -715,6 +715,7 @@ function cloneError(
 	value: Error,
 	seen: Map<object, unknown>,
 	transfer: Set<ArrayBuffer> | undefined,
+	detach: Set<ArrayBuffer>,
 ): Error {
 	let out: Error;
 	try {
@@ -739,6 +740,7 @@ function cloneError(
 			(value as Error & { cause?: unknown }).cause,
 			seen,
 			transfer,
+			detach,
 		);
 	return out;
 }
@@ -750,18 +752,12 @@ function isSharedArrayBuffer(value: object): value is SharedArrayBuffer {
 function cloneBuffer(
 	value: ArrayBuffer | SharedArrayBuffer,
 	transfer: Set<ArrayBuffer> | undefined,
+	detach: Set<ArrayBuffer>,
 ): ArrayBuffer | SharedArrayBuffer {
 	if (value instanceof ArrayBuffer) {
 		if (transfer?.has(value)) {
 			transfer.delete(value);
-			const movable = value as ArrayBuffer & {
-				transfer?: () => ArrayBuffer;
-				transferToFixedLength?: () => ArrayBuffer;
-			};
-			if (typeof movable.transfer === 'function') return movable.transfer();
-			if (typeof movable.transferToFixedLength === 'function')
-				return movable.transferToFixedLength();
-			return value;
+			detach.add(value);
 		}
 		return value.slice(0);
 	}
@@ -780,26 +776,31 @@ function cloneView(
 	value: ArrayBufferView,
 	seen: Map<object, unknown>,
 	transfer: Set<ArrayBuffer> | undefined,
+	detach: Set<ArrayBuffer>,
 ): ArrayBufferView {
-	let buffer = seen.get(value.buffer) as ArrayBuffer | SharedArrayBuffer | undefined;
-	if (buffer === undefined) {
-		buffer = cloneBuffer(value.buffer as ArrayBuffer | SharedArrayBuffer, transfer);
-		seen.set(value.buffer, buffer);
-	}
-	if (value instanceof DataView) return new DataView(buffer, value.byteOffset, value.byteLength);
+	const byteOffset = value.byteOffset;
+	const byteLength = value.byteLength;
+	const isDataView = value instanceof DataView;
 	const Constructor = value.constructor as new (
 		buffer: ArrayBufferLike,
 		byteOffset: number,
 		length: number,
 	) => ArrayBufferView;
 	const bytesPerElement = (value as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
-	return new Constructor(buffer, value.byteOffset, value.byteLength / bytesPerElement);
+	let buffer = seen.get(value.buffer) as ArrayBuffer | SharedArrayBuffer | undefined;
+	if (buffer === undefined) {
+		buffer = cloneBuffer(value.buffer as ArrayBuffer | SharedArrayBuffer, transfer, detach);
+		seen.set(value.buffer, buffer);
+	}
+	if (isDataView) return new DataView(buffer, byteOffset, byteLength);
+	return new Constructor(buffer, byteOffset, byteLength / bytesPerElement);
 }
 
 function cloneGeneric(
 	value: unknown,
 	seen: Map<object, unknown> = new Map(),
 	transfer?: Set<ArrayBuffer>,
+	detach: Set<ArrayBuffer> = new Set(),
 ): unknown {
 	if (value === null || typeof value !== 'object') {
 		if (typeof value === 'function' || typeof value === 'symbol') {
@@ -811,17 +812,17 @@ function cloneGeneric(
 	}
 	if (seen.has(value)) return seen.get(value);
 	if (value instanceof ArrayBuffer) {
-		const copy = cloneBuffer(value, transfer);
+		const copy = cloneBuffer(value, transfer, detach);
 		seen.set(value, copy);
 		return copy;
 	}
 	if (isSharedArrayBuffer(value)) {
-		const copy = cloneBuffer(value, transfer);
+		const copy = cloneBuffer(value, transfer, detach);
 		seen.set(value, copy);
 		return copy;
 	}
 	if (ArrayBuffer.isView(value)) {
-		const copy = cloneView(value, seen, transfer);
+		const copy = cloneView(value, seen, transfer, detach);
 		seen.set(value, copy);
 		return copy;
 	}
@@ -836,18 +837,21 @@ function cloneGeneric(
 		seen.set(value, out);
 		return out;
 	}
-	if (value instanceof Error) return cloneError(value, seen, transfer);
+	if (value instanceof Error) return cloneError(value, seen, transfer, detach);
 	if (value instanceof Map) {
 		const out = new Map();
 		seen.set(value, out);
 		for (const [key, entry] of value)
-			out.set(cloneGeneric(key, seen, transfer), cloneGeneric(entry, seen, transfer));
+			out.set(
+				cloneGeneric(key, seen, transfer, detach),
+				cloneGeneric(entry, seen, transfer, detach),
+			);
 		return out;
 	}
 	if (value instanceof Set) {
 		const out = new Set();
 		seen.set(value, out);
-		for (const entry of value) out.add(cloneGeneric(entry, seen, transfer));
+		for (const entry of value) out.add(cloneGeneric(entry, seen, transfer, detach));
 		return out;
 	}
 	if (value instanceof Promise || value instanceof WeakMap || value instanceof WeakSet) {
@@ -861,7 +865,7 @@ function cloneGeneric(
 		const outRecord = out as unknown as Record<string, unknown>;
 		const valueRecord = value as unknown as Record<string, unknown>;
 		for (const key of Object.keys(value)) {
-			outRecord[key] = cloneGeneric(valueRecord[key], seen, transfer);
+			outRecord[key] = cloneGeneric(valueRecord[key], seen, transfer, detach);
 		}
 		return out;
 	}
@@ -874,7 +878,7 @@ function cloneGeneric(
 	const out = Object.create(proto === null ? null : Object.prototype) as Record<string, unknown>;
 	seen.set(value, out);
 	for (const key of Object.keys(value)) {
-		out[key] = cloneGeneric((value as Record<string, unknown>)[key], seen, transfer);
+		out[key] = cloneGeneric((value as Record<string, unknown>)[key], seen, transfer, detach);
 	}
 	return out;
 }
@@ -900,10 +904,9 @@ export function cloneValue<T>(value: T, options?: { transfer?: ArrayBuffer[] }):
 			set.add(buffer);
 		}
 	}
-	const cloned = cloneGeneric(value, new Map(), set) as T;
-	if (set !== undefined) {
-		for (const buffer of set) detachBuffer(buffer);
-		set.clear();
-	}
+	const detach = new Set<ArrayBuffer>();
+	const cloned = cloneGeneric(value, new Map(), set, detach) as T;
+	if (set !== undefined) for (const buffer of set) detach.add(buffer);
+	for (const buffer of detach) detachBuffer(buffer);
 	return cloned;
 }

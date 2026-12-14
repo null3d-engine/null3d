@@ -9,8 +9,9 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
 	https: '443',
 	ws: '80',
 	wss: '443',
+	ftp: '21',
 };
-const SPECIAL_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'file']);
+const SPECIAL_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'ftp', 'file']);
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const HEX = '0123456789ABCDEF';
 
@@ -118,6 +119,7 @@ function isPathAllowed(code: number): boolean {
 		code === 0x3c ||
 		code === 0x3e ||
 		code === 0x3f ||
+		code === 0x5e ||
 		code === 0x60 ||
 		code === 0x7b ||
 		code === 0x7d
@@ -130,6 +132,16 @@ function encodePath(text: string): string {
 		const code = text.codePointAt(i) as number;
 		if (code > 0xffff) i++;
 		percentEncodeCodePoint(code, isPathAllowed, out);
+	}
+	return out.join('');
+}
+
+function encodeOpaquePath(text: string): string {
+	const out: string[] = [];
+	for (let i = 0; i < text.length; i++) {
+		const code = text.codePointAt(i) as number;
+		if (code > 0xffff) i++;
+		percentEncodeCodePoint(code, (value) => value >= 0x20 && value <= 0x7e, out);
 	}
 	return out.join('');
 }
@@ -364,16 +376,26 @@ interface ParsedURL {
 	hash: string;
 }
 
+function isSingleDotSegment(segment: string): boolean {
+	const lower = segment.toLowerCase();
+	return lower === '.' || lower === '%2e';
+}
+
+function isDoubleDotSegment(segment: string): boolean {
+	const lower = segment.toLowerCase();
+	return lower === '..' || lower === '.%2e' || lower === '%2e.' || lower === '%2e%2e';
+}
+
 function normalizePath(path: string): string {
 	const segments = path.split('/');
 	const out: string[] = [];
 	for (let i = 0; i < segments.length; i++) {
 		const segment = segments[i] as string;
-		if (segment === '.') {
+		if (isSingleDotSegment(segment)) {
 			if (i === segments.length - 1) out.push('');
 			continue;
 		}
-		if (segment === '..') {
+		if (isDoubleDotSegment(segment)) {
 			if (out.length > 0) out.pop();
 			if (i === segments.length - 1) out.push('');
 			continue;
@@ -481,6 +503,7 @@ function parseAbsolute(text: string): ParsedURL {
 	if (special && !rest.startsWith('//')) rest = `//${rest}`;
 	if (rest.startsWith('//')) {
 		rest = rest.slice(2);
+		if (special && scheme !== 'file' && /^[/\\]/.test(rest)) rest = rest.replace(/^[/\\]+/, '');
 		const slash = special ? rest.search(/[/\\]/) : rest.indexOf('/');
 		const authority = slash < 0 ? rest : rest.slice(0, slash);
 		const path = slash < 0 ? '/' : rest.slice(slash);
@@ -490,7 +513,7 @@ function parseAbsolute(text: string): ParsedURL {
 		base.hash = parsed.hash;
 		return base;
 	}
-	parsed.pathname = encodePath(rest);
+	parsed.pathname = encodeOpaquePath(rest);
 	return parsed;
 }
 
@@ -513,8 +536,12 @@ export class HostURL {
 
 	constructor(input: string | URL | HostURL, base?: string | URL | HostURL) {
 		const text = String(input);
-		if (SCHEME.test(text)) this.parts = parseAbsolute(text);
-		else if (base !== undefined) this.parts = resolveRelative(text, String(base));
+		const baseText = base === undefined ? undefined : String(base);
+		if (SCHEME.test(text)) {
+			if (/^file:/i.test(text) && baseText !== undefined && !/^file:\/\//i.test(text))
+				this.parts = resolveFileRelative(text.slice(5), baseText);
+			else this.parts = parseAbsolute(text);
+		} else if (baseText !== undefined) this.parts = resolveRelative(text, baseText);
 		else throw new TypeError(`Invalid URL: ${text}`);
 		this.params = this.makeParams();
 	}
@@ -551,6 +578,13 @@ export class HostURL {
 	}
 
 	get origin(): string {
+		if (this.parts.scheme === 'blob') {
+			try {
+				return new HostURL(this.parts.pathname).origin;
+			} catch {
+				return 'null';
+			}
+		}
 		return SPECIAL_SCHEMES.has(this.parts.scheme) && this.parts.scheme !== 'file'
 			? `${this.parts.scheme}://${this.parts.host}`
 			: 'null';
@@ -621,6 +655,42 @@ export class HostURL {
 			return false;
 		}
 	}
+}
+
+function resolveFileRelative(input: string, baseText: string): ParsedURL {
+	const base = parseAbsolute(baseText);
+	let rest = input;
+	let hash = '';
+	const hashAt = rest.indexOf('#');
+	if (hashAt >= 0) {
+		hash = rawHash(rest.slice(hashAt + 1));
+		rest = rest.slice(0, hashAt);
+	}
+	let search = '';
+	const queryAt = rest.indexOf('?');
+	if (queryAt >= 0) {
+		search = rawSearch(rest.slice(queryAt + 1), true);
+		rest = rest.slice(0, queryAt);
+	}
+	if (rest.startsWith('//')) return parseAbsolute(`file:${rest}${search}${hash}`);
+	const result: ParsedURL = {
+		scheme: 'file',
+		username: '',
+		password: '',
+		host: base.scheme === 'file' ? base.host : '',
+		hostname: base.scheme === 'file' ? base.hostname : '',
+		port: '',
+		pathname: '',
+		search,
+		hash,
+	};
+	if (base.scheme === 'file') {
+		const directory = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1) || '/';
+		result.pathname = resolvePath(rest.startsWith('/') ? rest : `${directory}${rest}`, true);
+	} else {
+		result.pathname = resolvePath(rest.startsWith('/') ? rest : `/${rest}`, true);
+	}
+	return result;
 }
 
 function resolveRelative(input: string, baseText: string): ParsedURL {

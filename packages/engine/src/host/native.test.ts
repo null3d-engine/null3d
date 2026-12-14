@@ -498,6 +498,41 @@ describe('native text, copies and web-like helpers', () => {
 			const unused = new Uint8Array([5, 6]).buffer;
 			expect(api.clone({ value: 1 }, { transfer: [unused] })).toEqual({ value: 1 });
 			expect(unused.byteLength).toBe(0);
+
+			for (const viewFirst of [true, false]) {
+				const buffer = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
+				const view = new Uint8Array(buffer, 2, 3);
+				const moved = api.clone(viewFirst ? { view, buffer } : { buffer, view }, {
+					transfer: [buffer],
+				});
+				expect(buffer.byteLength).toBe(0);
+				expect(moved.view.buffer).toBe(moved.buffer);
+				expect(moved.view.byteOffset).toBe(2);
+				expect(moved.view.length).toBe(3);
+				expect([...moved.view]).toEqual([3, 4, 5]);
+				expect([...new Uint8Array(moved.buffer)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+			}
+			const dataBuffer = new Uint8Array([8, 7, 6, 5, 4, 3, 2, 1]).buffer;
+			const dataView = new DataView(dataBuffer, 2, 3);
+			const movedData = api.clone({ view: dataView }, { transfer: [dataBuffer] });
+			expect(dataBuffer.byteLength).toBe(0);
+			expect(movedData.view instanceof DataView).toBe(true);
+			expect(movedData.view.byteOffset).toBe(2);
+			expect(movedData.view.byteLength).toBe(3);
+			expect([...new Uint8Array(movedData.view.buffer)]).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+			const viewBuffer = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
+			const firstView = new Uint8Array(viewBuffer, 1, 2);
+			const secondView = new DataView(viewBuffer, 3, 2);
+			const movedRepeated = api.clone(
+				{ first: firstView, second: secondView },
+				{ transfer: [viewBuffer] },
+			);
+			expect(viewBuffer.byteLength).toBe(0);
+			expect(movedRepeated.first.buffer).toBe(movedRepeated.second.buffer);
+			expect(movedRepeated.first.byteOffset).toBe(1);
+			expect(movedRepeated.first.length).toBe(2);
+			expect(movedRepeated.second.byteOffset).toBe(3);
+			expect(movedRepeated.second.byteLength).toBe(2);
 		});
 	});
 
@@ -1225,6 +1260,16 @@ describe('native helper fidelity against browser classes', () => {
 				'https://example.com/?a=1?b',
 				'https://example.com/#a b',
 				'https://example.com/a\uD800',
+				'https://example.com/a^b',
+				'https://example.com/%2e%2e/x',
+				'https://example.com/%2e/b',
+				'https://example.com/a%2e%2e/b',
+				'ftp://example.com/p',
+				'ftp://example.com:21/p',
+				'ftp://example.com:99/p',
+				'data:a b?c d#e f',
+				'blob:https://example.com/abc',
+				'https:///path',
 			])
 				compare(input);
 			compare('a b/é?x y#z z', 'https://example.com/dir/page');
@@ -1232,6 +1277,9 @@ describe('native helper fidelity against browser classes', () => {
 			compare('', 'https://x/dir/p?old#old');
 			compare('?q', 'https://x/dir/p?old#old');
 			compare('#f', 'https://x/dir/p?old#old');
+			compare('file:rel', 'file:///a/b/c');
+			compare('file:../x', 'file:///a/b/c');
+			compare('file:rel', 'https://example.com/x/y');
 			expect(() => api.url('https://example.com:abc/p')).toThrow(TypeError);
 			expect(() => api.url('https://example.com:65536/p')).toThrow(TypeError);
 			expect(() => api.url('https://[::1/p')).toThrow(TypeError);
