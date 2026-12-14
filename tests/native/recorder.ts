@@ -55,8 +55,12 @@ function changes(before: Uint8Array, now: Uint8Array): [number, number][] {
 export class Recorder {
 	/** The core's calls, which record themselves. */
 	readonly glue: CoreGlue;
-	/** The calls made so far, and the names of those that left no new error. */
+	/** The calls made so far, and the names of those that worked. */
 	calls = 0;
+	/**
+	 * A call works only while the thread's last error is clear and leaves it clear. Success does not
+	 * clear a stale error, so a call made while one remains cannot show that it worked.
+	 */
 	readonly succeeded = new Set<string>();
 	/** Whether a call that fails ends the recording, for a script whose calls must all work. */
 	strict = false;
@@ -173,12 +177,15 @@ export class Recorder {
 			out.f64(Number(result));
 		}
 		const { core } = this;
+		const before = this.error;
 		const error = [core.lastErrorCode(), core.lastErrorDetail(0), core.lastErrorDetail(1)];
 		for (const word of error) out.u32(word);
-		const failed = error.join() !== this.error;
+		const failed = error.join() !== before;
+		const wasClear = before === '0,0,0';
 		this.error = error.join();
-		if (!failed) this.succeeded.add(name);
-		else if (this.strict) throw new Error(`${name}(${values.join()}) failed: ${this.error}`);
+		if (!failed && wasClear) this.succeeded.add(name);
+		else if (failed && this.strict)
+			throw new Error(`${name}(${values.join()}) failed: ${this.error}`);
 		if (gaveAddress) this.watch(result as number, this.bytesBehind(name, values as number[]));
 		if (TEXTURE_FORMAT_ARGUMENT[name] !== undefined)
 			this.textures.set(result as number, {
