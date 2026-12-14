@@ -5,7 +5,6 @@
 #include "text.h"
 
 #include <chrono>
-#include <cstdio>
 
 namespace null3d::host {
 
@@ -46,7 +45,7 @@ extern "C" void Null3dHostReportCallback(const char* bytes, size_t length) {
 	if (host != nullptr) host->Report(bytes, length);
 }
 
-Host::Host(HostCallbacks callbacks) : callbacks_(callbacks) {}
+Host::Host(Platform& platform) : platform_(platform) {}
 
 Host::~Host() {
 	if (core_host_set_) {
@@ -170,21 +169,90 @@ bool Host::CheckMemoryBridge(std::string* error) {
 	return memory_->Verify(error);
 }
 
+bool Host::ConfigureSurface(
+	uint32_t width, uint32_t height, bool transparent, SurfaceConfiguration* chosen,
+	std::string* error) {
+	const SurfaceSelection selection =
+		ChooseSurfaceConfiguration(platform_.SurfaceOffers(), width, height, transparent);
+	if (!selection.ok) {
+		if (error != nullptr) *error = selection.error;
+		return false;
+	}
+	if (!platform_.ConfigureSurface(selection.configuration, error)) return false;
+	if (chosen != nullptr) *chosen = selection.configuration;
+	return true;
+}
+
+void Host::Pause() {
+	platform_.Pause();
+}
+
+void Host::Resume() {
+	platform_.Resume();
+}
+
+void* Host::JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const {
+	if (address == 0 || alignment == 0 || address % alignment != 0) return nullptr;
+	const uint64_t size = null3d_memory_size();
+	const uint64_t offset = address;
+	if (size == 0 || offset > size || bytes > size - offset) return nullptr;
+	uint8_t* base = null3d_memory_base();
+	if (base == nullptr) return nullptr;
+	return base + offset;
+}
+
+bool Host::SetJobWorkersYielded(bool yielded) {
+	if (!engine_active_) return false;
+	const uint32_t yield_address = null3d_jobsYieldAddress();
+	const uint32_t wake_address = null3d_jobsWakeAddress();
+	if (yield_address == 0 || wake_address == 0) return false;
+	uint32_t* yield_pointer = static_cast<uint32_t*>(
+		JobWordPointer(yield_address, sizeof(uint32_t), alignof(uint32_t)));
+	if (yield_pointer == nullptr ||
+		JobWordPointer(wake_address, sizeof(uint32_t), alignof(uint32_t)) == nullptr) {
+		return false;
+	}
+	std::atomic_ref<uint32_t> yield_word(*yield_pointer);
+	if (yielded) {
+		yield_word.fetch_add(1, std::memory_order_seq_cst);
+	} else {
+		uint32_t current = yield_word.load(std::memory_order_seq_cst);
+		while (current > 0 &&
+			   !yield_word.compare_exchange_weak(
+				   current, current - 1, std::memory_order_seq_cst)) {
+		}
+	}
+	WakeJobWorkers();
+	return true;
+}
+
+bool Host::StopJobWorkersThroughControlBlock() {
+	if (!engine_active_) return false;
+	const uint32_t stop_address = null3d_jobsStopAddress();
+	const uint32_t wake_address = null3d_jobsWakeAddress();
+	if (stop_address == 0 || wake_address == 0) return false;
+	uint8_t* stop_pointer = static_cast<uint8_t*>(
+		JobWordPointer(stop_address, sizeof(uint8_t), alignof(uint8_t)));
+	if (stop_pointer == nullptr ||
+		JobWordPointer(wake_address, sizeof(uint32_t), alignof(uint32_t)) == nullptr) {
+		return false;
+	}
+	std::atomic_ref<uint8_t> stop_flag(*stop_pointer);
+	stop_flag.store(1, std::memory_order_seq_cst);
+	WakeJobWorkers();
+	return true;
+}
+
+void Host::WakeJobWorkers() {
+	null3d_wake_job_workers();
+}
+
 double Host::Now() const {
-	if (callbacks_.now != nullptr) return callbacks_.now(callbacks_.now_context);
-	using Clock = std::chrono::steady_clock;
-	static const Clock::time_point start = Clock::now();
-	return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+	return platform_.NowMs();
 }
 
 void Host::Report(const char* bytes, size_t length) const {
-	if (callbacks_.report != nullptr) {
-		callbacks_.report(callbacks_.report_context, bytes, length);
-		return;
-	}
-	if (bytes != nullptr && length > 0) std::fwrite(bytes, 1, length, stderr);
-	std::fputc('\n', stderr);
-	std::fflush(stderr);
+	platform_.Log(bytes, length);
 }
 
 void Host::PrepareInitEngine() {
@@ -229,7 +297,8 @@ void Host::WorkerLoop(uint32_t index) {
 			continue;
 		}
 		if (outcome == 2) {
-			std::this_thread::yield();
+			worker_yields_.fetch_add(1, std::memory_order_relaxed);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			continue;
 		}
 		break;

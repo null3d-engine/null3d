@@ -1,6 +1,7 @@
 #pragma once
 
 #include "memory_bridge.h"
+#include "platform.h"
 
 #include <JavaScriptCore/JavaScript.h>
 
@@ -15,23 +16,12 @@
 
 namespace null3d::host {
 
-// The platform services that the core and the host use. A callback may be called from any thread
-// that runs the core, so it must be safe for concurrent calls. The report callback must not call
-// the core.
-struct HostCallbacks {
-	// A clock in milliseconds that never goes back, or null for the host's monotonic clock.
-	double (*now)(void* context) = nullptr;
-	void* now_context = nullptr;
-	// Receives a message for the developer, or null to write it to the standard error stream.
-	void (*report)(void* context, const char* bytes, size_t length) = nullptr;
-	void* report_context = nullptr;
-};
-
 // One JavaScriptCore context that runs the core's calls through the glue object and wraps the core's
-// memory as the memory object's buffer. A process holds one core host at a time.
+// memory as the memory object's buffer. A process holds one core host at a time. The platform must
+// outlive the host.
 class Host {
 public:
-	explicit Host(HostCallbacks callbacks = {});
+	explicit Host(Platform& platform);
 	~Host();
 
 	Host(const Host&) = delete;
@@ -45,6 +35,26 @@ public:
 
 	// Checks that memory.buffer still wraps exactly the core's current base and usable length.
 	bool CheckMemoryBridge(std::string* error);
+
+	// Surface configuration uses the platform's offers and the shared selector.
+	bool ConfigureSurface(
+		uint32_t width, uint32_t height, bool transparent,
+		SurfaceConfiguration* chosen = nullptr, std::string* error = nullptr);
+	// Lifecycle: pause stops the frame clock and releases the surface; memory stays intact.
+	void Pause();
+	void Resume();
+	bool paused() const { return platform_.paused(); }
+
+	// Job control words in the core's native memory, as the page's control block writes them.
+	// SetJobWorkersYielded adds or removes one yield request and wakes native workers.
+	bool SetJobWorkersYielded(bool yielded);
+	// Writes the stop flag and wakes native workers, without joining the threads.
+	bool StopJobWorkersThroughControlBlock();
+	// Wakes every native job worker that waits for work.
+	void WakeJobWorkers();
+
+	Platform& platform() { return platform_; }
+	const Platform& platform() const { return platform_; }
 
 	JSContextRef context() const { return context_; }
 	JSObjectRef glue_object() const { return glue_object_; }
@@ -60,6 +70,9 @@ public:
 	uint32_t worker_threads_exited() const {
 		return worker_threads_exited_.load(std::memory_order_relaxed);
 	}
+	uint32_t worker_yields() const {
+		return worker_yields_.load(std::memory_order_relaxed);
+	}
 	bool engine_active() const { return engine_active_; }
 
 	// The active host for callback entries. Worker threads use the process-wide host; the sketch
@@ -73,7 +86,7 @@ public:
 	void AfterDestroyEngine();
 	bool RefreshMemory(JSValueRef* exception);
 
-	// The clock and report callbacks, and the job worker lifecycle.
+	// The platform callbacks and the job worker lifecycle.
 	double Now() const;
 	void Report(const char* bytes, size_t length) const;
 	void StartJobWorkers();
@@ -83,8 +96,9 @@ public:
 private:
 	void ReleaseContext();
 	void WorkerLoop(uint32_t index);
+	void* JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const;
 
-	HostCallbacks callbacks_;
+	Platform& platform_;
 	JSGlobalContextRef context_ = nullptr;
 	JSObjectRef glue_object_ = nullptr;
 	JSObjectRef memory_object_ = nullptr;
@@ -99,6 +113,7 @@ private:
 	std::atomic<uint32_t> peak_job_workers_{0};
 	std::atomic<uint32_t> worker_threads_started_{0};
 	std::atomic<uint32_t> worker_threads_exited_{0};
+	std::atomic<uint32_t> worker_yields_{0};
 };
 
 } // namespace null3d::host

@@ -1,0 +1,104 @@
+#pragma once
+
+#include "platform.h"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <ostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace null3d::host {
+
+struct HeadlessPlatformOptions {
+	// Folder that web-style asset paths resolve from. An empty value uses the current directory.
+	std::string asset_root;
+	// Display refresh period in milliseconds.
+	double display_interval_ms = 1000.0 / 60.0;
+	// Formats in preference order, and whether a transparent surface is supported.
+	std::vector<SurfaceFormat> surface_formats{
+		SurfaceFormat::Rgba8Unorm,
+		SurfaceFormat::Rgba16Float,
+	};
+	bool surface_transparent = true;
+	// Stream that Log writes to, or null for the standard error stream. It must outlive the platform.
+	std::ostream* log_stream = nullptr;
+};
+
+// A windowless platform for CI and headless tests: no native window, surface, or audio output.
+class HeadlessPlatform final : public Platform {
+public:
+	explicit HeadlessPlatform(HeadlessPlatformOptions options = {});
+	~HeadlessPlatform() override;
+
+	HeadlessPlatform(const HeadlessPlatform&) = delete;
+	HeadlessPlatform& operator=(const HeadlessPlatform&) = delete;
+
+	double NowMs() const override;
+	void Log(const char* bytes, size_t length) override;
+
+	SurfaceCapabilities SurfaceOffers() const override;
+	bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) override;
+	void ReleaseSurface() override;
+	bool CurrentSurface(SurfaceConfiguration* config) const override;
+
+	double DisplayIntervalMs() const override;
+	ThermalState Thermal() const override;
+	void SetFrameCallback(std::function<void(double time_ms)> callback) override;
+	void RequestFrame() override;
+	bool frame_clock_paused() const override;
+
+	bool PollInput(InputEvent* event) override;
+
+	bool ReadAsset(
+		const std::string& path, std::vector<uint8_t>* bytes, std::string* error) override;
+	bool ReadAssetRange(
+		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
+		std::string* error) override;
+
+	void DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) override;
+	std::thread StartHelperThread(std::function<void()> entry, std::string* error) override;
+
+	bool StartAudio(
+		const AudioSpec& spec, AudioCallback callback, std::string* error) override;
+	void StopAudio() override;
+
+	void Pause() override;
+	void Resume() override;
+	bool paused() const override;
+
+	uint32_t surface_configure_count() const {
+		return surface_configure_count_.load(std::memory_order_relaxed);
+	}
+
+private:
+	void FrameLoop();
+	void StopFrameLoop();
+
+	HeadlessPlatformOptions options_;
+	const std::chrono::steady_clock::time_point start_;
+	std::atomic<bool> paused_{false};
+
+	mutable std::mutex surface_mutex_;
+	SurfaceConfiguration surface_{};
+	bool surface_configured_ = false;
+	std::atomic<uint32_t> surface_configure_count_{0};
+
+	mutable std::mutex log_mutex_;
+
+	mutable std::mutex clock_mutex_;
+	std::condition_variable clock_cv_;
+	bool stopping_ = false;
+	bool frame_requested_ = false;
+	std::function<void(double time_ms)> frame_callback_;
+	std::chrono::steady_clock::time_point next_tick_;
+	std::thread clock_thread_;
+};
+
+} // namespace null3d::host

@@ -1,35 +1,254 @@
-// Runs a JavaScript script through the shared native host and checks the seam after it ends.
+// Runs a JavaScript script through the shared native host and checks the seam, the platform
+// services and the job control words after it ends.
 //
 // Usage: null3d-host <script.js>
 
+#include "headless_platform.h"
 #include "host.h"
+#include "platform.h"
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <mutex>
+#include <sstream>
 #include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace {
+
+bool WaitUntil(const std::function<bool()>& predicate, int timeout_ms) {
+	const auto deadline =
+		std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+	while (std::chrono::steady_clock::now() < deadline) {
+		if (predicate()) return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	return predicate();
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: null3d-host <script.js>\n");
 		return 2;
 	}
-	std::ifstream file(argv[1], std::ios::binary);
+	const std::string script_path = argv[1];
+	std::ifstream file(script_path, std::ios::binary);
 	if (!file) {
-		std::fprintf(stderr, "cannot read %s\n", argv[1]);
+		std::fprintf(stderr, "cannot read %s\n", script_path.c_str());
 		return 2;
 	}
 	const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	const size_t slash = script_path.find_last_of('/');
+	const std::string asset_root =
+		slash == std::string::npos ? std::string(".") : script_path.substr(0, slash);
+	const std::string asset_name =
+		slash == std::string::npos ? script_path : script_path.substr(slash + 1);
 
-	null3d::host::Host host;
+	std::ostringstream captured_log;
+	std::atomic<int> frame_count{0};
+	std::mutex frame_mutex;
+	double frame_time = -1;
+	std::atomic<bool> helper_ran{false};
+
+	null3d::host::HeadlessPlatformOptions options;
+	options.asset_root = asset_root;
+	options.log_stream = &captured_log;
+	null3d::host::HeadlessPlatform platform(options);
 	std::string error;
+
+	platform.Log("hello", 5);
+	if (captured_log.str() != "hello\n") {
+		std::fprintf(stderr, "platform Log wrote \"%s\"\n", captured_log.str().c_str());
+		return 1;
+	}
+	const double clock_before = platform.NowMs();
+	std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	if (platform.NowMs() < clock_before || platform.DisplayIntervalMs() <= 0 ||
+		platform.Thermal() != null3d::host::ThermalState::Nominal) {
+		std::fprintf(stderr, "platform clock or thermal state is invalid\n");
+		return 1;
+	}
+	null3d::host::InputEvent input;
+	if (platform.PollInput(&input)) {
+		std::fprintf(stderr, "headless platform reported an input event\n");
+		return 1;
+	}
+
+	null3d::host::SurfaceCapabilities offered;
+	offered.formats = {
+		null3d::host::SurfaceFormat::Rgba16Float,
+		null3d::host::SurfaceFormat::Bgra8Unorm,
+	};
+	offered.supports_transparent = true;
+	const auto transparent_choice = null3d::host::ChooseSurfaceConfiguration(offered, 800, 600, true);
+	if (!transparent_choice.ok ||
+		transparent_choice.configuration.format != null3d::host::SurfaceFormat::Rgba16Float ||
+		transparent_choice.configuration.alpha_mode != null3d::host::AlphaMode::Premultiplied) {
+		std::fprintf(stderr, "surface selection did not choose the offered format and alpha mode\n");
+		return 1;
+	}
+	const auto opaque_choice = null3d::host::ChooseSurfaceConfiguration(offered, 800, 600, false);
+	if (!opaque_choice.ok ||
+		opaque_choice.configuration.alpha_mode != null3d::host::AlphaMode::Opaque) {
+		std::fprintf(stderr, "surface selection did not choose opaque alpha\n");
+		return 1;
+	}
+	if (null3d::host::ChooseSurfaceConfiguration(offered, 0, 600, false).ok) {
+		std::fprintf(stderr, "surface selection accepted a zero size\n");
+		return 1;
+	}
+	offered.supports_transparent = false;
+	if (null3d::host::ChooseSurfaceConfiguration(offered, 800, 600, true).ok) {
+		std::fprintf(stderr, "surface selection accepted transparency that was not offered\n");
+		return 1;
+	}
+	offered.formats.clear();
+	if (null3d::host::ChooseSurfaceConfiguration(offered, 800, 600, false).ok) {
+		std::fprintf(stderr, "surface selection accepted an empty format list\n");
+		return 1;
+	}
+
+	const auto headless_offers = platform.SurfaceOffers();
+	const auto headless_choice =
+		null3d::host::ChooseSurfaceConfiguration(headless_offers, 640, 360, false);
+	if (!headless_choice.ok ||
+		!platform.ConfigureSurface(headless_choice.configuration, &error)) {
+		std::fprintf(stderr, "headless surface configure failed: %s\n", error.c_str());
+		return 1;
+	}
+	null3d::host::SurfaceConfiguration current;
+	if (!platform.CurrentSurface(&current) || current.width != 640 || current.height != 360) {
+		std::fprintf(stderr, "headless surface did not keep its first configuration\n");
+		return 1;
+	}
+	auto rotated = headless_choice.configuration;
+	rotated.width = 360;
+	rotated.height = 640;
+	if (!platform.ConfigureSurface(rotated, &error) || !platform.CurrentSurface(&current) ||
+		current.width != 360 || current.height != 640 || platform.surface_configure_count() != 2) {
+		std::fprintf(stderr, "headless surface did not reconfigure: %s\n", error.c_str());
+		return 1;
+	}
+	platform.ReleaseSurface();
+	if (platform.CurrentSurface(&current)) {
+		std::fprintf(stderr, "headless surface stayed configured after release\n");
+		return 1;
+	}
+	if (platform.ConfigureSurface(null3d::host::SurfaceConfiguration{}, &error) ||
+		error.empty()) {
+		std::fprintf(stderr, "headless surface accepted an invalid configuration\n");
+		return 1;
+	}
+
+	std::vector<uint8_t> asset;
+	if (!platform.ReadAsset(asset_name, &asset, &error) ||
+		std::string(asset.begin(), asset.end()) != source) {
+		std::fprintf(stderr, "asset read failed: %s\n", error.c_str());
+		return 1;
+	}
+	const uint64_t range_offset = source.size() > 20 ? 5 : 0;
+	const uint64_t range_length = source.size() > range_offset ? 20 : 0;
+	std::vector<uint8_t> range;
+	if (!platform.ReadAssetRange(asset_name, range_offset, range_length, &range, &error) ||
+		range.size() != std::min<uint64_t>(range_length, source.size() - range_offset) ||
+		std::string(range.begin(), range.end()) !=
+			source.substr(range_offset, range.size())) {
+		std::fprintf(stderr, "asset range read failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (platform.ReadAsset("missing-asset", &asset, &error) || platform.ReadAsset("../escape", &asset, &error) ||
+		error.empty()) {
+		std::fprintf(stderr, "asset reader accepted a missing or escaping path\n");
+		return 1;
+	}
+
+	bool decoded_called = false;
+	std::string decoded_error;
+	platform.DecodeImage(
+		std::vector<uint8_t>{1, 2, 3},
+		[&](bool ok, null3d::host::DecodedImage, std::string message) {
+			decoded_called = true;
+			if (ok) decoded_error = "reported success";
+			else decoded_error = std::move(message);
+		});
+	if (!decoded_called || decoded_error.empty()) {
+		std::fprintf(stderr, "headless image decode stub did not report its limit\n");
+		return 1;
+	}
+
+	std::thread helper =
+		platform.StartHelperThread([&] { helper_ran.store(true); }, &error);
+	if (!helper.joinable()) {
+		std::fprintf(stderr, "helper thread did not start: %s\n", error.c_str());
+		return 1;
+	}
+	helper.join();
+	if (!helper_ran.load()) {
+		std::fprintf(stderr, "helper thread did not run its entry\n");
+		return 1;
+	}
+	std::thread empty_helper = platform.StartHelperThread({}, &error);
+	if (empty_helper.joinable() || error.empty()) {
+		std::fprintf(stderr, "helper thread accepted an empty entry\n");
+		return 1;
+	}
+	if (platform.StartAudio(
+			null3d::host::AudioSpec{}, [](float*, size_t) {}, &error) ||
+		error.empty()) {
+		std::fprintf(stderr, "headless audio stub did not report its limit\n");
+		return 1;
+	}
+	platform.StopAudio();
+
+	{
+		std::unique_lock<std::mutex> lock(frame_mutex);
+		platform.SetFrameCallback([&](double time_ms) {
+			{
+				std::lock_guard<std::mutex> guard(frame_mutex);
+				frame_time = time_ms;
+			}
+			frame_count.fetch_add(1);
+		});
+	}
+	platform.RequestFrame();
+	if (!WaitUntil([&] { return frame_count.load() >= 1; }, 2000) || frame_time < 0) {
+		std::fprintf(stderr, "headless frame clock did not deliver a frame\n");
+		return 1;
+	}
+	const int before_pause = frame_count.load();
+	platform.Pause();
+	platform.RequestFrame();
+	std::this_thread::sleep_for(std::chrono::milliseconds(30));
+	if (frame_count.load() != before_pause) {
+		std::fprintf(stderr, "headless frame clock delivered a frame while paused\n");
+		return 1;
+	}
+	platform.Resume();
+	platform.RequestFrame();
+	if (!WaitUntil([&] { return frame_count.load() > before_pause; }, 2000)) {
+		std::fprintf(stderr, "headless frame clock did not resume\n");
+		return 1;
+	}
+	platform.SetFrameCallback(nullptr);
+
+	null3d::host::Host host(platform);
 	if (!host.Initialize(&error)) {
 		std::fprintf(stderr, "host init failed: %s\n", error.c_str());
 		return 1;
 	}
-	if (!host.RunScript(source, argv[1], &error)) {
+	if (!host.RunScript(source, script_path, &error)) {
 		std::fprintf(stderr, "script failed: %s\n", error.c_str());
 		return 1;
 	}
@@ -71,10 +290,93 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "memory bridge check failed: %s\n", error.c_str());
 		return 1;
 	}
+
+	if (!host.RunScript(
+			"if (initHostEngine(2, 0) !== 0) throw new Error('job control engine start failed');",
+			"job-control-init.js", &error)) {
+		std::fprintf(stderr, "job control init script failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.engine_active()) {
+		std::fprintf(stderr, "job control engine did not become active\n");
+		return 1;
+	}
+	null3d::host::SurfaceConfiguration active_surface;
+	if (!host.ConfigureSurface(640, 360, false, &active_surface, &error) ||
+		active_surface.format != null3d::host::SurfaceFormat::Rgba8Unorm ||
+		active_surface.alpha_mode != null3d::host::AlphaMode::Opaque) {
+		std::fprintf(stderr, "host surface configure failed: %s\n", error.c_str());
+		return 1;
+	}
+	host.Pause();
+	if (!host.paused() || !platform.paused() || !platform.frame_clock_paused() ||
+		platform.CurrentSurface(&current)) {
+		std::fprintf(stderr, "pause did not stop the clock and release the surface\n");
+		return 1;
+	}
+	if (!host.CheckMemoryBridge(&error) ||
+		!host.RunScript(
+			"if (glue.sceneCapacity() === 0) throw new Error('engine lost its memory after pause');",
+			"pause-check.js", &error)) {
+		std::fprintf(stderr, "pause did not keep the engine memory: %s\n", error.c_str());
+		return 1;
+	}
+	host.Resume();
+	if (host.paused() || platform.paused() ||
+		!host.ConfigureSurface(800, 600, true, &active_surface, &error) ||
+		active_surface.alpha_mode != null3d::host::AlphaMode::Premultiplied ||
+		!platform.CurrentSurface(&current) || current.width != 800 ||
+		current.alpha_mode != null3d::host::AlphaMode::Premultiplied) {
+		std::fprintf(
+			stderr, "resume or surface reconfiguration failed: %s\n", error.c_str());
+		return 1;
+	}
+
+	const uint32_t yields_before = host.worker_yields();
+	if (!host.SetJobWorkersYielded(true) ||
+		!WaitUntil([&] { return host.worker_yields() > yields_before; }, 2000)) {
+		std::fprintf(stderr, "yield word did not wake and yield the job workers\n");
+		return 1;
+	}
+	if (!host.RunScript(
+			"if (new Uint32Array(memory.buffer, glue.jobsYieldAddress(), 1)[0] !== 1) "
+			"throw new Error('yield word is not set');",
+			"yield-set.js", &error) ||
+		!host.SetJobWorkersYielded(false) ||
+		!host.RunScript(
+			"if (new Uint32Array(memory.buffer, glue.jobsYieldAddress(), 1)[0] !== 0) "
+			"throw new Error('yield word is not cleared');",
+			"yield-clear.js", &error)) {
+		std::fprintf(stderr, "yield word check failed: %s\n", error.c_str());
+		return 1;
+	}
+
+	const uint32_t started = host.worker_threads_started();
+	if (!host.StopJobWorkersThroughControlBlock() ||
+		!WaitUntil([&] { return host.worker_threads_exited() == started; }, 2000)) {
+		std::fprintf(stderr, "control-block stop did not end the job workers\n");
+		return 1;
+	}
+	if (!host.RunScript("glue.destroyEngine();", "job-control-destroy.js", &error) ||
+		host.engine_active() || host.job_threads() != 0) {
+		std::fprintf(stderr, "job control cleanup failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.CheckMemoryBridge(&error)) {
+		std::fprintf(stderr, "memory bridge check failed after job control: %s\n", error.c_str());
+		return 1;
+	}
+	if (host.worker_threads_started() != host.worker_threads_exited() ||
+		host.worker_threads_started() < 5 || host.peak_job_workers() != 3 ||
+		host.memory_wrap_count() < 2) {
+		std::fprintf(stderr, "host counters are inconsistent after job control\n");
+		return 1;
+	}
+
 	std::printf(
 		"host ok: %zu core calls, %zu memory wraps, %u peak job workers, "
-		"%u worker threads started and stopped\n",
+		"%u worker threads started and stopped, %u yields\n",
 		host.glue_function_count(), host.memory_wrap_count(), host.peak_job_workers(),
-		host.worker_threads_started());
+		host.worker_threads_started(), host.worker_yields());
 	return 0;
 }

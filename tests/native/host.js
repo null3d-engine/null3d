@@ -46,6 +46,7 @@ function initEngine(workers, expectedObjects) {
 		16,
 	);
 }
+globalThis.initHostEngine = initEngine;
 
 const names = Object.keys(glue);
 check(names.length === 322, `glue has ${names.length} functions, expected 322`);

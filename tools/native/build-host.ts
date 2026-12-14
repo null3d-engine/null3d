@@ -2,7 +2,7 @@
 // repository root:
 //   bun tools/native/build-host.ts
 //
-// The host build is macOS for now. Other platforms and CI jobs join it in A1.
+// The host build is macOS for now. The CI native-host job runs this script; other platforms join it in A1.
 
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,11 +30,15 @@ const command = [
 	'-I',
 	join(ROOT, 'native/host'),
 	'-I',
+	join(ROOT, 'platforms/macos'),
+	'-I',
 	join(ROOT, 'crates/null3d-native/include'),
 	join(ROOT, 'native/host/memory_bridge.cpp'),
 	join(ROOT, 'native/host/text.cpp'),
+	join(ROOT, 'native/host/platform.cpp'),
 	join(ROOT, 'native/host/host.cpp'),
 	join(ROOT, 'native/host/jsc_glue.cpp'),
+	join(ROOT, 'platforms/macos/headless_platform.cpp'),
 	join(ROOT, 'tests/native/host.cpp'),
 	native.path,
 	`-Wl,-rpath,${dirname(native.path)}`,

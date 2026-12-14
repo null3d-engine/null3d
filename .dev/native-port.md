@@ -173,6 +173,7 @@ milestones add the sketches that a software GPU draws in time (section 8).
 crates/null3d-native/        The core's C ABI, for every native platform
 packages/engine/src/host/    The host interface, with its web and native sides
 native/host/                 Shared C++: JavaScriptCore glue, memory bridge, Dawn binding, decoder
+platforms/macos/             The headless macOS host that CI builds and runs with no window
 platforms/android/lib/       The Android library (AAR): JNI, surface, frame clock, input, assets
 platforms/android/app/       The reference app, which runs the shared sketches
 tools/native/                Build scripts: pinned downloads, Rust and C++ builds, packaging
