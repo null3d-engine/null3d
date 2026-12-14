@@ -969,8 +969,22 @@ bool Bridge::Initialize(std::string* error) {
 }
 
 void Bridge::Stop() {
-	if (instance_ == nullptr) return;
-	wgpuInstanceProcessEvents(instance_);
+	{
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		pending_present_.reset();
+		present_scheduled_ = false;
+		defer_ = nullptr;
+	}
+	if (instance_ == nullptr && surface_ == nullptr) return;
+	if (instance_ != nullptr) wgpuInstanceProcessEvents(instance_);
+	if (surface_ != nullptr) {
+		wgpuSurfaceRelease(surface_);
+		surface_ = nullptr;
+	}
+	if (instance_ != nullptr) {
+		wgpuInstanceRelease(instance_);
+		instance_ = nullptr;
+	}
 }
 
 void Bridge::ProcessEvents() {
@@ -983,22 +997,71 @@ void Bridge::KeepAlive(std::shared_ptr<void> box) {
 	boxes_.push_back(std::move(box));
 }
 
+void Bridge::SetDefer(std::function<bool(std::function<void()>)> defer) {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	defer_ = std::move(defer);
+}
+
 void Bridge::MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas) {
 	if (!canvas) return;
 	std::lock_guard<std::mutex> lock(present_mutex_);
 	pending_present_ = canvas;
 }
 
-bool Bridge::PresentCanvasTexture(std::string* error) {
-	if (error != nullptr) error->clear();
+void Bridge::ScheduleCanvasPresent() {
+	std::function<bool(std::function<void()>)> defer;
+	{
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		if (present_scheduled_ || pending_present_.expired()) return;
+		present_scheduled_ = true;
+		defer = defer_;
+	}
+	if (!defer) {
+		FlushCanvasPresent();
+		return;
+	}
+	auto self = shared_from_this();
+	if (!defer([self] { self->FlushCanvasPresent(); })) {
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		present_scheduled_ = false;
+	}
+}
+
+void Bridge::FlushCanvasPresent() {
 	std::shared_ptr<CanvasContext> canvas;
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
+		present_scheduled_ = false;
 		canvas = pending_present_.lock();
 		pending_present_.reset();
+		if (!canvas) return;
+		++present_frames_;
 	}
-	if (!canvas) return true;
-	return canvas->PresentSurface(error);
+	std::string error;
+	if (!canvas->PresentSurface(&error) && !error.empty()) {
+		platform_.Log(error.data(), error.size());
+	}
+}
+
+void Bridge::RecordSurfacePresent(bool ok) {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	++surface_present_calls_;
+	if (!ok) ++surface_present_failures_;
+}
+
+uint64_t Bridge::canvas_present_frames() const {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	return present_frames_;
+}
+
+uint64_t Bridge::canvas_surface_present_calls() const {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	return surface_present_calls_;
+}
+
+uint64_t Bridge::canvas_surface_present_failures() const {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	return surface_present_failures_;
 }
 
 WGPUSurface Bridge::EnsureSurface() {
@@ -1032,7 +1095,7 @@ void Bridge::RequestAdapter(
 		return;
 	}
 	WGPURequestAdapterCallbackInfo callback = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &RequestAdapterCallback;
 	auto* request = new AdapterRequest{
 		shared_from_this(), options.feature_level, std::move(done)};
@@ -1127,7 +1190,7 @@ void Adapter::RequestDevice(
 	error_callback.callback = &UncapturedErrorCallback;
 	error_callback.userdata1 = callback_box.get();
 	WGPUDeviceLostCallbackInfo lost_callback = WGPU_DEVICE_LOST_CALLBACK_INFO_INIT;
-	lost_callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	lost_callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	lost_callback.callback = &DeviceLostCallback;
 	lost_callback.userdata1 = callback_box.get();
 	WGPUDeviceDescriptor descriptor = WGPU_DEVICE_DESCRIPTOR_INIT;
@@ -1151,7 +1214,7 @@ void Adapter::RequestDevice(
 	descriptor.uncapturedErrorCallbackInfo = error_callback;
 	descriptor.deviceLostCallbackInfo = lost_callback;
 	WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &RequestDeviceCallback;
 	auto* request = new DeviceRequest{
 		shared_from_this(), bridge_, callback_box, std::move(device_features), std::move(done)};
@@ -1339,7 +1402,7 @@ void Device::CreateRenderPipelineAsync(
 	FillPipelineStorage(descriptor, storage.get());
 	WGPUCreateRenderPipelineAsyncCallbackInfo callback =
 		WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &RenderPipelineCallback;
 	auto* request = new PipelineRequest{shared_from_this(), storage, std::move(done)};
 	callback.userdata1 = request;
@@ -1551,7 +1614,7 @@ void Device::CreateComputePipelineAsync(
 	FillComputePipelineStorage(descriptor, storage.get());
 	WGPUCreateComputePipelineAsyncCallbackInfo callback =
 		WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &ComputePipelineCallback;
 	auto* request = new ComputePipelineRequest{shared_from_this(), storage, std::move(done)};
 	callback.userdata1 = request;
@@ -1622,7 +1685,7 @@ void Device::Submit(
 		handles.push_back(command->handle());
 	}
 	wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
-	if (bridge_ && !bridge_->PresentCanvasTexture(error)) return;
+	if (bridge_ && !commands.empty()) bridge_->ScheduleCanvasPresent();
 }
 
 void Device::PushErrorScope(WGPUErrorFilter filter, std::string* error) {
@@ -1643,7 +1706,7 @@ void Device::PopErrorScope(
 		return;
 	}
 	WGPUPopErrorScopeCallbackInfo callback = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &PopErrorScopeCallback;
 	auto* request = new ErrorScopeRequest{std::move(done)};
 	callback.userdata1 = request;
@@ -1743,7 +1806,7 @@ void Buffer::MapAsync(
 		handle = handle_;
 	}
 	WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &BufferMapCallback;
 	auto* request = new MapRequest{shared_from_this(), pending};
 	callback.userdata1 = request;
@@ -2232,6 +2295,7 @@ bool CanvasContext::PresentSurface(std::string* error) {
 	WGPUSurface surface = bridge_->surface();
 	if (surface == nullptr) return true;
 	const WGPUStatus status = wgpuSurfacePresent(surface);
+	bridge_->RecordSurfacePresent(status == WGPUStatus_Success);
 	if (status != WGPUStatus_Success) {
 		if (error != nullptr) {
 			*error = "the platform surface could not present the canvas texture, status " +

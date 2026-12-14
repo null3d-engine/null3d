@@ -2033,7 +2033,7 @@ async function runWebGpuTests() {
 		size: 8,
 		usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
 	});
-	device.queue.writeBuffer(indexBuffer, 0, new Uint16Array([0, 1, 2]));
+	device.queue.writeBuffer(indexBuffer, 0, new Uint16Array([0, 1, 2, 0]));
 	const drawIndirectBuffer = device.createBuffer({
 		size: 16,
 		usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST,
@@ -2059,60 +2059,65 @@ async function runWebGpuTests() {
 		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
 	});
 
-	device.pushErrorScope('validation');
-	const frameEncoder = device.createCommandEncoder({ label: 'frame encoder' });
-	const framePass = frameEncoder.beginRenderPass({
-		label: 'frame render pass',
-		colorAttachments: [
-			{
-				view: renderTarget.createView(),
-				clearValue: { r: 0.1, g: 0.2, b: 0.3, a: 1 },
-				loadOp: 'clear',
-				storeOp: 'store',
+	const drawVariants = [
+		['draw', (pass) => pass.draw(3)],
+		['drawIndexed', (pass) => pass.drawIndexed(3)],
+		['drawIndirect', (pass) => pass.drawIndirect(drawIndirectBuffer, 0)],
+		['drawIndexedIndirect', (pass) => pass.drawIndexedIndirect(drawIndexedIndirectBuffer, 0)],
+	];
+	for (const [variant, record] of drawVariants) {
+		device.pushErrorScope('validation');
+		const frameEncoder = device.createCommandEncoder({ label: `frame encoder ${variant}` });
+		const framePass = frameEncoder.beginRenderPass({
+			label: `frame render pass ${variant}`,
+			colorAttachments: [
+				{
+					view: renderTarget.createView(),
+					clearValue: { r: 0, g: 0, b: 0, a: 1 },
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+			depthStencilAttachment: {
+				view: depthTarget.createView(),
+				depthClearValue: 1,
+				depthLoadOp: 'clear',
+				depthStoreOp: 'store',
 			},
-		],
-		depthStencilAttachment: {
-			view: depthTarget.createView(),
-			depthClearValue: 1,
-			depthLoadOp: 'clear',
-			depthStoreOp: 'store',
-		},
-	});
-	framePass.setPipeline(framePipeline);
-	framePass.setBindGroup(0, frameBindGroup);
-	framePass.setVertexBuffer(0, vertexBuffer);
-	framePass.setIndexBuffer(indexBuffer, 'uint16');
-	framePass.setViewport(0, 0, 8, 8, 0, 1);
-	framePass.setScissorRect(0, 0, 8, 8);
-	framePass.setBlendConstant({ r: 0, g: 0, b: 0, a: 1 });
-	framePass.setStencilReference(0);
-	framePass.draw(3);
-	framePass.drawIndexed(3);
-	framePass.drawIndirect(drawIndirectBuffer, 0);
-	framePass.drawIndexedIndirect(drawIndexedIndirectBuffer, 0);
-	framePass.end();
-	frameEncoder.copyTextureToBuffer(
-		{ texture: renderTarget, origin: { x: 0, y: 0, z: 0 } },
-		{ buffer: renderReadback, offset: 0, bytesPerRow: 256, rowsPerImage: 8 },
-		{ width: 8, height: 8, depthOrArrayLayers: 1 },
-	);
-	device.queue.submit([frameEncoder.finish()]);
-	const frameError = await device.popErrorScope();
-	check(
-		frameError === null,
-		`the render frame reported a validation error: ${frameError?.message}`,
-	);
-	await renderReadback.mapAsync(GPUMapMode.READ);
-	const renderPixels = new Uint8Array(renderReadback.getMappedRange());
-	const centerPixel = 4 * 256 + 4 * 4;
-	check(
-		renderPixels[centerPixel] === 51 &&
-			renderPixels[centerPixel + 1] === 102 &&
-			renderPixels[centerPixel + 2] === 153 &&
-			renderPixels[centerPixel + 3] === 255,
-		'the rendered pixel differs from the fragment color',
-	);
-	renderReadback.unmap();
+		});
+		framePass.setPipeline(framePipeline);
+		framePass.setBindGroup(0, frameBindGroup);
+		framePass.setVertexBuffer(0, vertexBuffer);
+		framePass.setIndexBuffer(indexBuffer, 'uint16');
+		framePass.setViewport(0, 0, 8, 8, 0, 1);
+		framePass.setScissorRect(0, 0, 8, 8);
+		framePass.setBlendConstant({ r: 0, g: 0, b: 0, a: 1 });
+		framePass.setStencilReference(0);
+		record(framePass);
+		framePass.end();
+		frameEncoder.copyTextureToBuffer(
+			{ texture: renderTarget, origin: { x: 0, y: 0, z: 0 } },
+			{ buffer: renderReadback, offset: 0, bytesPerRow: 256, rowsPerImage: 8 },
+			{ width: 8, height: 8, depthOrArrayLayers: 1 },
+		);
+		device.queue.submit([frameEncoder.finish()]);
+		const variantError = await device.popErrorScope();
+		check(
+			variantError === null,
+			`the ${variant} draw reported a validation error: ${variantError?.message}`,
+		);
+		await renderReadback.mapAsync(GPUMapMode.READ);
+		const renderPixels = new Uint8Array(renderReadback.getMappedRange());
+		const centerPixel = 4 * 256 + 4 * 4;
+		check(
+			renderPixels[centerPixel] === 51 &&
+				renderPixels[centerPixel + 1] === 102 &&
+				renderPixels[centerPixel + 2] === 153 &&
+				renderPixels[centerPixel + 3] === 255,
+			`the ${variant} draw did not paint the fragment color: ${Array.from(renderPixels.slice(centerPixel, centerPixel + 4))}`,
+		);
+		renderReadback.unmap();
+	}
 	renderReadback.destroy();
 
 	// Texture uploads and texture copies.
@@ -2164,16 +2169,45 @@ async function runWebGpuTests() {
 		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
 	});
 	const submittedCanvasTexture = canvasContext.getCurrentTexture();
+	const presentStatsBefore = hooks.gpu.presentStats();
+	check(
+		typeof presentStatsBefore.frames === 'number' &&
+			typeof presentStatsBefore.surfacePresents === 'number',
+		'presentStats returned no counters',
+	);
+	device.queue.submit([]);
+	await new Promise((resolve) => hooks.setTimeout(resolve, 10));
+	check(
+		hooks.gpu.presentStats().frames === presentStatsBefore.frames,
+		'an empty submit presented the canvas',
+	);
 	const canvasReadback = device.createBuffer({
 		size: 8 * 256,
 		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
 	});
+	const firstCanvasEncoder = device.createCommandEncoder();
+	const firstCanvasPass = firstCanvasEncoder.beginRenderPass({
+		colorAttachments: [
+			{
+				view: submittedCanvasTexture.createView(),
+				clearValue: [1, 0, 0, 1],
+				loadOp: 'clear',
+				storeOp: 'store',
+			},
+		],
+	});
+	firstCanvasPass.end();
+	device.queue.submit([firstCanvasEncoder.finish()]);
+	check(
+		canvasContext.getCurrentTexture() === submittedCanvasTexture,
+		'the first submit of a frame presented the canvas early',
+	);
 	const canvasEncoder = device.createCommandEncoder();
 	const canvasPass = canvasEncoder.beginRenderPass({
 		colorAttachments: [
 			{
 				view: submittedCanvasTexture.createView(),
-				clearValue: [1, 0, 0, 1],
+				clearValue: [0, 1, 0, 1],
 				loadOp: 'clear',
 				storeOp: 'store',
 			},
@@ -2189,14 +2223,25 @@ async function runWebGpuTests() {
 	await canvasReadback.mapAsync(GPUMapMode.READ);
 	const canvasBytes = new Uint8Array(canvasReadback.getMappedRange());
 	check(
-		canvasBytes[1040] === 255 &&
-			canvasBytes[1041] === 0 &&
+		canvasBytes[1040] === 0 &&
+			canvasBytes[1041] === 255 &&
 			canvasBytes[1042] === 0 &&
 			canvasBytes[1043] === 255,
 		'the canvas clear colour was not copied back',
 	);
 	canvasReadback.unmap();
 	canvasReadback.destroy();
+	await new Promise((resolve) => hooks.setTimeout(resolve, 10));
+	const presentStatsAfter = hooks.gpu.presentStats();
+	check(
+		presentStatsAfter.frames === presentStatsBefore.frames + 1,
+		'a two-submit canvas frame did not present exactly once',
+	);
+	check(
+		presentStatsAfter.surfacePresents === presentStatsBefore.surfacePresents &&
+			presentStatsAfter.surfacePresentFailures === 0,
+		'the windowless canvas called wgpuSurfacePresent',
+	);
 	const nextCanvasTexture = canvasContext.getCurrentTexture();
 	check(
 		nextCanvasTexture !== submittedCanvasTexture,

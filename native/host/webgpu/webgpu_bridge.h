@@ -348,8 +348,14 @@ public:
 	WGPUSurface surface() const { return surface_; }
 	WGPUSurface EnsureSurface();
 	void KeepAlive(std::shared_ptr<void> box);
+	void SetDefer(std::function<bool(std::function<void()>)> defer);
 	void MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas);
-	bool PresentCanvasTexture(std::string* error);
+	void ScheduleCanvasPresent();
+	void FlushCanvasPresent();
+	void RecordSurfacePresent(bool ok);
+	uint64_t canvas_present_frames() const;
+	uint64_t canvas_surface_present_calls() const;
+	uint64_t canvas_surface_present_failures() const;
 
 	void RequestAdapter(
 		const AdapterOptions& options,
@@ -362,8 +368,13 @@ private:
 	uint64_t surface_generation_ = 0;
 	std::mutex boxes_mutex_;
 	std::vector<std::shared_ptr<void>> boxes_;
-	std::mutex present_mutex_;
+	mutable std::mutex present_mutex_;
 	std::weak_ptr<CanvasContext> pending_present_;
+	std::function<bool(std::function<void()>)> defer_;
+	bool present_scheduled_ = false;
+	uint64_t present_frames_ = 0;
+	uint64_t surface_present_calls_ = 0;
+	uint64_t surface_present_failures_ = 0;
 };
 
 class Adapter : public std::enable_shared_from_this<Adapter> {

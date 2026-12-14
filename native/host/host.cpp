@@ -204,6 +204,7 @@ bool Host::Initialize(std::string* error) {
 		context_ = context;
 		auto fail = [&](const std::string& message) {
 			if (setup_error != nullptr) *setup_error = message;
+			if (webgpu_) webgpu_->Stop();
 			memory_.reset();
 			memory_object_ = nullptr;
 			glue_object_ = nullptr;
@@ -255,6 +256,12 @@ bool Host::Initialize(std::string* error) {
 		if (!InstallWebGpuHooks(loop, controls, webgpu_, &exception)) {
 			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
 		}
+		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+		webgpu_->SetDefer([weak_loop](std::function<void()> task) {
+			std::shared_ptr<EventLoop> target = weak_loop.lock();
+			if (!target) return false;
+			return target->Post(std::move(task));
+		});
 		loop.SetPoller([this] {
 			if (webgpu_) webgpu_->ProcessEvents();
 		}, std::chrono::milliseconds(4));

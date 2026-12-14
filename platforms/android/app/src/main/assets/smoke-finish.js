@@ -46,6 +46,7 @@ globalThis.__smokeAfterResumeReady = false;
 		canvas.resize(16, 16);
 		canvas.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
 		const texture = canvas.getCurrentTexture();
+		const presentStatsBefore = hooks.gpu.presentStats();
 		const encoder = device.createCommandEncoder();
 		const pass = encoder.beginRenderPass({
 			colorAttachments: [
@@ -59,6 +60,17 @@ globalThis.__smokeAfterResumeReady = false;
 		});
 		pass.end();
 		device.queue.submit([encoder.finish()]);
+		await new Promise((resolve) => hooks.setTimeout(resolve, 20));
+		const presentStatsAfter = hooks.gpu.presentStats();
+		if (presentStatsAfter.frames !== presentStatsBefore.frames + 1) {
+			throw new Error('the canvas frame after resume did not present once');
+		}
+		if (presentStatsAfter.surfacePresents !== presentStatsBefore.surfacePresents + 1) {
+			throw new Error('the canvas frame after resume did not call the surface present');
+		}
+		if (presentStatsAfter.surfacePresentFailures !== 0) {
+			throw new Error('the canvas surface present failed after resume');
+		}
 		const configuration = canvas.getConfiguration();
 		if (!configuration || configuration.format !== 'rgba8unorm') {
 			throw new Error('the canvas configuration after resume differs');

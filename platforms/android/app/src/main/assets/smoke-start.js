@@ -194,6 +194,7 @@ globalThis.__smokeGpuReady = false;
 		) {
 			throw new Error('the Android canvas texture differs');
 		}
+		const presentStatsBefore = hooks.gpu.presentStats();
 		device.pushErrorScope('validation');
 		const canvasEncoder = device.createCommandEncoder();
 		const canvasPass = canvasEncoder.beginRenderPass({
@@ -210,6 +211,17 @@ globalThis.__smokeGpuReady = false;
 		device.queue.submit([canvasEncoder.finish()]);
 		const canvasError = await device.popErrorScope();
 		if (canvasError) throw new Error(`the Android canvas frame failed: ${canvasError.message}`);
+		await new Promise((resolve) => hooks.setTimeout(resolve, 20));
+		const presentStatsAfter = hooks.gpu.presentStats();
+		if (presentStatsAfter.frames !== presentStatsBefore.frames + 1) {
+			throw new Error('the Android canvas frame did not present once');
+		}
+		if (presentStatsAfter.surfacePresents !== presentStatsBefore.surfacePresents + 1) {
+			throw new Error('the Android canvas frame did not call the surface present');
+		}
+		if (presentStatsAfter.surfacePresentFailures !== 0) {
+			throw new Error('the Android canvas surface present failed');
+		}
 		canvas.unconfigure();
 		const offscreen = device.createTexture({
 			size: [4, 4, 1],

@@ -687,6 +687,9 @@ JSValueRef GpuRequestAdapter(
 JSValueRef GpuGetPreferredCanvasFormat(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
+JSValueRef GpuPresentStats(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
 JSValueRef AdapterRequestDevice(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
@@ -824,6 +827,7 @@ JSClassRef GpuClass() {
 	static const JSStaticFunction functions[] = {
 		{"requestAdapter", &GpuRequestAdapter, kJSPropertyAttributeNone},
 		{"getPreferredCanvasFormat", &GpuGetPreferredCanvasFormat, kJSPropertyAttributeNone},
+		{"presentStats", &GpuPresentStats, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
 	static JSClassRef cls = [] {
@@ -3253,6 +3257,38 @@ JSValueRef GpuGetPreferredCanvasFormat(
 	}
 	const char* format = "rgba8unorm";
 	return MakeJsStringValue(context, format, std::strlen(format));
+}
+
+JSValueRef GpuPresentStats(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<GpuHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Gpu, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->bridge) {
+		ThrowError(context, exception, "the WebGPU bridge is not active");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr) {
+		ThrowError(context, exception, "cannot create the presentation stats object");
+		return JSValueMakeUndefined(context);
+	}
+	if (!SetNumberProperty(
+			context, result, "frames",
+			static_cast<double>(holder->bridge->canvas_present_frames()), exception) ||
+		!SetNumberProperty(
+			context, result, "surfacePresents",
+			static_cast<double>(holder->bridge->canvas_surface_present_calls()), exception) ||
+		!SetNumberProperty(
+			context, result, "surfacePresentFailures",
+			static_cast<double>(holder->bridge->canvas_surface_present_failures()), exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return result;
 }
 
 JSValueRef AdapterRequestDevice(

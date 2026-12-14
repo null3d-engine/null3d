@@ -492,8 +492,10 @@ maps those wrappers to JavaScriptCore classes, parses descriptors, creates defer
 posts asynchronous completions back to the host event loop. `Platform::CreateDawnSurface` is the
 surface seam: `AndroidPlatform` builds a Dawn surface from its `ANativeWindow`, and the headless
 macOS platform returns null, so the host requests an offscreen Metal adapter and device with no
-window. The host event loop polls `wgpuInstanceProcessEvents` every 4 ms, so all Dawn calls run on
-the JavaScript thread and no separate pump thread runs.
+window. The host event loop polls `wgpuInstanceProcessEvents` every 4 ms. WebGPU asynchronous
+callbacks request `WGPUCallbackMode_AllowProcessEvents`, so their Dawn calls and bridge state
+changes run on the JavaScript thread, and no separate pump thread runs. Main cleanup releases the
+Dawn surface and instance on the event-loop thread.
 
 The engine's WebGPU calls are:
 
