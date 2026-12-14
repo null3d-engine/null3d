@@ -500,6 +500,11 @@ The device is a 16 KiB Android 16 emulator with the computer's GPU (`-gpu host`,
 density is 160 so the page pixel ratio is 1. The live picture is judged against the Chrome picture
 with `web/compare.mjs`.
 
+The capture checks and picture hash changes are rerun under these same conditions at source commit
+`9ee4b77b61a2e32d165ebc368043080b91e6092f`, whose live APK has SHA-256
+`37ed2d1ec8adee270f13516fdbdd9f54cecab351a8c1978b905b009ae9e512cb` and the same engine core.
+The addresses, preset, hold time, picture size, draw path and limits are unchanged.
+
 ### A1 live frame result
 
 The live emulator picture passed against the Chrome reference under the stated limits. The whole
