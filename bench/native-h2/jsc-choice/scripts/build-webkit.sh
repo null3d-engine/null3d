@@ -38,7 +38,25 @@ trap 'echo "error: the build stopped. Its logs are in ${WORK}" >&2' ERR
 ICU_BASE_FLAGS="-O2 -fPIC -ffunction-sections -fdata-sections"
 WEBKIT_BASE_FLAGS="-g0"
 WEBKIT_CXX_BASE_FLAGS="-g0 -DU_STATIC_IMPLEMENTATION=1"
-PREFIX_MAP_LIST="-ffile-prefix-map=${WORK}=/webkit -fmacro-prefix-map=${WORK}=/webkit -ffile-prefix-map=${NDK}=/ndk -fmacro-prefix-map=${NDK}=/ndk -ffile-prefix-map=${ROOT}=/jsc-choice -fmacro-prefix-map=${ROOT}=/jsc-choice"
+# CMake and the compiler can spell a path under /private/tmp as /tmp. Map each spelling.
+PREFIX_MAP_FLAGS=()
+add_prefix_maps() {
+	local source="$1" target="$2" alias
+	local sources=("${source}")
+	if [[ "${source}" == /private/* ]]; then
+		sources+=("${source#/private}")
+	fi
+	case "${source}" in
+		/tmp | /tmp/* | /var | /var/*) sources+=("/private${source}") ;;
+	esac
+	for alias in "${sources[@]}"; do
+		PREFIX_MAP_FLAGS+=("-ffile-prefix-map=${alias}=${target}" "-fmacro-prefix-map=${alias}=${target}")
+	done
+}
+add_prefix_maps "${WORK}" /webkit
+add_prefix_maps "${NDK}" /ndk
+add_prefix_maps "${ROOT}" /jsc-choice
+PREFIX_MAP_LIST="${PREFIX_MAP_FLAGS[*]}"
 LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=${API_MAP}"
 LINKER_FLAGS_DESC="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=<root>/scripts/jsc-api.map"
 
