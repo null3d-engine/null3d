@@ -518,11 +518,18 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   and alpha-to-coverage.
 - Asynchronous adapter, device, mapping and pipeline results as promises on the host event loop;
   `device.lost` and `uncaptured error` events.
+- `__null3dHost.createCanvasContext()` returns one canvas context object per platform surface;
+  repeated calls return the same object. It exposes `resize(width, height)`, `configure`,
+  `unconfigure` and `getCurrentTexture`. The context starts at 300 x 150; the TypeScript canvas
+  wrapper calls `resize` when its width or height changes, and C++ does not install global canvas
+  classes. On Android it configures the Dawn surface over the native window; on the windowless
+  macOS host it owns an offscreen texture of the configured size and format.
 
-The rest of the list above is open. In particular there is no canvas context, command encoder or
-pass encoder, compute pipeline, bind group, sampler, error scope, WGSL language feature report,
-texture upload, external image copy, worker-context WebGPU, or pipeline state for vertex buffer
-layouts, blend, depth stencil, pipeline layout objects, strip index formats or unclipped depth.
+The rest of the list above is open. In particular there is no command encoder or pass encoder,
+compute pipeline, bind group, sampler, error scope, WGSL language feature report, texture upload,
+external image copy, worker-context WebGPU, or pipeline state for vertex buffer layouts, blend,
+depth stencil, pipeline layout objects, strip index formats or unclipped depth. The canvas texture
+is not presented yet: queue submission and surface presentation follow in a later slice.
 `queue.writeBuffer` copies typed-array and buffer data into the host before writing; it applies the
 WebGPU element units for typed-array offsets, but later work should avoid the copy on the upload
 path. A mapped write range is an external `ArrayBuffer` over Dawn's memory that is not detached on
@@ -535,10 +542,10 @@ needs another slice.
 
 Tests in `tests/native/host.js` cover the adapter, device, buffer readback, typed-array offsets,
 partial mapped ranges, mapped-at-creation staging, texture and view creation, render pipelines,
-pipeline rejection, uncaptured errors and device loss on the macOS headless host. The Android smoke
-test covers adapter and device creation over the Vulkan surface and a buffer readback. Running the
-host tests needs a Mac with a Metal adapter; the Android smoke test needs a Vulkan device or
-emulator.
+pipeline rejection, uncaptured errors, device loss and the canvas context on the macOS headless
+host. The Android smoke test covers adapter and device creation over the Vulkan surface, a buffer
+readback and a configured canvas texture. Running the host tests needs a Mac with a Metal adapter;
+the Android smoke test needs a Vulkan device or emulator.
 
 
 ## 8. Tests and devices

@@ -174,6 +174,24 @@ globalThis.__smokeGpuReady = false;
 		}
 		buffer.unmap();
 		buffer.destroy();
+		if (typeof hooks.createCanvasContext !== 'function') {
+			throw new Error('the canvas context hook is missing');
+		}
+		const canvas = hooks.createCanvasContext();
+		if (hooks.createCanvasContext() !== canvas) {
+			throw new Error('createCanvasContext returned a second context');
+		}
+		canvas.resize(64, 32);
+		canvas.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
+		const canvasTexture = canvas.getCurrentTexture();
+		if (
+			canvasTexture.width !== 64 ||
+			canvasTexture.height !== 32 ||
+			canvasTexture.format !== 'rgba8unorm'
+		) {
+			throw new Error('the Android canvas texture differs');
+		}
+		canvas.unconfigure();
 		device.destroy();
 		globalThis.__smokeGpuReady = true;
 	} catch (error) {

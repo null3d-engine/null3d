@@ -134,6 +134,7 @@ public:
 	Platform& platform() { return platform_; }
 	WGPUInstance instance() const { return instance_; }
 	WGPUSurface surface() const { return surface_; }
+	WGPUSurface EnsureSurface();
 	void KeepAlive(std::shared_ptr<void> box);
 
 	void RequestAdapter(
@@ -142,7 +143,6 @@ public:
 
 private:
 	void PumpLoop();
-	WGPUSurface EnsureSurface();
 
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
@@ -198,6 +198,7 @@ public:
 
 	WGPUDevice handle() const { return handle_; }
 	WGPUQueue queue() const;
+	const std::shared_ptr<Adapter>& adapter() const { return adapter_; }
 	const std::vector<WGPUFeatureName>& features() const { return features_; }
 	const WGPULimits& limits() const { return limits_; }
 	bool HasFeature(WGPUFeatureName feature) const;
@@ -322,6 +323,42 @@ public:
 private:
 	std::shared_ptr<Texture> texture_;
 	WGPUTextureView handle_;
+};
+
+// One WebGPU canvas context tied to the platform surface. Repeated calls return the same context.
+// On a platform with a native window it configures Dawn's surface; on the windowless host it owns
+// an offscreen texture of the configured size and format.
+class CanvasContext {
+public:
+	explicit CanvasContext(std::shared_ptr<Bridge> bridge);
+	~CanvasContext();
+
+	CanvasContext(const CanvasContext&) = delete;
+	CanvasContext& operator=(const CanvasContext&) = delete;
+
+	uint32_t width() const { return width_; }
+	uint32_t height() const { return height_; }
+	bool configured() const { return configured_; }
+	bool Resize(uint32_t width, uint32_t height, std::string* error);
+	bool Configure(
+		const std::shared_ptr<Device>& device, WGPUTextureFormat format, AlphaMode alpha_mode,
+		WGPUTextureUsage usage, std::string* error);
+	void Unconfigure();
+	std::shared_ptr<Texture> GetCurrentTexture(std::string* error);
+
+private:
+	bool ApplyConfiguration(std::string* error);
+
+	std::shared_ptr<Bridge> bridge_;
+	std::shared_ptr<Device> device_;
+	uint32_t width_ = 300;
+	uint32_t height_ = 150;
+	WGPUTextureFormat format_ = WGPUTextureFormat_Undefined;
+	AlphaMode alpha_mode_ = AlphaMode::Opaque;
+	WGPUTextureUsage usage_ = WGPUTextureUsage_RenderAttachment;
+	bool configured_ = false;
+	bool surface_configured_ = false;
+	std::shared_ptr<Texture> offscreen_;
 };
 
 class ShaderModule {

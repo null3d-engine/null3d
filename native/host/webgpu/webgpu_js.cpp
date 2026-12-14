@@ -36,6 +36,8 @@ enum class HolderKind : uint8_t {
 	ShaderModule,
 	RenderPipeline,
 	Queue,
+	CanvasContext,
+	CanvasFactory,
 };
 
 struct JsHolder {
@@ -57,9 +59,13 @@ struct LostPromise {
 	bool settled = false;
 };
 
+struct CanvasContextHolder;
+
 struct GpuHolder {
 	std::shared_ptr<Bridge> bridge;
 	EventLoop* loop = nullptr;
+	JSObjectRef canvas_context = nullptr;
+	~GpuHolder();
 };
 
 struct AdapterHolder {
@@ -104,6 +110,18 @@ struct QueueHolder {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<Device> device;
 };
+
+struct CanvasContextHolder {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<CanvasContext> context;
+};
+
+GpuHolder::~GpuHolder() {
+	if (canvas_context != nullptr && loop != nullptr) {
+		loop->UnprotectTracked(canvas_context);
+		canvas_context = nullptr;
+	}
+}
 
 struct PromiseRefs {
 	EventLoop* loop = nullptr;
@@ -550,6 +568,17 @@ JSValueRef TextureDestroy(
 JSValueRef QueueWriteBuffer(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
+JSValueRef CanvasFactoryCall(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef CanvasConfigure(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef CanvasUnconfigure(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef CanvasGetCurrentTexture(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef CanvasResize(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
 JSClassRef GpuClass() {
 	static const JSStaticFunction functions[] = {
 		{"requestAdapter", &GpuRequestAdapter, kJSPropertyAttributeNone},
@@ -681,6 +710,35 @@ JSClassRef QueueClass() {
 		definition.className = "GPUQueue";
 		definition.finalize = &FinalizeObject;
 		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef CanvasContextClass() {
+	static const JSStaticFunction functions[] = {
+		{"configure", &CanvasConfigure, kJSPropertyAttributeNone},
+		{"unconfigure", &CanvasUnconfigure, kJSPropertyAttributeNone},
+		{"getCurrentTexture", &CanvasGetCurrentTexture, kJSPropertyAttributeNone},
+		{"resize", &CanvasResize, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUCanvasContext";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef CanvasFactoryClass() {
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "CanvasContextFactory";
+		definition.finalize = &FinalizeObject;
+		definition.callAsFunction = &CanvasFactoryCall;
 		return JSClassCreate(&definition);
 	}();
 	return cls;
@@ -1306,6 +1364,23 @@ JSObjectRef MakeQueueObject(
 		new ObjectHolder<std::shared_ptr<QueueHolder>>(HolderKind::Queue, holder));
 	if (object == nullptr) {
 		ThrowError(context, exception, "cannot create a queue object");
+		return nullptr;
+	}
+	return object;
+}
+
+JSObjectRef MakeCanvasContextObject(
+	EventLoop& loop, const std::shared_ptr<CanvasContext>& context, JSValueRef* exception) {
+	JSContextRef ctx = loop.context();
+	auto holder = std::make_shared<CanvasContextHolder>();
+	holder->loop = &loop;
+	holder->context = context;
+	JSObjectRef object = MakeObject(
+		ctx, CanvasContextClass(),
+		new ObjectHolder<std::shared_ptr<CanvasContextHolder>>(
+			HolderKind::CanvasContext, holder));
+	if (object == nullptr) {
+		ThrowError(ctx, exception, "cannot create a canvas context object");
 		return nullptr;
 	}
 	return object;
@@ -2148,6 +2223,181 @@ JSValueRef QueueWriteBuffer(
 	return JSValueMakeUndefined(context);
 }
 
+JSValueRef CanvasFactoryCall(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<GpuHolder> holder;
+	if (!GetHolder(context, function, HolderKind::CanvasFactory, &holder, nullptr)) {
+		if (!GetHolder(context, this_object, HolderKind::CanvasFactory, &holder, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+	}
+	if (!holder->bridge || !holder->loop) {
+		ThrowError(context, exception, "the WebGPU bridge is not active");
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->canvas_context == nullptr) {
+		auto canvas = std::make_shared<CanvasContext>(holder->bridge);
+		JSObjectRef object = MakeCanvasContextObject(*holder->loop, canvas, exception);
+		if (object == nullptr) return JSValueMakeUndefined(context);
+		holder->loop->ProtectTracked(object);
+		holder->canvas_context = object;
+	}
+	return holder->canvas_context;
+}
+
+JSValueRef CanvasConfigure(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CanvasContextHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->context) {
+		ThrowError(context, exception, "the canvas context is not active");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef descriptor = ToObject(context, Arg(context, argc, argv, 0), "canvas configuration", exception);
+	if (descriptor == nullptr) return JSValueMakeUndefined(context);
+	JSValueRef device_value = nullptr;
+	if (!GetProperty(context, descriptor, "device", &device_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (device_value == nullptr || !JSValueIsObject(context, device_value)) {
+		ThrowTypeError(context, exception, "canvas configure needs a GPUDevice");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef device_object = JSValueToObject(context, device_value, exception);
+	if (device_object == nullptr) return JSValueMakeUndefined(context);
+	std::shared_ptr<DeviceHolder> device_holder;
+	if (!GetHolder(context, device_object, HolderKind::Device, &device_holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!device_holder->device) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef format_value = nullptr;
+	if (!GetProperty(context, descriptor, "format", &format_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string format_name;
+	if (IsUndefinedOrNull(context, format_value) ||
+		!ReadString(context, format_value, &format_name, exception)) {
+		if (exception == nullptr || *exception == nullptr) {
+			ThrowTypeError(context, exception, "canvas configure needs a format");
+		}
+		return JSValueMakeUndefined(context);
+	}
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (!TextureFormatFromString(format_name, &format)) {
+		ThrowTypeError(context, exception, "unknown canvas format " + format_name);
+		return JSValueMakeUndefined(context);
+	}
+	AlphaMode alpha_mode = AlphaMode::Opaque;
+	JSValueRef alpha_value = nullptr;
+	if (!GetProperty(context, descriptor, "alphaMode", &alpha_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!IsUndefinedOrNull(context, alpha_value)) {
+		std::string alpha_name;
+		if (!ReadString(context, alpha_value, &alpha_name, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (alpha_name == "opaque") alpha_mode = AlphaMode::Opaque;
+		else if (alpha_name == "premultiplied") alpha_mode = AlphaMode::Premultiplied;
+		else {
+			ThrowTypeError(context, exception, "unknown canvas alphaMode " + alpha_name);
+			return JSValueMakeUndefined(context);
+		}
+	}
+	WGPUTextureUsage usage = WGPUTextureUsage_RenderAttachment;
+	JSValueRef usage_value = nullptr;
+	if (!GetProperty(context, descriptor, "usage", &usage_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!IsUndefinedOrNull(context, usage_value)) {
+		uint32_t raw_usage = 0;
+		if (!ReadUint32(context, usage_value, "canvas usage", &raw_usage, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		usage = static_cast<WGPUTextureUsage>(raw_usage);
+	}
+	std::string error;
+	if (!holder->context->Configure(
+			device_holder->device, format, alpha_mode, usage, &error)) {
+		ThrowError(context, exception,
+			error.empty() ? std::string("cannot configure the canvas") : error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef CanvasUnconfigure(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<CanvasContextHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->context) holder->context->Unconfigure();
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef CanvasGetCurrentTexture(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<CanvasContextHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->context || !holder->loop) {
+		ThrowError(context, exception, "the canvas context is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto texture = holder->context->GetCurrentTexture(&error);
+	if (!texture) {
+		ThrowError(context, exception,
+			error.empty() ? std::string("the canvas has no current texture") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeTextureObject(*holder->loop, texture, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef CanvasResize(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CanvasContextHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->context) {
+		ThrowError(context, exception, "the canvas context is not active");
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t width = 0;
+	uint32_t height = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "canvas width", &width, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 1), "canvas height", &height, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->context->Resize(width, height, &error)) {
+		ThrowError(context, exception,
+			error.empty() ? std::string("cannot resize the canvas") : error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
 bool InstallConstants(JSContextRef context, JSValueRef* exception) {
 	const struct {
 		const char* name;
@@ -2227,6 +2477,14 @@ bool InstallWebGpuHooks(
 		return false;
 	}
 	if (!SetJsProperty(context, controls, "gpu", gpu, exception)) return false;
+	JSObjectRef factory = MakeObject(
+		context, CanvasFactoryClass(),
+		new ObjectHolder<std::shared_ptr<GpuHolder>>(HolderKind::CanvasFactory, holder));
+	if (factory == nullptr) {
+		ThrowError(context, exception, "cannot create the canvas context factory");
+		return false;
+	}
+	if (!SetJsProperty(context, controls, "createCanvasContext", factory, exception)) return false;
 	JSObjectRef global = JSContextGetGlobalObject(context);
 	JSValueRef existing_navigator = nullptr;
 	if (!GetProperty(context, global, "navigator", &existing_navigator, exception)) return false;

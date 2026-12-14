@@ -1437,6 +1437,52 @@ async function runWebGpuTests() {
 	device.onuncapturederror = null;
 	check(device.onuncapturederror === null, 'onuncapturederror null setter differs');
 
+	const canvasContext = hooks.createCanvasContext();
+	check(
+		canvasContext !== null && typeof canvasContext === 'object',
+		'createCanvasContext returned no object',
+	);
+	check(
+		hooks.createCanvasContext() === canvasContext,
+		'createCanvasContext returned a second context',
+	);
+	expectThrow(() => canvasContext.getCurrentTexture(), Error, 'not configured');
+	expectThrow(() => canvasContext.configure({ device, format: 'bogus' }), TypeError, 'format');
+	expectThrow(
+		() => canvasContext.configure({ device, format: 'rgba8unorm', alphaMode: 'bogus' }),
+		TypeError,
+		'alphaMode',
+	);
+	canvasContext.resize(64, 32);
+	canvasContext.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
+	const canvasTexture = canvasContext.getCurrentTexture();
+	check(
+		canvasTexture.width === 64 &&
+			canvasTexture.height === 32 &&
+			canvasTexture.depthOrArrayLayers === 1 &&
+			canvasTexture.format === 'rgba8unorm' &&
+			canvasTexture.usage === GPUTextureUsage.RENDER_ATTACHMENT &&
+			canvasTexture.dimension === '2d',
+		'the canvas texture does not match the configuration',
+	);
+	canvasContext.resize(96, 48);
+	const resizedCanvas = canvasContext.getCurrentTexture();
+	check(
+		resizedCanvas.width === 96 && resizedCanvas.height === 48,
+		'resizing did not update the canvas texture',
+	);
+	canvasContext.unconfigure();
+	expectThrow(() => canvasContext.getCurrentTexture(), Error, 'not configured');
+	canvasContext.resize(32, 24);
+	canvasContext.configure({ device, format: 'rgba8unorm', alphaMode: 'premultiplied' });
+	const premultipliedCanvas = canvasContext.getCurrentTexture();
+	check(
+		premultipliedCanvas.width === 32 && premultipliedCanvas.height === 24,
+		'reconfiguring the canvas failed',
+	);
+	canvasContext.unconfigure();
+	expectThrow(() => canvasContext.resize(0, 10), Error, 'positive');
+
 	const adapter2 = await gpu.requestAdapter({ featureLevel: 'compatibility' });
 	const device2 = await adapter2.requestDevice();
 	const lostInfo = device2.lost.then((info) => info);

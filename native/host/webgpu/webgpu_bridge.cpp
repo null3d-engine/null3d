@@ -372,6 +372,27 @@ void RenderPipelineCallback(
 	if (request->done) request->done(std::move(wrapped), status, {});
 }
 
+bool ToSurfaceFormat(WGPUTextureFormat format, SurfaceFormat* out) {
+	switch (format) {
+	case WGPUTextureFormat_RGBA8Unorm: *out = SurfaceFormat::Rgba8Unorm; return true;
+	case WGPUTextureFormat_RGBA8UnormSrgb: *out = SurfaceFormat::Rgba8UnormSrgb; return true;
+	case WGPUTextureFormat_BGRA8Unorm: *out = SurfaceFormat::Bgra8Unorm; return true;
+	case WGPUTextureFormat_BGRA8UnormSrgb: *out = SurfaceFormat::Bgra8UnormSrgb; return true;
+	case WGPUTextureFormat_RGBA16Float: *out = SurfaceFormat::Rgba16Float; return true;
+	case WGPUTextureFormat_RGB10A2Unorm: *out = SurfaceFormat::Rgb10a2Unorm; return true;
+	default: return false;
+	}
+}
+
+WGPUCompositeAlphaMode ToCompositeAlpha(AlphaMode mode) {
+	switch (mode) {
+	case AlphaMode::Opaque: return WGPUCompositeAlphaMode_Opaque;
+	case AlphaMode::Premultiplied: return WGPUCompositeAlphaMode_Premultiplied;
+	case AlphaMode::Unpremultiplied: return WGPUCompositeAlphaMode_Unpremultiplied;
+	}
+	return WGPUCompositeAlphaMode_Auto;
+}
+
 } // namespace
 
 const char* FeatureNameString(WGPUFeatureName feature) {
@@ -1007,6 +1028,226 @@ TextureView::~TextureView() {
 		wgpuTextureViewRelease(handle_);
 		handle_ = nullptr;
 	}
+}
+
+CanvasContext::CanvasContext(std::shared_ptr<Bridge> bridge) : bridge_(std::move(bridge)) {}
+
+CanvasContext::~CanvasContext() {
+	Unconfigure();
+}
+
+bool CanvasContext::ApplyConfiguration(std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!device_) {
+		if (error != nullptr) *error = "canvas context has no device";
+		return false;
+	}
+	if (width_ == 0 || height_ == 0) {
+		if (error != nullptr) *error = "canvas size must be positive";
+		return false;
+	}
+	SurfaceFormat platform_format = SurfaceFormat::Rgba8Unorm;
+	if (!ToSurfaceFormat(format_, &platform_format)) {
+		if (error != nullptr) *error = "the canvas format is not supported by the platform surface";
+		return false;
+	}
+	SurfaceConfiguration platform_config;
+	platform_config.width = width_;
+	platform_config.height = height_;
+	platform_config.format = platform_format;
+	platform_config.alpha_mode = alpha_mode_;
+	if (!bridge_->platform().ConfigureSurface(platform_config, error)) return false;
+	WGPUSurface surface = bridge_->EnsureSurface();
+	if (surface == nullptr) {
+		if (bridge_->platform().NativeSurfaceHandle().kind != SurfaceHandleKind::None) {
+			if (error != nullptr) {
+				*error = "cannot create a Dawn surface for the platform's native window";
+			}
+			return false;
+		}
+		TextureDescriptor descriptor;
+		descriptor.label = "canvas texture";
+		descriptor.width = width_;
+		descriptor.height = height_;
+		descriptor.depth_or_array_layers = 1;
+		descriptor.format = format_;
+		descriptor.usage = usage_;
+		descriptor.sample_count = 1;
+		descriptor.mip_level_count = 1;
+		descriptor.dimension = WGPUTextureDimension_2D;
+		offscreen_ = device_->CreateTexture(descriptor, error);
+		if (!offscreen_) return false;
+		surface_configured_ = false;
+		configured_ = true;
+		return true;
+	}
+	if (surface_configured_) {
+		wgpuSurfaceUnconfigure(surface);
+		surface_configured_ = false;
+	}
+	WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
+	if (!device_->adapter() ||
+		wgpuSurfaceGetCapabilities(surface, device_->adapter()->handle(), &capabilities) !=
+			WGPUStatus_Success) {
+		if (error != nullptr) *error = "cannot query the platform surface capabilities";
+		return false;
+	}
+	bool format_ok = false;
+	for (size_t i = 0; i < capabilities.formatCount; ++i) {
+		if (capabilities.formats[i] == format_) format_ok = true;
+	}
+	if (!format_ok) {
+		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+		if (error != nullptr) *error = "the platform surface does not offer the canvas format";
+		return false;
+	}
+	if ((capabilities.usages & usage_) != usage_) {
+		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+		if (error != nullptr) *error = "the platform surface does not offer the requested usage";
+		return false;
+	}
+	const WGPUCompositeAlphaMode requested = ToCompositeAlpha(alpha_mode_);
+	WGPUCompositeAlphaMode alpha = requested;
+	bool alpha_ok = false;
+	for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
+		if (capabilities.alphaModes[i] == requested) alpha_ok = true;
+	}
+	if (!alpha_ok) {
+		for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
+			if (capabilities.alphaModes[i] == WGPUCompositeAlphaMode_Auto) {
+				alpha = WGPUCompositeAlphaMode_Auto;
+				alpha_ok = true;
+			}
+		}
+	}
+	if (!alpha_ok && capabilities.alphaModeCount > 0) {
+		alpha = capabilities.alphaModes[0];
+		alpha_ok = true;
+	}
+	if (!alpha_ok) {
+		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+		if (error != nullptr) *error = "the platform surface offers no alpha mode";
+		return false;
+	}
+	WGPUPresentMode present = WGPUPresentMode_Fifo;
+	bool present_ok = false;
+	for (size_t i = 0; i < capabilities.presentModeCount; ++i) {
+		if (capabilities.presentModes[i] == WGPUPresentMode_Fifo) present_ok = true;
+	}
+	if (!present_ok && capabilities.presentModeCount > 0) {
+		present = capabilities.presentModes[0];
+	}
+	wgpuSurfaceCapabilitiesFreeMembers(capabilities);
+	WGPUSurfaceConfiguration configuration = WGPU_SURFACE_CONFIGURATION_INIT;
+	configuration.device = device_->handle();
+	configuration.format = format_;
+	configuration.usage = usage_;
+	configuration.width = width_;
+	configuration.height = height_;
+	configuration.alphaMode = alpha;
+	configuration.presentMode = present;
+	wgpuSurfaceConfigure(surface, &configuration);
+	offscreen_.reset();
+	surface_configured_ = true;
+	configured_ = true;
+	return true;
+}
+
+bool CanvasContext::Resize(uint32_t width, uint32_t height, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (width == 0 || height == 0) {
+		if (error != nullptr) *error = "canvas size must be positive";
+		return false;
+	}
+	if (width == width_ && height == height_) return true;
+	width_ = width;
+	height_ = height;
+	if (!configured_) return true;
+	return ApplyConfiguration(error);
+}
+
+bool CanvasContext::Configure(
+	const std::shared_ptr<Device>& device, WGPUTextureFormat format, AlphaMode alpha_mode,
+	WGPUTextureUsage usage, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!device) {
+		if (error != nullptr) *error = "canvas configure needs a device";
+		return false;
+	}
+	if (format == WGPUTextureFormat_Undefined) {
+		if (error != nullptr) *error = "canvas configure needs a format";
+		return false;
+	}
+	if (usage == WGPUTextureUsage_None) {
+		if (error != nullptr) *error = "canvas configure needs a texture usage";
+		return false;
+	}
+	Unconfigure();
+	device_ = device;
+	format_ = format;
+	alpha_mode_ = alpha_mode;
+	usage_ = usage;
+	if (!ApplyConfiguration(error)) {
+		device_.reset();
+		configured_ = false;
+		return false;
+	}
+	return true;
+}
+
+void CanvasContext::Unconfigure() {
+	if (surface_configured_ && bridge_) {
+		WGPUSurface surface = bridge_->surface();
+		if (surface != nullptr) wgpuSurfaceUnconfigure(surface);
+	}
+	offscreen_.reset();
+	device_.reset();
+	configured_ = false;
+	surface_configured_ = false;
+}
+
+std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!configured_ || !device_) {
+		if (error != nullptr) *error = "the canvas context is not configured";
+		return nullptr;
+	}
+	if (surface_configured_) {
+		WGPUSurface surface = bridge_->surface();
+		if (surface == nullptr) {
+			if (error != nullptr) *error = "the platform surface is not available";
+			return nullptr;
+		}
+		WGPUSurfaceTexture surface_texture = WGPU_SURFACE_TEXTURE_INIT;
+		wgpuSurfaceGetCurrentTexture(surface, &surface_texture);
+		const bool ok =
+			surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
+			surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal;
+		if (!ok || surface_texture.texture == nullptr) {
+			if (surface_texture.texture != nullptr) wgpuTextureRelease(surface_texture.texture);
+			if (error != nullptr) {
+				*error = "the platform surface gave no current texture, status " +
+					std::to_string(static_cast<unsigned>(surface_texture.status));
+			}
+			return nullptr;
+		}
+		TextureDescriptor descriptor;
+		descriptor.label = "canvas texture";
+		descriptor.width = width_;
+		descriptor.height = height_;
+		descriptor.depth_or_array_layers = 1;
+		descriptor.format = format_;
+		descriptor.usage = usage_;
+		descriptor.sample_count = 1;
+		descriptor.mip_level_count = 1;
+		descriptor.dimension = WGPUTextureDimension_2D;
+		return std::make_shared<Texture>(device_, surface_texture.texture, descriptor);
+	}
+	if (!offscreen_) {
+		if (error != nullptr) *error = "the canvas has no offscreen texture";
+		return nullptr;
+	}
+	return offscreen_;
 }
 
 ShaderModule::ShaderModule(
