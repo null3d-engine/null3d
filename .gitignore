@@ -40,6 +40,15 @@ tools/fixtures/*/Cargo.lock
 # Working copies of parallel helpers
 .claude/worktrees/
 
+# The live Creek app's generated native sketch build
+platforms/android/live/src/main/assets/assets/
+platforms/android/live/src/main/assets/native/
+platforms/android/live/src/main/assets/samples/
+platforms/android/live/src/main/assets/sketch.js
+platforms/android/live/src/main/assets/worker.js
+platforms/android/live/src/main/assets/null3d-native.json
+platforms/android/live/src/main/assets/null3d-third-party-notices.txt
+
 # Generated files, which `bun install`, the git hooks and `bun run docs` write (tools/lib/generated.ts,
 # D-105). Written pages link to them.
 .claude/skills/

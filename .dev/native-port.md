@@ -319,8 +319,9 @@ arm64 only. The x86_64 library is built and checked for alignment, but no device
 
 ### The Android platform layer
 
-`platforms/android/` holds a Gradle project with two modules: `:lib` builds the AAR, and `:app`
-builds the smoke app. The `:lib` CMake build compiles the shared host from `native/host/`,
+`platforms/android/` holds a Gradle project with three modules: `:lib` builds the AAR, `:app`
+builds the smoke app, and `:live` runs the built Creek script on the window surface. The `:lib`
+CMake build compiles the shared host from `native/host/`,
 including its WebGPU binding, with the Android platform in `platforms/android/lib/src/main/cpp/`
 and its JNI layer. It links `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.so` and
 `libnull3d_decoders.a`, and packages the NDK's `libc++_shared.so`.
@@ -352,6 +353,16 @@ through pause. It also checks the Java input event and the paused surface and fr
 script requests a WebGPU adapter and device through the platform's native window surface, writes a
 buffer and reads it back, clears a canvas frame and presents it, and reads back an offscreen render
 target. It checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
+
+`platforms/android/live/` builds a second app that runs the live engine's sketch on the window
+surface. It loads `prelude.js` to supply the page globals over the host hooks, `sketch.js` to
+register the built sketch, and `boot.js` to start `createEngine` and log the first frame. The
+generated sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
+`target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
+`:live:assembleDebug` Gradle task with the library properties above. It logs
+`NULL3D_CREEK_FRAME_OK` with the surface size after the first frame, or `NULL3D_CREEK_FAIL` with
+the error. The app is the A1 integration harness until the TypeScript host supplies the native page
+bootstrap.
 
 The Android platform provides:
 
