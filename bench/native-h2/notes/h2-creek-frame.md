@@ -136,6 +136,23 @@ from an S24 driver defect. Their records are `results/galaxys24-app-run.json`,
 `results/galaxys24-app-run-2.json`, `results/galaxys24-app-log.txt` and
 `results/galaxys24-app-log-2.txt`.
 
+Two options remain for the owner. Neither starts until the owner decides, and neither widens the
+current limits after seeing the result.
+
+- **Option A: a new recorded frame.** Choose a new recorded frame where the emulator and Pixel 9
+  agree more closely, then restart the plan's five steps for that frame: record it, make both
+  references, write the new limits and run the controls before the S24 run, and run the S24 app.
+  The S24 result must be a class-A picture that passes the unchanged checks. D-478 repeatability
+  applies: a second class-A run or a logged RGBA hash equal to a judged class-A picture. The
+  non-builder person look applies, and this note and the plan state for A0 must be updated.
+- **Option B: a formal rule decision.** Record a formal decision for an independent new rule for
+  phones without a browser reference. After the decision, write the new limits file and run the
+  controls before the S24 run, then rerun the S24 app. The S24 result must be class A and pass the
+  new rule's checks, with D-478 repeatability and the non-builder person look, followed by updates
+  to this note, D-478 if needed, and the plan state for A0.
+
+The current limits file and the two refused S24 records stay as they are.
+
 ## Where the reference comes from
 
 The reference is a screenshot of the page in Chrome on this computer, with no recorder
