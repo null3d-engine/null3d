@@ -68,7 +68,6 @@ const webgpu = (storageBindingBytes: number): CoreDevice => ({
 	derivedCache: true,
 	occlusionBuffer: 0,
 	occlusionCheck: true,
-	recordsShaders: false,
 });
 
 /** What the WebGL2 probe finds of a format that the device does not draw into. */
@@ -131,7 +130,6 @@ const PLAIN: DeviceOptions = {
 	derivedCache: true,
 	occlusionBuffer: undefined,
 	occlusionCheck: true,
-	permutations: undefined,
 };
 
 /** The scene color format on a tier for a page with the plain options and these changes. */

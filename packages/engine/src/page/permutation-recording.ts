@@ -5,6 +5,8 @@
 // time. The words found so far go on a global of their own while the page runs, so a tool can wait
 // for a live page's set to stop growing without taking a partial set for the answer.
 
+import { PERMUTATION_UPSCALE } from '../generated/gpu';
+
 /** The thread that draws in this mode: a worker, the sketch worker, or the page itself. */
 export type DrawingThread = 'render' | 'sketch' | 'page';
 
@@ -44,10 +46,16 @@ export class PermutationRecording {
 		if (this.add(word)) window.__null3dPermutationsHeard = this.sorted();
 	}
 
-	/** Adds a word, and says whether it was new. */
+	/**
+	 * Adds a word, and says whether it was new. The build that scales the picture up to the canvas
+	 * joins the first word. The governor lowers the render scale on phones and tablets, so a page
+	 * recorded on a desktop may never ask for that build, and one list serves every device. A
+	 * recording that heard no word stays empty, so its tool sees that it judged nothing.
+	 */
 	private add(word: number): boolean {
 		const held = this.words.has(word >>> 0);
 		this.words.add(word >>> 0);
+		this.words.add(PERMUTATION_UPSCALE);
 		return !held;
 	}
 

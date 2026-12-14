@@ -231,11 +231,6 @@ export interface CoreDevice {
 	occlusionBuffer: number;
 	/** False to hold GPU occlusion culling's passes on in every frame, without its check. */
 	occlusionCheck: boolean;
-	/**
-	 * True while the page records its shader list: the frames then draw both with the passes that
-	 * scale the picture and without them, so one list serves the devices that draw either way.
-	 */
-	recordsShaders: boolean;
 }
 
 /**
@@ -293,7 +288,6 @@ export type DeviceOptions = Pick<
 	| 'derivedCache'
 	| 'occlusionBuffer'
 	| 'occlusionCheck'
-	| 'permutations'
 > & {
 	/** The anti-aliasing mode. */
 	antialias: AntialiasMode;
@@ -547,7 +541,6 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		derivedCache: options.derivedCache,
 		occlusionBuffer: options.occlusionBuffer ?? 0,
 		occlusionCheck: options.occlusionCheck,
-		recordsShaders: options.permutations === 'record',
 	};
 	if (tier !== 'webgl2') {
 		return {

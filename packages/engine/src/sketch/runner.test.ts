@@ -767,7 +767,6 @@ async function start(
 				derivedCache: true,
 				occlusionBuffer: 0,
 				occlusionCheck: true,
-				recordsShaders: false,
 				...device,
 			},
 			loadFrames,
@@ -2535,74 +2534,6 @@ describe('SketchRunner', () => {
 			true,
 		]);
 		expect(scaled.calls.find((call) => call[0] === 'recordFrame')?.[4]).toBe(750);
-	});
-
-	describe('while the page records its shader list', () => {
-		/** The scaling and the render scale that each recorded frame draws with. */
-		const drawn = (calls: readonly (readonly unknown[])[]) => {
-			let scaling: unknown;
-			return calls.flatMap((call) => {
-				if (call[0] === 'setRenderScaling') scaling = call[1];
-				return call[0] === 'recordFrame' ? [[scaling, call[4]]] : [];
-			});
-		};
-		const device = { recordsShaders: true };
-
-		it.each([true, false])(
-			'draws a held page both ways, with the governor set to %p',
-			async (governor) => {
-				const { calls } = await start(
-					({ quality }) => {
-						quality.set({ minRenderScale: 0.5, maxRenderScale: 1, governor });
-						return {};
-					},
-					undefined,
-					{ holdSeconds: 0, device },
-				);
-				expect(drawn(calls)).toEqual([
-					[false, 1000],
-					[true, 500],
-				]);
-			},
-		);
-
-		it('draws a held page one way where no device draws the other', async () => {
-			for (const [scales, range] of [
-				[false, { minRenderScale: 1, maxRenderScale: 1 }],
-				[true, { minRenderScale: 0.5, maxRenderScale: 0.75, governor: false }],
-			] as const) {
-				const { calls } = await start(
-					({ quality }) => {
-						quality.set(range);
-						return {};
-					},
-					undefined,
-					{ holdSeconds: 0, device },
-				);
-				expect(drawn(calls)).toEqual([[scales, range.maxRenderScale * 1000]]);
-			}
-		});
-
-		it('takes turns on a live page', async () => {
-			const { runner, calls } = await start(
-				({ quality }) => {
-					quality.set({ minRenderScale: 0.5, maxRenderScale: 1, governor: false });
-					return {};
-				},
-				undefined,
-				{ device },
-			);
-			const clock = spyOn(performance, 'now');
-			try {
-				for (const now of [0, 100, 600, 700, 1100]) {
-					clock.mockReturnValue(now);
-					runner.step(now);
-				}
-			} finally {
-				clock.mockRestore();
-			}
-			expect(drawn(calls).map(([scaling]) => scaling)).toEqual([false, false, true, true, false]);
-		});
 	});
 
 	it('tells a held sketch that no reduced motion is asked for, and of no change, whatever the page reports', async () => {

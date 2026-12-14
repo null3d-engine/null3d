@@ -261,7 +261,8 @@ export interface Quality {
 	 * The render scale that the engine draws the scene at: the part of the canvas's width and
 	 * height, from `minRenderScale` to `maxRenderScale`. The engine lowers it when frames take too
 	 * long and raises it again when they have time to spare. A change of the range applies to the
-	 * frame being drawn.
+	 * frame being drawn. The first change below the whole canvas draws the whole canvas for a few
+	 * frames more, until the engine has built the shader that scales the picture up.
 	 */
 	readonly renderScale: number;
 	/**
