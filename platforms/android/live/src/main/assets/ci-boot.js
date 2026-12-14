@@ -7,6 +7,23 @@
 			return String(value) + '\n' + value.stack;
 		return String(value);
 	};
+	const fail = (label, value) => {
+		const text = format(value);
+		if (!globalThis.__null3dCiError) globalThis.__null3dCiError = text;
+		console.error(label + ' ' + text);
+	};
+	const originalWarn = console.warn;
+	console.warn = (...args) => {
+		originalWarn.apply(console, args);
+		const text = args.map(format).join(' ');
+		if (
+			text.includes('asks for the permutation word') ||
+			text.includes('needs a shader file that did not load') ||
+			text.includes('did not load its script')
+		) {
+			fail('NULL3D_CI_WARN_FAIL', text);
+		}
+	};
 	try {
 		const createEngine = globalThis.Null3dSketch && globalThis.Null3dSketch.createEngine;
 		if (typeof createEngine !== 'function')
@@ -19,21 +36,26 @@
 			sketch: 'https://appassets.androidplatform.net/sketch.js',
 			preset: 'low',
 			input: false,
-			onSketchError: (error) => console.error('NULL3D_CI_SKETCH_ERROR ' + format(error)),
+			onSketchError: (error) => fail('NULL3D_CI_SKETCH_ERROR', error),
+			onWorkerRetry: (role, script) =>
+				fail('NULL3D_CI_WORKER_RETRY', `the ${role} worker did not load its script at ${script}`),
 		});
 		await engine.firstFrame;
-		console.info(
-			'NULL3D_CI_FIRST_FRAME canvas=' +
-				canvas.width +
-				'x' +
-				canvas.height +
-				' tier=' +
-				engine.capabilities.tier,
-		);
-		globalThis.__null3dCiFrame = true;
+		const width = Number(canvas.width);
+		const height = Number(canvas.height);
+		const tier = String(engine.capabilities.tier);
+		console.info(`NULL3D_CI_FIRST_FRAME canvas=${width}x${height} tier=${tier}`);
+		if (width !== 320 || height !== 180)
+			throw new Error(`the sketch canvas is ${width}x${height}, expected 320x180`);
+		if (tier !== 'webgpu' && tier !== 'webgpu-compat')
+			throw new Error(`the sketch drew on ${tier}, expected WebGPU`);
+		const missing = globalThis.__null3dMissingWords;
+		if (Array.isArray(missing) && missing.length > 0)
+			throw new Error('the shader list lacks permutation words: ' + missing.join(', '));
+		if (globalThis.__null3dCiError) throw new Error(String(globalThis.__null3dCiError));
+		globalThis.__null3dCiFrame = { width, height, tier };
 	} catch (error) {
-		const text = format(error);
-		console.error('NULL3D_CI_BOOT_FAIL ' + text);
-		globalThis.__null3dCiError = text;
+		if (!globalThis.__null3dCiError) globalThis.__null3dCiError = format(error);
+		console.error('NULL3D_CI_BOOT_FAIL ' + format(error));
 	}
 })();

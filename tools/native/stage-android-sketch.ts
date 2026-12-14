@@ -9,18 +9,7 @@ import { join, relative, resolve } from 'node:path';
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_SOURCE = join(ROOT, 'target/native/ci');
 const DEFAULT_DEST = join(ROOT, 'platforms/android/live/src/main/assets');
-const GENERATED = [
-	'sketch.js',
-	'worker.js',
-	'sketch.js.map',
-	'worker.js.map',
-	'assets',
-	'native',
-	'samples',
-	'tests',
-	'null3d-native.json',
-	'null3d-third-party-notices.txt',
-];
+const APP_FILES = new Set(['boot.js', 'ci-boot.js', '.gitignore']);
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string): string => {
@@ -40,10 +29,15 @@ const built = JSON.parse(readFileSync(manifest, 'utf8')) as { sketch?: string; a
 if (built.sketch !== 'sketch.js' || !Array.isArray(built.assets))
 	throw new Error(`${manifest} is not a native sketch build`);
 if (!existsSync(dest)) mkdirSync(dest, { recursive: true });
-for (const name of GENERATED) rmSync(join(dest, name), { recursive: true, force: true });
+for (const entry of readdirSync(dest)) {
+	if (APP_FILES.has(entry)) continue;
+	rmSync(join(dest, entry), { recursive: true, force: true });
+}
 let copied = 0;
-for (const entry of readdirSync(source, { withFileTypes: true })) {
-	cpSync(join(source, entry.name), join(dest, entry.name), { recursive: true });
+for (const entry of readdirSync(source)) {
+	if (APP_FILES.has(entry))
+		throw new Error(`the sketch build holds ${entry}, which the app keeps as its own file`);
+	cpSync(join(source, entry), join(dest, entry), { recursive: true });
 	copied++;
 }
 console.log(`Staged ${copied} entries from ${relative(ROOT, source)} into ${relative(ROOT, dest)}`);

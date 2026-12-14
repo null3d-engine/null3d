@@ -24,7 +24,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private static final String TAG = "Null3DCi";
     private static final int WIDTH = 320;
     private static final int HEIGHT = 180;
-    private static final long TIMEOUT_MS = 120_000;
+    private static final long TIMEOUT_MS = 90_000;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -34,6 +34,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private boolean destroyed;
     private boolean activityPaused;
     private boolean hostPaused;
+    private boolean surfaceAttached;
     private volatile boolean stopping;
     private final Runnable startCi = this::startPendingCi;
 
@@ -58,6 +59,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                 current.pause();
                 hostPaused = true;
             }
+            surfaceAttached = false;
         }
         super.onPause();
     }
@@ -69,9 +71,25 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             activityPaused = false;
             if (destroyed) return;
             final NativeHost current = host;
-            if (current != null && surface != null && surface.isValid() && hostPaused) {
-                current.resume();
-                hostPaused = false;
+            if (current == null) {
+                if (surface != null && surface.isValid()) {
+                    handler.removeCallbacks(startCi);
+                    handler.post(startCi);
+                }
+                return;
+            }
+            if (surface != null && surface.isValid()) {
+                if (hostPaused) {
+                    current.resume();
+                    hostPaused = false;
+                }
+                if (!surfaceAttached) {
+                    surfaceAttached = attachAndConfigureLocked(current, surface);
+                }
+            } else if (!hostPaused) {
+                current.pause();
+                hostPaused = true;
+                surfaceAttached = false;
             }
         }
     }
@@ -87,6 +105,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             host = null;
             surface = null;
             hostPaused = true;
+            surfaceAttached = false;
         }
         super.onDestroy();
         if (closing != null) {
@@ -105,21 +124,39 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (width <= 0 || height <= 0) return;
         final Surface changed = holder.getSurface();
-        if (changed == null || !changed.isValid()) return;
+        if (changed == null) return;
         synchronized (hostLock) {
             if (destroyed) return;
-            if (host == null) {
-                surface = changed;
+            surface = changed;
+            final NativeHost current = host;
+            if (current == null) {
                 if (!activityPaused) {
                     handler.removeCallbacks(startCi);
                     handler.postDelayed(startCi, 200);
                 }
                 return;
             }
-            if (activityPaused) return;
-            if (!host.configureSurface(WIDTH, HEIGHT, false)) {
-                Log.w(TAG, "NULL3D_CI_CONFIGURE_FAIL width=" + WIDTH + " height=" + HEIGHT);
+            if (activityPaused) {
+                if (!hostPaused) {
+                    current.pause();
+                    hostPaused = true;
+                }
+                surfaceAttached = false;
+                return;
+            }
+            if (hostPaused) {
+                current.resume();
+                hostPaused = false;
+            }
+            if (surfaceAttached) {
+                if (!current.configureSurface(WIDTH, HEIGHT, false)) {
+                    Log.w(TAG, "NULL3D_CI_CONFIGURE_FAIL width=" + WIDTH + " height=" + HEIGHT);
+                    surfaceAttached = attachAndConfigureLocked(current, changed);
+                }
+            } else {
+                surfaceAttached = attachAndConfigureLocked(current, changed);
             }
         }
     }
@@ -134,6 +171,25 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                 current.pause();
                 hostPaused = true;
             }
+            surfaceAttached = false;
+        }
+    }
+
+    private boolean attachAndConfigureLocked(NativeHost current, Surface target) {
+        if (target == null || !target.isValid()) return false;
+        try {
+            if (!current.attachSurface(target)) {
+                Log.w(TAG, "NULL3D_CI_ATTACH_FAIL");
+                return false;
+            }
+            if (!current.configureSurface(WIDTH, HEIGHT, false)) {
+                Log.w(TAG, "NULL3D_CI_CONFIGURE_FAIL width=" + WIDTH + " height=" + HEIGHT);
+                return false;
+            }
+            return true;
+        } catch (Throwable failure) {
+            Log.w(TAG, "NULL3D_CI_SURFACE_FAIL: " + Log.getStackTraceString(failure));
+            return false;
         }
     }
 
@@ -147,25 +203,32 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
 
     private void runCi() {
         NativeHost created = null;
+        boolean assigned = false;
         final long started = SystemClock.elapsedRealtime();
         try {
             synchronized (hostLock) {
-                if (destroyed || surface == null || !surface.isValid()) {
-                    STARTED.compareAndSet(true, false);
+                if (destroyed || activityPaused || surface == null || !surface.isValid()) {
+                    if (!destroyed) STARTED.compareAndSet(true, false);
                     return;
                 }
             }
+            Log.i(TAG, "NULL3D_CI_RUN_START");
             created = new NativeHost(getApplicationContext().getAssets());
             synchronized (hostLock) {
                 if (destroyed) return;
                 host = created;
+                assigned = true;
                 if (activityPaused || surface == null || !surface.isValid()) {
                     created.pause();
                     hostPaused = true;
-                    return;
+                    surfaceAttached = false;
+                } else {
+                    if (!attachAndConfigureLocked(created, surface)) {
+                        throw new IllegalStateException("cannot attach or configure the surface");
+                    }
+                    hostPaused = false;
+                    surfaceAttached = true;
                 }
-                check(created.attachSurface(surface), "attachSurface failed");
-                check(created.configureSurface(WIDTH, HEIGHT, false), "configureSurface failed");
             }
             String error = created.runScript(
                     "globalThis.__null3dSurface = { width: " + WIDTH + ", height: " + HEIGHT + " };",
@@ -178,22 +241,28 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             waitForFlag(
                     created,
                     "if (globalThis.__null3dCiError) throw new Error('CIERR: ' + globalThis.__null3dCiError);\n"
-                            + "if (globalThis.__null3dCiFrame !== true) throw new Error('PENDING');",
+                            + "var ci = globalThis.__null3dCiFrame;\n"
+                            + "if (!ci) throw new Error('PENDING');\n"
+                            + "if (ci.width !== " + WIDTH + " || ci.height !== " + HEIGHT
+                            + ") throw new Error('CIERR: canvas ' + ci.width + 'x' + ci.height + ' does not match " + WIDTH + "x" + HEIGHT + "');\n"
+                            + "if (ci.tier !== 'webgpu' && ci.tier !== 'webgpu-compat') throw new Error('CIERR: tier ' + ci.tier + ' is not WebGPU');",
                     TIMEOUT_MS,
                     "the CI sketch drew no first frame");
             final long elapsed = SystemClock.elapsedRealtime() - started;
-            Log.i(TAG, "NULL3D_CI_FRAME_OK width=" + WIDTH + " height=" + HEIGHT + " ms=" + elapsed);
+            Log.i(TAG, "NULL3D_CI_FRAME_OK ms=" + elapsed);
         } catch (Throwable failure) {
             if (!stopping) Log.e(TAG, "NULL3D_CI_FAIL: " + Log.getStackTraceString(failure));
         } finally {
             if (created != null) {
-                boolean closeHere;
+                boolean closeHere = false;
                 synchronized (hostLock) {
-                    if (host == created) {
-                        host = null;
-                        closeHere = true;
+                    if (assigned) {
+                        if (host == created) {
+                            host = null;
+                            closeHere = true;
+                        }
                     } else {
-                        closeHere = host == null;
+                        closeHere = true;
                     }
                 }
                 if (closeHere) {

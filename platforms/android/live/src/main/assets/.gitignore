@@ -1,0 +1,5 @@
+# Generated sketch assets; the live app's own files stay tracked.
+*
+!boot.js
+!ci-boot.js
+!.gitignore
