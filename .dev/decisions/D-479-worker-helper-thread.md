@@ -1,12 +1,13 @@
 # D-479: Keep the helper thread for the web build's workers
 
-Status: decided for A1. Built: the native host's helper-thread worker, the test-only inline mode and
-the live load probe. Pending: a phone run of the load frame test. The helper thread remains the
-default, and the inline switch stays off unless a test sets it.
+Status: decided for A1. Built: the native host's helper-thread worker, the test-only inline mode with
+frame delivery, the load probe and the steady probe. Pending: a phone run of the load and steady
+frame tests. The helper thread remains the default, and the inline switch stays off unless a test
+sets it.
 
-Summary: On the host-GPU emulator, inline Creek loading had 102 frame stalls of at least 50 ms
-against 40 with the helper thread, and took 60.4 s to settle against 44.2 s. The longest single
-callback interval was 1.79 s inline against 3.31 s helper, but both were dominated by the emulator's
+Summary: On the host-GPU emulator, inline Creek loading had 113 frame stalls of at least 50 ms
+against 41 with the helper thread, took 65.9 s to settle against 43.8 s, and had a longest callback
+interval of 3.21 s against 2.73 s. Slow frames in both modes were dominated by the emulator's
 draw-list replay CPU time. Keep the helper thread for the web build's workers.
 
 ## Question
@@ -26,34 +27,40 @@ host-GPU emulator's draw-list replay takes much of each slow frame. The load's f
 
 | Measure | Helper thread (default) | Inline fallback | Device and method |
 | --- | ---: | ---: | --- |
-| Longest frame callback interval | 3313.916 ms at 12,267 ms | 1788.947 ms at 31,814 ms | 960 x 540, density 160, Low, single build |
-| Mean / p50 / p95 / p99 callback interval | 297.023 / 16.636 / 1397.928 / 2707.619 ms | 251.649 / 13.051 / 1026.710 / 1415.965 ms | Same probe |
-| Stalls >= 50 / 100 / 250 ms | 40 / 39 / 35 | 102 / 100 / 94 | Same probe |
-| Frames in load and load duration | 145 frames, 44.170 s | 236 frames, 60.411 s | Same probe |
-| First frame | 5726.594 ms | 5570.513 ms | Same probe |
-| Engine slow frames in load (> 50 ms) | 20 | 55 | `engine.measure(100, { slowMs: 50 })` |
-| Longest engine presented frame interval in load | 4033.525 ms | 2717.986 ms | Same measure |
-| Longest main-thread CPU busy frame in load | 2039.108 ms | 1287.473 ms | Same measure |
-| Main-thread CPU busy time median / p95 / max over 100 s | 1057.200 / 1392.853 / 2039.108 ms | 545.713 / 1044.169 / 1287.473 ms | Same measure |
-| GPU time median / max over 100 s | 14.287 / 17.629 ms | 13.500 / 18.678 ms | Same measure |
+| Startup to first callback | 11.168 ms | 22.805 ms | 960 x 540, density 160, Low, single build |
+| Longest frame callback interval | 2727.916 ms at 10,346 ms | 3214.384 ms at 38,104 ms | Same probe, intervals only |
+| Mean / p50 / p95 / p99 callback interval | 297.849 / 16.699 / 1512.585 / 2111.509 ms | 246.854 / 11.908 / 914.891 / 1342.721 ms | Same probe |
+| Stalls >= 50 / 100 / 250 ms | 41 / 41 / 35 | 113 / 112 / 101 | Same probe |
+| Frame intervals and load duration | 143 intervals, 43.776 s | 263 intervals, 65.906 s | Same probe |
+| First frame | 4339.072 ms | 5631.356 ms | Same probe |
+| Ready | 43,774.634 ms | 65,905.704 ms | Same probe |
+| Engine slow frames in load (> 50 ms) | 22 | 64 | `engine.measure(100, { slowMs: 50 })` |
+| Longest engine presented frame interval in load | 4032.860 ms | 2733.427 ms | Same measure |
+| Longest main-thread CPU busy frame in load | 1967.005 ms | 1088.483 ms | Same measure |
+| Main-thread CPU busy time median / p95 / max over 100 s | 1097.215 / 1518.205 / 1967.005 ms | 548.021 / 1086.115 / 1423.288 ms | Same measure |
+| GPU time median / max over 100 s | 15.204 / 18.285 ms | 10.093 / 17.760 ms | Same measure |
 
 The emulator's draw-list replay took almost all of each slow frame's main-thread busy time in both
-modes: the highest busy frame was 2038 ms of replay in helper and 1286 ms of replay in inline.
-That emulator cost, not the worker mode, set the longest callback intervals. Inline added 62 stalls
-at or above 50 ms and 16.2 s to the load.
+modes: the highest busy frames had 1965.992 ms of replay of 1967.005 ms busy in helper and
+1087.358 ms of replay of 1088.483 ms busy in inline. That emulator cost made every presented frame
+slow, but the callback probe measured only intervals between callbacks, separate from startup. The
+helper thread had the shorter longest interval, fewer stalls and shorter load; inline added 72
+stalls at or above 50 ms and 22.1 s to the load.
 
 How the data was produced: the arm64 live app at source commit
-`4feb3ad8e54684b4e9573c40682467ad2a39ebe0` (APK SHA-256
-`850c318009380255eb90de6ca25a4d880762ed1c90a8737718ac3872e0ee7e26`) ran on the `h2-jsc-16k`
+`ed3093847a9235a25714ce2f4fd5b300a2f2be33` (APK SHA-256
+`dd6db58193556cf9a0f763c5cff2747824b5a02f8fa1ddcfc88429a221c016b8`) ran on the `h2-jsc-16k`
 16 KiB Android 16 emulator with `-gpu host -memory 6144 -no-window -no-audio -no-boot-anim
 -no-snapshot -read-only -port 5582`, `wm size 960x540` and `wm density 160`. The helper run used
 `adb -s emulator-5582 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez load_probe
 true`; the inline run added `--ez inline_workers true`. The probe measured animation frame callback
-intervals from before `createEngine` until `engine.settled` and the 500 ms settle wait. The engine
-measure started after `createEngine` resolved and ran for 100 s with `slowMs: 50`; the load slow
-frames are those that ended before the settle time. The logs and parsed figures are
-`live-load-helper-log.txt`, `live-load-inline-log.txt` and `live-load-frames.json` in
-`bench/native-h2/creek-frame/results/`. No phone has run this test.
+intervals from before `createEngine` until `engine.settled` and the 500 ms settle wait; the startup
+to the first callback is logged separately. The engine measure started after `createEngine`
+resolved and ran for 100 s with `slowMs: 50`; the load slow frames are those that ended before the
+settle time. The logs and parsed figures are `live-load-helper-log.txt`,
+`live-load-inline-log.txt` and `live-load-frames.json` in `bench/native-h2/creek-frame/results/`. The
+inline worker registers with the frame hub, so its `requestFrame` callbacks are delivered and the
+timed frames exercise that path. No phone has run this test.
 
 ## Look
 
@@ -62,16 +69,14 @@ Both modes draw the same Creek scene with the same picture. There is no look dif
 ## Decision
 
 Keep the helper thread as the way the native host runs the web build's workers. Inline fallback is
-rejected because it does not meet the rule: it tripled the stall count at 50 ms and added 16.2 s to
-the load. The longest callback interval alone was lower inline, but the emulator replay cost
-dominated both runs, and the stall count and load time show that inline serializes worker work into
-the sketch thread. The inline mode stays test-only, behind a native global and the live app's
-`inline_workers` extra.
+rejected because it does not meet the rule: it had more stalls, a longer longest callback interval
+and a 22.1 s longer load. The inline mode stays test-only, behind a native global and the live
+app's `inline_workers` extra.
 
 ## Consequences
 
 The native host keeps its helper-thread worker and default behavior. `native/host/worker.cpp` and
-`native/host/event_loop.cpp` hold the test-only inline path, and the live app keeps the `load_probe`
-and `inline_workers` extras for the measurement. The Creek note records the test statement, result
-and evidence. Shipped defaults, the web build and its sizes do not change. A phone run of the same
-test remains open.
+`native/host/event_loop.cpp` hold the test-only inline path with frame delivery, and the live app
+keeps the `load_probe`, `inline_workers` and `steady_probe` extras for the measurements. The Creek
+note records the test statements, results and evidence. Shipped defaults, the web build and its
+sizes do not change. A phone run of the same tests remains open.

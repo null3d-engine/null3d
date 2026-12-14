@@ -411,8 +411,10 @@ longest interval, percentiles and intervals of at least 50 ms. It also starts a 
 `engine.measure` with `slowMs: 50` and logs `NULL3D_CREEK_LOAD_MEASURE` and
 `NULL3D_CREEK_LOAD_MEASURE_SLOW` with the load slow frames and their main-thread phases. With the
 `inline_workers` boolean extra, it sets the test-only `__null3dTestInlineWorkers` global so helper
-workers run on the main event loop's thread. Both extras default off; shipped behavior, the web
-build and its sizes do not change.
+workers run on the main event loop's thread. With the `steady_probe` boolean extra, once the scene
+has settled it runs `engine.measure` for 10 s and logs `NULL3D_CREEK_STEADY` with the frame
+counts, presented intervals, fps, CPU and GPU time and slow frames. The extras default off;
+shipped behavior, the web build and its sizes do not change.
 
 The Android platform provides:
 

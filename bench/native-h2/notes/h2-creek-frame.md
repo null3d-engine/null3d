@@ -613,23 +613,23 @@ Both modes use the same conditions:
 ### A1 Creek load frame result
 
 The helper-thread run and the inline run used the stated commit, APK and conditions, with
-`-read-only` on port 5582. The helper run had 145 frames in 44.170 s: its longest callback interval
-was 3313.916 ms at 12,267 ms, its mean 297.023 ms and its p50/p95/p99 16.636/1397.928/2707.619 ms.
-It had 40 intervals of at least 50 ms (39 at least 100 ms, 35 at least 250 ms); its first frame
-reached at 5726.594 ms. The inline run had 236 frames in 60.411 s: its longest interval was
-1788.947 ms at 31,814 ms, its mean 251.649 ms and its p50/p95/p99 13.051/1026.710/1415.965 ms. It
-had 102 intervals of at least 50 ms (100 at least 100 ms, 94 at least 250 ms); its first frame
-reached at 5570.513 ms.
+`-read-only` on port 5582. Startup to the first callback was 11.168 ms in helper and 22.805 ms in
+inline, logged separately from the intervals. The helper run had 143 frame intervals over 43.776 s:
+its longest interval was 2727.916 ms at 10,346 ms, its mean 297.849 ms and its p50/p95/p99
+16.699/1512.585/2111.509 ms. It had 41 intervals of at least 50 ms (41 at least 100 ms, 35 at
+least 250 ms); its first frame reached at 4339.072 ms. The inline run had 263 intervals over
+65.906 s: its longest interval was 3214.384 ms at 38,104 ms, its mean 246.854 ms and its
+p50/p95/p99 11.908/914.891/1342.721 ms. It had 113 intervals of at least 50 ms (112 at least
+100 ms, 101 at least 250 ms); its first frame reached at 5631.356 ms.
 
-The concurrent 100 s engine measure with `slowMs: 50` counted 20 load slow frames in helper and 55
-in inline. The longest load presented-frame interval was 4033.525 ms in helper and 2717.986 ms in
-inline; the longest main-thread busy frame was 2039.108 ms in helper and 1287.473 ms in inline.
-Almost all of each slow frame's busy time was the engine's `replay` phase: the top busy frames had
-2038.174 ms of replay in helper and 1286.057 ms in inline. That emulator cost dominated the longest
-callback intervals, so the helper choice rests on the stall count and load time: inline added 62
-stalls of at least 50 ms and 16.2 s to the load. D-479 keeps the helper thread as the default. The
-logs and parsed figures are `results/live-load-helper-log.txt`,
-`results/live-load-inline-log.txt` and `results/live-load-frames.json`.
+The concurrent 100 s engine measure with `slowMs: 50` counted 22 load slow frames in helper and 64
+in inline. The longest load presented-frame interval was 4032.860 ms in helper and 2733.427 ms in
+inline; the longest main-thread busy frame was 1967.005 ms in helper and 1088.483 ms in inline.
+Almost all of each slow frame's busy time was the engine's `replay` phase: the highest busy frames
+had 1965.992 ms of replay in helper and 1087.358 ms in inline. Inline added 72 stalls of at least
+50 ms and 22.1 s to the load. D-479 keeps the helper thread as the default. The logs and parsed
+figures are `results/live-load-helper-log.txt`, `results/live-load-inline-log.txt` and
+`results/live-load-frames.json`.
 
 ### A1 Creek steady frame test, stated before the run
 
@@ -647,6 +647,24 @@ at `http://localhost:5194/examples/index.html?demo=creek&ui=off&preset=low&gpu=w
 After `engine.settled` and the same 500 ms wait, it runs `engine.measure(10, { slowMs: 50 })` and
 records the same fields. The emulator runs on this computer's GPU; these are not phone speeds.
 
+
+### A1 Creek steady frame result
+
+The native live app ran the stated commit, APK and conditions with `--ez steady_probe true`. Its
+10.16 s measurement window held 11 frames and 11 presented frames, 1.146 fps, presented interval
+median 600.135 ms (mean 872.725, p95 1958.667, max 2200.306), CPU median 1076.859 ms (p95
+1130.638, max 1147.538), GPU latency median 1080.185 ms, one GPU timing sample of 17.826 ms,
+refresh 60 Hz and 6 slow frames. The emulator's draw-list replay took most of each frame's CPU time.
+
+Chrome on this computer (headless Chrome 158.0.8127.109, Apple M5 Max Metal 3, whole adapter) ran
+the same measure in 10.002 s at source commit `4342d750ef1b64edeea3af05bdfbaef88e2066b6` and core
+SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. Its 960 x 540 canvas
+at device pixel ratio 1, Low preset, WebGPU, indirect draws and single build on the main thread
+presented 591 frames at 59.004 fps. Its presented interval median was 16.665 ms (p95 16.670, p99
+16.670, max 166.655), CPU median 0.680 ms (p95 1.178, max 174.955), GPU median 4.759 ms (p95
+7.498, max 8.350), and it had 1 slow frame. The emulator numbers are host-GPU emulator speeds, not
+phone speeds. Evidence: `results/live-steady-native-log.txt`, `results/chrome-steady.json`,
+`results/live-steady-frames.json` and `bench/native-h2/creek-frame/web/steady.mjs`.
 
 ## A1 Pixel 9 live engine picture test, stated before the run
 
