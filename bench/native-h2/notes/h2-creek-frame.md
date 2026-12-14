@@ -55,13 +55,17 @@ same core. Later branch commits change no engine pages or core. The SwiftShader 
 
 The pictures and the app's log lines of the first two rows are in `creek-frame/results/`. The emulator's
 screen shows the same picture as the saved file, without Android's message on full-screen apps. The
-Pixel 9 Chrome reference is `results/reference-chrome-pixel9.png`, with its `.json` build record.
+Pixel 9 Chrome reference is `results/reference-chrome-pixel9.png`, with its `.json` build record and
+device screenshot `results/reference-chrome-pixel9-device.png`.
 
 ## Where the reference comes from
 
-The reference is a screenshot of the page in Chrome, with no recorder (`web/reference.mjs`). It is not
-a replay, and the app holds no copy of it. On SwiftShader, the page with no recorder and Chrome's
-replay of the record give the same bytes. So the record misses nothing that the picture needs.
+The reference is a screenshot of the page in Chrome on this computer, with no recorder
+(`web/reference.mjs`). It is not a replay, and the app holds no copy of it. On SwiftShader, the page
+with no recorder and Chrome's replay of the record give the same bytes. So the record misses nothing
+that the picture needs. The Pixel 9 reference uses the canvas's own PNG because a phone screenshot
+scales the canvas; the canvas/screen class check in `pixel9-reference.mjs` ties that PNG to the
+screen drawing.
 
 Both the recorded page and the reference page see the same narrowed adapter profile. These pictures
 were each compared with the reference, with one change at a time:
@@ -279,14 +283,16 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   limits offered by the narrowed profile, canvas 960 x 540 at pixel ratio 1, two fresh loads
   byte-identical (0.000% of pixels differ, max 0) and both passing the judge. On this computer two
   loads differ by about 0.25% because the culling shader's instance order varies; the phone gave the
-  same bytes twice. The Pixel 9 picture differs from the Mac screen reference by 31.6% of pixels
-  (mean 0.345, max 184, worst tile mean 3.3), so it must be compared only with a Pixel 9 result, never
-  with a Mac picture. The reference is the canvas/screen class, not the read-back class.
+  same bytes twice. The Pixel 9 picture differs from this computer's screen reference by 31.6% of
+  pixels (mean 0.345, max 184, worst tile mean 3.3), so it must be compared only with a Pixel 9
+  result, never with a picture from this computer. The reference is the canvas/screen class, not the
+  read-back class.
   The capture did not save the page's read-back picture. Saved evidence gives the class: locally the
   same page and method gave canvas against read-back 7.410% of pixels, mean 0.081, max 35 (screen
-  class), and the Pixel 9 canvas has a near-zero correlation with the Mac read-back-minus-screen
-  change (0.029 on channel differences; the reviewer measured -0.025) and is farther from the
-  read-back picture (mean 0.393) than from the screen picture (mean 0.345). `pixel9-reference.mjs`
+  class), and the Pixel 9 canvas has a near-zero correlation with this computer's
+  read-back-minus-screen change (0.029 on channel differences; the reviewer measured -0.025) and is
+  farther from the read-back picture (mean 0.393) than from the screen picture (mean 0.345).
+  `pixel9-reference.mjs`
   now captures `__null3dHold.pixels` on the first load of every new capture, requires canvas against
   read-back to differ by the screen-class amount (at least 2% of pixels and mean 0.02), records the
   result as `classCheck` in the `.json`, and refuses a canvas in the read-back class. The capture ran
