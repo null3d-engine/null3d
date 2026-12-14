@@ -698,23 +698,32 @@ function features(stage: Stage): void {
 	glue.shiftParticleRecords(system, 3, 12, floatBits(0.5));
 
 	const header = C.PARTICLE_EMITTER_HEADER_FLOATS;
+	const bursts = 1;
+	const subs = 1;
 	const block = new Float64Array(
-		header + C.PARTICLE_EMITTER_ROW_FLOATS + C.PARTICLE_EMITTER_FIXED_FLOATS,
+		header + (bursts + subs) * C.PARTICLE_EMITTER_ROW_FLOATS + C.PARTICLE_EMITTER_FIXED_FLOATS,
 	);
-	// The births of a frame, the frame's span, one burst, and the matrices of a system at rest.
+	// The births of a frame, the frame's span, one burst, one sub-emitter, and the matrices of a
+	// system at rest.
 	block.set([120, 1, 0.5, 0.75, 0.75], 0);
-	block[14] = 1;
+	block[14] = bursts;
+	block[15] = subs;
 	for (const at of [16, 32, 48, 64]) for (const k of [0, 5, 10, 15]) block[at + k] = 1;
 	block.set([0.6, 5, 1, 0], header);
 	block.set(
 		new Float64Array(C.PARTICLE_EMITTER_FIXED_FLOATS).map((_, k) => (k % 7) * 0.25 + 0.5),
-		header + C.PARTICLE_EMITTER_ROW_FLOATS,
+		header + (bursts + subs) * C.PARTICLE_EMITTER_ROW_FLOATS,
 	);
 	stage.put(glue.particleEmitterBlock(system, block.length), block);
 	glue.configureParticleEmitter(system);
+	const subMatrices = glue.particleSubMatrices(system);
+	expect('particleSubMatrices', subMatrices);
+	stage.put(
+		subMatrices,
+		new Float64Array(C.PARTICLE_EMITTER_SUB_MATRIX_FLOATS).map((_, k) => k / 8),
+	);
 	glue.emitParticleFrame(system);
 	glue.burstParticles(system, 7);
-	glue.particleSubMatrices(system);
 	stage.recorder.bytes(glue.particleRecords(system), capacity * C.PARTICLE_RECORD_BYTES);
 	stage.draw();
 
@@ -743,7 +752,8 @@ function animations(stage: Stage): void {
 	const [mesh, material] = boxAndMaterial(stage);
 	stage.camera(0, 0, 10);
 	const object = stage.object(mesh, material, 0, 0, 0);
-	glue.initAnimations(4, 64);
+	const joints = 64;
+	glue.initAnimations(4, joints);
 	const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 	const rest = [0, 0.5, 0, 0, 0, 0, 1, 1, 1, 1];
 	stage.stage(
@@ -772,7 +782,8 @@ function animations(stage: Stage): void {
 	const instance = glue.createAnimatedInstance(skeleton, object & SLOT_MASK);
 	expect('createAnimatedInstance', instance);
 	const spare = glue.createAnimatedInstance(skeleton, 0xffffffff);
-	expect('animationCapacity', glue.animationCapacity());
+	const objects = glue.animationCapacity();
+	expect('animationCapacity', objects);
 	expect('resampledClips', glue.resampledClips());
 	expect('animatedInstanceJoints', glue.animatedInstanceJoints(instance));
 	glue.enableJointOverrides();
@@ -783,8 +794,29 @@ function animations(stage: Stage): void {
 	play(0.2, 1.5, 0.1, 0.8);
 	glue.animatorPlay(instance, clip, 0, C.ANIMATION_PLAY_LOOP | C.ANIMATION_PLAY_WEIGHT);
 	for (let k = 0; k < 6; k++) stage.draw();
-	recorder.bytes(glue.animationArrays(C.ANIMATION_FIELD_MATRICES), 3 * 12 * 4);
-	recorder.bytes(glue.animationArrays(C.ANIMATION_FIELD_EVENTS), 32);
+	const slots = objects * C.ANIMATION_MAX_BLEND;
+	const layers = objects * C.ANIMATION_MAX_LAYERS;
+	const animationFields: readonly (readonly [number, number, string])[] = [
+		[C.ANIMATION_FIELD_SLOT_CLIPS, slots * 4, 'slot clips'],
+		[C.ANIMATION_FIELD_SLOT_TIMES, slots * 4, 'slot times'],
+		[C.ANIMATION_FIELD_SLOT_WEIGHTS, slots * 4, 'slot weights'],
+		[C.ANIMATION_FIELD_MATRICES, joints * 12 * 4, 'matrices'],
+		[C.ANIMATION_FIELD_TIME_SCALES, objects * 4, 'time scales'],
+		[C.ANIMATION_FIELD_LAYER_WEIGHTS, layers * 4, 'layer weights'],
+		[C.ANIMATION_FIELD_EVENTS, C.ANIMATION_EVENT_CAPACITY * C.ANIMATION_EVENT_WORDS * 4, 'events'],
+		[C.ANIMATION_FIELD_EVENT_TOTALS, 2 * 4, 'event totals'],
+		[C.ANIMATION_FIELD_SLOT_SOURCES, slots * 4, 'slot sources'],
+		[C.ANIMATION_FIELD_BLEND_VALUES, layers * 4, 'blend values'],
+		[C.ANIMATION_FIELD_PLAY_ARGS, C.ANIMATION_ARGS * 4, 'play args'],
+		[C.ANIMATION_FIELD_JOINT_OVERRIDES, objects * C.JOINT_OVERRIDE_BLOCK * 4, 'joint overrides'],
+		[C.ANIMATION_FIELD_LOOK_TARGETS, objects * 3 * 8, 'look targets'],
+		[C.ANIMATION_FIELD_UPDATE_INTERVALS, objects * 4, 'update intervals'],
+	];
+	for (const [field, length, name] of animationFields) {
+		const address = glue.animationArrays(field);
+		expect(`animationArrays ${name}`, address);
+		recorder.bytes(address, length);
+	}
 	stage.stage(floats(1, 0.5, 0));
 	const mask = glue.createJointMask(skeleton);
 	expect('createJointMask', mask);

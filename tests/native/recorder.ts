@@ -8,6 +8,7 @@
 // the recording when TypeScript first views them, or at the call for the calls in `REGION_BYTES`.
 
 import * as G from '../../packages/engine/src/generated/gpu';
+import { holdsAttribute, PLANNED_ATTRIBUTES } from '../../packages/engine/src/scene/level-words';
 import type { CoreGlue } from '../../packages/engine/src/shared/core';
 import { MemoryViews, type ViewConstructor } from '../../packages/engine/src/shared/memory-views';
 import { MAGIC, Output, Step, Value } from './format';
@@ -16,6 +17,7 @@ import {
 	givesAddress,
 	LOOSE_RESULTS,
 	MOVING,
+	PASS_READ_RING,
 	REGION_BYTES,
 	REGION_ENDS,
 	TEXEL_BYTES,
@@ -186,7 +188,8 @@ export class Recorder {
 		if (!failed && wasClear) this.succeeded.add(name);
 		else if (failed && this.strict)
 			throw new Error(`${name}(${values.join()}) failed: ${this.error}`);
-		if (gaveAddress) this.watch(result as number, this.bytesBehind(name, values as number[]));
+		if (gaveAddress)
+			this.watch(result as number, this.bytesBehind(name, values as number[], result as number));
 		if (TEXTURE_FORMAT_ARGUMENT[name] !== undefined)
 			this.textures.set(result as number, {
 				depth: name === 'createCubeTexture' ? 6 : (values[2] as number),
@@ -238,12 +241,26 @@ export class Recorder {
 	}
 
 	/** The bytes behind the address that a call gave, where the call tells them. */
-	private bytesBehind(name: string, values: readonly number[]): number {
+	private bytesBehind(name: string, values: readonly number[], address: number): number {
+		if (name === 'meshPlanningPart') return this.planningPartBytes(address);
+		if (name === 'passReadAddress') return PASS_READ_RING * this.core.passReadStride();
 		const texture = this.textures.get(values[0] as number);
 		const [, a = 0, b = 0, width = 0, height = 0] = values;
 		if (name === 'setTextureData' && texture) return a * b * texture.depth * texture.texel;
 		if (name === 'setTextureRegion' && texture) return width * height * texture.texel;
 		return REGION_BYTES[name]?.(values) ?? 0;
+	}
+
+	/** The bytes of a mesh's planning part, from the six words that its header starts with. */
+	private planningPartBytes(address: number): number {
+		const head = new Uint32Array(this.memory.buffer as ArrayBuffer, address, 6);
+		const format = head[3] as number;
+		const vertices = head[4] as number;
+		const indices = head[5] as number;
+		let floats = 0;
+		for (const [location, size] of PLANNED_ATTRIBUTES)
+			if (holdsAttribute(format, location)) floats += size;
+		return (6 + vertices * (1 + floats) + indices) * 4;
 	}
 
 	/** The region that an address lies in: the one that starts last at or before it. */

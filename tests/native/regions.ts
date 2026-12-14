@@ -61,6 +61,14 @@ export function givesAddress(name: string, values: readonly unknown[]): boolean 
 	return ADDRESS_CALLS.has(name) && !(name in COUNT_FIELDS && COUNT_FIELDS[name] === values[0]);
 }
 
+/** Bytes of one material row, as the renderer's row layout holds it. */
+const MATERIAL_ROW_BYTES = 608;
+
+/**
+ * Reads that the readback ring holds at once, each `passReadStride` bytes long.
+ */
+export const PASS_READ_RING = 4;
+
 /** The bytes behind an address, for the calls whose name and arguments give them. */
 export const REGION_BYTES: Readonly<Record<string, (values: readonly number[]) => number>> = {
 	animationStaging: ([words = 0]) => words * 4,
@@ -73,6 +81,7 @@ export const REGION_BYTES: Readonly<Record<string, (values: readonly number[]) =
 	environmentValues: () => C.ENVIRONMENT_VALUE_COUNT * 4,
 	lightImage: ([, size = 0]) => lightImageHalves(size) * 2,
 	lightProbeValues: () => C.LIGHT_PROBE_VALUE_COUNT * 4,
+	materialRow: () => MATERIAL_ROW_BYTES,
 	memoryEpoch: () => 4,
 	meshArrays: ([words = 0]) => words * 4,
 	particleEmitterBlock: ([, floats = 0]) => floats * 8,
