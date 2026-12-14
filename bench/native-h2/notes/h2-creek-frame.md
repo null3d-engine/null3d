@@ -265,8 +265,8 @@ The page that is recorded sees a narrowed adapter: only these four features, `rg
 canvas format, and the two buffer limits capped at 128 MiB and 256 MiB. The other limits stay those
 of the computer's GPU; the record's needs still fit inside WebGPU's default sizes for them. The engine
 then makes choices that both phones should run. The Pixel 9 Chrome preflight offered every needed
-feature and limit, and the Pixel 9 app met every needed feature and limit; the Galaxy S24 has not
-run the app's checks yet. The page for the reference sees the same narrowed adapter.
+feature and limit, and both the Pixel 9 app and the Galaxy S24 app met every needed feature and
+limit. The page for the reference sees the same narrowed adapter.
 
 Nothing is converted or dropped when the app loads a record. An unknown call, field, word or limit
 stops the replay. The recorder does change the form of three things:
