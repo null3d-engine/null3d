@@ -12,6 +12,7 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/host/services/*
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -3594,6 +3595,10 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 // Entry point @null3d/engine/early-core
 
 // A module with no exports.
+
+// Entry point @null3d/engine/host/services/*
+
+// Files only, with no module.
 
 // Entry point @null3d/engine/levels-planner
 

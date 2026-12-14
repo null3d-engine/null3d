@@ -71,6 +71,11 @@
 			"null3d-source": "./src/page/early-core.ts",
 			"default": "./lib/page/early-core.js"
 		},
+		"./host/services/*": {
+			"null3d-source": "./src/host/services/*.ts",
+			"types": "./lib/host/services/*.d.ts",
+			"default": "./lib/host/services/*.js"
+		},
 		"./levels-planner": {
 			"types": "./levels/planner.d.ts",
 			"default": "./levels/planner.js"

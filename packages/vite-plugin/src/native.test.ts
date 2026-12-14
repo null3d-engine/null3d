@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { fixture } from '../../../tools/lib/fixture';
+import { sourceResolve } from '../../../tools/lib/source-condition';
 import null3d from './index';
 import { NATIVE_MANIFEST, type NativeManifest, unsupportedApi } from './native';
 
@@ -14,6 +15,10 @@ function filesIn(dir: string, prefix = ''): string[] {
 	});
 }
 
+const ENGINE_ROOT = join(import.meta.dirname, '../../engine');
+const engineText = (path: string): string => readFileSync(join(ENGINE_ROOT, path), 'utf8');
+const ENGINE_EXPORTS = (JSON.parse(engineText('package.json')) as { exports: unknown }).exports;
+
 /** A native build of a project fixture, and its output folder. */
 async function buildNative(
 	root: string,
@@ -23,6 +28,7 @@ async function buildNative(
 		root,
 		configFile: false,
 		logLevel: 'silent',
+		resolve: sourceResolve,
 		build: { minify: false },
 		plugins: [
 			null3d({
@@ -281,39 +287,46 @@ export const wgsl = () => new URL('./shaders-wgsl.js', import.meta.url);
 			'node_modules/@null3d/engine/package.json': JSON.stringify({
 				name: '@null3d/engine',
 				type: 'module',
-				exports: {
-					'./host/services/timers': './host/services/timers.js',
-					'./wasm/*': './dist/wasm/*',
-				},
+				exports: ENGINE_EXPORTS,
 			}),
-			'node_modules/@null3d/engine/host/services/timers.js':
-				"export function timerWord() { return 'web-timer'; }\n",
-			'node_modules/@null3d/engine/host/services/timers.native.js':
-				"export function timerWord() { return 'native-timer'; }\n",
+			'node_modules/@null3d/engine/src/index.ts': `export function createEngine() { return {}; }
+export { setTimeout as engineSetTimeout } from './host/services/timers';
+`,
+			'node_modules/@null3d/engine/src/host/services/timers.ts': engineText(
+				'src/host/services/timers.ts',
+			),
+			'node_modules/@null3d/engine/src/host/services/timers.native.ts': engineText(
+				'src/host/services/timers.native.ts',
+			),
+			'node_modules/@null3d/engine/src/host/native-hooks.ts': engineText(
+				'src/host/native-hooks.ts',
+			),
+			'node_modules/@null3d/engine/src/host/types.ts': engineText('src/host/types.ts'),
 			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': 'export const core = 1;\n',
 			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
 			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': 'export const core = 1;\n',
 			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
-			'src/sketch.ts': `import { timerWord } from '@null3d/engine/host/services/timers';
+			'src/sketch.ts': `import { engineSetTimeout } from '@null3d/engine';
 export default {
-  timer: timerWord,
+  timer: engineSetTimeout,
   worker: () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
 };
 `,
-			'src/worker.ts': `import { timerWord } from '@null3d/engine/host/services/timers';
-export const workerTimer = timerWord;
+			'src/worker.ts': `import { queueMicrotask } from '@null3d/engine/host/services/timers';
+export const enqueue = queueMicrotask;
 `,
 		});
 		const { sketch, worker } = await buildNative(root);
-		expect(sketch).toContain('native-timer');
-		expect(sketch).not.toContain('web-timer');
-		expect(worker).toContain('native-timer');
-		expect(worker).not.toContain('web-timer');
+		expect(sketch).toContain('setTimeout expects a function');
+		expect(sketch).not.toContain('globalThis.setTimeout');
+		expect(worker).toContain('queueMicrotask expects a function');
+		expect(worker).not.toContain('globalThis.queueMicrotask');
 
 		await build({
 			root,
 			configFile: false,
 			logLevel: 'silent',
+			resolve: sourceResolve,
 			plugins: [null3d()],
 			build: {
 				outDir: 'web-dist',
@@ -331,8 +344,9 @@ export const workerTimer = timerWord;
 			.filter((name) => /\.m?js$/.test(name))
 			.map((name) => readFileSync(join(webDir, name), 'utf8'))
 			.join('\n');
-		expect(webText).toContain('web-timer');
-		expect(webText).not.toContain('native-timer');
+		expect(webText).toContain('globalThis.setTimeout');
+		expect(webText).not.toContain('setTimeout expects a function');
+		expect(webText).not.toContain('queueMicrotask expects a function');
 	});
 
 	it('bundles the engine runtime with live worker and core glue references', async () => {
