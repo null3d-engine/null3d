@@ -440,8 +440,9 @@ async function pullPictures(client, sessionId, pictures, prefix, log) {
 			}
 		}
 		if (files[record]) continue;
-		// App Automate's Android driver has no mobile: pullFile. Read the app's own copy through
-		// its shell command instead, as base64, and check that the answer is a PNG.
+		// Where another driver allows mobile: shell, read the app's own copy as base64 and check
+		// that the answer is a PNG. App Automate keeps adb_shell disabled, so its legacy
+		// pull_file route above is the one that copies the picture there.
 		const name = basename(path);
 		const attempts = [
 			['run-as', ['dev.null3d.creekframe', 'base64', `files/${name}`]],

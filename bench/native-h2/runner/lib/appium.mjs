@@ -132,7 +132,7 @@ export function appiumClient(hub, headers, options = {}) {
 				}
 			}
 		},
-		/** Runs one device shell command, as App Automate's Android driver allows in place of pullFile. */
+		/** Runs one device shell command where a driver allows it. App Automate keeps adb_shell disabled. */
 		async shell(session, command, args = [], timeoutMs = 120_000) {
 			const value = await call(
 				'POST',
