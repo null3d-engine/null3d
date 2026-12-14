@@ -102,10 +102,13 @@ use null3d_render::view::{
     ViewNames, ViewTarget,
 };
 
+#[doc(hidden)]
 pub mod constants;
 // The host's tests run the heap over a memory of their own, without the engine that calls the rest.
 #[cfg_attr(test, allow(dead_code))]
+#[doc(hidden)]
 pub mod heap;
+#[doc(hidden)]
 pub mod host;
 mod placed;
 

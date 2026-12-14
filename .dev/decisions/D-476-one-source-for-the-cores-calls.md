@@ -41,7 +41,7 @@ The pictures do not change: the same core records the same draw lists.
 - `null3d-wasm` gets one `#[wasm_bindgen]` export for each call.
 - `null3d-native` gets one `extern "C"` function for each call, and the header `null3d.h` with the calls' comments. The header also lists every name in a macro, so a C++ binding makes its table of functions from the header alone.
 
-The build stops, with the call's name, at a type that a binding cannot carry. It also stops at a build condition on one call, and at a public function in a module or a macro, which would otherwise get no export.
+The build stops, with the call's name, at a type that a binding cannot carry. It also stops at a build condition on one call, at a public function in a module or a macro, at a public module in another file and at a public re-export, which would otherwise get no export. A public module that the bindings use for support code is marked `#[doc(hidden)]`, which tells the generator it holds no calls.
 
 Rejected sources:
 

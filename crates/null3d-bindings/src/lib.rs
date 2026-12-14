@@ -342,10 +342,20 @@ fn camel_case(name: &str) -> String {
 }
 
 /// Stops the build on an item that could hold a public function where [`Calls::parse`] does not
-/// look: a module written out in the file, or a macro.
+/// look: a module written out in the file, a module in another file, a re-export, or a macro.
+/// A public module marked `#[doc(hidden)]` holds support code for the bindings, not calls.
 fn check_hides_no_call(item: &Item) {
     match item {
         Item::Mod(module) => {
+            if matches!(module.vis, Visibility::Public(_)) && is_hidden(&module.attrs) {
+                return;
+            }
+            if module.content.is_none() && matches!(module.vis, Visibility::Public(_)) {
+                panic!(
+                    "{}: a public module in another file could hold a call that no binding has",
+                    module.ident
+                );
+            }
             for item in module.content.iter().flat_map(|(_, items)| items) {
                 if let Item::Fn(function) = item {
                     assert!(
@@ -358,6 +368,10 @@ fn check_hides_no_call(item: &Item) {
                 check_hides_no_call(item);
             }
         }
+        Item::Use(re_export) => assert!(
+            !matches!(re_export.vis, Visibility::Public(_)),
+            "pub use: a public re-export could make a call that no binding has"
+        ),
         Item::Macro(call) => assert!(
             call.mac.path.is_ident("thread_local"),
             "{}!: a macro could make a call that no binding has",
@@ -369,6 +383,14 @@ fn check_hides_no_call(item: &Item) {
         ),
         _ => {}
     }
+}
+
+/// True when the item carries `#[doc(hidden)]`, the mark of support code that the bindings use.
+fn is_hidden(attributes: &[Attribute]) -> bool {
+    attributes.iter().any(|attribute| {
+        attribute.path().is_ident("doc")
+            && matches!(&attribute.meta, Meta::List(list) if list.tokens.to_string() == "hidden")
+    })
 }
 
 fn call(function: &ItemFn) -> Call {
@@ -501,5 +523,34 @@ mod tests {
     #[should_panic(expected = "make_calls!: a macro could make a call that no binding has")]
     fn a_macro_at_the_top_of_the_file_stops_the_build() {
         Calls::parse("pub fn top() {}\nmake_calls!(1);");
+    }
+
+    #[test]
+    #[should_panic(expected = "pub use: a public re-export could make a call that no binding has")]
+    fn a_public_re_export_stops_the_build() {
+        Calls::parse("pub fn top() {}\npub use extra::sneaky;");
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "extra: a public module in another file could hold a call that no binding has"
+    )]
+    fn a_public_module_in_another_file_stops_the_build() {
+        Calls::parse("pub fn top() {}\npub mod extra;");
+    }
+
+    #[test]
+    fn a_private_re_export_or_module_does_not_stop_the_build() {
+        let calls =
+            Calls::parse("pub fn top() {}\nuse extra::sneaky;\nmod extra;\npub(crate) mod inner;");
+        assert_eq!(calls.0.len(), 1);
+        assert_eq!(calls.0[0].name, "top");
+    }
+
+    #[test]
+    fn a_hidden_support_module_does_not_stop_the_build() {
+        let calls = Calls::parse("pub fn top() {}\n#[doc(hidden)]\npub mod support;");
+        assert_eq!(calls.0.len(), 1);
+        assert_eq!(calls.0[0].name, "top");
     }
 }
