@@ -14,6 +14,13 @@ export function isNativeHost(): boolean {
 	return nativeHostHooks() !== undefined;
 }
 
+/** The native host hooks, as an error when the context is not the native host. */
+export function requireNativeHostHooks(): NativeHostHooks {
+	const hooks = nativeHostHooks();
+	if (hooks === undefined) throw new Error('null3D: the native host hooks are not available.');
+	return hooks;
+}
+
 /** The memory object that the native host installed on this context, when it exists. */
 export function nativeHostMemory(): WebAssembly.Memory | undefined {
 	const memory = (globalThis as { memory?: unknown }).memory;

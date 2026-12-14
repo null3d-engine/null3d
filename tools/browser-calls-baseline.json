@@ -497,9 +497,6 @@
 		"ImageData": 1,
 		"OffscreenCanvas": 1
 	},
-	"packages/engine/src/shared/helper-workers.ts": {
-		"queueMicrotask": 1
-	},
 	"packages/engine/src/shared/metrics.ts": {
 		"performance": 13
 	},
@@ -523,9 +520,6 @@
 		"setTimeout": 1,
 		"URL": 1,
 		"Worker": 1
-	},
-	"packages/engine/src/shared/wake.ts": {
-		"setTimeout": 1
 	},
 	"packages/engine/src/shared/wasm.ts": {
 		"AbortController": 1,

@@ -5,6 +5,8 @@
 // way, and any such message ends each of that thread's waits. So a wait can end before its slot
 // changes, and every caller checks its slot again after a wait.
 
+import { setTimeout } from '../host/services/timers';
+
 /** The message that wakes the thread that runs the sketch. */
 export const WAKE = { type: 'wake' } as const;
 

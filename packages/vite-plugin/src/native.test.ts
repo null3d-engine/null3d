@@ -275,6 +275,66 @@ export const wgsl = () => new URL('./shaders-wgsl.js', import.meta.url);
 		}
 	});
 
+	it('resolves host service imports to their native files for sketch and helper scripts', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'node_modules/@null3d/engine/package.json': JSON.stringify({
+				name: '@null3d/engine',
+				type: 'module',
+				exports: {
+					'./host/services/timers': './host/services/timers.js',
+					'./wasm/*': './dist/wasm/*',
+				},
+			}),
+			'node_modules/@null3d/engine/host/services/timers.js':
+				"export function timerWord() { return 'web-timer'; }\n",
+			'node_modules/@null3d/engine/host/services/timers.native.js':
+				"export function timerWord() { return 'native-timer'; }\n",
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': 'export const core = 1;\n',
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': 'export const core = 1;\n',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
+			'src/sketch.ts': `import { timerWord } from '@null3d/engine/host/services/timers';
+export default {
+  timer: timerWord,
+  worker: () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
+};
+`,
+			'src/worker.ts': `import { timerWord } from '@null3d/engine/host/services/timers';
+export const workerTimer = timerWord;
+`,
+		});
+		const { sketch, worker } = await buildNative(root);
+		expect(sketch).toContain('native-timer');
+		expect(sketch).not.toContain('web-timer');
+		expect(worker).toContain('native-timer');
+		expect(worker).not.toContain('web-timer');
+
+		await build({
+			root,
+			configFile: false,
+			logLevel: 'silent',
+			plugins: [null3d()],
+			build: {
+				outDir: 'web-dist',
+				emptyOutDir: true,
+				minify: false,
+				lib: {
+					entry: join(root, 'src/sketch.ts'),
+					formats: ['es'],
+					fileName: 'web',
+				},
+			},
+		});
+		const webDir = join(root, 'web-dist');
+		const webText = filesIn(webDir)
+			.filter((name) => /\.m?js$/.test(name))
+			.map((name) => readFileSync(join(webDir, name), 'utf8'))
+			.join('\n');
+		expect(webText).toContain('web-timer');
+		expect(webText).not.toContain('native-timer');
+	});
+
 	it('bundles the engine runtime with live worker and core glue references', async () => {
 		const root = fixture({
 			'package.json': '{"name":"demo","private":true}',

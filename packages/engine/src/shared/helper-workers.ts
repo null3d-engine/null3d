@@ -4,6 +4,8 @@
 // stays too. The list is the thread's, so the engine's stop also stops the helpers that the
 // sketch's own copy of the engine started.
 
+import { queueMicrotask } from '../host/services/timers';
+
 /** The key of the thread's list on its global object. */
 const STOPS = Symbol.for('null3d.helperWorkerStops');
 /** The key of the thread's page-hosted flag on its global object. */

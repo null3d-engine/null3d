@@ -1,6 +1,13 @@
 // The web side of the host interface. Every call goes to the browser's own global at the time it
 // runs, so the browser's behaviour stays the same and a test that replaces a global is seen.
 
+import {
+	clearInterval,
+	clearTimeout,
+	queueMicrotask,
+	setInterval,
+	setTimeout,
+} from './services/timers.ts';
 import type {
 	Host,
 	HostAbortControllerLike,
@@ -133,29 +140,11 @@ export function createWebHost(): Host {
 		cancelAnimationFrame(id: number): void {
 			if (id !== undefined) globalThis.cancelAnimationFrame(id);
 		},
-		setTimeout(
-			callback: (...args: unknown[]) => void,
-			timeout?: number,
-			...args: unknown[]
-		): number {
-			return globalThis.setTimeout(callback, timeout, ...args) as unknown as number;
-		},
-		clearTimeout(id?: number): void {
-			if (id !== undefined) globalThis.clearTimeout(id);
-		},
-		setInterval(
-			callback: (...args: unknown[]) => void,
-			timeout?: number,
-			...args: unknown[]
-		): number {
-			return globalThis.setInterval(callback, timeout, ...args) as unknown as number;
-		},
-		clearInterval(id?: number): void {
-			if (id !== undefined) globalThis.clearInterval(id);
-		},
-		queueMicrotask(callback: () => void): void {
-			globalThis.queueMicrotask(callback);
-		},
+		setTimeout,
+		clearTimeout,
+		setInterval,
+		clearInterval,
+		queueMicrotask,
 		log(level, ...args: unknown[]): void {
 			const method = globalThis.console[level] ?? globalThis.console.log;
 			(method as (...values: unknown[]) => void).apply(globalThis.console, args);

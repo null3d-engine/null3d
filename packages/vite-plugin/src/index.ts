@@ -74,6 +74,7 @@ import {
 import {
 	classicModulePath,
 	finishNative,
+	HOST_SERVICE_IMPORT,
 	NATIVE_SKETCH_ENTRY_ID,
 	type NativeOptions,
 	type NativeState,
@@ -84,6 +85,7 @@ import {
 	nativeSketchEntrySource,
 	processNativeChunk,
 	resetNativeBuild,
+	resolveNativeHostService,
 	transformNativeModule,
 } from './native.ts';
 import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
@@ -1030,9 +1032,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					/^@null3d\/engine$/,
 					ENGINE_GENERATED,
 					/__null3d_native_sketch_entry__\.js$/,
+					HOST_SERVICE_IMPORT,
 				],
 			},
 			async handler(source, importer) {
+				const hostService = await resolveNativeHostService.call(
+					this,
+					nativeState,
+					source,
+					importer,
+				);
+				if (hostService !== undefined) return hostService;
 				if (nativeState && basename(source) === basename(nativeSketchEntryPath(nativeState.root)))
 					return NATIVE_SKETCH_ENTRY_ID;
 				if (HOT_CLIENT_ADDRESS.test(source)) return HOT_CLIENT_ID;

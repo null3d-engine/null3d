@@ -152,6 +152,26 @@ const SCRIPT_FILE = /\.[cm]?[jt]sx?(?:[?#].*)?$/;
 /** The engine's workers that the native helper thread runs. */
 const HELPER_WORKER = /\/workers\/(?:gltf|panorama|task)-worker\.[cm]?[jt]sx?$/;
 
+/** A host service module whose native file replaces it in a native build. */
+export const HOST_SERVICE_IMPORT = /(?:^|\/)host\/services\/[a-z][a-z0-9-]*(?:\.[cm]?[jt]s)?$/;
+
+/** Resolves a host service import to its native file, when a native build imports one. */
+export async function resolveNativeHostService(
+	this: Rollup.PluginContext,
+	state: NativeState | undefined,
+	source: string,
+	importer: string | undefined,
+): Promise<string | undefined> {
+	if (state === undefined || !HOST_SERVICE_IMPORT.test(source)) return undefined;
+	const resolved = await this.resolve(source, importer, { skipSelf: true });
+	if (!resolved || resolved.external) return undefined;
+	const clean = resolved.id.split('?')[0] ?? resolved.id;
+	const match = /^(.*\/host\/services\/)([a-z][a-z0-9-]*)\.(ts|js)$/.exec(clean);
+	if (!match) return undefined;
+	const native = `${match[1]}${match[2]}.native.${match[3]}`;
+	return existsSync(native) ? native : undefined;
+}
+
 /** The marker text prefix that ties rendered code to one native record. */
 const MARKER_PREFIX = '__NULL3D_NATIVE_';
 
@@ -1423,8 +1443,11 @@ function nativeWorkerPlugin(state: NativeState): Plugin {
 		name: 'null3d:native-worker',
 		enforce: 'pre',
 		resolveId: {
-			filter: { id: /__null3d_native_worker_entry__\.js$/ },
-			handler: (id) => (id === virtualPath ? virtual : undefined),
+			filter: { id: [/__null3d_native_worker_entry__\.js$/, HOST_SERVICE_IMPORT] },
+			async handler(source, importer) {
+				if (source === virtualPath) return virtual;
+				return resolveNativeHostService.call(this, state, source, importer);
+			},
 		},
 		load: {
 			filter: { id: /^\0null3d-native-worker-entry$/ },

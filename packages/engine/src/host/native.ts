@@ -25,7 +25,14 @@ import {
 	NativeWorker,
 	normalizeTransfer,
 } from './messages.ts';
-import { nativeHostHooks } from './native-hooks.ts';
+import { requireNativeHostHooks } from './native-hooks.ts';
+import {
+	clearInterval,
+	clearTimeout,
+	queueMicrotask,
+	setInterval,
+	setTimeout,
+} from './services/timers.native.ts';
 import type {
 	Host,
 	HostBlobPart,
@@ -79,19 +86,13 @@ function contentTypeFor(path: string): string | undefined {
 	return CONTENT_TYPES[name.slice(dot + 1).toLowerCase()];
 }
 
-function requireHooks(): NativeHostHooks {
-	const hooks = nativeHostHooks();
-	if (hooks === undefined) throw new Error('null3D: the native host hooks are not available.');
-	return hooks;
-}
-
 function textCodec(): TextCodec {
 	return {
 		encode(text: string): Uint8Array {
-			return new Uint8Array(requireHooks().utf8Encode(text));
+			return new Uint8Array(requireNativeHostHooks().utf8Encode(text));
 		},
 		decode(bytes: Uint8Array, fatal = false): string {
-			return requireHooks().utf8Decode(toArrayBuffer(bytes), fatal);
+			return requireNativeHostHooks().utf8Decode(toArrayBuffer(bytes), fatal);
 		},
 	};
 }
@@ -296,13 +297,13 @@ export function createNativeHost(): Host {
 			return cloneForMessage(value, transfer);
 		},
 		schedule(callback: () => void): void {
-			requireHooks().queueMicrotask(callback);
+			requireNativeHostHooks().queueMicrotask(callback);
 		},
 	};
 	const unsupported = (api: string): never => {
 		throw new Error(`null3D: ${api} is not supported by the native host yet.`);
 	};
-	const facts = (): HostDeviceFacts => deviceFactsFrom(requireHooks());
+	const facts = (): HostDeviceFacts => deviceFactsFrom(requireNativeHostHooks());
 	const locationLike = (): HostLocationLike => {
 		const url = new HostURL(facts().locationHref || DEFAULT_ASSET_BASE);
 		return {
@@ -344,46 +345,23 @@ export function createNativeHost(): Host {
 	const host: Host = {
 		kind: 'native',
 		now(): number {
-			return requireHooks().now();
+			return requireNativeHostHooks().now();
 		},
 		requestAnimationFrame(callback: (time: number) => void): number {
 			if (typeof callback !== 'function')
 				throw new TypeError('requestAnimationFrame expects a function.');
-			return requireHooks().requestFrame(callback);
+			return requireNativeHostHooks().requestFrame(callback);
 		},
 		cancelAnimationFrame(id: number): void {
-			requireHooks().cancelFrame(id);
+			requireNativeHostHooks().cancelFrame(id);
 		},
-		setTimeout(
-			callback: (...args: unknown[]) => void,
-			timeout?: number,
-			...args: unknown[]
-		): number {
-			if (typeof callback !== 'function') throw new TypeError('setTimeout expects a function.');
-			const delay = timeout === undefined ? 0 : Math.max(0, Number(timeout) || 0);
-			return requireHooks().setTimeout(() => callback(...args), delay);
-		},
-		clearTimeout(id?: number): void {
-			if (typeof id === 'number') requireHooks().clearTimeout(id);
-		},
-		setInterval(
-			callback: (...args: unknown[]) => void,
-			timeout?: number,
-			...args: unknown[]
-		): number {
-			if (typeof callback !== 'function') throw new TypeError('setInterval expects a function.');
-			const delay = timeout === undefined ? 0 : Math.max(0, Number(timeout) || 0);
-			return requireHooks().setInterval(() => callback(...args), delay);
-		},
-		clearInterval(id?: number): void {
-			if (typeof id === 'number') requireHooks().clearInterval(id);
-		},
-		queueMicrotask(callback: () => void): void {
-			if (typeof callback !== 'function') throw new TypeError('queueMicrotask expects a function.');
-			requireHooks().queueMicrotask(callback);
-		},
+		setTimeout,
+		clearTimeout,
+		setInterval,
+		clearInterval,
+		queueMicrotask,
 		log(level, ...args: unknown[]): void {
-			requireHooks().log(level, args.map(formatLogArg).join(' '));
+			requireNativeHostHooks().log(level, args.map(formatLogArg).join(' '));
 		},
 		url(input: string | URL, base?: string | URL): URL {
 			return new HostURL(
@@ -406,7 +384,7 @@ export function createNativeHost(): Host {
 			return `${href}${href.includes('?') ? `&${suffix.slice(1)}` : suffix}`;
 		},
 		async readAsset(address: string | URL): Promise<ArrayBuffer> {
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			const { path } = resolveAssetAddress(hooks, address);
 			return hooks.readAsset(path);
 		},
@@ -416,12 +394,12 @@ export function createNativeHost(): Host {
 			length: number,
 		): Promise<ArrayBuffer> {
 			validateRange(offset, length);
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			const { path } = resolveAssetAddress(hooks, address);
 			return hooks.readAssetRange(path, offset, length);
 		},
 		async fetch(input: string | URL, init?: HostRequestInit) {
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			const { href, path } = resolveAssetAddress(hooks, input);
 			const signal = init?.signal;
 			if (signal?.aborted) throw signal.reason;
@@ -442,11 +420,11 @@ export function createNativeHost(): Host {
 			);
 		},
 		utf8Encode(text?: string): Uint8Array {
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			return new Uint8Array(hooks.utf8Encode(text === undefined ? undefined : String(text)));
 		},
 		utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string {
-			return requireHooks().utf8Decode(toArrayBuffer(bytes), fatal);
+			return requireNativeHostHooks().utf8Decode(toArrayBuffer(bytes), fatal);
 		},
 		clone<T>(value: T, options?: { transfer?: ArrayBuffer[] }): T {
 			return cloneValue(value, options);
@@ -470,14 +448,14 @@ export function createNativeHost(): Host {
 			return new HostAbortController();
 		},
 		createCanvas(options) {
-			return createNativeCanvas(requireHooks, options);
+			return createNativeCanvas(requireNativeHostHooks, options);
 		},
 		deviceFacts(): HostDeviceFacts {
 			return facts();
 		},
 		navigator(): HostNavigatorLike {
 			const current = facts();
-			const hooks = requireHooks() as NativeHostHooks & { gpu?: unknown };
+			const hooks = requireNativeHostHooks() as NativeHostHooks & { gpu?: unknown };
 			const nativeNavigator = (globalThis as { navigator?: { gpu?: unknown } }).navigator;
 			const gpu = nativeNavigator?.gpu ?? hooks.gpu;
 			return {
@@ -524,7 +502,7 @@ export function createNativeHost(): Host {
 			options?: HostImageBitmapOptions,
 		): Promise<HostImageBitmapLike> {
 			if (isBitmapLike(source)) return transformDecodedImage(source, options);
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			const bytes = await imageSourceBytes(source);
 			const decoded = await hooks.decodeImage(bytes, mapImageOptions(options));
 			return new HostImageBitmap(
@@ -538,7 +516,7 @@ export function createNativeHost(): Host {
 			return new HostImageData(dataOrWidth, widthOrHeight, height);
 		},
 		createWorker(script: string | URL, _options?: { type?: string; name?: string }) {
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			if (
 				typeof hooks.startWorker !== 'function' ||
 				typeof hooks.postToWorker !== 'function' ||
@@ -559,14 +537,14 @@ export function createNativeHost(): Host {
 			return new LocalBroadcastChannel(name, runtime);
 		},
 		workerPostMessage(message: unknown, transfer?: HostTransferOptions): void {
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			if (typeof hooks.postToMain !== 'function')
 				throw new Error('null3D: this context is not a native worker thread.');
 			if (transfer === undefined) hooks.postToMain(message);
 			else hooks.postToMain(message, normalizeTransfer(transfer));
 		},
 		workerSetMessageHandler(handler: ((data: unknown) => void) | null): void {
-			const hooks = requireHooks();
+			const hooks = requireNativeHostHooks();
 			if (typeof hooks.setWorkerMessageHandler !== 'function')
 				throw new Error('null3D: this context is not a native worker thread.');
 			hooks.setWorkerMessageHandler(handler ?? (() => {}));
