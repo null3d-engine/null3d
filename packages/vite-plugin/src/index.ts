@@ -1322,13 +1322,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				}
 			}
 			if (nativeState) {
-				const processed = processNativeChunk.call(this, nativeState, text, 'sketch', nativeEmitted);
-				if (chunk.isEntry)
-					return {
-						code: `${nativeScriptHelpers(nativeState.assetBase, nativeState.sketchScript)}\n${processed}`,
-						map: null,
-					};
-				return { code: processed, map: null };
+				const edited = new MagicString(text);
+				processNativeChunk.call(this, nativeState, text, 'sketch', nativeEmitted, edited);
+				if (chunk.isEntry) {
+					edited.prepend(
+						`${nativeScriptHelpers(nativeState.assetBase, nativeState.sketchScript)}\n`,
+					);
+					return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
+				}
+				return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
 			}
 			return map ? { code: text, map } : null;
 		},

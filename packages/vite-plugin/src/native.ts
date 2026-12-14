@@ -21,6 +21,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import MagicString from 'magic-string';
 import {
 	normalizePath,
 	type Plugin,
@@ -1324,6 +1325,7 @@ export function processNativeChunk(
 	code: string,
 	mode: NativeMode,
 	emitted: Set<string>,
+	edited?: MagicString,
 ): string {
 	const ids = new Set<string>();
 	for (const match of code.matchAll(new RegExp(MARKER_TEXT.source, 'g')))
@@ -1365,6 +1367,16 @@ export function processNativeChunk(
 		this.error(`null3D: the native target cannot build this project:\n- ${lines.join('\n- ')}`);
 	}
 	if (replacements.size === 0) return code;
+	if (edited !== undefined) {
+		for (const match of code.matchAll(new RegExp(MARKER_TEXT.source, 'g'))) {
+			const at = match.index;
+			const token = match[0];
+			const replacement = replacements.get(token);
+			if (at === undefined || replacement === undefined) continue;
+			if (replacement !== token) edited.overwrite(at, at + token.length, replacement);
+		}
+		return edited.toString();
+	}
 	return code.replace(
 		new RegExp(MARKER_TEXT.source, 'g'),
 		(whole, id: string) => replacements.get(markerToken(id)) ?? whole,
@@ -1514,11 +1526,10 @@ function nativeWorkerPlugin(state: NativeState): Plugin {
 		},
 		renderChunk(code, chunk) {
 			if (!chunk.isEntry) return null;
-			const processed = processNativeChunk.call(this, state, code, 'worker', emitted);
-			return {
-				code: `${nativeHelpers(baseUrlExpression(state.assetBase, state.workerScript))}\n${processed}`,
-				map: null,
-			};
+			const edited = new MagicString(code);
+			processNativeChunk.call(this, state, code, 'worker', emitted, edited);
+			edited.prepend(`${nativeHelpers(baseUrlExpression(state.assetBase, state.workerScript))}\n`);
+			return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
 		},
 	};
 }
@@ -1635,6 +1646,7 @@ export async function finishNative(
 				emptyOutDir: false,
 				cssCodeSplit: false,
 				minify: false,
+				sourcemap: true,
 				assetsInlineLimit: 0,
 				modulePreload: false,
 				lib: {

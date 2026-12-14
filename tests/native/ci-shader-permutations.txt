@@ -1,0 +1,12 @@
+# The permutation words that this project draws with, one hexadecimal word on each line.
+# Written by bunx @null3d/cli shaders record. A word added by hand keeps the run working
+# where a path cannot be recorded.
+0x00000000
+0x00000020
+0x00000024
+0x00000100
+0x00001000
+0x00004000
+0x00008000
+0x00008100
+0x00040000
