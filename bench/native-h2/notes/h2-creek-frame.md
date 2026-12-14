@@ -334,8 +334,10 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   mean 1 level, with 82 of 510 tiles raised; the file and the full controls still must be written and
   run before the S24 run, after a passing Pixel 9 run.
 - **The picture file.** The runner asks Appium to copy it out of the phone. A local Appium server with
-  `--hub` ran it on the emulator, copied the full picture out and judged it. No cloud phone has tried
-  it yet.
+  `--hub` ran it on the emulator, copied the full picture out and judged it. On App Automate's Android
+  driver `mobile: pullFile` is absent; the runner now uses Appium's legacy `pull_file` route with the
+  shared `/sdcard/Android/data/...` path. The Pixel 9 run copied the full picture and passed; see
+  above.
 
 ### Getting the Pixel 9 reference
 
