@@ -314,9 +314,7 @@
 		"performance": 4
 	},
 	"packages/engine/src/scene/animation.ts": {
-		"console": 1,
-		"performance": 2,
-		"setTimeout": 1
+		"console": 1
 	},
 	"packages/engine/src/scene/area-light-tables.ts": {
 		"DecompressionStream": 1,
