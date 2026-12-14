@@ -17,6 +17,7 @@
 	"reference": "bench/native-h2/creek-frame/results/reference-chrome-live.png",
 	"picture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
 	"later": "target/native-h2/creek-frame/live/reference-later.png",
+	"invalidGpuCallResult": "bench/native-h2/creek-frame/results/live-invalid-call.json",
 	"right": true,
 	"controls": {
 		"referenceItself": {
@@ -74,6 +75,16 @@
 			},
 			"right": true,
 			"text": "calls: DIFFERENT"
+		},
+		"invalidGpuCall": {
+			"file": "bench/native-h2/creek-frame/results/live-invalid-call.json",
+			"command": "adb -s emulator-5580 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez capture true --ez invalid_call true",
+			"validationErrors": 1,
+			"detected": true,
+			"controlOk": true,
+			"pictureUnchanged": true,
+			"right": true,
+			"text": "1 validation errors, detected=true, controlOk=true"
 		}
 	}
 }

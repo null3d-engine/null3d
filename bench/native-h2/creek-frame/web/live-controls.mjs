@@ -23,6 +23,9 @@ const referencePath = resolve(option('--reference', resolve(results, 'reference-
 const picturePath = resolve(option('--picture', resolve(results, 'live-emulator-low.png')));
 const laterPath = resolve(option('--later', resolve(target, 'live/reference-later.png')));
 const pinnedRecord = resolve(option('--pinned-record', resolve(target, 'low-pinned')));
+const invalidCallPath = resolve(
+	option('--invalid-call', resolve(results, 'live-invalid-call.json')),
+);
 const player = resolve(target, 'creek-frame');
 const out = resolve(option('--out', resolve(results, 'live-controls.json')));
 const reference = loadPng(referencePath);
@@ -122,6 +125,28 @@ console.log(
 );
 rmSync(bloomFolder, { recursive: true, force: true });
 
+if (!existsSync(invalidCallPath)) {
+	throw new Error(`no invalid GPU call result at ${invalidCallPath}`);
+}
+const invalidCall = JSON.parse(readFileSync(invalidCallPath, 'utf8'));
+controls.invalidGpuCall = {
+	file: relative(repo, invalidCallPath),
+	command: invalidCall.command,
+	validationErrors: invalidCall.validationErrors,
+	detected: invalidCall.detected,
+	controlOk: invalidCall.controlOk,
+	pictureUnchanged: invalidCall.pictureUnchanged,
+	right:
+		invalidCall.right === true &&
+		invalidCall.validationErrors > 0 &&
+		invalidCall.detected === true &&
+		invalidCall.controlOk === true,
+	text: `${invalidCall.validationErrors} validation errors, detected=${invalidCall.detected}, controlOk=${invalidCall.controlOk}`,
+};
+console.log(
+	`invalid GPU call: ${controls.invalidGpuCall.right ? 'right' : 'WRONG'}  ${controls.invalidGpuCall.text}`,
+);
+
 const right = [
 	'referenceItself',
 	'namedPicture',
@@ -131,6 +156,7 @@ const right = [
 	'onePixelShift',
 	'frameOneStepLater',
 	'bloomDrawRemoved',
+	'invalidGpuCall',
 ].every((name) => controls[name].right);
 writeJson(out, {
 	command:
@@ -145,6 +171,7 @@ writeJson(out, {
 	reference: relative(repo, referencePath),
 	picture: relative(repo, picturePath),
 	later: relative(repo, laterPath),
+	invalidGpuCallResult: relative(repo, invalidCallPath),
 	right,
 	controls,
 });

@@ -517,7 +517,11 @@ were not changed. The live pair's controls are recorded in `live-controls.json`,
 the reference itself and the live picture pass; black, black against black, red and blue swapped,
 a one-pixel shift, the frame one step later (39 tiles refused) and the bloom-draw-removed smallest
 draw (calls `DIFFERENT`, 1 tile refused at 128,224 with mean 1.09 against the pinned record
-reference) are refused.
+reference) are refused. The live invalid-GPU-call control is recorded in `live-invalid-call.json`
+and in `live-controls.json`: after the same picture capture, the app made one invalid WebGPU texture
+call and recorded `validationErrors: 1`, `detected: true`, `errorName: GPUValidationError`, and
+`NULL3D_CREEK_CONTROL_OK`. The picture SHA-256 stayed `99170865…e289d`, so the passed picture and
+limits are unchanged.
 
 The live app logged 43 of 43 pipelines, hold frame 61 at 1 second, a 960 x 540 canvas at pixel
 ratio 1, the WebGPU tier, `directDraws: false`, and new frame, surface-present and failure deltas
@@ -536,6 +540,9 @@ The evidence is in `creek-frame/results/`:
   log, the judge output and the brightened difference picture.
 - `live-emulator-run.json`: the structured parameters, hashes and comparison figures.
 - `live-controls.json`: the wrong-picture control results for the live pair.
+- `live-invalid-call.json` and `live-invalid-call-log.txt`: the live invalid-GPU-call control
+  command, result (1 validation error, detected, control OK) and app log. Its command is
+  `adb -s emulator-5580 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez capture true --ez invalid_call true`.
 
 How the pictures were made:
 
