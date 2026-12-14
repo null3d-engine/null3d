@@ -46,11 +46,12 @@ the threshold. The tile rule refuses it, with 39 tiles past their limits.
 | Mac program, Dawn on Metal | None | Chrome, the same GPU | 0.000% | 0.002 | 14 | Passes |
 
 Each run has no validation error, and each call was made as often as the record has it. Two loads of
-the page in Chrome differ from each other as much as the second and third rows do.
+the page in Chrome on this computer differ from each other as much as the second and third rows do.
 
-One build made the record and every reference, and the record and references name its commit and the
-core's SHA-256. The SwiftShader picture is `reference-software.png`, from Chrome on SwiftShader with no
-recorder.
+One engine build, core SHA-256 `0ebc8cd5…b66e3a`, made the record and every reference. The pages and
+core came from commit `c6d9cf893`; the Pixel 9 capture ran from checkout `f6b0135af` and names that
+same core. Later branch commits change no engine pages or core. The SwiftShader picture is
+`reference-software.png`, from Chrome on SwiftShader with no recorder.
 
 The pictures and the app's log lines of the first two rows are in `creek-frame/results/`. The emulator's
 screen shows the same picture as the saved file, without Android's message on full-screen apps. The
