@@ -1,6 +1,8 @@
 // What the recorder's and the web replay's drivers share: the browser, the adapter that the page
 // is shown, byte transfers out of the page and PNG files.
 
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -29,6 +31,22 @@ export const adapterProfile = {
 	limits: { maxStorageBufferBindingSize: 134217728, maxBufferSize: 268435456 },
 	canvasFormat: 'rgba8unorm',
 };
+
+/** Gives a page the adapter profile, before its own scripts run. */
+export async function narrowAdapter(page) {
+	await page.addInitScript(`globalThis.__adapterProfile = ${JSON.stringify(adapterProfile)};`);
+	await page.addInitScript({ path: fileURLToPath(new URL('profile.js', import.meta.url)) });
+}
+
+/** The commit of the checkout and the hash of the engine core that its pages load. */
+export function engineBuild() {
+	const core = resolve(repo, 'packages/engine/dist/wasm/single/null3d_bg.wasm');
+	const git = ['rev-parse', 'HEAD'];
+	return {
+		commit: execFileSync('git', git, { cwd: repo, encoding: 'utf8' }).trim(),
+		coreSha256: createHash('sha256').update(readFileSync(core)).digest('hex'),
+	};
+}
 
 /**
  * Opens a page in headless Chrome with WebGPU on the computer's own GPU, or on SwiftShader, the
