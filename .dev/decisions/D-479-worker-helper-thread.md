@@ -1,15 +1,17 @@
 # D-479: Keep the helper thread for the web build's workers
 
-Status: provisional pending jsc-reviewer verdict. Decided for A1. Built: the native host's
+Status: accepted for helper-thread placement; replay-cost evidence updated with the split profile
+and macOS baseline, final verdict pending jsc-reviewer. Decided for A1. Built: the native host's
 helper-thread worker, the test-only inline mode with frame delivery, the load probe and the steady
 probe. Pending: a phone run of the load and steady frame tests. The helper thread remains the
 default, and the inline switch stays off unless a test sets it.
 
 Summary: On the host-GPU emulator, inline Creek loading had 113 frame stalls of at least 50 ms
 against 41 with the helper thread, took 65.9 s to settle against 43.8 s, and had a longest callback
-interval of 3.21 s against 2.73 s. Slow frames in both modes were dominated by TypeScript draw-list
-recording through the native WebGPU bridge, not by queue submit or emulator guest CPU. Keep the
-helper thread for the web build's workers.
+interval of 3.21 s against 2.73 s. In both modes the slow frames spent almost all their busy time
+in the replay phase; the steady profile shows this is TypeScript draw-list recording through the
+native WebGPU bridge, not queue submit or emulator guest CPU. Keep the helper thread for the web
+build's workers.
 
 ## Question
 
@@ -48,8 +50,10 @@ intervals between callbacks, separate from startup. The helper thread had the sh
 interval, fewer stalls and shorter load; inline added 72 stalls at or above 50 ms and 22.1 s to
 the load.
 
-The replay cost is TypeScript command recording through the native WebGPU bridge, not queue submit,
-surface present or Android guest CPU. In steady 10 s windows at source commit
+The engine's replay phase includes encoder finish and queue submit as well as command recording.
+The steady profile separates them and shows TypeScript command recording through the native WebGPU
+bridge accounts for almost all replay time, not queue submit, surface present or Android guest
+CPU. In steady 10 s windows at source commit
 `4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8`, the emulator ran 8 frames in 11.087 s (0.642 fps)
 with replay median 1621.014 ms, JS recording median 1618.554 ms, queue-submit call median
 1.802 ms, encoder finish median 0.014 ms, native queue submit 1.670 ms per call and surface present
@@ -59,9 +63,14 @@ The macOS headless native host on Dawn Metal at the same commit was slower:
 3 frames in 11.443 s (0.265 fps), replay median 3630.954 ms, JS recording median 3547.843 ms,
 queue-submit call median 1.666 ms, encoder finish median 0.017 ms, and no surface present on its
 offscreen canvas. Chrome on this computer measured 59.004 fps with CPU median 0.680 ms and
-interval median 16.665 ms at the same preset, size and indirect path. The TypeScript replay over
-the native bridge is therefore the bottleneck, which native Rust replay addresses under D-02; emulator
-numbers are not phone speeds.
+interval median 16.665 ms at the same preset, size and indirect path. All three runs use core
+SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`; the native pages load
+the Rust core library built from the same core sources. The emulator reports phone device hints,
+so it keeps texture copies under D-164 (`keepTextureCopies: true`); the macOS host and Chrome on
+the whole adapter report desktop hints and free them. The macOS host, with copies freed like
+Chrome, still spent 3547.843 ms recording, so that difference does not explain the replay cost.
+The TypeScript replay over the native bridge is therefore the bottleneck, which native Rust replay
+addresses under D-02; emulator numbers are not phone speeds.
 
 How the data was produced: the arm64 live app at source commit
 `ed3093847a9235a25714ce2f4fd5b300a2f2be33` (APK SHA-256
@@ -80,7 +89,8 @@ timed frames exercise that path. The steady profile used source commit
 `4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8` and APK SHA-256
 `a2b38e033a2da2d87fff5b783e0909ecf3a2f08e7a960d29ae2ee29d44705f2d`; its logs are
 `live-steady-native-log.txt`, `live-steady-mac-log.txt` and `live-steady-frames.json`, with the
-Chrome record `chrome-steady.json`. No phone has run these tests.
+Chrome record `chrome-steady.json`. The steady results record the shared core SHA-256, the macOS
+host binary SHA-256 and why the emulator keeps texture copies. No phone has run these tests.
 
 ## Look
 
