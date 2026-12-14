@@ -1,7 +1,12 @@
 // The native side of the zero-copy bridge proof. Blocks are reference counted: the app holds one
-// reference, and each ArrayBuffer made without a copy holds another. The deallocator that
-// JavaScriptCore calls when a buffer dies releases one reference, so native memory lives exactly
-// as long as the last JavaScript object that views it.
+// reference, and each ArrayBuffer made without a copy holds another. JavaScriptCore calls a
+// deallocator when a buffer dies, and that releases one reference, so native memory lives as long
+// as the last JavaScript object that views it.
+//
+// JavaScriptCore can call the deallocator on its collector's thread, while the JavaScript thread
+// waits for the collection inside any API call. So the deallocator calls no JavaScriptCore function
+// and takes no lock that is held across one. It lists the block, and the JavaScript thread releases
+// it at its next call. Everything else here runs on the JavaScript thread alone.
 
 #include "zc_bridge.h"
 
@@ -20,6 +25,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -34,7 +40,9 @@ struct Block {
 
 JSContextRef gContext = nullptr;
 std::map<int, Block*> gBlocks;
-std::recursive_mutex gLock;
+/** Blocks whose buffers the collector dropped. The lock covers this list and nothing else. */
+std::vector<Block*> gDropped;
+std::mutex gDroppedLock;
 int gNextId = 1;
 int gDeallocated = 0;
 int gFreed = 0;
@@ -74,26 +82,6 @@ std::string StringArg(JSContextRef context, const JSValueRef* argv, size_t argc,
 	return out;
 }
 
-Block* BlockById(JSContextRef context, JSValueRef* exception, double id) {
-	int key = static_cast<int>(id);
-	auto found = gBlocks.find(key);
-	if (found == gBlocks.end()) {
-		ThrowError(context, exception, "unknown native block");
-		return nullptr;
-	}
-	return found->second;
-}
-
-bool CheckRange(JSContextRef context, JSValueRef* exception, Block* block, double offset,
-                size_t bytes) {
-	double end = offset + static_cast<double>(bytes);
-	if (!block || offset < 0 || offset != std::floor(offset) || end > static_cast<double>(block->size)) {
-		ThrowError(context, exception, "native block range is out of bounds");
-		return false;
-	}
-	return true;
-}
-
 void Release(Block* block) {
 	if (!block) return;
 	if (--block->refs > 0) return;
@@ -113,6 +101,40 @@ void Release(Block* block) {
 	delete block;
 }
 
+/** Releases the blocks that the collector dropped since the last call. JavaScript thread only. */
+void ReleaseDropped() {
+	std::vector<Block*> dropped;
+	{
+		std::lock_guard<std::mutex> guard(gDroppedLock);
+		dropped.swap(gDropped);
+	}
+	for (Block* block : dropped) {
+		gDeallocated++;
+		Release(block);
+	}
+}
+
+Block* BlockById(JSContextRef context, JSValueRef* exception, double id) {
+	ReleaseDropped();
+	int key = static_cast<int>(id);
+	auto found = gBlocks.find(key);
+	if (found == gBlocks.end()) {
+		ThrowError(context, exception, "unknown native block");
+		return nullptr;
+	}
+	return found->second;
+}
+
+bool CheckRange(JSContextRef context, JSValueRef* exception, Block* block, double offset,
+                size_t bytes) {
+	double end = offset + static_cast<double>(bytes);
+	if (!block || offset < 0 || offset != std::floor(offset) || end > static_cast<double>(block->size)) {
+		ThrowError(context, exception, "native block range is out of bounds");
+		return false;
+	}
+	return true;
+}
+
 void NoopDeallocator(void* bytes, void* context) {
 	(void)bytes;
 	(void)context;
@@ -120,11 +142,8 @@ void NoopDeallocator(void* bytes, void* context) {
 
 void BufferDeallocator(void* bytes, void* context) {
 	(void)bytes;
-	std::lock_guard<std::recursive_mutex> guard(gLock);
-	Block* block = static_cast<Block*>(context);
-	if (!block) return;
-	gDeallocated++;
-	Release(block);
+	std::lock_guard<std::mutex> guard(gDroppedLock);
+	gDropped.push_back(static_cast<Block*>(context));
 }
 
 double MonotonicNs() {
@@ -150,7 +169,6 @@ JSValueRef NowNs(JSContextRef context, JSObjectRef, JSObjectRef, size_t, const J
 
 JSValueRef Alloc(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                  const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	double requested = NumberArg(context, argv, argc, 0);
 	if (requested <= 0 || requested > 1.0e9) {
 		return ThrowError(context, exception, "allocation size is out of range");
@@ -169,7 +187,6 @@ JSValueRef Alloc(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef Free(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                 JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (block) Release(block);
 	return JSValueMakeUndefined(context);
@@ -177,7 +194,6 @@ JSValueRef Free(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, con
 
 JSValueRef ForceFree(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                      const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block) return JSValueMakeUndefined(context);
 	block->refs = 1;
@@ -187,7 +203,6 @@ JSValueRef ForceFree(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc
 
 JSValueRef GrowCopy(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                     const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* old = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!old) return JSValueMakeUndefined(context);
@@ -220,7 +235,6 @@ double PointerValue(const void* pointer) {
 
 JSValueRef BlockPointer(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                         const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block) return JSValueMakeUndefined(context);
 	return JSValueMakeNumber(context, PointerValue(block->ptr));
@@ -228,7 +242,6 @@ JSValueRef BlockPointer(JSContextRef context, JSObjectRef, JSObjectRef, size_t a
 
 JSValueRef BlockSize(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                 JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block) return JSValueMakeUndefined(context);
 	return JSValueMakeNumber(context, static_cast<double>(block->size));
@@ -241,7 +254,6 @@ JSObjectRef WrapBlock(JSContextRef context, Block* block, size_t length, JSValue
 
 JSValueRef Wrap(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, const JSValueRef argv[],
                 JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -256,7 +268,6 @@ JSValueRef Wrap(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc, con
 
 JSValueRef WrapNoop(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                     const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -270,7 +281,6 @@ JSValueRef WrapNoop(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef WrapCached(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                       const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -288,7 +298,6 @@ JSValueRef WrapCached(JSContextRef context, JSObjectRef, JSObjectRef, size_t arg
 
 JSValueRef CurrentBuffer(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                          const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	if (!block || !block->cached) return JSValueMakeUndefined(context);
 	return block->cached;
@@ -296,7 +305,6 @@ JSValueRef CurrentBuffer(JSContextRef context, JSObjectRef, JSObjectRef, size_t 
 
 JSValueRef Reserve(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                    const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	double requested = NumberArg(context, argv, argc, 0);
 	if (requested <= 0 || requested > 4.0e9) {
 		return ThrowError(context, exception, "reservation size is out of range");
@@ -315,7 +323,6 @@ JSValueRef Reserve(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef Commit(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                   const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -331,7 +338,6 @@ JSValueRef Commit(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 
 JSValueRef WrapReserved(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                         const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	if (!block) return JSValueMakeUndefined(context);
@@ -346,7 +352,6 @@ JSValueRef WrapReserved(JSContextRef context, JSObjectRef, JSObjectRef, size_t a
 
 JSValueRef WrapTyped(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                      const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double requested = NumberArg(context, argv, argc, 1);
 	std::string type = StringArg(context, argv, argc, 2);
@@ -427,7 +432,6 @@ JSValueRef SharedBufferProbe(JSContextRef context, JSObjectRef, JSObjectRef, siz
 template <typename T>
 JSValueRef ReadValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                      const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double offset = NumberArg(context, argv, argc, 1);
 	if (!CheckRange(context, exception, block, offset, sizeof(T))) {
@@ -441,7 +445,6 @@ JSValueRef ReadValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc
 template <typename T>
 JSValueRef WriteValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                       const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double offset = NumberArg(context, argv, argc, 1);
 	double number = NumberArg(context, argv, argc, 2);
@@ -456,7 +459,6 @@ JSValueRef WriteValue(JSContextRef context, JSObjectRef, JSObjectRef, size_t arg
 
 JSValueRef Memmove(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                    const JSValueRef argv[], JSValueRef* exception) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	Block* block = BlockById(context, exception, NumberArg(context, argv, argc, 0));
 	double destination = NumberArg(context, argv, argc, 1);
 	double source = NumberArg(context, argv, argc, 2);
@@ -481,7 +483,7 @@ JSValueRef Collect(JSContextRef context, JSObjectRef, JSObjectRef, size_t, const
 JSValueRef Counter(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
                    const JSValueRef argv[], JSValueRef* exception) {
 	(void)exception;
-	std::lock_guard<std::recursive_mutex> guard(gLock);
+	ReleaseDropped();
 	std::string name = StringArg(context, argv, argc, 0);
 	long long value = 0;
 	if (name == "deallocated") value = gDeallocated;
@@ -534,7 +536,6 @@ void SetString(JSContextRef context, JSObjectRef object, const char* name, const
 
 void ZCInstall(JSContextRef context, const char* outputPath, const char* platform, ZCLogFn log,
                void* logContext) {
-	std::lock_guard<std::recursive_mutex> guard(gLock);
 	gContext = context;
 	gOutputPath = outputPath ? outputPath : "";
 	gPlatform = platform ? platform : "";
