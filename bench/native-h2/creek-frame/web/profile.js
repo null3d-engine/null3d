@@ -3,6 +3,7 @@
 // choices that it makes on a phone. The recorded page and the reference page both run it.
 (() => {
 	const profile = globalThis.__adapterProfile;
+	if (!profile) return;
 	if (profile.canvasFormat) GPU.prototype.getPreferredCanvasFormat = () => profile.canvasFormat;
 
 	const features = Object.getOwnPropertyDescriptor(GPUAdapter.prototype, 'features');

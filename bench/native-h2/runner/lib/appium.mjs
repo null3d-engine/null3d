@@ -116,6 +116,23 @@ export function appiumClient(hub, headers, options = {}) {
 				args: [{ remotePath: path }],
 			});
 		},
+		/** The current context, such as a browser page or `NATIVE_APP` on Android. */
+		async context(session) {
+			const value = await call('GET', `${sessionPath(session)}/context`);
+			return typeof value === 'string' ? value : '';
+		},
+		async setContext(session, name) {
+			await call('POST', `${sessionPath(session)}/context`, { name }, SCREEN_TIMEOUT_MS);
+		},
+		/** Taps or clicks an element that findElements returned. */
+		async clickElement(session, element) {
+			await call(
+				'POST',
+				`${sessionPath(session)}/element/${encodeURIComponent(element)}/click`,
+				{},
+				SCREEN_TIMEOUT_MS,
+			);
+		},
 		async deleteSession(session) {
 			await call('DELETE', sessionPath(session));
 		},
