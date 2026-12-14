@@ -28,6 +28,7 @@ import {
 	normalizeTransfer,
 } from './messages.ts';
 import { requireNativeHostHooks } from './native-hooks.ts';
+import { log } from './services/log.native.ts';
 import { utf8Decode, utf8Encode } from './services/text.native.ts';
 import {
 	clearInterval,
@@ -98,21 +99,6 @@ function textCodec(): TextCodec {
 			return utf8Decode(bytes, fatal);
 		},
 	};
-}
-
-function formatLogArg(value: unknown): string {
-	if (typeof value === 'string') return value;
-	if (value instanceof Error) return value.stack ?? `${value.name}: ${value.message}`;
-	if (typeof value === 'bigint' || typeof value === 'symbol') return value.toString();
-	if (value === undefined) return 'undefined';
-	if (typeof value === 'object' && value !== null) {
-		try {
-			return JSON.stringify(value);
-		} catch {
-			return String(value);
-		}
-	}
-	return String(value);
 }
 
 function deviceFactsFrom(hooks: NativeHostHooks): HostDeviceFacts {
@@ -346,9 +332,7 @@ export function createNativeHost(): Host {
 		setInterval,
 		clearInterval,
 		queueMicrotask,
-		log(level, ...args: unknown[]): void {
-			requireNativeHostHooks().log(level, args.map(formatLogArg).join(' '));
-		},
+		log,
 		url(input: string | URL, base?: string | URL): URL {
 			return new HostURL(
 				String(input),

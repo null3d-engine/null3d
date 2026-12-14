@@ -54,8 +54,7 @@
 		"setTimeout": 1
 	},
 	"packages/engine/src/gpu/effect-join.ts": {
-		"BroadcastChannel": 2,
-		"console": 2
+		"BroadcastChannel": 2
 	},
 	"packages/engine/src/gpu/readback.ts": {
 		"clearTimeout": 1,
@@ -409,7 +408,6 @@
 		"WebAssembly": 1
 	},
 	"packages/engine/src/scene/ktx2.ts": {
-		"console": 1,
 		"import.meta.url": 1,
 		"URL": 1
 	},
@@ -592,7 +590,6 @@
 		"URL": 2
 	},
 	"packages/splats/src/system.ts": {
-		"console": 2,
 		"fetch": 1,
 		"location": 1,
 		"URL": 2
@@ -604,15 +601,9 @@
 	"packages/terrain/src/terrain-task.ts": {
 		"WebAssembly": 1
 	},
-	"packages/terrain/src/terrain.ts": {
-		"console": 1
-	},
 	"packages/wind/src/field-task.ts": {
 		"import.meta.url": 2,
 		"URL": 2,
 		"WebAssembly": 1
-	},
-	"packages/wind/src/field.ts": {
-		"console": 2
 	}
 }

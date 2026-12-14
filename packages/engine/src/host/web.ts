@@ -1,6 +1,7 @@
 // The web side of the host interface. Every call goes to the browser's own global at the time it
 // runs, so the browser's behaviour stays the same and a test that replaces a global is seen.
 
+import { log } from './services/log.ts';
 import { utf8Decode, utf8Encode } from './services/text.ts';
 import {
 	clearInterval,
@@ -146,10 +147,7 @@ export function createWebHost(): Host {
 		setInterval,
 		clearInterval,
 		queueMicrotask,
-		log(level, ...args: unknown[]): void {
-			const method = globalThis.console[level] ?? globalThis.console.log;
-			(method as (...values: unknown[]) => void).apply(globalThis.console, args);
-		},
+		log,
 		url(input: string | URL, base?: string | URL): URL {
 			return base === undefined
 				? new globalThis.URL(String(input))

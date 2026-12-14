@@ -21,6 +21,7 @@ import {
 	type SketchContext,
 	type Vec3Like,
 } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
 import { utf8Decode } from '@null3d/engine/host/services/text';
 import { setTimeout } from '@null3d/engine/host/services/timers';
 import { chunkSplats } from './chunks';
@@ -446,7 +447,7 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 		asking = undefined;
 		if (reported === undefined) {
 			reported = error instanceof Error ? error : new Error(String(error));
-			console.error(`splats: the selection failed. ${reported.message}`);
+			log('error', `splats: the selection failed. ${reported.message}`);
 		}
 		settledOnce = true;
 		maybeReady();
@@ -500,7 +501,8 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 				maybeReady();
 			},
 			onFailed: (index, error) => {
-				console.error(
+				log(
+					'error',
 					`splats: chunk ${index} of the splat stream did not load, so that part of the cloud stays empty. ${error.message}`,
 				);
 				maybeReady();
