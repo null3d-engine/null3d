@@ -19,9 +19,11 @@
 
 use std::alloc::Layout;
 use std::cell::{Cell, UnsafeCell};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::slice::from_ref;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use null3d_core::alloc::{address, pointer};
 use null3d_core::animation::{
     AnimationError, Animations, Blend, Clip, MATRIX_FLOATS, MAX_BLEND, MAX_JOINTS, Play,
     REST_FLOATS, Skeleton, as_floats, resample, staged_tracks,
@@ -102,10 +104,10 @@ use null3d_render::view::{
 
 pub mod constants;
 // The host's tests run the heap over a memory of their own, without the engine that calls the rest.
-#[cfg(any(target_arch = "wasm32", test))]
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-mod heap;
+#[cfg_attr(test, allow(dead_code))]
+pub mod heap;
 pub mod host;
+mod placed;
 
 use constants::{
     CLIP_PENDING, animation_field, animation_problem, arrays_problem, batch_field, call_value,
@@ -113,6 +115,7 @@ use constants::{
     query, ring_field, scene_field, shading, texture_option, texture_stat,
 };
 use host::{console_error, performance_now, want_job_workers};
+use placed::{Jobs, Placed, Words, placed};
 
 /// The engine version, as the loader reports it.
 pub fn engine_version() -> String {
@@ -121,13 +124,13 @@ pub fn engine_version() -> String {
 
 /// True in the build compiled with atomics and shared memory.
 pub fn is_threaded_build() -> bool {
-    cfg!(target_feature = "atomics")
+    cfg!(any(target_feature = "atomics", not(target_arch = "wasm32")))
 }
 
 /// Brings this thread's view of the shared memory's size up to date, so that its copies and fills
 /// reach memory that another thread grew: the job system's memory hook (see the heap module).
 fn refresh_memory() {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(test))]
     heap::refresh_view();
 }
 
@@ -145,12 +148,12 @@ pub const START_OBJECTS: u32 = 1_023;
 /// Counts the times that arrays TypeScript views moved, which the memory may not grow for: each
 /// growth of the scene or of the animation table, and the first joint overrides. TypeScript
 /// compares it with the count it made its views at.
-static ARRAYS_MOVED: AtomicU32 = AtomicU32::new(0);
+static ARRAYS_MOVED: Words<1> = Words::new();
 
 /// Counts a move of arrays that TypeScript views, so it makes its views again before their next
 /// use. Every call that gives such an array new memory steps it.
 fn arrays_moved() {
-    ARRAYS_MOVED.fetch_add(1, Ordering::Release);
+    ARRAYS_MOVED[0].fetch_add(1, Ordering::Release);
 }
 
 /// Engine error codes for failures that do not come from the core.
@@ -411,14 +414,14 @@ impl Engine {
 }
 
 /// The engine, which only the sketch thread touches.
-struct SketchCell(UnsafeCell<Option<Engine>>);
+struct SketchCell(UnsafeCell<Option<Placed<Engine>>>);
 
 // SAFETY: every function that reaches the cell is documented for the sketch thread only, and
 // TypeScript calls them only there; job workers reach only `JOBS`.
 unsafe impl Sync for SketchCell {}
 
 static ENGINE: SketchCell = SketchCell(UnsafeCell::new(None));
-static JOBS: OnceLock<JobSystem> = OnceLock::new();
+static JOBS: Jobs = Jobs::new();
 
 thread_local! {
     static LAST_ERROR: Cell<(u32, [u32; 2])> = const { Cell::new((0, [0, 0])) };
@@ -550,10 +553,6 @@ fn float_with_engine(f: impl FnOnce(&mut Engine) -> Result<f32, u32>) -> f32 {
     if status == 0 { value } else { -1.0 }
 }
 
-fn address<T>(slice: &[T]) -> u32 {
-    slice.as_ptr() as usize as u32
-}
-
 /// The code of the last failure on this thread, from the engine's error table (1101 and up).
 pub fn last_error_code() -> u32 {
     LAST_ERROR.with(|e| e.get().0)
@@ -637,9 +636,9 @@ pub fn fill_heap_for_test(fill: bool) -> bool {
 
 /// True while a small request has spent the heap's reserve, so that a frame should stop with E1109.
 fn heap_reserve_spent() -> bool {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(test))]
     return heap::reserve_spent();
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(test)]
     false
 }
 
@@ -654,7 +653,7 @@ fn reserve_spent_failure() -> u32 {
 /// once the page has freed enough memory, the next frame draws. A block that does not fit leaves the
 /// reserve spent, which the next frame reports.
 fn take_back_reserve() {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(test))]
     let _ = heap::take_reserve();
 }
 
@@ -662,9 +661,9 @@ fn take_back_reserve() {
 /// less the static part, the heap's reserve for small requests and what the allocations hold now.
 /// A load projects its own peak against it before it allocates. -1 for a memory without a maximum.
 pub fn heap_room() -> f64 {
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(test))]
     return heap::room().map_or(-1.0, |bytes| bytes as f64);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(test)]
     -1.0
 }
 
@@ -699,7 +698,7 @@ pub fn init_engine(
     shadow_depth_bits: u32,
 ) -> u32 {
     // An engine never runs without the heap's reserve, which its small requests need.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(test))]
     if let Err(bytes) = heap::take_reserve() {
         return out_of_memory(bytes as u64);
     }
@@ -730,16 +729,14 @@ pub fn init_engine(
     // job system of the one before when it has the same workers.
     let reusable = |jobs: &JobSystem| jobs.worker_count() == job_workers && !jobs.is_shut_down();
     let jobs_ready = match JOBS.get() {
-        Some(jobs) => reusable(jobs),
-        None => JOBS
-            .set(JobSystem::with_config(JobConfig {
-                workers: job_workers,
-                clock: Some(performance_now),
-                want_workers: Some(want_job_workers),
-                refresh_memory: Some(refresh_memory),
-                ..JobConfig::default()
-            }))
-            .is_ok(),
+        Some(jobs) if !Jobs::gives_way(jobs) => reusable(jobs),
+        _ => JOBS.set(JobSystem::with_config(JobConfig {
+            workers: job_workers,
+            clock: Some(performance_now),
+            want_workers: Some(want_job_workers),
+            refresh_memory: Some(refresh_memory),
+            ..JobConfig::default()
+        })),
     };
     if !jobs_ready {
         return fail(codes::NOT_READY, [1, 0]);
@@ -755,7 +752,7 @@ pub fn init_engine(
         0 => START_OBJECTS,
         expected => expected.min(MAX_SLOTS),
     };
-    *cell = Some(Engine {
+    *cell = Some(placed(Engine {
         scene: if large_world {
             SceneStorage::with_large_world(scene_capacity)
         } else {
@@ -834,7 +831,7 @@ pub fn init_engine(
         graph_message: String::new(),
         expected_objects,
         ahead_failed: 0,
-    });
+    }));
     0
 }
 
@@ -1016,19 +1013,19 @@ pub fn take_job_busy_us(index: u32) -> u32 {
 /// The address of the job system's wake word, or 0 before it exists.
 pub fn jobs_wake_address() -> u32 {
     JOBS.get()
-        .map_or(0, |jobs| jobs.stop_words().0.as_ptr() as usize as u32)
+        .map_or(0, |jobs| address(from_ref(jobs.stop_words().0)))
 }
 
 /// The address of the job system's stop flag, a byte, or 0 before it exists.
 pub fn jobs_stop_address() -> u32 {
     JOBS.get()
-        .map_or(0, |jobs| jobs.stop_words().1.as_ptr() as usize as u32)
+        .map_or(0, |jobs| address(from_ref(jobs.stop_words().1)))
 }
 
 /// The address of the job system's yield word, or 0 before it exists.
 pub fn jobs_yield_address() -> u32 {
     JOBS.get()
-        .map_or(0, |jobs| jobs.yield_word().as_ptr() as usize as u32)
+        .map_or(0, |jobs| address(from_ref(jobs.yield_word())))
 }
 
 // --- Scene objects ---
@@ -1040,7 +1037,7 @@ pub fn scene_capacity() -> u32 {
 
 /// The address of the count of moves of viewed arrays; views made at another count are stale.
 pub fn arrays_moved_address() -> u32 {
-    ARRAYS_MOVED.as_ptr() as usize as u32
+    address(&ARRAYS_MOVED[..])
 }
 
 /// The capacity, doubled from `capacity` as often as needed, that holds `needed` objects with a
@@ -1182,8 +1179,8 @@ pub fn command_ring(field: u32) -> u32 {
         Ok(match field {
             ring_field::RECORDS => address(e.ring.records()),
             ring_field::CAPACITY => e.ring.capacity(),
-            ring_field::WRITE_INDEX => e.ring.write_index().as_ptr() as usize as u32,
-            _ => e.ring.read_index().as_ptr() as usize as u32,
+            ring_field::WRITE_INDEX => address(from_ref(e.ring.write_index())),
+            _ => address(from_ref(e.ring.read_index())),
         })
     })
 }
@@ -2034,7 +2031,7 @@ pub fn splat_packed_count() -> u32 {
 /// The address of the memory epoch, which grows by one each time WebAssembly memory grows, so
 /// TypeScript knows to rebuild its views.
 pub fn memory_epoch() -> u32 {
-    value_with_engine(|e| Ok(e.batches.memory_epoch_word().as_ptr() as usize as u32))
+    value_with_engine(|e| Ok(address(from_ref(e.batches.memory_epoch_word()))))
 }
 
 // --- Meshes and materials ---
@@ -2957,7 +2954,7 @@ pub fn turn_rows(address: u32, row_bytes: u32, height: u32) {
     }
     // SAFETY: the caller passes the address and size of a rectangle that it wrote in this memory,
     // as every other function here trusts the addresses that TypeScript hands it.
-    let bytes = unsafe { std::slice::from_raw_parts_mut(address as *mut u8, row * rows) };
+    let bytes = unsafe { std::slice::from_raw_parts_mut(pointer(address), row * rows) };
     turn_rows_bytes(bytes, row);
 }
 
@@ -4377,7 +4374,7 @@ static TWO_STEP_PROBE: AtomicBool = AtomicBool::new(false);
 /// The two-step answers of the last recorded frame. They are atomics because the page reads them
 /// while the sketch thread records frames: whether the frame wanted the two-step pass, declared it,
 /// had its second step built and drew it, then the render scale in thousandths.
-static TWO_STEP_VALUES: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+static TWO_STEP_VALUES: Words<5> = Words::new();
 
 /// Turns the development probe of the two-step pass on or off. Its answers stay zero until it is on,
 /// so a page that never asks for them prints nothing.
@@ -4399,7 +4396,7 @@ pub fn debug_two_step() -> u32 {
     for (word, value) in TWO_STEP_VALUES.iter().zip(report) {
         word.store(value, Ordering::Relaxed);
     }
-    TWO_STEP_VALUES.as_ptr() as usize as u32
+    address(&TWO_STEP_VALUES[..])
 }
 
 /// Fits the main directional light's cascades to the camera's view again, after a camera with the
@@ -7049,7 +7046,7 @@ mod tests {
         let skeleton = Skeleton::new(&[NO_PARENT], &rest, &bind).unwrap();
         let skeleton = animations.add_skeleton(skeleton).unwrap();
         let mut retired = Vec::new();
-        let moves = || ARRAYS_MOVED.load(Ordering::Acquire);
+        let moves = || ARRAYS_MOVED[0].load(Ordering::Acquire);
         let start = moves();
 
         // The first instance fits the table as it is.

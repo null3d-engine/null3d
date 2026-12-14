@@ -192,32 +192,57 @@ takes the parts that proved right, and does not import from the spikes.
 
 ## 4. The seam: one ABI, two bindings
 
-`crates/null3d-wasm/src/lib.rs` exports about 320 functions to TypeScript, such as scene calls,
-handles and addresses. The engine calls them as `glue.*`. Nobody writes the native copy by hand:
+The engine's 321 calls are the public functions of `crates/null3d-engine/src/lib.rs`: scene calls,
+handles, addresses and frame steps. TypeScript calls them as `glue.*`. Nobody writes a binding by
+hand:
 
-- One declarative source holds the names, arguments, returns and errors. A generator writes the
-  wasm-bindgen exports, the C header `null3d.h` and the JavaScriptCore functions from it.
-- `crates/null3d-native` gives the same functions as `extern "C"` symbols over the core, with the
-  same handles, addresses and error codes.
-- A parity test calls every function through both paths, and compares results and errors.
+- The Rust signatures are the one source. `crates/null3d-bindings` reads them, and the build script
+  of each binding writes its functions from them.
+  [D-476](decisions/D-476-one-source-for-the-cores-calls.md) gives the reasons.
+- `crates/null3d-wasm` holds the WebAssembly exports, and nothing else.
+- `crates/null3d-native` holds the same calls as `extern "C"` functions, with the same handles,
+  addresses and error codes, and the header `null3d.h`. The header lists every name in a macro, so
+  the JavaScriptCore binding makes its table from the header and the C++ compiler.
+- The clock, the request for job workers and the messages come from the program that runs the core.
+  The header has one structure of callbacks for them.
+- A build stops at a call that a binding cannot carry. A Rust test fails when the header is old.
+- A parity test records what the WebAssembly core does, and repeats it on the native one. It compares
+  results, errors, draw lists and memory.
 
-The WebAssembly path stays as it is. The TypeScript layer only needs to choose where `glue` comes
-from.
+The WebAssembly path stays as it is. The TypeScript layer needs to choose where `glue` comes from.
 
 ## 5. Memory bridge and threads
 
 The core owns its memory. JavaScript sees it through ArrayBuffers that copy nothing:
 
-- Reserve a large address range at start, and commit pages as the core grows.
-- Wrap the range with `JSObjectMakeArrayBufferWithBytesNoCopy`. On growth, wrap a longer length over
-  the same address inside the native call, and update `memory.buffer` before it returns.
-- Keep the moved counter where `CoreMemory` reads it, and never free the old block.
+- The native heap reserves one range of 4 GiB at its first use, and makes pages usable as it grows.
+  The base never moves.
+- The range starts at a multiple of 4 GiB. Each address that the core gives is a 32-bit place in the
+  range, as in a WebAssembly memory. A JavaScript buffer over the base therefore needs no
+  conversion.
+- State that TypeScript reads in place lies inside the range, such as the count of moved arrays. The
+  library's static data lies outside it, so the native build puts that state on the heap.
+- The declared maximum, the reserve and E1109 work as on the web.
+- Wrap the range with `JSObjectMakeArrayBufferWithBytesNoCopy`. `null3d_memory_size` gives the usable
+  bytes. On growth, wrap a longer length over the same address inside the native call, and update
+  `memory.buffer` before it returns.
+- Never read past that length, because the pages there are not usable. `memoryEpoch` does not count
+  growths.
+- Never free the old block, and keep the moved counter where `CoreMemory` reads it.
 - Never pass a raw pointer through JavaScript, because Android tags the high bits.
+- A 32-bit process cannot hold the range, so `armeabi-v7a` cannot run the core. Build `arm64-v8a` and
+  `x86_64` alone.
 
 The sketch and the replay run on one JavaScript thread first, as the single-threaded web build does.
-The core's job system uses native threads. Android can share a JavaScript-made `SharedArrayBuffer`
-and iOS has none, so the first build must not need one. A separate render thread is a later step,
-if the measured frame needs it.
+The core's job system uses native threads, which the host starts. Each runs `null3d_jobWorkerLoop`.
+
+The engine ends its job workers through words in shared memory and `Atomics.notify`
+(`packages/engine/src/page/stop-jobs.ts`), which wakes no native thread. The host must call
+`null3d_stop_job_workers` before it destroys the engine, and `null3d_wake_job_workers` after it
+changes the yield word. An engine that starts after a stop can have another number of workers.
+
+Android can share a JavaScript-made `SharedArrayBuffer` and iOS has none, so the first build must not
+need one. A separate render thread is a later step, if the measured frame needs it.
 
 ## 6. Build
 

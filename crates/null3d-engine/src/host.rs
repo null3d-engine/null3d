@@ -5,7 +5,7 @@
 #[cfg(target_arch = "wasm32")]
 pub(crate) use browser::{console_error, performance_now, want_job_workers};
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Host, set_host};
+pub use native::{Host, set_host, stop_job_workers, wake_job_workers};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use native::{console_error, performance_now, want_job_workers};
 
@@ -84,5 +84,22 @@ mod native {
         let mut stream = std::io::stderr().lock();
         let _ = stream.write_all(text.as_bytes());
         let _ = stream.write_all(b"\n");
+    }
+
+    /// Ends the loops of the job workers, which a native program calls before it ends their threads
+    /// or destroys the engine. A page does the same through the words at `jobsWakeAddress` and
+    /// `jobsStopAddress`, with the browser's wake call, which reaches no native thread.
+    pub fn stop_job_workers() {
+        if let Some(jobs) = crate::JOBS.get() {
+            jobs.shutdown();
+        }
+    }
+
+    /// Wakes every job worker that waits for work, so that it reads the yield word again, as the
+    /// browser's wake call on the word at `jobsWakeAddress` does in a page.
+    pub fn wake_job_workers() {
+        if let Some(jobs) = crate::JOBS.get() {
+            jobs.wake();
+        }
     }
 }

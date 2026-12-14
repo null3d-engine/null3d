@@ -11,6 +11,7 @@
 use std::collections::TryReserveError;
 use std::ops::Range;
 
+pub use null3d_core::alloc::address;
 use null3d_core::animation::Animations;
 use null3d_core::cells::{CellPosition, MAX_CELLS, ORIGIN_CELL};
 use null3d_core::culling::{CULL_CHUNK, CullRun, Frustum, ROW_CELLS};
@@ -593,12 +594,6 @@ pub trait FrameBuilder {
         let _ = self.check_graph();
         Err((error, message))
     }
-}
-
-/// The engine memory address of bytes, as the replay loop reads it: an offset into WebAssembly
-/// memory. Native builds keep the low bits, which is enough for tests that compare addresses.
-pub fn address(bytes: &[u8]) -> u32 {
-    bytes.as_ptr() as usize as u32
 }
 
 /// Records the upload of whole rows of the material table, from row `first` on: a range of the

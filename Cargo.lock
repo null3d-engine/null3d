@@ -337,6 +337,7 @@ name = "null3d-engine"
 version = "0.2.14"
 dependencies = [
  "dlmalloc",
+ "libc",
  "null3d-core",
  "null3d-gpu",
  "null3d-render",
@@ -356,6 +357,16 @@ dependencies = [
 [[package]]
 name = "null3d-gpu"
 version = "0.2.14"
+
+[[package]]
+name = "null3d-native"
+version = "0.2.14"
+dependencies = [
+ "libm",
+ "null3d-bindings",
+ "null3d-core",
+ "null3d-engine",
+]
 
 [[package]]
 name = "null3d-render"

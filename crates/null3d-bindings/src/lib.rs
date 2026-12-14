@@ -19,6 +19,22 @@ use syn::{Visibility, parse_file};
 /// The source of the calls, from the folder of a crate beside it.
 pub const SOURCE: &str = "../null3d-engine/src/lib.rs";
 
+/// What each C function's name starts with.
+const PREFIX: &str = "null3d_";
+
+/// The line of the header's text that the functions replace.
+const PLACE: &str = "@FUNCTIONS@\n";
+
+/// The longest line of the header.
+const WIDTH: usize = 100;
+
+/// Words that C or C++ keeps for itself, which the header gives a final underscore where an argument
+/// has one as its name.
+const KEPT_WORDS: [&str; 12] = [
+    "char", "class", "default", "delete", "double", "float", "int", "long", "new", "register",
+    "short", "template",
+];
+
 /// The types of arguments and results that the bindings carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -48,6 +64,29 @@ impl Kind {
             Self::Str => "&str",
             Self::Floats => "&[f32]",
             Self::Text => "String",
+        }
+    }
+
+    /// The end of a Rust function's signature that returns it.
+    fn returned(self) -> String {
+        match self {
+            Self::Nothing => String::new(),
+            kind => format!(" -> {}", kind.rust()),
+        }
+    }
+
+    /// The C type. Borrowed text and floats have a count beside their pointer.
+    fn c(self) -> &'static str {
+        match self {
+            Self::Nothing => "void",
+            Self::U32 => "uint32_t",
+            Self::I32 => "int32_t",
+            Self::F32 => "float",
+            Self::F64 => "double",
+            Self::Bool => "bool",
+            Self::Str => "const char *",
+            Self::Floats => "const float *",
+            Self::Text => "Null3dText",
         }
     }
 
@@ -113,7 +152,10 @@ impl Calls {
                 Item::Fn(function) if matches!(function.vis, Visibility::Public(_)) => {
                     Some(call(function))
                 }
-                _ => None,
+                other => {
+                    check_hides_no_call(other);
+                    None
+                }
             })
             .collect();
         assert!(!calls.is_empty(), "{SOURCE} has no public function");
@@ -137,10 +179,6 @@ impl Calls {
                 .iter()
                 .map(|(name, kind)| format!("{name}: {}", kind.rust()))
                 .collect();
-            let result = match call.result {
-                Kind::Nothing => String::new(),
-                kind => format!(" -> {}", kind.rust()),
-            };
             let passed: Vec<&str> = call
                 .arguments
                 .iter()
@@ -152,13 +190,134 @@ impl Calls {
                     "pub fn {0}({1}){2} {{\n    null3d_engine::{0}({3})\n}}",
                     call.rust,
                     parameters.join(", "),
-                    result,
+                    call.result.returned(),
                     passed.join(", ")
                 ),
             );
         }
         out
     }
+
+    /// The Rust source of the C functions, which `null3d-native` includes: each calls the engine
+    /// and has its call's name after a prefix. The crate's `taken` reads an array, and its `given`
+    /// keeps a returned text.
+    pub fn native(&self) -> String {
+        let mut out = String::new();
+        for call in &self.0 {
+            let mut parameters = Vec::new();
+            let mut passed = Vec::new();
+            let mut safety = "";
+            for (name, kind) in &call.arguments {
+                let value = match kind {
+                    Kind::Str => "u8",
+                    Kind::Floats => "f32",
+                    number => {
+                        parameters.push(format!("{name}: {}", number.rust()));
+                        passed.push(name.clone());
+                        continue;
+                    }
+                };
+                safety = "unsafe ";
+                parameters.push(format!("{name}: *const {value}, {name}_length: usize"));
+                let taken = format!("unsafe {{ crate::taken({name}, {name}_length) }}");
+                passed.push(match kind {
+                    Kind::Str => format!("&String::from_utf8_lossy({taken})"),
+                    _ => taken,
+                });
+            }
+            let body = format!("null3d_engine::{}({})", call.rust, passed.join(", "));
+            let (returned, body) = match call.result {
+                Kind::Text => (
+                    " -> crate::Text".to_owned(),
+                    format!("crate::given({body})"),
+                ),
+                kind => (kind.returned(), body),
+            };
+            line_of(
+                &mut out,
+                &format!(
+                    "#[unsafe(no_mangle)]\npub {safety}extern \"C\" fn {PREFIX}{}({}){returned} {{\n    \
+                     {body}\n}}",
+                    call.name,
+                    parameters.join(", ")
+                ),
+            );
+        }
+        out
+    }
+
+    /// The C header: `text`, with the declarations of [`Self::native`]'s functions, and a macro that
+    /// lists their names, in place of its line `@FUNCTIONS@`.
+    pub fn header(&self, text: &str) -> String {
+        let mut functions = String::new();
+        for call in &self.0 {
+            if !call.docs.is_empty() {
+                line_of(&mut functions, "/**");
+                for line in &call.docs {
+                    let line = line.trim().replace("*/", "* /");
+                    line_of(&mut functions, format!(" * {line}").trim_end());
+                }
+                line_of(&mut functions, " */");
+            }
+            let mut parameters = Vec::new();
+            for (name, kind) in &call.arguments {
+                let kept = if KEPT_WORDS.contains(&name.as_str()) {
+                    "_"
+                } else {
+                    ""
+                };
+                let c = kind.c();
+                let space = if c.ends_with('*') { "" } else { " " };
+                parameters.push(format!("{c}{space}{name}{kept}"));
+                if matches!(kind, Kind::Str | Kind::Floats) {
+                    parameters.push(format!("size_t {name}_length"));
+                }
+            }
+            if parameters.is_empty() {
+                parameters.push("void".to_owned());
+            }
+            let start = format!("{} {PREFIX}{}(", call.result.c(), call.name);
+            functions.push_str(&declaration(&start, &parameters));
+        }
+        functions.push_str(
+            "/**\n * Every call of the engine, by its name in JavaScript: `X(name)` for each, whose C \
+             function is\n * `null3d_` and the name. A binding makes its table from this list.\n \
+             */\n#define NULL3D_FUNCTIONS(X)",
+        );
+        for call in &self.0 {
+            functions.push_str(&format!(" \\\n\tX({})", call.name));
+        }
+        functions.push_str("\n\n");
+        assert!(
+            text.contains(PLACE),
+            "the header's text has no line {PLACE}"
+        );
+        text.replace(PLACE, &functions)
+    }
+}
+
+/// A declaration on one line, or with its parameters on lines of their own where it is too long.
+fn declaration(start: &str, parameters: &[String]) -> String {
+    let line = format!("{start}{});", parameters.join(", "));
+    if line.len() <= WIDTH {
+        return format!("{line}\n\n");
+    }
+    let mut out = start.to_owned();
+    let mut width = WIDTH;
+    for (k, parameter) in parameters.iter().enumerate() {
+        let last = k + 1 == parameters.len();
+        let piece = format!("{parameter}{}", if last { ");" } else { "," });
+        // A tab counts as four columns.
+        if width + 1 + piece.len() > WIDTH {
+            out.push_str("\n\t");
+            width = 4 + piece.len();
+        } else {
+            out.push(' ');
+            width += 1 + piece.len();
+        }
+        out.push_str(&piece);
+    }
+    format!("{out}\n\n")
 }
 
 fn line_of(out: &mut String, text: &str) {
@@ -180,6 +339,36 @@ fn camel_case(name: &str) -> String {
         }
     }
     out
+}
+
+/// Stops the build on an item that could hold a public function where [`Calls::parse`] does not
+/// look: a module written out in the file, or a macro.
+fn check_hides_no_call(item: &Item) {
+    match item {
+        Item::Mod(module) => {
+            for item in module.content.iter().flat_map(|(_, items)| items) {
+                if let Item::Fn(function) = item {
+                    assert!(
+                        !matches!(function.vis, Visibility::Public(_)),
+                        "{}: a call stands at the top of the file, not in the module {}",
+                        function.sig.ident,
+                        module.ident
+                    );
+                }
+                check_hides_no_call(item);
+            }
+        }
+        Item::Macro(call) => assert!(
+            call.mac.path.is_ident("thread_local"),
+            "{}!: a macro could make a call that no binding has",
+            call.mac
+                .path
+                .segments
+                .last()
+                .map_or(String::new(), |name| name.ident.to_string())
+        ),
+        _ => {}
+    }
 }
 
 fn call(function: &ItemFn) -> Call {
@@ -263,6 +452,26 @@ mod tests {
     }
 
     #[test]
+    fn a_c_function_takes_text_as_a_pointer_and_a_count() {
+        let calls = Calls::parse(
+            "/// Names it.\npub fn name_it(class: u32, text: &str) -> String { String::new() }",
+        );
+        assert_eq!(
+            calls.native(),
+            "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn null3d_nameIt(class: u32, \
+             text: *const u8, text_length: usize) -> crate::Text {\n    \
+             crate::given(null3d_engine::name_it(class, \
+             &String::from_utf8_lossy(unsafe { crate::taken(text, text_length) })))\n}\n"
+        );
+        let header = calls.header("@FUNCTIONS@\n");
+        assert!(header.starts_with(
+            "/**\n * Names it.\n */\nNull3dText null3d_nameIt(uint32_t class_, const char *text, \
+             size_t text_length);\n"
+        ));
+        assert!(header.ends_with("#define NULL3D_FUNCTIONS(X) \\\n\tX(nameIt)\n\n"));
+    }
+
+    #[test]
     #[should_panic(expected = "grow: no binding carries the argument size")]
     fn an_argument_of_another_type_stops_the_build() {
         Calls::parse("pub fn grow(size: usize) {}");
@@ -278,5 +487,19 @@ mod tests {
     #[should_panic(expected = "only_here: every build has every call")]
     fn a_call_of_one_build_stops_the_build() {
         Calls::parse("#[cfg(unix)]\npub fn only_here() {}");
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "deep: a call stands at the top of the file, not in the module inner"
+    )]
+    fn a_public_function_in_a_module_stops_the_build() {
+        Calls::parse("pub fn top() {}\nmod outer { mod inner { pub fn deep() {} } }");
+    }
+
+    #[test]
+    #[should_panic(expected = "make_calls!: a macro could make a call that no binding has")]
+    fn a_macro_at_the_top_of_the_file_stops_the_build() {
+        Calls::parse("pub fn top() {}\nmake_calls!(1);");
     }
 }

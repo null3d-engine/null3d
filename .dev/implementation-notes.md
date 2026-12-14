@@ -158,6 +158,10 @@ The island scene's peak at High through its whole route is 140 MiB on the indire
 
 The same file runs a live engine whose sketch fills its memory and frees it twice, through `fillHeapForTest`. The page must hear a stop after each fill. The engine reports a stop once until a frame records. So the second stop shows that the stopped frame took the reserve back after the first free, and that frames then drew.
 
+A native library runs the same heap, over a range of 4 GiB that it reserves at its first use (`crates/null3d-engine/src/heap/range.rs`). The range starts at a multiple of 4 GiB, so the low 32 bits of a pointer are the byte's place in the range. The core's addresses are those 32 bits, as in a WebAssembly memory. The maximum, the reserve and E1109 work in the same way.
+
+Two rules keep each address inside the range. State that TypeScript reads in place lives on the heap in a native build, not in a static (`placed.rs`). `null3d_core::alloc::address` makes every address, and a native build stops where the values lie outside the range.
+
 The Rust tests in `crates/null3d-engine/src/heap.rs` run the heap on the host, over a buffer that grows as a module's memory does. Each spends the reserve and takes it back:
 
 - with some kept pages left, and with the memory at its maximum;

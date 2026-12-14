@@ -35,6 +35,9 @@
 //! pages at the memory's end and hands them out first at its next growth, so they cost nothing. They
 //! do not move the recorded end, so one thread's page never makes the others grow one. Where every
 //! thread sees the memory's size at once, no thread ever falls behind and nothing grows.
+//!
+//! A native library runs the same heap over a range of addresses that it reserves (the `range`
+//! module). A full heap there refuses the same requests and stops the same frames.
 
 use core::cell::UnsafeCell;
 use core::mem;
@@ -117,10 +120,15 @@ mod memory {
     }
 }
 
+#[cfg(not(any(target_arch = "wasm32", test)))]
+mod range;
+#[cfg(not(any(target_arch = "wasm32", test)))]
+use range as memory;
+
 /// A memory for the host's tests: a buffer that grows page by page up to its end, as a module's
 /// memory grows up to its declared maximum. The memory starts some pages in, as a module's memory
 /// starts with its static part, so a small buffer can bring the memory's end up to 4 GiB.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), test))]
 mod memory {
     use std::alloc::{Layout, alloc_zeroed};
     use std::sync::OnceLock;
@@ -206,9 +214,15 @@ fn heap_floor() -> u64 {
 }
 
 /// The test's memory starts after the pages before its buffer.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), test))]
 fn heap_floor() -> u64 {
     bytes(memory::start())
+}
+
+/// The native range keeps its first pages out of the heap.
+#[cfg(not(any(target_arch = "wasm32", test)))]
+fn heap_floor() -> u64 {
+    bytes(memory::START)
 }
 
 #[cfg(target_feature = "atomics")]
@@ -461,7 +475,7 @@ impl State {
 }
 
 /// The heap that every thread shares, which the lock guards.
-struct Heap {
+pub struct Heap {
     locked: AtomicI32,
     state: UnsafeCell<State>,
 }
@@ -560,6 +574,20 @@ pub fn reserve_spent() -> bool {
     RESERVE_SPENT.load(Ordering::Relaxed)
 }
 
+/// Where the native range starts, which it reserves at the first call, or none when the system
+/// refuses it. It never moves.
+#[cfg(not(any(target_arch = "wasm32", test)))]
+pub fn range_base() -> Option<usize> {
+    HEAP.with(|_| memory::reserve())
+}
+
+/// The bytes at the start of the native range that can be read and written. They grow and never
+/// shrink.
+#[cfg(not(any(target_arch = "wasm32", test)))]
+pub fn range_size() -> u64 {
+    bytes(memory::pages())
+}
+
 /// The bytes that the allocations hold now, as their requests asked.
 pub fn bytes_in_use() -> u64 {
     IN_USE.load(Ordering::Relaxed)
@@ -587,8 +615,10 @@ fn count(got: *mut u8, added: usize, removed: usize) -> *mut u8 {
     got
 }
 
+/// The engine's heap. A module takes every allocation from it. A native library that names it in its
+/// own global allocator does too, and then every array of the engine lies in the range.
 #[cfg_attr(target_arch = "wasm32", global_allocator)]
-static HEAP: Heap = Heap {
+pub static HEAP: Heap = Heap {
     locked: AtomicI32::new(0),
     state: UnsafeCell::new(State::new()),
 };

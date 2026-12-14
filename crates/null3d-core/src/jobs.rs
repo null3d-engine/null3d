@@ -619,6 +619,12 @@ impl JobSystem {
     /// [`JobSystem::parallel_for`] is running.
     pub fn shutdown(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
+        self.wake();
+    }
+
+    /// Wakes every job worker that waits for work, so that it looks at the stop flag, the yield word
+    /// and its work again.
+    pub fn wake(&self) {
         self.wake.0.fetch_add(1, Ordering::SeqCst);
         wait::wake_all(&self.wake.0);
     }
