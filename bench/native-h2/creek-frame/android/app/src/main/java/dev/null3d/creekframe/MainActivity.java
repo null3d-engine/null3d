@@ -3,7 +3,6 @@ package dev.null3d.creekframe;
 import android.app.Activity;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.util.Log;
@@ -15,9 +14,11 @@ import android.view.WindowManager;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.BitSet;
 
 /**
  * Replays the packed record once on the phone's GPU, shows the picture and saves it. The result
@@ -34,12 +35,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     /**
      * Replays the record in `folder` of the assets, draws its picture on the surface and gives it
-     * back as RGBA bytes, or null when the replay failed. `reference` is the web's picture.
+     * back as RGBA bytes with its width and height in `size`, or null when the replay failed.
      */
     private static native byte[] replay(
             AssetManager assets, String folder, Surface surface, int width, int height,
-            ByteBuffer reference, int referenceWidth, int referenceHeight, String output,
-            boolean passes);
+            String output, boolean passes, int[] size);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -74,6 +74,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void run(Surface surface, int width, int height) {
         String output = getExternalFilesDir(null).getPath();
+        clear(new File(output));
         String only = getIntent().getStringExtra("record");
         boolean passes = getIntent().getBooleanExtra("passes", false);
         try {
@@ -89,27 +90,48 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void runRecord(
             String folder, Surface surface, int width, int height, String output, boolean passes)
             throws IOException {
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inScaled = false;
-        Bitmap web;
-        try (InputStream file = getAssets().open(folder + "/web.png")) {
-            web = BitmapFactory.decodeStream(file, null, options);
-        }
-        ByteBuffer reference = ByteBuffer.allocateDirect(web.getByteCount());
-        web.copyPixelsToBuffer(reference);
+        int[] size = new int[2];
         byte[] picture =
-                replay(getAssets(), folder, surface, width, height, reference, web.getWidth(),
-                        web.getHeight(), output, passes);
+                replay(getAssets(), folder, surface, width, height, output, passes, size);
         if (picture == null) return;
         // The canvas is opaque, whatever its alpha channel holds.
         for (int i = 3; i < picture.length; i += 4) picture[i] = (byte) 255;
-        Bitmap bitmap =
-                Bitmap.createBitmap(web.getWidth(), web.getHeight(), Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
         bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(picture));
-        File file = new File(output, new File(folder).getName() + ".png");
+        String name = new File(folder).getName();
+        File file = new File(output, name + ".png");
         try (OutputStream out = new FileOutputStream(file)) {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
-        Log.i(TAG, "CREEK_PICTURE: " + file);
+        Log.i(TAG, "CREEK_PICTURE: {\"record\":\"" + name + "\",\"path\":\"" + file
+                + "\",\"sha256\":\"" + sha256(picture) + "\",\"colors\":" + colors(picture) + "}");
+    }
+
+    /** The hash of the RGBA bytes, which tells whether a copy of the saved file is whole. */
+    private static String sha256(byte[] bytes) {
+        try {
+            StringBuilder text = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes))
+                text.append(String.format("%02x", b));
+            return text.toString();
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    /** How many colors the picture has. A blank one has few. */
+    private static int colors(byte[] rgba) {
+        BitSet seen = new BitSet(1 << 24);
+        for (int i = 0; i < rgba.length; i += 4)
+            seen.set((rgba[i] & 255) << 16 | (rgba[i + 1] & 255) << 8 | rgba[i + 2] & 255);
+        return seen.cardinality();
+    }
+
+    /** Removes what an earlier run left, so that no old picture can pass for a new one. */
+    private static void clear(File folder) {
+        File[] files = folder.listFiles();
+        if (files == null) return;
+        for (File file : files)
+            if (!file.delete()) Log.w(TAG, "cannot delete " + file);
     }
 }

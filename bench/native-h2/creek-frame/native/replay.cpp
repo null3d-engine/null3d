@@ -209,6 +209,8 @@ class Replay {
     if (!result_.adapter) throw std::runtime_error("no adapter: " + problem);
     Log("ADAPTER " + DescribeAdapter(result_.adapter));
 
+    CheckNeeds();
+
     const Json& descriptor = op.At(2);
     Only(descriptor, {"label", "requiredFeatures", "requiredLimits"});
     std::vector<wgpu::FeatureName> features;
@@ -258,6 +260,39 @@ class Replay {
     device_ = result_.device;
     queue_ = device_.GetQueue();
     result_.deviceMs = MsSince(start);
+  }
+
+  /** Compares the record's list of needs with the adapter, and stops when one is missing. */
+  void CheckNeeds() const {
+    const Json meta = Json::Parse(record_.meta);
+    const Json& needs = Need(meta, "needs");
+    std::string missing;
+    for (const Json& feature : Need(needs, "features").items) {
+      const bool has = result_.adapter.HasFeature(FromWord<wgpu::FeatureName>(feature.Text()));
+      Log("NEED feature " + feature.Text() + (has ? ": yes" : ": MISSING"));
+      if (!has) missing += " " + feature.Text();
+    }
+    wgpu::Limits offers;
+    result_.adapter.GetLimits(&offers);
+    const std::pair<std::string_view, uint64_t> known[] = {
+        {"maxBufferSize", offers.maxBufferSize},
+        {"maxStorageBufferBindingSize", offers.maxStorageBufferBindingSize},
+        {"maxUniformBufferBindingSize", offers.maxUniformBufferBindingSize},
+        {"maxTextureDimension2D", offers.maxTextureDimension2D},
+        {"maxTextureDimension3D", offers.maxTextureDimension3D},
+        {"maxTextureArrayLayers", offers.maxTextureArrayLayers},
+    };
+    for (const auto& [name, value] : Need(needs, "limits").fields) {
+      const auto found = std::find_if(std::begin(known), std::end(known),
+                                      [&](const auto& limit) { return limit.first == name; });
+      if (found == std::end(known))
+        throw std::runtime_error("a limit that the replay does not know: " + std::string(name));
+      const bool has = found->second >= value.Uint64();
+      Log("NEED " + std::string(name) + " " + std::to_string(value.Uint64()) + ", offered " +
+          std::to_string(found->second) + (has ? ": yes" : ": MISSING"));
+      if (!has) missing += " " + std::string(name);
+    }
+    if (!missing.empty()) throw std::runtime_error("the GPU lacks what the record needs:" + missing);
   }
 
   void Error(const std::string& message) {
@@ -360,7 +395,15 @@ class Replay {
     const Json& from = op.At(2);
     Only(from, {"label", "code"});
     std::string code = Need(from, "code").Text();
-    if (options_.rewriteShader) code = options_.rewriteShader(result_.adapter, code);
+    if (options_.rewriteShader) {
+      std::string changed = options_.rewriteShader(result_.adapter, code);
+      if (changed != code) {
+        const Json* label = from.Find("label");
+        result_.repairs.push_back(label ? label->Text() : "line " + std::to_string(line_));
+        Log("REPAIR the shader " + result_.repairs.back());
+        code = std::move(changed);
+      }
+    }
     wgpu::ShaderSourceWGSL source;
     source.code = wgpu::StringView(code);
     wgpu::ShaderModuleDescriptor module;
@@ -1041,6 +1084,14 @@ ReplayResult RunReplay(const wgpu::Instance& instance, const Record& record,
   return Replay(instance, record, options).Run();
 }
 
+Counts RecordedCalls(std::string_view meta) {
+  Counts calls;
+  const Json root = Json::Parse(meta);
+  for (const auto& [name, count] : Need(Need(Need(root, "counts"), "frame"), "calls").fields)
+    calls[name] = count.Uint();
+  return calls;
+}
+
 std::string CountsJson(const Counts& counts) {
   const auto sum = [&](std::initializer_list<const char*> names) {
     uint32_t total = 0;
@@ -1081,26 +1132,4 @@ std::string DescribeAdapter(const wgpu::Adapter& adapter) {
          ",\"backend\":" + std::to_string(static_cast<uint32_t>(info.backendType)) +
          ",\"type\":" + std::to_string(static_cast<uint32_t>(info.adapterType)) +
          ",\"features\":[" + features + "]}";
-}
-
-Difference Compare(const Image& picture, const uint8_t* reference, size_t stride) {
-  const size_t pixels = size_t{picture.width} * picture.height;
-  const int limits[4] = {0, 1, 4, 16};
-  size_t over[4] = {};
-  uint64_t total = 0;
-  Difference difference;
-  for (size_t i = 0; i < pixels; i++) {
-    int worst = 0;
-    for (int c = 0; c < 3; c++) {
-      const int apart = std::abs(picture.bytes[i * 4 + c] - reference[i * stride + c]);
-      total += static_cast<uint64_t>(apart);
-      worst = std::max(worst, apart);
-    }
-    difference.max = std::max(difference.max, worst);
-    for (int l = 0; l < 4; l++) over[l] += worst > limits[l];
-  }
-  difference.mean = static_cast<double>(total) / static_cast<double>(pixels * 3);
-  for (int l = 0; l < 4; l++)
-    difference.over[l] = 100.0 * static_cast<double>(over[l]) / static_cast<double>(pixels);
-  return difference;
 }

@@ -15,6 +15,9 @@ mkdir -p "$OUT"
 "${ADB[@]}" install -r "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" > /dev/null
 "${ADB[@]}" shell "rm -rf $FILES"
 "${ADB[@]}" logcat -c
+# A new emulator covers the first full-screen app with a message on how to leave it.
+[[ "$SERIAL" == emulator-* ]] &&
+  "${ADB[@]}" shell settings put secure immersive_mode_confirmations confirmed
 "${ADB[@]}" shell input keyevent KEYCODE_WAKEUP
 "${ADB[@]}" shell wm dismiss-keyguard
 "${ADB[@]}" shell am start -W -n "$PACKAGE/.MainActivity" "$@" > /dev/null
@@ -28,4 +31,4 @@ sleep 1
 "${ADB[@]}" logcat -d -s CREEK DEBUG AndroidRuntime libc > "$OUT/log.txt"
 "${ADB[@]}" pull "$FILES/." "$OUT" > /dev/null || true
 "${ADB[@]}" shell am force-stop "$PACKAGE"
-grep -E "CREEK_(ADAPTER|LOST|WORKAROUND|ERROR|RESULT|DONE)|Fatal|FATAL" "$OUT/log.txt" | cut -c32-
+grep -E "CREEK_(ADAPTER|NEED|LOST|REPAIR|ERROR|RESULT|PICTURE|DONE)|Fatal|FATAL" "$OUT/log.txt" | cut -c32-

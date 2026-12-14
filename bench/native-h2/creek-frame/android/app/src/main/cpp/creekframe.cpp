@@ -49,9 +49,7 @@ std::string RewriteForMoltenVk(const wgpu::Adapter& adapter, const std::string& 
        at != std::sregex_iterator(); ++at) {
     const std::string name = (*at)[1];
     const std::regex load(R"(atomicLoad\(\(?&)" + name + R"(\)?\))");
-    const std::string added = std::regex_replace(out, load, "atomicAdd(&" + name + ", 0u)");
-    if (added != out) Log("CREEK_WORKAROUND: MoltenVK, the atomic load of " + name);
-    out = added;
+    out = std::regex_replace(out, load, "atomicAdd(&" + name + ", 0u)");
   }
   return out;
 }
@@ -146,27 +144,6 @@ void Show(const wgpu::Instance& instance, const wgpu::Surface& surface, const Re
   }
 }
 
-/** The calls of the recorded frame, as the recorder counted them, or none for a pinned copy. */
-Counts RecordedCalls(std::string_view meta) {
-  Counts calls;
-  const Json root = Json::Parse(meta);
-  const Json* counts = root.Find("counts");
-  if (!counts) return calls;
-  for (const auto& [name, count] : counts->Find("frame")->Find("calls")->fields)
-    calls[name] = count.Uint();
-  return calls;
-}
-
-std::string Figures(const Difference& difference) {
-  char text[200];
-  std::snprintf(text, sizeof text,
-                "{\"mean\":%.4f,\"max\":%d,\"differ\":%.3f,\"over1\":%.3f,\"over4\":%.3f,"
-                "\"over16\":%.3f}",
-                difference.mean, difference.max, difference.over[0], difference.over[1],
-                difference.over[2], difference.over[3]);
-  return text;
-}
-
 /** The message as the text of a JSON string. */
 std::string Escape(const std::string& message) {
   std::string out;
@@ -181,8 +158,7 @@ std::string Escape(const std::string& message) {
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_replay(
     JNIEnv* env, jclass, jobject assetManager, jstring folderText, jobject window, jint width,
-    jint height, jobject reference, jint referenceWidth, jint referenceHeight, jstring outputText,
-    jboolean passes) {
+    jint height, jstring outputText, jboolean passes, jintArray size) {
   const auto text = [&](jstring value) {
     const char* chars = env->GetStringUTFChars(value, nullptr);
     std::string copy = chars;
@@ -233,32 +209,33 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     if (passes) std::ofstream(output + "/passes-native.json") << '[' << list << ']';
 
     const Image& picture = result.picture;
-    if (picture.width != static_cast<uint32_t>(referenceWidth) ||
-        picture.height != static_cast<uint32_t>(referenceHeight))
-      throw std::runtime_error("the web's picture has another size");
-    const Difference difference =
-        Compare(picture, static_cast<const uint8_t*>(env->GetDirectBufferAddress(reference)), 4);
-    const Counts recorded = RecordedCalls(meta);
-    const bool same = recorded.empty() || recorded == result.frame;
+    const jint sides[2] = {static_cast<jint>(picture.width), static_cast<jint>(picture.height)};
+    env->SetIntArrayRegion(size, 0, 2, sides);
+    const bool same = passes || RecordedCalls(meta) == result.frame;
     Show(instance, surface, result, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
 
     char times[120];
     std::snprintf(times, sizeof times, "{\"device\":%.1f,\"calls\":%.1f,\"gpuWait\":%.1f}",
                   result.deviceMs, result.callsMs, result.gpuWaitMs);
     Log("CREEK_COUNTS: " + CountsJson(result.frame));
-    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"ok\":" +
-        (result.errors == 0 && same ? "true" : "false") +
-        ",\"validationErrors\":" + std::to_string(result.errors) + ",\"firstError\":\"" +
+    std::string repairs;
+    for (const std::string& shader : result.repairs)
+      repairs += (repairs.empty() ? "\"" : ",\"") + Escape(shader) + "\"";
+    const char* replay = result.errors > 0 || !same ? "failed"
+                         : repairs.empty()          ? "clean"
+                                                    : "repaired";
+    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"replay\":\"" + replay +
+        "\",\"repairedShaders\":[" + repairs +
+        "],\"validationErrors\":" + std::to_string(result.errors) + ",\"firstError\":\"" +
         Escape(result.firstError) + "\",\"counts\":\"" +
-        (recorded.empty() ? "not compared" : same ? "equal" : "different") +
-        "\",\"picture\":" + Figures(difference) + ",\"ms\":" + times + "}");
+        (passes ? "not compared" : same ? "equal" : "different") + "\",\"ms\":" + times + "}");
 
-    const auto size = static_cast<jsize>(picture.bytes.size());
-    const jbyteArray bytes = env->NewByteArray(size);
-    env->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte*>(picture.bytes.data()));
+    const auto length = static_cast<jsize>(picture.bytes.size());
+    const jbyteArray bytes = env->NewByteArray(length);
+    env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte*>(picture.bytes.data()));
     return bytes;
   } catch (const std::exception& error) {
-    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"ok\":false,\"firstError\":\"" +
+    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"replay\":\"failed\",\"firstError\":\"" +
         Escape(error.what()) + "\"}");
     return nullptr;
   }

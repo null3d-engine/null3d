@@ -36,7 +36,8 @@ struct ReplayOptions {
   std::function<void(const std::string&)> log;
   /**
    * Gives the shader text to use in place of the recorded one, for an adapter whose driver cannot
-   * take it. Without it, every shader goes to Dawn as recorded.
+   * take it. Without it, every shader goes to Dawn as recorded. The result lists each shader that
+   * it changed, and a run with such a shader is a repaired one.
    */
   std::function<std::string(const wgpu::Adapter&, const std::string& code)> rewriteShader;
   /**
@@ -62,6 +63,8 @@ struct ReplayResult {
   uint32_t errors = 0;
   std::string firstError;
   bool lost = false;
+  /** The labels of the shaders that the host changed. */
+  std::vector<std::string> repairs;
   double deviceMs = 0;
   double callsMs = 0;
   double gpuWaitMs = 0;
@@ -71,18 +74,11 @@ struct ReplayResult {
 ReplayResult RunReplay(const wgpu::Instance& instance, const Record& record,
                        const ReplayOptions& options);
 
+/** The calls of the recorded frame, as the recorder counted them. */
+Counts RecordedCalls(std::string_view meta);
+
 /** The counts as one JSON object, with the draws, dispatches and passes added up. */
 std::string CountsJson(const Counts& counts);
 
 /** What an adapter is and which features it offers, as one line of text. */
 std::string DescribeAdapter(const wgpu::Adapter& adapter);
-
-/** The differences between two pictures over red, green and blue, from 0 to 255. */
-struct Difference {
-  double mean = 0;
-  int max = 0;
-  /** The share of pixels, in percent, with a channel further apart than 0, 1, 4 and 16. */
-  double over[4] = {};
-};
-/** Compares an RGBA picture with a reference whose texels take `stride` bytes. */
-Difference Compare(const Image& picture, const uint8_t* reference, size_t stride);

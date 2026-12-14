@@ -3,6 +3,8 @@
 #
 #   bench/native-h2/creek-frame/scripts/build-android.sh [record folder...]
 #
+# The app holds no reference picture: compare.mjs judges the picture that the app saves.
+#
 # Without arguments it packs the record "low" and its copy with a fixed order.
 set -euo pipefail
 
@@ -24,10 +26,13 @@ for record in "$@"; do
   to="$MAIN/assets/records/$(basename "$record")"
   mkdir -p "$to"
   node "$ROOT/web/passes.mjs" --record "$record"
-  cp "$record"/{trace.jsonl,trace-passes.jsonl,blobs.bin,meta.json,web.png} "$to/"
+  cp "$record"/{trace.jsonl,trace-passes.jsonl,blobs.bin,meta.json} "$to/"
 done
 
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 printf 'sdk.dir=%s\n' "$SDK" > "$ROOT/android/local.properties"
+APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
+# An update in place leaves gaps in the file, so each build writes a new one.
+rm -f "$APK"
 "$ROOT/../android/gradlew" -q -p "$ROOT/android" :app:assembleDebug
-echo "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
+echo "$APK"
