@@ -201,10 +201,11 @@ be refused by the tile limits. The decided rule is
   all four unchanged checks counts.
 - The tile limits stay as they are. The single canvas/screen reference stays the only reference.
   `low-pinned` stays a diagnostic and is never the acceptance record. There is no two-reference A/B.
-- The first Pixel 9 run records the class of picture it sees, and the same rule applies to the
-  Galaxy S24.
+- The first Pixel 9 app run recorded class A and passed. Future Pixel 9 runs report the class they
+  see, and the same rule applies to the Galaxy S24.
 
-D-478 records this rule as decided for the A0 trial. It applies to every phone run.
+D-478 records this rule as decided for the A0 trial. The first Pixel 9 app run passed class A under
+it, and the rule applies to every phone run.
 
 ## What the record needs
 
