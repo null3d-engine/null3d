@@ -54,7 +54,7 @@ export async function run(command: string[], env: Record<string, string> = {}): 
 }
 
 /** The folder of the NDK's compilers and tools. */
-function ndkTools(): string {
+export function ndkTools(): string {
 	const sdk =
 		process.env.ANDROID_HOME ??
 		join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk');
@@ -67,7 +67,7 @@ function ndkTools(): string {
 }
 
 /** Throws unless every segment of an Android library starts at a multiple of a 16 KB page. */
-async function checkAlignment(tools: string, library: string): Promise<void> {
+export async function checkAlignment(tools: string, library: string): Promise<void> {
 	const headers = await Bun.$`${join(tools, 'llvm-readelf')} -lW ${library}`.text();
 	const alignments = headers
 		.split('\n')

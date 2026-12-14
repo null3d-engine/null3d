@@ -1,0 +1,109 @@
+#pragma once
+
+#include "platform.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+struct AAssetManager;
+struct ANativeWindow;
+
+namespace null3d::host {
+
+// The Android platform services for the shared host. It uses Android's native window, asset manager,
+// Choreographer and thermal APIs, and keeps all Android calls out of native/host.
+class AndroidPlatform final : public Platform {
+public:
+	explicit AndroidPlatform(AAssetManager* assets);
+	~AndroidPlatform() override;
+
+	AndroidPlatform(const AndroidPlatform&) = delete;
+	AndroidPlatform& operator=(const AndroidPlatform&) = delete;
+
+	// Takes ownership of one acquired ANativeWindow reference. A null window detaches the surface.
+	void AttachSurface(ANativeWindow* window);
+	// Queues one input event for PollInput.
+	void PushInput(const InputEvent& event);
+	uint32_t surface_configure_count() const;
+
+	double NowMs() const override;
+	void Log(const char* bytes, size_t length) override;
+
+	SurfaceCapabilities SurfaceOffers() const override;
+	bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) override;
+	void ReleaseSurface() override;
+	bool CurrentSurface(SurfaceConfiguration* config) const override;
+	SurfaceHandle NativeSurfaceHandle() const override;
+
+	double DisplayIntervalMs() const override;
+	ThermalState Thermal() const override;
+	void SetFrameCallback(std::function<void(double time_ms)> callback) override;
+	void RequestFrame() override;
+	bool frame_clock_paused() const override;
+
+	bool PollInput(InputEvent* event) override;
+
+	bool ReadAsset(
+		const std::string& path, std::vector<uint8_t>* bytes, std::string* error) override;
+	bool ReadAssetRange(
+		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
+		std::string* error) override;
+
+	void DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) override;
+	std::thread StartHelperThread(std::function<void()> entry, std::string* error) override;
+
+	bool StartAudio(
+		const AudioSpec& spec, AudioCallback callback, std::string* error) override;
+	void StopAudio() override;
+
+	void Pause() override;
+	void Resume() override;
+	bool paused() const override;
+
+private:
+	void FrameThreadMain();
+	void OnFrame(int64_t frame_time_nanos);
+	static void OnChoreographerFrame(int64_t frame_time_nanos, void* data);
+	void WakeFrameThread();
+	bool ResolveAssetPath(
+		const std::string& path, std::string* resolved, std::string* error) const;
+
+	AAssetManager* assets_ = nullptr;
+	const std::chrono::steady_clock::time_point start_;
+
+	mutable std::mutex surface_mutex_;
+	ANativeWindow* surface_window_ = nullptr;
+	SurfaceConfiguration surface_{};
+	bool surface_configured_ = false;
+	uint32_t surface_configure_count_ = 0;
+
+	std::atomic<bool> paused_{false};
+	std::atomic<double> display_interval_ms_{1000.0 / 60.0};
+	std::thread frame_thread_;
+	std::atomic<bool> stopping_{false};
+	int wake_fd_ = -1;
+	mutable std::mutex frame_mutex_;
+	std::function<void(double time_ms)> frame_callback_;
+	bool frame_requested_ = false;
+	bool frame_posted_ = false;
+	int64_t last_frame_nanos_ = 0;
+	bool has_last_frame_ = false;
+
+	std::mutex input_mutex_;
+	std::deque<InputEvent> input_queue_;
+
+	using ThermalAcquireFn = void* (*)();
+	using ThermalStatusFn = int (*)(void*);
+	using ThermalReleaseFn = void (*)(void*);
+	void* thermal_manager_ = nullptr;
+	ThermalAcquireFn thermal_acquire_ = nullptr;
+	ThermalStatusFn thermal_status_ = nullptr;
+	ThermalReleaseFn thermal_release_ = nullptr;
+};
+
+} // namespace null3d::host

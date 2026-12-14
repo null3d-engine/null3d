@@ -43,6 +43,18 @@ struct SurfaceSelection {
 	std::string error{};
 };
 
+// An opaque window handle for a future graphics backend binding. The platform owns it and keeps it
+// valid until ReleaseSurface or platform destruction.
+enum class SurfaceHandleKind : uint8_t {
+	None,
+	NativeWindow,
+};
+
+struct SurfaceHandle {
+	SurfaceHandleKind kind = SurfaceHandleKind::None;
+	void* pointer = nullptr;
+};
+
 // Chooses a surface format and alpha mode from what the platform offers.
 SurfaceSelection ChooseSurfaceConfiguration(
 	const SurfaceCapabilities& capabilities, uint32_t width, uint32_t height, bool transparent);
@@ -120,6 +132,7 @@ public:
 	virtual bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) = 0;
 	virtual void ReleaseSurface() = 0;
 	virtual bool CurrentSurface(SurfaceConfiguration* config) const = 0;
+	virtual SurfaceHandle NativeSurfaceHandle() const { return {}; }
 
 	// Frame clock: draw at the display's rate, pause it with lifecycle, and report thermal state.
 	virtual double DisplayIntervalMs() const = 0;

@@ -1,0 +1,91 @@
+plugins {
+    id 'com.android.library'
+}
+
+def repoRoot = rootProject.projectDir.parentFile.parentFile
+def null3dNativeLib = providers.gradleProperty('null3dNativeLib')
+        .map { file(it) }
+        .orElse(file("${repoRoot}/target/aarch64-linux-android/release/libnull3d_native.so"))
+def jscDir = providers.gradleProperty('null3dJscDir')
+        .map { file(it) }
+        .orElse(file("${repoRoot}/bench/native-h2/jsc-choice/engines/webkit2545"))
+
+def generatedJniLibs = layout.buildDirectory.dir('generated/jniLibs')
+
+def jscLib = jscDir.map { new File(it, 'jniLibs/arm64-v8a/libjsc.so') }
+
+def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
+    doFirst {
+        if (!null3dNativeLib.get().isFile()) {
+            throw new GradleException("missing ${null3dNativeLib.get()}; run `bun run build:native --android`")
+        }
+        if (!jscLib.get().isFile()) {
+            throw new GradleException("missing ${jscLib.get()}; run bench/native-h2/jsc-choice/scripts/build-webkit.sh")
+        }
+    }
+    from(null3dNativeLib) {
+        rename { 'libnull3d_native.so' }
+    }
+    from(jscLib)
+    into(generatedJniLibs.map { it.dir('arm64-v8a') })
+}
+
+android {
+    namespace 'dev.null3d.nativehost'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs += generatedJniLibs.get().asFile
+        }
+    }
+
+    defaultConfig {
+        minSdk 29
+        targetSdk 36
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments \
+                    "-DNULL3D_ROOT=${repoRoot}", \
+                    "-DNULL3D_NATIVE_LIB=${null3dNativeLib.get().absolutePath}", \
+                    "-DNULL3D_JSC_DIR=${jscDir.get().absolutePath}", \
+                    '-DANDROID_STL=c++_static'
+                cppFlags '-std=c++20 -O2'
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+tasks.matching { it.name.startsWith('configureCMake') }.configureEach {
+    dependsOn copyNativeLibraries
+}
+tasks.matching { it.name.startsWith('merge') && it.name.contains('JniLibFolders') }.configureEach {
+    dependsOn copyNativeLibraries
+}

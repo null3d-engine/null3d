@@ -1,0 +1,64 @@
+cmake_minimum_required(VERSION 3.22.1)
+
+project(null3d_host CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT DEFINED NULL3D_ROOT)
+    message(FATAL_ERROR "NULL3D_ROOT must name the repository root")
+endif()
+
+if(NOT DEFINED NULL3D_NATIVE_LIB)
+    set(NULL3D_NATIVE_LIB
+        "${NULL3D_ROOT}/target/aarch64-linux-android/release/libnull3d_native.so")
+endif()
+
+if(NOT DEFINED NULL3D_JSC_DIR)
+    set(NULL3D_JSC_DIR
+        "${NULL3D_ROOT}/bench/native-h2/jsc-choice/engines/webkit2545")
+endif()
+
+set(NULL3D_JSC_LIB "${NULL3D_JSC_DIR}/jniLibs/${ANDROID_ABI}/libjsc.so")
+
+if(NOT EXISTS "${NULL3D_NATIVE_LIB}")
+    message(FATAL_ERROR
+        "Missing ${NULL3D_NATIVE_LIB}. Run `bun run build:native --android` first, or set null3dNativeLib.")
+endif()
+
+if(NOT EXISTS "${NULL3D_JSC_LIB}")
+    message(FATAL_ERROR
+        "Missing ${NULL3D_JSC_LIB}. Run bench/native-h2/jsc-choice/scripts/build-webkit.sh first, or set null3dJscDir.")
+endif()
+
+add_library(null3d_native SHARED IMPORTED)
+set_target_properties(null3d_native PROPERTIES IMPORTED_LOCATION "${NULL3D_NATIVE_LIB}")
+
+add_library(jsc SHARED IMPORTED)
+set_target_properties(jsc PROPERTIES IMPORTED_LOCATION "${NULL3D_JSC_LIB}")
+
+add_library(native_host SHARED
+    "${NULL3D_ROOT}/native/host/memory_bridge.cpp"
+    "${NULL3D_ROOT}/native/host/text.cpp"
+    "${NULL3D_ROOT}/native/host/platform.cpp"
+    "${NULL3D_ROOT}/native/host/host.cpp"
+    "${NULL3D_ROOT}/native/host/jsc_glue.cpp"
+    android_platform.cpp
+    jni_host.cpp
+)
+
+target_include_directories(native_host PRIVATE
+    "${NULL3D_ROOT}/native/host"
+    "${NULL3D_ROOT}/crates/null3d-native/include"
+    "${NULL3D_JSC_DIR}/include"
+)
+
+target_compile_options(native_host PRIVATE -O2 -Wall -Wextra -Werror)
+
+target_link_libraries(native_host PRIVATE null3d_native jsc android log dl)
+
+target_link_options(native_host PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,--no-undefined"
+)

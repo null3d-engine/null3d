@@ -279,8 +279,8 @@ bun run build:native --android
   `libnull3d_native.so` for `arm64-v8a` with NDK 28.2.13676358, and checks its functions and its
   16 KB page alignment. An `x86_64` build uses the same crate and the `x86_64-linux-android` target.
   No command builds it yet.
-- The Android library holds `libnull3d_native.so`, `libwebgpu_dawn.so`, `libjsc.so`, and the
-  shared host with its JNI layer.
+- The Android library holds `libnull3d_native.so`, `libjsc.so`, and `libnative_host.so`, the
+  shared host with its JNI layer. The Dawn library joins them with the graphics binding.
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
   [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
   checks the Vulkan version when it starts, and stops with a clear message when the device lacks it.
@@ -307,6 +307,46 @@ that ships it, which D-477 records.
 
 A check refuses an app that holds an unaligned library. The Gradle settings build the test apps for
 arm64 only. The x86_64 library is built and checked for alignment, but no device has run it.
+
+### The Android platform layer
+
+`platforms/android/` holds a Gradle project with two modules: `:lib` builds the AAR, and `:app`
+builds the smoke app. The `:lib` CMake build compiles the shared host from `native/host/` with the
+Android platform in `platforms/android/lib/src/main/cpp/` and its JNI layer, and links
+`libnull3d_native.so` and `libjsc.so`.
+
+`bun tools/native/build-android-lib.ts` builds the core library, checks that `libjsc.so` matches the
+SHA-256 of the WebKitGTK 2.54.5 build, runs Gradle, and checks the 16 KB alignment of every native
+library in the AAR. It needs the JavaScriptCore library from
+`bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib` and
+`null3dJscDir` override the library paths.
+
+`bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
+`NULL3D_ANDROID_SMOKE_OK` in logcat. The app starts an engine through the JNI layer and the Android
+platform, reads assets as whole files and as byte ranges, configures the surface, pauses and resumes,
+checks input and the frame clock, and destroys the engine.
+
+The Android platform provides:
+
+- log to logcat tag `null3d`, a monotonic clock, and surface offers, configuration and release over
+  `ANativeWindow` with RGBA8. `NativeSurfaceHandle` gives the native window for the Dawn binding.
+- a Choreographer frame clock on its own looper thread, woken by an eventfd, with the display
+  interval from frame times and the thermal state from the API 30 thermal service when present.
+- assets from the APK asset manager as whole files and byte ranges, with web-style path
+  normalization and rejection of parent segments. Range reads need uncompressed assets; the smoke
+  app marks its scripts `noCompress`.
+- an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
+  surface and stops frame callbacks while the core memory stays.
+
+These parts are stubs or open in this slice:
+
+- image decode calls its callback with an error, and audio start returns an error; stop audio does
+  nothing.
+- the JavaScript host layer does not call the frame clock or poll input yet, and the surface handle
+  has no Dawn binding yet.
+- the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
+  process.
+- no CI job builds the Android library or runs the smoke app yet, and only `arm64-v8a` builds.
 
 ### The decoders
 
@@ -346,6 +386,10 @@ Each service is one part of the host interface:
   HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
   of that.
 - **Lifecycle.** A pause stops the clock and releases the surface. The core keeps its memory.
+
+The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
+queue, assets, helper thread and lifecycle services. Its image decode and audio services return
+clear errors until their decoders and mixer land. Section 6 gives its build and smoke test.
 
 ## 8. Tests and devices
 
