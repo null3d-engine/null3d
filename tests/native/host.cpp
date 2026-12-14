@@ -44,6 +44,13 @@ bool WaitUntil(const std::function<bool()>& predicate, int timeout_ms) {
 	return predicate();
 }
 
+size_t CountText(const std::string& text, const std::string& needle) {
+	size_t count = 0;
+	for (size_t at = 0; (at = text.find(needle, at)) != std::string::npos; at += needle.size())
+		++count;
+	return count;
+}
+
 bool WaitForScript(
 	null3d::host::Host& host, const std::string& script, int timeout_ms,
 	std::string* last_error) {
@@ -1202,14 +1209,40 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 	}
-	if (captured_log.str().find("[info] host hook log test") == std::string::npos) {
+	const std::string logs = captured_log.str();
+	if (logs.find("[info] host hook log test") == std::string::npos) {
 		std::fprintf(stderr, "the host log hook wrote no log line\n");
 		return 1;
 	}
-	if (captured_log.str().find("frame@src/remap-fixture.ts:5:6") == std::string::npos ||
-		captured_log.str().find("frame@remap-fixture.js:12:34") != std::string::npos) {
-		std::fprintf(stderr, "an uncaught exception did not reach the mapped log hook\n");
-		return 1;
+	const struct {
+		const char* text;
+		size_t count;
+	} expected_log_lines[] = {
+		{"uncaught host log mapping test", 1},
+		{"frame@src/remap-fixture.ts:5:6", 1},
+		{"frame@remap-fixture.js:12:34", 0},
+		{"uncaught missing log hook fallback test", 1},
+		{"missing-log@remap-fixture.js:1:1", 1},
+		{"uncaught non-callable hook fallback test", 1},
+		{"noncallable@remap-fixture.js:2:2", 1},
+		{"uncaught throwing hook fallback test", 1},
+		{"throwing@remap-fixture.js:3:3", 1},
+		{"uncaught missing host hook fallback test", 1},
+		{"missing-host@remap-fixture.js:4:4", 1},
+		{"uncaught logging then throwing hook test", 1},
+		{"after@src/remap-fixture.ts:6:6", 1},
+		{"after@remap-fixture.js:5:5", 0},
+		{"uncaught worker log mapping test", 1},
+		{"worker-uncaught@src/worker-fixture.ts:9:10", 1},
+		{"worker-uncaught@remap-worker.js:7:8", 0},
+	};
+	for (const auto& entry : expected_log_lines) {
+		if (CountText(logs, entry.text) != entry.count) {
+			std::fprintf(
+				stderr, "expected %zu lines with \"%s\", found %zu in the host log\n", entry.count,
+				entry.text, CountText(logs, entry.text));
+			return 1;
+		}
 	}
 
 	{

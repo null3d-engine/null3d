@@ -7,6 +7,8 @@
 const host = globalThis.__null3dHost;
 const workerName = globalThis.__null3dWorkerName;
 let broadcastId = 0;
+let logReplacement = null;
+let logWrapped = false;
 const startOptions =
 	typeof globalThis.__null3dStartOptions === 'string' ? globalThis.__null3dStartOptions : null;
 
@@ -228,6 +230,24 @@ function handle(message) {
 			broadcastId = 0;
 			host.postToMain({ kind: 'broadcast-closed' });
 			break;
+		case 'uncaught-mapped': {
+			if (!logWrapped) {
+				logWrapped = true;
+				const originalLog = host.log;
+				host.log = (level, text) => {
+					let message = String(text);
+					if (logReplacement !== null) {
+						message = message.replace(logReplacement.raw, logReplacement.mapped);
+					}
+					originalLog.call(host, level, message);
+				};
+			}
+			logReplacement = { raw: message.rawFrame, mapped: message.mappedFrame };
+			host.setTimeout(() => {
+				throw `${message.marker}\n${message.rawFrame}`;
+			}, 0);
+			break;
+		}
 		case 'throw':
 			throw new Error('worker handler failed');
 		default:

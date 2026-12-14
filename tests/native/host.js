@@ -392,6 +392,16 @@ async function runHostHookTests() {
 			step();
 		});
 	};
+	const throwUncaught = async (marker, frame) => {
+		let settled = false;
+		host.setTimeout(() => {
+			host.setTimeout(() => {
+				settled = true;
+			}, 0);
+			throw `${marker}\n${frame}`;
+		}, 0);
+		await waitFor(() => settled, `uncaught report for ${marker}`);
+	};
 	const fnv32 = (bytes) => {
 		let hash = 0x811c9dc5;
 		for (let i = 0; i < bytes.length; i++) {
@@ -510,7 +520,7 @@ async function runHostHookTests() {
 		};
 		try {
 			host.setTimeout(() => {
-				throw new Error(`${marker}\n${rawFrame}`);
+				throw `${marker}\n${rawFrame}`;
 			}, 0);
 			await waitFor(() => seen.length > 0, 'uncaught exception log hook');
 			const entry = seen[0];
@@ -519,6 +529,61 @@ async function runHostHookTests() {
 				entry[1].includes(marker) && entry[1].includes(rawFrame),
 				`uncaught log did not reach the hook with its stack: ${entry[1]}`,
 			);
+		} finally {
+			host.log = originalLog;
+		}
+	}
+
+	// When the hook cannot report the exception, the native host writes the raw text instead.
+	{
+		const originalLog = host.log;
+		try {
+			delete host.log;
+			check(host.log === undefined, 'the host log hook was not removed');
+			await throwUncaught(
+				'uncaught missing log hook fallback test',
+				'missing-log@remap-fixture.js:1:1',
+			);
+			host.log = 42;
+			await throwUncaught(
+				'uncaught non-callable hook fallback test',
+				'noncallable@remap-fixture.js:2:2',
+			);
+			host.log = () => {
+				throw new Error('hook failed before logging');
+			};
+			await throwUncaught('uncaught throwing hook fallback test', 'throwing@remap-fixture.js:3:3');
+		} finally {
+			host.log = originalLog;
+		}
+	}
+	{
+		const originalHost = globalThis.__null3dHost;
+		try {
+			delete globalThis.__null3dHost;
+			await throwUncaught(
+				'uncaught missing host hook fallback test',
+				'missing-host@remap-fixture.js:4:4',
+			);
+		} finally {
+			globalThis.__null3dHost = originalHost;
+		}
+	}
+
+	// A wrapper that logs the mapped line and then throws must not also trigger the raw fallback.
+	{
+		const originalLog = host.log;
+		host.log = (level, message) => {
+			const text = String(message);
+			originalLog.call(
+				host,
+				level,
+				text.replace('after@remap-fixture.js:5:5', 'after@src/remap-fixture.ts:6:6'),
+			);
+			throw new Error('hook failed after logging');
+		};
+		try {
+			await throwUncaught('uncaught logging then throwing hook test', 'after@remap-fixture.js:5:5');
 		} finally {
 			host.log = originalLog;
 		}
@@ -2402,6 +2467,26 @@ async function runHostHookTests() {
 		'worker echo after error',
 	);
 	check(afterError.value === 'after-error', 'worker did not answer after a handler error');
+
+	const uncaughtWorker = startWorkerState('uncaught-mapped');
+	await uncaughtWorker.waitMessage(
+		(data) => data && data.kind === 'ready',
+		'uncaught worker ready',
+	);
+	const workerMarker = 'uncaught worker log mapping test';
+	const workerRawFrame = 'worker-uncaught@remap-worker.js:7:8';
+	const workerMappedFrame = 'worker-uncaught@src/worker-fixture.ts:9:10';
+	host.postToWorker(uncaughtWorker.id, {
+		kind: 'uncaught-mapped',
+		marker: workerMarker,
+		rawFrame: workerRawFrame,
+		mappedFrame: workerMappedFrame,
+	});
+	await uncaughtWorker.waitError(
+		(message) => message.includes(workerMarker) && message.includes(workerRawFrame),
+		'worker uncaught mapped error',
+	);
+	host.terminateWorker(uncaughtWorker.id);
 
 	const delayed = startWorkerState('delayed');
 	host.postToWorker(delayed.id, { kind: 'echo', value: 'early' });

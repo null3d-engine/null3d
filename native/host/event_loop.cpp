@@ -414,21 +414,31 @@ bool EventLoop::ReportThroughLogHook(const std::string& text) {
 
 	JSValueRef arguments[2] = {level, message};
 	JSValueRef call_failure = nullptr;
+	log_hook_active_ = true;
+	log_hook_logged_ = false;
+	bool threw = false;
 	try {
 		JSObjectCallAsFunction(context_, log_fn, hooks, 2, arguments, &call_failure);
 	} catch (...) {
-		return false;
+		threw = true;
 	}
-	return call_failure == nullptr;
+	log_hook_active_ = false;
+	const bool logged = log_hook_logged_;
+	log_hook_logged_ = false;
+	return logged || (!threw && call_failure == nullptr);
+}
+
+void EventLoop::NoteHostLog() {
+	if (log_hook_active_) log_hook_logged_ = true;
 }
 
 void EventLoop::ReportUncaught(const std::string& text) {
+	const bool logged = ReportThroughLogHook(text);
 	if (uncaught_handler_) {
 		uncaught_handler_(text);
 		return;
 	}
-	if (ReportThroughLogHook(text)) return;
-	host_.Report(text.data(), text.size());
+	if (!logged) host_.Report(text.data(), text.size());
 }
 
 void EventLoop::SetUncaughtHandler(std::function<void(const std::string&)> handler) {

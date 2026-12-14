@@ -78,9 +78,11 @@ public:
 	// Calls a JavaScript function from the event loop and reports any exception.
 	void InvokeCallback(
 		JSObjectRef function, size_t argc, const JSValueRef argv[], const std::string& label);
-	// Reports an exception through the uncaught handler.
+	// Reports an exception through the log hook and any installed uncaught handler.
 	void ReportException(JSContextRef context, JSValueRef exception, const std::string& label);
 	void SetUncaughtHandler(std::function<void(const std::string&)> handler);
+	// Notes that the JavaScript log hook wrote a line while reporting an uncaught exception.
+	void NoteHostLog();
 
 	// Timers and frame callbacks. These calls run on the JavaScript thread.
 	uint64_t AddTimer(
@@ -145,6 +147,8 @@ private:
 	JSObjectRef helpers_ = nullptr;
 	std::function<void()> cleanup_;
 	std::function<void(const std::string&)> uncaught_handler_;
+	bool log_hook_active_ = false;
+	bool log_hook_logged_ = false;
 	std::unordered_map<JSValueRef, size_t> protected_values_;
 
 	std::atomic<bool> stopping_flag_{false};

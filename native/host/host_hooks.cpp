@@ -474,6 +474,7 @@ JSValueRef HostLog(
 		return JSValueMakeUndefined(context);
 	}
 	const std::string line = "[" + level + "] " + message;
+	loop->NoteHostLog();
 	loop->host().Report(line.data(), line.size());
 	return JSValueMakeUndefined(context);
 }
