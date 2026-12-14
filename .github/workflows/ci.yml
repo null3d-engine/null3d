@@ -1162,6 +1162,33 @@ jobs:
       - name: Compare the native library with the WebAssembly build
         run: bun run test:native --android build
 
+  native-host:
+    # Builds the shared C++ host for this computer and runs the headless host test on the system
+    # JavaScriptCore. Plan section 3 rule 1 requires the macOS build with no window from A1; the
+    # Android job above checks the other platform.
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Build and run the shared native host test
+        run: bun tools/native/build-host.ts
+
   shader-compiler:
     # The shader crate's build tests again through the build job's shader compiler, which must give
     # the native build's results. The test that builds every shader splits into shards by build
@@ -2540,6 +2567,7 @@ jobs:
       - size-parts
       - wasm-checks
       - native-core
+      - native-host
       - shader-compiler
       - shader-compiler-plugin
       - packages

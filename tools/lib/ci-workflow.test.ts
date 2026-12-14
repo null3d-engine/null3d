@@ -124,6 +124,7 @@ const DOCS_SKIP_ROOTS = [
 	'browser-caches',
 	'size-base',
 	'fuzz',
+	'native-host',
 ];
 
 /** The archive action, which hands the build job's files and the load builds on (D-222). */
