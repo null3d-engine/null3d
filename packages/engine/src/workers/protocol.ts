@@ -24,7 +24,8 @@ import type { SceneSwapStage } from '../sketch/runner';
 
 export interface CoreHandoff {
 	build: Build;
-	module: WebAssembly.Module;
+	/** The compiled WebAssembly module; absent on the native host, which uses its own binding. */
+	module?: WebAssembly.Module;
 	/** The shared memory of the threaded build; absent for the single-threaded build. */
 	memory?: WebAssembly.Memory;
 	control: ArrayBufferLike;

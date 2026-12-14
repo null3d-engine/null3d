@@ -13,3 +13,12 @@ export function nativeHostHooks(): NativeHostHooks | undefined {
 export function isNativeHost(): boolean {
 	return nativeHostHooks() !== undefined;
 }
+
+/** The memory object that the native host installed on this context, when it exists. */
+export function nativeHostMemory(): WebAssembly.Memory | undefined {
+	const memory = (globalThis as { memory?: unknown }).memory;
+	if (memory === null || typeof memory !== 'object') return undefined;
+	const buffer = (memory as { buffer?: unknown }).buffer;
+	if (buffer === null || typeof buffer !== 'object') return undefined;
+	return memory as WebAssembly.Memory;
+}

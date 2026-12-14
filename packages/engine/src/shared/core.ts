@@ -6,7 +6,7 @@
 import { DEV } from '../errors/checks';
 import type { CoreErrors } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
-import { isNativeHost } from '../host/native-hooks.ts';
+import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
 import { CORE_SOURCES } from './core-sources';
 
 export type Build = 'threaded' | 'single';
@@ -1967,29 +1967,27 @@ export interface StartedCore {
  */
 export async function startCore(
 	build: Build,
-	module: WebAssembly.Module,
+	module: WebAssembly.Module | undefined,
 	memory?: WebAssembly.Memory,
 	step?: (name: string) => void,
 ): Promise<StartedCore> {
 	const glue = await loadGlue(build);
 	step?.('glue loaded');
 	if (isNativeHost()) {
-		const nativeMemory = (globalThis as { memory?: unknown }).memory;
-		if (
-			nativeMemory === null ||
-			typeof nativeMemory !== 'object' ||
-			typeof (nativeMemory as { buffer?: unknown }).buffer !== 'object'
-		)
+		const nativeMemory = nativeHostMemory();
+		if (nativeMemory === undefined)
 			throw new EngineError(
 				'E1402',
 				`the native host has not installed the ${build} engine core memory in this context.`,
 			);
 		step?.('core started');
-		return { glue, memory: nativeMemory as WebAssembly.Memory };
+		return { glue, memory: nativeMemory };
 	}
 	const initSync = glue.initSync;
 	if (typeof initSync !== 'function')
 		throw new EngineError('E1402', `the ${build} engine core lacks initSync.`);
+	if (module === undefined)
+		throw new EngineError('E1402', `the ${build} engine core needs a WebAssembly module.`);
 	const exports = initSync(
 		build === 'threaded' ? { module, memory, thread_stack_size: THREAD_STACK_BYTES } : { module },
 	);

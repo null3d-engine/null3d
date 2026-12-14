@@ -78,9 +78,7 @@ describe('native core glue selection', () => {
 		try {
 			expect(await loadGlue('threaded')).toBe(glue as never);
 			const steps: string[] = [];
-			const started = await startCore('threaded', {} as WebAssembly.Module, undefined, (step) =>
-				steps.push(step),
-			);
+			const started = await startCore('threaded', undefined, undefined, (step) => steps.push(step));
 			expect(started.glue).toBe(glue as never);
 			expect(started.memory).toBe(memory as never);
 			expect(steps).toEqual(['glue loaded', 'core started']);

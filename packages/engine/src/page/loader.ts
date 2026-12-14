@@ -4,6 +4,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
 import { QUALITY_SETTINGS } from '../quality/presets';
 import { type Build, coreUrls } from '../shared/core';
 import { compileWasm, type MemoryLimits, readMemoryLimits, type WasmError } from '../shared/wasm';
@@ -39,7 +40,8 @@ const RETRY_SECONDS = Math.round(MEMORY_RETRY_MS.reduce((sum, ms) => sum + ms, 0
 
 export interface LoadedCore {
 	build: Build;
-	module: WebAssembly.Module;
+	/** The compiled WebAssembly module, absent on the native host, which supplies its own binding. */
+	module?: WebAssembly.Module;
 	memory?: WebAssembly.Memory;
 	/** What the shared memory is for, so that a stop can keep it for the next engine. */
 	memoryKey?: MemoryKey;
@@ -177,6 +179,15 @@ export async function loadCore(
 	memoryWait?: () => void,
 	downloaded?: (loaded: number, total: number) => void,
 ): Promise<LoadedCore> {
+	if (isNativeHost()) {
+		const memory = nativeHostMemory();
+		if (memory === undefined)
+			throw new EngineError(
+				'E1402',
+				`the native host has not installed the ${build} engine core memory in this context.`,
+			);
+		return { build, memory };
+	}
 	const threaded = build === 'threaded';
 	const url = coreUrls(build).wasm;
 	const { module, head: limits } = await compileWasm(

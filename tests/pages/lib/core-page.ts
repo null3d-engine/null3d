@@ -80,6 +80,7 @@ export async function startCorePage(
 	progress: (text: string) => void,
 ): Promise<CorePage> {
 	const { module, memory } = await loadCore('threaded');
+	if (!module) throw new Error('the page loaded no WebAssembly core module');
 	if (!memory)
 		throw new Error('the page is not cross-origin isolated, so it has no threaded build');
 	const { glue: core } = await startCore('threaded', module, memory);
