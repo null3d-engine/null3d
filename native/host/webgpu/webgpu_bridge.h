@@ -15,6 +15,13 @@
 
 namespace null3d::host::webgpu {
 
+/**
+ * Repairs WGSL for MoltenVK on Apple GPUs. MoltenVK leaves out a workgroup atomic that a function
+ * only loads, so the shader fails to compile; an atomic add of zero reads the same value and
+ * keeps the variable referenced. Other vendors' shaders are returned unchanged.
+ */
+std::string RepairShaderForMoltenVk(const std::string& vendor, const std::string& code);
+
 struct AdapterInfoData {
 	std::string vendor;
 	std::string architecture;

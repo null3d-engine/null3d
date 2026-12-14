@@ -8,6 +8,7 @@
 #include "host.h"
 #include "image_decode.h"
 #include "platform.h"
+#include "webgpu/webgpu_bridge.h"
 
 #include <algorithm>
 #include <atomic>
@@ -156,6 +157,34 @@ int main(int argc, char** argv) {
 	null3d::host::HeadlessPlatform platform(options);
 	image_platform = &platform;
 	std::string error;
+
+	{
+		using null3d::host::webgpu::RepairShaderForMoltenVk;
+		const std::string shader =
+			"var<workgroup> piece_tally: atomic<u32>;\n"
+			"var<private> other: atomic<u32>;\n"
+			"fn read_tally() -> u32 { return atomicLoad(&piece_tally); }\n"
+			"fn read_parenthesized() -> u32 { return atomicLoad((&piece_tally)); }\n"
+			"fn read_other() -> u32 { return atomicLoad(&other); }\n";
+		const std::string repaired = RepairShaderForMoltenVk("apple", shader);
+		const std::string expected =
+			"var<workgroup> piece_tally: atomic<u32>;\n"
+			"var<private> other: atomic<u32>;\n"
+			"fn read_tally() -> u32 { return atomicAdd(&piece_tally, 0u); }\n"
+			"fn read_parenthesized() -> u32 { return atomicAdd(&piece_tally, 0u); }\n"
+			"fn read_other() -> u32 { return atomicLoad(&other); }\n";
+		if (repaired != expected) {
+			std::fprintf(stderr, "MoltenVK shader repair changed unexpected text:\n%s\n", repaired.c_str());
+			return 1;
+		}
+		for (const char* vendor : {"", "amd", "intel", "arm", "samsung", "google", "Apple"}) {
+			if (RepairShaderForMoltenVk(vendor, shader) != shader) {
+				std::fprintf(
+					stderr, "MoltenVK shader repair changed a shader for vendor \"%s\"\n", vendor);
+				return 1;
+			}
+		}
+	}
 
 	platform.Log("hello", 5);
 	if (captured_log.str() != "hello\n") {

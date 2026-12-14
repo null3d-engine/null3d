@@ -2,9 +2,23 @@
 
 #include <chrono>
 #include <cstring>
+#include <regex>
 #include <utility>
 
 namespace null3d::host::webgpu {
+
+std::string RepairShaderForMoltenVk(const std::string& vendor, const std::string& code) {
+	if (vendor != "apple") return code;
+	static const std::regex kWorkgroupAtomic(R"(var<workgroup> (\w+): atomic<u32>)");
+	std::string repaired = code;
+	for (auto at = std::sregex_iterator(code.begin(), code.end(), kWorkgroupAtomic);
+		 at != std::sregex_iterator(); ++at) {
+		const std::string name = (*at)[1];
+		const std::regex load(R"(atomicLoad\(\(?&)" + name + R"(\)?\))");
+		repaired = std::regex_replace(repaired, load, "atomicAdd(&" + name + ", 0u)");
+	}
+	return repaired;
+}
 
 struct PendingBufferMap {
 	std::mutex mutex;
@@ -1415,8 +1429,10 @@ std::shared_ptr<ShaderModule> Device::CreateShaderModule(
 		if (error != nullptr) *error = "the device is released";
 		return nullptr;
 	}
+	const std::string repaired =
+		adapter_ ? RepairShaderForMoltenVk(adapter_->info().vendor, code) : code;
 	WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
-	source.code = ToStringView(code);
+	source.code = ToStringView(repaired);
 	WGPUShaderModuleDescriptor raw = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
 	raw.label = ToStringView(label);
 	raw.nextInChain = &source.chain;
