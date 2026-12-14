@@ -223,7 +223,7 @@ hand:
   compares results, errors, draw lists and memory. With `--android <serial>` it also runs on a device
   or an emulator.
 - `bun run build:native --android` builds the library for `arm64-v8a`, and checks its functions and
-  its 16 KB page alignment.
+  its 16 KB page alignment. `--abi x86_64` builds it for `x86_64` with the same checks.
 - `bun run test:native` builds its native library with `web-math`, the web build's mathematics, so
   that it compares exact bits. Shipped libraries use the system's mathematics. On macOS and arm64
   Android, a shipped library differs from the web core in some uploaded float bytes, where a result

@@ -1210,7 +1210,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: bench/native-h2/jsc-choice/engines/webkit2545
-          key: native-jsc-${{ runner.os }}-x86_64-${{ hashFiles('bench/native-h2/jsc-choice/scripts/build-webkit.sh', 'bench/native-h2/jsc-choice/scripts/common.sh', 'bench/native-h2/jsc-choice/scripts/webkit-android.patch', 'bench/native-h2/jsc-choice/scripts/jsc-api.map', 'bench/native-h2/jsc-choice/scripts/icu-data-filter.json') }}
+          key: native-jsc-${{ runner.os }}-x86_64-${{ hashFiles('bench/native-h2/jsc-choice/scripts/build-webkit.sh', 'bench/native-h2/jsc-choice/scripts/common.sh', 'bench/native-h2/jsc-choice/scripts/webkit-android.patch', 'bench/native-h2/jsc-choice/scripts/jsc-api.map', 'bench/native-h2/jsc-choice/scripts/icu-data-filter.json', 'bench/native-h2/jsc-choice/scripts/manifest.ts', 'bench/native-h2/jsc-choice/scripts/notices.ts', 'bench/native-h2/jsc-choice/scripts/check-alignment.ts', 'bench/native-h2/jsc-choice/scripts/check-exports.ts', 'tools/build-native.ts', '.github/workflows/ci.yml') }}
       - name: Install the NDK, CMake and tools that the JavaScriptCore build names
         if: steps.jsc.outputs.cache-hit != 'true'
         run: |
@@ -1223,14 +1223,18 @@ jobs:
       - name: Build libjsc for x86_64
         if: steps.jsc.outputs.cache-hit != 'true'
         run: bench/native-h2/jsc-choice/scripts/build-webkit.sh x86_64
+      - name: Verify the new libjsc build before caching it
+        if: steps.jsc.outputs.cache-hit != 'true'
+        run: bun tools/native/verify-jsc.ts --abi x86_64 --symbols
       - name: Save the JavaScriptCore build to the cache
         if: steps.jsc.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true'
         uses: actions/cache/save@v4
         with:
           path: bench/native-h2/jsc-choice/engines/webkit2545
-          key: native-jsc-${{ runner.os }}-x86_64-${{ hashFiles('bench/native-h2/jsc-choice/scripts/build-webkit.sh', 'bench/native-h2/jsc-choice/scripts/common.sh', 'bench/native-h2/jsc-choice/scripts/webkit-android.patch', 'bench/native-h2/jsc-choice/scripts/jsc-api.map', 'bench/native-h2/jsc-choice/scripts/icu-data-filter.json') }}
-      - name: Check the pinned x86_64 libjsc hash
-        run: echo "43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36  bench/native-h2/jsc-choice/engines/webkit2545/jniLibs/x86_64/libjsc.so" | sha256sum -c -
+          key: native-jsc-${{ runner.os }}-x86_64-${{ hashFiles('bench/native-h2/jsc-choice/scripts/build-webkit.sh', 'bench/native-h2/jsc-choice/scripts/common.sh', 'bench/native-h2/jsc-choice/scripts/webkit-android.patch', 'bench/native-h2/jsc-choice/scripts/jsc-api.map', 'bench/native-h2/jsc-choice/scripts/icu-data-filter.json', 'bench/native-h2/jsc-choice/scripts/manifest.ts', 'bench/native-h2/jsc-choice/scripts/notices.ts', 'bench/native-h2/jsc-choice/scripts/check-alignment.ts', 'bench/native-h2/jsc-choice/scripts/check-exports.ts', 'tools/build-native.ts', '.github/workflows/ci.yml') }}
+      - name: Verify the cached libjsc build
+        if: steps.jsc.outputs.cache-hit == 'true'
+        run: bun tools/native/verify-jsc.ts --abi x86_64
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:
@@ -1243,7 +1247,7 @@ jobs:
     # emulator job runs on Linux KVM; the macOS runners cannot nest a hypervisor.
     needs: [build, native-jsc]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
@@ -1276,8 +1280,8 @@ jobs:
           version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" "cmake;3.22.1" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
-      - name: Build the native core for x86_64
-        run: bun tools/build-native.ts --android --abi x86_64
+      - name: Build the x86_64 native core, decoders and Dawn
+        run: bun tools/native/build-android-lib.ts --abi x86_64 --prepare-only
       - name: Build the CI sketch
         run: >-
           bun tools/native/build-sketch.ts
@@ -1289,7 +1293,12 @@ jobs:
       - name: Stage the CI sketch in the live app
         run: bun tools/native/stage-android-sketch.ts --source target/native/ci
       - name: Build the x86_64 Android library and apps
-        run: bun tools/native/build-android-lib.ts --abi x86_64 --live
+        run: bun tools/native/build-android-lib.ts --abi x86_64 --live --reuse-native
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - name: Draw the CI sketch on the SwiftShader emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
