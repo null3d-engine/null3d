@@ -37,28 +37,13 @@ enum Tag : uint8_t {
 	kError = 17,
 	kRef = 18,
 	kNamedTypedArray = 19,
+	kBoxedNumber = 20,
+	kBoxedString = 21,
+	kBoxedBoolean = 22,
+	kBoxedBigInt = 23,
 };
 
 constexpr size_t kMaxDepth = 512;
-
-bool GetLength(JSContextRef context, JSObjectRef object, size_t* length, JSValueRef* exception) {
-	JSStringRef key = JSStringCreateWithUTF8CString("length");
-	if (key == nullptr) {
-		ThrowError(context, exception, "cannot make the length name");
-		return false;
-	}
-	JSValueRef value = JSObjectGetProperty(context, object, key, exception);
-	JSStringRelease(key);
-	if (exception != nullptr && *exception != nullptr) return false;
-	const double number = JSValueToNumber(context, value, exception);
-	if (exception != nullptr && *exception != nullptr) return false;
-	if (!std::isfinite(number) || number < 0 || number > 4294967295.0) {
-		ThrowError(context, exception, "invalid array length");
-		return false;
-	}
-	*length = static_cast<size_t>(number);
-	return true;
-}
 
 class TrackedRef {
 public:
@@ -78,6 +63,29 @@ private:
 	EventLoop& loop_;
 	JSValueRef value_ = nullptr;
 };
+
+bool GetLength(
+	EventLoop& loop, JSContextRef context, JSObjectRef object, size_t* length,
+	JSValueRef* exception) {
+	JSStringRef key = JSStringCreateWithUTF8CString("length");
+	if (key == nullptr) {
+		ThrowError(context, exception, "cannot make the length name");
+		return false;
+	}
+	JSValueRef value = JSObjectGetProperty(context, object, key, exception);
+	JSStringRelease(key);
+	if (exception != nullptr && *exception != nullptr) return false;
+	TrackedRef root(loop, value);
+	const double number = JSValueToNumber(context, value, exception);
+	if (exception != nullptr && *exception != nullptr) return false;
+	if (!std::isfinite(number) || number < 0 || number > 4294967295.0) {
+		ThrowError(context, exception, "invalid array length");
+		return false;
+	}
+	*length = static_cast<size_t>(number);
+	return true;
+}
+
 
 class Serializer {
 public:
@@ -137,7 +145,7 @@ private:
 		JSObjectRef array = JSValueToObject(context_, transfer, exception_);
 		if (array == nullptr || !CheckException()) return false;
 		size_t count = 0;
-		if (!GetLength(context_, array, &count, exception_)) return false;
+		if (!GetLength(loop_, context_, array, &count, exception_)) return false;
 		transfer_objects_.reserve(count);
 		for (size_t i = 0; i < count; ++i) {
 			JSValueRef item = JSObjectGetPropertyAtIndex(context_, array, static_cast<unsigned>(i), exception_);
@@ -226,6 +234,7 @@ private:
 
 	bool WriteValue(JSValueRef value) {
 		if (!CheckException()) return false;
+		TrackedRef value_root(loop_, value);
 		if (depth_ >= kMaxDepth) return Fail("the message is nested too deeply");
 		++depth_;
 		struct DepthGuard {
@@ -289,11 +298,17 @@ private:
 		if (type != kJSTypedArrayTypeNone) return WriteTypedArray(object, type);
 		JSValueRef kind_value = loop_.CallHelper("classify", 1, &value, exception_);
 		if (!CheckException()) return false;
+		TrackedRef kind_root(loop_, kind_value);
 		std::string kind;
 		if (kind_value != nullptr && !JSValueIsUndefined(context_, kind_value) &&
 			!JSValueIsNull(context_, kind_value)) {
 			if (!JsValueToUtf8(context_, kind_value, kind, exception_)) return false;
 		}
+		if (kind == "boxed-number") return WriteBoxedNumber(object);
+		if (kind == "boxed-string") return WriteBoxedString(object);
+		if (kind == "boxed-boolean") return WriteBoxedBoolean(object);
+		if (kind == "boxed-bigint") return WriteBoxedBigInt(object);
+		if (kind == "boxed-symbol") return Fail("a Symbol cannot be cloned");
 		if (kind == "dataview") return WriteDataView(object);
 		if (kind == "regexp") return WriteRegExp(object);
 		if (kind == "map") return WriteMap(object);
@@ -316,13 +331,14 @@ private:
 		WriteU8(kArray);
 		WriteU32(id);
 		size_t length = 0;
-		if (!GetLength(context_, object, &length, exception_)) return false;
+		if (!GetLength(loop_, context_, object, &length, exception_)) return false;
 		WriteU64(static_cast<uint64_t>(length));
 		JSValueRef undefined = JSValueMakeUndefined(context_);
 		for (size_t i = 0; i < length; ++i) {
 			JSValueRef item =
 				JSObjectGetPropertyAtIndex(context_, object, static_cast<unsigned>(i), exception_);
 			if (!CheckException()) return false;
+			TrackedRef item_root(loop_, item);
 			if (item == undefined || JSValueIsUndefined(context_, item)) {
 				JSValueRef args[2] = {
 					object, JSValueMakeNumber(context_, static_cast<double>(i)),
@@ -337,7 +353,78 @@ private:
 			WriteU8(1);
 			if (!WriteValue(item)) return false;
 		}
+		JSValueRef args[1] = {object};
+		JSValueRef extra_value = loop_.CallHelper("arrayExtraKeys", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef extra_root(loop_, extra_value);
+		if (!JSValueIsArray(context_, extra_value)) {
+			return Fail("cannot read the array properties");
+		}
+		JSObjectRef extra = JSValueToObject(context_, extra_value, exception_);
+		if (extra == nullptr || !CheckException()) return false;
+		size_t extra_count = 0;
+		if (!GetLength(loop_, context_, extra, &extra_count, exception_)) return false;
+		WriteU64(static_cast<uint64_t>(extra_count));
+		for (size_t i = 0; i < extra_count; ++i) {
+			JSValueRef key =
+				JSObjectGetPropertyAtIndex(context_, extra, static_cast<unsigned>(i), exception_);
+			if (!CheckException()) return false;
+			TrackedRef key_root(loop_, key);
+			if (!WriteStringValue(key)) return false;
+			JSValueRef item = JSObjectGetPropertyForKey(context_, object, key, exception_);
+			if (!CheckException()) return false;
+			TrackedRef item_root(loop_, item);
+			if (!WriteValue(item)) return false;
+		}
 		return true;
+	}
+
+	bool WriteBoxedNumber(JSObjectRef object) {
+		const uint32_t id = AssignId(object);
+		JSValueRef args[1] = {object};
+		JSValueRef primitive = loop_.CallHelper("unboxNumber", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef root(loop_, primitive);
+		const double number = JSValueToNumber(context_, primitive, exception_);
+		if (!CheckException()) return false;
+		WriteU8(kBoxedNumber);
+		WriteU32(id);
+		WriteDouble(number);
+		return true;
+	}
+
+	bool WriteBoxedString(JSObjectRef object) {
+		const uint32_t id = AssignId(object);
+		JSValueRef args[1] = {object};
+		JSValueRef primitive = loop_.CallHelper("unboxString", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef root(loop_, primitive);
+		WriteU8(kBoxedString);
+		WriteU32(id);
+		return WriteStringValue(primitive);
+	}
+
+	bool WriteBoxedBoolean(JSObjectRef object) {
+		const uint32_t id = AssignId(object);
+		JSValueRef args[1] = {object};
+		JSValueRef primitive = loop_.CallHelper("unboxBoolean", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef root(loop_, primitive);
+		WriteU8(kBoxedBoolean);
+		WriteU32(id);
+		WriteU8(JSValueToBoolean(context_, primitive) ? 1 : 0);
+		return true;
+	}
+
+	bool WriteBoxedBigInt(JSObjectRef object) {
+		const uint32_t id = AssignId(object);
+		JSValueRef args[1] = {object};
+		JSValueRef primitive = loop_.CallHelper("unboxBigInt", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef root(loop_, primitive);
+		WriteU8(kBoxedBigInt);
+		WriteU32(id);
+		return WriteStringValue(primitive);
 	}
 
 	bool WriteArrayBuffer(JSObjectRef object) {
@@ -383,6 +470,7 @@ private:
 
 	bool WriteNamedTypedArray(JSObjectRef object, JSValueRef name) {
 		const uint32_t id = AssignId(object);
+		TrackedRef name_root(loop_, name);
 		JSValueRef args[1] = {object};
 		JSValueRef info = loop_.CallHelper("typedArrayInfo", 1, args, exception_);
 		if (!CheckException()) return false;
@@ -391,9 +479,14 @@ private:
 		JSObjectRef array = JSValueToObject(context_, info, exception_);
 		if (array == nullptr || !CheckException()) return false;
 		JSValueRef buffer = JSObjectGetPropertyAtIndex(context_, array, 0, exception_);
+		if (!CheckException()) return false;
+		TrackedRef buffer_root(loop_, buffer);
 		JSValueRef offset_value = JSObjectGetPropertyAtIndex(context_, array, 1, exception_);
+		if (!CheckException()) return false;
+		TrackedRef offset_root(loop_, offset_value);
 		JSValueRef length_value = JSObjectGetPropertyAtIndex(context_, array, 2, exception_);
 		if (!CheckException()) return false;
+		TrackedRef length_root(loop_, length_value);
 		const double offset = JSValueToNumber(context_, offset_value, exception_);
 		const double length = JSValueToNumber(context_, length_value, exception_);
 		if (!CheckException() || !std::isfinite(offset) || !std::isfinite(length) || offset < 0 ||
@@ -421,9 +514,14 @@ private:
 		JSObjectRef array = JSValueToObject(context_, info, exception_);
 		if (array == nullptr || !CheckException()) return false;
 		JSValueRef buffer = JSObjectGetPropertyAtIndex(context_, array, 0, exception_);
+		if (!CheckException()) return false;
+		TrackedRef buffer_root(loop_, buffer);
 		JSValueRef offset_value = JSObjectGetPropertyAtIndex(context_, array, 1, exception_);
+		if (!CheckException()) return false;
+		TrackedRef offset_root(loop_, offset_value);
 		JSValueRef length_value = JSObjectGetPropertyAtIndex(context_, array, 2, exception_);
 		if (!CheckException()) return false;
+		TrackedRef length_root(loop_, length_value);
 		const double offset = JSValueToNumber(context_, offset_value, exception_);
 		const double length = JSValueToNumber(context_, length_value, exception_);
 		if (!CheckException() || !std::isfinite(offset) || !std::isfinite(length) || offset < 0 ||
@@ -443,6 +541,7 @@ private:
 		JSValueRef args[1] = {object};
 		JSValueRef time = loop_.CallHelper("dateTime", 1, args, exception_);
 		if (!CheckException()) return false;
+		TrackedRef root(loop_, time);
 		const double ms = JSValueToNumber(context_, time, exception_);
 		if (!CheckException()) return false;
 		WriteU8(kDate);
@@ -461,8 +560,11 @@ private:
 		JSObjectRef array = JSValueToObject(context_, info, exception_);
 		if (array == nullptr || !CheckException()) return false;
 		JSValueRef source = JSObjectGetPropertyAtIndex(context_, array, 0, exception_);
+		if (!CheckException()) return false;
+		TrackedRef source_root(loop_, source);
 		JSValueRef flags = JSObjectGetPropertyAtIndex(context_, array, 1, exception_);
 		if (!CheckException()) return false;
+		TrackedRef flags_root(loop_, flags);
 		WriteU8(kRegExp);
 		WriteU32(id);
 		if (!WriteStringValue(source)) return false;
@@ -475,22 +577,25 @@ private:
 		JSValueRef entries = loop_.CallHelper("mapEntries", 1, args, exception_);
 		if (!CheckException()) return false;
 		TrackedRef tracked(loop_, entries);
+		JSObjectRef array = JSValueToObject(context_, entries, exception_);
+		if (array == nullptr || !CheckException()) return false;
 		size_t count = 0;
-		if (!GetLength(context_, JSValueToObject(context_, entries, exception_), &count, exception_)) {
-			return false;
-		}
+		if (!GetLength(loop_, context_, array, &count, exception_)) return false;
 		WriteU8(kMap);
 		WriteU32(id);
 		WriteU64(static_cast<uint64_t>(count));
-		JSObjectRef array = JSValueToObject(context_, entries, exception_);
 		for (size_t i = 0; i < count; ++i) {
 			JSValueRef pair = JSObjectGetPropertyAtIndex(context_, array, static_cast<unsigned>(i), exception_);
 			if (!CheckException()) return false;
+			TrackedRef pair_root(loop_, pair);
 			JSObjectRef pair_array = JSValueToObject(context_, pair, exception_);
 			if (pair_array == nullptr || !CheckException()) return false;
 			JSValueRef key = JSObjectGetPropertyAtIndex(context_, pair_array, 0, exception_);
+			if (!CheckException()) return false;
+			TrackedRef key_root(loop_, key);
 			JSValueRef item = JSObjectGetPropertyAtIndex(context_, pair_array, 1, exception_);
 			if (!CheckException()) return false;
+			TrackedRef item_root(loop_, item);
 			if (!WriteValue(key) || !WriteValue(item)) return false;
 		}
 		return true;
@@ -505,13 +610,14 @@ private:
 		JSObjectRef array = JSValueToObject(context_, entries, exception_);
 		if (array == nullptr || !CheckException()) return false;
 		size_t count = 0;
-		if (!GetLength(context_, array, &count, exception_)) return false;
+		if (!GetLength(loop_, context_, array, &count, exception_)) return false;
 		WriteU8(kSet);
 		WriteU32(id);
 		WriteU64(static_cast<uint64_t>(count));
 		for (size_t i = 0; i < count; ++i) {
 			JSValueRef item = JSObjectGetPropertyAtIndex(context_, array, static_cast<unsigned>(i), exception_);
 			if (!CheckException()) return false;
+			TrackedRef item_root(loop_, item);
 			if (!WriteValue(item)) return false;
 		}
 		return true;
@@ -526,14 +632,38 @@ private:
 		if (!JSValueIsArray(context_, info)) return Fail("cannot read an Error");
 		JSObjectRef array = JSValueToObject(context_, info, exception_);
 		if (array == nullptr || !CheckException()) return false;
+		JSValueRef name = JSObjectGetPropertyAtIndex(context_, array, 0, exception_);
+		if (!CheckException()) return false;
+		TrackedRef name_root(loop_, name);
+		JSValueRef message = JSObjectGetPropertyAtIndex(context_, array, 1, exception_);
+		if (!CheckException()) return false;
+		TrackedRef message_root(loop_, message);
+		JSValueRef stack = JSObjectGetPropertyAtIndex(context_, array, 2, exception_);
+		if (!CheckException()) return false;
+		TrackedRef stack_root(loop_, stack);
 		WriteU8(kError);
 		WriteU32(id);
-		for (unsigned i = 0; i < 3; ++i) {
-			JSValueRef field = JSObjectGetPropertyAtIndex(context_, array, i, exception_);
-			if (!CheckException()) return false;
-			if (!WriteStringValue(field)) return false;
+		if (!WriteStringValue(name) || !WriteStringValue(message) || !WriteStringValue(stack)) {
+			return false;
 		}
-		return true;
+		JSValueRef cause_info = loop_.CallHelper("errorCause", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef cause_tracked(loop_, cause_info);
+		if (!JSValueIsArray(context_, cause_info)) return Fail("cannot read an Error");
+		JSObjectRef cause_array = JSValueToObject(context_, cause_info, exception_);
+		if (cause_array == nullptr || !CheckException()) return false;
+		size_t cause_count = 0;
+		if (!GetLength(loop_, context_, cause_array, &cause_count, exception_)) return false;
+		if (cause_count == 0) {
+			WriteU8(0);
+			return true;
+		}
+		if (cause_count != 1) return Fail("cannot read an Error");
+		WriteU8(1);
+		JSValueRef cause = JSObjectGetPropertyAtIndex(context_, cause_array, 0, exception_);
+		if (!CheckException()) return false;
+		TrackedRef cause_root(loop_, cause);
+		return WriteValue(cause);
 	}
 
 	bool WritePlainObject(JSObjectRef object) {
@@ -545,16 +675,18 @@ private:
 		JSObjectRef key_array = JSValueToObject(context_, keys, exception_);
 		if (key_array == nullptr || !CheckException()) return false;
 		size_t count = 0;
-		if (!GetLength(context_, key_array, &count, exception_)) return false;
+		if (!GetLength(loop_, context_, key_array, &count, exception_)) return false;
 		WriteU8(kObject);
 		WriteU32(id);
 		WriteU64(static_cast<uint64_t>(count));
 		for (size_t i = 0; i < count; ++i) {
 			JSValueRef key = JSObjectGetPropertyAtIndex(context_, key_array, static_cast<unsigned>(i), exception_);
 			if (!CheckException()) return false;
+			TrackedRef key_root(loop_, key);
+			if (!WriteStringValue(key)) return false;
 			JSValueRef item = JSObjectGetPropertyForKey(context_, object, key, exception_);
 			if (!CheckException()) return false;
-			if (!WriteStringValue(key)) return false;
+			TrackedRef item_root(loop_, item);
 			if (!WriteValue(item)) return false;
 		}
 		return true;
@@ -880,10 +1012,68 @@ private:
 				!ReadStringValue(&stack)) {
 				return false;
 			}
+			uint8_t has_cause = 0;
+			if (!ReadU8(&has_cause) || has_cause > 1) return Fail("invalid worker message");
 			JSValueRef args[3] = {name, message, stack};
 			JSValueRef error = loop_.CallHelper("newError", 3, args, exception_);
 			if (!CheckException()) return false;
-			return StoreObject(id, error, value);
+			if (!StoreObject(id, error, value)) return false;
+			if (has_cause != 0) {
+				JSValueRef cause = nullptr;
+				if (!ReadValue(&cause)) return false;
+				JSObjectRef error_object = JSValueToObject(context_, error, exception_);
+				if (error_object == nullptr || !CheckException()) return false;
+				JSValueRef cause_args[2] = {error, cause};
+				loop_.CallHelper("setErrorCause", 2, cause_args, exception_);
+				if (!CheckException()) return false;
+			}
+			return true;
+		}
+		case kBoxedNumber: {
+			uint32_t id = 0;
+			double number = 0;
+			if (!ReadU32(&id) || !ReadDouble(&number)) return false;
+			JSValueRef primitive = JSValueMakeNumber(context_, number);
+			JSValueRef args[1] = {primitive};
+			JSValueRef boxed = loop_.CallHelper("boxValue", 1, args, exception_);
+			if (!CheckException()) return false;
+			return StoreObject(id, boxed, value);
+		}
+		case kBoxedString: {
+			uint32_t id = 0;
+			if (!ReadU32(&id)) return false;
+			JSValueRef primitive = nullptr;
+			if (!ReadStringValue(&primitive)) return false;
+			JSValueRef args[1] = {primitive};
+			JSValueRef boxed = loop_.CallHelper("boxValue", 1, args, exception_);
+			if (!CheckException()) return false;
+			return StoreObject(id, boxed, value);
+		}
+		case kBoxedBoolean: {
+			uint32_t id = 0;
+			uint8_t flag = 0;
+			if (!ReadU32(&id) || !ReadU8(&flag) || flag > 1) {
+				return Fail("invalid worker message");
+			}
+			JSValueRef primitive = JSValueMakeBoolean(context_, flag != 0);
+			JSValueRef args[1] = {primitive};
+			JSValueRef boxed = loop_.CallHelper("boxValue", 1, args, exception_);
+			if (!CheckException()) return false;
+			return StoreObject(id, boxed, value);
+		}
+		case kBoxedBigInt: {
+			uint32_t id = 0;
+			if (!ReadU32(&id)) return false;
+			JSValueRef text = nullptr;
+			if (!ReadStringValue(&text)) return false;
+			JSValueRef big_args[1] = {text};
+			JSValueRef big = loop_.CallHelper("makeBigInt", 1, big_args, exception_);
+			if (!CheckException()) return false;
+			Track(big);
+			JSValueRef box_args[1] = {big};
+			JSValueRef boxed = loop_.CallHelper("boxValue", 1, box_args, exception_);
+			if (!CheckException()) return false;
+			return StoreObject(id, boxed, value);
 		}
 		case kObject: {
 			uint32_t id = 0;
@@ -924,11 +1114,25 @@ private:
 			for (uint64_t i = 0; i < length; ++i) {
 				uint8_t present = 0;
 				if (!ReadU8(&present)) return false;
+				if (present > 1) return Fail("invalid worker message");
 				if (present == 0) continue;
 				JSValueRef item = nullptr;
 				if (!ReadValue(&item)) return false;
 				JSObjectSetPropertyAtIndex(
 					context_, array, static_cast<unsigned>(i), item, exception_);
+				if (!CheckException()) return false;
+			}
+			uint64_t extra_count = 0;
+			if (!ReadU64(&extra_count)) return false;
+			if (extra_count > message_.payload.size() - offset_) {
+				return Fail("invalid worker message");
+			}
+			for (uint64_t i = 0; i < extra_count; ++i) {
+				JSValueRef key = nullptr;
+				JSValueRef item = nullptr;
+				if (!ReadStringValue(&key) || !ReadValue(&item)) return false;
+				JSObjectSetPropertyForKey(
+					context_, array, key, item, kJSPropertyAttributeNone, exception_);
 				if (!CheckException()) return false;
 			}
 			return true;

@@ -3,6 +3,7 @@
 //
 // Usage: null3d-host <script.js>
 
+#include "event_loop.h"
 #include "headless_platform.h"
 #include "host.h"
 #include "platform.h"
@@ -512,6 +513,13 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "pause did not stop the clock and release the surface\n");
 		return 1;
 	}
+	if (!host.RunScript(
+			"globalThis.__resumeFrameSeen = false;\n"
+			"__null3dHost.requestFrame(() => { globalThis.__resumeFrameSeen = true; });",
+			"resume-frame-request.js", &error)) {
+		std::fprintf(stderr, "cannot request a frame while paused: %s\n", error.c_str());
+		return 1;
+	}
 	if (!host.CheckMemoryBridge(&error) ||
 		!host.RunScript(
 			"if (glue.sceneCapacity() === 0) throw new Error('engine lost its memory after pause');",
@@ -520,6 +528,16 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	host.Resume();
+	std::string resume_frame_error;
+	if (!WaitForScript(
+			host,
+			"if (!globalThis.__resumeFrameSeen) throw new Error('pending frame not seen');",
+			2000, &resume_frame_error)) {
+		std::fprintf(
+			stderr, "a frame callback pending across pause did not run after resume: %s\n",
+			resume_frame_error.c_str());
+		return 1;
+	}
 	if (host.paused() || platform.paused() ||
 		!host.ConfigureSurface(800, 600, true, &active_surface, &error) ||
 		active_surface.alpha_mode != null3d::host::AlphaMode::Premultiplied ||
@@ -696,6 +714,50 @@ int main(int argc, char** argv) {
 	if (captured_log.str().find("[info] host hook log test") == std::string::npos) {
 		std::fprintf(stderr, "the host log hook wrote no log line\n");
 		return 1;
+	}
+
+	{
+		null3d::host::EventLoop stopped(host, "run-sync-stop");
+		std::string stop_error;
+		if (!stopped.Start([](std::string*) { return true; }, &stop_error)) {
+			std::fprintf(stderr, "cannot start the RunSync stop test loop: %s\n", stop_error.c_str());
+			return 1;
+		}
+		std::atomic<bool> blocker_started{false};
+		std::atomic<bool> release_blocker{false};
+		stopped.Post([&] {
+			blocker_started.store(true);
+			while (!release_blocker.load(std::memory_order_acquire)) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+		});
+		if (!WaitUntil([&] { return blocker_started.load(); }, 2000)) {
+			std::fprintf(stderr, "the RunSync stop test blocker did not start\n");
+			stopped.Stop();
+			return 1;
+		}
+		std::atomic<int> result{-1};
+		std::thread waiter([&] {
+			const bool ran = stopped.RunSync([] {});
+			result.store(ran ? 1 : 0, std::memory_order_release);
+		});
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		stopped.RequestStop();
+		release_blocker.store(true, std::memory_order_release);
+		const bool returned = WaitUntil(
+			[&] { return result.load(std::memory_order_acquire) >= 0; }, 2000);
+		if (!returned) {
+			std::fprintf(stderr, "RunSync hung when the loop stopped before its task ran\n");
+			waiter.detach();
+			stopped.Stop();
+			return 1;
+		}
+		waiter.join();
+		stopped.Stop();
+		if (result.load(std::memory_order_acquire) != 0) {
+			std::fprintf(stderr, "RunSync reported that it ran after the loop stopped\n");
+			return 1;
+		}
 	}
 
 	std::printf(

@@ -109,9 +109,13 @@ public:
 	}
 
 	void RequestFrame() {
-		std::lock_guard<std::mutex> lock(mutex_);
-		if (closed_ || platform_ == nullptr) return;
-		platform_->RequestFrame();
+		Platform* platform = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (closed_ || platform_ == nullptr) return;
+			platform = platform_;
+		}
+		platform->RequestFrame();
 	}
 
 	void Close() {
@@ -292,6 +296,7 @@ void Host::CleanupMainJs() {
 	memory_.reset();
 	memory_object_ = nullptr;
 	glue_object_ = nullptr;
+	context_ = nullptr;
 }
 
 bool Host::RunScriptOnMain(

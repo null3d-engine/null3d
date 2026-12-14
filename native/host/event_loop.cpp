@@ -39,6 +39,13 @@ bool EventLoop::Start(std::function<bool(std::string*)> setup, std::string* erro
 		return false;
 	}
 	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		stopping_state_ = false;
+		stopping_flag_.store(false, std::memory_order_release);
+		tasks_.clear();
+		sync_tasks_.clear();
+	}
+	{
 		std::lock_guard<std::mutex> lock(start_mutex_);
 		started_ = false;
 		start_error_.clear();
@@ -120,11 +127,26 @@ void EventLoop::Cleanup() {
 }
 
 void EventLoop::RequestStop() {
+	std::vector<std::shared_ptr<SyncTask>> pending;
 	{
 		std::lock_guard<std::mutex> lock(state_mutex_);
 		stopping_state_ = true;
 		stopping_flag_.store(true, std::memory_order_release);
 		tasks_.clear();
+		pending.swap(sync_tasks_);
+	}
+	for (const std::shared_ptr<SyncTask>& state : pending) {
+		bool cancelled = false;
+		{
+			std::lock_guard<std::mutex> lock(state->mutex);
+			if (!state->started && !state->done) {
+				state->cancelled = true;
+				state->done = true;
+				state->ran = false;
+				cancelled = true;
+			}
+		}
+		if (cancelled) state->condition.notify_all();
 	}
 	state_condition_.notify_all();
 }
@@ -166,20 +188,42 @@ bool EventLoop::RunSync(const std::function<void()>& task) {
 		return true;
 	}
 	auto state = std::make_shared<SyncTask>();
-	const bool posted = Post([state, task] {
-		try {
-			task();
-			state->ran = true;
-		} catch (...) {
-			state->error = std::current_exception();
-		}
-		{
-			std::lock_guard<std::mutex> lock(state->mutex);
-			state->done = true;
-		}
-		state->condition.notify_all();
-	});
-	if (!posted) return false;
+	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		if (stopping_state_) return false;
+		tasks_.push_back([this, state, task] {
+			{
+				std::lock_guard<std::mutex> guard(state->mutex);
+				if (state->cancelled) return;
+				state->started = true;
+			}
+			bool ran = false;
+			std::exception_ptr error;
+			try {
+				task();
+				ran = true;
+			} catch (...) {
+				error = std::current_exception();
+			}
+			{
+				std::lock_guard<std::mutex> guard(state->mutex);
+				if (!state->done) {
+					state->done = true;
+					state->ran = ran;
+					state->error = error;
+				}
+			}
+			state->condition.notify_all();
+			{
+				std::lock_guard<std::mutex> guard(state_mutex_);
+				sync_tasks_.erase(
+					std::remove(sync_tasks_.begin(), sync_tasks_.end(), state),
+					sync_tasks_.end());
+			}
+		});
+		sync_tasks_.push_back(state);
+	}
+	state_condition_.notify_one();
 	std::unique_lock<std::mutex> lock(state->mutex);
 	state->condition.wait(lock, [&] { return state->done; });
 	if (state->error) std::rethrow_exception(state->error);

@@ -6,6 +6,7 @@
 #include "platform.h"
 #include "text.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -20,39 +21,125 @@ namespace null3d::host {
 namespace {
 
 constexpr const char* kHelperScript = R"JS((function () {
+  var ObjectCtor = Object;
+  var ObjectKeys = Object.keys;
+  var hasOwn = Object.prototype.hasOwnProperty;
+  var objectToString = Object.prototype.toString;
+  var defineProperty = Object.defineProperty;
+  var getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+  var getPrototypeOf = Object.getPrototypeOf;
+  var from = Array.from;
+  var mathFloor = Math.floor;
+  var NumberCtor = Number;
+  var StringCtor = String;
+  var BooleanCtor = Boolean;
+  var BigIntCtor = typeof BigInt === 'function' ? BigInt : null;
+  var NumberValueOf = Number.prototype.valueOf;
+  var StringValueOf = String.prototype.valueOf;
+  var BooleanValueOf = Boolean.prototype.valueOf;
+  var BigIntValueOf = BigIntCtor ? BigIntCtor.prototype.valueOf : null;
+  var MapCtor = Map;
+  var SetCtor = Set;
+  var WeakMapCtor = typeof WeakMap === 'function' ? WeakMap : null;
+  var WeakSetCtor = typeof WeakSet === 'function' ? WeakSet : null;
+  var mapEntriesMethod = Map.prototype.entries;
+  var mapSetMethod = Map.prototype.set;
+  var setValuesMethod = Set.prototype.values;
+  var setAddMethod = Set.prototype.add;
+  var DateCtor = Date;
+  var dateGetTime = Date.prototype.getTime;
+  var RegExpCtor = RegExp;
+  var regexpSourceGet = getOwnPropertyDescriptor(RegExpCtor.prototype, 'source').get;
+  var regexpFlagsGet = getOwnPropertyDescriptor(RegExpCtor.prototype, 'flags').get;
+  var ErrorCtors = {
+    Error: Error, TypeError: TypeError, RangeError: RangeError,
+    ReferenceError: ReferenceError, SyntaxError: SyntaxError,
+    EvalError: EvalError, URIError: URIError
+  };
+  var DataViewCtor = DataView;
+  var dvBufferGet = getOwnPropertyDescriptor(DataViewCtor.prototype, 'buffer').get;
+  var dvByteOffsetGet = getOwnPropertyDescriptor(DataViewCtor.prototype, 'byteOffset').get;
+  var dvByteLengthGet = getOwnPropertyDescriptor(DataViewCtor.prototype, 'byteLength').get;
+  var ArrayBufferCtor = ArrayBuffer;
+  var arrayBufferSlice = ArrayBufferCtor.prototype.slice;
+  var arrayBufferTransfer = ArrayBufferCtor.prototype.transfer;
+  var ArrayBufferIsView = ArrayBufferCtor.isView;
+  var SharedArrayBufferCtor = typeof SharedArrayBuffer === 'function' ? SharedArrayBuffer : null;
+  var Uint8ArrayCtor = Uint8Array;
+  var uint8Slice = Uint8ArrayCtor.prototype.slice;
+  var typedArrayProto = getPrototypeOf(Uint8ArrayCtor.prototype);
+  var taBufferGet = getOwnPropertyDescriptor(typedArrayProto, 'buffer').get;
+  var taByteOffsetGet = getOwnPropertyDescriptor(typedArrayProto, 'byteOffset').get;
+  var taByteLengthGet = getOwnPropertyDescriptor(typedArrayProto, 'byteLength').get;
+  var taLengthGet = getOwnPropertyDescriptor(typedArrayProto, 'length').get;
+  var Float16ArrayCtor = typeof Float16Array === 'function' ? Float16Array : null;
+  var PromiseCtor = Promise;
+  var promiseResolve = PromiseCtor.resolve;
+  var promiseThen = PromiseCtor.prototype.then;
+  function arrayBufferOf(view) {
+    var copy = uint8Slice.call(view);
+    return taBufferGet.call(copy);
+  }
   return {
-    objectKeys: function (value) { return Object.keys(value); },
-    arrayHas: function (array, index) { return Object.prototype.hasOwnProperty.call(array, index); },
-    classify: function (value) {
-      if (value instanceof DataView) return 'dataview';
-      if (value instanceof RegExp) return 'regexp';
-      if (value instanceof Map) return 'map';
-      if (value instanceof Set) return 'set';
-      if (value instanceof Error) return 'error';
-      if (typeof Float16Array === 'function' && value instanceof Float16Array) {
-        return 'Float16Array';
+    objectKeys: function (value) { return ObjectKeys(value); },
+    arrayExtraKeys: function (array) {
+      var keys = ObjectKeys(array);
+      var extra = [];
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        var number = NumberCtor(key);
+        var isIndex = key !== '' && StringCtor(number) === key && number >= 0 &&
+          number < 4294967295 && mathFloor(number) === number;
+        if (!isIndex) extra[extra.length] = key;
       }
-      if (typeof Promise === 'function' && value instanceof Promise) return 'promise';
-      if (typeof WeakMap === 'function' && value instanceof WeakMap) return 'weakmap';
-      if (typeof WeakSet === 'function' && value instanceof WeakSet) return 'weakset';
+      return extra;
+    },
+    arrayHas: function (array, index) { return hasOwn.call(array, index); },
+    classify: function (value) {
+      if (value instanceof DataViewCtor) return 'dataview';
+      if (value instanceof RegExpCtor) return 'regexp';
+      if (value instanceof MapCtor) return 'map';
+      if (value instanceof SetCtor) return 'set';
+      if (value instanceof ErrorCtors.Error) return 'error';
+      if (Float16ArrayCtor && value instanceof Float16ArrayCtor) return 'Float16Array';
+      if (value instanceof PromiseCtor) return 'promise';
+      if (WeakMapCtor && value instanceof WeakMapCtor) return 'weakmap';
+      if (WeakSetCtor && value instanceof WeakSetCtor) return 'weakset';
+      if (value instanceof NumberCtor) return 'boxed-number';
+      if (value instanceof StringCtor) return 'boxed-string';
+      if (value instanceof BooleanCtor) return 'boxed-boolean';
+      var tag = objectToString.call(value);
+      if (tag === '[object BigInt]') return 'boxed-bigint';
+      if (tag === '[object Symbol]') return 'boxed-symbol';
       return '';
     },
-    mapEntries: function (map) { return Array.from(map.entries()); },
-    newMap: function () { return new Map(); },
-    mapSet: function (map, key, value) { map.set(key, value); },
-    setValues: function (set) { return Array.from(set.values()); },
-    newSet: function () { return new Set(); },
-    newSetFromArray: function (values) { return new Set(values); },
-    setAdd: function (set, value) { set.add(value); },
-    regexpInfo: function (value) { return [value.source, value.flags]; },
+    unboxNumber: function (value) { return NumberValueOf.call(value); },
+    unboxString: function (value) { return StringValueOf.call(value); },
+    unboxBoolean: function (value) { return BooleanValueOf.call(value); },
+    unboxBigInt: function (value) { return BigIntValueOf.call(value); },
+    boxValue: function (value) { return ObjectCtor(value); },
+    mapEntries: function (map) { return from(mapEntriesMethod.call(map)); },
+    newMap: function () { return new MapCtor(); },
+    mapSet: function (map, key, value) { mapSetMethod.call(map, key, value); },
+    setValues: function (set) { return from(setValuesMethod.call(set)); },
+    newSet: function () { return new SetCtor(); },
+    newSetFromArray: function (values) { return new SetCtor(values); },
+    setAdd: function (set, value) { setAddMethod.call(set, value); },
+    regexpInfo: function (value) {
+      return [regexpSourceGet.call(value), regexpFlagsGet.call(value)];
+    },
     errorInfo: function (value) { return [value.name, value.message, value.stack]; },
+    errorCause: function (value) {
+      if (!hasOwn.call(value, 'cause')) return [];
+      return [value.cause];
+    },
+    setErrorCause: function (error, cause) {
+      defineProperty(error, 'cause', {
+        value: cause, writable: true, configurable: true, enumerable: false
+      });
+    },
     newError: function (name, message, stack) {
-      var names = {
-        Error: Error, TypeError: TypeError, RangeError: RangeError,
-        ReferenceError: ReferenceError, SyntaxError: SyntaxError,
-        EvalError: EvalError, URIError: URIError
-      };
-      var Ctor = Object.prototype.hasOwnProperty.call(names, name) ? names[name] : Error;
+      var Ctor = hasOwn.call(ErrorCtors, name) ? ErrorCtors[name] : ErrorCtors.Error;
       var error = new Ctor(message);
       if (typeof name === 'string' && name !== 'Error') {
         try { error.name = name; } catch (_) {}
@@ -63,44 +150,50 @@ constexpr const char* kHelperScript = R"JS((function () {
       return error;
     },
     dataViewInfo: function (value) {
-      return [value.buffer, value.byteOffset, value.byteLength];
+      return [dvBufferGet.call(value), dvByteOffsetGet.call(value), dvByteLengthGet.call(value)];
     },
     newDataView: function (buffer, offset, length) {
-      return new DataView(buffer, offset, length);
+      return new DataViewCtor(buffer, offset, length);
     },
     typedArrayInfo: function (value) {
-      return [value.buffer, value.byteOffset, value.length];
+      return [taBufferGet.call(value), taByteOffsetGet.call(value), taLengthGet.call(value)];
     },
     newTypedArray: function (name, buffer, offset, length) {
-      if (name === 'Float16Array' && typeof Float16Array === 'function') {
-        return new Float16Array(buffer, offset, length);
+      if (name === 'Float16Array' && Float16ArrayCtor) {
+        return new Float16ArrayCtor(buffer, offset, length);
       }
       return null;
     },
-    dateTime: function (value) { return value.getTime(); },
-    newDate: function (ms) { return new Date(ms); },
-    newRegExp: function (source, flags) { return new RegExp(source, flags); },
-    makeBigInt: function (text) { return BigInt(text); },
-    queueMicrotask: function (callback) { Promise.resolve().then(callback); },
-    copyBuffer: function (buffer) { return buffer.slice(0); },
+    dateTime: function (value) { return dateGetTime.call(value); },
+    newDate: function (ms) { return new DateCtor(ms); },
+    newRegExp: function (source, flags) { return new RegExpCtor(source, flags); },
+    makeBigInt: function (text) { return BigIntCtor(text); },
+    queueMicrotask: function (callback) {
+      promiseThen.call(promiseResolve.call(PromiseCtor), callback);
+    },
+    copyBuffer: function (buffer) { return arrayBufferSlice.call(buffer, 0); },
     sourceElementSize: function (value) {
-      if (value && typeof value === 'object' && ArrayBuffer.isView(value) &&
-          typeof value.BYTES_PER_ELEMENT === 'number') {
+      if (value && typeof value === 'object' && ArrayBufferIsView(value) &&
+          !(value instanceof DataViewCtor) && typeof value.BYTES_PER_ELEMENT === 'number') {
         return value.BYTES_PER_ELEMENT;
       }
       return 1;
     },
     copyBytes: function (value) {
-      if (value instanceof ArrayBuffer) return value.slice(0);
-      if (ArrayBuffer.isView(value)) {
-        return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+      if (value instanceof ArrayBufferCtor) return arrayBufferSlice.call(value, 0);
+      if (ArrayBufferIsView(value)) {
+        var isView = value instanceof DataViewCtor;
+        var buffer = isView ? dvBufferGet.call(value) : taBufferGet.call(value);
+        var offset = isView ? dvByteOffsetGet.call(value) : taByteOffsetGet.call(value);
+        var length = isView ? dvByteLengthGet.call(value) : taByteLengthGet.call(value);
+        return arrayBufferOf(new Uint8ArrayCtor(buffer, offset, length));
       }
-      if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
-        return new Uint8Array(value).slice().buffer;
+      if (SharedArrayBufferCtor && value instanceof SharedArrayBufferCtor) {
+        return arrayBufferOf(new Uint8ArrayCtor(value));
       }
       return null;
     },
-    detachMove: function (buffer) { return buffer.transfer(); }
+    detachMove: function (buffer) { return arrayBufferTransfer.call(buffer); }
   };
 })())JS";
 
@@ -302,8 +395,14 @@ JSValueRef HostLog(
 	return JSValueMakeUndefined(context);
 }
 
-bool IsNetworkUrl(const std::string& path) {
-	return path.find("://") != std::string::npos;
+bool HasUrlScheme(const std::string& path) {
+	if (path.empty() || !std::isalpha(static_cast<unsigned char>(path[0]))) return false;
+	for (size_t i = 1; i < path.size(); ++i) {
+		const unsigned char byte = static_cast<unsigned char>(path[i]);
+		if (byte == ':') return true;
+		if (!(std::isalnum(byte) || byte == '+' || byte == '-' || byte == '.')) return false;
+	}
+	return false;
 }
 
 JSValueRef HostReadAsset(
@@ -317,8 +416,8 @@ JSValueRef HostReadAsset(
 	if (!JsValueToUtf8(context, Arg(context, argc, argv, 0), path, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	if (IsNetworkUrl(path)) {
-		ThrowError(context, exception, "network URL is not available in the app assets: " + path);
+	if (HasUrlScheme(path)) {
+		ThrowError(context, exception, "URL scheme is not available in the app assets: " + path);
 		return JSValueMakeUndefined(context);
 	}
 	std::vector<uint8_t> bytes;
@@ -341,8 +440,8 @@ JSValueRef HostReadAssetRange(
 	if (!JsValueToUtf8(context, Arg(context, argc, argv, 0), path, exception)) {
 		return JSValueMakeUndefined(context);
 	}
-	if (IsNetworkUrl(path)) {
-		ThrowError(context, exception, "network URL is not available in the app assets: " + path);
+	if (HasUrlScheme(path)) {
+		ThrowError(context, exception, "URL scheme is not available in the app assets: " + path);
 		return JSValueMakeUndefined(context);
 	}
 	uint64_t offset = 0;

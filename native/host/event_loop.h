@@ -110,6 +110,8 @@ private:
 		std::condition_variable condition;
 		bool done = false;
 		bool ran = false;
+		bool started = false;
+		bool cancelled = false;
 		std::exception_ptr error;
 	};
 
@@ -143,6 +145,7 @@ private:
 	std::mutex state_mutex_;
 	std::condition_variable state_condition_;
 	std::deque<std::function<void()>> tasks_;
+	std::vector<std::shared_ptr<SyncTask>> sync_tasks_;
 	bool stopping_state_ = false;
 
 	uint64_t next_id_ = 1;

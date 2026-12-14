@@ -434,10 +434,12 @@ continuations advance before the next callback.
 The host installs its services on `globalThis.__null3dHost` beside the job controls:
 
 - Clock, timers and log: `now`, `requestFrame`, `cancelFrame`, `setTimeout`, `clearTimeout`,
-  `setInterval`, `clearInterval`, `queueMicrotask` and `log`.
-- App files: `readAsset` and `readAssetRange`. A path that holds a URL scheme throws an `Error`
-  that names the URL. The TypeScript fetch layer rejects network URLs outside the app base. Range
-  reads need assets stored uncompressed.
+  `setInterval`, `clearInterval`, `queueMicrotask` and `log`. `log` writes its level in brackets
+  before the message to the platform log.
+- App files: `readAsset` and `readAssetRange`. A path whose first segment is a URL scheme, such as
+  `https:`, `data:`, `file:` or `javascript:`, throws an `Error` that names the URL before the
+  platform is asked. A path with parent segments is rejected by the platform. Range reads need
+  assets stored uncompressed.
 - Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
   `TypeError`.
 - Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,
@@ -449,11 +451,18 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   `postToMain` and `setWorkerMessageHandler` in a worker context. A worker loads `worker.js` in a
   JavaScriptCore group of its own with its worker name and start options. Messages copy
   structured-clone values and move transferred `ArrayBuffer`s. The copied values include cycles,
-  arrays, plain objects, dates, regular expressions, maps, sets, errors, `ArrayBuffer`s, typed
-  arrays and `DataView`s. Uncloneable values throw an `Error`.
+  arrays and their extra enumerable properties, plain objects, dates, regular expressions, maps,
+  sets, errors with their name, message, stack and cause, boxed Number, String, Boolean and BigInt
+  objects, `ArrayBuffer`s, typed arrays and `DataView`s. Symbol values, boxed Symbols, functions,
+  Promises and weak collections throw an `Error`. As in structured clone, other own properties of
+  an Error are not copied. The host's helpers keep copies of the built-in constructors and methods
+  they use, so a script that replaces a global such as `Object.keys` or `Promise.resolve` does not
+  break them.
 
 The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
-error. Section 6 lists the Android stubs.
+error. Section 6 lists the Android stubs. The host calls every `Platform` method from its own
+threads, so platform implementations must make them safe for concurrent calls; `platform.h` gives
+the contract.
 
 ### The WebGPU binding
 

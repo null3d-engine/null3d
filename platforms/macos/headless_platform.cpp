@@ -338,6 +338,7 @@ void HeadlessPlatform::Pause() {
 	ReleaseSurface();
 	{
 		std::lock_guard<std::mutex> lock(clock_mutex_);
+		frame_requested_ = false;
 		next_tick_ = std::chrono::steady_clock::now();
 	}
 	clock_cv_.notify_all();

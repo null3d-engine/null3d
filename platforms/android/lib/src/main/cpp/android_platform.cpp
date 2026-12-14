@@ -496,6 +496,10 @@ void AndroidPlatform::StopAudio() {}
 void AndroidPlatform::Pause() {
 	if (paused_.exchange(true, std::memory_order_acq_rel)) return;
 	ReleaseSurface();
+	{
+		std::lock_guard<std::mutex> lock(frame_mutex_);
+		frame_requested_ = false;
+	}
 	WakeFrameThread();
 }
 

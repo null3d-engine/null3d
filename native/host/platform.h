@@ -161,9 +161,12 @@ struct AudioSpec {
 // Fills `frames` stereo samples as interleaved floats on the platform's audio thread.
 using AudioCallback = std::function<void(float* samples, size_t frames)>;
 
-// The services that each native platform gives the shared host. Every method is called by the host or
-// host wrapper on the platform's main thread unless its comment says otherwise. The interface and its
-// implementations hold no call into another platform's own API.
+// The services that each native platform gives the shared host. The host calls every method from
+// its own threads: the main JavaScript event loop, worker JavaScript loops, job and helper threads,
+// and the platform's thread. An implementation must therefore make every method safe to call from
+// any host thread, including concurrent calls, unless its comment names a narrower rule. Callbacks
+// such as the frame callback and decode completion may also run on any thread. The interface and
+// its implementations hold no call into another platform's own API.
 class Platform {
 public:
 	virtual ~Platform() = default;

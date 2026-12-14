@@ -489,12 +489,36 @@ async function runHostHookTests() {
 		'readAssetRange at the exact end was not empty',
 	);
 	expectThrow(() => host.readAsset('missing-asset.js'), Error, 'missing-asset.js');
-	expectThrow(() => host.readAsset('../escape.js'), Error);
+	expectThrow(() => host.readAsset('../escape.js'), Error, 'cannot leave the asset root');
+	expectThrow(() => host.readAsset('../native/host.js'), Error, 'cannot leave the asset root');
 	expectThrow(
+		() => host.readAsset('nested/../../native/host.js'),
+		Error,
+		'cannot leave the asset root',
+	);
+	expectThrow(
+		() => host.readAssetRange('../native/host.js', 0, 4),
+		Error,
+		'cannot leave the asset root',
+	);
+	const schemeError = expectThrow(
 		() => host.readAsset('https://example.com/file.js'),
 		Error,
-		'https://example.com/file.js',
+		'not available in the app assets',
 	);
+	check(
+		schemeError.message.includes('https://example.com/file.js'),
+		'the URL scheme error did not name the URL',
+	);
+	for (const scheme of ['data:text/plain,hello', 'file:///tmp/asset.js', 'javascript:alert(1)']) {
+		expectThrow(() => host.readAsset(scheme), Error, 'not available in the app assets');
+	}
+	expectThrow(
+		() => host.readAssetRange('https://example.com/file.js', 0, 1),
+		Error,
+		'not available in the app assets',
+	);
+	expectThrow(() => host.readAsset('dir/name:part.js'), Error, 'cannot open asset');
 	expectThrow(() => host.readAssetRange(assetName, -1, 1), Error, 'non-negative');
 	expectThrow(() => host.readAssetRange(assetName, 0, -1), Error, 'non-negative');
 	expectThrow(
@@ -710,6 +734,27 @@ async function runHostHookTests() {
 		date: new Date(123456789),
 		regex: /ab+c/gi,
 		error: new TypeError('boom'),
+		boxedNumber: new Number(7.5),
+		boxedString: new String('boxed'),
+		boxedBoolean: new Boolean(false),
+		boxedBigInt: Object(99n),
+		arrayExtra: (() => {
+			// biome-ignore lint/suspicious/noSparseArray: the test checks that extra properties and holes are kept
+			const array = [1, , 3];
+			array.extra = 'kept';
+			array.label = 5;
+			return array;
+		})(),
+		errorWithCause: (() => {
+			const error = new Error('outer');
+			Object.defineProperty(error, 'cause', {
+				value: new Error('inner'),
+				enumerable: false,
+				writable: true,
+				configurable: true,
+			});
+			return error;
+		})(),
 		buffer: cloneBuffer,
 		dataView: cloneData,
 		typed: cloneTyped,
@@ -752,6 +797,40 @@ async function runHostHookTests() {
 		'RegExp changed',
 	);
 	check(cloned.error instanceof TypeError && cloned.error.message === 'boom', 'Error changed');
+	check(
+		cloned.boxedNumber instanceof Number && cloned.boxedNumber.valueOf() === 7.5,
+		'boxed Number changed',
+	);
+	check(
+		cloned.boxedString instanceof String && cloned.boxedString.valueOf() === 'boxed',
+		'boxed String changed',
+	);
+	check(
+		cloned.boxedBoolean instanceof Boolean && cloned.boxedBoolean.valueOf() === false,
+		'boxed Boolean changed',
+	);
+	check(
+		Object.prototype.toString.call(cloned.boxedBigInt) === '[object BigInt]' &&
+			cloned.boxedBigInt.valueOf() === 99n,
+		'boxed BigInt changed',
+	);
+	check(
+		Array.isArray(cloned.arrayExtra) &&
+			cloned.arrayExtra.length === 3 &&
+			cloned.arrayExtra[0] === 1 &&
+			!(1 in cloned.arrayExtra) &&
+			cloned.arrayExtra[2] === 3 &&
+			cloned.arrayExtra.extra === 'kept' &&
+			cloned.arrayExtra.label === 5,
+		'array extra properties or holes changed',
+	);
+	check(
+		cloned.errorWithCause instanceof Error &&
+			cloned.errorWithCause.message === 'outer' &&
+			cloned.errorWithCause.cause instanceof Error &&
+			cloned.errorWithCause.cause.message === 'inner',
+		'Error cause changed',
+	);
 	check(
 		cloned.buffer instanceof ArrayBuffer && cloned.buffer !== cloneBuffer,
 		'buffer was not copied',
@@ -864,6 +943,116 @@ async function runHostHookTests() {
 		Error,
 		'Promise',
 	);
+	expectThrow(
+		() => host.postToWorker(worker.id, { symbol: Object(Symbol('boxed')) }),
+		Error,
+		'Symbol',
+	);
+
+	const mutatedValue = {
+		boxed: new Number(4),
+		list: (() => {
+			const array = [1, 2];
+			array.extra = 'kept';
+			return array;
+		})(),
+		map: new Map([['k', 1]]),
+		set: new Set([2]),
+		date: new Date(42),
+		regex: /x/g,
+		text: 'ok',
+	};
+	const savedObjectKeys = Object.keys;
+	const savedHasOwn = Object.prototype.hasOwnProperty;
+	const savedArrayFrom = Array.from;
+	const savedMap = globalThis.Map;
+	const savedSet = globalThis.Set;
+	const savedDate = globalThis.Date;
+	const savedRegExp = globalThis.RegExp;
+	const savedSlice = ArrayBuffer.prototype.slice;
+	const savedTransfer = ArrayBuffer.prototype.transfer;
+	let mutateFailed = null;
+	try {
+		Object.keys = () => {
+			throw new Error('patched Object.keys');
+		};
+		Object.prototype.hasOwnProperty = () => {
+			throw new Error('patched hasOwnProperty');
+		};
+		Array.from = () => {
+			throw new Error('patched Array.from');
+		};
+		globalThis.Map = function PatchedMap() {
+			throw new Error('patched Map');
+		};
+		globalThis.Set = function PatchedSet() {
+			throw new Error('patched Set');
+		};
+		globalThis.Date = function PatchedDate() {
+			throw new Error('patched Date');
+		};
+		globalThis.RegExp = function PatchedRegExp() {
+			throw new Error('patched RegExp');
+		};
+		ArrayBuffer.prototype.slice = function patchedSlice() {
+			throw new Error('patched ArrayBuffer.slice');
+		};
+		if (savedTransfer) {
+			ArrayBuffer.prototype.transfer = function patchedTransfer() {
+				throw new Error('patched ArrayBuffer.transfer');
+			};
+		}
+		host.postToWorker(worker.id, { kind: 'echo', value: mutatedValue });
+	} catch (error) {
+		mutateFailed = error;
+	} finally {
+		Object.keys = savedObjectKeys;
+		Object.prototype.hasOwnProperty = savedHasOwn;
+		Array.from = savedArrayFrom;
+		globalThis.Map = savedMap;
+		globalThis.Set = savedSet;
+		globalThis.Date = savedDate;
+		globalThis.RegExp = savedRegExp;
+		ArrayBuffer.prototype.slice = savedSlice;
+		if (savedTransfer) ArrayBuffer.prototype.transfer = savedTransfer;
+	}
+	check(mutateFailed === null, `structured clone used a patched global: ${mutateFailed}`);
+	const mutatedEcho = await worker.waitMessage(
+		(data) => data && data.kind === 'echo' && data.value && data.value.text === 'ok',
+		'mutated-globals echo',
+	);
+	check(
+		mutatedEcho.value.date instanceof Date &&
+			mutatedEcho.value.date.getTime() === 42 &&
+			mutatedEcho.value.map.get('k') === 1 &&
+			mutatedEcho.value.set.has(2) &&
+			mutatedEcho.value.regex.source === 'x' &&
+			mutatedEcho.value.list.extra === 'kept',
+		'the echo after patched globals differs',
+	);
+
+	const savedResolve = Promise.resolve;
+	const thenDescriptor = Object.getOwnPropertyDescriptor(Promise.prototype, 'then');
+	let microtaskAfterPatch = false;
+	try {
+		Promise.resolve = () => {
+			throw new Error('patched Promise.resolve');
+		};
+		Object.defineProperty(Promise.prototype, 'then', {
+			...thenDescriptor,
+			value: () => {
+				throw new Error('patched Promise.then');
+			},
+		});
+		host.queueMicrotask(() => {
+			microtaskAfterPatch = true;
+		});
+	} finally {
+		Promise.resolve = savedResolve;
+		if (thenDescriptor) Object.defineProperty(Promise.prototype, 'then', thenDescriptor);
+	}
+	await delay(20);
+	check(microtaskAfterPatch, 'queueMicrotask used a patched Promise method');
 	expectThrow(() => host.postToWorker(999999, { value: 1 }), Error, 'not running');
 
 	const workerScriptBytes = new Uint8Array(host.readAsset('worker.js'));
@@ -1269,7 +1458,17 @@ globalThis.__startHostHookTests = () => {
 			await runHostHookTests();
 			globalThis.__hostHookTestsError = '';
 		} catch (error) {
-			globalThis.__hostHookTestsError = String(error?.stack ? error.stack : error);
+			const failure =
+				error && typeof error === 'object'
+					? [
+							error.name ? String(error.name) : 'Error',
+							error.message ? String(error.message) : '',
+							error.stack ? String(error.stack) : '',
+						]
+							.filter((part) => part.length > 0)
+							.join('\n')
+					: String(error);
+			globalThis.__hostHookTestsError = failure;
 		} finally {
 			globalThis.__hostHookTestsDone = true;
 		}
