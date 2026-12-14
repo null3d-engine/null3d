@@ -387,6 +387,9 @@ describe('web host', () => {
 				expect(data.width).toBe(2);
 				expect(data.height).toBe(3);
 				expect(data.data.length).toBe(24);
+				const fromData = await api.createImageBitmap(data, { premultiplyAlpha: 'none' });
+				expect(fromData.width).toBe(3);
+				expect(imageCalls.at(-1)).toEqual([data, { premultiplyAlpha: 'none' }]);
 				const pixels = new Uint8ClampedArray(4);
 				const explicit = api.createImageData(pixels, 1, 1);
 				expect(explicit.data).toBe(pixels);

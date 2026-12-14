@@ -44,6 +44,7 @@ import type {
 	HostHeadersInit,
 	HostImageBitmapLike,
 	HostImageBitmapOptions,
+	HostImageDataLike,
 	HostImageSource,
 	HostLocationLike,
 	HostMediaQueryListLike,
@@ -167,6 +168,16 @@ function isBitmapLike(value: HostImageSource): value is HostImageBitmapLike {
 		typeof bitmap.height === 'number' &&
 		ArrayBuffer.isView(bitmap.data) &&
 		typeof bitmap.close === 'function'
+	);
+}
+
+function isImageDataLike(value: HostImageSource): value is HostImageDataLike {
+	if (value === null || typeof value !== 'object') return false;
+	const image = value as Partial<HostImageDataLike>;
+	return (
+		typeof image.width === 'number' &&
+		typeof image.height === 'number' &&
+		ArrayBuffer.isView(image.data)
 	);
 }
 
@@ -467,6 +478,13 @@ export function createNativeHost(): Host {
 			options?: HostImageBitmapOptions,
 		): Promise<HostImageBitmapLike> {
 			if (isBitmapLike(source)) return transformDecodedImage(source, options);
+			if (isImageDataLike(source)) {
+				const format = options?.colorSpaceConversion === 'none' ? 'rgba8' : 'rgba8-srgb';
+				return transformDecodedImage(
+					new HostImageBitmap(source.width, source.height, source.data, format),
+					options,
+				);
+			}
 			const hooks = requireNativeHostHooks();
 			const bytes = await imageSourceBytes(source);
 			const decoded = await hooks.decodeImage(bytes, mapImageOptions(options));

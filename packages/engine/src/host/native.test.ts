@@ -791,6 +791,46 @@ describe('native images', () => {
 		});
 	});
 
+	it('accepts ImageData pixels and applies bitmap options without decoding', async () => {
+		await withMock(async (mock, api) => {
+			const source = new Uint8ClampedArray([100, 200, 0, 128, 10, 20, 30, 255]);
+			const image = api.createImageData(source, 2, 1);
+			const before = mock.decodeCalls.length;
+			const premultiplied = await api.createImageBitmap(image, {
+				premultiplyAlpha: 'premultiply',
+				colorSpaceConversion: 'none',
+			});
+			expect(mock.decodeCalls.length).toBe(before);
+			expect(premultiplied.width).toBe(2);
+			expect(premultiplied.height).toBe(1);
+			expect(premultiplied.format).toBe('rgba8');
+			expect([...(premultiplied.data as Uint8ClampedArray)]).toEqual([
+				50, 100, 0, 128, 10, 20, 30, 255,
+			]);
+			expect([...source]).toEqual([100, 200, 0, 128, 10, 20, 30, 255]);
+
+			const resized = await api.createImageBitmap(image, {
+				resizeWidth: 1,
+				resizeHeight: 1,
+				colorSpaceConversion: 'default',
+			});
+			expect(mock.decodeCalls.length).toBe(before);
+			expect(resized.width).toBe(1);
+			expect(resized.height).toBe(1);
+			expect(resized.format).toBe('rgba8-srgb');
+			expect([...(resized.data as Uint8ClampedArray)]).toEqual([100, 200, 0, 128]);
+
+			await expect(
+				api.createImageBitmap({
+					width: 2,
+					height: 2,
+					data: new Uint8ClampedArray(4),
+					colorSpace: 'srgb',
+				}),
+			).rejects.toThrow(/pixel data/);
+		});
+	});
+
 	it('creates ImageData from a size or pixels', async () => {
 		await withMock(async (_mock, api) => {
 			const blank = api.createImageData(2, 3);

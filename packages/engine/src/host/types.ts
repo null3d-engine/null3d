@@ -441,7 +441,12 @@ export interface HostLocationLike {
 	toString(): string;
 }
 
-export type HostImageSource = HostBlobLike | ArrayBuffer | ArrayBufferView | HostImageBitmapLike;
+export type HostImageSource =
+	| HostBlobLike
+	| ArrayBuffer
+	| ArrayBufferView
+	| HostImageBitmapLike
+	| HostImageDataLike;
 
 /** The interface that both host implementations provide. */
 export interface Host {
