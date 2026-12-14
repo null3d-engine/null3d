@@ -1,0 +1,97 @@
+{
+	"generatedAt": "2026-12-14T15:57:32.149Z",
+	"build": "creek-pixel9-app-3",
+	"commit": "a8d632fa9514da1b1aec3fcb0b2591b1dad7329e",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://4971d9c24e7480af44f5dc1a97d308cdbad4507c",
+			"customId": "h2-android-08c33126",
+			"fileName": "app-debug.apk",
+			"sha256": "08c331261af0ffc4ca1104c90202fa49f1521ee7f0d5eae0e1c7cd8237737d63",
+			"sizeBytes": 103919661
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "pixel9",
+			"device": "Google Pixel 9",
+			"platform": "android",
+			"os": "Android 17.0",
+			"app": "bs://4971d9c24e7480af44f5dc1a97d308cdbad4507c",
+			"startedAt": "2026-12-14T15:52:03.436Z",
+			"sessionSeconds": 329,
+			"resultVersion": "frame",
+			"commit": "a8d632fa9514da1b1aec3fcb0b2591b1dad7329e",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/5e3d6f66816d70c396ca714922f11c125fae6824/sessions/956769bcb34613b35c4e97faa4e6e068d3a8d718",
+			"status": "ok",
+			"accepted": true,
+			"adapter": {
+				"vendor": "arm",
+				"architecture": "valhall",
+				"device": "Mali-G715",
+				"driver": "Mali-G715: v1.r54p3-00eac0.03d8d836cbf5c9f29d765e58a6bdfb98 54.3.0",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance",
+					"float32-filterable"
+				]
+			},
+			"judged": [
+				{
+					"record": "low",
+					"diagnostic": false,
+					"ok": true,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": true,
+						"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "low",
+					"engine": {
+						"commit": "c6d9cf893df7882bd5b5bc529488482d622f620b",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": false,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 14.5,
+						"calls": 17480.5,
+						"gpuWait": 118.1
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": ["artifacts/creek-pixel9-app-3/pixel9-low.png"],
+				"screenshot": "artifacts/creek-pixel9-app-3/pixel9-screenshot.png"
+			}
+		}
+	]
+}

@@ -2,7 +2,7 @@
 
 Status: proposed for review. Built: the note and this rule; the runner and app need no change. The
 rule keeps the unchanged tile limits and the single canvas/screen reference. The first Pixel 9 app
-run may start under this rule; no phone has run it yet.
+run passed class A under this rule; no class-B phone run has happened.
 
 Summary: A correctly drawn Creek frame can differ from the reference by about 7.4% of pixels. It
 can have a mean of 0.08, a max of 35-38, and fail two tile means at 1.09 and 1.03. The cause is open,

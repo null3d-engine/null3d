@@ -2,13 +2,14 @@
 
 An Android app replays a recorded Creek frame on Dawn and Vulkan, and draws the whole picture. The
 record is all of the page's loading plus one frame, at the Low preset. On the
-Android emulator the picture passes against Chrome's on both GPUs that the emulator can use. No real
-phone has run it. The run on the software GPU changes nothing. The run on the computer's GPU needs one
-changed shader, because of a fault in that emulator's driver.
+Android emulator the picture passes against Chrome's on both GPUs that the emulator can use. A Google
+Pixel 9 also passes against Chrome on the same phone. No Galaxy S24 has run it. The run on the
+software GPU changes nothing. The run on the computer's GPU needs one changed shader, because of a
+fault in that emulator's driver.
 
 This shows that Dawn can draw a real frame from a list of calls. It says nothing about the live
-engine, the native core, JavaScriptCore or a phone's driver. The emulator's first GPU is also the GPU
-that made the reference.
+engine, the native core or JavaScriptCore. The emulator's first GPU is also the GPU that made its
+reference; the Pixel 9 run compares a phone GPU with Chrome on that phone.
 
 ## The test
 
@@ -44,9 +45,11 @@ the threshold. The tile rule refuses it, with 39 tiles past their limits.
 | Emulator, SwiftShader | None | Chrome, SwiftShader | 0.000% | 0.130 | 37 | Passes |
 | Emulator, the computer's GPU | 1 shader | Chrome, the same GPU | 0.000% | 0.006 | 22 | Passes only when one changed shader is allowed |
 | Mac program, Dawn on Metal | None | Chrome, the same GPU | 0.000% | 0.002 | 14 | Passes |
+| Pixel 9, app on App Automate | None | Chrome on the Pixel 9 | 0.000% | 0.000 | 0 | Passes |
 
-Each run has no validation error, and each call was made as often as the record has it. Two loads of
-the page in Chrome on this computer differ from each other as much as the second and third rows do.
+Each emulator and Mac run has no validation error, and each call was made as often as the record has
+it. Two loads of the page in Chrome on this computer differ from each other as much as the second
+and third rows do.
 
 One engine build, core SHA-256 `0ebc8cd5…b66e3a`, made the record and every reference. The pages and
 core came from commit `c6d9cf893`; the Pixel 9 capture ran from checkout `f6b0135af` and names that
@@ -57,6 +60,29 @@ The pictures and the app's log lines of the first two rows are in `creek-frame/r
 screen shows the same picture as the saved file, without Android's message on full-screen apps. The
 Pixel 9 Chrome reference is `results/reference-chrome-pixel9.png`, with its `.json` build record and
 device screenshot `results/reference-chrome-pixel9-device.png`.
+
+### The Pixel 9 app run
+
+The Pixel 9 app run through BrowserStack App Automate is accepted. It ran on a Google Pixel 9 with
+Android 17.0 and an ARM Mali-G715 (vendor `arm`, architecture `valhall`). The app logged every need
+as `yes`, 0 validation errors, equal calls, 0 changed shaders (a phone allows none) and RGBA picture
+SHA-256 `308cfe7858521e473e9485644b10ec11cebc74b68db39b6b1d5d08ebaf48779e`. The judge against the
+Pixel 9 reference passed: 0.000% of pixels past the threshold, mean 0.000, max 0, and no tile past
+its limits. Every RGB value equals the Pixel 9 reference.
+
+The evidence is `results/pixel9-app-low.png`, `results/pixel9-app-run.json` and
+`results/pixel9-app-log-3.txt`. The runner first tried App Automate's driver, which has no
+`mobile: pullFile` and keeps `adb_shell` disabled for `mobile: shell`. The first two sessions ran the
+app correctly and logged the same RGBA hash, 0 errors, equal calls and 0 changed shaders, but the
+runner rejected them because it could not copy the picture. The runner now also uses Appium's legacy
+`pull_file` route with the shared `/sdcard/Android/data/...` path; the third session copied the full
+869,020-byte picture and accepted it. The logs of those sessions are `results/pixel9-app-log-1.txt`
+and `results/pixel9-app-log-2.txt`.
+
+All three sessions logged RGBA SHA-256 `308cfe78…48779e`, and the accepted file has that hash. One
+run has the copied picture and the full judge. Whether the two matching logged hashes give
+repeatability or a second fully judged run is needed is open for review. This is one class-A pass;
+no class-B picture appeared.
 
 ## Where the reference comes from
 
