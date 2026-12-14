@@ -578,9 +578,10 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   bytes, source and destination origins, mip level, copy size and optional vertical flip, and
   converts channel order for RGBA8 and BGRA8 destination textures. `onSubmittedWorkDone` resolves
   through the event loop after the queue work completes.
-- Bind group layouts with buffer, sampler, texture and storage texture entries; pipeline layouts
-  from layout objects; samplers; bind groups with buffer ranges, samplers, texture views and
-  dynamic offsets.
+- Bind group layouts with buffer, sampler, texture and storage texture entries, whose omitted
+  fields take the WebGPU defaults; pipeline layouts from layout objects; samplers; bind groups with
+  buffer ranges, samplers, texture views and dynamic offsets, given as an array or typed array,
+  including the start and length form of `setBindGroup`.
 - Render pipelines with automatic or object layout, pipeline constants, vertex buffer layouts and
   attributes, blend state per target, depth stencil state, primitive topology, strip index format,
   unclipped depth, front face, cull mode, depth bias, stencil faces and masks, and multisample
@@ -642,8 +643,9 @@ features and feature dependencies, compatibility limits, buffer readback, typed-
 partial mapped ranges, mapped write and read ranges with detach and abort checks, mapped-at-creation
 staging, texture and view creation, bind group layouts, pipeline layouts, samplers, bind groups,
 render and compute pipelines with constants and full pipeline state, pipeline rejection, command
-encoding for render and compute passes, draws and dispatches, texture upload copies, canvas
-configuration, transaction and texture identity, canvas submission and clear readback, error scopes
+encoding for render and compute passes, draws and dispatches, bind group layout defaults, typed-array
+and ranged dynamic offsets, texture upload copies, canvas configuration, transaction and texture
+identity, canvas submission and clear readback, error scopes
 and constructors, uncaptured errors, device loss, broadcast channels across main and worker
 contexts, and the optional device facts. The Android smoke test covers adapter and device creation
 over the Vulkan surface, a buffer readback, a configured canvas texture presented through queue

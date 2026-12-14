@@ -297,6 +297,15 @@ bool ReadPropertyString(
 	return ReadString(context, value, out, exception);
 }
 
+bool ReadPropertyStringDefault(
+	JSContextRef context, JSObjectRef object, const char* name, std::string* out,
+	JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	if (IsUndefinedOrNull(context, value)) return true;
+	return ReadString(context, value, out, exception);
+}
+
 JSObjectRef ToObject(
 	JSContextRef context, JSValueRef value, const char* what, JSValueRef* exception) {
 	if (value == nullptr || !JSValueIsObject(context, value)) {
@@ -2005,7 +2014,7 @@ bool ParseBindGroupLayoutEntry(
 		out->has_buffer = true;
 		out->buffer = WGPU_BUFFER_BINDING_LAYOUT_INIT;
 		std::string type_name = "uniform";
-		if (!ReadPropertyString(context, nested, "type", &type_name, exception)) return false;
+		if (!ReadPropertyStringDefault(context, nested, "type", &type_name, exception)) return false;
 		if (!BufferBindingTypeFromString(type_name, &out->buffer.type)) {
 			ThrowTypeError(context, exception, "unknown buffer binding type " + type_name);
 			return false;
@@ -2027,7 +2036,7 @@ bool ParseBindGroupLayoutEntry(
 		out->has_sampler = true;
 		out->sampler = WGPU_SAMPLER_BINDING_LAYOUT_INIT;
 		std::string type_name = "filtering";
-		if (!ReadPropertyString(context, nested, "type", &type_name, exception)) return false;
+		if (!ReadPropertyStringDefault(context, nested, "type", &type_name, exception)) return false;
 		if (!SamplerBindingTypeFromString(type_name, &out->sampler.type)) {
 			ThrowTypeError(context, exception, "unknown sampler binding type " + type_name);
 			return false;
@@ -2040,13 +2049,13 @@ bool ParseBindGroupLayoutEntry(
 		out->has_texture = true;
 		out->texture = WGPU_TEXTURE_BINDING_LAYOUT_INIT;
 		std::string sample_type = "float";
-		if (!ReadPropertyString(context, nested, "sampleType", &sample_type, exception)) return false;
+		if (!ReadPropertyStringDefault(context, nested, "sampleType", &sample_type, exception)) return false;
 		if (!TextureSampleTypeFromString(sample_type, &out->texture.sampleType)) {
 			ThrowTypeError(context, exception, "unknown texture sample type " + sample_type);
 			return false;
 		}
 		std::string dimension = "2d";
-		if (!ReadPropertyString(context, nested, "viewDimension", &dimension, exception)) {
+		if (!ReadPropertyStringDefault(context, nested, "viewDimension", &dimension, exception)) {
 			return false;
 		}
 		if (!TextureViewDimensionFromString(dimension, &out->texture.viewDimension)) {
@@ -2067,7 +2076,7 @@ bool ParseBindGroupLayoutEntry(
 		out->has_storage_texture = true;
 		out->storage_texture = WGPU_STORAGE_TEXTURE_BINDING_LAYOUT_INIT;
 		std::string access = "write-only";
-		if (!ReadPropertyString(context, nested, "access", &access, exception)) return false;
+		if (!ReadPropertyStringDefault(context, nested, "access", &access, exception)) return false;
 		if (!StorageTextureAccessFromString(access, &out->storage_texture.access)) {
 			ThrowTypeError(context, exception, "unknown storage texture access " + access);
 			return false;
@@ -2079,7 +2088,7 @@ bool ParseBindGroupLayoutEntry(
 			return false;
 		}
 		std::string dimension = "2d";
-		if (!ReadPropertyString(context, nested, "viewDimension", &dimension, exception)) {
+		if (!ReadPropertyStringDefault(context, nested, "viewDimension", &dimension, exception)) {
 			return false;
 		}
 		if (!TextureViewDimensionFromString(dimension, &out->storage_texture.viewDimension)) {
@@ -4351,18 +4360,87 @@ bool ReadOptionalUint64Arg(
 	return true;
 }
 
+bool ReadDynamicOffsetItem(
+	JSContextRef context, JSObjectRef object, uint32_t index, uint32_t* out,
+	JSValueRef* exception) {
+	JSValueRef item = JSObjectGetPropertyAtIndex(context, object, index, exception);
+	if (item == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+	return ReadUint32(context, item, "dynamic offset", out, exception);
+}
+
+bool ReadDynamicOffsetsRange(
+	JSContextRef context, JSValueRef value, uint32_t start, uint32_t count,
+	std::vector<uint32_t>* out, JSValueRef* exception) {
+	out->clear();
+	if (IsUndefinedOrNull(context, value)) {
+		if (count == 0) return true;
+		ThrowTypeError(context, exception, "dynamic offsets must be an array");
+		return false;
+	}
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "dynamic offsets must be an array");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef length_value = nullptr;
+	if (!GetProperty(context, object, "length", &length_value, exception)) return false;
+	uint32_t total = 0;
+	if (!ReadUint32(context, length_value, "dynamic offsets length", &total, exception)) {
+		return false;
+	}
+	if (start > total || count > total - start) {
+		ThrowTypeError(context, exception, "dynamic offsets range is out of bounds");
+		return false;
+	}
+	out->reserve(count);
+	for (uint32_t i = 0; i < count; ++i) {
+		uint32_t offset = 0;
+		if (!ReadDynamicOffsetItem(context, object, start + i, &offset, exception)) return false;
+		out->push_back(offset);
+	}
+	return true;
+}
+
 bool ReadDynamicOffsets(
 	JSContextRef context, JSValueRef value, std::vector<uint32_t>* out, JSValueRef* exception) {
 	out->clear();
 	if (IsUndefinedOrNull(context, value)) return true;
-	std::vector<JSValueRef> items;
-	if (!ReadArrayItems(context, value, "dynamic offsets", &items, exception)) return false;
-	for (JSValueRef item : items) {
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "dynamic offsets must be an array");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef length_value = nullptr;
+	if (!GetProperty(context, object, "length", &length_value, exception)) return false;
+	uint32_t total = 0;
+	if (!ReadUint32(context, length_value, "dynamic offsets length", &total, exception)) {
+		return false;
+	}
+	out->reserve(total);
+	for (uint32_t i = 0; i < total; ++i) {
 		uint32_t offset = 0;
-		if (!ReadUint32(context, item, "dynamic offset", &offset, exception)) return false;
+		if (!ReadDynamicOffsetItem(context, object, i, &offset, exception)) return false;
 		out->push_back(offset);
 	}
 	return true;
+}
+
+bool ReadDynamicOffsetsArgs(
+	JSContextRef context, size_t argc, const JSValueRef argv[], std::vector<uint32_t>* out,
+	JSValueRef* exception) {
+	JSValueRef data = Arg(context, argc, argv, 2);
+	if (argc <= 3) return ReadDynamicOffsets(context, data, out, exception);
+	uint32_t start = 0;
+	uint32_t count = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 3), "dynamic offsets start", &start, exception)) {
+		return false;
+	}
+	if (!ReadUint32(context, Arg(context, argc, argv, 4), "dynamic offsets length", &count, exception)) {
+		return false;
+	}
+	return ReadDynamicOffsetsRange(context, data, start, count, out, exception);
 }
 
 bool ParseErrorScopeFilter(
@@ -5603,7 +5681,7 @@ JSValueRef RenderPassSetBindGroup(
 		return JSValueMakeUndefined(context);
 	}
 	std::vector<uint32_t> offsets;
-	if (!ReadDynamicOffsets(context, Arg(context, argc, argv, 2), &offsets, exception)) {
+	if (!ReadDynamicOffsetsArgs(context, argc, argv, &offsets, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	std::string error;
@@ -5944,7 +6022,7 @@ JSValueRef ComputePassSetBindGroup(
 		return JSValueMakeUndefined(context);
 	}
 	std::vector<uint32_t> offsets;
-	if (!ReadDynamicOffsets(context, Arg(context, argc, argv, 2), &offsets, exception)) {
+	if (!ReadDynamicOffsetsArgs(context, argc, argv, &offsets, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	std::string error;

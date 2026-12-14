@@ -3094,6 +3094,19 @@ async function runWebGpuTests() {
 			},
 		],
 	});
+	const defaultBgl = device.createBindGroupLayout({
+		entries: [
+			{ binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: {} },
+			{ binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+			{ binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+			{
+				binding: 3,
+				visibility: GPUShaderStage.FRAGMENT,
+				storageTexture: { format: 'rgba8unorm' },
+			},
+		],
+	});
+	check(typeof defaultBgl === 'object', 'bind group layout defaults were rejected');
 	const boundTexture = device.createTexture({
 		size: [2, 2, 1],
 		format: 'rgba8unorm',
@@ -3315,6 +3328,68 @@ async function runWebGpuTests() {
 		renderReadback.unmap();
 	}
 	renderReadback.destroy();
+
+	// Dynamic offsets accept a typed array and the five-argument form.
+	{
+		const dynamicBgl = device.createBindGroupLayout({
+			entries: [
+				{
+					binding: 0,
+					visibility: GPUShaderStage.VERTEX,
+					buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 },
+				},
+			],
+		});
+		const dynamicLayout = device.createPipelineLayout({ bindGroupLayouts: [dynamicBgl] });
+		const dynamicPipeline = device.createRenderPipeline({
+			...renderPipelineFields,
+			label: 'dynamic frame pipeline',
+			layout: dynamicLayout,
+		});
+		const dynamicBuffer = device.createBuffer({
+			size: 512,
+			usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+		});
+		device.queue.writeBuffer(dynamicBuffer, 0, new Float32Array([0, 0, 0, 0]));
+		device.queue.writeBuffer(dynamicBuffer, 256, new Float32Array([0, 0, 0, 0]));
+		const dynamicGroup = device.createBindGroup({
+			layout: dynamicBgl,
+			entries: [{ binding: 0, resource: { buffer: dynamicBuffer, size: 16 } }],
+		});
+		const forms = [
+			['typed array', new Uint32Array([0])],
+			['five-argument form', new Uint32Array([0, 256]), 0, 1],
+		];
+		for (const [label, ...args] of forms) {
+			device.pushErrorScope('validation');
+			const encoder = device.createCommandEncoder();
+			const pass = encoder.beginRenderPass({
+				colorAttachments: [
+					{
+						view: renderTarget.createView(),
+						clearValue: { r: 0, g: 0, b: 0, a: 1 },
+						loadOp: 'clear',
+						storeOp: 'store',
+					},
+				],
+				depthStencilAttachment: {
+					view: depthTarget.createView(),
+					depthClearValue: 1,
+					depthLoadOp: 'clear',
+					depthStoreOp: 'store',
+				},
+			});
+			pass.setPipeline(dynamicPipeline);
+			pass.setBindGroup(0, dynamicGroup, ...args);
+			pass.setVertexBuffer(0, vertexBuffer);
+			pass.draw(3);
+			pass.end();
+			device.queue.submit([encoder.finish()]);
+			const error = await device.popErrorScope();
+			check(error === null, `the ${label} dynamic offsets reported: ${error?.message}`);
+		}
+		dynamicBuffer.destroy();
+	}
 
 	// Texture uploads and texture copies.
 	const uploadTexture = device.createTexture({
