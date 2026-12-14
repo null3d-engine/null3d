@@ -501,7 +501,7 @@ density is 160 so the page pixel ratio is 1. The live picture is judged against 
 with `web/compare.mjs`.
 
 The capture checks and picture hash changes are rerun under these same conditions at source commit
-`9ee4b77b61a2e32d165ebc368043080b91e6092f`, whose live APK has SHA-256
+`4ab629b72086d5de726b2145d2ee517417d84c0a`, whose live APK has SHA-256
 `37ed2d1ec8adee270f13516fdbdd9f54cecab351a8c1978b905b009ae9e512cb` and the same engine core.
 The addresses, preset, hold time, picture size, draw path and limits are unchanged.
 
@@ -510,7 +510,7 @@ The addresses, preset, hold time, picture size, draw path and limits are unchang
 The live emulator picture passed against the Chrome reference under the stated limits at the
 capture-fix rerun. The whole picture has 6 pixels of 518,400 past the threshold of 0.1 (0.001%,
 limit 0.1%), a mean difference of 0.441 levels of 255 (limit 1) and a largest difference of 62.
-63.785% of pixels differ by at least one level, 3.053% by more than 1, 0.209% by more than 4 and
+63.786% of pixels differ by at least one level, 3.056% by more than 1, 0.212% by more than 4 and
 0.008% by more than 16. None of the 510 tiles of 32 x 32 pixels is past its limits. The limits
 were not changed.
 

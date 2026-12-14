@@ -1,6 +1,6 @@
 {
-	"generatedAt": "2026-12-14T21:55:42.038Z",
-	"commit": "9ee4b77b61a2e32d165ebc368043080b91e6092f",
+	"generatedAt": "2026-12-14T21:56:57.370Z",
+	"commit": "4ab629b72086d5de726b2145d2ee517417d84c0a",
 	"apk": {
 		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
 		"sha256": "37ed2d1ec8adee270f13516fdbdd9f54cecab351a8c1978b905b009ae9e512cb"
@@ -84,7 +84,7 @@
 	},
 	"reference": {
 		"picture": "bench/native-h2/creek-frame/results/reference-chrome-live.png",
-		"pngSha256": "df082db396fe3c77d0e79032609b056aa64c673112a146a95c6ecd40115588f1",
+		"pngSha256": "5d275aa6533abaac08724630a7ae4ac00440b4c1d9485f5446d7fee6b4c1d36e",
 		"method": "Chrome page screen screenshot once the canvas alone is settled, no recorder",
 		"log": "bench/native-h2/creek-frame/results/live-emulator-compare.txt"
 	},
@@ -93,13 +93,13 @@
 		"whole": {
 			"sharePastThreshold": 0.000011574074074074073,
 			"sharePastThresholdPercent": 0.0011574074074074073,
-			"meanLevels": 0.4405324074074074,
+			"meanLevels": 0.440673225308642,
 			"pixelsPastThreshold": 6
 		},
 		"maxDifference": 62,
-		"pixelsDifferingAtLeastOnePercent": 63.785300925925924,
-		"pixelsOverOnePercent": 3.0534336419753085,
-		"pixelsOverFourPercent": 0.20910493827160495,
+		"pixelsDifferingAtLeastOnePercent": 63.786072530864196,
+		"pixelsOverOnePercent": 3.0557484567901234,
+		"pixelsOverFourPercent": 0.21238425925925927,
 		"pixelsOverSixteenPercent": 0.007716049382716049,
 		"failingTiles": 0,
 		"tiles": 510,
