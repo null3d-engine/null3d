@@ -95,6 +95,11 @@ pub fn pages() -> u32 {
     PAGES.load(Ordering::Acquire)
 }
 
+/// True once the range is reserved, and its base is known.
+pub fn reserved() -> bool {
+    BASE.load(Ordering::Relaxed) != 0
+}
+
 /// Makes `pages` more pages usable, and returns the count before, or none past the declared maximum
 /// or the range's end, or when the system refuses. Only the heap calls it, under its lock.
 pub fn grow(pages: u32) -> Option<u32> {
