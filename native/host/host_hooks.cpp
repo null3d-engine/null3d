@@ -1,5 +1,6 @@
 #include "host_hooks.h"
 
+#include "decoder_hooks.h"
 #include "event_loop.h"
 #include "host.h"
 #include "js_util.h"
@@ -910,7 +911,7 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 			return false;
 		}
 	}
-	return true;
+	return InstallDecoderHooks(loop, controls, exception);
 }
 
 } // namespace null3d::host

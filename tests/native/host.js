@@ -392,6 +392,44 @@ async function runHostHookTests() {
 			step();
 		});
 	};
+	const fnv32 = (bytes) => {
+		let hash = 0x811c9dc5;
+		for (let i = 0; i < bytes.length; i++) {
+			hash ^= bytes[i];
+			hash = Math.imul(hash, 0x01000193) >>> 0;
+		}
+		return (hash >>> 0).toString(16).padStart(8, '0');
+	};
+	const hexBytes = (hex) => {
+		const bytes = new Uint8Array(hex.length / 2);
+		for (let i = 0; i < bytes.length; i++)
+			bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+		return bytes;
+	};
+	const decoderGrid = (n) => {
+		const row = n + 1;
+		const vertices = row * row;
+		const positions = new Float32Array(vertices * 3);
+		const attributes = new Float32Array(vertices * 5);
+		for (let y = 0; y <= n; y++)
+			for (let x = 0; x <= n; x++) {
+				const v = y * row + x;
+				const u = x / n;
+				const w = y / n;
+				positions.set([u, ((x * 7 + y * 13) % 11) / 55, w], v * 3);
+				attributes.set([u, w, x / n, y / n, ((x + y) % 3) / 3], v * 5);
+			}
+		const indices = new Uint32Array(n * n * 6);
+		for (let y = 0; y < n; y++)
+			for (let x = 0; x < n; x++) {
+				const [a, b] = [y * row + x, (y + 1) * row + x];
+				indices.set([a, b, a + 1, a + 1, b, b + 1], (y * n + x) * 6);
+			}
+		const weights = new Float32Array([1, 0.5]);
+		const lock = new Uint8Array(vertices);
+		for (let v = 0; v < vertices; v += 5) lock[v] = 1;
+		return { positions, attributes, indices, weights, lock };
+	};
 
 	for (const name of [
 		'setJobWorkersYielded',
@@ -412,6 +450,11 @@ async function runHostHookTests() {
 		'utf8Decode',
 		'deviceFacts',
 		'decodeImage',
+		'meshoptDecode',
+		'meshoptSimplify',
+		'meshoptCacheOrder',
+		'meshoptBuildMeshlets',
+		'ktx2Transcode',
 		'startWorker',
 		'postToWorker',
 		'terminateWorker',
@@ -551,6 +594,475 @@ async function runHostHookTests() {
 		() => host.readAssetRange(assetName, wholeBytes.length + 1, 1),
 		Error,
 		'past the end',
+	);
+
+	const decoderMesh = decoderGrid(4);
+	const encodedMeshopt = hexBytes(
+		'a000000700ffff8080ffffff8080ffffff8080ffffffc000ffff8080ffffff808005383e0f837c7d7c7d7c7de0f800007c7d7c07006f8cfcfb098284fa0000116f8cfcfbff0fc000098284fa116f8c0700a630797af1c3c37700001ca630797aff0fc000f1c3c3771ca630070004ba49b56a26d94bffffd804ba49b5ffffc0006a26d94bffffd804ba05364977d97c04797c25df400004797c00000500300c03ffff8000c000008001003008007c0000000000000000000000000000000000000000000000000000000000000000',
+	);
+	const decodedMeshopt = host.meshoptDecode(encodedMeshopt, 25, 12, 'ATTRIBUTES', 'NONE');
+	check(
+		decodedMeshopt instanceof ArrayBuffer && decodedMeshopt.byteLength === 300,
+		'meshoptDecode returned a wrong buffer',
+	);
+	check(fnv32(new Uint8Array(decodedMeshopt)) === 'e53ec58b', 'meshoptDecode decoded wrong bytes');
+	check(
+		fnv32(new Uint8Array(host.meshoptDecode(encodedMeshopt, 25, 12, 'ATTRIBUTES'))) === 'e53ec58b',
+		'meshoptDecode without a filter decoded wrong bytes',
+	);
+	const paddedMeshopt = new Uint8Array(encodedMeshopt.length + 8);
+	paddedMeshopt.set(encodedMeshopt, 3);
+	const meshoptView = paddedMeshopt.subarray(3, 3 + encodedMeshopt.length);
+	const decodedView = host.meshoptDecode(meshoptView, 25, 12, 'ATTRIBUTES', 'NONE');
+	check(
+		fnv32(new Uint8Array(decodedView)) === 'e53ec58b',
+		'meshoptDecode on a sliced view decoded wrong bytes',
+	);
+	const paddedMeshoptBuffer = paddedMeshopt.buffer;
+	paddedMeshoptBuffer.transfer();
+	check(paddedMeshoptBuffer.byteLength === 0, 'meshoptDecode input buffer became undetachable');
+	expectThrow(
+		() => host.meshoptDecode(encodedMeshopt, 25, 12, 'BOGUS'),
+		Error,
+		'Unknown meshopt mode',
+	);
+	expectThrow(
+		() => host.meshoptDecode(encodedMeshopt, 25, 12, 'ATTRIBUTES', 'BOGUS'),
+		Error,
+		'Unknown meshopt filter',
+	);
+	expectThrow(
+		() => host.meshoptDecode(new Uint8Array([1, 2, 3, 4]), 4, 4, 'ATTRIBUTES', 'NONE'),
+		Error,
+		'Malformed buffer data',
+	);
+	expectThrow(() => host.meshoptDecode('nope', 25, 12, 'ATTRIBUTES'), TypeError);
+	expectThrow(() => host.meshoptDecode(encodedMeshopt, -1, 12, 'ATTRIBUTES'), TypeError);
+
+	const simplified = host.meshoptSimplify(
+		decoderMesh.indices,
+		decoderMesh.positions,
+		3,
+		decoderMesh.attributes,
+		5,
+		decoderMesh.weights,
+		decoderMesh.lock,
+		30,
+		0.5,
+		1,
+	);
+	check(
+		simplified && simplified.indices instanceof ArrayBuffer,
+		'meshoptSimplify returned no indices buffer',
+	);
+	check(
+		simplified.indices.byteLength === 168 &&
+			fnv32(new Uint8Array(simplified.indices)) === 'fea9ab3d',
+		'meshoptSimplify wrote wrong indices',
+	);
+	check(
+		Math.abs(simplified.error - 0.11942309141159058) < 1e-6,
+		`meshoptSimplify returned error ${simplified.error}`,
+	);
+	const simplifiedNoLock = host.meshoptSimplify(
+		decoderMesh.indices,
+		decoderMesh.positions,
+		3,
+		decoderMesh.attributes,
+		5,
+		decoderMesh.weights,
+		null,
+		30,
+		0.5,
+		0,
+	);
+	check(
+		simplifiedNoLock.indices.byteLength === 120 &&
+			fnv32(new Uint8Array(simplifiedNoLock.indices)) === '7cee915f',
+		'meshoptSimplify without a lock wrote wrong indices',
+	);
+	check(
+		Math.abs(simplifiedNoLock.error - 0.1325262039899826) < 1e-6,
+		`meshoptSimplify without a lock returned error ${simplifiedNoLock.error}`,
+	);
+	const paddedIndices = new Uint32Array(decoderMesh.indices.length + 4);
+	paddedIndices.set(decoderMesh.indices, 2);
+	const indicesView = paddedIndices.subarray(2, 2 + decoderMesh.indices.length);
+	const simplifiedView = host.meshoptSimplify(
+		indicesView,
+		decoderMesh.positions,
+		3,
+		decoderMesh.attributes,
+		5,
+		decoderMesh.weights,
+		null,
+		30,
+		0.5,
+		0,
+	);
+	check(
+		fnv32(new Uint8Array(simplifiedView.indices)) === '7cee915f',
+		'meshoptSimplify on a sliced view wrote wrong indices',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				decoderMesh.indices.subarray(0, 4),
+				decoderMesh.positions,
+				3,
+				decoderMesh.attributes,
+				5,
+				decoderMesh.weights,
+				null,
+				3,
+				0.5,
+				0,
+			),
+		Error,
+		'multiple of three',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				decoderMesh.indices,
+				decoderMesh.positions,
+				3,
+				decoderMesh.attributes,
+				5,
+				decoderMesh.weights,
+				null,
+				999,
+				0.5,
+				0,
+			),
+		Error,
+		'target index count',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				decoderMesh.indices,
+				decoderMesh.positions,
+				3,
+				new Float32Array(0),
+				5,
+				decoderMesh.weights,
+				null,
+				30,
+				0.5,
+				0,
+			),
+		Error,
+		'attributes are missing',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				decoderMesh.indices,
+				decoderMesh.positions,
+				3,
+				new Float32Array(decoderMesh.attributes.length - 1),
+				5,
+				decoderMesh.weights,
+				null,
+				30,
+				0.5,
+				0,
+			),
+		Error,
+		'vertex stride',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				decoderMesh.indices,
+				decoderMesh.positions,
+				3,
+				decoderMesh.attributes,
+				5,
+				decoderMesh.weights,
+				new Uint8Array(5),
+				30,
+				0.5,
+				0,
+			),
+		Error,
+		'vertex lock',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				decoderMesh.indices,
+				decoderMesh.positions,
+				0,
+				decoderMesh.attributes,
+				5,
+				decoderMesh.weights,
+				null,
+				30,
+				0.5,
+				0,
+			),
+		Error,
+		'position stride',
+	);
+	expectThrow(
+		() =>
+			host.meshoptSimplify(
+				'nope',
+				decoderMesh.positions,
+				3,
+				decoderMesh.attributes,
+				5,
+				decoderMesh.weights,
+				null,
+				30,
+				0.5,
+				0,
+			),
+		TypeError,
+	);
+
+	const cacheOrdered = host.meshoptCacheOrder(decoderMesh.indices);
+	check(
+		cacheOrdered instanceof ArrayBuffer &&
+			cacheOrdered.byteLength === 384 &&
+			fnv32(new Uint8Array(cacheOrdered)) === '43f1464d',
+		'meshoptCacheOrder wrote wrong indices',
+	);
+	check(
+		fnv32(new Uint8Array(host.meshoptCacheOrder(indicesView))) === '43f1464d',
+		'meshoptCacheOrder on a sliced view wrote wrong indices',
+	);
+	const emptyCacheOrder = host.meshoptCacheOrder(new Uint32Array(0));
+	check(
+		emptyCacheOrder instanceof ArrayBuffer && emptyCacheOrder.byteLength === 0,
+		'meshoptCacheOrder of no indices was not empty',
+	);
+	expectThrow(
+		() => host.meshoptCacheOrder(decoderMesh.indices.subarray(0, 4)),
+		Error,
+		'multiple of three',
+	);
+	expectThrow(() => host.meshoptCacheOrder('bad'), TypeError);
+
+	const meshlets = host.meshoptBuildMeshlets(
+		decoderMesh.indices,
+		decoderMesh.positions,
+		3,
+		6,
+		2,
+		8,
+		0.25,
+		0,
+	);
+	check(
+		meshlets.meshlets instanceof ArrayBuffer &&
+			meshlets.meshlets.byteLength === 128 &&
+			fnv32(new Uint8Array(meshlets.meshlets)) === '7e0aaeb5',
+		'meshoptBuildMeshlets wrote wrong meshlet records',
+	);
+	check(
+		meshlets.vertices instanceof ArrayBuffer &&
+			meshlets.vertices.byteLength === 192 &&
+			fnv32(new Uint8Array(meshlets.vertices)) === 'e2ae541b',
+		'meshoptBuildMeshlets wrote wrong meshlet vertices',
+	);
+	check(
+		meshlets.triangles instanceof ArrayBuffer &&
+			meshlets.triangles.byteLength === 96 &&
+			fnv32(new Uint8Array(meshlets.triangles)) === '26f46988',
+		'meshoptBuildMeshlets wrote wrong meshlet triangles',
+	);
+	const engineMeshlets = host.meshoptBuildMeshlets(
+		decoderMesh.indices,
+		decoderMesh.positions,
+		3,
+		256,
+		128,
+		128,
+		0.25,
+		0,
+	);
+	check(
+		engineMeshlets.meshlets.byteLength === 16 &&
+			fnv32(new Uint8Array(engineMeshlets.meshlets)) === 'c7a0c2dc' &&
+			engineMeshlets.vertices.byteLength === 100 &&
+			fnv32(new Uint8Array(engineMeshlets.vertices)) === '73d2974d' &&
+			engineMeshlets.triangles.byteLength === 96 &&
+			fnv32(new Uint8Array(engineMeshlets.triangles)) === 'c4eb4311',
+		'meshoptBuildMeshlets with engine group sizes wrote wrong data',
+	);
+	const emptyMeshlets = host.meshoptBuildMeshlets(
+		new Uint32Array(0),
+		new Float32Array(0),
+		3,
+		6,
+		2,
+		8,
+		0.25,
+		0,
+	);
+	check(
+		emptyMeshlets.meshlets.byteLength === 0 &&
+			emptyMeshlets.vertices.byteLength === 0 &&
+			emptyMeshlets.triangles.byteLength === 0,
+		'meshoptBuildMeshlets of no triangles was not empty',
+	);
+	expectThrow(
+		() =>
+			host.meshoptBuildMeshlets(decoderMesh.indices, decoderMesh.positions, 3, 2, 2, 8, 0.25, 0),
+		Error,
+		'maximum meshlet vertices',
+	);
+	expectThrow(
+		() =>
+			host.meshoptBuildMeshlets(decoderMesh.indices, decoderMesh.positions, 3, 6, 0, 8, 0.25, 0),
+		Error,
+		'triangle range',
+	);
+	expectThrow(
+		() => host.meshoptBuildMeshlets(decoderMesh.indices, decoderMesh.positions, 3, 6, 2, 8, 1.5, 0),
+		Error,
+		'cone weight',
+	);
+	expectThrow(
+		() =>
+			host.meshoptBuildMeshlets(decoderMesh.indices, decoderMesh.positions, 3, 6, 2, 8, 0.25, -1),
+		Error,
+		'split factor',
+	);
+	expectThrow(
+		() =>
+			host.meshoptBuildMeshlets(
+				decoderMesh.indices.subarray(0, 4),
+				decoderMesh.positions,
+				3,
+				6,
+				2,
+				8,
+				0.25,
+				0,
+			),
+		Error,
+		'multiple of three',
+	);
+	expectThrow(
+		() =>
+			host.meshoptBuildMeshlets(decoderMesh.indices, decoderMesh.positions, 2, 6, 2, 8, 0.25, 0),
+		Error,
+		'position stride',
+	);
+
+	const ktxFile = host.readAsset('fixtures/ktx2/quarters-etc1s.ktx2');
+	check(
+		ktxFile instanceof ArrayBuffer && ktxFile.byteLength === 966,
+		'the KTX2 fixture did not read',
+	);
+	const ktxRgba = host.ktx2Transcode(ktxFile, {
+		format: 'cTFRGBA32',
+		levels: 7,
+		layers: 1,
+		maxSize: 4096,
+	});
+	check(
+		ktxRgba instanceof ArrayBuffer && ktxRgba.byteLength === 21844,
+		'ktx2Transcode returned a wrong RGBA8 buffer',
+	);
+	const ktxRgbaBytes = new Uint8Array(ktxRgba);
+	check(fnv32(ktxRgbaBytes) === '556432a4', 'ktx2Transcode wrote wrong RGBA8 texels');
+	check(
+		ktxRgbaBytes[0] === 0x08 &&
+			ktxRgbaBytes[1] === 0x10 &&
+			ktxRgbaBytes[2] === 0x31 &&
+			ktxRgbaBytes[3] === 0xff,
+		'ktx2Transcode wrote wrong first texel bytes',
+	);
+	const ktxBc7 = host.ktx2Transcode(ktxFile, {
+		format: 'cTFBC7_RGBA',
+		levels: 0,
+		layers: 0,
+		maxSize: 4096,
+	});
+	check(
+		ktxBc7.byteLength === 5488 && fnv32(new Uint8Array(ktxBc7)) === 'b1c5b92a',
+		'ktx2Transcode wrote wrong BC7 blocks',
+	);
+	const ktxLevel1 = host.ktx2Transcode(ktxFile, {
+		format: 'cTFRGBA32',
+		levels: 1,
+		layers: 1,
+		maxSize: 4096,
+	});
+	check(
+		ktxLevel1.byteLength === 16384 && fnv32(new Uint8Array(ktxLevel1)) === 'a6012dc5',
+		'ktx2Transcode wrote wrong first level texels',
+	);
+	const paddedKtx = new Uint8Array(ktxFile.byteLength + 7);
+	paddedKtx.set(new Uint8Array(ktxFile), 5);
+	const ktxView = paddedKtx.subarray(5, 5 + ktxFile.byteLength);
+	const ktxFromView = host.ktx2Transcode(ktxView, {
+		format: 'cTFRGBA32',
+		levels: 1,
+		layers: 1,
+		maxSize: 4096,
+	});
+	check(
+		fnv32(new Uint8Array(ktxFromView)) === 'a6012dc5',
+		'ktx2Transcode on a sliced view wrote wrong texels',
+	);
+	const paddedKtxBuffer = paddedKtx.buffer;
+	paddedKtxBuffer.transfer();
+	check(paddedKtxBuffer.byteLength === 0, 'ktx2Transcode input buffer became undetachable');
+	const ktxProbe = host.readAsset('fixtures/ktx2/quarters-etc1s.ktx2');
+	host.ktx2Transcode(ktxProbe, { format: 'cTFRGBA32', levels: 1, layers: 1, maxSize: 4096 });
+	ktxProbe.transfer();
+	check(ktxProbe.byteLength === 0, 'ktx2Transcode left its input buffer attached');
+	expectThrow(
+		() =>
+			host.ktx2Transcode(ktxFile, {
+				format: 'cTFRGBA32',
+				levels: 7,
+				layers: 1,
+				maxSize: 32,
+			}),
+		Error,
+		'64 x 64',
+	);
+	expectThrow(
+		() => host.ktx2Transcode(ktxFile, { format: 'cTFBOGUS', maxSize: 4096 }),
+		Error,
+		'no KTX2 format',
+	);
+	expectThrow(
+		() => host.ktx2Transcode(ktxFile, { format: 'cTFRGBA32', maxSize: 0 }),
+		TypeError,
+		'maxSize',
+	);
+	expectThrow(() => host.ktx2Transcode(ktxFile, { maxSize: 4096 }), TypeError);
+	expectThrow(() => host.ktx2Transcode(ktxFile, null), TypeError);
+	expectThrow(() => host.ktx2Transcode(new Uint8Array([1, 2, 3]), { format: 'cTFRGBA32' }), Error);
+	expectThrow(
+		() =>
+			host.ktx2Transcode(ktxFile, {
+				format: 'cTFRGBA32',
+				levels: 8,
+				layers: 1,
+				maxSize: 4096,
+			}),
+		Error,
+		'fewer mip levels',
+	);
+	expectThrow(
+		() =>
+			host.ktx2Transcode(ktxFile, {
+				format: 'cTFRGBA32',
+				levels: 7,
+				layers: 2,
+				maxSize: 4096,
+			}),
+		Error,
+		'fewer layers',
 	);
 
 	const microOrder = [];
@@ -724,6 +1236,11 @@ async function runHostHookTests() {
 		'utf8Decode',
 		'deviceFacts',
 		'decodeImage',
+		'meshoptDecode',
+		'meshoptSimplify',
+		'meshoptCacheOrder',
+		'meshoptBuildMeshlets',
+		'ktx2Transcode',
 		'postToMain',
 		'setWorkerMessageHandler',
 		'broadcastOpen',
@@ -735,6 +1252,31 @@ async function runHostHookTests() {
 	for (const name of ['startWorker', 'postToWorker', 'terminateWorker']) {
 		check(ready.api[name] === 'undefined', `worker hook ${name} is ${ready.api[name]}`);
 	}
+
+	host.postToWorker(worker.id, {
+		kind: 'decoder-hooks',
+		source: encodedMeshopt.slice(),
+		count: 25,
+		stride: 12,
+		ktx: ktxFile.slice(0),
+	});
+	const workerDecoded = await worker.waitMessage(
+		(data) => data && data.kind === 'decoder-hooks',
+		'worker decoder hooks',
+	);
+	check(
+		workerDecoded.meshoptLength === 300 &&
+			workerDecoded.meshopt instanceof ArrayBuffer &&
+			fnv32(new Uint8Array(workerDecoded.meshopt)) === 'e53ec58b',
+		`the worker meshoptDecode returned ${
+			workerDecoded.meshoptError || `${workerDecoded.meshoptLength} bytes`
+		}`,
+	);
+	check(
+		workerDecoded.ktxLength === 16384 &&
+			workerDecoded.ktxFirst.slice(0, 4).join(',') === '8,16,49,255',
+		`the worker ktx2Transcode returned ${workerDecoded.ktxLength} bytes`,
+	);
 
 	const broadcastName = 'bc-shared-channel';
 	const mainA = [];

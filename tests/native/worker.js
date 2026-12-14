@@ -21,6 +21,38 @@ function handle(message) {
 		case 'echo':
 			host.postToMain({ kind: 'echo', value: message.value });
 			break;
+		case 'decoder-hooks': {
+			let meshopt = null;
+			let meshoptError = '';
+			try {
+				meshopt = host.meshoptDecode(
+					message.source,
+					message.count,
+					message.stride,
+					'ATTRIBUTES',
+					'NONE',
+				);
+			} catch (error) {
+				meshoptError = String(error?.message ?? error);
+			}
+			const ktx = new Uint8Array(
+				host.ktx2Transcode(message.ktx, {
+					format: 'cTFRGBA32',
+					levels: 1,
+					layers: 1,
+					maxSize: 4096,
+				}),
+			);
+			host.postToMain({
+				kind: 'decoder-hooks',
+				meshopt,
+				meshoptLength: meshopt instanceof ArrayBuffer ? meshopt.byteLength : 0,
+				meshoptError,
+				ktxLength: ktx.length,
+				ktxFirst: Array.from(ktx.slice(0, 16)),
+			});
+			break;
+		}
 		case 'transfer': {
 			const bytes = new Uint8Array(message.value);
 			host.postToMain(
@@ -182,6 +214,11 @@ function install() {
 			utf8Decode: typeof host.utf8Decode,
 			deviceFacts: typeof host.deviceFacts,
 			decodeImage: typeof host.decodeImage,
+			meshoptDecode: typeof host.meshoptDecode,
+			meshoptSimplify: typeof host.meshoptSimplify,
+			meshoptCacheOrder: typeof host.meshoptCacheOrder,
+			meshoptBuildMeshlets: typeof host.meshoptBuildMeshlets,
+			ktx2Transcode: typeof host.ktx2Transcode,
 			postToMain: typeof host.postToMain,
 			setWorkerMessageHandler: typeof host.setWorkerMessageHandler,
 			broadcastOpen: typeof host.broadcastOpen,

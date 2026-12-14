@@ -77,6 +77,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/platform.cpp"
     "${NULL3D_ROOT}/native/host/event_loop.cpp"
     "${NULL3D_ROOT}/native/host/host_hooks.cpp"
+    "${NULL3D_ROOT}/native/host/decoder_hooks.cpp"
     "${NULL3D_ROOT}/native/host/structured_clone.cpp"
     "${NULL3D_ROOT}/native/host/worker.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_bridge.cpp"

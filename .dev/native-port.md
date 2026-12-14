@@ -374,7 +374,8 @@ These parts are stubs or open in this slice:
 - the TypeScript host layer does not use the host's frame clock or input queue yet.
 - the WebGPU binding supplies the frame path's objects and methods; the rest of the engine's
   WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
-- the native decoder library is linked into the host, and no JavaScript host hook calls it yet.
+- the native decoder hooks are installed in the host, and the engine's TypeScript decoder wrappers
+  do not call them or the Vite native module mappings yet.
 - the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
   process.
 - no CI job builds the Android library or runs the smoke app yet, and only `arm64-v8a` builds.
@@ -475,6 +476,22 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   the main and worker contexts. The host serializes once, then deserializes a fresh copy on each
   receiving context's event loop and skips the sending channel. Closing a channel or stopping its
   context removes the callback.
+- Decoders: `meshoptDecode(source, count, stride, mode, filter?)` returns the decoded bytes as an
+  `ArrayBuffer`; `filter` defaults to `NONE`. `meshoptSimplify(indices, positions,
+  positionsStride, attributes, attributesStride, weights, lock, targetIndexCount, targetError,
+  options)` returns `{indices, error}`, with the indices as an `ArrayBuffer` and the error as a
+  number; strides are in floats and the option bits are meshoptimizer's simplifier flags.
+  `meshoptCacheOrder(indices)` returns the cache-ordered indices as an `ArrayBuffer`.
+  `meshoptBuildMeshlets(indices, positions, positionsStride, maxVertices, minTriangles,
+  maxTriangles, coneWeight, splitFactor)` returns `{meshlets, vertices, triangles}`, each an
+  `ArrayBuffer`, holding the raw optimized meshlet records, vertices and triangle corners.
+  `ktx2Transcode(file, options)` takes `{format, levels?, layers?, maxSize?}`, where `format` is
+  the transcoder's name such as `cTFBC7_RGBA`, and returns the transcoded texels as an
+  `ArrayBuffer`; zero levels or layers select all that the file holds, and the other limits are
+  256 layers and 256 MiB. Every decoder hook takes an `ArrayBuffer` or any view, copies its
+  inputs so they stay detachable, and throws an `Error` for malformed data or a `TypeError` for a
+  wrong argument type. The hooks run on the calling context's thread and are installed in the main
+  and worker contexts.
 
 The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
 error. Section 6 lists the Android stubs. The host calls every `Platform` method from its own
