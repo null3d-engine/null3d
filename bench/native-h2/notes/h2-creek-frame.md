@@ -47,7 +47,7 @@ the threshold. The tile rule refuses it, with 39 tiles past their limits.
 Each run has no validation error, and each call was made as often as the record has it. Two loads of
 the page in Chrome differ from each other as much as the second and third rows do.
 
-The pictures and the logs of the first two rows are in `creek-frame/results/`. The emulator's screen
+The pictures and the app's log lines of the first two rows are in `creek-frame/results/`. The emulator's screen
 shows the same picture as the saved file, without Android's message on full-screen apps.
 
 ## Where the reference comes from
@@ -157,7 +157,7 @@ the record has none.
 | 10 | The comparison does not flip, resize, mask or correct. It leaves alpha out, because the canvas is opaque |
 | 11 | The picture is read from the canvas texture, which the last pass draws to. The emulator's screen shows the same picture |
 | 12 | The app deletes its old files first, and its package holds no reference. A changed camera was not tried. The next step of the page is refused |
-| 13 | The log comes from the Android process and names Vulkan (backend 6) and the GPU |
+| 13 | The log comes from the Android process. On the computer's GPU it names Vulkan (backend 6) and the Apple M5 Max. The SwiftShader log has lost its first lines, with the GPU's name and the list of needs, because Android's log was full. `run-android.sh` now makes the log larger, and that run has not been repeated |
 | 14 | The preset is Low at 960 x 540. Triangles are not counted, because the GPU writes the counts of the indirect draws |
 | 15 | The list of needs is above. Nothing is converted on load |
 | 16 | The limits of the claim are at the top of this note |

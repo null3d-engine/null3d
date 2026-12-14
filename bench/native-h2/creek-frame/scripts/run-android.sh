@@ -14,6 +14,8 @@ ADB=("${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb" -s "${SERIA
 mkdir -p "$OUT"
 "${ADB[@]}" install -r "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" > /dev/null
 "${ADB[@]}" shell "rm -rf $FILES"
+# A slow replay would push its first lines out of a log of the usual size.
+"${ADB[@]}" logcat -G 16M
 "${ADB[@]}" logcat -c
 # A new emulator covers the first full-screen app with a message on how to leave it.
 [[ "$SERIAL" == emulator-* ]] &&
