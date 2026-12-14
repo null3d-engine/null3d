@@ -579,8 +579,8 @@ How the pictures were made:
 
 ## A1 Creek load frame test, stated before the run
 
-The tested source commit is `4feb3ad8e54684b4e9573c40682467ad2a39ebe0`. Its arm64 live APK has
-SHA-256 `850c318009380255eb90de6ca25a4d880762ed1c90a8737718ac3872e0ee7e26`. Both runs use the
+The tested source commit is `ed3093847a9235a25714ce2f4fd5b300a2f2be33`. Its arm64 live APK has
+SHA-256 `dd6db58193556cf9a0f763c5cff2747824b5a02f8fa1ddcfc88429a221c016b8`. Both runs use the
 same live APK in normal live mode (no hold), at 960 x 540, density 160, pixel ratio 1, Low preset,
 WebGPU, indirect draws, and the single build with the sketch and render on the main thread. The
 helper-thread run uses the default worker path. The inline run adds the `inline_workers` extra,
@@ -589,10 +589,11 @@ sketch thread between frames.
 
 The probe starts before `createEngine` and stops after `engine.settled` and the 500 ms settle wait,
 when `__creekReady` becomes true. It requests one animation frame per display frame on the sketch
-thread and records each interval between callbacks with the host monotonic clock. The longest
-frame is the largest interval. A stall is an interval of at least 50 ms, three display periods at
-60 Hz. The probe logs frame count, run duration, first frame and ready times, mean and p50/p95/p99
-intervals, and counts at 50, 100 and 250 ms. A concurrent `engine.measure(100, { slowMs: 50 })`
+thread and records each interval between callbacks with the host monotonic clock. The time before
+the first callback is logged separately as `startupToFirstCallbackMs` and is not a frame interval.
+The longest frame is the largest callback interval. A stall is an interval of at least 50 ms, three
+display periods at 60 Hz. The probe logs frame count, run duration, first frame and ready times,
+mean and p50/p95/p99 intervals, and counts at 50, 100 and 250 ms. A concurrent `engine.measure(100, { slowMs: 50 })`
 starts after `createEngine` resolves. It logs the slow presented frames within the load window,
 their interval, main-thread CPU busy time and phases, and the overall CPU and interval percentiles.
 The emulator's draw-list replay is expected to cost substantial CPU time per frame, so the slow
@@ -629,6 +630,23 @@ callback intervals, so the helper choice rests on the stall count and load time:
 stalls of at least 50 ms and 16.2 s to the load. D-479 keeps the helper thread as the default. The
 logs and parsed figures are `results/live-load-helper-log.txt`,
 `results/live-load-inline-log.txt` and `results/live-load-frames.json`.
+
+### A1 Creek steady frame test, stated before the run
+
+The native steady run uses source commit `ed3093847a9235a25714ce2f4fd5b300a2f2be33` and APK
+SHA-256 `dd6db58193556cf9a0f763c5cff2747824b5a02f8fa1ddcfc88429a221c016b8` with the
+`steady_probe` extra. It runs normal live Creek at 960 x 540, density 160, pixel ratio 1, Low
+preset, WebGPU, indirect draws, and the single build on the main thread. Once the scene settles
+and the 500 ms settle wait ends, `engine.measure(10, { slowMs: 50 })` runs for a fixed 10 s and
+logs `NULL3D_CREEK_STEADY` with the frame counts, presented frame intervals, fps, CPU and GPU time,
+refresh rate and slow frames.
+
+Chrome on this computer uses the same engine source commit and core. Headless Chrome opens the
+whole adapter (not the narrowed phone profile), with a 960 x 540 viewport and device pixel ratio 1,
+at `http://localhost:5194/examples/index.html?demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off`.
+After `engine.settled` and the same 500 ms wait, it runs `engine.measure(10, { slowMs: 50 })` and
+records the same fields. The emulator runs on this computer's GPU; these are not phone speeds.
+
 
 ## A1 Pixel 9 live engine picture test, stated before the run
 
