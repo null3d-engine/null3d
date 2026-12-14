@@ -3,9 +3,10 @@
 // through the haze. The sun stands still, so the rays keep their places while the camera moves. The
 // fog's density and height falloff say where the air holds haze; its volumetric option lights it.
 // The wood itself, its floor, pines and rocks, is in wood.ts.
-import { defineSketch, type Material, timeOfDay, type Vec3 } from '@null3d/engine';
+import { defineSketch, type Material, timeOfDay, type Vec3, vec3 } from '@null3d/engine';
+import { type CameraBounds, keepInside } from '../lib/cinematic';
 import { interact } from '../lib/interact';
-import { createWood } from './wood';
+import { createWood, height } from './wood';
 
 /** The hour that the sun stands at, low enough to shine between the trunks. */
 const GOLDEN = 17.1;
@@ -23,6 +24,15 @@ const EXPOSURE = 0.9;
 const LANTERNS = [1.6, 8, -1.6, 1, 1.6, -6, -1.6, -13];
 /** What the camera looks at down the path. */
 const TARGET = [0, 3, -20] as const;
+/** Where the user's camera may go: above the rolling floor, and short of the floor's edges. */
+const BOUNDS: CameraBounds = {
+	center: [TARGET[0], TARGET[2]],
+	focus: 10,
+	focusHeight: [1, 6],
+	distance: 45,
+	ground: height,
+	clearance: 0.5,
+};
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, time } = ctx;
@@ -60,7 +70,13 @@ export default defineSketch(async (ctx) => {
 	const camera = scene.createPerspectiveCamera({ fov: 55, far: 3000, position: [0, 1.7, 16] });
 	camera.lookAt(...TARGET);
 	scene.setActiveCamera(camera);
-	const view = interact(ctx, camera, { target: TARGET });
+	const view = interact(ctx, camera, {
+		target: TARGET,
+		maxDistance: BOUNDS.distance,
+		// Low enough to look up into the crowns, and never at the bare sky.
+		maxPolarAngle: 1.95,
+	});
+	const position = vec3.create();
 	const trees = await createWood(ctx, camera);
 
 	// Lanterns on iron posts, unlit by day, each with a bench below it.
@@ -103,6 +119,13 @@ export default defineSketch(async (ctx) => {
 				camera.lookAt(...TARGET);
 			}
 			view.update(dt);
+			if (!view.userCamera) return;
+			// A camera that the user takes under the floor rises back over it along its orbit.
+			const { target } = view.controls;
+			camera.getPosition(position);
+			if (!keepInside(BOUNDS, target, position)) return;
+			camera.setPosition(position[0], position[1], position[2]);
+			camera.lookAt(target[0], target[1], target[2]);
 		},
 	};
 });

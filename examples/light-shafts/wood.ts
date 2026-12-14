@@ -59,7 +59,7 @@ const { smoothstep, lerp, randFloat } = math;
 export const pathX = (z: number) => Math.sin(z * 0.15) * 0.6;
 
 /** The ground's height at a point: gentle rolls that flatten toward the path. */
-const height = (x: number, z: number) =>
+export const height = (x: number, z: number) =>
 	1.2 * noise.fbm2(x * 0.06, z * 0.06, 3) * smoothstep(Math.abs(x - pathX(z)), 1.2, 6);
 
 /** The floor's color at a point: needles and moss in patches, and bare earth along the path. */
