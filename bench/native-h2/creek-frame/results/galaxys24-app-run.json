@@ -1,0 +1,97 @@
+{
+	"generatedAt": "2026-12-14T16:12:04.155Z",
+	"build": "creek-galaxys24-app-1",
+	"commit": "5206e6cdfbbd16c33e47bba524033f848f7cd5ba",
+	"marker": "H2RESULT",
+	"apps": {
+		"android": {
+			"appUrl": "bs://4971d9c24e7480af44f5dc1a97d308cdbad4507c",
+			"customId": "h2-android-08c33126",
+			"fileName": "app-debug.apk",
+			"sha256": "08c331261af0ffc4ca1104c90202fa49f1521ee7f0d5eae0e1c7cd8237737d63",
+			"sizeBytes": 103919661
+		}
+	},
+	"comparison": [],
+	"results": [
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://4971d9c24e7480af44f5dc1a97d308cdbad4507c",
+			"startedAt": "2026-12-14T16:10:56.356Z",
+			"sessionSeconds": 68,
+			"resultVersion": "frame",
+			"commit": "5206e6cdfbbd16c33e47bba524033f848f7cd5ba",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/224648e97214ac80de0be3ad3734c7e837cd1d34/sessions/7e5d0ad72ae0aab37cb90ab27e8b30921ab949dc",
+			"status": "rejected",
+			"accepted": false,
+			"error": "low, picture: refused: 0.393% of pixels differ, and at most 0.144% may; a mean of 1.02 levels, and at most 1.00; 132 tiles past their limits, the worst at 768,96 with 8.008% of pixels and a mean of 8.50",
+			"adapter": {
+				"vendor": "samsung",
+				"architecture": "rdna-3",
+				"device": "Samsung Xclipse 940",
+				"driver": "Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ",
+				"backend": 6,
+				"type": 2,
+				"features": [
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc",
+					"shader-f16",
+					"timestamp-query",
+					"indirect-first-instance"
+				]
+			},
+			"judged": [
+				{
+					"record": "low",
+					"diagnostic": false,
+					"ok": false,
+					"errors": {
+						"passed": true,
+						"text": "0"
+					},
+					"counts": {
+						"passed": true,
+						"text": "equal"
+					},
+					"picture": {
+						"passed": false,
+						"text": "refused: 0.393% of pixels differ, and at most 0.144% may; a mean of 1.02 levels, and at most 1.00; 132 tiles past their limits, the worst at 768,96 with 8.008% of pixels and a mean of 8.50"
+					},
+					"shaders": {
+						"passed": true,
+						"text": "0"
+					}
+				}
+			],
+			"frames": [
+				{
+					"record": "low",
+					"engine": {
+						"commit": "c6d9cf893df7882bd5b5bc529488482d622f620b",
+						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+					},
+					"diagnostic": false,
+					"shaderChanges": 0,
+					"changedShaders": [],
+					"validationErrors": 0,
+					"firstError": "",
+					"counts": "equal",
+					"ms": {
+						"device": 11.8,
+						"calls": 13854.7,
+						"gpuWait": 50.1
+					}
+				}
+			],
+			"artifacts": {
+				"pictures": ["artifacts/creek-galaxys24-app-1/galaxys24-low.png"],
+				"screenshot": "artifacts/creek-galaxys24-app-1/galaxys24-screenshot.png"
+			}
+		}
+	]
+}

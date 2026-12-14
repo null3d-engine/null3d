@@ -3,9 +3,9 @@
 An Android app replays a recorded Creek frame on Dawn and Vulkan, and draws the whole picture. The
 record is all of the page's loading plus one frame, at the Low preset. On the
 Android emulator the picture passes against Chrome's on both GPUs that the emulator can use. A Google
-Pixel 9 also passes against Chrome on the same phone. No Galaxy S24 has run it. The run on the
-software GPU changes nothing. The run on the computer's GPU needs one changed shader, because of a
-fault in that emulator's driver.
+Pixel 9 also passes against Chrome on the same phone. The Galaxy S24 ran the record, and its picture
+was refused by the written limits. The run on the software GPU changes nothing. The run on the
+computer's GPU needs one changed shader, because of a fault in that emulator's driver.
 
 This shows that Dawn can draw a real frame from a list of calls. It says nothing about the live
 engine, the native core or JavaScriptCore. The emulator's first GPU is also the GPU that made its
@@ -46,6 +46,7 @@ the threshold. The tile rule refuses it, with 39 tiles past their limits.
 | Emulator, the computer's GPU | 1 shader | Chrome, the same GPU | 0.000% | 0.006 | 22 | Passes only when one changed shader is allowed |
 | Mac program, Dawn on Metal | None | Chrome, the same GPU | 0.000% | 0.002 | 14 | Passes |
 | Pixel 9, app on App Automate | None | Chrome on the Pixel 9 | 0.000% | 0.000 | 0 | Passes |
+| Galaxy S24, app on App Automate | None | Chrome on the Pixel 9, S24 limits | 0.393% | 1.02 | 179 | Refused: 132 tiles, worst at 768,96 mean 8.50 |
 
 Each emulator and Mac run has no validation error, and each call was made as often as the record has
 it. Two loads of the page in Chrome on this computer differ from each other as much as the second
@@ -87,6 +88,22 @@ first two logs show the same picture bytes as the judged file, so all three are 
 app checks passing; one run has the copied picture and the full judge. The review accepted the three
 matching hashes as repeatability, so a second fully judged run is not needed and the Pixel 9
 requirement of A0 is met. No class-B picture appeared.
+
+### The Galaxy S24 app run
+
+The Galaxy S24 app ran through BrowserStack App Automate on Android 16.0 with a Samsung Xclipse 940
+(vendor `samsung`, architecture `rdna-3`). The app met every need, had 0 validation errors, equal
+calls, 0 changed shaders, and logged picture SHA-256 `f1ee6a2c…ffe223b8`. The runner copied the full
+picture through the same legacy `pull_file` route. The picture is
+`results/galaxys24-app-low.png` (PNG SHA-256 `4bf6b2cfba…c008cc488`), with
+`results/galaxys24-app-run.json` and `results/galaxys24-app-log.txt`.
+
+The judge under `results/limits-galaxy-s24.json` refused the picture: 0.393% of pixels past the
+threshold against a limit of 0.144%, mean 1.02 against 1.00, and 132 tiles past their limits, the
+worst at 768,96 with 8.008% of pixels and a mean of 8.50. Against the Pixel 9 reference the picture
+differs by mean 0.916 of 255, max 179, and 55.053% of pixels differ by at least one level. The
+written limits file was not changed after the run. The Galaxy S24 requirement of A0 is open; a person
+who did not build the change must look at the Galaxy S24 and Pixel 9 pictures.
 
 ## Where the reference comes from
 
@@ -342,7 +359,7 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   without its bloom draw (calls `DIFFERENT`; picture refused at 128,224 with mean 1.09) and an invalid
   GPU call (1 error) are refused. Erased black square patches on the Pixel 9 picture were accepted in
   29 of 920 8 x 8 patches (3.2%), 1 of 880 16 x 16 patches (0.1%, at 504,408 in dark rock) and 0 of
-  880 24 x 24 patches. No Galaxy S24 app run has happened yet.
+  880 24 x 24 patches. The Galaxy S24 app run under this file was refused; see above.
 - **The picture file.** The runner asks Appium to copy it out of the phone. A local Appium server with
   `--hub` ran it on the emulator, copied the full picture out and judged it. On App Automate's Android
   driver `mobile: pullFile` is absent; the runner now uses Appium's legacy `pull_file` route with the
