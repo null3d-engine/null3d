@@ -7,9 +7,11 @@
 // the NDK's folder where it lies outside the Android SDK.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { checkLibraryPageSize } from './lib/native-16kb.ts';
+import { checkNoMachineFolders, rustMachine } from './lib/rust-remap.ts';
 
 const ROOT = join(import.meta.dir, '..');
 
@@ -20,9 +22,6 @@ export const NDK_VERSION = '28.2.13676358';
 const ANDROID_API = 29;
 
 const ANDROID_TARGET = 'aarch64-linux-android';
-
-/** Android loads a library on each device only when its segments start at a multiple of this. */
-const PAGE_BYTES = 16 * 1024;
 
 export interface NativeLibrary {
 	/** The library's file. */
@@ -88,15 +87,9 @@ export function androidToolchain(): AndroidToolchain {
 	};
 }
 
-/** Throws unless every segment of an Android library starts at a multiple of a 16 KB page. */
-export async function checkAlignment(tools: string, library: string): Promise<void> {
-	const headers = await Bun.$`${join(tools, 'llvm-readelf')} -lW ${library}`.text();
-	const alignments = headers
-		.split('\n')
-		.filter((line) => line.trim().startsWith('LOAD'))
-		.map((line) => Number(line.trim().split(/\s+/).at(-1)));
-	if (alignments.length === 0 || alignments.some((bytes) => bytes % PAGE_BYTES !== 0))
-		throw new Error(`${library} has segments aligned to ${alignments.join(', ')} bytes`);
+/** Throws unless an Android library passes Google Play's full 16 KB memory page rule. */
+export async function checkAlignment(_tools: string, library: string): Promise<void> {
+	checkLibraryPageSize(library, readFileSync(library));
 }
 
 /** Throws unless a library exports the functions that its header declares, and no others. */
@@ -137,11 +130,14 @@ export async function buildNative({
 	}
 	const tools = ndkTools();
 	const linker = join(tools, `${ANDROID_TARGET}${ANDROID_API}-clang`);
+	const remap = rustMachine(ROOT);
 	await run([...command, '--target', ANDROID_TARGET], {
 		CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: linker,
+		CARGO_ENCODED_RUSTFLAGS: remap.options.join('\x1f'),
 	});
 	const path = join(ROOT, folder, ANDROID_TARGET, 'release/libnull3d_native.so');
 	await checkAlignment(tools, path);
+	checkNoMachineFolders(readFileSync(path), remap.folders, path);
 	await checkExports([join(tools, 'llvm-nm'), '-D', '--defined-only'], path);
 	return { path, cxx: `${linker}++`, target: ANDROID_TARGET };
 }

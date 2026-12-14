@@ -20,6 +20,11 @@ if(NOT DEFINED NULL3D_JSC_DIR)
         "${NULL3D_ROOT}/bench/native-h2/jsc-choice/engines/webkit2545")
 endif()
 
+if(NOT DEFINED NULL3D_DECODERS_LIB)
+    set(NULL3D_DECODERS_LIB
+        "${NULL3D_ROOT}/target/native-decoders/build/android/libnull3d_decoders.a")
+endif()
+
 set(NULL3D_JSC_LIB "${NULL3D_JSC_DIR}/jniLibs/${ANDROID_ABI}/libjsc.so")
 
 if(NOT EXISTS "${NULL3D_NATIVE_LIB}")
@@ -30,6 +35,11 @@ endif()
 if(NOT EXISTS "${NULL3D_JSC_LIB}")
     message(FATAL_ERROR
         "Missing ${NULL3D_JSC_LIB}. Run bench/native-h2/jsc-choice/scripts/build-webkit.sh first, or set null3dJscDir.")
+endif()
+
+if(NOT EXISTS "${NULL3D_DECODERS_LIB}")
+    message(FATAL_ERROR
+        "Missing ${NULL3D_DECODERS_LIB}. Run bun tools/native/build-decoders.ts --android first, or set null3dDecodersLib.")
 endif()
 
 add_library(null3d_native SHARED IMPORTED)
@@ -66,4 +76,7 @@ target_link_libraries(native_host PRIVATE null3d_native jsc android log dl)
 target_link_options(native_host PRIVATE
     "-Wl,-z,max-page-size=16384"
     "-Wl,--no-undefined"
+    "-Wl,--whole-archive"
+    "${NULL3D_DECODERS_LIB}"
+    "-Wl,--no-whole-archive"
 )

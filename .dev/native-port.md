@@ -313,18 +313,27 @@ arm64 only. The x86_64 library is built and checked for alignment, but no device
 `platforms/android/` holds a Gradle project with two modules: `:lib` builds the AAR, and `:app`
 builds the smoke app. The `:lib` CMake build compiles the shared host from `native/host/` with the
 Android platform in `platforms/android/lib/src/main/cpp/` and its JNI layer, and links
-`libnull3d_native.so` and `libjsc.so`.
+`libnull3d_native.so`, `libjsc.so` and `libnull3d_decoders.a`.
 
-`bun tools/native/build-android-lib.ts` builds the core library, checks that `libjsc.so` matches the
-SHA-256 of the WebKitGTK 2.54.5 build, runs Gradle, and checks the 16 KB alignment of every native
-library in the AAR. It needs the JavaScriptCore library from
-`bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib` and
-`null3dJscDir` override the library paths.
+`bun tools/native/build-android-lib.ts` builds the core library and the native decoder library.
+It checks that `libjsc.so` matches the SHA-256 of the WebKitGTK 2.54.5 build, and runs Gradle with
+those checked library paths. It checks every native library in both the AAR and the APK: Google
+Play's full 16 KB memory page rule, no build-machine path in the bytes, the packaged `libjsc.so`
+hash, and that the AAR and APK hold the same libraries. It also checks the APK's 16 KB library
+offsets. The Android core build remaps the Rust toolchain paths out of the library and fails when a
+machine folder remains. It needs the JavaScriptCore library from
+`bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib`,
+`null3dJscDir` and `null3dDecodersLib` override the library paths. The decoder build uses the shared
+decoder tool, with its Basis definitions and arm64 floating-point contraction setting.
 
 `bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
-`NULL3D_ANDROID_SMOKE_OK` in logcat. The app starts an engine through the JNI layer and the Android
-platform, reads assets as whole files and as byte ranges, configures the surface, pauses and resumes,
-checks input and the frame clock, and destroys the engine.
+`NULL3D_ANDROID_SMOKE_OK` in logcat. It requires Android 10 or later and, by default, a 16 KB page
+device; `--allow-other-page-sizes` permits another page size. The app starts an engine through the
+JNI layer and the Android platform. It checks text with BMP, supplementary and zero code units in
+both source and errors. It reads assets as whole files and byte ranges, rejects parent paths and
+negative ranges, configures transparent and opaque surfaces, and releases the surface directly and
+through pause. It also checks the Java input event and the paused surface and frame clock. It checks the
+frame clock, helper thread, input queue and stubs, then destroys the engine.
 
 The Android platform provides:
 
@@ -343,8 +352,9 @@ These parts are stubs or open in this slice:
 
 - image decode calls its callback with an error, and audio start returns an error; stop audio does
   nothing.
-- the JavaScript host layer does not call the frame clock or poll input yet, and the surface handle
-  has no Dawn binding yet.
+- the TypeScript host layer does not use the host's frame clock or input queue yet, and the surface
+  handle has no Dawn binding yet.
+- the native decoder library is linked into the host, and no JavaScript host hook calls it yet.
 - the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
   process.
 - no CI job builds the Android library or runs the smoke app yet, and only `arm64-v8a` builds.

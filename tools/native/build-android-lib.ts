@@ -3,12 +3,21 @@
 //   bun tools/native/build-android-lib.ts
 //
 // libjsc.so comes from bench/native-h2/jsc-choice/scripts/build-webkit.sh and is not in git. The
-// script checks its pinned SHA-256 and that every library in the AAR has 16 KB page alignment.
+// script checks its pinned SHA-256, the packaged libraries' hashes and contents, and Google Play's
+// full 16 KB memory page rule for every library in the AAR and the APK.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildNative, checkAlignment, ndkTools, run } from '../build-native';
+import { buildNative, run } from '../build-native';
+import {
+	checkLibraryPageSize,
+	findZipalign,
+	readZipEntries,
+	readZipEntryBytes,
+} from '../lib/native-16kb';
+import { buildNativeDecoders } from '../lib/native-decoders';
+import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
 const ROOT = join(import.meta.dir, '../..');
 const ANDROID = join(ROOT, 'platforms/android');
@@ -17,12 +26,16 @@ const JSC_LIB = join(JSC_DIR, 'jniLibs/arm64-v8a/libjsc.so');
 const JSC_SHA256 = 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862';
 const AAR = join(ANDROID, 'lib/build/outputs/aar/lib-debug.aar');
 const APK = join(ANDROID, 'app/build/outputs/apk/debug/app-debug.apk');
-const UNPACKED = join(ROOT, 'target/android-host/aar');
-const LIBRARIES = ['libnative_host.so', 'libjsc.so', 'libnull3d_native.so'];
-rmSync(UNPACKED, { recursive: true, force: true });
+const REQUIRED_LIBRARIES = ['libnative_host.so', 'libjsc.so', 'libnull3d_native.so'];
 
 function requireFile(path: string, message: string): void {
 	if (!existsSync(path)) throw new Error(`${message}: ${path}`);
+}
+
+function hashBytes(bytes: Uint8Array): string {
+	return createHash('sha256')
+		.update(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+		.digest('hex');
 }
 
 if (!existsSync(JSC_LIB)) {
@@ -30,9 +43,7 @@ if (!existsSync(JSC_LIB)) {
 		`missing ${JSC_LIB}; run bench/native-h2/jsc-choice/scripts/build-webkit.sh first`,
 	);
 }
-const digest = createHash('sha256')
-	.update(new Uint8Array(await Bun.file(JSC_LIB).arrayBuffer()))
-	.digest('hex');
+const digest = hashBytes(readFileSync(JSC_LIB));
 if (digest !== JSC_SHA256) {
 	throw new Error(
 		`${JSC_LIB} has SHA-256 ${digest}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
@@ -41,12 +52,17 @@ if (digest !== JSC_SHA256) {
 
 const native = await buildNative({ android: true });
 console.log(`core library: ${native.path}`);
+const decoders = await buildNativeDecoders({ target: 'android' });
+console.log(`decoder library: ${decoders.library}`);
 
 await run([
 	join(ANDROID, 'gradlew'),
 	'--no-daemon',
 	'-p',
 	ANDROID,
+	`-Pnull3dJscDir=${JSC_DIR}`,
+	`-Pnull3dNativeLib=${native.path}`,
+	`-Pnull3dDecodersLib=${decoders.library}`,
 	':lib:assembleDebug',
 	':app:assembleDebug',
 ]);
@@ -54,38 +70,73 @@ await run([
 requireFile(AAR, 'the Gradle build wrote no AAR');
 requireFile(APK, 'the Gradle build wrote no smoke APK');
 
-mkdirSync(UNPACKED, { recursive: true });
-await run([
-	'unzip',
-	'-q',
-	AAR,
-	...LIBRARIES.map((name) => `jni/arm64-v8a/${name}`),
-	'-d',
-	UNPACKED,
-]);
-
-const tools = ndkTools();
-for (const name of LIBRARIES) {
-	const path = join(UNPACKED, 'jni/arm64-v8a', name);
-	requireFile(path, 'the AAR lacks a native library');
-	await checkAlignment(tools, path);
+const remap = rustMachine(ROOT);
+const aarBytes = readFileSync(AAR);
+const aarLibraries = new Map<string, string>();
+for (const entry of readZipEntries(aarBytes)) {
+	if (!/^jni\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
+	const bytes = readZipEntryBytes(aarBytes, entry);
+	const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
+	if (aarLibraries.has(name)) throw new Error(`the AAR holds two ${name} libraries`);
+	checkLibraryPageSize(`AAR ${entry.name}`, bytes);
+	checkNoMachineFolders(bytes, remap.folders, `AAR ${entry.name}`);
+	const hash = hashBytes(bytes);
+	if (name === 'libjsc.so' && hash !== JSC_SHA256) {
+		throw new Error(
+			`the AAR's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
+		);
+	}
+	aarLibraries.set(name, hash);
+}
+for (const name of REQUIRED_LIBRARIES) {
+	if (!aarLibraries.has(name)) throw new Error(`the AAR lacks ${name}`);
 }
 
-const apkEntries = Bun.spawnSync(['unzip', '-Z1', APK]);
-if (apkEntries.exitCode !== 0) {
-	throw new Error(`cannot list the APK: ${apkEntries.stderr.toString()}`);
+const apkBytes = readFileSync(APK);
+const apkEntries = readZipEntries(apkBytes);
+const apkLibraries = new Map<string, string>();
+for (const entry of apkEntries) {
+	if (!/^lib\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
+	const bytes = readZipEntryBytes(apkBytes, entry);
+	const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
+	if (apkLibraries.has(name)) throw new Error(`the APK holds two ${name} libraries`);
+	checkLibraryPageSize(`APK ${entry.name}`, bytes);
+	checkNoMachineFolders(bytes, remap.folders, `APK ${entry.name}`);
+	const hash = hashBytes(bytes);
+	if (name === 'libjsc.so' && hash !== JSC_SHA256) {
+		throw new Error(
+			`the APK's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
+		);
+	}
+	const packaged = aarLibraries.get(name);
+	if (packaged === undefined) throw new Error(`the APK packs ${name}, which the AAR lacks`);
+	if (packaged !== hash) {
+		throw new Error(`the APK's ${name} differs from the AAR's copy`);
+	}
+	apkLibraries.set(name, hash);
 }
-const listed = apkEntries.stdout.toString();
-for (const name of LIBRARIES) {
-	const entry = `lib/arm64-v8a/${name}`;
-	if (!listed.split('\n').includes(entry)) throw new Error(`the APK lacks ${entry}`);
+for (const name of aarLibraries.keys()) {
+	if (!apkLibraries.has(name)) throw new Error(`the APK lacks ${name}`);
 }
-if (!listed.includes('assets/smoke-start.js') || !listed.includes('assets/smoke-finish.js')) {
-	throw new Error('the APK lacks the smoke scripts');
+
+const assetNames = new Set(apkEntries.map((entry) => entry.name));
+for (const asset of ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']) {
+	if (!assetNames.has(asset)) throw new Error(`the APK lacks ${asset}`);
+}
+
+const zipalign = findZipalign();
+if (zipalign === null) {
+	throw new Error('zipalign was not found under the Android SDK build-tools');
+}
+const aligned = Bun.spawnSync([zipalign, '-c', '-P', '16', '4', APK]);
+if (aligned.exitCode !== 0) {
+	throw new Error(
+		`the APK libraries are not stored at 16 KB offsets: ${aligned.stderr.toString().trim()}`,
+	);
 }
 
 console.log(
 	`AAR: ${AAR} (${(Bun.file(AAR).size / (1024 * 1024)).toFixed(1)} MB)\n` +
 		`APK: ${APK} (${(Bun.file(APK).size / (1024 * 1024)).toFixed(1)} MB)\n` +
-		'android libraries: 16 KB page alignment holds',
+		`android libraries: ${aarLibraries.size} checked; 16 KB page rule, hashes and APK alignment hold`,
 );

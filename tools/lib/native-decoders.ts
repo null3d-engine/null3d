@@ -103,7 +103,13 @@ export async function buildNativeDecoders({
 				'-fno-sanitize-recover=all',
 			]
 		: ['-O3'];
-	const common = [...sanitize_flags, '-DNDEBUG', '-fno-strict-aliasing', '-ffp-contract=off'];
+	const common = [
+		...sanitize_flags,
+		'-DNDEBUG',
+		'-fno-strict-aliasing',
+		'-ffp-contract=off',
+		'-fPIC',
+	];
 	const pthread = target === 'host' ? ['-pthread'] : [];
 	const objects: string[] = [];
 	const compile = async (compiler: string, args: string[], source: string, name: string) => {

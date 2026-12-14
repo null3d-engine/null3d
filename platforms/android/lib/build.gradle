@@ -9,6 +9,9 @@ def null3dNativeLib = providers.gradleProperty('null3dNativeLib')
 def jscDir = providers.gradleProperty('null3dJscDir')
         .map { file(it) }
         .orElse(file("${repoRoot}/bench/native-h2/jsc-choice/engines/webkit2545"))
+def decodersLib = providers.gradleProperty('null3dDecodersLib')
+        .map { file(it) }
+        .orElse(file("${repoRoot}/target/native-decoders/build/android/libnull3d_decoders.a"))
 
 def generatedJniLibs = layout.buildDirectory.dir('generated/jniLibs')
 
@@ -21,6 +24,9 @@ def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
         }
         if (!jscLib.get().isFile()) {
             throw new GradleException("missing ${jscLib.get()}; run bench/native-h2/jsc-choice/scripts/build-webkit.sh")
+        }
+        if (!decodersLib.get().isFile()) {
+            throw new GradleException("missing ${decodersLib.get()}; run bun tools/native/build-decoders.ts --android")
         }
     }
     from(null3dNativeLib) {
@@ -55,6 +61,7 @@ android {
                     "-DNULL3D_ROOT=${repoRoot}", \
                     "-DNULL3D_NATIVE_LIB=${null3dNativeLib.get().absolutePath}", \
                     "-DNULL3D_JSC_DIR=${jscDir.get().absolutePath}", \
+                    "-DNULL3D_DECODERS_LIB=${decodersLib.get().absolutePath}", \
                     '-DANDROID_STL=c++_static'
                 cppFlags '-std=c++20 -O2'
             }

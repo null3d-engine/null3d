@@ -47,8 +47,16 @@ function shell(command: string, allowFailure = false): string {
 }
 
 console.log(`device: ${adb(['get-state']).trim()}`);
-console.log(`android: ${shell('getprop ro.build.version.sdk').trim()}`);
-console.log(`page size: ${shell('getconf PAGESIZE').trim()} bytes`);
+const apiLevel = Number(shell('getprop ro.build.version.sdk').trim());
+const pageSize = Number(shell('getconf PAGESIZE').trim());
+console.log(`android: ${apiLevel}`);
+console.log(`page size: ${pageSize} bytes`);
+if (!(apiLevel >= 29)) throw new Error(`the device API level ${apiLevel} is older than 29`);
+if (pageSize !== 16384 && !args.includes('--allow-other-page-sizes')) {
+	throw new Error(
+		`the device page size is ${pageSize}, not 16384; use a 16 KB emulator or pass --allow-other-page-sizes`,
+	);
+}
 
 shell(`am force-stop ${PACKAGE}`, true);
 const install = adb(['install', '-r', APK]);
