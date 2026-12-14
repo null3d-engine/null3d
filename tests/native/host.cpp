@@ -231,6 +231,16 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "asset reader accepted a missing or escaping path\n");
 		return 1;
 	}
+	if (platform.ReadAssetRange(asset_name, source.size() + 1, 1, &range, &error) ||
+		error.empty()) {
+		std::fprintf(stderr, "asset range reader accepted an offset past the end\n");
+		return 1;
+	}
+	if (!platform.ReadAssetRange(asset_name, source.size(), 8, &range, &error) ||
+		!range.empty()) {
+		std::fprintf(stderr, "asset range reader failed at the exact end: %s\n", error.c_str());
+		return 1;
+	}
 
 	bool decoded_called = false;
 	std::string decoded_error;
@@ -434,33 +444,53 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
+	if (!host.RunScript(
+			"const wakeBefore = new Uint32Array(memory.buffer, glue.jobsWakeAddress(), 1)[0];\n"
+			"if (__null3dHost.wakeJobWorkers() !== undefined) "
+			"throw new Error('wake hook did not return undefined');\n"
+			"const wakeAfter = new Uint32Array(memory.buffer, glue.jobsWakeAddress(), 1)[0];\n"
+			"if (wakeAfter !== ((wakeBefore + 1) >>> 0)) "
+			"throw new Error('wake hook did not change the wake word');",
+			"wake-hook.js", &error)) {
+		std::fprintf(stderr, "wake hook check failed: %s\n", error.c_str());
+		return 1;
+	}
+	// Let idle workers finish their spin and block before the yield write must wake them.
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
 	const uint32_t yields_before = host.worker_yields();
-	if (!host.SetJobWorkersYielded(true) ||
+	if (!host.RunScript(
+			"if (__null3dHost.setJobWorkersYielded(true) !== true) "
+			"throw new Error('yield hook failed');\n"
+			"if (new Uint32Array(memory.buffer, glue.jobsYieldAddress(), 1)[0] !== 1) "
+			"throw new Error('yield word is not set');",
+			"yield-set.js", &error) ||
 		!WaitUntil([&] { return host.worker_yields() > yields_before; }, 2000)) {
 		std::fprintf(stderr, "yield word did not wake and yield the job workers\n");
 		return 1;
 	}
 	if (!host.RunScript(
-			"if (new Uint32Array(memory.buffer, glue.jobsYieldAddress(), 1)[0] !== 1) "
-			"throw new Error('yield word is not set');",
-			"yield-set.js", &error) ||
-		!host.SetJobWorkersYielded(false) ||
-		!host.RunScript(
+			"if (__null3dHost.setJobWorkersYielded(false) !== true) "
+			"throw new Error('yield clear hook failed');\n"
 			"if (new Uint32Array(memory.buffer, glue.jobsYieldAddress(), 1)[0] !== 0) "
 			"throw new Error('yield word is not cleared');",
 			"yield-clear.js", &error)) {
-		std::fprintf(stderr, "yield word check failed: %s\n", error.c_str());
+		std::fprintf(stderr, "yield clear check failed: %s\n", error.c_str());
 		return 1;
 	}
+	// Let the workers stop yielding and block again before the control-block stop must wake them.
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
 
 	const uint32_t started = host.worker_threads_started();
 	if (started != 9) {
 		std::fprintf(stderr, "job control started at %u threads, expected 9\n", started);
 		return 1;
 	}
-	if (!host.StopJobWorkersThroughControlBlock() ||
+	if (!host.RunScript(
+			"if (__null3dHost.stopJobWorkersThroughControlBlock() !== true) "
+			"throw new Error('stop hook failed');",
+			"control-stop.js", &error) ||
 		!WaitUntil([&] { return host.worker_threads_exited() == started; }, 2000)) {
-		std::fprintf(stderr, "control-block stop did not end the job workers\n");
+		std::fprintf(stderr, "control-block stop did not end the job workers: %s\n", error.c_str());
 		return 1;
 	}
 	if (!host.RunScript("glue.destroyEngine();", "job-control-destroy.js", &error) ||

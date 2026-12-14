@@ -253,17 +253,28 @@ bool HeadlessPlatform::ReadAssetRange(
 		SetError(error, "asset range offset is out of range");
 		return false;
 	}
-	std::ifstream file(resolved, std::ios::binary);
+	std::ifstream file(resolved, std::ios::binary | std::ios::ate);
 	if (!file) {
 		SetError(error, "cannot open asset " + path);
 		return false;
 	}
+	const std::streampos end = file.tellg();
+	if (end < 0) {
+		SetError(error, "cannot read the size of asset " + path);
+		return false;
+	}
+	const uint64_t file_size = static_cast<uint64_t>(end);
+	if (offset > file_size) {
+		SetError(error, "asset range starts past the end of " + path);
+		return false;
+	}
+	bytes->clear();
+	if (offset == file_size || length == 0) return true;
 	file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
 	if (!file) {
 		SetError(error, "cannot seek in asset " + path);
 		return false;
 	}
-	bytes->clear();
 	std::array<char, READ_CHUNK> buffer{};
 	uint64_t remaining = length;
 	while (remaining > 0 && file) {

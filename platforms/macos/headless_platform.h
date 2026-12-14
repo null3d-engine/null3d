@@ -18,6 +18,7 @@ namespace null3d::host {
 
 struct HeadlessPlatformOptions {
 	// Folder that web-style asset paths resolve from. An empty value uses the current directory.
+	// Paths below it reject `..` components; this test platform does not resolve symlinks.
 	std::string asset_root;
 	// Display refresh period in milliseconds.
 	double display_interval_ms = 1000.0 / 60.0;

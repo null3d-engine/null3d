@@ -31,6 +31,79 @@ std::string ExceptionText(JSContextRef context, JSValueRef exception) {
 	return text;
 }
 
+JSValueRef HostSetJobWorkersYielded(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	Host* host = Host::Current();
+	if (host == nullptr) return ThrowError(context, exception, "the null3D host is not active");
+	const bool yielded = argc > 0 && JSValueToBoolean(context, argv[0]);
+	return JSValueMakeBoolean(context, host->SetJobWorkersYielded(yielded));
+}
+
+JSValueRef HostStopJobWorkersThroughControlBlock(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	Host* host = Host::Current();
+	if (host == nullptr) return ThrowError(context, exception, "the null3D host is not active");
+	return JSValueMakeBoolean(context, host->StopJobWorkersThroughControlBlock());
+}
+
+JSValueRef HostWakeJobWorkers(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	Host* host = Host::Current();
+	if (host == nullptr) return ThrowError(context, exception, "the null3D host is not active");
+	host->WakeJobWorkers();
+	return JSValueMakeUndefined(context);
+}
+
+bool InstallHostControls(JSContextRef context, JSObjectRef global, JSValueRef* exception) {
+	JSObjectRef controls = JSObjectMake(context, nullptr, nullptr);
+	if (controls == nullptr) {
+		ThrowError(context, exception, "cannot create the native host controls");
+		return false;
+	}
+	const struct {
+		const char* name;
+		JSObjectCallAsFunctionCallback callback;
+	} entries[] = {
+		{"setJobWorkersYielded", &HostSetJobWorkersYielded},
+		{"stopJobWorkersThroughControlBlock", &HostStopJobWorkersThroughControlBlock},
+		{"wakeJobWorkers", &HostWakeJobWorkers},
+	};
+	for (const auto& entry : entries) {
+		JSStringRef key = JSStringCreateWithUTF8CString(entry.name);
+		if (key == nullptr) {
+			ThrowError(context, exception, "cannot make a native host control name");
+			return false;
+		}
+		JSObjectRef function =
+			JSObjectMakeFunctionWithCallback(context, key, entry.callback);
+		if (function == nullptr) {
+			JSStringRelease(key);
+			ThrowError(
+				context, exception,
+				std::string("cannot make the native host control ") + entry.name);
+			return false;
+		}
+		JSObjectSetProperty(
+			context, controls, key, function, kJSPropertyAttributeNone, exception);
+		JSStringRelease(key);
+		if (exception != nullptr && *exception != nullptr) return false;
+	}
+	return SetJsProperty(context, global, "__null3dHost", controls, exception);
+}
+
 } // namespace
 
 extern "C" double Null3dHostNowCallback() {
@@ -124,6 +197,10 @@ bool Host::Initialize(std::string* error) {
 	}
 	if (!SetJsProperty(context_, global, "memory", memory_object, &exception)) {
 		return fail("cannot bind the memory object: " + ExceptionText(context_, exception));
+	}
+	exception = nullptr;
+	if (!InstallHostControls(context_, global, &exception)) {
+		return fail("cannot bind the native host controls: " + ExceptionText(context_, exception));
 	}
 	return true;
 }

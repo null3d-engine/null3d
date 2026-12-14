@@ -70,6 +70,7 @@ enum class InputEventType : uint32_t {
 
 struct InputEvent {
 	InputEventType type = InputEventType::PointerMove;
+	uint32_t frame = 0;
 	float x = 0;
 	float y = 0;
 	uint32_t code = 0;
@@ -137,7 +138,8 @@ public:
 		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
 		std::string* error) = 0;
 
-	// Image decode: decode image bytes away from the JavaScript thread, then call done.
+	// Image decode: decode image bytes away from the JavaScript thread when a decoder exists, then
+	// call done. A platform without a decoder may call done inline with an error.
 	virtual void DecodeImage(std::vector<uint8_t> bytes, ImageDecodeCallback done) = 0;
 
 	// Helper thread: runs entry on a new thread. Returns a joinable thread, or a non-joinable thread

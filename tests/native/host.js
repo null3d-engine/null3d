@@ -72,6 +72,30 @@ check(
 	descriptor !== undefined && 'value' in descriptor && descriptor.get === undefined,
 	'memory.buffer is not a plain data property',
 );
+const hostHooks = globalThis.__null3dHost;
+check(
+	hostHooks !== null && typeof hostHooks === 'object',
+	'the native host hook object is missing',
+);
+for (const name of [
+	'setJobWorkersYielded',
+	'stopJobWorkersThroughControlBlock',
+	'wakeJobWorkers',
+]) {
+	check(typeof hostHooks[name] === 'function', `__null3dHost.${name} is not a function`);
+}
+check(
+	hostHooks.setJobWorkersYielded(true) === false,
+	'the yield hook succeeded before an engine existed',
+);
+check(
+	hostHooks.stopJobWorkersThroughControlBlock() === false,
+	'the stop hook succeeded before an engine existed',
+);
+check(
+	hostHooks.wakeJobWorkers() === undefined,
+	'the wake hook did not return undefined before an engine existed',
+);
 
 const version = glue.engineVersion();
 check(typeof version === 'string' && version.length > 0, `engineVersion returned ${version}`);
