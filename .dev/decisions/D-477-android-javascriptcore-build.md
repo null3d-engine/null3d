@@ -1,8 +1,9 @@
 # D-477: The Android app ships a JavaScriptCore that null3D builds from WebKit's own release
 
-Status: proposed, and it waits for a review. Built: the build script, the test apps and the alignment
-check. Not built yet: the CI build, the published library and the notices file. The rule's speed test
-against 294992 has not run, and neither have phones. Figures marked "not final" need another run.
+Status: proposed, and it waits for a review. Built: the build script, the test apps, the alignment
+check, the notices generator, the source-offer template and the build manifest. Not built yet: the
+CI build and the published library. The rule's speed test against 294992 has not run, and neither
+have phones. Figures marked "not final" need another run.
 
 Summary: The Android app should ship `libjsc.so` built from the WebKitGTK 2.54.5 source, for 64-bit
 processors and Android 10 or later. Of four builds, it is the only one that runs on 16 KB memory
@@ -49,7 +50,7 @@ compiled from WebKit's own release.
 | Load segments at 16 KB, x86_64 | None of three | All three | All four | All three |
 | Processors | arm64, x86_64, armv7, x86 | The same four | arm64, x86_64 | arm64, x86_64 |
 | Oldest Android | 4.1 in its manifest | 7.0 | 9 | 10, set by our script |
-| arm64 library | 19.9 MB | 10.2 MB, without `Intl` | 49.2 MB | 37.3 MB |
+| arm64 library | 19.9 MB | 10.2 MB, without `Intl` | 49.2 MB | 37.3 MB, `Intl` with English-only locale data |
 | arm64 library after gzip | 7.5 MB | 3.5 MB | 18.2 MB | 13.3 MB |
 | JIT tiers in the build | Baseline | Baseline | Baseline, DFG, FTL | Baseline, DFG, FTL |
 
@@ -57,20 +58,23 @@ The date in the Maven version is not the date of its engine. Its
 [build settings](https://github.com/react-native-community/jsc-android-buildscripts) name WebKitGTK
 2.26.4, which came before 2.36.3.
 
+The WebKitGTK build links ICU 79.1 with `scripts/icu-data-filter.json`, which keeps English locale
+data only. `Intl` is present; other locales are not.
+
 ### What runs
 
 | | 294992 | Maven 2026004.0.1 | Bun 1.3.14's WebKit | WebKitGTK 2.54.5 |
 | --- | --- | --- | --- | --- |
-| Starts with 4 KB pages, not final | Yes | Yes | Yes, and aborts when it frees the context | Yes |
+| Starts with 4 KB pages, not final | Yes* | Yes | Yes, and aborts when it frees the context* | Yes |
 | Starts with 16 KB pages | **No, every run crashes** | Yes | As above | Yes |
-| Memory bridge, checks passed | 14 of 14, with 4 KB pages, not final | **8 of 14** | None, it aborts | 14 of 14 |
-| null3D's own bundle, not rewritten | Runs | **Syntax error** | Runs | Runs |
-| `SharedArrayBuffer`, `Atomics` | Yes | **Neither** | Yes | Yes |
-| `WeakRef`, `BigInt64Array` | Yes | **Neither** | Yes | Yes |
-| `?.`, `??`, class fields | Yes | **None** | Yes | Yes |
-| `WebAssembly` | No | No | Yes | Yes, shared memory too |
-| `Atomics.waitAsync` | No | No | No | No |
-| ES modules through the C API | No | No | No | No |
+| Memory bridge, checks passed | 14 of 14, with 4 KB pages, not final* | **8 of 14** | None, it aborts | 14 of 14 |
+| null3D's own bundle, not rewritten | Runs* | **Syntax error** | Runs* | Runs |
+| `SharedArrayBuffer`, `Atomics` | Yes* | **Neither** | Yes* | Yes, when the host sets `JSC_useSharedArrayBuffer=true` |
+| `WeakRef`, `BigInt64Array` | Yes* | **Neither** | Yes* | Yes |
+| `?.`, `??`, class fields | Yes* | **None** | Yes* | Yes |
+| `WebAssembly` | No* | No | Yes* | Yes, with shared memory when that option is set |
+| `Atomics.waitAsync` | No* | No | No* | No |
+| ES modules through the C API | No* | No | No* | No |
 
 - **294992 crashes by its own check.** Android runs the app in its 16 KB compatibility mode, and that
   mode moves the library by 4 KB. One block of the engine's settings must start on a page boundary, and
@@ -82,13 +86,24 @@ The date in the Maven version is not the date of its engine. Its
   it frees strings against the wrong thread's table and aborts. WebKit's own file takes the lock.
 - **No build loads a module through the C API.** A script with `export` is a syntax error, and
   `import()` rejects. The app keeps its one-script bundle, as the plan says.
+- **The saved 16 KB probe files cover only Maven and WebKitGTK.** The probe runs of 294992 and Bun's
+  fork crash on 16 KB pages, and Bun's probe cannot save a result because freeing the context aborts.
+  The cells marked `*` rest on one unkept 4 KB round. The 4 KB result file is named below.
+- **WebAssembly is proven at the API level only.** With `ENABLE_WEBASSEMBLY=ON`, the WebKitGTK probe
+  makes the global, runs a tiny add module, grows memory and makes shared memory. Shared memory and
+  the JavaScript-visible `SharedArrayBuffer` need `JSC_useSharedArrayBuffer=true`, which the probe
+  and the Android bridge set; WebKit 2.54.5 defaults it to false. `Atomics.waitAsync` is absent; the
+  engine has a message-based fallback in `packages/engine/src/shared/wake.ts`. Nobody has run
+  null3D's own WebAssembly files or a worker threads test on this build yet.
+- **The WebKitGTK library exports only the public C API.** `scripts/jsc-api.map` lists the 118
+  functions and data defined by the eight public headers that `build-webkit.sh` copies.
+  `scripts/check-exports.ts` fails if the library exports any other symbol or misses one.
 
 ### Speed
 
 **All times here are not final.** They come from an emulator on a Mac with an Apple M5 Max that
 other builds kept busy, so the spread is wide. They compare the builds with each other, and say nothing
-about a phone. Each cell gives the median of three runs, then the lowest and the highest. The
-repository was at `efe05b351` with the changes that came with this record.
+about a phone. Each cell gives the median of three runs, then the lowest and the highest.
 
 ```sh
 bun scripts/run.ts pages-16k --repeats 3 --tests probe,bridge,replay
@@ -96,6 +111,13 @@ bun scripts/run.ts pages-16k --repeats 3 --tests probe,bridge,replay
 
 The emulator had Android 16, arm64 and 16 KB pages. The host's load was 9 to 34. 294992 has no column,
 because it crashed in all 18 of its runs.
+
+The replay and scene columns ran the `es2017` bundles. On Maven and 294992, `scripts/stand-ins.js`
+supplies the library functions that the engine lacks: `WeakRef` is a strong wrapper, `FinalizationRegistry`
+does nothing, and `Atomics` calls are plain reads and writes. Those changes alter memory and concurrency
+behaviour, so the Maven and 294992 speed columns are not the same code as the newer builds. Bun and
+WebKitGTK keep their own functions, because a stand-in only replaces a missing one. The memory bridge
+runs get no stand-ins.
 
 | With the JIT | Maven 2026004.0.1 | Bun 1.3.14's WebKit | WebKitGTK 2.54.5 |
 | --- | ---: | ---: | ---: |
@@ -120,26 +142,39 @@ because it crashed in all 18 of its runs.
 - **The scene benchmark ran once for each build, and that is not final.** With the JIT, WebKitGTK
   2.54.5 took 0.58 ms for a scene update, Bun's fork 0.45 ms and the Maven build 1.07 ms. All gave the
   same checksums. `results/pages-16k-first.json` holds that run.
+- **The 4 KB speed comparison has not run.** `results/pages-4k.json` does not exist in the branch yet.
+  The comparison must run on a quiet Mac with `bun scripts/run.ts pages-4k --repeats 5`, and its
+  replay and scene medians, with the JIT on and off, judge the rule against 294992. Until then the
+  choice stays proposed.
 
 ## What is not measured
 
 - **The speed against 294992.** It starts on 4 KB pages alone, and the repeated runs on a 4 KB
   emulator have not run. The rule asks for this, so the choice stays proposed until they do.
 - **The results for 4 KB pages above are not final.** Each comes from one round whose file was not
-  kept. They cover the start, the bridge's 14 checks and the features of 294992.
+  kept. They cover the start, the bridge's 14 checks, and the features of 294992 and Bun's fork.
+- **The engine's WebAssembly modules and threads.** Only a small add module, memory growth and a
+  shared memory object have run on the WebKitGTK build.
 - **Anything that only a phone shows.** An emulator on a Mac runs arm64 code on the Mac's own cores.
   It shows that code loads, runs and gives the right answers. It cannot show a phone's speed, heat or
   memory limits. It cannot show whether a phone maker's kernel lets the JIT write machine code, or how
   a real phone with 16 KB pages acts.
-- **The x86_64 library.** It builds and its alignment passes. No device has run it.
-- **`libnull3d_core.so`.** It does not exist yet, so its alignment is not checked. Dawn's arm64
-  library passes. Its x86_64 library is not checked.
+- **The x86_64 library.** It builds and its alignment passes. `engines.gradle` builds the test apps
+  for `arm64-v8a` only, so no APK includes the x86_64 library and no device or emulator has run it.
+- **`libnull3d_native.so`.** It is not part of this comparison, so its alignment is not checked yet.
+  Dawn's arm64 library passes. Its x86_64 library is not checked.
 - **A small difference in the Maven build.** The check totals of two replay modes are lower by 60
   than on the other builds. The cause is not known.
+- **Byte reproducibility.** The build maps builder paths out of the library and records its inputs
+  and tools in `build-manifest.json`. The same inputs in another directory have not been built twice
+  yet, so no hash repeat is claimed.
 
 ## Look
 
-The four builds run the same null3D code, and no picture depends on the choice.
+This comparison drew no picture. It ran the probe, the memory bridge, the replay and the scene
+benchmarks, and compared the counters and checksums that those tests report. No frame was read back,
+so nothing here says that the four builds draw the same picture. The old builds also ran the
+rewritten `es2017` bundles with the stand-ins above.
 
 ## Decision
 
@@ -149,8 +184,9 @@ The four builds run the same null3D code, and no picture depends on the choice.
 The other builds fail the rule:
 
 - **Maven 2026004.0.1** runs neither null3D's bundle nor six of the 14 bridge checks. Its source is
-  public, but one person makes almost all of it, and its maintainers have an open draft that moves to
-  Bun's WebKit.
+  public, but one contributor makes almost all of it (201 contributions, against 42 from the next).
+  Its maintainers have an open pull request, #187, that moves to Bun's WebKit, and an open draft
+  pull request, #189, that tests an upgrade.
 - **294992** breaks Google Play's rule and crashes on 16 KB pages. A new build of its source could fix
   the alignment, and the engine would stay at 2022's, without WebAssembly or the two faster JIT tiers.
 - **Bun's fork** aborts when the app frees the engine, and on the memory bridge. It needs Android 9,
@@ -158,6 +194,31 @@ The other builds fail the rule:
 
 WebKitGTK has had six stable 2.54 releases in three months. WebKit's own source holds the code for
 Android, and one small patch adds a file that its build leaves out.
+
+## Build and provenance
+
+- **The build script pins its inputs.** WebKitGTK 2.54.5, ICU 79.1 source and data, the patch, the
+  ICU filter and the API export map each carry a SHA-256. A marker records the hash of those inputs.
+  A missing marker or a changed input re-extracts every source and removes old build products, so a
+  stale or partly patched tree cannot be reused.
+- **Builder paths stay out of the library.** The C and C++ flags map the worktree, NDK and repository
+  prefixes to `/webkit`, `/ndk` and `/jsc-choice` with `-ffile-prefix-map` and `-fmacro-prefix-map`.
+  The library has no builder path strings.
+- **The build writes `build-manifest.json`** beside the libraries. It records the pinned inputs,
+  flags, API level, ABI list, NDK, Clang, CMake, Ninja and host tool versions, and the size and
+  SHA-256 of each output.
+- **The build writes `NOTICES.txt` and `SOURCE-OFFER.txt`** beside the libraries. The notices list
+  every linked component and include its licence text. The source offer gives the exact source,
+  pinned hashes, app-term wording, and the steps to rebuild and re-sign an APK with a changed
+  library.
+- **The build checks its output.** `check-alignment.ts` checks each library and APK, and
+  `check-exports.ts` checks the C API symbols. A unit test in `bench/lib/check-alignment.test.ts`
+  feeds the checker aligned, unaligned, incongruent and unsealed fixtures.
+- **The library stays replaceable.** The app loads `libjsc.so` as a shared library with that SONAME.
+  It is never linked into `libnull3d_native.so`.
+- **Repeat builds.** The build has not yet been repeated in a second directory. When it is, this
+  record states whether the SHA-256 repeats. If bytes change between builds, CI will build once and
+  publish the artifact and its SHA-256, and a local rebuild will have its own hash.
 
 ## Consequences
 
@@ -170,19 +231,28 @@ Android, and one small patch adds a file that its build leaves out.
 - **The licences bring duties.** This is a reading of the licence texts, not legal advice.
   - JavaScriptCore mixes BSD code with code under the LGPL, version 2 or later. An app that ships it
     must say that it uses the library, and include the LGPL text and the copyright notices.
-  - The exact source must be available to whoever gets the app: the WebKit release, our patch and the
-    build script.
+  - The exact source must be available to whoever gets the app: the WebKit release, our patch, the
+    build script and the build controls.
   - The library must stay a shared library that a user can replace, so never link it into
-    `libnull3d_core.so`. The app's terms must allow that change, and reverse engineering to debug it.
-  - The library also holds ICU, under the Unicode licence, and smaller parts such as simdutf, dtoa and
-    dragonbox. Their notices go in the app too. WebKit keeps each text beside its code.
-  - These duties pass to each developer who publishes a null3D app, so the build must make the notices
-    file for them.
+    `libnull3d_native.so`. The app's terms must allow that change, and reverse engineering to debug
+    it. On Android the library sits in a signed APK, so app developers also need documented steps to
+    rebuild and re-sign an APK with a changed library.
+  - The full linked set is not only JavaScriptCore. It includes WTF, bmalloc and libpas, ICU under
+    the Unicode licence, the ARM64 Binja disassembler, Zydis and Zycore, simdutf, fast_float,
+    double-conversion, Dragonbox, SIMDe, the LLVM profiling headers, the libc++ headers and the
+    Android NDK runtime (libc++, libc++abi, compiler-rt and libatomic). The build writes their texts
+    to `NOTICES.txt`, and the source offer is in `SOURCE-OFFER.txt`.
+  - These duties pass to each developer who publishes a null3D app, so the build makes both files
+    for them. `scripts/notices.ts` stops the build if a licence file is missing.
 - **A deallocator must not wait for a lock that the JavaScript thread holds.** The spike's bridge
   broke this, and one run on this build stopped for good. The collector's thread waited for the
   bridge's lock, and the JavaScript thread waited for the collector.
 
-  The bridge now lists a dropped buffer and frees it later. After that, 40 of 40 runs passed all 14 checks, half of them with the JIT
-  (`results/bridge-16k-soak.json`).
-- **The [native port plan](../native-port.md) says that the app has no WebAssembly.** That holds for
-  294992. This build has it, so the plan needs a change if the choice stands.
+  The bridge now links a dropped buffer into a list without allocating, and every bridge function
+  drains that list on entry on the JavaScript thread. After the lock fix, 40 of 40 runs passed all
+  14 checks, half of them with the JIT (`results/bridge-16k-soak.json`). The macOS host build passes
+  all 14 checks with the deferred-list change; the Android soak has not run again with it.
+- **The [native port plan](../native-port.md) now matches this record.** Section 2.3 says that the
+  proposed engine has WebAssembly, with the option needed for shared memory, and that the engine's
+  own modules and threads are untested. Section 6 records the proposal, the build checks and the
+  x86_64 status. D-475 records the same WebAssembly condition.

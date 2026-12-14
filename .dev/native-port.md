@@ -17,7 +17,7 @@ every WebGPU call become native. Native services replace those of the browser:
 
 | Service | Web | Android | iOS, later |
 | --- | --- | --- | --- |
-| JavaScript runtime | The browser's engine | JavaScriptCore with its JIT, from one of the two builds in section 6 | The system's JavaScriptCore, no JIT |
+| JavaScript runtime | The browser's engine | JavaScriptCore with its JIT, from the build that D-477 proposes and section 6 describes | The system's JavaScriptCore, no JIT |
 | Core | WebAssembly, threaded or single | Rust shared library | Rust static library |
 | WebGPU | The browser's | Dawn on Vulkan | Dawn on Metal |
 | Memory | `WebAssembly.Memory` | ArrayBuffer over native memory, no copy | The same |
@@ -72,15 +72,24 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 
 ### 2.3 What does not carry over by itself
 
-- **WebAssembly.** `jsc-android` 294992 has no `WebAssembly` global. The engine's own modules have
-  Rust, C or C++ sources, so they build as native code: terrain, wind, splats, sound, and the
-  decoders of section 6. A developer's package has no such source in the project. Rapier, which the
-  physics guide shows, is one.
+- **WebAssembly.** The `jsc-android` 294992 build has no `WebAssembly` global. The build that
+  [D-477](decisions/D-477-android-javascriptcore-build.md) proposes, WebKitGTK 2.54.5, enables
+  `WebAssembly` and the JIT. Its probe runs a small module, grows memory and makes shared memory
+  when the host sets `JSC_useSharedArrayBuffer=true`, which is off by default. `Atomics.waitAsync`
+  is absent, and the engine has a message-based fallback in `packages/engine/src/shared/wake.ts`.
 
-  The options are a native build of each popular package, or a tool that turns WebAssembly into C
-  that the Android build compiles. The second would keep the promise for every package, so A3 tries
-  it first. The tool must also find WebAssembly that a package keeps inside its JavaScript, as
-  Rapier's `-compat` package does. The app must answer the package's calls to the `WebAssembly` API.
+  Nobody has run the engine's own WebAssembly modules or a threads test on this build yet. A3
+  tests both before it relies on them. The engine's own modules have Rust, C or C++ sources, so
+  they can also build as native code: terrain, wind, splats, sound, and the decoders of section 6.
+  A developer's package has no such source in the project. Rapier, which the physics guide shows,
+  is one.
+
+  If the proposed engine cannot run the engine's modules, or a developer package needs another
+  path, the options are a native build of each popular package, or a tool that turns WebAssembly
+  into C that the Android build compiles. The second would keep the promise for every package, so
+  A3 tries it first. The tool must also find WebAssembly that a package keeps inside its
+  JavaScript, as Rapier's `-compat` package does. The app must answer the package's calls to the
+  `WebAssembly` API.
 - **HTML UI.** An Android app has no page. Messages between the page and the sketch keep their names
   and shapes, so native UI can answer them. The game template needs this, because it shows its score
   from `src/page.ts`.
@@ -99,7 +108,7 @@ of an object that a group already holds, so the first run on a phone can still f
 | Browser call | Who uses it | Who supplies it on a native platform | Milestone |
 | --- | --- | --- | --- |
 | WebGPU objects: `navigator.gpu` and what it gives | The engine's renderer and device checks | The shared host, over Dawn | A1 |
-| WebAssembly: `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons | Nobody: native code replaces each module | A1 for the core and Creek's decoders, A3 for the rest |
+| WebAssembly: `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons | The proposed JavaScriptCore build, with shared memory when the host sets `JSC_useSharedArrayBuffer=true`. The engine's modules and threads are untested there. Native code replaces a module where that test needs it | A1 tests the core's modules; A3 decides the rest |
 | Frame clock: `requestAnimationFrame` | The draw loops, page code and sound | The platform's frame clock | A1 |
 | Timers: `setTimeout`, `setInterval`, `queueMicrotask` | All parts | The shared host | A1 |
 | Log and clock: `console`, `performance` | All parts | The shared host, with the platform's log and clock | A1 |
@@ -252,12 +261,12 @@ the iOS simulator and macOS. The build checks the SHA-256 of every archive, and 
 in a shared cache.
 
 ```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo ndk -t arm64-v8a -t x86_64 \
   -o platforms/android/lib/src/main/jniLibs build --release -p null3d-native
 ```
 
-- The Android library holds `libnull3d_core.so`, `libwebgpu_dawn.so`, `libjsc.so`, and the
+- The Android library holds `libnull3d_native.so`, `libwebgpu_dawn.so`, `libjsc.so`, and the
   shared host with its JNI layer.
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
   [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
@@ -266,24 +275,25 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
 
 ### The JavaScript engine build
 
-Two builds of JavaScriptCore can supply `libjsc.so`, and the choice between them is open. The spikes
-used the first. Its figures do not carry over to the second.
+[D-477](decisions/D-477-android-javascriptcore-build.md) proposes that apps ship `libjsc.so` built
+from WebKitGTK 2.54.5 by `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The proposal waits
+for its review and for the 4 KB speed test against 294992 in the record's rule. The spikes used
+`jsc-android` 294992, which fails Google Play's rule for 16 KB memory pages and crashes on such a
+device.
 
-| | `jsc-android` 294992 | `io.github.react-native-community:jsc-android:2026004.0.1` |
-| --- | --- | --- |
-| Load segments aligned to 16 KB, arm64 | One of three | All three |
-| Load segments aligned to 16 KB, x86_64 | None of three | All three |
-| Size of the arm64 library | 19.9 MB | 10.2 MB |
-| Call that wraps memory without a copy | Present, and it works on the emulator | Present, not run |
-| JIT and speed | Measured on phones | Not measured |
+[D-477](decisions/D-477-android-javascriptcore-build.md) compares four builds: `jsc-android`
+294992, the Maven package `io.github.react-native-community:jsc-android:2026004.0.1`, the WebKit
+fork that Bun 1.3.14 ships, and null3D's own WebKitGTK 2.54.5 build. Only WebKitGTK 2.54.5 passes
+all 14 memory bridge checks on a 16 KB emulator and exports only the public C API. Its arm64
+library is 37.3 MB, 13.3 MB after gzip, with English-only ICU locale data and the JIT tiers.
 
-Google Play requires [support for 16 KB memory pages](https://developer.android.com/guide/practices/page-sizes)
-from each app that targets Android 15 or later, and it sets a date after which it refuses updates
-without it. The first build fails that rule, and the second meets the alignment part.
+The build script pins every download's SHA-256, maps builder paths out of the library, writes a
+build manifest, the notices and the source offer, and checks the export list and 16 KB alignment.
+CI must build the library once and publish it with its SHA-256. Its licences put duties on every app
+that ships it, which D-477 records.
 
-The second build becomes the choice if its JIT runs, the memory bridge works on it, and it repeats
-the spikes' speed. This choice comes first in A1, because every later figure depends on it. A check
-in CI then refuses an app that holds an unaligned library.
+A check refuses an app that holds an unaligned library. The Gradle settings build the test apps for
+arm64 only. The x86_64 library is built and checked for alignment, but no device has run it.
 
 ### The decoders
 

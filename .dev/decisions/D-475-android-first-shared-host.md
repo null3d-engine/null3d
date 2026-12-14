@@ -21,7 +21,7 @@ needs, and one null3D project must build for the web and for each native platfor
 | --- | --- | --- | --- |
 | Dawn, pinned release | Prebuilt, Vulkan | Prebuilt, Metal | Prebuilt, Metal |
 | JavaScript JIT in an app | Yes | No | Yes, with the `allow-jit` entitlement |
-| `WebAssembly` in the JavaScript engine | No | Not measured | Yes |
+| `WebAssembly` in the JavaScript engine | No in 294992; the proposed build has it, with shared memory behind a host option | Not measured | Yes |
 | The recorded commands on Dawn | Emulator, Galaxy S24 and S24+, no validation error | iPad and simulator, no validation error | Not run |
 | The picture read back from them | Solid black on all three | Solid black on the simulator, empty on the iPad | Not run |
 
@@ -62,6 +62,9 @@ Rejected:
 
 - [The native port plan](../native-port.md) holds the layout, the project's shape, the milestones and
   the device table.
-- `jsc-android` runs no WebAssembly, so each such part of the engine needs a native build. A
-  developer's WebAssembly package needs an answer too, which the plan's A3 gives.
+- `jsc-android` 294992 runs no WebAssembly, so the current spikes need a native build for each such
+  part. The build that D-477 proposes enables WebAssembly, with shared memory only when the host
+  sets `JSC_useSharedArrayBuffer=true`. No engine module or threads test has run on it yet, so the
+  plan's A3 tests that before it changes the native builds. A developer's WebAssembly package needs
+  an answer too, which A3 gives.
 - A browser global in engine code needs a place in the host interface, so CI gets a check for it.

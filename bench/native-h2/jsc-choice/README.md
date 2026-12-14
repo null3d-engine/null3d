@@ -28,7 +28,9 @@ together.
 ## Build and run
 
 The scripts need Bun, JDK 17, the Android SDK with CMake 3.22.1, and NDK 28.2.13676358.
-`build-webkit.sh` also needs the host's Perl, Python 3, Ruby and gperf.
+`build-webkit.sh` also needs the host's Perl, Python 3, Ruby, gperf and zipalign. It writes
+`engines/webkit2545/build-manifest.json`, `NOTICES.txt` and `SOURCE-OFFER.txt` beside the built
+libraries, and checks each library's 16 KB alignment and exported C API symbols.
 
 ```sh
 bun run shaders
@@ -56,13 +58,27 @@ prints 16384.
 This command checks any library or APK against Google Play's rule for 16 KB pages:
 
 ```sh
-bun scripts/check-alignment.ts <file.so | file.apk> ...
+bun scripts/check-alignment.ts <file.so | file.apk | file.aab> ...
+```
+
+For an app bundle, pass every split APK, because native libraries can sit in more than one split.
+An AAB is checked inside the archive, and every split APK that bundletool makes from it still needs
+a check. The checker reads zip directories itself, so it needs no `unzip`. It needs `zipalign`
+from the newest installed Android build-tools for APK offset checks.
+
+This command checks that a built library exports exactly the public C API symbols:
+
+```sh
+bun scripts/check-exports.ts --library <libjsc.so> --headers <include/JavaScriptCore>
 ```
 
 ## The built library
 
 `build-webkit.sh` writes `engines/webkit2545/jniLibs/<abi>/libjsc.so`. The libraries that gave the
-results have these hashes. Nobody has checked yet that a second build gives the same bytes.
+results have these hashes. The build maps builder paths out of the library with prefix maps and
+writes `engines/webkit2545/build-manifest.json`. A second build in another directory has not been
+compared yet. The test apps build for arm64 only; the x86_64 library is built and alignment-checked,
+but no device or emulator has run it.
 
 | Processor | SHA-256 |
 | --- | --- |
@@ -79,8 +95,16 @@ All of them come from an emulator with Android 16, arm64 and 16 KB pages.
 | `results/pages-16k-first.json` | One round of all six tests, then part of a second. The bridge still held its lock in every call. The second round stopped when `bridge` on `webkit2545` hung, and that run has no record |
 | `results/bridge-16k-soak.json` | 40 runs of `bridge` on `webkit2545`, after the bridge stopped holding that lock |
 
-No file exists for 4 KB pages yet. The command above writes it.
+No file exists for 4 KB pages yet. The `pages-4k` command above writes it.
 
 Each record holds one run: the engine, the JIT setting, the host's load average before the run, how
 the app ended, the medians and the checks. The file also holds the SHA-256 of each `libjsc.so`, and
 the compatibility mode that Android gave each app. `pageSizeCompat` 0 means none.
+
+## Notices and source offer
+
+`scripts/notices.ts` writes `NOTICES.txt` for the full set of components linked into `libjsc.so`,
+with each licence text, and `SOURCE-OFFER.txt` with the exact source, pinned hashes, app-term
+wording and rebuild steps. `build-webkit.sh` runs it and stops if a licence file is missing. The
+guidance is practical wording from the licence texts, not legal advice; D-477 records the duties.
+The committed output of the measured build is in `notices/`.
