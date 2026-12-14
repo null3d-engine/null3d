@@ -1,4 +1,24 @@
-12-14 19:39:09.521  2745  2878 I CREEK   : CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":298,"createBindGroupLayout":70,"createBuffer":119,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":17,"createShaderModule":149,"createTexture":98,"createView":420,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
-12-14 19:39:09.521  2745  2878 I CREEK   : CREEK_RESULT: {"record":"low","replay":"clean","repairedShaders":[],"validationErrors":0,"firstError":"","counts":"equal","ms":{"device":149.1,"calls":13720.3,"gpuWait":252426.9}}
-12-14 19:39:09.850  2745  2878 I CREEK   : CREEK_PICTURE: {"record":"low","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low.png","sha256":"fd5c57b0c69ddf2d474903e05149af47abab8f4021259434dde76454d79c99c6","colors":81362}
-12-14 19:39:09.850  2745  2878 I CREEK   : CREEK_DONE: 1
+--------- beginning of main
+12-14 23:15:22.058  2740  2830 W libc    : Access denied finding property "vendor.mesa.log"
+12-14 23:15:22.058  2740  2830 W libc    : Access denied finding property "vendor.mesa.log.file"
+12-14 23:15:22.156  2740  2830 W libc    : Access denied finding property "vendor.mesa.vk.trace.per.submit"
+12-14 23:15:22.165  2740  2830 W libc    : Access denied finding property "vendor.mesa.gallium.print.optio"
+12-14 23:15:22.165  2740  2830 W libc    : Access denied finding property "vendor.mesa.vk.trace.frame"
+12-14 23:15:22.173  2740  2830 W libc    : Access denied finding property "vendor.mesa.vk.wsi.headless.swa"
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_ADAPTER {"vendor":"google","architecture":"swiftshader","device":"SwiftShader Device (LLVM 10.0.0)","driver":"Vulkan driver version 5.0.0","backend":6,"type":3,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","texture-compression-bc","timestamp-query","indirect-first-instance","float32-filterable"]}
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED feature core-features-and-limits: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED feature texture-compression-astc: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED feature texture-compression-etc2: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED maxStorageBufferBindingSize 134217728, offered 1073741824: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED maxBufferSize 268435456, offered 1073741824: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED maxTextureDimension2D 2048, offered 8192: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED maxTextureArrayLayers 16, offered 2048: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED maxTextureDimension3D 1, offered 2048: yes
+12-14 23:15:22.309  2740  2830 I CREEK   : CREEK_NEED maxUniformBufferBindingSize 16384, offered 65536: yes
+12-14 23:15:22.894  2741  2886 W libc    : Access denied finding property "ro.hardware.chipname"
+12-14 23:15:24.243  1682  2859 W libc    : Access denied finding property "ro.hardware.chipname"
+12-14 23:16:45.831  2740  2830 I CREEK   : CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 23:16:45.831  2740  2830 I CREEK   : CREEK_RESULT: {"record":"low","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":0,"changedShaders":[],"validationErrors":0,"firstError":"","counts":"equal","ms":{"device":342.1,"calls":8185.8,"gpuWait":74582.5}}
+12-14 23:16:46.173  2740  2830 I CREEK   : CREEK_PICTURE: {"record":"low","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low.png","sha256":"fd5c57b0c69ddf2d474903e05149af47abab8f4021259434dde76454d79c99c6","colors":81362}
+12-14 23:16:46.173  2740  2830 I CREEK   : CREEK_DONE: 1

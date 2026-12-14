@@ -15,7 +15,7 @@ that made the reference.
 | Item | Value |
 | --- | --- |
 | Page | `examples/index.html?demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off` |
-| Engine | The pages and the core of `ff87d6440`, core SHA-256 `52528e20…2fde3` |
+| Engine | The pages and the core of `c6d9cf893`, core SHA-256 `0ebc8cd5…b66e3a` |
 | Frame | Creek at the Low preset, held at 1 second, 960 x 540, pixel ratio 1 |
 | Browser | Chrome 158.0.8127.109 |
 | Dawn | `binaries-158.1.0`, commit `1716e88c` |
@@ -41,16 +41,16 @@ the threshold. The tile rule refuses it, with 39 tiles past their limits.
 
 | Replay | Calls changed | Reference | Pixels past the threshold | Mean | Largest difference | Verdict |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| Emulator, SwiftShader, earlier record | None | Chrome, SwiftShader | 0.000% | 0.13 | 37 | Passes |
-| Emulator, the computer's GPU | 1 shader | Chrome, the same GPU | 0.000% | 0.005 | 22 | Passes only when one changed shader is allowed |
-| Mac program, Dawn on Metal | None | Chrome, the same GPU | 0.000% | 0.005 | 22 | Passes |
+| Emulator, SwiftShader | None | Chrome, SwiftShader | 0.000% | 0.130 | 37 | Passes |
+| Emulator, the computer's GPU | 1 shader | Chrome, the same GPU | 0.000% | 0.006 | 22 | Passes only when one changed shader is allowed |
+| Mac program, Dawn on Metal | None | Chrome, the same GPU | 0.000% | 0.002 | 14 | Passes |
 
 Each run has no validation error, and each call was made as often as the record has it. Two loads of
 the page in Chrome differ from each other as much as the second and third rows do.
 
-The SwiftShader run used an earlier record. Its core came from another commit than its reference's
-core, and the app did not yet write the engine build. That run has not been repeated. For the other two
-rows, one build made the record and the reference, and both name it.
+One build made the record and every reference, and the record and references name its commit and the
+core's SHA-256. The SwiftShader picture is `reference-software.png`, from Chrome on SwiftShader with no
+recorder.
 
 The pictures and the app's log lines of the first two rows are in `creek-frame/results/`. The emulator's screen
 shows the same picture as the saved file, without Android's message on full-screen apps.
@@ -61,20 +61,32 @@ The reference is a screenshot of the page in Chrome, with no recorder (`web/refe
 a replay, and the app holds no copy of it. On SwiftShader, the page with no recorder and Chrome's
 replay of the record give the same bytes. So the record misses nothing that the picture needs.
 
-Both the recorded page and the reference page see the same limited GPU. These pictures were each
-compared with the reference, with one change at a time:
+Both the recorded page and the reference page see the same narrowed adapter profile. These pictures
+were each compared with the reference, with one change at a time:
 
 | Picture | Pixels that differ | Verdict |
 | --- | ---: | --- |
-| The page's screen while it is recorded | 0.230% | Passes |
-| A second load of the page | 0.201% | Passes |
-| The page with the computer's whole GPU | 0.256% | Passes |
-| The page's own read-back of the held frame | 7.415% | Refused, 2 tiles with a mean of 1.09 |
+| The page's screen while it is recorded | 0.181% | Passes |
+| A second load of the page | 0.255% | Passes |
+| The page with the computer's whole GPU | 0.199% | Passes |
+| The page's own read-back of the held frame | 7.434% | Refused, 2 tiles with a mean of 1.09 |
 
-So the recorder and the limited GPU do not cause the last difference. The read-back is another draw,
-made after the page builds its GPU objects again. Two read-backs agree with each other. Why that second
-draw differs from the first is not known. The record holds the frame on the screen, so the screen is
-the reference.
+So the recorder and the narrowed profile do not cause the last difference. The read-back is another
+draw, made after the page builds its GPU objects again. Two read-backs agree with each other. Why that
+second draw differs from the first is not known. The record holds the frame on the screen, so the
+screen is the reference.
+
+A plain replay of `low` on the emulator can take the read-back picture class too. Two early emulator
+runs did: they match this reference by 7.408% and 7.410% of pixels, mean 0.081, max 35 and 38, with
+two tiles past their limits at means 1.09 and 1.03. One matches Chrome's held read-back to 0.294% of
+channels. All
+four indirect buffers and the frame uniforms are byte-identical between a run of each class; the
+four visible-instance lists hold the same entries in a different order. Pinning the bad run's exact
+lists in a copy of the record gave the ordinary picture in the macOS program and in all 8 emulator
+runs. Permuting the visible lists of the pinned record changed only 0.001-0.30% of pixels. So
+visible-instance order alone does not cause this class. After an emulator restart, more than 40
+runs of the plain record gave the ordinary class. The cause is still open; the tile limits refuse
+this class, and it is treated as a failure, not as a second valid picture.
 
 ## The changed shader
 
@@ -112,7 +124,19 @@ errors, counts, picture and changed shaders apart, and a run needs all four.
 
 The acceptance record is `low`. The culling shader appends each visible instance to a list with an
 atomic counter, and the GPU picks the order. Where two surfaces have the same depth, the order decides
-which one shows. So two correct replays differ in about 0.25% of pixels.
+which one shows. Usually two correct replays differ in about 0.1-0.3% of pixels, with a mean of
+0.002-0.006 and a largest difference near 20. Rarely one takes the read-back picture class described
+above: 7.4% of pixels differ, mean 0.08, max 35, and two tiles have means 1.09 and 1.03. The tile
+limits refuse that class. A replay must not be accepted by raising the tile limit; the class is an
+unresolved failure. On one emulator boot, the first local Appium run and one of four serial runs
+did this; more than 40 later runs after a restart did not.
+
+A raw replay of one recording that holds both drawings shows what the second drawing does. Its
+opaque pass has the same commands, pipelines, bind groups, samplers, buffers, upload bytes and
+sampled textures, including the shadow map and environment. With the four visible-instance lists
+pinned to the first drawing's bytes, the second drawing's opaque output still differs by 106,624
+of its 2,073,600 bytes, and the difference spreads through the later passes. The cause therefore
+lies below the recorded calls, not in the app's second draw or in capture read-back.
 
 `low-pinned` is a copy that fixes this order (`web/pin.mjs`). It takes the four lists of one Chrome run
 and copies them over the shader's lists after the culling pass. It adds 4 buffers, 4 uploads and 4
@@ -131,7 +155,10 @@ So the order explains the whole difference between Chrome and the program on mac
 ## What the record needs
 
 `web/needs.mjs` writes this list into the record. The app checks each feature and limit by name before
-the first call, logs each one, and stops when one is missing.
+the first call, logs each one, and stops when one is missing. The formats and draw counts are recorded
+for reference; the app does not check them separately. The four required features cover the
+compressed formats and the float render format, the remaining formats are baseline WebGPU formats,
+and the draw counts only describe the calls that the record makes.
 
 | Need | Value |
 | --- | --- |
@@ -141,11 +168,13 @@ the first call, logs each one, and stops when one is missing.
 | Uniform binding | 16,384 bytes |
 | 2D texture | 2,048 pixels, 16 layers |
 | 3D texture | 1 pixel |
-| Formats | `astc-4x4-unorm` (22 textures), `rgba8unorm` (18), `rgba16float` (17), `etc2-rgb8unorm-srgb` (12), `etc2-rgba8unorm-srgb` (8), `rgb9e5ufloat` (6), `rgba32float` (4), `depth32float` (3), `r32float` (3), `rg11b10ufloat` (2), `depth16unorm`, `rgba8unorm-srgb`, `r32uint` |
+| Formats | `astc-4x4-unorm` (22 textures), `rgba16float` (17), `rgba8unorm` (15), `etc2-rgb8unorm-srgb` (12), `etc2-rgba8unorm-srgb` (8), `rgb9e5ufloat` (6), `rgba32float` (4), `depth32float` (3), `r32float` (3), `rg11b10ufloat` (2), `depth16unorm`, `rgba8unorm-srgb`, `r32uint` |
 
-The page that is recorded sees a limited GPU: only these features, WebGPU's default sizes, and
-`rgba8unorm` as the canvas format. The engine then makes choices that both phones should run. The list
-has not been checked on a phone. The page for the reference sees the same limited GPU.
+The page that is recorded sees a narrowed adapter: only these four features, `rgba8unorm` as the
+canvas format, and the two buffer limits capped at 128 MiB and 256 MiB. The other limits stay those
+of the computer's GPU; the record's needs still fit inside WebGPU's default sizes for them. The engine
+then makes choices that both phones should run. The list has not been checked on a phone. The page
+for the reference sees the same narrowed adapter.
 
 Nothing is converted or dropped when the app loads a record. An unknown call, field, word or limit
 stops the replay. The recorder does change the form of three things:
@@ -162,7 +191,7 @@ the record has none.
 | # | Answer |
 | --- | --- |
 | 1 | The reference is a page with no recorder. On SwiftShader it equals Chrome's replay byte for byte |
-| 2 | 29 color textures that passes draw to start magenta, and the picture still passes. The depth textures and those that live only within a pass are not filled. With no draws the picture is blank. No upload has the size of the canvas. The largest is a compressed scene texture of 2,048 x 2,048 |
+| 2 | 28 color textures that passes draw to start magenta, and the picture still passes. The depth textures and those that live only within a pass are not filled. With no draws the picture is blank. No upload has the size of the canvas. The largest is a compressed scene texture of 2,048 x 2,048 |
 | 3 | The record starts when the page makes its device, so it restores no earlier result |
 | 4 | The counts by call are equal in the record and the replay. The recorder's own total before packing is not kept. The player has no skip, clamp or fallback. It adds `CopySrc` to textures only in the pass-by-pass mode. Its one repair is above |
 | 5 | There are no stand-ins. A broken shader gives 4 validation errors, and the run fails |
@@ -173,7 +202,7 @@ the record has none.
 | 10 | The comparison does not flip, resize, mask or correct. It leaves alpha out, because the canvas is opaque |
 | 11 | The picture is read from the canvas texture, which the last pass draws to. The emulator's screen shows the same picture |
 | 12 | The app deletes its old files first, and its package holds no reference. A main camera that is 3% wider is refused, and so is the next step of the page |
-| 13 | The log comes from the Android process. On the computer's GPU it names Vulkan (backend 6) and the Apple M5 Max. The SwiftShader log has lost its first lines, with the GPU's name and the list of needs, because Android's log was full. `run-android.sh` now makes the log larger, and that run has not been repeated |
+| 13 | The log comes from the Android process. On the computer's GPU it names Vulkan (backend 6) and the Apple M5 Max. On SwiftShader it names the SwiftShader device and lists every need |
 | 14 | The preset is Low at 960 x 540. Triangles are not counted, because the GPU writes the counts of the indirect draws |
 | 15 | The list of needs is above. Nothing is converted on load |
 | 16 | The limits of the claim are at the top of this note |
@@ -181,22 +210,32 @@ the record has none.
 
 `web/prove.mjs` runs the cases of rows 2, 5 to 9 and 12 on the program on macOS, and judges errors, counts
 and picture apart. All 19 checks give the right answer. `web/broken.mjs` writes the broken records for
-another device. No broken record has run on Android.
+another device. All eight ran on the emulator and were refused: no-draws by counts and a blank picture;
+one-draw-fewer by counts and two tiles; camera and culling by the picture; invalid-call by one error;
+broken-shader by four errors; unknown-call and unknown-field by the stopped replay.
 
 ## A missing object
 
-`web/smallest-draw.mjs` removes each of the 1,011 draws in turn and judges each picture. Its result is
-not in this note yet, so the size of the smallest missing object that the check refuses is not known.
+`web/smallest-draw.mjs` removes each of the 1,011 draws of `low-pinned` in turn and judges each
+picture on this computer. Of the 1,011 draws, 399 change the picture and the check refuses 211 of
+those, while 188 still pass the picture limits. The refused draw with the fewest pixels past the
+16-level threshold is the `bloom` draw at line 5569 of the pinned trace, the only draw of its pass:
+removing it changes 26,059 pixels, 4 past the threshold, largest difference 19, and the tile at
+128,224 has a mean of 1.09 against a limit of 1. The accepted draw with the most pixels past that
+threshold is the `mipmaps` draw at line 1899, in a pass of mipmap draws: removing it changes 6,314
+pixels, 127 past the threshold, largest difference 53, mean 0.024, and no tile passes its limits.
+The counts check refuses every missing draw, including the 188 that the picture limits accept,
+because the call count is different.
 
 ## Sizes
 
 | File | Bytes |
 | --- | ---: |
-| App package with `low` alone | 103,923,245 |
+| App package with `low` alone | 103,919,661 |
 | `libwebgpu_dawn.so` | 15,818,592 |
 | `libc++_shared.so` | 1,253,544 |
-| `libcreekframe.so`, the player | 383,088 |
-| `low`: calls | 9,306,332 |
+| `libcreekframe.so`, the player | 384,208 |
+| `low`: calls | 9,304,540 |
 | `low`: uploads | 67,802,268 |
 
 The package is a debug build for 64-bit ARM. Its records are stored without compression, and it holds
@@ -204,20 +243,60 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
 
 | File of `low` | SHA-256 |
 | --- | --- |
-| `trace.jsonl` | `3c1a6d8df9b423f5893ff79768adcb960088f837fede6868e32874f381723afe` |
+| `trace.jsonl` | `7a7ea9195bcc5f1247c33771a3f774434f4611bb27eb22edfae650924fb20c41` |
 | `blobs.bin` | `306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec` |
-| `reference.png` | `4fd59e6023b486f201193981ce451ec484cb0175320694d6ef08e39779c9715c` |
+| `reference.png` | `de1a620cfeee3625f058b4409b49ec497b2d39285c2b8ad26e8d5deef06699d5` |
 
 ## What a phone run needs
 
-- **Pixel 9 reference.** A picture from Chrome on a Pixel 9, on WebGPU, with the same page, limited GPU
-  and engine build. None exists. Without it the runner rejects the picture as not judged.
+- **Pixel 9 reference.** A picture from Chrome on a Pixel 9, on WebGPU, with the same page, narrowed
+  adapter profile and engine build. None exists. Without it the runner rejects the picture as not
+  judged. `web/pixel9-reference.mjs` and `web/reference-phone.html` prepare the capture through
+  BrowserStack Automate Mobile, with a preflight check of the phone's WebGPU adapter, features and
+  limits before the Creek page loads. `--dry-run` checks the account plan and device list and starts
+  no session. No cloud session has run yet.
 - **Galaxy S24 limits.** Chrome has no WebGPU there. `web/limits.mjs` sets each tile's limits from the
   difference between the emulator's and the Pixel 9's pictures, with half as much again. It has only
   been tried on two pictures from this computer's GPU. Write the file before the S24 run, and run the
   controls with it.
-- **The picture file.** The runner asks Appium to copy it out of the phone. Neither a cloud phone nor a
-  local Appium server has tried it. The judge of the file works on the emulator's files.
+- **The picture file.** The runner asks Appium to copy it out of the phone. A local Appium server with
+  `--hub` ran it on the emulator, copied the full picture out and judged it. No cloud phone has tried
+  it yet.
+
+### Getting the Pixel 9 reference
+
+The account has an Automate Mobile plan with one parallel session, and its device list includes a
+Google Pixel 9 on Android 17.0. Start nothing on BrowserStack until the reviewer accepts the current
+commits. Then:
+
+1. Build the checkout and the record's engine: `bun install && bun run build`. The script refuses a
+   checkout whose core SHA-256 differs from the record's `meta.json`.
+2. Make the dev server's certificate for `bs-local.com` with `bun run dev-cert`, or copy the
+   `target/dev-cert` folder from the main checkout. Serve HTTPS from the root checkout with
+   `NULL3D_PORT=7430 bun run dev`; HTTPS answers on port 7431.
+3. Start BrowserStack Local with the cached binary, the access key read from its file and never
+   printed, and a tunnel identifier:
+   `~/.cache/null3d/browserstack-local/BrowserStackLocal --key "$(cat ~/.browserstack)" --local-identifier creek-pixel9`.
+4. Run the capture:
+   `node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:7431 --local-id creek-pixel9 --out target/native-h2/creek-frame/pixel9/reference.png`.
+   The script opens `web/reference-phone.html?preflight` first, asks Chrome for a WebGPU adapter,
+   and checks the record's features and limits. A missing item ends the short session before the
+   Creek page loads. When the check passes, it opens the same narrowed page on a 960 x 540 canvas at
+   pixel ratio 1 twice, as two fresh loads. The page applies the adapter profile before its scripts
+   and checks the canvas backing store and display rectangle are 960 x 540 at pixel ratio 1. Each
+   load captures the canvas's own image as a PNG (`canvas.toBlob`, the canvas/screen class, not
+   `__null3dHold.pixels` or a read-back picture). The script also saves a device screenshot and a
+   `.json` with the device, Android version, Chrome version, adapter, features, limits, engine build,
+   query, method and both loads' facts. It compares the two loads with the standard judge and keeps
+   `reference.png` only when they agree. When the two loads disagree, it keeps both candidate PNGs
+   and the `.json` beside the output path and exits 1. It ends the session in every case.
+5. Check the saved `.png` and `.json`. The two loads should differ by about 0.25-0.5% of pixels; a
+   7.4% difference is the refused class above and must not be used. The runner's `sameBuild` check
+   then accepts the reference for the Pixel 9 run when its core SHA-256 matches the record.
+
+`web/pixel9-reference.mjs --dry-run` checks the credentials, plan and device list without a session.
+Chrome's local network prompt on Android can hold the page's requests; the script taps Allow on the
+device's own screen when it shows.
 
 ## Run it again
 
