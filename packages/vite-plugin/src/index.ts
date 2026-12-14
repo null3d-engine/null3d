@@ -19,8 +19,10 @@ import type {
 	DevEnvironment,
 	EnvironmentModuleNode,
 	HtmlTagDescriptor,
+	LibraryFormats,
 	Logger,
 	Plugin,
+	ResolvedConfig,
 	Rollup,
 } from 'vite';
 import {
@@ -69,6 +71,17 @@ import {
 	MaterialBuilds,
 	ModuleBuilds,
 } from './material-builds.ts';
+import {
+	classicModulePath,
+	finishNative,
+	type NativeOptions,
+	type NativeState,
+	nativeBuild,
+	nativeHooks,
+	nativeScriptHelpers,
+	resetNativeBuild,
+	transformNativeModule,
+} from './native.ts';
 import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
 import {
 	engineModule,
@@ -120,6 +133,15 @@ import {
 import { directImports, workerPreloadPlugin } from './worker-preload.ts';
 
 export type { AssetOptions } from './assets.ts';
+export type { NativeManifest, NativeOptions, NativeWasmChoice } from './native.ts';
+export {
+	DEFAULT_NATIVE_ASSET_BASE,
+	NATIVE_MANIFEST,
+	NATIVE_SKETCH_SCRIPT,
+	NATIVE_START_OPTIONS_GLOBAL,
+	NATIVE_WORKER_NAME_GLOBAL,
+	NATIVE_WORKER_SCRIPT,
+} from './native.ts';
 export { FILES_LIST, type OfflineFiles } from './offline.ts';
 export type { GpuPath, ShaderOptions } from './shader-list.ts';
 export type * from './shader-types.ts';
@@ -169,6 +191,11 @@ export interface Null3dPluginOptions {
 	 * test and benchmark pages.
 	 */
 	urlSwitches?: boolean;
+	/**
+	 * Build the project's native target: one classic script from the sketch, one for the helper
+	 * thread's worker modules, and the app assets they load. See section 2.2 of the native port plan.
+	 */
+	native?: NativeOptions;
 	/**
 	 * Options for the engine's shader set. `list` names the file of the permutation words that the
 	 * project's pages draw with, as `bunx @null3d/cli shaders record` writes it, relative to Vite's
@@ -617,11 +644,20 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let building = false;
 	/** True for a production build of pages, which gets the early script. */
 	let buildingPages = false;
+	/** The state of a build of the native target, when the plugin's options ask for one. */
+	let nativeState: NativeState | undefined;
+	const nativeApi = nativeHooks();
+	/** The resolved Vite config, which the native build's helper script build reuses. */
+	let resolvedConfig: ResolvedConfig | undefined;
+	/** True when the build is for the native target. */
+	const nativeEnabled = options.native !== undefined;
 	/**
 	 * The GPU paths whose shaders a build ships. The dev server keeps both, so a developer can test
 	 * the other path, and a build narrows the set and the project's own shaders to this.
 	 */
-	const shipped = shippedTargets(options.shaders);
+	const shipped = shippedTargets(
+		nativeEnabled ? { ...options.shaders, gpuPaths: ['webgpu'] } : options.shaders,
+	);
 	/** The early script's module, once a build of pages that imports the engine has added it. */
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
@@ -835,6 +871,22 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			const https = options.https
 				? httpsOptions(readCertificate(root, options.certDir ?? DEV_CERT_DIR), !!options.http2)
 				: undefined;
+			if (options.native) nativeState = nativeBuild(options.native, resolve(root));
+			const native = nativeState;
+			const nativeBuildOptions = native
+				? {
+						assetsInlineLimit: () => false,
+						cssCodeSplit: false,
+						modulePreload: false,
+						lib: {
+							entry: resolve(root, native.options.sketch),
+							formats: ['iife'] as LibraryFormats[],
+							name: native.name,
+							fileName: () => native.sketchScript,
+						},
+						rollupOptions: { output: { exports: 'named' as const } },
+					}
+				: {};
 			return {
 				// Development checks stay in dev builds; release builds drop them as dead code.
 				define: {
@@ -869,6 +921,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				},
 				build: {
 					assetsInlineLimit: inlineLimit(config.build?.assetsInlineLimit),
+					...nativeBuildOptions,
 				},
 				// A prebundled copy of the engine would lose the addresses of its workers and core files,
 				// and one of the sound add-on's page half the address of the mixer it loads into the
@@ -881,8 +934,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		},
 		configResolved(config) {
 			building = config.command === 'build';
-			buildingPages = building && !config.build.lib && !config.build.ssr;
+			buildingPages = building && !config.build.lib && !config.build.ssr && !nativeState;
 			root = config.root;
+			resolvedConfig = config;
+			if (nativeState) {
+				nativeState.root = config.root;
+				nativeState.define = config.define;
+				nativeState.resolveConditions = config.resolve.conditions;
+				nativeState.resolveDedupe = config.resolve.dedupe;
+			}
 			// The resolved root is where the project resolves its packages, whatever the user's
 			// config named before Vite filled it in.
 			checkPackageVersions(root);
@@ -916,6 +976,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			shaderList = undefined;
 			earlyCoreId = undefined;
 			earlyCoreSought = false;
+			if (nativeState) resetNativeBuild(nativeState);
 			if (!building) return;
 			const list = options.shaders?.list;
 			if (list !== undefined) {
@@ -925,20 +986,27 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					this.error(`null3D: ${(error as Error).message}`);
 				}
 			}
-			const missing = missingCoreFiles(root);
-			if (missing && missing.length > 0) {
-				this.error(
-					`null3D: the installed @null3d/engine lacks its WebAssembly core (${missing.join(', ')}). Reinstall the package; in a copy of the engine's source, run bun run build first.`,
-				);
+			if (!nativeState) {
+				const missing = missingCoreFiles(root);
+				if (missing && missing.length > 0) {
+					this.error(
+						`null3D: the installed @null3d/engine lacks its WebAssembly core (${missing.join(', ')}). Reinstall the package; in a copy of the engine's source, run bun run build first.`,
+					);
+				}
 			}
 		},
 		async buildEnd() {
 			fileUpdates.close();
 			await Promise.all([compiler.close(), hasher.close()]);
 		},
-		closeBundle() {
+		async closeBundle() {
 			if (narrowedFolder !== undefined) rmSync(narrowedFolder, { recursive: true, force: true });
 			narrowedFolder = undefined;
+			if (nativeState?.outDir && resolvedConfig && building) {
+				const outDir = nativeState.outDir;
+				nativeState.outDir = undefined;
+				await finishNative(nativeState, resolvedConfig, outDir);
+			}
 		},
 		// The dev server's pages import the client module of hot updates. A build of pages that
 		// imports the engine ships the early script, found from the module that imports the engine,
@@ -1068,13 +1136,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		},
 		transform: {
 			filter: {
-				id: { exclude: PACKAGE_MODULE },
-				code: { include: [WGSL_TAG, 'import.meta.url'] },
+				id: nativeEnabled ? { include: /.*/ } : { exclude: PACKAGE_MODULE },
+				code: {
+					include: nativeEnabled ? [/[\s\S]/] : [WGSL_TAG, 'import.meta.url'],
+				},
 			},
 			async handler(code, id) {
 				const file = id.split('?')[0] ?? id;
 				let out: MagicString | undefined;
-				if (SCRIPT_FILE.test(file) && WGSL_TAG.test(code)) {
+				if (!PACKAGE_MODULE.test(id) && SCRIPT_FILE.test(file) && WGSL_TAG.test(code)) {
 					const path = projectPath(root, file);
 					const tagged = await compileTaggedWgsl(
 						code,
@@ -1097,7 +1167,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (keyOf(file, path) !== undefined && tagged.shaders.length > 0)
 						hot.scripts.set(file, code);
 				}
-				if (building && code.includes('import.meta.url')) {
+				if (!nativeState && building && code.includes('import.meta.url')) {
 					for (const match of code.matchAll(SCRIPT_URL)) {
 						const start = match.index;
 						if (WORKER_BEFORE.test(code.slice(Math.max(0, start - 40), start))) continue;
@@ -1121,9 +1191,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						);
 					}
 				}
-				return out
-					? { code: out.toString(), map: out.generateMap({ hires: 'boundary' }) }
-					: undefined;
+				const result = out ? out.toString() : code;
+				if (nativeState) {
+					const changed = await transformNativeModule.call(this, nativeState, result, id);
+					if (changed) return { code: changed.code, map: { mappings: '' } };
+				}
+				return out ? { code: result, map: out.generateMap({ hires: 'boundary' }) } : undefined;
 			},
 		},
 		async hotUpdate({ type, file, modules, read, server }) {
@@ -1199,12 +1272,24 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// files, so each file's name follows its code.
 		renderChunk(code, chunk, _options, meta) {
 			const module = chunk.facadeModuleId;
-			if (!chunk.isEntry || module === null || !workerModules.has(module)) return null;
-			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
-			if (!chunks) return null;
-			const edited = new MagicString(code);
-			if (!directImports(edited, chunk.fileName, chunks)) return null;
-			return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
+			let text = code;
+			let map: ReturnType<MagicString['generateMap']> | null = null;
+			if (chunk.isEntry && module !== null && workerModules.has(module)) {
+				const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
+				if (chunks) {
+					const edited = new MagicString(code);
+					if (directImports(edited, chunk.fileName, chunks)) {
+						text = edited.toString();
+						map = edited.generateMap({ hires: true });
+					}
+				}
+			}
+			if (nativeState && chunk.isEntry)
+				return {
+					code: `${nativeScriptHelpers(nativeState.assetBase, nativeState.sketchScript)}\n${text}`,
+					map: null,
+				};
+			return map ? { code: text, map } : null;
 		},
 		// After Vite's own plugins, which add the worker builds' files and the pages to the bundle.
 		generateBundle: {
@@ -1235,6 +1320,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					workerFiles,
 					copies: moduleCopies,
 				});
+				if (nativeState) nativeState.tableFiles = [...paragraphs.tables.keys()];
 				// A worker's copied file reaches this bundle without its build's records, so a
 				// renamed entry takes the record that the worker build kept for it.
 				for (const [from, to] of paragraphs.renamed) {
@@ -1345,6 +1431,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						source: `${JSON.stringify(files, null, '\t')}\n`,
 					});
 				}
+				if (nativeState) {
+					for (const file of Object.values(bundle)) {
+						if (file.type !== 'asset' || !classicModulePath(file.fileName)) continue;
+						const source = Buffer.isBuffer(file.source) ? file.source : Buffer.from(file.source);
+						file.source = nativeApi.shaderTable(file.fileName, source);
+					}
+					nativeState.activeModules = Object.values(bundle)
+						.filter((file): file is Rollup.OutputChunk => file.type === 'chunk')
+						.flatMap((chunk) => chunk.moduleIds);
+				}
 				if (notices) this.emitFile({ type: 'asset', fileName: NOTICES_FILE, source: notices });
 			},
 		},
@@ -1356,6 +1452,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			handler(options, bundle) {
 				const outDir = options.dir;
 				if (!outDir) return;
+				if (nativeState) {
+					nativeState.outDir = outDir;
+					for (const relative of nativeState.tableFiles) {
+						const file = join(outDir, relative);
+						if (!existsSync(file)) continue;
+						const source = readFileSync(file);
+						const wrapped = nativeApi.shaderTable(relative, source);
+						if (wrapped !== source) writeFileSync(file, wrapped);
+					}
+				}
 				// The generated shader files are copied one at a time, so the build never holds the
 				// whole set of builds in memory as a bundle of assets.
 				if (copiedShaders.size > 0) {
@@ -1364,10 +1470,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					const engine = { files: copiedTables.files, bytes: copiedTables.bytes };
 					const custom = { files: 0, bytes: 0 };
 					for (const [name, copy] of copiedShaders) {
-						copyFileSync(copy.bytes, join(folder, name));
 						const counts = copy.custom ? custom : engine;
+						if (nativeState) {
+							const source = readFileSync(copy.bytes);
+							const wrapped = nativeApi.shaderCopy(name, source);
+							writeFileSync(join(folder, name), wrapped);
+							counts.bytes += wrapped.length;
+						} else {
+							copyFileSync(copy.bytes, join(folder, name));
+							counts.bytes += statSync(copy.bytes).size;
+						}
 						counts.files++;
-						counts.bytes += statSync(copy.bytes).size;
 					}
 					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
 					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
