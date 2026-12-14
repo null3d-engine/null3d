@@ -17,7 +17,12 @@ import {
 	readZipEntries,
 	readZipEntryBytes,
 } from '../lib/native-16kb';
-import { androidCxxShared, prepareDawn, writeDawnNotices } from '../lib/native-dawn';
+import {
+	androidCxxShared,
+	androidDawnOutputDir,
+	prepareDawn,
+	writeDawnNotices,
+} from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
@@ -73,7 +78,7 @@ const decoders = await buildNativeDecoders({ target: 'android', abi: ABI });
 console.log(`decoder library: ${decoders.library}`);
 const dawn = await prepareDawn('android', ABI);
 console.log(`dawn library: ${dawn.library}`);
-const dawnNoticesDir = join(ROOT, `target/native-dawn/android-${ABI}/notices`);
+const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
 const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
 const cxxShared = androidCxxShared(ABI);
 if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {

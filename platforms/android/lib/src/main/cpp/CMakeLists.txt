@@ -37,7 +37,7 @@ if(NOT DEFINED NULL3D_DAWN_LIB)
 endif()
 
 if(NOT DEFINED NULL3D_DAWN_INCLUDE)
-    set(NULL3D_DAWN_INCLUDE "${NULL3D_ROOT}/target/native-dawn/android/include")
+    set(NULL3D_DAWN_INCLUDE "${NULL3D_ROOT}/target/native-dawn/android-${ANDROID_ABI}/include")
 endif()
 
 set(NULL3D_JSC_LIB "${NULL3D_JSC_DIR}/jniLibs/${ANDROID_ABI}/libjsc.so")

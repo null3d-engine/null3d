@@ -213,6 +213,11 @@ export function writeDawnNotices(
 	return { notice, manifest };
 }
 
+/** The folder where an Android ABI's Dawn headers and library extract. */
+export function androidDawnOutputDir(abi: DawnAndroidAbi): string {
+	return join(REPO_ROOT, 'target/native-dawn', `android-${abi}`);
+}
+
 /** Downloads, verifies and extracts the pinned Dawn headers and library for one platform. */
 export async function prepareDawn(
 	target: DawnTarget = 'macos',
@@ -221,11 +226,10 @@ export async function prepareDawn(
 	const platform = target === 'android' ? DAWN_ANDROID[abi] : DAWN.macos;
 	const headers = await verifiedArchive(DAWN.headers.name, DAWN.headers.sha256);
 	const libraryArchive = await verifiedArchive(platform.name, platform.sha256);
-	const out = join(
-		REPO_ROOT,
-		'target/native-dawn',
-		target === 'android' ? `android-${abi}` : target,
-	);
+	const out =
+		target === 'android'
+			? androidDawnOutputDir(abi)
+			: join(REPO_ROOT, 'target/native-dawn', target);
 	const marker = join(out, '.verified');
 	const expected = `${DAWN.headers.sha256}:${platform.sha256}`;
 	const library = join(out, platform.library);

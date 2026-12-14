@@ -22,7 +22,7 @@ def dawnLib = providers.gradleProperty('null3dDawnLib')
         .orElse(file("${repoRoot}/target/native-dawn/android-${abi}/${abi}/libwebgpu_dawn.so"))
 def dawnInclude = providers.gradleProperty('null3dDawnInclude')
         .map { file(it) }
-        .orElse(file("${repoRoot}/target/native-dawn/android/include"))
+        .orElse(file("${repoRoot}/target/native-dawn/android-${abi}/include"))
 def dawnNoticesDir = providers.gradleProperty('null3dDawnNoticesDir')
         .map { file(it) }
         .getOrNull()
