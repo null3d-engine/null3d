@@ -302,8 +302,8 @@ fn main() {
 	N3dReplayStats stats{};
 	const uint32_t result = null3d_replay_execute(
 		state, &session, list.words.data(), static_cast<uint32_t>(list.words.size()), 0,
-		static_cast<uint32_t>(list.words.size()), memory.data(), memory.size(), slots.data(), 1, 0,
-		&stats);
+		static_cast<uint32_t>(list.words.size()), memory.data(), memory.size(), slots.data(),
+		static_cast<uint32_t>(slots.size()), 1, 0, &stats);
 	if (result != 0) {
 		const char* replay_error = null3d_replay_last_error(state);
 		const char* session_error = n3d_replay_session_error(&session);
@@ -400,13 +400,122 @@ fn main() {
 		return false;
 	}
 
+	auto fail_replay = [&](std::string reason) {
+		*failure = std::move(reason);
+		null3d_replay_state_destroy(state);
+		return false;
+	};
+
+	if (!session.BeginTimerFrame(&error)) {
+		return fail_replay("begin timer frame for reset: " + error);
+	}
+	if (session.TimerReady() || session.TimerPassCount() != 0 ||
+		session.TimerRenderMask() != 0) {
+		return fail_replay("timer results were not cleared at the next frame");
+	}
+	for (double value : session.TimerTimes()) {
+		if (!std::isnan(value)) return fail_replay("timer times kept a stale value");
+	}
+	for (uint32_t label : session.TimerPassLabels()) {
+		if (label != 0) return fail_replay("timer labels kept a stale value");
+	}
+	for (uint32_t scope : session.TimerPassScopes()) {
+		if (scope != 0) return fail_replay("timer scopes kept a stale value");
+	}
+	if (session.Submit() != 0 || session.TimerReady()) {
+		return fail_replay("an empty timer frame did not stay untimed");
+	}
+
+	if (session.BeginComputePass(1, 1) != 0) {
+		return fail_replay("could not begin a compute pass");
+	}
+	const std::array<uint32_t, 9> no_targets = {
+		kNoTarget, kNoTarget, kNoTarget, 0, 0, 0, 0, 0, 0};
+	if (session.BeginRenderPass(no_targets.data(), 9, 0, 0) >= 0 ||
+		session.BeginComputePass(2, 2) >= 0) {
+		return fail_replay("a nested pass was accepted");
+	}
+	if (session.ResizeCanvas(64, 64) >= 0) {
+		return fail_replay("canvas resize was accepted while an encoder was open");
+	}
+	if (session.EndComputePass() != 0 || session.Submit() != 0) {
+		return fail_replay("could not close the direct compute pass");
+	}
+
+	if (session.ReadBuffer(
+			2, 0, 4, 16, static_cast<uint32_t>(slots.size())) >= 0 ||
+		session.error().find("outside the control block") == std::string::npos) {
+		return fail_replay("a read into an out-of-range control slot was accepted");
+	}
+	const uint32_t mismatched_bind_group[3] = {6, 1, 2};
+	if (session.CreateBindGroup(mismatched_bind_group, 1) >= 0 ||
+		session.error().find("entry count") == std::string::npos) {
+		return fail_replay("a mismatched bind group entry count was accepted");
+	}
+	const uint32_t huge_texture_write[10] = {
+		11, 0, 0, 0, 0, 0xffffffffu, 0xffffffffu, 1, 32, 16};
+	if (session.WriteTexture(huge_texture_write) >= 0 ||
+		session.error().find("too large") == std::string::npos) {
+		return fail_replay("an overflowing texture write was accepted");
+	}
+	session.SetImage(99, 2, 2, 2, std::vector<uint8_t>(15, 0));
+	const std::array<uint32_t, 11> bad_image_upload = {
+		11, 0, 0, 0, 0, 2, 2, 99, 0, 0, 0};
+	if (session.UploadImage(bad_image_upload.data()) >= 0 ||
+		session.error().find("pixels do not match") == std::string::npos) {
+		return fail_replay("an image with a mismatched pixel count was uploaded");
+	}
+	session.ReleaseImage(99);
+
+	ReplaySession no_device(nullptr, nullptr, WGPUTextureFormat_RGBA8Unorm);
+	if (no_device.CreateBuffer(1, 4, kBufferCopyDst) >= 0 ||
+		no_device.error().find("no device") == std::string::npos) {
+		return fail_replay("a session without a device accepted a command");
+	}
+	bool thread_rejected = false;
+	std::string thread_error;
+	std::thread other_thread([&] {
+		thread_rejected = session.CreateBuffer(99, 4, kBufferCopyDst) < 0;
+		thread_error = session.error();
+	});
+	other_thread.join();
+	if (!thread_rejected || thread_error.find("owner thread") == std::string::npos) {
+		return fail_replay("a session command was accepted on another thread");
+	}
+
+	std::array<int32_t, 8> lifetime_slots{};
+	{
+		auto temporary = std::make_unique<ReplaySession>(
+			device, nullptr, WGPUTextureFormat_RGBA8Unorm);
+		if (temporary->SetMemory(
+				memory.data(), memory.size(), lifetime_slots.data(),
+				static_cast<uint32_t>(lifetime_slots.size())) != 0 ||
+			!temporary->StartTimer(&error) || !temporary->BeginTimerFrame(&error) ||
+			temporary->CreateBuffer(20, 4, kBufferCopyDst | kBufferMapRead) != 0 ||
+			temporary->ReadBuffer(20, 0, 4, 2048, 4) != 0 ||
+			temporary->BeginComputePass(1, 1) != 0 ||
+			temporary->EndComputePass() != 0 || temporary->Submit() != 0) {
+			return fail_replay("could not start the async lifetime check");
+		}
+		temporary.reset();
+	}
+	const auto lifetime_deadline =
+		std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+	while (std::chrono::steady_clock::now() < lifetime_deadline) {
+		bridge->ProcessEvents();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	if (lifetime_slots[4] != 0) {
+		return fail_replay("a readback wrote memory after its session was destroyed");
+	}
+
 	DrawList missing_buffer;
 	missing_buffer.Add(kOpCopyBufferToBuffer, {901, 0, 902, 0, 4});
 	const uint32_t missing_status = null3d_replay_execute(
 		state, &session, missing_buffer.words.data(),
 		static_cast<uint32_t>(missing_buffer.words.size()), 0,
 		static_cast<uint32_t>(missing_buffer.words.size()), memory.data(), memory.size(),
-		slots.data(), 1, 0, &stats);
+		slots.data(), static_cast<uint32_t>(slots.size()), 1, 0, &stats);
 	if (missing_status == 0 || null3d_replay_last_error_word(state) != 0 ||
 		null3d_replay_last_error_op(state) != kOpCopyBufferToBuffer) {
 		*failure = "a bridge failure did not report the command's location";

@@ -7,12 +7,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 namespace null3d::host::webgpu {
 
 class ReplayTimer;
+struct ReplayAsyncMemory;
 
 // Holds the draw-list resource tables and the command encoder of one replay session. Rust decodes
 // commands and drives the state machine; this class resolves draw-list ids to Dawn objects and
@@ -40,7 +42,7 @@ public:
 	void SetImage(
 		uint32_t id, uint32_t width, uint32_t height, uint32_t format,
 		std::vector<uint8_t> pixels);
-	void ReleaseImage(uint32_t id);
+	int32_t ReleaseImage(uint32_t id);
 
 	using PipelineCallback = std::function<bool(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
@@ -67,7 +69,8 @@ public:
 
 	// Operations called through the C ABI. Each returns 0 on success or a negative status, and
 	// leaves a detail string in error() when it fails.
-	int32_t SetMemory(const uint8_t* base, uint64_t size, int32_t* slots);
+	int32_t SetMemory(
+		const uint8_t* base, uint64_t size, int32_t* slots, uint32_t slot_count);
 	int32_t CreateBuffer(uint32_t id, uint32_t size, uint32_t usage);
 	int32_t WriteBuffer(uint32_t id, uint32_t offset, uint32_t source, uint32_t size);
 	int32_t DestroyBuffer(uint32_t id);
@@ -167,6 +170,8 @@ private:
 
 	void ClearError();
 	int32_t Fail(const std::string& message);
+	int32_t BeginOperation();
+	bool OnOwnerThread(std::string* error) const;
 	bool EnsureEncoder(std::string* error);
 	bool TargetView(uint32_t id, std::shared_ptr<TextureView>* out, std::string* error);
 	bool CanvasView(std::shared_ptr<TextureView>* out, std::string* error);
@@ -182,10 +187,13 @@ private:
 	std::shared_ptr<Device> device_;
 	std::shared_ptr<CanvasContext> canvas_;
 	WGPUTextureFormat canvas_format_ = WGPUTextureFormat_Undefined;
+	std::thread::id owner_thread_;
 
 	const uint8_t* memory_base_ = nullptr;
 	uint64_t memory_size_ = 0;
 	int32_t* control_slots_ = nullptr;
+	uint32_t control_slot_count_ = 0;
+	std::shared_ptr<ReplayAsyncMemory> memory_state_;
 
 	std::unordered_map<uint32_t, BufferEntry> buffers_;
 	std::unordered_map<uint32_t, TextureEntry> textures_;
@@ -211,7 +219,7 @@ private:
 	std::vector<PendingRead> pending_reads_;
 	PipelineCallback pipeline_callback_;
 	GeneratorCallback generator_callback_;
-	std::unique_ptr<ReplayTimer> timer_;
+	std::shared_ptr<ReplayTimer> timer_;
 	std::string error_;
 };
 
@@ -222,7 +230,8 @@ using N3dReplaySession = null3d::host::webgpu::ReplaySession;
 extern "C" {
 
 int32_t n3d_replay_set_memory(
-	N3dReplaySession* session, const uint8_t* base, uint64_t size, int32_t* slots);
+	N3dReplaySession* session, const uint8_t* base, uint64_t size, int32_t* slots,
+	uint32_t slot_count);
 int32_t n3d_replay_create_buffer(
 	N3dReplaySession* session, uint32_t id, uint32_t size, uint32_t usage);
 int32_t n3d_replay_write_buffer(
@@ -334,7 +343,8 @@ void null3d_replay_state_stats(const N3dReplayState* state, N3dReplayStats* out)
 uint32_t null3d_replay_execute(
 	N3dReplayState* state, N3dReplaySession* session, const uint32_t* words,
 	uint32_t words_len, uint32_t start, uint32_t end, const uint8_t* memory_base,
-	uint64_t memory_len, int32_t* slots, uint8_t draws, uint8_t capture, N3dReplayStats* stats);
+	uint64_t memory_len, int32_t* slots, uint32_t slot_count, uint8_t draws,
+	uint8_t capture, N3dReplayStats* stats);
 const char* null3d_replay_last_error(const N3dReplayState* state);
 uint32_t null3d_replay_last_error_word(const N3dReplayState* state);
 uint32_t null3d_replay_last_error_op(const N3dReplayState* state);
