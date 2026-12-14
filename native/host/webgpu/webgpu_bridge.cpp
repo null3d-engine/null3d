@@ -2242,8 +2242,10 @@ bool CanvasContext::Configure(
 
 void CanvasContext::Unconfigure() {
 	if (surface_configured_ && bridge_) {
-		WGPUSurface surface = bridge_->surface();
-		if (surface != nullptr) wgpuSurfaceUnconfigure(surface);
+		if (bridge_->platform().SurfaceGeneration() == surface_generation_) {
+			WGPUSurface surface = bridge_->surface();
+			if (surface != nullptr) wgpuSurfaceUnconfigure(surface);
+		}
 	}
 	offscreen_.reset();
 	current_.reset();

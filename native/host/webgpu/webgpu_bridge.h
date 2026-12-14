@@ -328,9 +328,9 @@ class ComputePassEncoder;
 class CanvasContext;
 class Queue;
 
-// Owns the Dawn instance, the platform's surface and the event pump for one JavaScript context.
-// Every asynchronous operation runs its completion callback on the pump thread; the JavaScript
-// binding posts the result back to its event loop.
+// Owns the Dawn instance, the platform's surface and the Dawn event processing for one JavaScript
+// context. The host event loop polls ProcessEvents on the JavaScript thread, and asynchronous
+// callbacks use WGPUCallbackMode_AllowProcessEvents so their completions run on that thread too.
 class Bridge : public std::enable_shared_from_this<Bridge> {
 public:
 	explicit Bridge(Platform& platform);
