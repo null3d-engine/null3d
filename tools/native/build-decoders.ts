@@ -1,5 +1,6 @@
-// Builds the native meshopt and Basis Universal decoders and compares them with the WebAssembly
-// modules that the web build ships. Run from the repository root:
+// Builds the native meshoptimizer decoder and level planner calls, and the Basis Universal
+// transcoder, then compares them with the WebAssembly modules that the web build ships. Run from the
+// repository root:
 //   bun tools/native/build-decoders.ts            build for this computer and run the parity test
 //   bun tools/native/build-decoders.ts --android  build the static library for 64-bit Arm Android
 //
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
 	}
 	if (built.cli === undefined) throw new Error('the host decoder build wrote no test driver');
 	const checks = await checkDecoderParity(built.cli);
-	console.log(`the native decoders match WebAssembly in all ${checks} checks`);
+	console.log(`the native meshopt and Basis output matches WebAssembly in all ${checks} checks`);
 }
 
 await main();

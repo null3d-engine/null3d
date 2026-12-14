@@ -1,7 +1,8 @@
-// The native meshopt and Basis Universal decoders: their pinned sources, and the commands that
-// compile them into a static library for the shared host. The web build runs the WebAssembly modules
-// in packages/engine/vendor; these use the same upstream versions and compiler definitions, so the
-// two write the same bytes. The sources download into target/native-decoders, which git ignores.
+// The native meshoptimizer decoder, meshoptimizer level planner calls and Basis Universal
+// transcoder: their pinned sources, and the commands that compile them into a static library for
+// the shared host. The web build runs the WebAssembly modules in packages/engine/vendor; these use
+// the same upstream versions and compiler definitions, so the two write the same bytes. The sources
+// download into target/native-decoders, which git ignores.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { androidToolchain, run } from '../build-native.ts';
@@ -99,6 +100,11 @@ export async function buildNativeDecoders({
 		['meshopt-vertexcodec', 'vertexcodec.cpp'],
 		['meshopt-indexcodec', 'indexcodec.cpp'],
 		['meshopt-vertexfilter', 'vertexfilter.cpp'],
+		['meshopt-simplifier', 'simplifier.cpp'],
+		['meshopt-vcacheoptimizer', 'vcacheoptimizer.cpp'],
+		['meshopt-clusterizer', 'clusterizer.cpp'],
+		['meshopt-meshletutils', 'meshletutils.cpp'],
+		['meshopt-allocator', 'allocator.cpp'],
 	] as const) {
 		await compile(
 			tools.cxx,
@@ -107,20 +113,25 @@ export async function buildNativeDecoders({
 			name,
 		);
 	}
-	await compile(
-		tools.cxx,
-		[
-			'-std=c++17',
-			...common,
-			'-Wall',
-			'-Wextra',
-			'-Werror',
-			`-I${header}`,
-			`-I${join(meshoptRoot, 'src')}`,
-		],
-		join(header, 'meshopt_decoder.cpp'),
-		'meshopt_decoder',
-	);
+	for (const [name, file] of [
+		['meshopt_decoder', 'meshopt_decoder.cpp'],
+		['meshopt_levels', 'meshopt_levels.cpp'],
+	] as const) {
+		await compile(
+			tools.cxx,
+			[
+				'-std=c++17',
+				...common,
+				'-Wall',
+				'-Wextra',
+				'-Werror',
+				`-I${header}`,
+				`-I${join(meshoptRoot, 'src')}`,
+			],
+			join(header, file),
+			name,
+		);
+	}
 
 	await compile(
 		tools.cxx,
