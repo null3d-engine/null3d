@@ -60,16 +60,21 @@ const ndkProperties = readFileSync(join(ndk, 'source.properties'), 'utf8');
 const property = (name: string) =>
 	ndkProperties.match(new RegExp(`^${name} = (.*)$`, 'm'))?.[1]?.trim() ?? '';
 const hostName = output(['uname', '-sm']);
-const swVers = Bun.spawnSync(['sw_vers']);
-const hostDescription =
-	swVers.exitCode === 0
-		? `${swVers.stdout
-				.toString()
-				.split('\n')
-				.filter(Boolean)
-				.map((line) => line.replace(/^.*:\s*/, ''))
-				.join(' ')} ${hostName}`
-		: hostName;
+let swVersText = '';
+try {
+	const swVers = Bun.spawnSync(['sw_vers']);
+	if (swVers.exitCode === 0) {
+		swVersText = swVers.stdout
+			.toString()
+			.split('\n')
+			.filter(Boolean)
+			.map((line) => line.replace(/^.*:\s*/, ''))
+			.join(' ');
+	}
+} catch {
+	// sw_vers exists on macOS only; other builders keep the uname description.
+}
+const hostDescription = swVersText === '' ? hostName : `${swVersText} ${hostName}`;
 
 const outputs = Object.fromEntries(
 	abis.map((abi) => {
