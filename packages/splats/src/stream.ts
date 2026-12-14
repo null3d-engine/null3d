@@ -6,6 +6,7 @@
 // The loader keeps a few requests in flight, retries a chunk that a lost connection or a cut-short
 // body spoiled, and reports a chunk that stays unreachable. A chunk that arrives after the view
 // moved away stays loaded but takes no row: the selection's counts decide which chunks draw.
+import { clearTimeout, setTimeout } from '@null3d/engine/host/services/timers';
 import { chunkFrom, type SplatChunk } from './chunks';
 import { checkSplats, type SplatData, splatsError } from './format';
 
@@ -424,7 +425,9 @@ function asError(error: unknown): Error {
 }
 
 function delay(ms: number): Promise<void> {
-	return ms > 0 ? new Promise<void>((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+	return ms > 0
+		? new Promise<void>((resolve) => setTimeout(() => resolve(), ms))
+		: Promise.resolve();
 }
 
 const defaultFetch: FetchLike = (url, init) => fetch(url, init);

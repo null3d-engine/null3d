@@ -588,17 +588,13 @@
 	},
 	"packages/splats/src/stream.ts": {
 		"AbortController": 1,
-		"clearTimeout": 1,
 		"fetch": 1,
-		"setTimeout": 2,
 		"URL": 2
 	},
 	"packages/splats/src/system.ts": {
 		"console": 2,
 		"fetch": 1,
 		"location": 1,
-		"setTimeout": 2,
-		"TextDecoder": 1,
 		"URL": 2
 	},
 	"packages/terrain/src/terrain-builder.ts": {

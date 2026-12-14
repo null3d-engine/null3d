@@ -21,6 +21,8 @@ import {
 	type SketchContext,
 	type Vec3Like,
 } from '@null3d/engine';
+import { utf8Decode } from '@null3d/engine/host/services/text';
+import { setTimeout } from '@null3d/engine/host/services/timers';
 import { chunkSplats } from './chunks';
 import { splatsFeature } from './feature';
 import { checkSplats, type SplatData, splatsError } from './format';
@@ -518,7 +520,7 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 		}, 0);
 	} else {
 		const cut = chunkSplats(data as SplatData, {
-			yieldTo: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+			yieldTo: () => new Promise<void>((resolve) => setTimeout(() => resolve(), 0)),
 			onChunk: (chunk) => {
 				writer.write(slots.length, chunk);
 				slots.push({
@@ -636,7 +638,7 @@ async function readSource(url: string | URL): Promise<Source> {
 		);
 	const bytes = new Uint8Array(await response.arrayBuffer());
 	if (startsStreamIndex(bytes)) {
-		const text = new TextDecoder().decode(bytes);
+		const text = utf8Decode(bytes);
 		const stream = parseStreamIndex(text, address, `the splat stream ${address}`);
 		return { stream, bytes: stream.bytes };
 	}
