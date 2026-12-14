@@ -74,6 +74,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 1,
 		why: 'downloads only the chunk files that the view asks for, which is what makes a large cloud appear without the whole file',
 	},
+	'packages/vite-plugin/src/native.ts': {
+		fetch: 1,
+		why: 'emits the asset loader into the native sketch script, which reads files the app serves from its own asset base',
+	},
 	'packages/vite-plugin/src/engine-shaders.ts': {
 		fetch: 2,
 		why: "the build fetches the engine's shader release, and declares the fetch it offers",
@@ -149,6 +153,10 @@ export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'localhost', why: 'a base for parsing a path, or a server on this machine' },
 	{ host: '127.0.0.1', why: 'a server on this machine' },
 	{ host: 'page', why: "a stand-in base, so that a built page's own path parses" },
+	{
+		host: 'appassets.androidplatform.net',
+		why: "Android's app-assets origin, where the app serves its own bundled files and makes no network request",
+	},
 	{ host: 'x', why: "a stand-in base, so that a request's own path parses" },
 ];
 

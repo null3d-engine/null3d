@@ -1288,15 +1288,18 @@ export async function nativeSketchEntrySource(
 	const sketchAddress = `${state.assetBase}${state.sketchScript}`;
 	const lines: string[] = [];
 	lines.push(`import * as __null3dSketchModule from ${JSON.stringify(sketch)};`);
+	const engineSpecifier = '@null3d/engine';
 	let hasEngine = false;
 	try {
-		const engine = await this.resolve('@null3d/engine', state.sketchPath, { skipSelf: true });
+		const engine = await this.resolve(engineSpecifier, state.sketchPath, { skipSelf: true });
 		hasEngine = engine != null && !engine.external;
 	} catch {
 		hasEngine = false;
 	}
 	if (hasEngine) {
-		lines.push('import { createEngine as __null3dCreateEngine } from "@null3d/engine";');
+		lines.push(
+			`import { createEngine as __null3dCreateEngine } from ${JSON.stringify(engineSpecifier)};`,
+		);
 	}
 	lines.push(
 		'const __null3dBuilt = globalThis.__null3dBuiltModules || (globalThis.__null3dBuiltModules = Object.create(null));',
