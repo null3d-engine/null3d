@@ -105,6 +105,24 @@ differs by mean 0.916 of 255, max 179, and 55.053% of pixels differ by at least 
 written limits file was not changed after the run. The Galaxy S24 requirement of A0 is open; a person
 who did not build the change must look at the Galaxy S24 and Pixel 9 pictures.
 
+The difference is concentrated on tree canopies and other cutout foliage; the cliffs, water, sky,
+statue and buildings otherwise match closely. The over-16-level mask holds 6,380 pixels, almost all
+in tree crowns: the top tiles are 512,64; 576,64; 736,96; 768,96 and 192,192. The largest single
+difference is at 460,85, where the Pixel 9 and emulator pictures show sky (193,191,197) and the
+Galaxy S24 shows a leaf (99,41,18). The record's foliage shader moves vertices with wind and
+trigonometric functions and discards cutout pixels below an alpha threshold. A wrong format or
+missing feature is not the cause: every needed feature and limit is offered, the app logged 0
+validation errors, equal calls and 0 changed shaders, and its Dawn log has only the same dynamic
+buffer warning as the Pixel 9. The difference is not the read-back class: its correlation with the
+read-back-minus-screen delta is 0.018, and its mean 0.916 and max 179 are far from the class's 0.08
+and 35. The Galaxy S24 lies further from the Pixel 9 on foliage than the 1.5 times rule expects:
+its worse tile mean is 8.50 against a written limit of 3.92, and the emulator-to-Pixel-9 mean in
+that tile was 2.61. The picture is complete and the scene matches, so this is a GPU difference on
+cutout foliage and wind-driven vertices, not an observed rendering or replay fault. The limits cannot be
+loosened without the plan's rule and reviewer decision; the picture did not pass step 5 and is not
+the Galaxy S24 reference. The evidence pictures are `results/galaxys24-app-low.png` and its
+difference maps `results/galaxys24-vs-pixel9-diff.png` and `results/galaxys24-vs-pixel9-over16.png`.
+
 ## Where the reference comes from
 
 The reference is a screenshot of the page in Chrome on this computer, with no recorder
