@@ -566,3 +566,170 @@ How the pictures were made:
    from the tested checkout.
 5. Judge with
    `node bench/native-h2/creek-frame/web/compare.mjs results/reference-chrome-live.png results/live-emulator-low.png --diff results/live-vs-reference-diff.png`.
+
+## A1 Pixel 9 live engine picture test, stated before the run
+
+This test is stated before any BrowserStack session for the Pixel 9 live engine picture. No cloud
+session has run for it. creek-reviewer approves this statement before the first cloud run.
+
+The source commit for the app and the engine pages is
+`363e34573e45b80b9fbdcbb692a018f8b2c7a805`. Its live APK is built for 64-bit ARM from that
+commit and has SHA-256 `bcb7e2c29b57b778d504e95c7f9075b914031b34f355ae24d300da976d420bd9`
+(146,009,348 bytes). `unzip -l` shows `lib/arm64-v8a/libjsc.so` and
+`lib/arm64-v8a/libnull3d_native.so` and no other ABI. The APK was checked at this head with the
+capture mode and the capture pixel-ratio override. On the workspace host-GPU emulator at its
+default physical density, the override gave the same PNG and RGBA hashes as the accepted
+density-160 capture, so the Pixel 9 test needs no density change. The engine core is
+`packages/engine/dist/wasm/single/null3d_bg.wasm` with SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`.
+
+The expected Chrome reference and the app run both use the engine source commit
+`363e34573` and this core. The test scripts and this note were added in later commits; they change
+no file under `packages/` or `examples/` (`git diff --name-only 363e34573..HEAD -- packages examples`
+is empty), so the served engine pages and core are identical. The reference's `.json` names the
+checkout commit that ran the browser script and records the same core hash, as the earlier Pixel 9
+reference did.
+
+| Item | Value |
+| --- | --- |
+| Native address | the live app starts `dev.null3d.nativehost.live/.CreekActivity` with the capture extra `--ez capture true`; `boot.js` creates the engine with `sketch: 'https://appassets.androidplatform.net/sketch.js'`, `preset: 'low'`, `hold: 1`, `input: false` and `maxPixelRatio: 1` |
+| Chrome address | `https://bs-local.com:7431/bench/native-h2/creek-frame/web/reference-phone.html?demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`, served through BrowserStack Local from the checkout, with no recorder |
+| Chrome profile | the narrowed adapter profile of `reference-phone.html`: features `core-features-and-limits`, `rg11b10ufloat-renderable`, `texture-compression-etc2` and `texture-compression-astc`; limits `maxStorageBufferBindingSize` 134217728 and `maxBufferSize` 268435456; canvas format `rgba8unorm`. The page fixes `devicePixelRatio` at 1 |
+| Preset and hold | Low preset, held at 1 second, no governor |
+| Picture | 960 x 540 canvas at pixel ratio 1, both pictures |
+| Draw path | indirect; the app and the reference script both require `held.directDraws === false` and the WebGPU tier |
+| Limits | the repository's one-machine limits: at most 0.1% of pixels past color threshold 0.1 and mean at most 1 level of 255; each 32 x 32 tile at most 1% past the threshold and mean at most 1; neither picture blank. The limits are unchanged |
+| Reference picture | `bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png`, with `.json`, from Chrome on a Google Pixel 9 on Android 17.0, WebGPU, two fresh loads that must agree, and the same-session canvas versus read-back class check |
+| Native picture | `bench/native-h2/creek-frame/results/pixel9-live-app-low.png`, with `pixel9-live-app-run.json` and `pixel9-live-app-log.txt` |
+| Later reference for the controls | `bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png`, from the same Chrome page on the same Pixel 9 at hold 1.0166667 |
+| Invalid GPU call control | a second App Automate session with `--ez capture true --ez invalid_call true`, recorded in `pixel9-live-invalid-call.json`, `pixel9-live-invalid-call.png` and `pixel9-live-invalid-call-log.txt` |
+
+How the native picture is written and pulled:
+
+- Capture mode lays out a 960 x 540 SurfaceView, overrides the page pixel ratio to 1, runs the held
+  frame and waits for `NULL3D_CREEK_SCENE_OK`. The page requires the held time to equal 1, WebGPU
+  tier, `directDraws` false, canvas and CSS size 960 x 540 at ratio 1, and new frame,
+  surface-present and failure deltas of at least 1, at least 1 and 0 from before engine start.
+- `CreekActivity.captureLiveFrame` copies the SurfaceView's latest queued canvas buffer into a
+  960 x 540 bitmap with PixelCopy. It makes alpha opaque, hashes those RGBA bytes and encodes the
+  same buffer as an 8-bit RGB PNG. It writes `creek-live.png` to the app's external files folder
+  `/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png` and to its
+  internal files folder, then logs `NULL3D_CREEK_CAPTURE_PICTURE` with width, height, path,
+  method, `sha256`, `pngSha256` and color count.
+- `pixel9-live-app.mjs` starts the App Automate session with the `appium:optionalIntentArguments`
+  `--ez capture true`, waits for the capture marker and (with `--invalid-call`) the control marker
+  and `NULL3D_CREEK_CONTROL_OK` in the live logcat. It copies the PNG with Appium's legacy
+  `pull_file` route from `/sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png`,
+  with `/storage/emulated/0/...` and `@dev.null3d.nativehost.live/files/creek-live.png` as
+  fallbacks. App Automate keeps `adb_shell` disabled and its UiAutomator2 driver has no
+  `mobile: pullFile`; the legacy route is the one that works there. The script writes the pulled
+  bytes to `--out`, re-hashes the PNG and its opaque RGBA form, requires both to equal the app's
+  logged hashes, checks the held-frame gates, and records the session and picture facts.
+
+Exact commands for the cloud runs, one at a time after approval:
+
+1. Environment setup on the computer that serves the checkout: make the dev certificate if it is
+   absent with `bun run dev-cert`, serve with `NULL3D_PORT=7430 bun run dev` (HTTPS on 7431), and
+   start the tunnel with
+   `~/.cache/null3d/browserstack-local/BrowserStackLocal --key "$(cat ~/.browserstack)" --local-identifier creek-pixel9-live`.
+   The dev server and tunnel need only the repository and the record's engine core.
+2. Capture the Pixel 9 Chrome reference and its later frame with BrowserStack Automate Mobile:
+   `node bench/native-h2/creek-frame/web/pixel9-reference.mjs --dry-run` starts no session;
+   then
+   `node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:7431 --local-id creek-pixel9-live --record target/native-h2/creek-frame/low --out bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png`
+   and
+   `node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:7431 --local-id creek-pixel9-live --record target/native-h2/creek-frame/low --hold 1.0166667 --out bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png`.
+   Each run opens the preflight page first, checks the record's features and limits, then loads the
+   reference page twice, captures `canvas.toBlob` after the held frame, checks the two loads and
+   the canvas against read-back class, and ends its session. The script requires WebGPU tier,
+   indirect draw path, hold time, 960 x 540 and ratio 1 for each held frame.
+3. Capture the Pixel 9 live picture through BrowserStack App Automate:
+   `node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app platforms/android/live/build/outputs/apk/debug/live-debug.apk --dry-run`
+   starts no session and checks the account, plan, free session, device, APK and engine;
+   then
+   `node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app platforms/android/live/build/outputs/apk/debug/live-debug.apk --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --out bench/native-h2/creek-frame/results/pixel9-live-app-low.png --run bench/native-h2/creek-frame/results/pixel9-live-app-run.json --log bench/native-h2/creek-frame/results/pixel9-live-app-log.txt`.
+   This uploads the APK, launches the capture intent on the Google Pixel 9 Android 17.0 device,
+   pulls the PNG, checks the hashes and held gates, ends the session, and writes the run record.
+4. Capture the invalid GPU call control with a second App Automate session:
+   `node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app platforms/android/live/build/outputs/apk/debug/live-debug.apk --invalid-call --accepted-run bench/native-h2/creek-frame/results/pixel9-live-app-run.json --out bench/native-h2/creek-frame/results/pixel9-live-invalid-call.png --run bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --log bench/native-h2/creek-frame/results/pixel9-live-invalid-call-log.txt`.
+   The app makes one invalid WebGPU texture call inside a validation error scope. The result and
+   log must show `validationErrors > 0` (expected 1), `detected: true`, `GPUValidationError` and
+   `NULL3D_CREEK_CONTROL_OK`, and the picture PNG and RGBA hashes must equal the accepted picture.
+   The accepted picture and limits are unchanged.
+5. Judge the picture without custom limits:
+   `node bench/native-h2/creek-frame/web/compare.mjs bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png bench/native-h2/creek-frame/results/pixel9-live-app-low.png --diff bench/native-h2/creek-frame/results/pixel9-live-vs-reference-diff.png`.
+6. Run all controls under the same one-machine limits:
+   `node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --label "the Pixel 9 live engine picture" --out bench/native-h2/creek-frame/results/pixel9-live-controls.json`.
+   The reference itself and the named picture must pass. A black picture, black against black, red
+   and blue swapped, a shift of one pixel, the frame one step later, the bloom-draw-removed
+   smallest draw from the pinned record and the invalid GPU call must all be refused or detected
+   as right. The checker exits nonzero if a control result, log, picture hash or recorded hash is
+   missing or changed. The bloom-draw control needs the local player and pinned record from the
+   A0 proof at `target/native-h2/creek-frame/`.
+7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
+   picture side by side, and at the difference picture, then records their name, role, date and
+   whether the look matches. This is required before the Pixel 9 picture counts as passed.
+
+The expected evidence files are `pixel9-live-app-low.png`, `pixel9-live-app-run.json`,
+`pixel9-live-app-log.txt`, `reference-chrome-pixel9-live.png` and `.json`,
+`reference-chrome-pixel9-live-later.png` and `.json`, `pixel9-live-invalid-call.png`,
+`pixel9-live-invalid-call.json`, `pixel9-live-invalid-call-log.txt`, `pixel9-live-vs-reference-diff.png`,
+`pixel9-live-controls.json`, and a non-builder look record or page. No cloud run for this test has
+started yet.
+
+## A1 Galaxy S20 Android 10 small-sketch proof outline
+
+This is an outline only; no S20 test is stated or run yet. Chrome on Android 10 has WebGL2 and no
+WebGPU adapter, so the S20 has no browser WebGPU reference. Section 8's phone-without-reference
+rule applies: judge the S20 picture against the Pixel 9 picture under limits derived from how the
+host-GPU emulator and Pixel 9 differ, after each of those two pictures passes its own reference.
+
+Before the S20 pre-statement can be written:
+
+- The small sketch harness needs a picture path. `CiActivity` and `ci-boot.js` currently draw
+  `tests/pages/sketches/native-ci-sketch.ts` at 320 x 180, require a WebGPU tier and log
+  `NULL3D_CI_FIRST_FRAME` and `NULL3D_CI_FRAME_OK`; they do not hold a frame, copy a picture, or
+  run the invalid-call control. Add the same capture gates and PixelCopy path at 320 x 180 for the
+  small sketch: Low preset, hold 1 second, pixel ratio 1, indirect draw path, opaque RGBA hash and
+  PNG from one buffer, a pull path under `/sdcard/Android/data/dev.null3d.nativehost.live/files/`,
+  and an invalid GPU call control. State the picture size, preset, hold time and draw path before
+  the run.
+- The later-frame control needs a moving frame. `native-ci-sketch.ts` draws a static scene, so a
+  hold of 1.0166667 seconds gives the same picture and the later-frame control cannot be refused.
+  Before the S20 pre-statement, either add a small time-dependent change to the CI sketch that
+  still draws within the CI SwiftShader minute, or agree with creek-reviewer on another visible
+  change control. A sketch variant without its smallest visible draw is also needed for that
+  control; name the draw and the pixels it changes.
+- Build the small sketch for both ABIs and stage it in the live app from the same source commit
+  with the CI sketch commands: `bun tools/native/build-sketch.ts --sketch tests/pages/sketches/native-ci-sketch.ts --shader-list tests/native/ci-shader-permutations.txt --out target/native/ci --copy-dir tests/pages/assets/models/optimized:tests/pages/assets/models/optimized --library <native library>`, then
+  `bun tools/native/stage-android-sketch.ts --source target/native/ci`, then build the live APK.
+  Record the source commit, APK and core hashes.
+
+Then the S20 proof has these five steps, as section 8 requires:
+
+1. On the host-GPU emulator (`-gpu host`) and on a Pixel 9, draw the small sketch picture at the
+   stated size, preset, hold time and draw path. Compare the emulator picture with Chrome on the
+   same computer and the Pixel 9 picture with Chrome on the Pixel 9, each on WebGPU and with the
+   same narrowed profile, under the one-machine limits. Both must pass before they are used to
+   set the S20 limits. The browser reference page for the CI sketch and its address must be
+   stated before these runs; use the sketch's hold mode at 320 x 180 and capture the canvas with
+   no recorder.
+2. Measure the 32 x 32 tile whole-picture differences between the emulator and Pixel 9 small-sketch
+   pictures. Write the S20 limits with `web/limits.mjs --first <emulator-host-gpu-ci.png> --second <pixel9-ci.png> --out bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json`:
+   each tile gets 1.5 times its own whole-share and mean, never below 1% and 1 level; the whole
+   picture gets 1.5 times its own figures, never below the one-machine limits. Keep this file
+   before the S20 run and do not change it afterward.
+3. Prove the written limits refuse the wrong pictures: black, black against black, red and blue
+   swapped, a one-pixel shift, the later frame, the sketch without its smallest visible draw, and
+   an invalid GPU call with validation errors above zero. If any passes, choose a frame where the
+   GPUs agree better or fix the sketch/control before the S20 run.
+4. Run the arm64 live APK with the staged CI sketch on a Galaxy S20 with Android 10, record which
+   GPU chip it has (Mali-G77 or Adreno 650), start `.CiActivity` in capture mode, and copy its
+   picture and log. Confirm the app starts, draws on the WebGPU tier, logs no failure markers and
+   reports the 320 x 180 frame and draw time. Compare the S20 picture with the Pixel 9 picture
+   using the written limits, not with a browser picture. A person who did not build the change
+   looks at both pictures and records their verdict.
+5. Record the commands, device and GPU, hashes, limit file, control results, picture comparison
+   and non-builder look in this note and `creek-frame/results/`; then state whether the A1 S20
+   requirement passes. If a cloud device list lacks Android 10 S20, record the device used and
+   its Android version or wait for the owner's device; do not substitute a browser reference.
