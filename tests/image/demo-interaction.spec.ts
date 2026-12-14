@@ -220,6 +220,7 @@ const TEXTURES_FAIL = `if (typeof GPUDevice !== 'undefined') GPUDevice.prototype
 // first frame comes after createEngine has resolved. engine.firstFrame then rejects with it, and
 // the demos page shows it on the loading card instead of waiting for a frame that never comes.
 test('a demo whose drawing fails at its first frame shows the failure on its loading card', async ({
+	browser,
 	page,
 }) => {
 	await prefixEngineScripts(page, TEXTURES_FAIL);
@@ -236,6 +237,12 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 			() => (globalThis as { __null3dEngine?: unknown }).__null3dEngine !== undefined,
 		),
 	).toBe(true);
+	// The failure comes while the GPU process still has the demo's pipelines to build, and on a
+	// software GPU the browser can then take long to open the next context, even after this one
+	// closes. This test waits for that, because its limit has room and the next test's may not.
+	await page.context().close();
+	const next = await browser.newContext();
+	await next.close();
 });
 
 test('a key swaps the weighted demo between its two blends, as the HUD does, and the pointer does not', async ({
