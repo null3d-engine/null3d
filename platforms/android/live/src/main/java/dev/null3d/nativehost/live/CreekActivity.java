@@ -41,6 +41,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static final int CAPTURE_WIDTH = 960;
     private static final int CAPTURE_HEIGHT = 540;
     private static final int CAPTURE_HOLD_SECONDS = 1;
+    private static final float CAPTURE_PIXEL_RATIO = 1f;
     private static final String CAPTURE_FILE = "creek-live.png";
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
@@ -258,7 +259,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     return;
                 }
             }
-            created = new NativeHost(getApplicationContext().getAssets());
+            created =
+                    new NativeHost(
+                            getApplicationContext().getAssets(),
+                            captureMode ? CAPTURE_PIXEL_RATIO : 0f);
             int width;
             int height;
             synchronized (hostLock) {

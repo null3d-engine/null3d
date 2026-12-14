@@ -27,9 +27,21 @@ public final class NativeHost implements AutoCloseable {
     private long handle;
 
     public NativeHost(AssetManager assets) {
+        this(assets, 0f);
+    }
+
+    /**
+     * Starts the host with a device pixel ratio override, such as 1 for a fixed-size capture. A
+     * non-positive or non-finite value keeps the display's density.
+     */
+    public NativeHost(AssetManager assets, float devicePixelRatio) {
         if (assets == null) throw new IllegalArgumentException("assets is null");
         this.assets = assets;
         final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
+        final float ratio =
+                Float.isFinite(devicePixelRatio) && devicePixelRatio > 0
+                        ? devicePixelRatio
+                        : metrics.density;
         final String userAgent =
                 "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ") null3D";
         final int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
@@ -45,7 +57,7 @@ public final class NativeHost implements AutoCloseable {
                 assets,
                 userAgent,
                 cores,
-                metrics.density,
+                ratio,
                 metrics.widthPixels,
                 metrics.heightPixels,
                 pointerCoarse,
