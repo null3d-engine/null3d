@@ -29,24 +29,11 @@ import {
 	type CloudControls,
 	cloudPanel,
 	cloudSettings,
-	START,
+	startState,
 	tick,
 } from './panel';
 
-// The address may start the demo at an hour and hold it, for a fixed-light recording:
-// ?hour=21.5&auto=off. It may also start the cloud style at a definition, from soft to crisp:
-// ?definition=0.8. Without them the demo opens on its own sunset.
-const params = new URL(import.meta.url).searchParams;
-const askedHour = Number(params.get('hour'));
-const askedDefinition = Number(params.get('definition'));
-const START_STATE: CloudControls = { ...START };
-if (params.has('hour') && Number.isFinite(askedHour)) {
-	START_STATE.hour = askedHour;
-	START_STATE.auto = params.get('auto') !== 'off';
-}
-if (params.has('definition') && Number.isFinite(askedDefinition)) {
-	START_STATE.definition = Math.min(Math.max(askedDefinition, 0), 1);
-}
+const START_STATE = startState(new URL(import.meta.url).searchParams);
 
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;

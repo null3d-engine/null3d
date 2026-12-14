@@ -56,6 +56,25 @@ export const START: CloudControls = {
 };
 
 /**
+ * The opening state that the page's address asks for: `?hour=` starts at that hour and `?auto=off`
+ * holds it, and `?definition=` starts the cloud style at that value. Without them the demo opens
+ * on its own sunset.
+ */
+export function startState(search: URLSearchParams): CloudControls {
+	const state: CloudControls = { ...START };
+	const hour = Number(search.get('hour'));
+	if (search.has('hour') && Number.isFinite(hour)) {
+		state.hour = hour;
+		state.auto = search.get('auto') !== 'off';
+	}
+	const definition = Number(search.get('definition'));
+	if (search.has('definition') && Number.isFinite(definition)) {
+		state.definition = math.clamp(definition, 0, 1);
+	}
+	return state;
+}
+
+/**
  * The hours that an Auto clock loops over: late afternoon through sunset and the blue hour into
  * the night, while the moon stands high. The moon's light and the open night show the clouds as a
  * moonlit sea before the loop returns to the afternoon.

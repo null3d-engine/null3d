@@ -7,6 +7,7 @@ import {
 	cloudSettings,
 	LOOP,
 	START,
+	startState,
 	tick,
 } from './panel';
 
@@ -84,6 +85,17 @@ describe('the sea of cloud panel', () => {
 		expect(groups[1]?.title).toBe('Timelapse');
 		expect(groups[1]?.buttons[0]?.label).toBe('Play');
 		expect(groups[1]?.slider?.value).toBe(START.timelapse);
+	});
+});
+
+describe("the demo's opening state", () => {
+	it('takes an hour, a held or moving clock and a cloud style from the address', () => {
+		expect(startState(new URLSearchParams(''))).toEqual(START);
+		const held = startState(new URLSearchParams('hour=21.5&auto=off&definition=0'));
+		expect(held.hour).toBe(21.5);
+		expect(held.auto).toBe(false);
+		expect(held.definition).toBe(0);
+		expect(startState(new URLSearchParams('hour=18')).auto).toBe(true);
 	});
 });
 
