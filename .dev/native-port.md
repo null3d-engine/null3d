@@ -436,15 +436,17 @@ Each service is one part of the host interface:
 - **Assets.** Read the paths that the web build uses, with range reads for streamed content.
 - **Image decode.** The platform's decoder runs in a small bounded worker pool away from the
   JavaScript thread. The pool bounds the combined bytes of queued inputs and active decode buffers:
-  an active decode reserves eight bytes per pixel for its platform bitmap and native RGBA buffers,
-  so overlapping large decodes reject as busy instead of exceeding the budget. It accepts at most
+  an active decode reserves eight bytes per pixel for the larger of the source and resized target,
+  covering its platform bitmap and native pixel buffers, so overlapping large decodes reject as
+  busy instead of exceeding the budget. It accepts at most
   64 MiB of input bytes, checked on both the JavaScript thread and the platform, and images of at
   most 65535 pixels a side and 32 M pixels. Both platforms preflight the header dimensions before
   decoding pixels and reject oversized headers with a distinct error. Android reads
   `BitmapFactory` bounds first, requires the sRGB color space for the default conversion and fails
-  if that setup is unavailable, decodes through JNI, releases the input byte array before reading
-  pixels, reads bitmap rows in bounded bands without a full Java `int[]` copy, recycles the bitmap
-  before packing RGBA8 and reads `ExifInterface` orientation. The headless macOS host reads ImageIO
+  if that setup is unavailable, reads `ExifInterface` orientation first, decodes through JNI,
+  releases the input byte array before reading pixels, reads bitmap rows in bounded bands without a
+  full Java `int[]` copy and recycles the bitmap before applying orientation and resize. The headless
+  macOS host reads ImageIO
   properties first, then copies common raw layouts or draws through CoreGraphics.
   Both pass straight RGBA8 pixels and the EXIF orientation to the shared options code, which
   applies orientation for `from-image`, flips vertically for `flipY`, premultiplies alpha when

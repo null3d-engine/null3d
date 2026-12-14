@@ -93,6 +93,15 @@ private:
 };
 
 /**
+ * Gives the output size after orientation and resize options, or rejects an oversized target.
+ * `exif_orientation` is the image's EXIF orientation tag (1 to 8).
+ */
+bool ImageDecodeOutputDimensions(
+	uint32_t width, uint32_t height, uint32_t exif_orientation,
+	const ImageDecodeOptions& options, uint32_t* out_width, uint32_t* out_height,
+	std::string* error);
+
+/**
  * Applies the image decode options to straight RGBA8 pixels from a platform decoder. The pixels
  * cover the unrotated image; exif_orientation is its EXIF orientation tag (1 to 8). Orientation is
  * applied for FromImage, vertical flip for FlipY, then premultiplied alpha and resizing. The output

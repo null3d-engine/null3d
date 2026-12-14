@@ -492,9 +492,20 @@ bool DecodeWithImageIO(
 		CFRelease(source);
 		return false;
 	}
+	uint32_t target_width = 0;
+	uint32_t target_height = 0;
+	if (!ImageDecodeOutputDimensions(
+			source_width, source_height, orientation, options, &target_width, &target_height,
+			error)) {
+		CFRelease(source);
+		return false;
+	}
+	const uint64_t source_pixels =
+		static_cast<uint64_t>(source_width) * static_cast<uint64_t>(source_height);
+	const uint64_t target_pixels =
+		static_cast<uint64_t>(target_width) * static_cast<uint64_t>(target_height);
 	ImageDecodeReservation reservation;
-	if (!reservation.Reserve(
-			pool, static_cast<uint64_t>(source_width) * static_cast<uint64_t>(source_height))) {
+	if (!reservation.Reserve(pool, std::max(source_pixels, target_pixels))) {
 		CFRelease(source);
 		if (error != nullptr) *error = kImageDecodeBusyError;
 		return false;

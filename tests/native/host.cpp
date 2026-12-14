@@ -401,6 +401,40 @@ int main(int argc, char** argv) {
 		if (!expect_busy(pattern, "a full decode reservation")) return 1;
 		std::vector<uint8_t> oversized(131, 1);
 		if (!expect_busy(std::move(oversized), "an oversized input")) return 1;
+		null3d::host::HeadlessPlatformOptions resize_pool_options;
+		resize_pool_options.image_decode_bytes = 300;
+		null3d::host::HeadlessPlatform resize_limited(resize_pool_options);
+		std::mutex resize_mutex;
+		std::condition_variable resize_done;
+		bool resize_called = false;
+		bool resize_ok = true;
+		std::string resize_message;
+		null3d::host::ImageDecodeOptions resize_options;
+		resize_options.resize_width = 8;
+		resize_options.resize_height = 8;
+		resize_limited.DecodeImageWithImageIO(
+			pattern, resize_options,
+			[&](bool result, null3d::host::DecodedImage, std::string message) {
+				std::lock_guard<std::mutex> lock(resize_mutex);
+				resize_called = true;
+				resize_ok = result;
+				resize_message = std::move(message);
+				resize_done.notify_all();
+			});
+		{
+			std::unique_lock<std::mutex> lock(resize_mutex);
+			if (!resize_done.wait_for(
+					lock, std::chrono::milliseconds(2000), [&] { return resize_called; })) {
+				std::fprintf(stderr, "the resize-limited image pool did not call back\n");
+				return 1;
+			}
+		}
+		if (resize_ok || resize_message != null3d::host::kImageDecodeBusyError) {
+			std::fprintf(
+				stderr, "the image pool did not reserve the resized target: \"%s\"\n",
+				resize_message.c_str());
+			return 1;
+		}
 	}
 	{
 		using namespace null3d::host;
@@ -473,6 +507,28 @@ int main(int argc, char** argv) {
 			limit_error.find("header dimensions") == std::string::npos ||
 			ValidateImagePreflightDimensions(8192, 4096, &limit_error) == false) {
 			std::fprintf(stderr, "image preflight limit checks differ\n");
+			return 1;
+		}
+		uint32_t dim_width = 0;
+		uint32_t dim_height = 0;
+		ImageDecodeOptions resize_one_side;
+		resize_one_side.image_orientation = ImageOrientation::FromImage;
+		resize_one_side.resize_width = 4;
+		if (!ImageDecodeOutputDimensions(
+				2, 3, 6, resize_one_side, &dim_width, &dim_height, &limit_error) ||
+			dim_width != 4 || dim_height != 3) {
+			std::fprintf(
+				stderr, "oriented output dimensions differ: %ux%u %s\n", dim_width, dim_height,
+				limit_error.c_str());
+			return 1;
+		}
+		ImageDecodeOptions resize_oversized;
+		resize_oversized.resize_width = 100000;
+		resize_oversized.resize_height = 100000;
+		if (ImageDecodeOutputDimensions(
+				4, 4, 1, resize_oversized, &dim_width, &dim_height, &limit_error) ||
+			limit_error.find("resized image is too large") == std::string::npos) {
+			std::fprintf(stderr, "oversized resize dimensions were accepted\n");
 			return 1;
 		}
 	}

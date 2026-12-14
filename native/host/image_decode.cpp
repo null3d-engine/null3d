@@ -77,7 +77,11 @@ void Premultiply(uint32_t width, uint32_t height, std::vector<uint8_t>* pixels) 
 
 uint32_t ScaledSide(uint64_t side, uint32_t asked, uint32_t original) {
 	const uint64_t scaled = (side * asked * 2 + original) / (2ull * original);
-	return static_cast<uint32_t>(std::max<uint64_t>(1, scaled));
+	const uint64_t clamped = std::max<uint64_t>(1, scaled);
+	if (clamped > std::numeric_limits<uint32_t>::max()) {
+		return std::numeric_limits<uint32_t>::max();
+	}
+	return static_cast<uint32_t>(clamped);
 }
 
 bool Resized(
@@ -252,6 +256,40 @@ void ImageDecodeReservation::Release() {
 	bytes_ = 0;
 }
 
+bool ImageDecodeOutputDimensions(
+	uint32_t width, uint32_t height, uint32_t exif_orientation,
+	const ImageDecodeOptions& options, uint32_t* out_width, uint32_t* out_height,
+	std::string* error) {
+	uint32_t oriented_width = width;
+	uint32_t oriented_height = height;
+	if (options.image_orientation == ImageOrientation::FromImage &&
+		exif_orientation >= 5 && exif_orientation <= 8) {
+		std::swap(oriented_width, oriented_height);
+	}
+	uint32_t target_width = oriented_width;
+	uint32_t target_height = oriented_height;
+	const uint32_t asked_width = options.resize_width;
+	const uint32_t asked_height = options.resize_height;
+	if (asked_width != 0 && asked_height != 0) {
+		target_width = std::max<uint32_t>(1, asked_width);
+		target_height = std::max<uint32_t>(1, asked_height);
+	} else if (asked_width != 0) {
+		target_width = std::max<uint32_t>(1, asked_width);
+		target_height = ScaledSide(oriented_height, target_width, oriented_width);
+	} else if (asked_height != 0) {
+		target_height = std::max<uint32_t>(1, asked_height);
+		target_width = ScaledSide(oriented_width, target_height, oriented_height);
+	}
+	if (target_width > kMaxImageSide || target_height > kMaxImageSide ||
+		static_cast<uint64_t>(target_width) * target_height > kMaxImagePixels) {
+		SetError(error, "the resized image is too large");
+		return false;
+	}
+	if (out_width != nullptr) *out_width = target_width;
+	if (out_height != nullptr) *out_height = target_height;
+	return true;
+}
+
 bool ApplyImageDecodeOptions(
 	uint32_t width, uint32_t height, std::vector<uint8_t> rgba,
 	uint32_t exif_orientation, const ImageDecodeOptions& options,
@@ -260,6 +298,12 @@ bool ApplyImageDecodeOptions(
 	if (!ValidateImageDimensions(width, height, error)) return false;
 	if (rgba.size() != static_cast<size_t>(width) * height * 4) {
 		SetError(error, "the decoder returned the wrong number of bytes");
+		return false;
+	}
+	uint32_t target_width = 0;
+	uint32_t target_height = 0;
+	if (!ImageDecodeOutputDimensions(
+			width, height, exif_orientation, options, &target_width, &target_height, error)) {
 		return false;
 	}
 	uint32_t current_width = width;
@@ -275,25 +319,6 @@ bool ApplyImageDecodeOptions(
 	}
 	if (options.premultiply_alpha == PremultiplyAlpha::Premultiply) {
 		Premultiply(current_width, current_height, &rgba);
-	}
-	uint32_t target_width = current_width;
-	uint32_t target_height = current_height;
-	const uint32_t asked_width = options.resize_width;
-	const uint32_t asked_height = options.resize_height;
-	if (asked_width != 0 && asked_height != 0) {
-		target_width = std::max<uint32_t>(1, asked_width);
-		target_height = std::max<uint32_t>(1, asked_height);
-	} else if (asked_width != 0) {
-		target_width = std::max<uint32_t>(1, asked_width);
-		target_height = ScaledSide(current_height, target_width, current_width);
-	} else if (asked_height != 0) {
-		target_height = std::max<uint32_t>(1, asked_height);
-		target_width = ScaledSide(current_width, target_height, current_height);
-	}
-	if (target_width > kMaxImageSide || target_height > kMaxImageSide ||
-		static_cast<uint64_t>(target_width) * target_height > kMaxImagePixels) {
-		SetError(error, "the resized image is too large");
-		return false;
 	}
 	if (target_width != current_width || target_height != current_height) {
 		std::vector<uint8_t> resized;
