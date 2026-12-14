@@ -1,0 +1,100 @@
+{
+	"generatedAt": "2026-12-14T21:44:45.174Z",
+	"commit": "681c4f6bdbee03b9bff97f0186d3cd8c61efb5bc",
+	"apk": {
+		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+		"sha256": "60b1e623b695809be1b8596081efe8384236bddddf2564bf48910cff90de4040"
+	},
+	"engine": {
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"referenceJson": "bench/native-h2/creek-frame/results/reference-chrome-live.png.json"
+	},
+	"device": {
+		"avd": "h2-jsc-16k",
+		"androidApi": 36,
+		"pageSize": 16384,
+		"emulatorArgs": [
+			"-gpu",
+			"host",
+			"-memory",
+			"6144",
+			"-no-window",
+			"-no-audio",
+			"-no-boot-anim",
+			"-no-snapshot",
+			"-port",
+			"5580"
+		],
+		"densityOverride": 160
+	},
+	"test": {
+		"preset": "low",
+		"holdSeconds": 1,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"governor": false,
+		"nativeAddress": "https://appassets.androidplatform.net/sketch.js",
+		"chromeAddress": "http://localhost:5193/examples/index.html?demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off",
+		"limits": {
+			"threshold": 0.1,
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"blankPictures": "refused"
+		}
+	},
+	"native": {
+		"picture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
+		"pngSha256": "d7887562c9d6f644dbe13e858654fcef7f1cc13957091f27523f4fb020da12d2",
+		"rgbaSha256": "5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c",
+		"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer",
+		"colors": 80926,
+		"holdFrame": 61,
+		"holdTime": 1,
+		"tier": "webgpu",
+		"directDraws": false,
+		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"pipelines": {
+			"done": 43,
+			"total": 43
+		},
+		"log": "bench/native-h2/creek-frame/results/live-emulator-log.txt"
+	},
+	"reference": {
+		"picture": "bench/native-h2/creek-frame/results/reference-chrome-live.png",
+		"pngSha256": "ffce5d1832b3a61e3ec123623f4ca4d5f790924c58753c9ae6968eed009a297d",
+		"method": "Chrome page screen screenshot once the canvas alone is settled, no recorder",
+		"log": "bench/native-h2/creek-frame/results/live-emulator-compare.txt"
+	},
+	"comparison": {
+		"threshold": 0.1,
+		"whole": {
+			"sharePastThreshold": 0.000011574074074074073,
+			"sharePastThresholdPercent": 0.0011574074074074073,
+			"meanLevels": 0.440673225308642,
+			"pixelsPastThreshold": 6
+		},
+		"maxDifference": 62,
+		"pixelsDifferingAtLeastOnePercent": 63.79378858024691,
+		"pixelsOverOnePercent": 3.0551697530864197,
+		"pixelsOverFourPercent": 0.21161265432098766,
+		"pixelsOverSixteenPercent": 0.008487654320987654,
+		"failingTiles": 0,
+		"tiles": 510,
+		"passed": true,
+		"verdict": "passed: 0.001% of pixels past the threshold, mean 0.441, no tile past its limits",
+		"diffPicture": "bench/native-h2/creek-frame/results/live-vs-reference-diff.png"
+	}
+}

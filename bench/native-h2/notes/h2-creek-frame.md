@@ -499,3 +499,46 @@ path. Hold mode runs no governor and keeps the render scale at 1.
 The device is a 16 KiB Android 16 emulator with the computer's GPU (`-gpu host`, 6 GB memory). Its
 density is 160 so the page pixel ratio is 1. The live picture is judged against the Chrome picture
 with `web/compare.mjs`.
+
+### A1 live frame result
+
+The live emulator picture passed against the Chrome reference under the stated limits. The whole
+picture has 6 pixels of 518,400 past the threshold of 0.1 (0.001%, limit 0.1%), a mean difference
+of 0.441 levels of 255 (limit 1) and a largest difference of 62. 63.794% of pixels differ by at
+least one level, 3.055% by more than 1, 0.212% by more than 4 and 0.008% by more than 16. None of
+the 510 tiles of 32 x 32 pixels is past its limits. The limits were not changed.
+
+The live app logged 43 of 43 pipelines, hold frame 61 at 1 second, a 960 x 540 canvas at pixel
+ratio 1, `directDraws: false`, and one successful surface present with no failure. The SurfaceView
+had no GPU validation error on the host GPU after the shared Apple-only shader repair.
+
+The evidence is in `creek-frame/results/`:
+
+- `live-emulator-low.png`: the native picture, PNG SHA-256
+  `d7887562c9d6f644dbe13e858654fcef7f1cc13957091f27523f4fb020da12d2`, RGBA SHA-256
+  `5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c`.
+- `reference-chrome-live.png` and `reference-chrome-live.png.json`: the Chrome picture from the
+  tested commit and its core hash.
+- `live-emulator-log.txt`, `live-emulator-compare.txt` and `live-vs-reference-diff.png`: the app
+  log, the judge output and the brightened difference picture.
+- `live-emulator-run.json`: the structured parameters, hashes and comparison figures.
+
+How the pictures were made:
+
+1. Build the tested commit: `bun tools/build-wasm.ts --pages-only && bun tools/shaders.ts`,
+   `bun tools/native/build-sketch.ts`, copy `target/native/creek/.` to the live app assets, then
+   `bun tools/native/build-android-lib.ts --live`. The live APK SHA-256 is
+   `60b1e623b695809be1b8596081efe8384236bddddf2564bf48910cff90de4040`.
+2. Copy the `h2-jsc-16k` AVD into `target/avd` and start it with
+   `ANDROID_AVD_HOME=$PWD/target/avd emulator -avd h2-jsc-16k -no-window -no-audio -no-boot-anim -no-snapshot -gpu host -memory 6144 -port 5580`.
+   Set `adb -s emulator-5580 shell wm density 160`. The device has 16 KiB pages and Android 16.
+3. Install the live APK and run
+   `adb -s emulator-5580 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez capture true`.
+   Wait for `NULL3D_CREEK_CAPTURE_PICTURE`, then pull
+   `/sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png` as
+   `live-emulator-low.png`.
+4. Serve the checkout with `NULL3D_HTTPS=0 NULL3D_PORT=5193 bun run dev` and run
+   `node bench/native-h2/creek-frame/web/reference.mjs --out bench/native-h2/creek-frame/results/reference-chrome-live.png`
+   from the tested checkout.
+5. Judge with
+   `node bench/native-h2/creek-frame/web/compare.mjs results/reference-chrome-live.png results/live-emulator-low.png --diff results/live-vs-reference-diff.png`.
