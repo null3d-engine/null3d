@@ -11,12 +11,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
-import { PUBLIC_ENTRIES } from '../../packages/cli/src/public-entries.js';
+import { isPublicEntry, PUBLIC_ENTRIES } from '../../packages/cli/src/public-entries.js';
 import { filesBelow } from './walk';
 
 // The engine's entry points that an add-on may import: one list, which the command-line tool's
 // add-on check reads too.
-export { PUBLIC_ENTRIES };
+export { isPublicEntry, PUBLIC_ENTRIES };
 
 /** Packages that are the engine, or that build or serve projects rather than run beside it. */
 const NOT_ADDONS = new Set(['engine', 'cli', 'vite-plugin']);
@@ -32,7 +32,7 @@ export function importProblem(
 	engineDir: string,
 ): string | undefined {
 	if (specifier === '@null3d/engine' || specifier.startsWith('@null3d/engine/')) {
-		return PUBLIC_ENTRIES.has(specifier)
+		return isPublicEntry(specifier)
 			? undefined
 			: `imports ${specifier}, which is not a public entry point`;
 	}

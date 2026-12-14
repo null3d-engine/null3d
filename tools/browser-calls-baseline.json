@@ -602,9 +602,6 @@
 		"TextDecoder": 1,
 		"URL": 2
 	},
-	"packages/terrain/src/reference-builder.ts": {
-		"queueMicrotask": 2
-	},
 	"packages/terrain/src/terrain-builder.ts": {
 		"import.meta.url": 2,
 		"URL": 2
