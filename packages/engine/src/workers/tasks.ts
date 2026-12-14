@@ -5,6 +5,7 @@
 // output or the reason it failed. The engine's own tasks are imported by name below; an add-on's
 // task comes by the address of its module.
 
+import { now } from '../host/services/timers';
 import { resolveWorkerModule } from '../host/services/worker-wasm';
 import { TaskLoadError } from '../shared/task-load-error';
 import { moduleKey, TASK_WAKE } from '../shared/task-modules';
@@ -145,9 +146,9 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 				for (const [key, module] of added) modules.set(key, await resolveWorkerModule(module));
 			const task = await load(request[1], script);
 			stage = 'run';
-			const started = performance.now();
+			const started = now();
 			const { output, transfer = [] } = await task.run(request[2], wasmOf(script));
-			source.postMessage([id, output, performance.now() - started], transfer);
+			source.postMessage([id, output, now() - started], transfer);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			if (error instanceof Error && error.name === 'TaskLoadError') stage = 'load';

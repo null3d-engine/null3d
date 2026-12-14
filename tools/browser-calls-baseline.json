@@ -531,9 +531,6 @@
 		"onmessage": 1,
 		"self": 1
 	},
-	"packages/engine/src/workers/tasks.ts": {
-		"performance": 2
-	},
 	"packages/sound/src/sound.ts": {
 		"crossOriginIsolated": 1,
 		"URL": 1
