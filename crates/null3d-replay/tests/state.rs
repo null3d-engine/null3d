@@ -637,6 +637,52 @@ fn pipelines_that_build_skip_draws_and_dispatches_until_ready() {
 }
 
 #[test]
+fn bundle_replay_errors_report_the_inner_command() {
+    let mut state = ReplayState::new();
+    let mut bridge = TraceBridge::new();
+    let record = List::new()
+        .push(Op::CreateRenderPipeline, &pipeline_operands(20, 0))
+        .push(Op::BeginBundle, &[60, format::RGBA8_UNORM, format::NONE, 1])
+        .push(Op::SetPipeline, &[20])
+        .push(Op::Draw, &[3, 1, 0, 0])
+        .push(Op::EndBundle, &[])
+        .push(Op::Submit, &[])
+        .words();
+    // The pipeline command takes 11 words, BeginBundle takes 5, so SetPipeline starts at word 16.
+    assert_eq!(record[16] as u8, Op::SetPipeline as u8);
+    state
+        .execute(&record, 0, record.len(), drawing(), &mut bridge)
+        .unwrap();
+
+    let destroy = List::new()
+        .push(Op::DestroyPipeline, &[20])
+        .push(Op::Submit, &[])
+        .words();
+    state
+        .execute(&destroy, 0, destroy.len(), drawing(), &mut bridge)
+        .unwrap();
+
+    let run = List::new()
+        .push(Op::BeginRenderPass, &begin_pass_9())
+        .push(Op::ExecuteBundles, &[1, 60])
+        .push(Op::EndRenderPass, &[])
+        .push(Op::Submit, &[])
+        .words();
+    let error = state
+        .execute(&run, 0, run.len(), drawing(), &mut bridge)
+        .unwrap_err();
+    assert_eq!(error.op, Some(Op::SetPipeline));
+    assert_eq!(error.word, 16);
+    assert_eq!(
+        error.kind,
+        ReplayErrorKind::Bridge(BridgeError::Missing {
+            what: "render pipeline",
+            id: 20,
+        })
+    );
+}
+
+#[test]
 fn recorded_bundles_outlive_the_replay_that_recorded_them() {
     let mut state = ReplayState::new();
     let mut bridge = TraceBridge::new();
