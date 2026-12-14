@@ -1189,6 +1189,118 @@ jobs:
       - name: Build and run the shared native host test
         run: bun tools/native/build-host.ts
 
+  native-jsc:
+    # Builds the chosen WebKitGTK JavaScriptCore library for the x86_64 Android emulator and caches
+    # it by its inputs. D-477 records the pinned source, patches and hashes.
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Restore the cached JavaScriptCore build
+        id: jsc
+        uses: actions/cache/restore@v4
+        with:
+          path: bench/native-h2/jsc-choice/engines/webkit2545
+          key: native-jsc-${{ runner.os }}-x86_64-${{ hashFiles('bench/native-h2/jsc-choice/scripts/build-webkit.sh', 'bench/native-h2/jsc-choice/scripts/common.sh', 'bench/native-h2/jsc-choice/scripts/webkit-android.patch', 'bench/native-h2/jsc-choice/scripts/jsc-api.map', 'bench/native-h2/jsc-choice/scripts/icu-data-filter.json') }}
+      - name: Install the NDK, CMake and tools that the JavaScriptCore build names
+        if: steps.jsc.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gperf ruby patch libdigest-sha-perl
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+      - name: Build libjsc for x86_64
+        if: steps.jsc.outputs.cache-hit != 'true'
+        run: bench/native-h2/jsc-choice/scripts/build-webkit.sh x86_64
+      - name: Save the JavaScriptCore build to the cache
+        if: steps.jsc.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: bench/native-h2/jsc-choice/engines/webkit2545
+          key: native-jsc-${{ runner.os }}-x86_64-${{ hashFiles('bench/native-h2/jsc-choice/scripts/build-webkit.sh', 'bench/native-h2/jsc-choice/scripts/common.sh', 'bench/native-h2/jsc-choice/scripts/webkit-android.patch', 'bench/native-h2/jsc-choice/scripts/jsc-api.map', 'bench/native-h2/jsc-choice/scripts/icu-data-filter.json') }}
+      - name: Check the pinned x86_64 libjsc hash
+        run: echo "43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36  bench/native-h2/jsc-choice/engines/webkit2545/jniLibs/x86_64/libjsc.so" | sha256sum -c -
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: upload
+          name: native-jsc
+          paths: bench/native-h2/jsc-choice/engines/webkit2545
+
+  native-android:
+    # Builds the small CI sketch for 320 x 180 and draws it on an x86_64 SwiftShader emulator. The
+    # emulator job runs on Linux KVM; the macOS runners cannot nest a hypervisor.
+    needs: [build, native-jsc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NULL3D_REQUIRE_FRESH_SHADERS: "1"
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - name: Install the pinned Rust toolchain, with the x86_64 Android target
+        run: rustup toolchain install && rustup target add x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: page-wasm
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: native-jsc
+      - name: Install the Android NDK and CMake that the build names
+        run: |
+          version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+      - name: Build the native core for x86_64
+        run: bun tools/build-native.ts --android --abi x86_64
+      - name: Build the CI sketch
+        run: >-
+          bun tools/native/build-sketch.ts
+          --sketch tests/pages/sketches/native-ci-sketch.ts
+          --shader-list tests/native/ci-shader-permutations.txt
+          --out target/native/ci
+          --copy-dir tests/pages/assets/models/optimized:tests/pages/assets/models/optimized
+          --library target/x86_64-linux-android/release/libnull3d_native.so
+      - name: Stage the CI sketch in the live app
+        run: bun tools/native/stage-android-sketch.ts --source target/native/ci
+      - name: Build the x86_64 Android library and apps
+        run: bun tools/native/build-android-lib.ts --abi x86_64 --live
+      - name: Draw the CI sketch on the SwiftShader emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bun tools/native/sketch-android.ts --timeout 120000 --max-draw-ms 60000
+
   shader-compiler:
     # The shader crate's build tests again through the build job's shader compiler, which must give
     # the native build's results. The test that builds every shader splits into shards by build
@@ -2568,6 +2680,8 @@ jobs:
       - wasm-checks
       - native-core
       - native-host
+      - native-jsc
+      - native-android
       - shader-compiler
       - shader-compiler-plugin
       - packages

@@ -285,8 +285,8 @@ bun run build:native --android
 
 - The core builds for 64-bit targets only (section 5). The `build:native` command builds
   `libnull3d_native.so` for `arm64-v8a` with NDK 28.2.13676358, and checks its functions and its
-  16 KB page alignment. An `x86_64` build uses the same crate and the `x86_64-linux-android` target.
-  No command builds it yet.
+  16 KB page alignment. `--abi x86_64` builds it for `x86_64-linux-android` with the same checks.
+  The decoders, Dawn, Gradle library and apps take the same ABI through `--abi` or `null3dAbi`.
 - The Android library holds `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.so`,
   `libc++_shared.so`, and `libnative_host.so`, the shared host with its JNI layer and the linked
   decoder archive. The NDK shared C++ runtime serves both the host and Dawn.
@@ -397,7 +397,10 @@ These parts are stubs or open in this slice:
   the add-ons' own WebAssembly files stay WebAssembly work for A3.
 - the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
   process.
-- no CI job builds the Android library or runs the smoke app yet, and only `arm64-v8a` builds.
+- the `native-android` CI job builds the x86_64 library and live app, then draws the 320 x 180 CI
+  sketch on a SwiftShader emulator. The `native-jsc` job builds and caches the x86_64
+  JavaScriptCore library, keyed by its pinned inputs. Both ABIs build; no phone has run the x86_64
+  library.
 
 ### The decoders
 
