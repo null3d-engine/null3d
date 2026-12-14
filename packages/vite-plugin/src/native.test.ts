@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { build } from 'vite';
 import { fixture } from '../../../tools/lib/fixture';
 import null3d from './index';
-import { NATIVE_MANIFEST, type NativeManifest } from './native';
+import { NATIVE_MANIFEST, type NativeManifest, unsupportedApi } from './native';
 
 /** Every file under a folder, as paths relative to it with forward slashes. */
 function filesIn(dir: string, prefix = ''): string[] {
@@ -273,5 +273,299 @@ export const wgsl = () => new URL('./shaders-wgsl.js', import.meta.url);
 			const text = readFileSync(join(out, 'assets', name), 'utf8');
 			expect(text.startsWith('globalThis.__null3dRegister('), name).toBe(true);
 		}
+	});
+
+	it('bundles the engine runtime with live worker and core glue references', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'native/libcore.so': 'native-core',
+			'node_modules/@null3d/engine/package.json': JSON.stringify({
+				name: '@null3d/engine',
+				type: 'module',
+				exports: { '.': './index.js', './package.json': './package.json' },
+			}),
+			'node_modules/@null3d/engine/index.js': `export { defineSketch } from './sketch.js';
+export { createEngine } from './page/engine.js';
+`,
+			'node_modules/@null3d/engine/sketch.js': `export function defineSketch(setup) { return { setup, options: {} }; }
+`,
+			'node_modules/@null3d/engine/page/engine.js': `import { loadGlue } from '../shared/core.js';
+import { loadModel, loadPanorama } from '../scene/assets.js';
+export function startSketchWorker() { return new Worker(new URL('../workers/sketch-worker.ts', import.meta.url)); }
+export function startRenderWorker() { return new Worker(new URL('../workers/render-worker.ts', import.meta.url)); }
+export function createEngine() { return [loadGlue, loadModel, loadPanorama, startSketchWorker, startRenderWorker]; }
+`,
+			'node_modules/@null3d/engine/shared/core.js': `export const builds = {
+  threaded: { glue: new URL('../dist/wasm/threaded/null3d.js', import.meta.url), wasm: new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url) },
+  single: { glue: new URL('../dist/wasm/single/null3d.js', import.meta.url), wasm: new URL('../dist/wasm/single/null3d_bg.wasm', import.meta.url) },
+};
+export function loadGlue(kind) { return builds[kind]; }
+`,
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': `export const coreUrl = new URL('./null3d_bg.wasm', import.meta.url);
+export const build = 'threaded';
+`,
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': `export const coreUrl = new URL('./null3d_bg.wasm', import.meta.url);
+export const build = 'single';
+`,
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
+			'node_modules/@null3d/engine/scene/assets.js': `export async function loadModel() {
+  const { startGltfWorker } = await import('./gltf.js');
+  return startGltfWorker();
+}
+export async function loadPanorama() {
+  const { startPanoramaWorker } = await import('./panorama.js');
+  return startPanoramaWorker();
+}
+`,
+			'node_modules/@null3d/engine/scene/gltf.js': `export function startGltfWorker() {
+  return new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), { type: 'module' });
+}
+`,
+			'node_modules/@null3d/engine/scene/panorama.js': `export function startPanoramaWorker() {
+  return new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), { type: 'module' });
+}
+`,
+			'node_modules/@null3d/engine/workers/gltf-worker.ts':
+				"export const worker = 'gltf-worker-code';\n",
+			'node_modules/@null3d/engine/workers/panorama-worker.ts':
+				"export const worker = 'panorama-worker-code';\n",
+			'node_modules/@null3d/engine/workers/sketch-worker.ts':
+				"export const worker = 'sketch-worker-code';\n",
+			'node_modules/@null3d/engine/workers/render-worker.ts':
+				"export const worker = 'render-worker-code';\n",
+			'src/sketch.ts': `import { defineSketch } from '@null3d/engine';
+export default defineSketch(() => ({}));
+`,
+		});
+		const { out, manifest, sketch, worker } = await buildNative(root, {
+			native: {
+				sketch: 'src/sketch.ts',
+				assetBase: 'https://appassets.androidplatform.net/',
+				modules: {
+					'@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'native/libcore.so',
+					'@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'native/libcore.so',
+				},
+			},
+		});
+		expect(sketch).toContain('createEngine');
+		expect(sketch).toContain('loadGlue');
+		expect(sketch).toContain('loadModel');
+		const workerKeys = Object.keys(manifest.workers);
+		expect(workerKeys.some((key) => key.startsWith('gltf-worker-'))).toBe(true);
+		expect(workerKeys.some((key) => key.startsWith('panorama-worker-'))).toBe(true);
+		expect(workerKeys.some((key) => key.startsWith('sketch-worker-'))).toBe(false);
+		expect(workerKeys.some((key) => key.startsWith('render-worker-'))).toBe(false);
+		for (const key of workerKeys)
+			expect(sketch).toContain(
+				`new URL("worker.js?worker=${encodeURIComponent(key)}", __null3dBaseUrl)`,
+			);
+		// The non-helper engine workers are replaced with a clear native error, not a worker entry.
+		expect(sketch).toContain('does not start the engine');
+		expect(worker).toContain('gltf-worker-code');
+		expect(worker).toContain('panorama-worker-code');
+		expect(worker).not.toContain('sketch-worker-code');
+		// Both core glue assets survive and are referenced by the sketch script.
+		const glues = filesIn(join(out, 'assets')).filter((name) => name.startsWith('null3d-'));
+		expect(glues.length).toBe(2);
+		for (const glue of glues) {
+			expect(sketch).toContain(`assets/${glue}`);
+			const glueText = readFileSync(join(out, 'assets', glue), 'utf8');
+			expect(glueText).toContain('new URL("native/libcore.so", __null3dBaseUrl)');
+			expect(glueText).not.toContain('null3d_bg.wasm');
+		}
+		expect(manifest.nativeModules).toHaveLength(2);
+		expect(manifest.nativeModules).toEqual(
+			expect.arrayContaining([
+				{
+					package: '@null3d/engine',
+					wasm: 'dist/wasm/single/null3d_bg.wasm',
+					native: 'native/libcore.so',
+					source: 'native/libcore.so',
+				},
+				{
+					package: '@null3d/engine',
+					wasm: 'dist/wasm/threaded/null3d_bg.wasm',
+					native: 'native/libcore.so',
+					source: 'native/libcore.so',
+				},
+			]),
+		);
+		// The runtime exports work and the built sketch is registered for loadSketch by address.
+		const loaded = new Function(`${sketch}\nreturn Null3dSketch;`)() as {
+			createEngine: unknown;
+			default: { setup: unknown };
+		};
+		expect(typeof loaded.createEngine).toBe('function');
+		expect(typeof loaded.default.setup).toBe('function');
+		const built = (globalThis as { __null3dBuiltModules?: Record<string, unknown> })
+			.__null3dBuiltModules;
+		expect(built?.['https://appassets.androidplatform.net/sketch.js']).toBeDefined();
+		delete (globalThis as { __null3dBuiltModules?: unknown }).__null3dBuiltModules;
+	});
+
+	it('rewrites only real import.meta.url expressions and new URL calls', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/data.txt': 'hello\n',
+			'src/sketch.ts': `export const doubleQuoted = "new URL('./data.txt', import.meta.url)";
+export const singleQuoted = 'use import.meta.url here and new URL("./data.txt", import.meta.url)';
+export const templateText = \`new URL('./data.txt', import.meta.url) and import.meta.url\`;
+export const templateValue = \`value \${new URL(import.meta.url).pathname} end\`;
+// import.meta.url and new URL('./data.txt', import.meta.url) in a comment
+export const options = new URL(import.meta.url).searchParams;
+export const data = new URL('./data.txt', import.meta.url);
+export default doubleQuoted;
+`,
+		});
+		const { sketch } = await buildNative(root);
+		const loaded = new Function(
+			`globalThis.__null3dStartOptions = "?mood=Night";\n${sketch}\nreturn Null3dSketch;`,
+		)() as {
+			doubleQuoted: string;
+			singleQuoted: string;
+			templateText: string;
+			templateValue: string;
+			options: URLSearchParams;
+			data: URL;
+		};
+		expect(loaded.doubleQuoted).toBe("new URL('./data.txt', import.meta.url)");
+		expect(loaded.singleQuoted).toBe(
+			'use import.meta.url here and new URL("./data.txt", import.meta.url)',
+		);
+		expect(loaded.templateText).toBe("new URL('./data.txt', import.meta.url) and import.meta.url");
+		expect(loaded.templateValue).toBe('value /sketch.js end');
+		expect(loaded.options.get('mood')).toBe('Night');
+		expect(loaded.data.href).toMatch(
+			/^https:\/\/appassets\.androidplatform\.net\/assets\/data-[0-9a-f]{8}\.txt$/,
+		);
+		// The comment and string forms are still present as written; no expression was corrupted.
+		expect(sketch).not.toContain('use __null3dBaseUrl here');
+		expect(sketch).toContain("new URL('./data.txt', import.meta.url)");
+		delete (globalThis as { __null3dStartOptions?: string }).__null3dStartOptions;
+	});
+
+	it('omits workers, tasks, assets and API stops from tree-shaken code', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/m.ts': `export function used() { return 'used'; }
+export function deadWorker() { return new Worker(new URL('./dead.ts', import.meta.url)); }
+export function deadTask() { return new URL('./dead-task.ts', import.meta.url); }
+export function deadData() { return new URL('./dead.txt', import.meta.url); }
+export function deadMissing() { return new URL('./missing.txt', import.meta.url); }
+export function deadApi() { return document.createElement('div'); }
+`,
+			'src/dead.ts': "export const dead = 'dead';\n",
+			'src/dead-task.ts': "export const deadTask = 'dead-task';\n",
+			'src/dead.txt': 'dead data\n',
+			'src/sketch.ts': `import { used } from './m';
+export const keep = used;
+export default keep;
+`,
+		});
+		// The re-exported dead functions are still tree-shaken because nothing uses them.
+		const { out, manifest, sketch } = await buildNative(root);
+		expect(manifest.workers).toEqual({});
+		expect(manifest.tasks).toEqual({});
+		expect(manifest.worker).toBeNull();
+		expect(existsSync(join(out, 'worker.js'))).toBe(false);
+		expect(sketch).not.toContain('worker.js?worker=');
+		expect(sketch).not.toContain('worker.js?task=');
+		expect(
+			existsSync(join(out, 'assets')) &&
+				filesIn(join(out, 'assets')).some((name) => name.startsWith('dead-')),
+		).toBe(false);
+	});
+
+	it('keeps URL query and hash suffixes on rewritten assets', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/data.txt': 'hello\n',
+			'src/sketch.ts': `export const data = new URL('./data.txt?v=1#x', import.meta.url);
+export const worker = () => new Worker(new URL('./worker.ts?v=2#w', import.meta.url));
+export default data;
+`,
+			'src/worker.ts': "export const worker = 'worker';\n",
+		});
+		const { manifest, sketch } = await buildNative(root);
+		const asset = filesIn(join(root, 'dist', 'assets')).find((name) => name.startsWith('data-'));
+		expect(asset).toBeDefined();
+		expect(sketch).toContain(`new URL("assets/${asset}?v=1#x", __null3dBaseUrl)`);
+		const key = Object.keys(manifest.workers)[0] as string;
+		expect(sketch).toContain(
+			`new URL("worker.js?worker=${encodeURIComponent(key)}&v=2#w", __null3dBaseUrl)`,
+		);
+	});
+
+	it('stops when a live literal new URL points at a missing local file', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts': "export const missing = new URL('./missing.txt', import.meta.url);\n",
+		});
+		await expect(buildNative(root)).rejects.toThrow(/missing\.txt.*does not exist/);
+	});
+
+	it('leaves external new URL addresses alone', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts':
+				"export const remote = new URL('https://example.com/data.txt', import.meta.url);\n",
+		});
+		const { sketch } = await buildNative(root);
+		expect(sketch).toContain('new URL("https://example.com/data.txt", __null3dBaseUrl)');
+	});
+
+	it('does not copy the project public folder into a native build', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'public/sw.js': "self.addEventListener('fetch', () => {});\n",
+			'public/icon.svg': '<svg/>\n',
+			'src/sketch.ts': 'export default 1;\n',
+		});
+		const { out, manifest } = await buildNative(root);
+		expect(existsSync(join(out, 'sw.js'))).toBe(false);
+		expect(existsSync(join(out, 'icon.svg'))).toBe(false);
+		expect(manifest.assets).not.toContain('sw.js');
+	});
+
+	it('detects unsupported browser APIs by syntax, including bracket and destructuring forms', () => {
+		expect(unsupportedApi('const s = "localStorage";')).toBeUndefined();
+		expect(unsupportedApi('const s = "window.location";')).toBeUndefined();
+		expect(unsupportedApi('const s = `navigator.storage and caches.open()`;')).toBeUndefined();
+		expect(unsupportedApi('// document.createElement("div")\nconst x = 1;')).toBeUndefined();
+		expect(unsupportedApi('export const x = navigator.storage;')).toBe('navigator.storage');
+		expect(unsupportedApi('caches.open("x")')).toBe('caches');
+		expect(unsupportedApi('crypto.subtle.digest("SHA-256", bytes)')).toBe('crypto.subtle');
+		expect(unsupportedApi('navigator.getGamepads()')).toBe('navigator.getGamepads');
+		expect(unsupportedApi("navigator['storage']")).toBe('navigator.storage');
+		expect(unsupportedApi("crypto['subtle']")).toBe('crypto.subtle');
+		expect(unsupportedApi('navigator["getGamepads"]()')).toBe('navigator.getGamepads');
+		expect(unsupportedApi('const { storage } = navigator;')).toBe('navigator.storage');
+		expect(unsupportedApi('const { subtle } = crypto;')).toBe('crypto.subtle');
+		expect(unsupportedApi('const { getGamepads } = navigator;')).toBe('navigator.getGamepads');
+		expect(unsupportedApi("document['createElement']('div')")).toBe('document');
+		expect(unsupportedApi('const { createElement } = document;')).toBe('document');
+		expect(unsupportedApi("window['innerWidth']")).toBe('window');
+		expect(unsupportedApi('navigator?.storage')).toBe('navigator.storage');
+	});
+
+	it('accepts project strings that name unsupported APIs and stops on real uses', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts': `export const words = 'localStorage and window.location and navigator.storage';\nexport default words;\n`,
+		});
+		await buildNative(root);
+
+		const bracket = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts': "export const use = () => navigator['storage'];\n",
+		});
+		await expect(buildNative(bracket)).rejects.toThrow(/src\/sketch\.ts uses navigator\.storage/);
+
+		const destructured = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/sketch.ts': 'export const use = () => { const { subtle } = crypto; return subtle; };\n',
+		});
+		await expect(buildNative(destructured)).rejects.toThrow(/src\/sketch\.ts uses crypto\.subtle/);
 	});
 });

@@ -12,7 +12,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import MagicString from 'magic-string';
 import type {
 	Connect,
@@ -74,11 +74,15 @@ import {
 import {
 	classicModulePath,
 	finishNative,
+	NATIVE_SKETCH_ENTRY_ID,
 	type NativeOptions,
 	type NativeState,
 	nativeBuild,
 	nativeHooks,
 	nativeScriptHelpers,
+	nativeSketchEntryPath,
+	nativeSketchEntrySource,
+	processNativeChunk,
 	resetNativeBuild,
 	transformNativeModule,
 } from './native.ts';
@@ -647,6 +651,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/** The state of a build of the native target, when the plugin's options ask for one. */
 	let nativeState: NativeState | undefined;
 	const nativeApi = nativeHooks();
+	/** The native output files emitted by the main build, so one output is added once. */
+	const nativeEmitted = new Set<string>();
 	/** The resolved Vite config, which the native build's helper script build reuses. */
 	let resolvedConfig: ResolvedConfig | undefined;
 	/** True when the build is for the native target. */
@@ -879,7 +885,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						cssCodeSplit: false,
 						modulePreload: false,
 						lib: {
-							entry: resolve(root, native.options.sketch),
+							entry: nativeSketchEntryPath(native.root),
 							formats: ['iife'] as LibraryFormats[],
 							name: native.name,
 							fileName: () => native.sketchScript,
@@ -888,6 +894,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					}
 				: {};
 			return {
+				...(native ? { publicDir: false } : {}),
 				// Development checks stay in dev builds; release builds drop them as dead code.
 				define: {
 					__NULL3D_DEV__: JSON.stringify(mode !== 'production'),
@@ -939,6 +946,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			resolvedConfig = config;
 			if (nativeState) {
 				nativeState.root = config.root;
+				nativeState.sketchPath = resolve(config.root, nativeState.options.sketch);
 				nativeState.define = config.define;
 				nativeState.resolveConditions = config.resolve.conditions;
 				nativeState.resolveDedupe = config.resolve.dedupe;
@@ -977,6 +985,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			earlyCoreId = undefined;
 			earlyCoreSought = false;
 			if (nativeState) resetNativeBuild(nativeState);
+			nativeEmitted.clear();
 			if (!building) return;
 			const list = options.shaders?.list;
 			if (list !== undefined) {
@@ -1015,9 +1024,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// starts sooner by the time the others take to arrive and run.
 		resolveId: {
 			filter: {
-				id: [HOT_CLIENT_ADDRESS, MATERIAL_BUILDS_ADDRESS, /^@null3d\/engine$/, ENGINE_GENERATED],
+				id: [
+					HOT_CLIENT_ADDRESS,
+					MATERIAL_BUILDS_ADDRESS,
+					/^@null3d\/engine$/,
+					ENGINE_GENERATED,
+					/__null3d_native_sketch_entry__\.js$/,
+				],
 			},
 			async handler(source, importer) {
+				if (nativeState && basename(source) === basename(nativeSketchEntryPath(nativeState.root)))
+					return NATIVE_SKETCH_ENTRY_ID;
 				if (HOT_CLIENT_ADDRESS.test(source)) return HOT_CLIENT_ID;
 				if (MATERIAL_BUILDS_ADDRESS.test(source))
 					return source.startsWith('\0') ? source : `\0${source}`;
@@ -1059,10 +1076,20 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		load: {
 			filter: {
 				id: {
-					include: [WGSL_FILE, OPTIMIZED_MODEL, HOT_CLIENT_ADDRESS, MATERIAL_BUILDS_ADDRESS],
+					include: [
+						WGSL_FILE,
+						OPTIMIZED_MODEL,
+						HOT_CLIENT_ADDRESS,
+						MATERIAL_BUILDS_ADDRESS,
+						/^\0null3d-native-sketch-entry$/,
+					],
 				},
 			},
 			async handler(id) {
+				if (id === NATIVE_SKETCH_ENTRY_ID) {
+					if (!nativeState) return;
+					return nativeSketchEntrySource.call(this, nativeState);
+				}
 				if (id === HOT_CLIENT_ID)
 					return hotClientCode(options.shaders?.list !== undefined, !shipped.glsl);
 				if (MATERIAL_BUILDS_ADDRESS.test(id))
@@ -1284,11 +1311,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					}
 				}
 			}
-			if (nativeState && chunk.isEntry)
-				return {
-					code: `${nativeScriptHelpers(nativeState.assetBase, nativeState.sketchScript)}\n${text}`,
-					map: null,
-				};
+			if (nativeState) {
+				const processed = processNativeChunk.call(this, nativeState, text, 'sketch', nativeEmitted);
+				if (chunk.isEntry)
+					return {
+						code: `${nativeScriptHelpers(nativeState.assetBase, nativeState.sketchScript)}\n${processed}`,
+						map: null,
+					};
+				return { code: processed, map: null };
+			}
 			return map ? { code: text, map } : null;
 		},
 		// After Vite's own plugins, which add the worker builds' files and the pages to the bundle.
@@ -1437,9 +1468,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						const source = Buffer.isBuffer(file.source) ? file.source : Buffer.from(file.source);
 						file.source = nativeApi.shaderTable(file.fileName, source);
 					}
-					nativeState.activeModules = Object.values(bundle)
-						.filter((file): file is Rollup.OutputChunk => file.type === 'chunk')
-						.flatMap((chunk) => chunk.moduleIds);
 				}
 				if (notices) this.emitFile({ type: 'asset', fileName: NOTICES_FILE, source: notices });
 			},
