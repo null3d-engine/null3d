@@ -154,10 +154,19 @@ node bench/native-h2/runner/run.mjs --frame --only pixel9 \
 ```
 
 The runner waits for the app's last line, copies the pictures out of the phone and takes a
-screenshot. A replay counts when it is clean: no validation error, every call made, and no shader
-changed for the driver. The dashboard's status says only that. The record's status is `ok` when the
-picture also passes against the reference. Without a reference from the same GPU the status is
-`picture-not-accepted`, because nothing has judged the picture.
+screenshot. It judges four results for each record: no validation error, every call made, the right
+picture, and no shader changed for the driver. The status is `ok` when all four hold, and `rejected`
+when one does not. A picture that has no reference is not judged, so it is rejected. A record that is
+marked as a diagnostic is never counted.
+
+- `--limits <file>` gives the picture's limits, from `creek-frame/web/limits.mjs`.
+- `--allow-shader-changes <n>` allows changed shaders. An emulator on a Mac's GPU needs 1. A phone
+  run leaves it out.
+- `--hub <url> --udid <serial>` uses an Appium server of your own and one local device, with no
+  BrowserStack session.
+
+`--frame --check-result <log>` judges a saved log with the picture beside it. This has judged emulator
+runs. The session, the copy of the file and the `--hub` mode have not run yet.
 
 ## Device matrix
 

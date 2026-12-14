@@ -111,7 +111,10 @@ export function appiumClient(hub, headers, options = {}) {
 		},
 		/** A file of the device, as base64. */
 		async pullFile(session, path) {
-			return call('POST', `${sessionPath(session)}/appium/device/pull_file`, { path });
+			return call('POST', `${sessionPath(session)}/execute/sync`, {
+				script: 'mobile: pullFile',
+				args: [{ remotePath: path }],
+			});
 		},
 		async deleteSession(session) {
 			await call('DELETE', sessionPath(session));

@@ -9,7 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
 	fetchAppiumLog,
 	fetchDeviceLog,
@@ -36,8 +36,8 @@ import {
 	describeFrames,
 	framesEnded,
 	framesFromLog,
-	judgePicture,
-	replayProblems,
+	judgeFrames,
+	loadReference,
 } from './lib/frame-result.mjs';
 import {
 	DEFAULT_MARKER,
@@ -94,7 +94,11 @@ Options:
   --expect-v2          require the four v2 modes and the corpus
   --scene              run or check a scene result (H2SCENE) instead of the binding result
   --frame              run or check the recorded frame's app (CREEK_RESULT), and save its pictures
-  --reference <file>   with --frame, the picture from a browser on the same GPU to judge with
+  --reference <file>   with --frame, the picture to judge with
+  --limits <file>      with --frame, limits from creek-frame/web/limits.mjs for another GPU
+  --allow-shader-changes <n>  with --frame, how many shaders the app may change; default 0
+  --hub <url>          with --frame, a local Appium server in place of BrowserStack
+  --udid <serial>      the device of the local server
   --check-result <file>  check a saved result or log, and start nothing
   --save-logs          save each device log, redacted, under artifacts/
   --dry-run            check the credentials, the plan and the devices, and start nothing
@@ -422,12 +426,16 @@ async function waitForFrames(client, sessionId, { waitMs, pollMs, log }) {
 async function pullPictures(client, sessionId, pictures, prefix, log) {
 	const files = {};
 	for (const { record, path } of pictures) {
-		try {
-			const file = `${prefix}-${safeName(record)}.png`;
-			writeBase64(file, await client.pullFile(sessionId, path));
-			files[record] = file;
-		} catch (error) {
-			log(`  the picture of ${record} did not arrive: ${error.message}`);
+		const file = `${prefix}-${safeName(record)}.png`;
+		// The second path is the app's own folder, which a debug build lets the driver read.
+		for (const from of [path, `@dev.null3d.creekframe/files/${record}.png`]) {
+			try {
+				writeBase64(file, await client.pullFile(sessionId, from));
+				files[record] = file;
+				break;
+			} catch (error) {
+				log(`  no picture from ${from}: ${error.message.slice(0, 300)}`);
+			}
 		}
 	}
 	return files;
@@ -447,11 +455,13 @@ async function runFrames(client, sessionId, device, app, context, names, prefix,
 		await endSession(client, sessionId, log);
 	}
 	const options = { fetchFn, redact };
-	const details = await resolveDetails(credentials, sessionId, names, device, {
-		...options,
-		log,
-		waitMs: DEFAULTS.detailWaitMs,
-	});
+	const details = context.hub
+		? undefined
+		: await resolveDetails(credentials, sessionId, names, device, {
+				...options,
+				log,
+				waitMs: DEFAULTS.detailWaitMs,
+			});
 	let deviceLog = '';
 	if (details)
 		deviceLog = await fetchDeviceLog(credentials, details, options).catch((error) => {
@@ -462,42 +472,26 @@ async function runFrames(client, sessionId, device, app, context, names, prefix,
 	const whole = framesEnded(fromDevice);
 	const result = whole ? fromDevice : framesFromLog(live);
 	writeText(`${prefix}-device.log`, tail(redact(whole ? deviceLog : live)));
-	const replayFaults = replayProblems(result);
-	const verdicts = {};
-	for (const picture of result.pictures) {
-		const file = files[picture.record];
-		verdicts[picture.record] = !file
-			? { passed: false, text: 'not judged: the file did not arrive' }
-			: context.reference
-				? judgePicture(file, picture, context.reference)
-				: { passed: false, text: 'not judged: no reference from this GPU was given' };
-	}
-	const pictureFaults = Object.entries(verdicts)
-		.filter(([, verdict]) => !verdict.passed)
-		.map(([record, verdict]) => `picture of ${record}: ${verdict.text}`);
-	const problems = [...replayFaults, ...pictureFaults];
-	const accepted = problems.length === 0;
-	// The dashboard's status covers the replay. Its reason says what is known about the picture.
-	const clean = replayFaults.length === 0;
-	const summary = [describeFrames(result.frames), ...problems].filter(Boolean).join('; ');
+	const judged = judgeFrames(result, { files, ...context.frameRules });
+	const { accepted } = judged;
+	const summary = [describeFrames(judged), ...judged.problems].join('\n');
 	if (details?.hashed_id)
-		await markSession(credentials, details.hashed_id, clean, summary, options).catch((error) =>
+		await markSession(credentials, details.hashed_id, accepted, summary, options).catch((error) =>
 			log(`${device.key}: marking the session failed: ${error.message}`),
 		);
-	const status = accepted ? 'ok' : clean ? 'picture-not-accepted' : 'rejected';
-	log(`${device.key}: ${status}, ${summary}`);
+	log(`${device.key}: ${accepted ? 'accepted' : 'REJECTED'}\n${summary}`);
 	return {
 		...baseRecord(device, app, start.at, start.ms),
 		resultVersion: 'frame',
 		commit: context.commit ?? null,
 		source: whole ? 'device-log' : 'live-log',
 		session: details?.browser_url ?? null,
-		status,
+		status: accepted ? 'ok' : 'rejected',
 		accepted,
-		...(accepted ? {} : { error: problems.join('; ') }),
+		...(accepted ? {} : { error: judged.problems.join('; ') }),
 		adapter: result.adapter ?? null,
+		judged: judged.records,
 		frames: result.frames,
-		verdicts,
 		artifacts: {
 			pictures: Object.values(files).map((file) => relative(import.meta.dirname, file)),
 			...(captured.screenshot && {
@@ -908,7 +902,7 @@ async function runDevice(device, app, context) {
 /** A line that describes one device's record. */
 function describeRecord(record) {
 	if (record.resultVersion === 'frame')
-		return `${record.key}  ${record.status}  ${record.error ?? describeFrames(record.frames)}`;
+		return `${record.key}  ${record.status}  ${record.error ?? 'errors, counts and picture are right'}`;
 	const head = `${record.key.padEnd(10)} ${record.device} (${record.os})`;
 	if (record.status !== 'ok') return `${head}  ${record.status.toUpperCase()}  ${record.error}`;
 	if (record.resultVersion === 'scene') {
@@ -970,11 +964,16 @@ function checkSceneResult(path, { expectedRuntime }) {
 function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene, frame }) {
 	if (frame) {
 		const result = framesFromLog(readFileSync(path, 'utf8'));
-		const problems = replayProblems(result);
-		console.log(describeFrames(result.frames));
-		for (const problem of problems) console.log(`  rejected: ${problem}`);
-		console.log(problems.length === 0 ? 'the replay is clean' : 'the replay does not count');
-		return problems.length === 0;
+		const files = {};
+		for (const { record } of result.pictures) {
+			const file = join(dirname(path), `${record}.png`);
+			if (existsSync(file)) files[record] = file;
+		}
+		const judged = judgeFrames(result, { files, ...frame });
+		console.log(describeFrames(judged));
+		for (const problem of judged.problems) console.log(`  rejected: ${problem}`);
+		console.log(judged.accepted ? 'accepted' : 'REJECTED');
+		return judged.accepted;
 	}
 	if (scene) return checkSceneResult(path, { expectedRuntime });
 	const text = readFileSync(path, 'utf8');
@@ -1008,6 +1007,49 @@ function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene, fram
 	return checked.accepted;
 }
 
+/**
+ * Runs the recorded frame's app through a local Appium server. It takes the same steps as a cloud
+ * session, apart from the cloud's own records, so an emulator can prove them.
+ */
+async function runLocalFrames(options, frameRules) {
+	const log = console.log;
+	const waitMs = positiveNumber(options.wait, DEFAULTS.waitSeconds, '--wait') * 1_000;
+	const client = appiumClient(options.hub, {}, {});
+	const start = { at: new Date().toISOString(), ms: Date.now() };
+	const app = resolve(options.app);
+	const sessionId = await client.newSession({
+		platformName: 'android',
+		'appium:automationName': 'UiAutomator2',
+		'appium:udid': options.udid,
+		'appium:app': app,
+		'appium:autoLaunch': true,
+		'appium:newCommandTimeout': 300,
+	});
+	const context = {
+		hub: options.hub,
+		redact: String,
+		frameRules,
+		waitMs,
+		pollMs: DEFAULTS.pollMs,
+		commit: repoCommit(),
+		log,
+	};
+	const device = { key: 'local', device: options.udid, platform: 'android', osVersion: 'local' };
+	const prefix = join(DEFAULTS.artifacts, 'local', options.udid);
+	const record = await runFrames(
+		client,
+		sessionId,
+		device,
+		{ appUrl: app },
+		context,
+		{},
+		prefix,
+		start,
+	);
+	if (options.out) writeJson(options.out, record);
+	return record.accepted ? 0 : 1;
+}
+
 async function main() {
 	const { options, rest } = parseOptions(process.argv.slice(2), {
 		values: [
@@ -1024,6 +1066,10 @@ async function main() {
 			'--expect-runtime',
 			'--check-result',
 			'--reference',
+			'--limits',
+			'--allow-shader-changes',
+			'--hub',
+			'--udid',
 		],
 		rawValues: ['--intent-arguments'],
 		flags: [
@@ -1040,22 +1086,30 @@ async function main() {
 		console.log(USAGE);
 		return 0;
 	}
+	const frameRules = options.frame && {
+		reference: options.reference && loadReference(options.reference, options.limits),
+		shaderChanges: Number(options.allowShaderChanges ?? 0),
+	};
 	if (options.checkResult) {
 		const accepted = checkSavedResult(options.checkResult, {
 			marker: options.marker ?? DEFAULT_MARKER,
 			expectV2: Boolean(options.expectV2),
 			expectedRuntime: options.expectRuntime || undefined,
 			scene: Boolean(options.scene),
-			frame: Boolean(options.frame),
+			frame: frameRules,
 		});
 		return accepted ? 0 : 1;
 	}
-	if (options.reference && !existsSync(options.reference))
-		throw new Error(`no reference picture at ${options.reference}`);
 	if (options.frame && (options.scene || options.expectV2))
 		throw new Error('--frame reads another app than --scene and --expect-v2; pass one');
 	if (options.scene && options.expectV2)
 		throw new Error('--scene and --expect-v2 select different results; pass one');
+
+	if (options.hub) {
+		if (!options.frame || !options.app || !options.udid)
+			throw new Error('--hub needs --frame, --app and --udid');
+		return runLocalFrames(options, frameRules);
+	}
 
 	let redact = (text) => String(text);
 	const credentials = readCredentials();
@@ -1152,7 +1206,7 @@ async function main() {
 		expectV2: Boolean(options.expectV2),
 		scene,
 		frame,
-		reference: options.reference,
+		frameRules,
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,
