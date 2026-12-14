@@ -9,7 +9,6 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
-import { setTimeout } from '../host/services/timers';
 import type { QualityPreset, QualitySettings } from '../quality/presets';
 import type { Render } from '../scene/render';
 import type { MaterialOptions } from '../scene/resources';
@@ -221,7 +220,7 @@ export class DebugChannel {
 		for (;;) {
 			const stats = this.host.debug.frameStats();
 			if (stats.frames > 0 || performance.now() >= deadline) return stats;
-			await new Promise<void>((resolve) => setTimeout(() => resolve(), 50));
+			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 	}
 

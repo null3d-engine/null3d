@@ -1,6 +1,7 @@
 {
 	"packages/engine/src/debug/channel.ts": {
-		"performance": 2
+		"performance": 2,
+		"setTimeout": 1
 	},
 	"packages/engine/src/debug/draw.ts": {
 		"console": 1
