@@ -1,0 +1,66 @@
+{
+	"engine": "webkit2545",
+	"inputs": {
+		"webkit": {
+			"version": "2.54.5",
+			"url": "https://webkitgtk.org/releases/webkitgtk-2.54.5.tar.xz",
+			"sha256": "006a84c92c71a7f168d4dce7db8b3cbe7bd92fe6cb5c87565cdbfd56aedbd7b1"
+		},
+		"icu": {
+			"version": "79.1",
+			"url": "https://github.com/unicode-org/icu/releases/download/release-79.1",
+			"sourceSha256": "06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99",
+			"dataSha256": "b3a430009bb5fab77b1a4b98fab85cc8f887e26d4e4166121724298ae14d7224"
+		},
+		"patch": {
+			"file": "scripts/webkit-android.patch",
+			"sha256": "58f2f150690ab0eeb49a71386e70158613f174d96316fd241cca9445ab14589d"
+		},
+		"apiMap": {
+			"file": "scripts/jsc-api.map",
+			"sha256": "148c6a72acba98d525cd79cf400c4b3d2e42f61815b7ba45ae97def8e0fa2bb3"
+		},
+		"icuDataFilter": {
+			"file": "scripts/icu-data-filter.json",
+			"sha256": "45254670a1e5e4b7f7bbf7944323efdcb216bd579a2c5cb7f1c2ee8a1f9510d7"
+		},
+		"marker": "db5b8e79d504dda3ebb3b37a4076cb25ff774045e265bbc3b6f362675e5a06a3"
+	},
+	"build": {
+		"apiLevel": 29,
+		"abis": ["arm64-v8a", "x86_64"],
+		"configuration": "Release",
+		"cFlags": "-g0 <prefix maps>",
+		"cxxFlags": "-g0 -DU_STATIC_IMPLEMENTATION=1 <prefix maps>",
+		"icuCFlags": "-O2 -fPIC -ffunction-sections -fdata-sections <prefix maps>",
+		"icuCxxFlags": "-O2 -fPIC -ffunction-sections -fdata-sections <prefix maps>",
+		"linkerFlags": "-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=<root>/scripts/jsc-api.map",
+		"filePrefixMaps": ["<work>=/webkit", "<ndk>=/ndk", "<root>=/jsc-choice"],
+		"soname": "libjsc.so"
+	},
+	"tools": {
+		"host": "macOS 26.7.3 25G342 Darwin arm64",
+		"ndk": "28.2.13676358 (r28c)",
+		"clang": "Android (13624864, +pgo, -bolt, +lto, -mlgo, based on r530567e) clang version 19.0.1 (https://android.googlesource.com/toolchain/llvm-project 97a699bf4812a18fb657c2779f5296a4ab2694d2)",
+		"cmake": "cmake version 3.22.1-g37088a8",
+		"ninja": "1.10.2",
+		"perl": "perl v5.34.1",
+		"python": "Python 3.11.10",
+		"ruby": "ruby 4.0.1 (2026-01-13 revision e04267a14b) +PRISM [arm64-darwin25]",
+		"gperf": "GNU gperf 3.0.3",
+		"patch": "patch 2.0-12u11-Apple",
+		"tar": "bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8"
+	},
+	"outputs": {
+		"arm64-v8a": {
+			"file": "arm64-v8a/libjsc.so",
+			"bytes": 37112016,
+			"sha256": "f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862"
+		},
+		"x86_64": {
+			"file": "x86_64/libjsc.so",
+			"bytes": 37869696,
+			"sha256": "43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36"
+		}
+	}
+}

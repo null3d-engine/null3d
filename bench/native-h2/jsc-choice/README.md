@@ -75,15 +75,17 @@ bun scripts/check-exports.ts --library <libjsc.so> --headers <include/JavaScript
 ## The built library
 
 `build-webkit.sh` writes `engines/webkit2545/jniLibs/<abi>/libjsc.so`. The libraries that gave the
-results have these hashes. The build maps builder paths out of the library with prefix maps and
-writes `engines/webkit2545/build-manifest.json`. A second build in another directory has not been
-compared yet. The test apps build for arm64 only; the x86_64 library is built and alignment-checked,
-but no device or emulator has run it.
+results have these hashes. The build maps builder paths out of the library with prefix maps,
+including both `/private/tmp` and `/tmp` spellings, and writes `engines/webkit2545/build-manifest.json`.
+A second build in another directory with the same pinned tools gave the same bytes for both
+libraries. The measured build's manifest is in this folder as `build-manifest.json`. The test apps
+build for arm64 only; the x86_64 library is built and alignment-checked, but no device or emulator
+has run it.
 
 | Processor | SHA-256 |
 | --- | --- |
-| `arm64-v8a` | `094b021a70d626a2d06441138920ad47fd7f7144c49b6a81375922909e890b42` |
-| `x86_64` | `bcc7e7dd01b1751ef4e2b15464d8158b12bf583f06282dee39a4c3833719eb37` |
+| `arm64-v8a` | `f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862` |
+| `x86_64` | `43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36` |
 
 ## Results
 

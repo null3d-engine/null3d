@@ -1,7 +1,8 @@
 # D-477: The Android app ships a JavaScriptCore that null3D builds from WebKit's own release
 
 Status: proposed, and it waits for a review. Built: the build script, the test apps, the alignment
-check, the notices generator, the source-offer template and the build manifest.
+check, the notices generator, the source-offer template and the build manifest. A second build in
+another directory gave the same library hashes.
 
 Not built yet: the CI build and the published library. The rule's speed test against 294992 has not
 run, and neither have phones. Figures marked "not final" need another run.
@@ -52,8 +53,8 @@ compiled from WebKit's own release.
 | Load segments at 16 KB, x86_64 | None of three | All three | All four | All three |
 | Processors | arm64, x86_64, armv7, x86 | The same four | arm64, x86_64 | arm64, x86_64 |
 | Oldest Android | 4.1 in its manifest | 7.0 | 9 | 10, set by our script |
-| arm64 library | 19.9 MB | 10.2 MB, without `Intl` | 49.2 MB | 37.3 MB, `Intl` with English-only locale data |
-| arm64 library after gzip | 7.5 MB | 3.5 MB | 18.2 MB | 13.3 MB |
+| arm64 library | 19.9 MB | 10.2 MB, without `Intl` | 49.2 MB | 37.1 MB, `Intl` with English-only locale data |
+| arm64 library after gzip | 7.5 MB | 3.5 MB | 18.2 MB | 13.2 MB |
 | JIT tiers in the build | Baseline | Baseline | Baseline, DFG, FTL | Baseline, DFG, FTL |
 
 The date in the Maven version is not the date of its engine. Its
@@ -63,7 +64,7 @@ The date in the Maven version is not the date of its engine. Its
 The WebKitGTK build links ICU 79.1 with `scripts/icu-data-filter.json`, which keeps English locale
 data only. `Intl` is present; other locales are not.
 
-Most of the 37.3 MB library is code: `.text` is 26.8 MB, `.rodata` 5.8 MB and `.eh_frame` 2.3 MB.
+Most of the 37.1 MB library is code: `.text` is 26.8 MB, `.rodata` 5.7 MB and `.eh_frame` 2.3 MB.
 The ICU filter has already cut the locale data. Smaller needs feature-code trimming.
 
 ### What runs
@@ -172,9 +173,9 @@ memory bridge runs get no stand-ins.
   Dawn's arm64 library passes. Its x86_64 library is not checked.
 - **A small difference in the Maven build.** The check totals of two replay modes are lower by 60
   than on the other builds. The cause is not known.
-- **Byte reproducibility.** The build maps builder paths out of the library and records its inputs
-  and tools in `build-manifest.json`. The same inputs in another directory have not been built twice
-  yet, so no hash repeat is claimed.
+- **Another host toolchain.** The repeated build used the same pinned tools on one Mac. A changed
+  host compiler or tool version can change bytes. CI builds once and publishes the artifact and its
+  SHA-256.
 
 ## Look
 
@@ -213,26 +214,31 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   The library has no builder path strings.
 - **The build writes `build-manifest.json`** beside the libraries. It records the pinned inputs,
   flags, API level, ABI list, NDK, Clang, CMake, Ninja and host tool versions. It also records the
-  size and SHA-256 of each output.
+  size and SHA-256 of each output. The measured build's manifest is committed in
+  `bench/native-h2/jsc-choice/build-manifest.json`.
 - **The build writes `NOTICES.txt` and `SOURCE-OFFER.txt`** beside the libraries. The notices list
   every linked component and include its licence text. The source offer gives the exact source,
   pinned hashes, app-term wording, and the steps to rebuild and re-sign an APK with a changed
-  library.
+  library. Copies of the measured build's files are in
+  `bench/native-h2/jsc-choice/notices/`.
 - **The build checks its output.** `check-alignment.ts` checks each library and APK, and
   `check-exports.ts` checks the C API symbols. A unit test in `bench/lib/check-alignment.test.ts`
   feeds the checker aligned, unaligned, incongruent and unsealed fixtures.
 - **The library stays replaceable.** The app loads `libjsc.so` as a shared library with that SONAME.
   It is never linked into `libnull3d_native.so`.
-- **Repeat builds.** The build has not yet been repeated in a second directory. When it is, this
-  record states whether the SHA-256 repeats. If bytes change between builds, CI will build once and
-  publish the artifact and its SHA-256, and a local rebuild will have its own hash.
+- **Repeat builds are byte-identical on this toolchain.** A second build in another directory with
+  the same pinned tools gave the same SHA-256 for both libraries. Arm64 is
+  `f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862`, and x86_64 is
+  `43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36`. CMake spells a path under
+  `/private/tmp` as `/tmp`, so the script maps both spellings to one prefix. CI builds once,
+  publishes the artifact and its SHA-256, and records the tool versions in the manifest.
 
 ## Consequences
 
 - **CI must build the library once and publish it.** Apps then take it by its SHA-256. The hashes of
   the libraries measured here are in the README of `bench/native-h2/jsc-choice/`.
 - **CI must check every native library** in the app with `scripts/check-alignment.ts`.
-- **The download grows** by 5.8 MB after gzip for arm64, against 294992.
+- **The download grows** by 5.7 MB after gzip for arm64, against 294992.
 - **null3D takes on security updates.** Somebody must move the build to each new stable WebKitGTK
   release, and run these apps again.
 - **The licences bring duties.** This is a reading of the licence texts, not legal advice.

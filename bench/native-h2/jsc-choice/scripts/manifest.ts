@@ -130,5 +130,15 @@ const manifest = {
 	outputs,
 };
 
-writeFileSync(out, `${JSON.stringify(manifest, null, '\t')}\n`);
+// Biome keeps short string arrays on one line, and the manifest holds only those arrays.
+const json = JSON.stringify(manifest, null, '\t').replace(
+	/\[\n((?:\t+"[^"]+",?\n)+)\t+\]/g,
+	(_, items: string) =>
+		`[${items
+			.trim()
+			.split('\n')
+			.map((item) => item.trim().replace(/,$/, ''))
+			.join(', ')}]`,
+);
+writeFileSync(out, `${json}\n`);
 console.log(`wrote ${out}`);
