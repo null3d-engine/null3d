@@ -38,10 +38,7 @@ public final class NativeHost implements AutoCloseable {
         if (assets == null) throw new IllegalArgumentException("assets is null");
         this.assets = assets;
         final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
-        final float ratio =
-                Float.isFinite(devicePixelRatio) && devicePixelRatio > 0
-                        ? devicePixelRatio
-                        : metrics.density;
+        final float ratio = DevicePixelRatio.resolve(devicePixelRatio, metrics.density);
         final String userAgent =
                 "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ") null3D";
         final int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
