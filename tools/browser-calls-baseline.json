@@ -391,9 +391,6 @@
 	"packages/engine/src/scene/level-meshopt.ts": {
 		"WebAssembly": 1
 	},
-	"packages/engine/src/scene/levels-task.ts": {
-		"performance": 3
-	},
 	"packages/engine/src/scene/lighting-scenario.ts": {
 		"console": 3,
 		"WebAssembly": 1
