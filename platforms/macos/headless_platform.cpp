@@ -72,6 +72,7 @@ HeadlessPlatform::HeadlessPlatform(HeadlessPlatformOptions options)
 }
 
 HeadlessPlatform::~HeadlessPlatform() {
+	decode_pool_.Shutdown();
 	StopFrameLoop();
 }
 
@@ -434,12 +435,13 @@ bool DrawImage(
 }
 
 bool DecodeWithImageIO(
-	const std::vector<uint8_t>& bytes, ImageDecodeOptions options, DecodedImage* image,
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, DecodedImage* image,
 	std::string* error) {
 	if (bytes.empty()) {
 		if (error != nullptr) *error = "the image data is empty";
 		return false;
 	}
+	if (!ValidateImageInputSize(bytes.size(), error)) return false;
 	if (bytes.size() > static_cast<size_t>(std::numeric_limits<CFIndex>::max())) {
 		if (error != nullptr) *error = "the image data is too large";
 		return false;
@@ -450,6 +452,7 @@ bool DecodeWithImageIO(
 		if (error != nullptr) *error = "cannot copy the image data";
 		return false;
 	}
+	std::vector<uint8_t>().swap(bytes);
 	CGImageSourceRef source = CGImageSourceCreateWithData(data, nullptr);
 	CFRelease(data);
 	if (source == nullptr) {
@@ -457,16 +460,37 @@ bool DecodeWithImageIO(
 		return false;
 	}
 	uint32_t orientation = 1;
+	uint32_t source_width = 0;
+	uint32_t source_height = 0;
 	CFDictionaryRef properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr);
 	if (properties != nullptr) {
-		CFNumberRef value = static_cast<CFNumberRef>(
+		CFNumberRef orientation_value = static_cast<CFNumberRef>(
 			CFDictionaryGetValue(properties, kCGImagePropertyOrientation));
 		int tag = 1;
-		if (value != nullptr && CFGetTypeID(value) == CFNumberGetTypeID() &&
-			CFNumberGetValue(value, kCFNumberIntType, &tag) && tag >= 1 && tag <= 8) {
+		if (orientation_value != nullptr &&
+			CFGetTypeID(orientation_value) == CFNumberGetTypeID() &&
+			CFNumberGetValue(orientation_value, kCFNumberIntType, &tag) && tag >= 1 && tag <= 8) {
 			orientation = static_cast<uint32_t>(tag);
 		}
+		int width = 0;
+		int height = 0;
+		CFNumberRef width_value = static_cast<CFNumberRef>(
+			CFDictionaryGetValue(properties, kCGImagePropertyPixelWidth));
+		CFNumberRef height_value = static_cast<CFNumberRef>(
+			CFDictionaryGetValue(properties, kCGImagePropertyPixelHeight));
+		if (width_value != nullptr && CFGetTypeID(width_value) == CFNumberGetTypeID() &&
+			height_value != nullptr && CFGetTypeID(height_value) == CFNumberGetTypeID() &&
+			CFNumberGetValue(width_value, kCFNumberIntType, &width) &&
+			CFNumberGetValue(height_value, kCFNumberIntType, &height) && width > 0 &&
+			height > 0) {
+			source_width = static_cast<uint32_t>(width);
+			source_height = static_cast<uint32_t>(height);
+		}
 		CFRelease(properties);
+	}
+	if (!ValidateImageDimensions(source_width, source_height, error)) {
+		CFRelease(source);
+		return false;
 	}
 	CGImageRef decoded = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
 	CFRelease(source);
@@ -476,10 +500,9 @@ bool DecodeWithImageIO(
 	}
 	const size_t width = CGImageGetWidth(decoded);
 	const size_t height = CGImageGetHeight(decoded);
-	if (width == 0 || height == 0 || width > 65535 || height > 65535 ||
-		static_cast<uint64_t>(width) * height > 64ull * 1024 * 1024) {
+	if (width > kMaxImageSide || height > kMaxImageSide ||
+		!ValidateImageDimensions(static_cast<uint32_t>(width), static_cast<uint32_t>(height), error)) {
 		CGImageRelease(decoded);
-		if (error != nullptr) *error = "the image is too large to decode";
 		return false;
 	}
 	CGColorSpaceRef source_space = CGImageGetColorSpace(decoded);
@@ -520,22 +543,32 @@ bool DecodeWithImageIO(
 
 } // namespace
 
-void DecodeImageWithImageIO(
+void HeadlessPlatform::DecodeImageWithImageIO(
 	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
 	if (!done) return;
-	std::thread([bytes = std::move(bytes), options, done = std::move(done)]() mutable {
-		DecodedImage image;
-		std::string error;
-		bool ok = false;
-		try {
-			ok = DecodeWithImageIO(bytes, options, &image, &error);
-		} catch (const std::exception& failure) {
-			error = std::string("image decoding failed: ") + failure.what();
-		} catch (...) {
-			error = "image decoding failed";
-		}
-		done(ok, std::move(image), std::move(error));
-	}).detach();
+	std::string size_error;
+	if (!ValidateImageInputSize(bytes.size(), &size_error)) {
+		done(false, DecodedImage{}, size_error);
+		return;
+	}
+	const uint64_t input_bytes = bytes.size();
+	if (!decode_pool_.Submit(
+			input_bytes,
+			[bytes = std::move(bytes), options, done = std::move(done)]() mutable {
+				DecodedImage image;
+				std::string error;
+				bool ok = false;
+				try {
+					ok = DecodeWithImageIO(std::move(bytes), options, &image, &error);
+				} catch (const std::exception& failure) {
+					error = std::string("image decoding failed: ") + failure.what();
+				} catch (...) {
+					error = "image decoding failed";
+				}
+				done(ok, std::move(image), std::move(error));
+			})) {
+		done(false, DecodedImage{}, "the image decoder is busy");
+	}
 }
 
 void HeadlessPlatform::DecodeImage(

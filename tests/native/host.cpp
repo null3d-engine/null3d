@@ -6,6 +6,7 @@
 #include "event_loop.h"
 #include "headless_platform.h"
 #include "host.h"
+#include "image_decode.h"
 #include "platform.h"
 
 #include <algorithm>
@@ -92,6 +93,7 @@ int main(int argc, char** argv) {
 	DecodeCapture decode_capture;
 	std::vector<std::thread> decode_threads;
 
+	null3d::host::HeadlessPlatform* image_platform = nullptr;
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_root;
 	options.log_stream = &captured_log;
@@ -113,7 +115,7 @@ int main(int argc, char** argv) {
 							   null3d::host::ImageDecodeOptions decode_options,
 							   null3d::host::ImageDecodeCallback done) {
 		if (bytes.size() > 4) {
-			null3d::host::DecodeImageWithImageIO(
+			image_platform->DecodeImageWithImageIO(
 				std::move(bytes), decode_options, std::move(done));
 			return;
 		}
@@ -152,6 +154,7 @@ int main(int argc, char** argv) {
 			});
 	};
 	null3d::host::HeadlessPlatform platform(options);
+	image_platform = &platform;
 	std::string error;
 
 	platform.Log("hello", 5);
@@ -353,6 +356,74 @@ int main(int argc, char** argv) {
 		}
 		if (decoded_ok || decoded_error.empty()) {
 			std::fprintf(stderr, "headless image decoder accepted malformed bytes\n");
+			return 1;
+		}
+	}
+	{
+		using namespace null3d::host;
+		const int expected[8][6] = {
+			{0, 1, 2, 3, 4, 5}, {1, 0, 3, 2, 5, 4}, {5, 4, 3, 2, 1, 0},
+			{4, 5, 2, 3, 0, 1}, {0, 2, 4, 1, 3, 5}, {4, 2, 0, 5, 3, 1},
+			{5, 3, 1, 4, 2, 0}, {1, 3, 5, 0, 2, 4},
+		};
+		for (uint32_t tag = 1; tag <= 8; tag++) {
+			std::vector<uint8_t> pixels(6 * 4);
+			for (int i = 0; i < 6; i++) {
+				pixels[i * 4] = static_cast<uint8_t>(10 + i);
+				pixels[i * 4 + 1] = static_cast<uint8_t>(20 + i);
+				pixels[i * 4 + 2] = static_cast<uint8_t>(30 + i);
+				pixels[i * 4 + 3] = 255;
+			}
+			ImageDecodeOptions options;
+			options.color_space_conversion = ColorSpaceConversion::None;
+			DecodedImage image;
+			std::string error;
+			if (!ApplyImageDecodeOptions(2, 3, std::move(pixels), tag, options, &image, &error)) {
+				std::fprintf(stderr, "orientation tag %u failed: %s\n", tag, error.c_str());
+				return 1;
+			}
+			const uint32_t want_width = tag >= 5 ? 3 : 2;
+			const uint32_t want_height = tag >= 5 ? 2 : 3;
+			if (image.width != want_width || image.height != want_height ||
+				image.format != DecodedImage::Format::Rgba8Unorm) {
+				std::fprintf(stderr, "orientation tag %u returned a wrong shape\n", tag);
+				return 1;
+			}
+			for (int i = 0; i < 6; i++) {
+				const uint8_t red = image.pixels[i * 4];
+				if (red != static_cast<uint8_t>(10 + expected[tag - 1][i])) {
+					std::fprintf(
+						stderr, "orientation tag %u pixel %d has red %u\n", tag, i, red);
+					return 1;
+				}
+				if (image.pixels[i * 4 + 3] != 255) {
+					std::fprintf(stderr, "orientation tag %u changed alpha\n", tag);
+					return 1;
+				}
+			}
+		}
+		ImageDecodeOptions premultiply;
+		premultiply.premultiply_alpha = PremultiplyAlpha::Premultiply;
+		premultiply.color_space_conversion = ColorSpaceConversion::None;
+		std::vector<uint8_t> alpha = {200, 100, 50, 0, 200, 100, 50, 128};
+		DecodedImage premultiplied;
+		std::string error;
+		if (!ApplyImageDecodeOptions(2, 1, std::move(alpha), 1, premultiply, &premultiplied, &error)) {
+			std::fprintf(stderr, "premultiply test failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (premultiplied.pixels[0] != 0 || premultiplied.pixels[1] != 0 ||
+			premultiplied.pixels[2] != 0 || premultiplied.pixels[3] != 0 ||
+			premultiplied.pixels[4] != 100 || premultiplied.pixels[5] != 50 ||
+			premultiplied.pixels[6] != 25 || premultiplied.pixels[7] != 128) {
+			std::fprintf(stderr, "premultiply of zero and mid alpha pixels differs\n");
+			return 1;
+		}
+		std::string limit_error;
+		if (ValidateImageInputSize(kMaxImageInputBytes + 1, &limit_error) ||
+			ValidateImageDimensions(100000, 100000, &limit_error) ||
+			ValidateImageDimensions(8192, 4096, &limit_error) == false) {
+			std::fprintf(stderr, "image limit checks differ\n");
 			return 1;
 		}
 	}

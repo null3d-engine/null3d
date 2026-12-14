@@ -1,5 +1,6 @@
 #pragma once
 
+#include "image_decode.h"
 #include "platform.h"
 
 #include <jni.h>
@@ -84,6 +85,7 @@ private:
 
 	AAssetManager* assets_ = nullptr;
 	JavaVM* vm_ = nullptr;
+	ImageDecodePool decode_pool_;
 	const std::chrono::steady_clock::time_point start_;
 
 	mutable std::mutex surface_mutex_;

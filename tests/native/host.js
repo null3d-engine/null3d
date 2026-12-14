@@ -1543,33 +1543,6 @@ async function runHostHookTests() {
 			out.set(source.subarray(y * row, y * row + row), (height - 1 - y) * row);
 		return out;
 	};
-	const resizeRows = (source, width, height, targetWidth, targetHeight, quality) => {
-		const nearest = quality === 'low';
-		const out = new Uint8Array(targetWidth * targetHeight * 4);
-		for (let y = 0; y < targetHeight; y++) {
-			const sy = ((y + 0.5) * height) / targetHeight - 0.5;
-			const y0 = Math.min(height - 1, Math.max(0, Math.floor(sy)));
-			const y1 = Math.min(height - 1, Math.max(0, Math.ceil(sy)));
-			const fy = nearest ? 0 : Math.min(1, Math.max(0, sy - y0));
-			for (let x = 0; x < targetWidth; x++) {
-				const sx = ((x + 0.5) * width) / targetWidth - 0.5;
-				const x0 = Math.min(width - 1, Math.max(0, Math.floor(sx)));
-				const x1 = Math.min(width - 1, Math.max(0, Math.ceil(sx)));
-				const fx = nearest ? 0 : Math.min(1, Math.max(0, sx - x0));
-				const at00 = (y0 * width + x0) * 4;
-				const at10 = (y0 * width + x1) * 4;
-				const at01 = (y1 * width + x0) * 4;
-				const at11 = (y1 * width + x1) * 4;
-				const at = (y * targetWidth + x) * 4;
-				for (let channel = 0; channel < 4; channel++) {
-					const top = source[at00 + channel] * (1 - fx) + source[at10 + channel] * fx;
-					const bottom = source[at01 + channel] * (1 - fx) + source[at11 + channel] * fx;
-					out[at + channel] = Math.round(top * (1 - fy) + bottom * fy);
-				}
-			}
-		}
-		return out;
-	};
 	const patternBytes = new Uint8Array(patternPixels.flat());
 	const patternPng = host.readAsset('fixtures/images/pattern.png');
 	const decodedPng = await host.decodeImage(patternPng, {});
@@ -1595,32 +1568,50 @@ async function runHostHookTests() {
 	const gradientPixels = [];
 	for (let y = 0; y < 4; y++)
 		for (let x = 0; x < 8; x++) gradientPixels.push(x * 32, y * 64, 255 - x * 24, 255);
-	const gradientBytes = Uint8Array.from(gradientPixels);
 	const gradientPng = host.readAsset('fixtures/images/gradient8x4.png');
-	const resizedLow = await host.decodeImage(gradientPng, {
-		resizeWidth: 4,
+	const patternLow2 = Uint8Array.from([
+		255, 0, 0, 255, 0, 0, 255, 64, 200, 100, 50, 255, 0, 0, 0, 0,
+	]);
+	const patternHigh2 = Uint8Array.from([
+		76, 81, 23, 192, 106, 111, 116, 66, 58, 46, 46, 99, 69, 70, 70, 131,
+	]);
+	const resizedLow = await host.decodeImage(patternPng, {
+		resizeWidth: 2,
 		resizeHeight: 2,
 		resizeQuality: 'low',
 	});
-	check(resizedLow.width === 4 && resizedLow.height === 2, 'resize low returned a wrong size');
-	expectImageBytes(
-		resizedLow,
-		resizeRows(gradientBytes, 8, 4, 4, 2, 'low'),
-		'resized gradient low',
+	check(resizedLow.width === 2 && resizedLow.height === 2, 'resize low returned a wrong size');
+	expectImageBytes(resizedLow, patternLow2, 'resized pattern low');
+	const resizedHigh = await host.decodeImage(patternPng, {
+		resizeWidth: 2,
+		resizeHeight: 2,
+		resizeQuality: 'high',
+	});
+	check(resizedHigh.width === 2 && resizedHigh.height === 2, 'resize high returned a wrong size');
+	expectImageBytes(resizedHigh, patternHigh2, 'resized pattern high');
+	const gradMedium = Uint8Array.from([
+		16, 32, 243, 255, 80, 32, 195, 255, 144, 32, 147, 255, 208, 32, 99, 255, 16, 160, 243, 255, 80,
+		160, 195, 255, 144, 160, 147, 255, 208, 160, 99, 255,
+	]);
+	const resizedMedium = await host.decodeImage(gradientPng, {
+		resizeWidth: 4,
+		resizeHeight: 2,
+		resizeQuality: 'medium',
+	});
+	check(
+		resizedMedium.width === 4 && resizedMedium.height === 2,
+		'resize medium returned a wrong size',
 	);
-	const resizedHigh = await host.decodeImage(gradientPng, {
+	expectImageBytes(resizedMedium, gradMedium, 'resized gradient medium');
+	const resizedWidthOnly = await host.decodeImage(gradientPng, {
 		resizeWidth: 4,
 		resizeQuality: 'high',
 	});
 	check(
-		resizedHigh.width === 4 && resizedHigh.height === 2,
-		`resize high returned ${resizedHigh.width}x${resizedHigh.height}`,
+		resizedWidthOnly.width === 4 && resizedWidthOnly.height === 2,
+		`resize high returned ${resizedWidthOnly.width}x${resizedWidthOnly.height}`,
 	);
-	expectImageBytes(
-		resizedHigh,
-		resizeRows(gradientBytes, 8, 4, 4, 2, 'high'),
-		'resized gradient high',
-	);
+	expectImageBytes(resizedWidthOnly, gradMedium, 'resized gradient high');
 	const resizedHeight = await host.decodeImage(gradientPng, {
 		resizeHeight: 2,
 		resizeQuality: 'medium',
@@ -1672,6 +1663,75 @@ async function runHostHookTests() {
 		{ colorSpaceConversion: 'none' },
 	);
 	check(rotatedLinear.format === 'rgba8', `rotated linear jpeg format is ${rotatedLinear.format}`);
+	const gray = await host.decodeImage(host.readAsset('fixtures/images/gray.png'), {});
+	check(gray.width === 2 && gray.height === 2, 'gray png decoded to a wrong size');
+	expectImageBytes(
+		gray,
+		Uint8Array.from([0, 0, 0, 255, 85, 85, 85, 255, 170, 170, 170, 255, 255, 255, 255, 255]),
+		'gray png',
+	);
+	const rgb16 = await host.decodeImage(host.readAsset('fixtures/images/rgb16.png'), {});
+	check(rgb16.width === 2 && rgb16.height === 2, '16-bit png decoded to a wrong size');
+	const rgb16Bytes = pixelsOf(rgb16);
+	for (const [at, value] of [
+		[0, 255],
+		[1, 0],
+		[2, 128],
+		[3, 255],
+		[4, 0],
+		[5, 255],
+		[6, 64],
+		[7, 255],
+		[8, 128],
+		[9, 64],
+		[10, 32],
+		[11, 255],
+		[12, 255],
+		[13, 255],
+		[14, 255],
+		[15, 255],
+	]) {
+		check(
+			Math.abs(rgb16Bytes[at] - value) <= 1,
+			`16-bit png byte ${at} is ${rgb16Bytes[at]}, expected ${value}`,
+		);
+	}
+	const combined = await host.decodeImage(patternPng, {
+		imageOrientation: 'flipY',
+		premultiplyAlpha: 'premultiply',
+		resizeWidth: 2,
+		resizeHeight: 2,
+		resizeQuality: 'low',
+	});
+	expectImageBytes(
+		combined,
+		Uint8Array.from([0, 0, 0, 4, 9, 10, 11, 255, 10, 20, 30, 255, 55, 63, 71, 200]),
+		'combined flip premultiply resize',
+	);
+	const p3Png = host.readAsset('fixtures/images/p3.png');
+	const p3Default = await host.decodeImage(p3Png, {});
+	check(p3Default.format === 'rgba8-srgb', `p3 default format is ${p3Default.format}`);
+	expectImageBytes(
+		p3Default,
+		Uint8Array.from([215, 93, 31, 255, 0, 153, 205, 255, 0, 130, 0, 255, 128, 128, 128, 255]),
+		'p3 default',
+	);
+	const p3None = await host.decodeImage(p3Png, { colorSpaceConversion: 'none' });
+	check(p3None.format === 'rgba8', `p3 none format is ${p3None.format}`);
+	expectImageBytes(
+		p3None,
+		Uint8Array.from([200, 100, 50, 255, 50, 150, 200, 255, 0, 128, 0, 255, 128, 128, 128, 255]),
+		'p3 none',
+	);
+	await expectRejects(
+		host.decodeImage(host.readAsset('fixtures/images/bomb.png'), {}),
+		'too large',
+	);
+	await expectRejects(host.decodeImage(new ArrayBuffer(64 * 1024 * 1024 + 1), {}), 'too large');
+	const concurrent = await Promise.all(
+		Array.from({ length: 4 }, () => host.decodeImage(patternPng, {})),
+	);
+	for (const image of concurrent) expectImageBytes(image, patternBytes, 'concurrent png');
 	await expectRejects(host.decodeImage(new Uint8Array([1, 2, 3, 4, 5, 6]).buffer, {}), 'image');
 
 	globalThis.__null3dStartOptions = '?mood=Night&test=1';

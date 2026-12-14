@@ -1,5 +1,6 @@
 #pragma once
 
+#include "image_decode.h"
 #include "platform.h"
 
 #include <atomic>
@@ -51,10 +52,6 @@ struct HeadlessPlatformOptions {
 		decode_image;
 };
 
-// Decodes image bytes with ImageIO and CoreGraphics on a new thread, then calls done.
-void DecodeImageWithImageIO(
-	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done);
-
 // A windowless platform for CI and headless tests: no native window, surface, or audio output.
 class HeadlessPlatform final : public Platform {
 public:
@@ -91,6 +88,9 @@ public:
 
 	void DecodeImage(
 		std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) override;
+	/** Decodes with ImageIO and CoreGraphics through the decoder pool. */
+	void DecodeImageWithImageIO(
+		std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done);
 	std::thread StartHelperThread(std::function<void()> entry, std::string* error) override;
 
 	bool StartAudio(
@@ -112,6 +112,7 @@ private:
 	void StopFrameLoop();
 
 	HeadlessPlatformOptions options_;
+	ImageDecodePool decode_pool_;
 	const std::chrono::steady_clock::time_point start_;
 	std::atomic<bool> paused_{false};
 

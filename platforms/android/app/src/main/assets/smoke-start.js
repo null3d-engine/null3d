@@ -107,12 +107,57 @@ globalThis.__smokeImageError = '';
 			resizeHeight: 2,
 			resizeQuality: 'low',
 		});
-		if (resized.width !== 2 || resized.height !== 2) {
-			throw new Error('the Android resized image size differs');
+		if (
+			resized.width !== 2 ||
+			resized.height !== 2 ||
+			new Uint8Array(resized.pixels).join(',') !== '255,0,0,255,0,0,255,64,200,100,50,255,0,0,0,0'
+		) {
+			throw new Error('the Android resized image pixels differ');
 		}
 		const jpeg = await hooks.decodeImage(hooks.readAsset('images/gradient8x4-rot6.jpg'), {});
 		if (jpeg.width !== 4 || jpeg.height !== 8) {
 			throw new Error(`the Android rotated JPEG decoded as ${jpeg.width}x${jpeg.height}`);
+		}
+		const jpegBytes = new Uint8Array(jpeg.pixels);
+		const near = (value, expected) => Math.abs(value - expected) <= 25;
+		if (
+			!near(jpegBytes[0], 0) ||
+			!near(jpegBytes[1], 192) ||
+			!near(jpegBytes[2], 255) ||
+			!near(jpegBytes[12], 0) ||
+			!near(jpegBytes[13], 0) ||
+			!near(jpegBytes[14], 255)
+		) {
+			throw new Error('the Android rotated JPEG pixels differ');
+		}
+		const gray = await hooks.decodeImage(hooks.readAsset('images/gray.png'), {});
+		if (
+			gray.width !== 2 ||
+			gray.height !== 2 ||
+			new Uint8Array(gray.pixels).join(',') !==
+				'0,0,0,255,85,85,85,255,170,170,170,255,255,255,255,255'
+		) {
+			throw new Error('the Android grayscale PNG pixels differ');
+		}
+		const p3Default = await hooks.decodeImage(hooks.readAsset('images/p3.png'), {});
+		if (
+			new Uint8Array(p3Default.pixels).join(',') !==
+			'215,93,31,255,0,153,205,255,0,130,0,255,128,128,128,255'
+		) {
+			throw new Error(
+				`the Android P3 default pixels differ: ${new Uint8Array(p3Default.pixels).join(',')}`,
+			);
+		}
+		const p3None = await hooks.decodeImage(hooks.readAsset('images/p3.png'), {
+			colorSpaceConversion: 'none',
+		});
+		if (
+			p3None.format !== 'rgba8' ||
+			new Uint8Array(p3None.pixels).join(',') !== new Uint8Array(p3Default.pixels).join(',')
+		) {
+			throw new Error(
+				`the Android P3 none pixels differ: ${new Uint8Array(p3None.pixels).join(',')}`,
+			);
 		}
 		let rejected = false;
 		try {
@@ -121,6 +166,24 @@ globalThis.__smokeImageError = '';
 			rejected = true;
 		}
 		if (!rejected) throw new Error('the Android image decoder accepted malformed bytes');
+		let bombRejected = false;
+		try {
+			await hooks.decodeImage(hooks.readAsset('images/bomb.png'), {});
+		} catch (error) {
+			bombRejected = String(error).includes('too large');
+		}
+		if (!bombRejected) throw new Error('the Android image decoder accepted the size bomb');
+		const concurrent = await Promise.all([
+			hooks.decodeImage(hooks.readAsset('images/pattern.png'), {}),
+			hooks.decodeImage(hooks.readAsset('images/pattern.png'), {}),
+			hooks.decodeImage(hooks.readAsset('images/pattern.png'), {}),
+			hooks.decodeImage(hooks.readAsset('images/pattern.png'), {}),
+		]);
+		for (const image of concurrent) {
+			if (new Uint8Array(image.pixels).join(',') !== pngBytes.join(',')) {
+				throw new Error('the Android concurrent PNG pixels differ');
+			}
+		}
 		globalThis.__smokeImageReady = true;
 	} catch (error) {
 		globalThis.__smokeImageError = String(error);

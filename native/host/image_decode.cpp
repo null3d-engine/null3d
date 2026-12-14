@@ -13,9 +13,6 @@ namespace null3d::host {
 
 namespace {
 
-constexpr uint64_t kMaxImageSide = 65535;
-constexpr uint64_t kMaxImagePixels = 64ull * 1024 * 1024;
-
 void SetError(std::string* error, const std::string& message) {
 	if (error != nullptr) *error = message;
 }
@@ -124,11 +121,15 @@ bool Resized(
 
 } // namespace
 
-bool ApplyImageDecodeOptions(
-	uint32_t width, uint32_t height, std::vector<uint8_t> rgba,
-	uint32_t exif_orientation, const ImageDecodeOptions& options,
-	DecodedImage* out, std::string* error) {
-	if (error != nullptr) error->clear();
+bool ValidateImageInputSize(uint64_t bytes, std::string* error) {
+	if (bytes > kMaxImageInputBytes) {
+		SetError(error, "the image data is too large");
+		return false;
+	}
+	return true;
+}
+
+bool ValidateImageDimensions(uint32_t width, uint32_t height, std::string* error) {
 	if (width == 0 || height == 0) {
 		SetError(error, "the image has no pixels");
 		return false;
@@ -138,6 +139,73 @@ bool ApplyImageDecodeOptions(
 		SetError(error, "the image is too large to decode");
 		return false;
 	}
+	return true;
+}
+
+ImageDecodePool::ImageDecodePool(size_t workers, uint64_t max_pending_bytes)
+	: max_pending_bytes_(max_pending_bytes) {
+	for (size_t i = 0; i < workers; i++) {
+		workers_.emplace_back([this] { Worker(); });
+	}
+}
+
+ImageDecodePool::~ImageDecodePool() {
+	Shutdown();
+}
+
+bool ImageDecodePool::Submit(uint64_t input_bytes, std::function<void()> task) {
+	if (!task) return false;
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (stopping_) return false;
+	if (input_bytes > max_pending_bytes_ || pending_bytes_ > max_pending_bytes_ - input_bytes) {
+		return false;
+	}
+	pending_bytes_ += input_bytes;
+	queue_.push_back({input_bytes, std::move(task)});
+	condition_.notify_one();
+	return true;
+}
+
+void ImageDecodePool::Shutdown() {
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (stopping_) return;
+		stopping_ = true;
+	}
+	condition_.notify_all();
+	for (std::thread& worker : workers_) {
+		if (worker.joinable()) worker.join();
+	}
+	workers_.clear();
+}
+
+void ImageDecodePool::Worker() {
+	for (;;) {
+		Work work;
+		{
+			std::unique_lock<std::mutex> lock(mutex_);
+			condition_.wait(lock, [&] { return stopping_ || !queue_.empty(); });
+			if (queue_.empty()) {
+				if (stopping_) return;
+				continue;
+			}
+			work = std::move(queue_.front());
+			queue_.pop_front();
+			pending_bytes_ -= work.input_bytes;
+		}
+		try {
+			work.run();
+		} catch (...) {
+		}
+	}
+}
+
+bool ApplyImageDecodeOptions(
+	uint32_t width, uint32_t height, std::vector<uint8_t> rgba,
+	uint32_t exif_orientation, const ImageDecodeOptions& options,
+	DecodedImage* out, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!ValidateImageDimensions(width, height, error)) return false;
 	if (rgba.size() != static_cast<size_t>(width) * height * 4) {
 		SetError(error, "the decoder returned the wrong number of bytes");
 		return false;

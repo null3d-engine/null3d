@@ -3,6 +3,7 @@
 #include "decoder_hooks.h"
 #include "event_loop.h"
 #include "host.h"
+#include "image_decode.h"
 #include "js_util.h"
 #include "platform.h"
 #include "text.h"
@@ -717,8 +718,32 @@ JSValueRef HostDecodeImage(
 	(void)this_object;
 	EventLoop* loop = CurrentLoop(context, exception);
 	if (loop == nullptr) return JSValueMakeUndefined(context);
+	JSValueRef input_value = Arg(context, argc, argv, 0);
+	if (JSValueIsObject(context, input_value)) {
+		JSValueRef type_failure = nullptr;
+		if (JSValueGetTypedArrayType(context, input_value, &type_failure) ==
+				kJSTypedArrayTypeArrayBuffer &&
+			type_failure == nullptr) {
+			JSObjectRef object = JSValueToObject(context, input_value, nullptr);
+			JSValueRef failure = nullptr;
+			const size_t length = object != nullptr
+				? JSObjectGetArrayBufferByteLength(context, object, &failure)
+				: 0;
+			if (failure == nullptr && length > kMaxImageInputBytes) {
+				JSObjectRef resolve = nullptr;
+				JSObjectRef reject = nullptr;
+				JSObjectRef promise =
+					JSObjectMakeDeferredPromise(context, &resolve, &reject, exception);
+				if (promise != nullptr && reject != nullptr) {
+					JSValueRef argument = MakeJsError(context, "the image data is too large");
+					JSObjectCallAsFunction(context, reject, nullptr, 1, &argument, nullptr);
+					return promise;
+				}
+			}
+		}
+	}
 	std::vector<uint8_t> input;
-	if (!CopyArrayBufferBytes(*loop, Arg(context, argc, argv, 0), &input, exception)) {
+	if (!CopyArrayBufferBytes(*loop, input_value, &input, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	ImageDecodeOptions options;

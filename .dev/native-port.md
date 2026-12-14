@@ -419,11 +419,19 @@ Each service is one part of the host interface:
 - **Frame clock.** Draw at the display's rate, and let the governor read the thermal state.
 - **Input.** Touch, pointer, keyboard and gamepad events fill the existing input state.
 - **Assets.** Read the paths that the web build uses, with range reads for streamed content.
-- **Image decode.** The platform's decoder, away from the JavaScript thread. Android uses
-  `BitmapFactory` and `ExifInterface` through JNI; the headless macOS host uses ImageIO and
-  CoreGraphics. Both pass straight RGBA8 pixels and the EXIF orientation to the shared options code,
-  which applies orientation, vertical flip, premultiplied alpha and resampling. It returns
-  `rgba8-srgb` for color space conversion Default and `rgba8` for None.
+- **Image decode.** The platform's decoder runs in a small bounded worker pool with a bounded byte
+  queue, away from the JavaScript thread. It accepts at most 64 MiB of input bytes and images of at
+  most 65535 pixels a side and 32 M pixels; both platforms preflight the dimensions before decoding
+  pixels. Android reads `BitmapFactory` bounds first, decodes through JNI, recycles the bitmap
+  before packing RGBA8 in chunks and reads `ExifInterface` orientation. The headless macOS host
+  reads ImageIO properties first, then copies common raw layouts or draws through CoreGraphics.
+  Both pass straight RGBA8 pixels and the EXIF orientation to the shared options code, which
+  applies orientation for `from-image`, flips vertically for `flipY`, premultiplies alpha when
+  asked and resamples with nearest for `low` and bilinear for `medium` and `high`. It returns
+  `rgba8-srgb` for color space conversion Default and `rgba8` for None. The macOS host converts
+  non-sRGB profiles to sRGB for Default and keeps source profile values for None. Android decodes
+  wide-gamut profiles to sRGB for both settings, so None reports `rgba8` while carrying sRGB
+  values there. Omitted `premultiplyAlpha` means None, and `imageOrientation: 'none'` is rejected.
 - **Helper thread.** A second JavaScript context for the work of the web build's workers.
 - **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
   and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
@@ -464,8 +472,9 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   pixels and the image's EXIF orientation; the shared code applies orientation for `from-image`
   or a vertical flip for `flipY`, premultiplies alpha when asked, and resamples with nearest
   sampling for `low` and bilinear for `medium` and `high`. Tests decode PNG, WebP and JPEG
-  fixtures, including an EXIF-rotated JPEG, through the hook; the Android smoke app decodes the
-  same kinds on an emulator.
+  fixtures, including an EXIF-rotated JPEG, 8-bit grayscale, 16-bit RGB, a Display P3 profile, a
+  tiny huge-dimension PNG and concurrent decodes through the hook; the Android smoke app decodes
+  the same kinds on an emulator.
 - Workers: `startWorker`, `postToWorker` and `terminateWorker` in the main context, and
   `postToMain` and `setWorkerMessageHandler` in a worker context. A worker loads `worker.js` in a
   JavaScriptCore group of its own with its worker name and start options. The worker hooks take a
