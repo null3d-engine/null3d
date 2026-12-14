@@ -18,6 +18,7 @@
 	"picture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
 	"later": "target/native-h2/creek-frame/live/reference-later.png",
 	"invalidGpuCallResult": "bench/native-h2/creek-frame/results/live-invalid-call.json",
+	"invalidGpuCallLog": "bench/native-h2/creek-frame/results/live-invalid-call-log.txt",
 	"right": true,
 	"controls": {
 		"referenceItself": {
@@ -78,13 +79,16 @@
 		},
 		"invalidGpuCall": {
 			"file": "bench/native-h2/creek-frame/results/live-invalid-call.json",
+			"log": "bench/native-h2/creek-frame/results/live-invalid-call-log.txt",
 			"command": "adb -s emulator-5580 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez capture true --ez invalid_call true",
 			"validationErrors": 1,
 			"detected": true,
+			"errorName": "GPUValidationError",
 			"controlOk": true,
 			"pictureUnchanged": true,
+			"pictureSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
 			"right": true,
-			"text": "1 validation errors, detected=true, controlOk=true"
+			"text": "1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true"
 		}
 	}
 }

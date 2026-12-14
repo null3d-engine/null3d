@@ -10,6 +10,7 @@
 // bloom draw on this computer's player.
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { writeJson } from '../../runner/lib/util.mjs';
@@ -129,19 +130,52 @@ if (!existsSync(invalidCallPath)) {
 	throw new Error(`no invalid GPU call result at ${invalidCallPath}`);
 }
 const invalidCall = JSON.parse(readFileSync(invalidCallPath, 'utf8'));
+const logPath = resolve(repo, invalidCall.log);
+if (!existsSync(logPath)) {
+	throw new Error(`no invalid GPU call log at ${logPath}`);
+}
+const logText = readFileSync(logPath, 'utf8');
+const marker = 'NULL3D_CREEK_CONTROL ';
+const controlLine = logText.split('\n').find((line) => line.includes(marker));
+let logControl = null;
+if (controlLine) {
+	try {
+		logControl = JSON.parse(controlLine.slice(controlLine.indexOf(marker) + marker.length).trim());
+	} catch {
+		logControl = null;
+	}
+}
+const logControlOk = /NULL3D_CREEK_CONTROL_OK control=invalid-gpu-call/.test(logText);
+const pictureSha256 = createHash('sha256').update(readFileSync(picturePath)).digest('hex');
+const pictureUnchanged =
+	pictureSha256 === invalidCall.pictureSha256AtRun && invalidCall.pictureUnchanged === true;
+const validationErrors = Number.isInteger(logControl?.validationErrors)
+	? logControl.validationErrors
+	: 0;
+const detected = logControl?.detected === true && validationErrors > 0;
+const rightInvalidCall =
+	logControl?.control === 'invalid-gpu-call' &&
+	validationErrors > 0 &&
+	detected &&
+	logControl?.errorName === 'GPUValidationError' &&
+	logControlOk &&
+	pictureUnchanged &&
+	invalidCall.right === true &&
+	invalidCall.controlOk === true &&
+	invalidCall.validationErrors === validationErrors &&
+	invalidCall.detected === true;
 controls.invalidGpuCall = {
 	file: relative(repo, invalidCallPath),
+	log: relative(repo, logPath),
 	command: invalidCall.command,
-	validationErrors: invalidCall.validationErrors,
-	detected: invalidCall.detected,
-	controlOk: invalidCall.controlOk,
-	pictureUnchanged: invalidCall.pictureUnchanged,
-	right:
-		invalidCall.right === true &&
-		invalidCall.validationErrors > 0 &&
-		invalidCall.detected === true &&
-		invalidCall.controlOk === true,
-	text: `${invalidCall.validationErrors} validation errors, detected=${invalidCall.detected}, controlOk=${invalidCall.controlOk}`,
+	validationErrors,
+	detected,
+	errorName: logControl?.errorName ?? null,
+	controlOk: logControlOk,
+	pictureUnchanged,
+	pictureSha256,
+	right: rightInvalidCall,
+	text: `${validationErrors} validation errors, detected=${detected}, errorName=${String(logControl?.errorName ?? null)}, controlOk=${logControlOk}, pictureUnchanged=${pictureUnchanged}`,
 };
 console.log(
 	`invalid GPU call: ${controls.invalidGpuCall.right ? 'right' : 'WRONG'}  ${controls.invalidGpuCall.text}`,
@@ -172,6 +206,7 @@ writeJson(out, {
 	picture: relative(repo, picturePath),
 	later: relative(repo, laterPath),
 	invalidGpuCallResult: relative(repo, invalidCallPath),
+	invalidGpuCallLog: relative(repo, logPath),
 	right,
 	controls,
 });
