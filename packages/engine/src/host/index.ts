@@ -17,6 +17,12 @@ export { isNativeHost, nativeHostHooks } from './native-hooks.ts';
 export type * from './types.ts';
 export { HostURL, HostURLSearchParams } from './url.ts';
 export { createWebHost } from './web.ts';
+export {
+	createWorkerScope,
+	installNativeWorkerScope,
+	installWorkerScope,
+	NativeWorkerScope,
+} from './worker.ts';
 
 import { createNativeHost } from './native.ts';
 import { isNativeHost } from './native-hooks.ts';

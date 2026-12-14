@@ -8,6 +8,9 @@ export type HostLogLevel = 'debug' | 'info' | 'warn' | 'error';
 /** A value that an in-thread message or worker post can transfer. */
 export type HostTransferable = object;
 
+/** The transfer list of a post, in its array or options form. */
+export type HostTransferOptions = HostTransferable[] | { readonly transfer?: HostTransferable[] };
+
 /** A platform canvas's bounding rectangle in CSS pixels. */
 export interface HostCanvasRectLike {
 	readonly x: number;
@@ -274,7 +277,7 @@ export interface HostWorkerLike {
 	onmessage: ((event: HostMessageEventLike) => void) | null;
 	onerror: ((event: HostErrorEventLike) => void) | null;
 	onmessageerror: ((event: HostMessageEventLike) => void) | null;
-	postMessage(message: unknown, transfer?: HostTransferable[]): void;
+	postMessage(message: unknown, transfer?: HostTransferOptions): void;
 	terminate(): void;
 	addEventListener(
 		type: string,
@@ -290,7 +293,7 @@ export interface HostWorkerLike {
 export interface HostMessagePortLike {
 	onmessage: ((event: HostMessageEventLike) => void) | null;
 	onmessageerror: ((event: HostMessageEventLike) => void) | null;
-	postMessage(message: unknown, transfer?: HostTransferable[]): void;
+	postMessage(message: unknown, transfer?: HostTransferOptions): void;
 	start?(): void;
 	close?(): void;
 	addEventListener(type: string, listener: (event: HostMessageEventLike) => void): void;
@@ -429,7 +432,7 @@ export interface Host {
 	createWorker(script: string | URL, options?: { type?: string; name?: string }): HostWorkerLike;
 	createMessageChannel(): HostMessageChannelLike;
 	createBroadcastChannel(name: string): HostBroadcastChannelLike;
-	workerPostMessage(message: unknown, transfer?: HostTransferable[]): void;
+	workerPostMessage(message: unknown, transfer?: HostTransferOptions): void;
 	workerSetMessageHandler(handler: ((data: unknown) => void) | null): void;
 	workerName(): string | undefined;
 	workerStartOptions(): string | undefined;

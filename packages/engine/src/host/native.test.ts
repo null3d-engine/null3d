@@ -809,9 +809,12 @@ describe('native workers and messages', () => {
 				const buffer = new ArrayBuffer(4);
 				api.workerPostMessage({ n: 1 }, [buffer]);
 				api.workerPostMessage('plain');
+				const optionsBuffer = new ArrayBuffer(2);
+				api.workerPostMessage({ n: 2 }, { transfer: [optionsBuffer] });
 				expect(mock.workerPostsMain).toEqual([
 					[{ n: 1 }, [buffer]],
 					['plain', undefined],
+					[{ n: 2 }, [optionsBuffer]],
 				]);
 				const handled: unknown[] = [];
 				api.workerSetMessageHandler((data) => handled.push(data));

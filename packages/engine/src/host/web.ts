@@ -23,6 +23,7 @@ import type {
 	HostResponseLike,
 	HostScreenLike,
 	HostTransferable,
+	HostTransferOptions,
 	HostWorkerLike,
 } from './types.ts';
 
@@ -359,12 +360,15 @@ export function createWebHost(): Host {
 				Host['createBroadcastChannel']
 			>;
 		},
-		workerPostMessage(message: unknown, transfer?: HostTransferable[]): void {
+		workerPostMessage(message: unknown, transfer?: HostTransferOptions): void {
 			const target = globalThis as unknown as {
 				postMessage(message: unknown, transfer?: HostTransferable[]): void;
 			};
 			if (transfer === undefined) target.postMessage(message);
-			else target.postMessage(message, transfer);
+			else {
+				const list = Array.isArray(transfer) ? transfer : (transfer.transfer ?? []);
+				target.postMessage(message, list);
+			}
 		},
 		workerSetMessageHandler(handler: ((data: unknown) => void) | null): void {
 			const target = globalThis as unknown as {

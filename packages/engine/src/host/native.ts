@@ -23,6 +23,7 @@ import {
 	LocalBroadcastChannel,
 	type MessageRuntime,
 	NativeWorker,
+	normalizeTransfer,
 } from './messages.ts';
 import { nativeHostHooks } from './native-hooks.ts';
 import type {
@@ -41,6 +42,7 @@ import type {
 	HostResponseInit,
 	HostScreenLike,
 	HostTransferable,
+	HostTransferOptions,
 	NativeDeviceFacts,
 	NativeHostHooks,
 	NativeImageDecodeOptions,
@@ -556,12 +558,12 @@ export function createNativeHost(): Host {
 		createBroadcastChannel(name: string) {
 			return new LocalBroadcastChannel(name, runtime);
 		},
-		workerPostMessage(message: unknown, transfer?: HostTransferable[]): void {
+		workerPostMessage(message: unknown, transfer?: HostTransferOptions): void {
 			const hooks = requireHooks();
 			if (typeof hooks.postToMain !== 'function')
 				throw new Error('null3D: this context is not a native worker thread.');
 			if (transfer === undefined) hooks.postToMain(message);
-			else hooks.postToMain(message, transfer);
+			else hooks.postToMain(message, normalizeTransfer(transfer));
 		},
 		workerSetMessageHandler(handler: ((data: unknown) => void) | null): void {
 			const hooks = requireHooks();
