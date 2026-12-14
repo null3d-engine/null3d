@@ -90,32 +90,33 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 - **Browser calls.** JavaScriptCore runs the language alone. It has no `fetch`, no timers and no
   `URL`. The table below lists every browser call in the source, and says who supplies it.
 
-`bun tools/browser-calls.ts` counts the files that use each call, in `packages/*/src` and `examples/`.
-It leaves out tests, generated files, and the command-line tool and Vite plugin, which run on the
-developer's computer. The script holds the group of each call, one for each row that has a count
-below. It fails on a call that no group holds, so a new call cannot go without a supplier.
+`bun tools/browser-calls.ts` finds the calls in `packages/*/src` and `examples/`, and prints the
+files that use each group. It leaves out tests, generated files, and the command-line tool and Vite
+plugin, which run on the developer's computer. `bun run check` runs it, and fails when a new global,
+or a new member of `navigator`, has no group or a group has no row here. It cannot see a new method
+of an object that a group already holds, so the first run on a phone can still find a missing one.
 
 | Browser call | Who uses it | Who supplies it on a native platform | Milestone |
 | --- | --- | --- | --- |
-| `navigator.gpu` and the WebGPU objects | The engine's renderer and device checks (18) | The shared host, over Dawn | A1 |
-| `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons (15) | Nobody: native code replaces each module | A1 for the core and Creek's decoders, A3 for the rest |
-| `requestAnimationFrame` | The draw loops, page code and sound (13) | The platform's frame clock | A1 |
-| `setTimeout`, `setInterval`, `queueMicrotask` | All parts (50) | The shared host | A1 |
-| `console`, `performance` | All parts (69) | The shared host, with the platform's log and clock | A1 |
-| `fetch`, `Response`, `AbortController` | The loaders, sound, splats and Island (19) | The shared host, over the platform's files and network | A1 for the app's files, A2 for range reads and the network |
-| `URL`, `URLSearchParams`, `import.meta.url` | The loaders and most sketches (53) | The shared host and the build | A1 |
-| `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `structuredClone` | glTF, the caches, baked light and splats (11) | The shared host | A1 |
-| `Blob` | glTF, downloads, panoramas and splats (9) | The shared host | A1 |
-| `createImageBitmap`, `ImageData` | Textures, glTF, Creek's clouds and Wet street (9) | The platform's image decoder. The host wraps raw pixels | A1 |
-| `Worker`, `MessageChannel`, `postMessage`, `BroadcastChannel` | glTF, panoramas, tasks and sound (15) | The shared host's helper thread (section 2.4) | A1 |
-| `navigator`, `screen`, `matchMedia`, `devicePixelRatio`, `location`, `crossOriginIsolated` | The capability checks, presets and page code (25) | The platform, as facts about the device | A1 |
-| `DecompressionStream`, `CompressionStream`, `WritableStream` | Area lights, OpenEXR panoramas, SPZ splats and the module loader (5) | The shared host | A3 |
-| `crypto.subtle`, `indexedDB`, `caches` | The caches of converted models and textures (5) | Nobody at first: the caches stay off. A5 decides if start time needs one | A5 |
-| `OffscreenCanvas` with a 2D context | Eight demos, frame captures and the device checks (8) | Open: section 10 | A3 |
-| `document`, `window`, HTML elements, input events, `navigator.getGamepads` | The engine's page code and the demo pages (29) | The Android app takes the page's part | A2 |
-| `<video>`, for video textures | The engine's page code | The platform's video player | A3 |
-| `AudioContext`, its nodes and `AudioWorklet` | The sound add-on (1) | A native mixer on the platform's audio callback, with the add-on's Rust code (section 7) | A3 |
-| `PerformanceObserver`, `CSSStyleSheet`, `localStorage` and other page tools | The statistics panel, the inspector and page checks (10) | Nobody: they are web tools | None |
+| WebGPU objects: `navigator.gpu` and what it gives | The engine's renderer and device checks | The shared host, over Dawn | A1 |
+| WebAssembly: `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons | Nobody: native code replaces each module | A1 for the core and Creek's decoders, A3 for the rest |
+| Frame clock: `requestAnimationFrame` | The draw loops, page code and sound | The platform's frame clock | A1 |
+| Timers: `setTimeout`, `setInterval`, `queueMicrotask` | All parts | The shared host | A1 |
+| Log and clock: `console`, `performance` | All parts | The shared host, with the platform's log and clock | A1 |
+| Downloads: `fetch`, `Response`, `AbortController` | The loaders, sound, splats and Island | The shared host, over the platform's files and network | A1 for the app's files, A2 for range reads and the network |
+| Addresses: `URL`, `URLSearchParams`, `import.meta.url` | The loaders and most sketches | The shared host and the build | A1 |
+| Text and copies: `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `structuredClone` | glTF, the caches, baked light and splats | The shared host | A1 |
+| Blobs: `Blob` | glTF, downloads, panoramas and splats | The shared host | A1 |
+| Images: `createImageBitmap`, `ImageData` | Textures, glTF, Creek's clouds and Wet street | The platform's image decoder. The host wraps raw pixels | A1 |
+| Workers and messages: `Worker`, `MessageChannel`, `postMessage`, `BroadcastChannel` | glTF, panoramas, tasks and sound | The shared host's helper thread (section 2.4) | A1 |
+| Device facts: `navigator.userAgent`, `hardwareConcurrency`, `screen`, `matchMedia`, `devicePixelRatio`, `location`, `crossOriginIsolated` | The capability checks, presets and page code | The platform, as facts about the device | A1 |
+| Streams: `DecompressionStream`, `CompressionStream`, `WritableStream` | Area lights, OpenEXR panoramas, SPZ splats and the module loader | The shared host | A3 |
+| Storage: `crypto.subtle`, `indexedDB`, `caches`, `navigator.storage` | The caches of converted models and textures | Nobody at first: the caches stay off. A5 decides if start time needs one | A5 |
+| 2D canvas: `OffscreenCanvas` | Eight demos, frame captures and the device checks | Open: section 10 | A3 |
+| Page and input: `document`, `window`, HTML elements, input events, `navigator.getGamepads` | The engine's page code and the demo pages | The Android app takes the page's part | A2 |
+| Video: the `<video>` element, for video textures | The engine's page code | The platform's video player | A3 |
+| Web Audio: `AudioContext`, its nodes and `AudioWorklet`, `navigator.audioSession` | The sound add-on | A native mixer on the platform's audio callback, with the add-on's Rust code (section 7) | A3 |
+| Web tools: `PerformanceObserver`, `CSSStyleSheet`, `localStorage`, `navigator.serviceWorker` | The statistics panel, the inspector and page checks | Nobody: they are web tools | None |
 
 The eight demos that draw with `OffscreenCanvas` are `baked-light`, `canvas-screen`,
 `coat-and-sheen`, `picking`, `shared-textures`, `showroom`, `skyway` and `wet-street`. Most use the
