@@ -1,0 +1,159 @@
+{
+	"query": "demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off",
+	"method": "WebGPU canvas.toBlob after the held frame, two loads",
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+	"chromeVersion": "152.0.0.0",
+	"adapter": {
+		"vendor": "arm",
+		"architecture": "valhall",
+		"device": "",
+		"description": ""
+	},
+	"features": [
+		"bgra8unorm-storage",
+		"core-features-and-limits",
+		"depth-clip-control",
+		"depth32float-stencil8",
+		"dual-source-blending",
+		"float32-blendable",
+		"float32-filterable",
+		"indirect-first-instance",
+		"primitive-index",
+		"rg11b10ufloat-renderable",
+		"shader-f16",
+		"subgroup-size-control",
+		"subgroups",
+		"texture-component-swizzle",
+		"texture-compression-astc",
+		"texture-compression-astc-sliced-3d",
+		"texture-compression-etc2",
+		"texture-formats-tier1",
+		"texture-formats-tier2",
+		"timestamp-query"
+	],
+	"limits": {
+		"maxStorageBufferBindingSize": 2147483644,
+		"maxBufferSize": 4294967292,
+		"maxTextureDimension2D": 16384,
+		"maxTextureArrayLayers": 2048,
+		"maxTextureDimension3D": 2048,
+		"maxUniformBufferBindingSize": 65536
+	},
+	"preferredCanvasFormat": "rgba8unorm",
+	"commit": "f6b0135af1925563e1d6e93e6c401d3d74f5a9d3",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"preflight": {
+		"secure": true,
+		"gpu": true,
+		"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+		"adapter": true,
+		"info": {
+			"vendor": "arm",
+			"architecture": "valhall",
+			"device": "",
+			"description": ""
+		},
+		"features": [
+			"bgra8unorm-storage",
+			"core-features-and-limits",
+			"depth-clip-control",
+			"depth32float-stencil8",
+			"dual-source-blending",
+			"float32-blendable",
+			"float32-filterable",
+			"indirect-first-instance",
+			"primitive-index",
+			"rg11b10ufloat-renderable",
+			"shader-f16",
+			"subgroup-size-control",
+			"subgroups",
+			"texture-component-swizzle",
+			"texture-compression-astc",
+			"texture-compression-astc-sliced-3d",
+			"texture-compression-etc2",
+			"texture-formats-tier1",
+			"texture-formats-tier2",
+			"timestamp-query"
+		],
+		"preferredCanvasFormat": "rgba8unorm",
+		"limits": {
+			"maxStorageBufferBindingSize": 2147483644,
+			"maxBufferSize": 4294967292,
+			"maxTextureDimension2D": 16384,
+			"maxTextureArrayLayers": 2048,
+			"maxTextureDimension3D": 2048,
+			"maxUniformBufferBindingSize": 65536
+		}
+	},
+	"deviceScreenshot": {
+		"width": 1080,
+		"height": 2251,
+		"bytes": 1275794
+	},
+	"loads": [
+		{
+			"width": 960,
+			"height": 540,
+			"rect": {
+				"x": 0,
+				"y": 0,
+				"width": 960,
+				"height": 540
+			},
+			"innerWidth": 960,
+			"innerHeight": 1814,
+			"devicePixelRatio": 1,
+			"profile": {
+				"features": [
+					"core-features-and-limits",
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc"
+				],
+				"limits": {
+					"maxStorageBufferBindingSize": 134217728,
+					"maxBufferSize": 268435456
+				},
+				"canvasFormat": "rgba8unorm"
+			},
+			"visualScale": 1
+		},
+		{
+			"width": 960,
+			"height": 540,
+			"rect": {
+				"x": 0,
+				"y": 0,
+				"width": 960,
+				"height": 540
+			},
+			"innerWidth": 960,
+			"innerHeight": 1814,
+			"devicePixelRatio": 1,
+			"profile": {
+				"features": [
+					"core-features-and-limits",
+					"rg11b10ufloat-renderable",
+					"texture-compression-etc2",
+					"texture-compression-astc"
+				],
+				"limits": {
+					"maxStorageBufferBindingSize": 134217728,
+					"maxBufferSize": 268435456
+				},
+				"canvasFormat": "rgba8unorm"
+			},
+			"visualScale": 1
+		}
+	],
+	"variation": {
+		"description": "mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+		"differPercent": 0,
+		"mean": 0,
+		"max": 0,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+		"passed": true
+	}
+}

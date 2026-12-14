@@ -52,8 +52,9 @@ One build made the record and every reference, and the record and references nam
 core's SHA-256. The SwiftShader picture is `reference-software.png`, from Chrome on SwiftShader with no
 recorder.
 
-The pictures and the app's log lines of the first two rows are in `creek-frame/results/`. The emulator's screen
-shows the same picture as the saved file, without Android's message on full-screen apps.
+The pictures and the app's log lines of the first two rows are in `creek-frame/results/`. The emulator's
+screen shows the same picture as the saved file, without Android's message on full-screen apps. The
+Pixel 9 Chrome reference is `results/reference-chrome-pixel9.png`, with its `.json` build record.
 
 ## Where the reference comes from
 
@@ -173,8 +174,9 @@ and the draw counts only describe the calls that the record makes.
 The page that is recorded sees a narrowed adapter: only these four features, `rgba8unorm` as the
 canvas format, and the two buffer limits capped at 128 MiB and 256 MiB. The other limits stay those
 of the computer's GPU; the record's needs still fit inside WebGPU's default sizes for them. The engine
-then makes choices that both phones should run. The list has not been checked on a phone. The page
-for the reference sees the same narrowed adapter.
+then makes choices that both phones should run. The Pixel 9 Chrome preflight offered every needed
+feature and limit, but no phone has run the app's own checks yet. The page for the reference sees
+the same narrowed adapter.
 
 Nothing is converted or dropped when the app loads a record. An unknown call, field, word or limit
 stops the replay. The recorder does change the form of three things:
@@ -250,11 +252,13 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
 ## What a phone run needs
 
 - **Pixel 9 reference.** A picture from Chrome on a Pixel 9, on WebGPU, with the same page, narrowed
-  adapter profile and engine build. None exists. Without it the runner rejects the picture as not
-  judged. `web/pixel9-reference.mjs` and `web/reference-phone.html` prepare the capture through
-  BrowserStack Automate Mobile, with a preflight check of the phone's WebGPU adapter, features and
-  limits before the Creek page loads. `--dry-run` checks the account plan and device list and starts
-  no session. No cloud session has run yet.
+  adapter profile and engine build. It is `creek-frame/results/reference-chrome-pixel9.png`, with its
+  `.json` build record: Chrome 152.0.0.0 on Android 17.0, adapter ARM Valhall, all needed features and
+  limits offered, canvas 960 x 540 at pixel ratio 1, two fresh loads byte-identical (0.000% of pixels
+  differ, max 0) and both passing the judge. This is the canvas/screen class, not the read-back class.
+  The capture ran once through BrowserStack Automate Mobile with `web/pixel9-reference.mjs` and
+  `web/reference-phone.html`, after a preflight check of the phone's WebGPU adapter, features and
+  limits. The session ended after the capture.
 - **Galaxy S24 limits.** Chrome has no WebGPU there. `web/limits.mjs` sets each tile's limits from the
   difference between the emulator's and the Pixel 9's pictures, with half as much again. It has only
   been tried on two pictures from this computer's GPU. Write the file before the S24 run, and run the
@@ -266,8 +270,8 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
 ### Getting the Pixel 9 reference
 
 The account has an Automate Mobile plan with one parallel session, and its device list includes a
-Google Pixel 9 on Android 17.0. Start nothing on BrowserStack until the reviewer accepts the current
-commits. Then:
+Google Pixel 9 on Android 17.0. The capture has run once with these steps; repeat only when the
+engine core changes:
 
 1. Build the checkout and the record's engine: `bun install && bun run build`. The script refuses a
    checkout whose core SHA-256 differs from the record's `meta.json`.

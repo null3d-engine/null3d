@@ -375,7 +375,7 @@ try {
 				: null,
 			loads: [first.facts, second.facts],
 			variation: {
-				...describeCompare(difference),
+				description: describeCompare(difference),
 				differPercent: difference.differ,
 				mean: difference.mean,
 				max: difference.max,
