@@ -232,12 +232,12 @@ export interface EngineOptions {
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
-	 * The frame rate that the engine defends: the preset check and the quality governor lower the
-	 * quality when frames fall below it. Without it, the target is the display's refresh rate, at
-	 * most 60. `display` targets the display's full rate, such as 120 or 144 for a game on a fast
-	 * display. A whole number from 1 up caps the target at that rate. The engine draws at the
-	 * display's rate in every case. The `?target-fps=` switch wins over it. Another value fails with
-	 * E1213.
+	 * The frame rate that the engine defends: the preset check, and the quality governor where it
+	 * runs, lower the quality when frames fall below it. Without it, the target is the display's
+	 * refresh rate, at most 60. `display` targets the display's full rate, such as 120 or 144 for a
+	 * game on a fast display. A whole number from 1 up caps the target at that rate. The engine
+	 * draws at the display's rate in every case. The `?target-fps=` switch wins over it. Another
+	 * value fails with E1213.
 	 */
 	targetFps?: TargetFps;
 	/**

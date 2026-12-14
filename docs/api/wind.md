@@ -149,7 +149,7 @@ A hitch is a frame longer than a fifteenth of a second, for example a garbage co
 
 ## Presets and the governor
 
-The add-on declares its work to the engine as one feature. [wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts) holds the preset rows, and the frame-budget governor lightens them when frames take too long.
+The add-on declares its work to the engine as one feature. [wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts) holds the preset rows. Where the [frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor) runs, by default on phones and tablets, it lightens them when frames take too long.
 
 | Setting | Low | Medium | High | Ultra | Governor |
 | --- | --- | --- | --- | --- | --- |

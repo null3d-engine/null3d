@@ -9,6 +9,7 @@
 // a setting that the engine does not take is refused. A sketch changes the preset, and no frame
 // draws without the pipelines of the new preset.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { PERMUTATION_UPSCALE } from '../../packages/engine/src/generated/gpu.ts';
 import type { PresetCheck } from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
@@ -145,6 +146,28 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 	expect(webgpu.sketch.settings.governor).toBe(false);
 	expect(webgl2.sketch.settings.governor).toBe(false);
 });
+
+for (const gpu of ['webgpu', 'compat', 'webgl2'])
+	for (const [kind, hold] of [
+		['held', '&hold=0'],
+		['live', ''],
+	])
+		test(`a ${kind} recording on a desktop lists the shader that scales a phone's picture on ${gpu}`, async ({
+			page,
+		}) => {
+			// No object casts a shadow here, because a caster's shader can have the same word.
+			await page.goto(`quality.html?gpu=${gpu}&preset=high&permutations=record${hold}`);
+			await expect
+				.poll(
+					() =>
+						page.evaluate(
+							() =>
+								(globalThis as { __null3dPermutationsHeard?: number[] }).__null3dPermutationsHeard,
+						),
+					{ timeout: 45_000 },
+				)
+				.toContain(PERMUTATION_UPSCALE);
+		});
 
 test.describe('on a phone', () => {
 	test.use({

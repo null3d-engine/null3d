@@ -29,7 +29,7 @@ Off looks better on a desktop: the picture stays sharp and never changes during 
 
 Turn the governor on for phones and tablets, and off for desktops. `governorRuns` in the quality chooser holds the rule. It takes the same kind of device that picks the starting preset, the texture memory cap and GPU occlusion culling.
 
-A start in the lowest tier runs the governor on every device. A tab that crashed twice starts there, at a third of the render scale, and only the governor can leave the tier.
+A start in the lowest tier runs the governor on every device. A tab that crashed twice starts there, at a third of the render scale, and only the governor can leave the tier. The governor then stays on until the page closes, also after it has left the tier.
 
 Rejected:
 
@@ -42,5 +42,8 @@ Rejected:
 - The choice that a sketch makes with `quality.set({ governor })` holds while the check changes the preset. `quality.setPreset` gives the device's default again.
 - On a desktop, the sketch's budgets and an add-on's governed settings stay at full quality by default.
 - On a desktop, the render scale cannot drop by default. So the final pass runs in one step, and the frame holds no extra 8-bit target: 4 bytes for each canvas pixel. On the 8-bit GPU paths with MSAA, the scene can resolve straight into the canvas.
+- A sketch that first lets the scale drop during play makes those objects then. Until the pipeline that scales the image up is built, the frame draws the whole canvas, and everything in the frame reads that size (`drawn_scale` in the frame builders). Before this record, the governor made the pipeline at the start on every device, and shaders could read the lower size too early.
+- A page that records its shader list draws both with the passes that scale the picture and without them. A list recorded on a desktop then holds the shader that a phone's governor needs.
+- The allocation check and the soak turn the governor on with `?governor=on`, so a Mac still runs its frame code.
 - The Island showcase had its own rule by preset. It now takes the default.
 - The benchmark scenes that run as an app does, S4, S5 and S6, keep the engine's choice. Their sustained runs on a desktop therefore show the rate without the governor, and do not compare with such runs from before this record. Comparisons of two builds turn the governor off, as before.

@@ -471,7 +471,7 @@ near the eye and spends its vertices far away.
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
   colors and the surface reads that instead, for a bed that the scene states rather than draws.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
-- **The reflection's limits.** When frames take too long, the frame-budget governor doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
+- **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
 - **The reflection's cost in the overlay.** The stats overlay shows the cadence as `reflectionEvery`, the pass's GPU time and its share of a frame as the water row's budget, and its memory. The pass costs no pipeline of its own, and its texture goes with `destroy`.
 - **Levels of detail.** The river, lake and ocean meshes take `levels: false`, because the waves
   move their vertices in the shader. The engine plans no levels for them.

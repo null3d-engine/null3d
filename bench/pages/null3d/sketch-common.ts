@@ -36,8 +36,8 @@ export interface ViewOptions {
 	/** The sun's shadow cascades at the benchmark scenes' shadow size, or 0, the default, for none. */
 	cascades?: number;
 	/**
-	 * True keeps the quality preset's render scale range and its frame-budget governor, as an app
-	 * does, so the scene holds its frame rate with dynamic resolution.
+	 * True keeps the quality preset's render scale range and the engine's choice of the frame-budget
+	 * governor, as an app does, so a phone or tablet holds its frame rate with dynamic resolution.
 	 */
 	dynamicResolution?: boolean;
 	/**
@@ -58,11 +58,12 @@ export function readFarInterval(moduleUrl: string): number | undefined {
 }
 
 /**
- * False when the sketch module's address turns the quality governor off, where the page harness
- * puts `governor=off` for a page with `?governor=off`.
+ * Whether the sketch module's address turns the quality governor on or off, where the page harness
+ * puts the page's `?governor=`, or null for the engine's choice for the device.
  */
-export function readGovernor(moduleUrl: string): boolean {
-	return new URL(moduleUrl).searchParams.get('governor') !== 'off';
+export function readGovernor(moduleUrl: string): boolean | null {
+	const governor = new URL(moduleUrl).searchParams.get('governor');
+	return governor === null ? null : governor === 'on';
 }
 
 /**
@@ -75,13 +76,14 @@ export function readPinnedScale(moduleUrl: string): number | null {
 }
 
 /**
- * Sets the quality switches that a sketch's own address names: the governor, which `?governor=off`
- * turns off on a device that runs it, and a pinned render scale, which holds one scale and turns the governor off so no step
- * can move it. Every benchmark sketch that lets the scale move uses this one path, so none can drop
- * one of the two switches.
+ * Sets the quality switches that a sketch's own address names: the governor, which `?governor=`
+ * turns on or off, and a pinned render scale, which holds one scale and turns the governor off so
+ * no step can move it. Every benchmark sketch that lets the scale move uses this one path, so none
+ * can drop one of the two switches.
  */
 export function applyQualitySwitches(quality: Quality, moduleUrl: string): void {
-	if (!readGovernor(moduleUrl)) quality.set({ governor: false });
+	const governor = readGovernor(moduleUrl);
+	if (governor !== null) quality.set({ governor });
 	const pinned = readPinnedScale(moduleUrl);
 	if (pinned !== null)
 		quality.set({ minRenderScale: pinned, maxRenderScale: pinned, governor: false });

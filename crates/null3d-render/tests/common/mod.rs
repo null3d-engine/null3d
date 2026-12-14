@@ -399,7 +399,7 @@ impl<B: FrameBuilder> World<B> {
             batches: &self.batches,
             snapshot: &self.snapshot,
             canvas: self.canvas,
-            render_scale: self.render_scale,
+            render_scale: self.renderer.drawn_scale(self.render_scale, built),
             structure_changed,
             jobs,
             lines: self.lines.lines(),

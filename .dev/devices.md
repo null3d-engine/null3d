@@ -348,7 +348,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 ## The demos plan
 
-- The `demos` plan plays the Skyway, Island and Showroom to street showcases live on each GPU path, with the quality governor on. Its page starts a demo as a person plays it, waits for the first frame, and measures the frames.
+- The `demos` plan plays the Skyway, Island and Showroom to street showcases live on each GPU path, with the engine's choice of the quality governor: on for a phone or tablet, off for a Mac. Its page starts a demo as a person plays it, waits for the first frame, and measures the frames.
 - It reports the preset and thread mode that the engine ran. It gives the frame rate, the display's rate and the frame intervals' median and 95th and 99th percentiles. It also reports the first-frame time, and the bytes that the page downloaded before the first frame and in total.
 - Each demo runs twice on each path, once at the preset that the engine chooses and once at High. A showcase's target names the chosen preset, so the chosen reading answers it. The High reading shows what the preset above costs on the device.
 - `--only` picks some of the plan's pages, such as `demo-island-webgl2-chosen`.
@@ -357,7 +357,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 ## The Showroom frame-time split
 
-- The `showroom-fps` plan places the Showroom's frame time on one device in one session, for M3-C2. It runs the page with the governor on and off. It fixes the render scale at 1, 0.75 and 0.5. It leaves every part of the scene out on one page, and plays a light demo on the same path. One window opens after the scene has settled. The settings share one session because a cloud device's heat and clocks move between sessions.
+- The `showroom-fps` plan places the Showroom's frame time on one device in one session, for M3-C2. It runs the page as the device starts it and with the governor off, which draw alike on a Mac. It fixes the render scale at 1, 0.75 and 0.5. It leaves every part of the scene out on one page, and plays a light demo on the same path. One window opens after the scene has settled. The settings share one session because a cloud device's heat and clocks move between sessions.
 - Its page is `demo-frames` with `?settle=`. That draws the scene live for the given seconds before the measured window. The page reports the GPU's finish latency beside its pass span, so the time a frame spends outside the engine's passes shows. It also reports the completed frame rate and the page's own animation rate. The render scale that the governor had settled at comes with it. So do the GPU objects made during the window and each whole second's rate.
 - The pairs are the point. The same page at a fixed render scale separates the scene's own work from the frame's fixed cost. A scene with every part left out gives the floor that the engine and the device pay without drawing. The run records give the figures.
 
@@ -365,7 +365,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `skyway` plan times Skyway's frame on each GPU path, for its frame target: the Low, Medium
   and High presets, each with the quality governor off and the render scale held at 1, and the
-  preset that the engine chooses with the governor on, which is what a visitor's device draws.
+  preset that the engine chooses, with its choice of the governor, which is what a visitor's device draws.
   High answers a Mac's target, the display's rate at DPR 2; a WebGL2 device caps that page at
   Medium and draws that preset.
 - Each page starts the demo live, waits for its first frame, and measures 8 seconds from the route's
@@ -451,7 +451,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - WebGL2 and compatibility mode cap the preset at Medium ([the chooser](../packages/engine/src/quality/chooser.ts)).
   A run measures Low and Medium on those paths, and every preset on core WebGPU.
 - Each page sets `?target-fps=1`, so the quality governor holds the whole render scale and each
-  preset's own cost shows. Without it, the governor lowers the scale under a heavy scene and the
+  preset's own cost shows. Without it, a phone's governor lowers the scale under a heavy scene and the
   figures mix the preset with the scale it chose.
 - Creek at Low on WebGPU stalls an Apple device's page after its first frame. The plan itself
   leaves no page out. To leave that page out on the iPhone and the iPad, pass the other items to

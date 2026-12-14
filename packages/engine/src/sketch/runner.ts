@@ -491,6 +491,13 @@ const JOB_GROW_US = 200;
  * allocates a number object at each store on some browsers.
  */
 const JOB_PAUSE_MS = 4500;
+
+/**
+ * How long a live page that records its shader list draws one way before it draws the other, with or
+ * without the passes that scale the picture: long enough for the new passes to ask for their shaders
+ * on a slow GPU, and short enough for a recording to see both several times.
+ */
+const RECORD_TURN_MS = 500;
 /**
  * The least work that a frame hands out to parallel loops, in the loops' base units such as rows,
  * keys or triangles, for the sketch thread to start timing its loops: it reads the loops' time
@@ -938,6 +945,13 @@ export class SketchRunner {
 	private fogSetting = 0;
 	/** The render scale in thousandths where the governor does not move it: the highest. */
 	private heldScale = FULL_SCALE;
+	/** True while the frames draw with the passes that scale the picture. */
+	private scales = false;
+	/**
+	 * True while a recording of the shader list draws both with those passes and without them: the
+	 * range of the render scale lets one device draw the whole canvas and another less.
+	 */
+	private recordsBothWays = false;
 	/** The sketch's debug drawing, in development builds only, which is also its `ctx.debug`. */
 	private readonly debugDraw: DebugDraw | undefined;
 	/**
@@ -2393,6 +2407,19 @@ export class SketchRunner {
 			Atomics.store(control.slots, Slot.TwoStepWanted + k, answers[k] as number);
 	}
 
+	/**
+	 * Picks how the next frame of a recording draws. A frame below the whole canvas needs the passes
+	 * that scale the picture, and a live page's other frames take turns with and without them.
+	 */
+	private takeRecordTurn(now: number, scale: number): void {
+		const turn = !this.holding && Math.floor(now / RECORD_TURN_MS) % 2 === 1;
+		const scales = scale < FULL_SCALE || turn;
+		if (scales === this.scales) return;
+		this.scales = scales;
+		if (this.sketch.glue.setRenderScaling(scales) !== 0)
+			this.report(coreFailure(this.sketch.glue, 'the recording of the shader list'));
+	}
+
 	private renderScale(): number {
 		return this.governorLoop ? this.governor.scale : this.heldScale;
 	}
@@ -2537,9 +2564,11 @@ export class SketchRunner {
 		governor.setContact(settings.contactShadowSteps);
 		governor.setAnimation(settings.farAnimationInterval);
 		this.stepChanges = governor.stepChanges;
-		const { glue } = this.sketch;
+		const { glue, device } = this.sketch;
+		this.recordsBothWays = device.recordsShaders && low < FULL_SCALE && high >= FULL_SCALE;
+		this.scales = !this.recordsBothWays && (settings.governor ? low : high) < FULL_SCALE;
 		if (
-			glue.setRenderScaling((settings.governor ? low : high) < FULL_SCALE) !== 0 ||
+			glue.setRenderScaling(this.scales) !== 0 ||
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
 			this.setShadowQuality() !== 0 ||
 			glue.setBloomChain(this.bloomSetting, governor.bloomHalvings) !== 0 ||
@@ -2922,8 +2951,10 @@ export class SketchRunner {
 			Atomics.store(slots, Slot.HeldFrom, frame);
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
-			// more frame at the same time draws what they wrote.
+			// more frame at the same time draws what they wrote. A recording of the shader list draws
+			// that frame at the lowest render scale, which asks for the shaders that scale the picture.
 			if (
+				this.recordsBothWays ||
 				glue.readsLastFrame() !== 0 ||
 				glue.probesWaiting() !== 0 ||
 				glue.lightImagesWaiting() !== 0 ||
@@ -2931,6 +2962,8 @@ export class SketchRunner {
 			) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
+				if (this.recordsBothWays)
+					this.heldScale = thousandths(this.quality.settings.minRenderScale);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
 				// reads from the frame before. It is no frame of the session, so the sketch's code
 				// does not run again and the held frame keeps its numbers.
@@ -3447,6 +3480,7 @@ export class SketchRunner {
 		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);
 		if (joinFailed !== 0) this.post.dropJoin(joinFailed);
 		const scale = this.renderScale();
+		if (this.recordsBothWays) this.takeRecordTurn(start, scale);
 		const times = this.frameTimes;
 		if (times) while (times.step()) glue.gpuFrameTime(times.frame, times.busyUs);
 		const stillEnabled = Atomics.load(slots, Slot.StillOff) === 0;

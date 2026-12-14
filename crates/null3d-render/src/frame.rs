@@ -289,7 +289,8 @@ pub struct FrameInput<'a> {
     pub snapshot: &'a FrameSnapshot,
     /// The canvas size in device pixels.
     pub canvas: (u32, u32),
-    /// The render scale: the part of the canvas's width and height that the scene draws at.
+    /// The render scale: the part of the canvas's width and height that the scene draws at, as
+    /// [`FrameBuilder::drawn_scale`] gives it.
     pub render_scale: RenderScale,
     /// True when the scene's structure changed this frame: objects created or destroyed, meshes
     /// or materials changed, batches created or destroyed.
@@ -384,6 +385,10 @@ pub trait FrameBuilder {
     /// Meshes, materials, the camera and the lights.
     fn settings(&self) -> &SceneSettings;
     fn settings_mut(&mut self) -> &mut SceneSettings;
+    /// The render scale that the next frame draws at when the sketch or the governor asks for
+    /// `asked`: the whole canvas's until the thread that draws has the pipeline that scales the
+    /// image up, by `pipelines_built`. The frame's input takes this scale.
+    fn drawn_scale(&self, asked: RenderScale, pipelines_built: u32) -> RenderScale;
     /// The most sources, scene slots and instance rows together, that the builder can draw on
     /// this device.
     fn max_sources(&self) -> u32;

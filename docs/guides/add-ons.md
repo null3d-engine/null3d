@@ -125,7 +125,7 @@ A smaller mesh that many copies draw, such as a building kit's walls, gets a pie
 
 ## Follow the preset and show the cost
 
-A feature declares the value that each quality preset gives it, and the engine resolves the value for the preset in use. The frame-budget governor's steps reach it too, so an add-on that costs too much lightens its own work. `FeatureHost` ([feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts)) carries these values from the sketch's quality, and reports the feature's figures to the stats overlay. The wind add-on uses it ([wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts)). A page that imports no add-on feature downloads none of that code.
+A feature declares the value that each quality preset gives it, and the engine resolves the value for the preset in use. Where the frame-budget governor runs, by default on phones and tablets, its steps reach the value too, so an add-on that costs too much lightens its own work. `FeatureHost` ([feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts)) carries these values from the sketch's quality, and reports the feature's figures to the stats overlay. The wind add-on uses it ([wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts)). A page that imports no add-on feature downloads none of that code.
 
 ```ts
 const host = new FeatureHost({

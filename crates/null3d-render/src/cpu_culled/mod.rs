@@ -135,7 +135,7 @@ use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
 };
 use crate::fullscreen::FullscreenIds;
-use crate::graph::{GraphError, RenderGraph};
+use crate::graph::{GraphError, RenderGraph, RenderScale};
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MeshMoves, MeshSlot, MeshStorage, Packing};
@@ -3135,6 +3135,16 @@ impl FrameBuilder for CpuCulledRenderer {
 
     fn settings_mut(&mut self) -> &mut SceneSettings {
         &mut self.settings
+    }
+
+    fn drawn_scale(&self, asked: RenderScale, pipelines_built: u32) -> RenderScale {
+        self.graph.drawn_scale(
+            asked,
+            self.settings.render_scaling(),
+            self.settings.sharpen().is_some(),
+            &self.pipelines,
+            pipelines_built,
+        )
     }
 
     fn max_sources(&self) -> u32 {
