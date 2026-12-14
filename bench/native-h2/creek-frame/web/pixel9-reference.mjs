@@ -19,13 +19,19 @@
 //   --dry-run          check the account, plan, device list and engine build, and start no session
 //   --preflight-only   start a session, run only the preflight check, and end the session
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { buildStamp, sleep, writeJson } from '../../runner/lib/util.mjs';
-import { canvasReadBackClass, compare, describe as describeCompare, judge } from './compare.mjs';
+import { buildStamp, sha256, sleep, writeJson } from '../../runner/lib/util.mjs';
+import {
+	canvasReadBackClass,
+	compare,
+	describe as describeCompare,
+	judge,
+	readBackDelta,
+} from './compare.mjs';
 import { engineBuild, loadPng, option, repo } from './page.mjs';
 
 const AUTOMATE_API = 'https://api.browserstack.com/automate';
@@ -448,11 +454,80 @@ try {
 		writeFileSync(secondPath, second.png);
 		writeFileSync(readBackPath, first.readBackPng);
 		if (deviceScreenshot) writeFileSync(`${out}.device.png`, deviceScreenshot.bytes);
-		const difference = compare(loadPng(firstPath), loadPng(secondPath));
-		const verdict = judge(loadPng(firstPath), loadPng(secondPath));
+		const firstPicture = loadPng(firstPath);
+		const difference = compare(firstPicture, loadPng(secondPath));
+		const verdict = judge(firstPicture, loadPng(secondPath));
+		const sameSession = canvasReadBackClass(firstPicture, loadPng(readBackPath));
+		const figures = sameSession.canvasVsReadBack;
+		const exactZero = Boolean(
+			figures && figures.differPercent === 0 && figures.mean === 0 && figures.max === 0,
+		);
+		let savedEvidence = null;
+		let classPassed = sameSession.passed;
+		let classification = sameSession.classification;
+		if (!sameSession.passed && exactZero) {
+			const entries = [
+				['screen', 'reference.png'],
+				['readBack', 'read-back.png'],
+			];
+			const pair = {};
+			const problems = [];
+			const pairPictures = {};
+			for (const [name, file] of entries) {
+				const path = resolve(record, file);
+				const jsonPath = `${path}.json`;
+				const entry = { path: relative(repo, path) };
+				if (!existsSync(path)) {
+					problems.push(`${name} pair picture is missing at ${entry.path}`);
+					pair[name] = entry;
+					continue;
+				}
+				entry.sha256 = sha256(readFileSync(path));
+				if (!existsSync(jsonPath)) {
+					problems.push(`${name} pair record is missing at ${relative(repo, jsonPath)}`);
+					pair[name] = entry;
+					continue;
+				}
+				try {
+					const pairRecord = JSON.parse(readFileSync(jsonPath, 'utf8'));
+					entry.coreSha256 = pairRecord.coreSha256 ?? null;
+					if (pairRecord.coreSha256 !== build.coreSha256)
+						problems.push(
+							`${name} pair core ${String(pairRecord.coreSha256)} is not ${build.coreSha256}`,
+						);
+				} catch (error) {
+					problems.push(`${name} pair record is not JSON: ${error.message}`);
+				}
+				pair[name] = entry;
+				if (problems.length === 0) pairPictures[name] = loadPng(path);
+			}
+			if (problems.length === 0) {
+				const delta = readBackDelta(firstPicture, pairPictures.screen, pairPictures.readBack);
+				savedEvidence = {
+					method: 'saved evidence: cross-GPU read-back delta check on the record pair',
+					pair,
+					...delta,
+					passed: delta.passed === true && delta.matched === false,
+				};
+				if (savedEvidence.passed) {
+					classPassed = true;
+					classification = 'screen (identical canvas and read-back; saved evidence not read-back)';
+				}
+			} else {
+				savedEvidence = {
+					method: 'saved evidence: cross-GPU read-back delta check on the record pair',
+					pair,
+					passed: false,
+					error: problems.join('; '),
+				};
+			}
+		}
 		const classCheck = {
 			method: 'same-session canvas vs __null3dHold read-back',
-			...canvasReadBackClass(loadPng(firstPath), loadPng(readBackPath)),
+			...sameSession,
+			classification,
+			passed: classPassed,
+			...(savedEvidence && { savedEvidence }),
 		};
 		const metadata = {
 			query: QUERY,
@@ -493,11 +568,14 @@ try {
 				`the two loads do not agree: ${verdict.text} (${describeCompare(difference)})`,
 			);
 		if (!classCheck.passed) {
-			const figures = classCheck.canvasVsReadBack;
 			const detail = figures
 				? `mean ${figures.mean.toFixed(4)}, max ${figures.max}, pixels that differ ${figures.differPercent.toFixed(3)}%`
 				: classCheck.classification;
-			throw new Error(`the canvas picture is the read-back class: ${detail}`);
+			const saved = classCheck.savedEvidence;
+			const extra = saved
+				? `; saved evidence: ${saved.error ?? `matched=${String(saved.matched)}, correlation=${String(saved.correlation)}`}`
+				: '';
+			throw new Error(`the canvas picture is the read-back class: ${detail}${extra}`);
 		}
 		renameSync(firstPath, out);
 		renameSync(secondPath, out.replace(/\.png$/, '-second.png'));

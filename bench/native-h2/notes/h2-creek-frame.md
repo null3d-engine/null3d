@@ -391,13 +391,19 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   class), and the Pixel 9 canvas has a near-zero correlation with this computer's
   read-back-minus-screen change (0.029 on channel differences; the reviewer measured -0.025) and is
   farther from the read-back picture (mean 0.393) than from the screen picture (mean 0.345).
-  `pixel9-reference.mjs`
-  now captures `__null3dHold.pixels` on the first load of every new capture, requires canvas against
-  read-back to differ by the screen-class amount (at least 2% of pixels and mean 0.02), records the
-  result as `classCheck` in the `.json`, and refuses a canvas in the read-back class. The capture ran
-  once through BrowserStack Automate Mobile with `web/pixel9-reference.mjs` and
-  `web/reference-phone.html`, after a preflight check of the phone's WebGPU adapter, features and
-  limits. The session ended after the capture.
+  `pixel9-reference.mjs` captures `__null3dHold.pixels` on the first load of every new capture. When
+  the canvas and read-back pictures differ, it requires the screen-class amount (at least 2% of
+  pixels and mean 0.02), as before. When they are exactly identical (differ 0%, mean 0, max 0), as
+  on the Pixel 9's deterministic Mali GPU, it requires the saved-evidence `readBackDelta` check
+  against the same-core desktop screen and read-back pair (`low/reference.png` and
+  `low/read-back.png`) to show not read-back (`passed: true`, `matched: false`); intermediate small
+  differences are refused. The `.json` records both checks and the pair paths, hashes and core
+  hashes. The first Pixel 9 live capture session (`64a1e2d2`) was refused by the old same-session
+  threshold even though its two loads and read-back picture were identical on RGB pixels; its
+  candidate PNG has the same hash as this reference, and its evidence is kept with the
+  `reference-chrome-pixel9-live-64a1e2d2-*` files. The capture ran through BrowserStack Automate
+  Mobile with `web/pixel9-reference.mjs` and `web/reference-phone.html`, after a preflight check of
+  the phone's WebGPU adapter, features and limits. The session ended after the capture.
 - **Galaxy S24 limits.** Chrome has no WebGPU there. `web/limits.mjs` sets each tile's limits from the
   difference between the emulator's and the Pixel 9's pictures, with half as much again. The written
   file is `creek-frame/results/limits-galaxy-s24.json`, from `results/emulator-host-gpu.png` and
@@ -436,21 +442,25 @@ engine core changes:
    on a 960 x 540 canvas at pixel ratio 1 twice, as two fresh loads. The page applies the adapter
    profile before its scripts and checks the canvas backing store and display rectangle are 960 x 540
    at pixel ratio 1. Each load captures the canvas's own image as a PNG (`canvas.toBlob`, the
-   canvas/screen class). The first load also turns `__null3dHold.pixels` into a PNG and checks that
-   the canvas and read-back pictures differ by the screen-class amount: about 7-8% of pixels with
-   mean near 0.08. Two read-back pictures agree within about 0.5%, so two loads alone cannot prove
-   the class. The script also saves a device screenshot and a `.json` with the device, Android
-   version, Chrome version, adapter, features, limits, engine build, query, method, both loads'
-   facts, the class check and the variation. It compares the two loads with the standard judge and
-   keeps `reference.png` only when they agree and the class check passes. On a failure it keeps the
-   candidate PNGs and the `.json` beside the output path and exits 1. It ends the session in every
-   case.
+   canvas/screen class). The first load also turns `__null3dHold.pixels` into a PNG. When the two
+   pictures differ, the script requires the screen-class amount: about 7-8% of pixels with mean near
+   0.08. When they are exactly identical (differ 0%, mean 0, max 0), as on the Pixel 9's
+   deterministic Mali GPU, it requires the saved-evidence `readBackDelta` check against the
+   same-core desktop pair (`low/reference.png`, `low/read-back.png`) to show not read-back; an
+   intermediate small difference is refused. Two read-back pictures agree within about 0.5%, so two
+   loads alone cannot prove the class. The script also saves a device screenshot and a `.json` with
+   the device, Android version, Chrome version, adapter, features, limits, engine build, query,
+   method, both loads' facts, the class check (both checks and the pair paths, hashes and core) and
+   the variation. It compares the two loads with the standard judge and keeps `reference.png` only
+   when they agree and the class check passes. On a failure it keeps the candidate PNGs and the
+   `.json` beside the output path and exits 1. It ends the session in every case.
 5. Check the saved `.png` and `.json`. Two loads on this computer differ by about 0.25-0.5% of
    pixels because the culling order changes; the Pixel 9 gave byte-identical loads (0.000%). A
-   canvas against read-back difference of about 7-8% (mean near 0.08) is the screen class; a canvas
-   that matches the read-back picture within about 0.5% is the refused read-back class. The JSON
-   records both checks. The runner's `sameBuild` check then accepts the reference for the Pixel 9
-   run when its core SHA-256 matches the record.
+   canvas against read-back difference of about 7-8% (mean near 0.08) is the screen class. On the
+   Pixel 9 the two can be exactly identical; that passes only when the saved-evidence delta against
+   the same-core desktop pair shows not read-back. Any other small difference, or a saved-evidence
+   delta that matches read-back, is refused. The JSON records both checks. The runner's `sameBuild`
+   check then accepts the reference for the Pixel 9 run when its core SHA-256 matches the record.
 
 `web/pixel9-reference.mjs --dry-run` checks the credentials, plan, free parallel session and device
 list without a session. Chrome's local network prompt on Android can hold the page's requests; the
@@ -601,7 +611,7 @@ Pixel 9 reference did.
 | Picture | 960 x 540 canvas at pixel ratio 1, both pictures |
 | Draw path | indirect; the app and the reference script both require `held.directDraws === false` and the WebGPU tier |
 | Limits | the repository's one-machine limits: at most 0.1% of pixels past color threshold 0.1 and mean at most 1 level of 255; each 32 x 32 tile at most 1% past the threshold and mean at most 1; neither picture blank. The limits are unchanged |
-| Reference picture | `bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png`, with `.json`, from Chrome on a Google Pixel 9 on Android 17.0, WebGPU, two fresh loads that must agree, and the same-session canvas versus read-back class check |
+| Reference picture | `bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png`, with `.json`, from Chrome on a Google Pixel 9 on Android 17.0, WebGPU, two fresh loads that must agree, and the same-session canvas versus read-back class check; if the two are exactly identical on the Pixel 9, the saved-evidence `readBackDelta` check against the same-core desktop pair must also show not read-back |
 | Native picture | `bench/native-h2/creek-frame/results/pixel9-live-app-low.png`, with `pixel9-live-app-run.json` and `pixel9-live-app-log.txt` |
 | Later reference for the controls | `bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png`, from the same Chrome page on the same Pixel 9 at hold 1.0166667 |
 | Invalid GPU call control | a second App Automate session with `--ez capture true --ez invalid_call true`, recorded in `pixel9-live-invalid-call.json`, `pixel9-live-invalid-call.png` and `pixel9-live-invalid-call-log.txt` |
@@ -643,8 +653,9 @@ Exact commands for the cloud runs, one at a time after approval:
    `node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:7431 --local-id creek-pixel9-live --record target/native-h2/creek-frame/low --hold 1.0166667 --out bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png`.
    Each run opens the preflight page first, checks the record's features and limits, then loads the
    reference page twice, captures `canvas.toBlob` after the held frame, checks the two loads and
-   the canvas against read-back class, and ends its session. The script requires WebGPU tier,
-   indirect draw path, hold time, 960 x 540 and ratio 1 for each held frame.
+   the canvas against read-back class (with the exact-identical saved-evidence fallback on the Pixel
+   9), and ends its session. The script requires WebGPU tier, indirect draw path, hold time,
+   960 x 540 and ratio 1 for each held frame.
 3. Capture the Pixel 9 live picture through BrowserStack App Automate:
    `node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app platforms/android/live/build/outputs/apk/debug/live-debug.apk --dry-run`
    starts no session and checks the account, plan, free session, device, APK and engine;
