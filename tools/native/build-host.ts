@@ -2,7 +2,8 @@
 // repository root:
 //   bun tools/native/build-host.ts
 //
-// The host build is macOS for now. The CI native-host job runs this script; other platforms join it in A1.
+// The host build is macOS for now. The CI native-host job runs this script; other platforms join
+// it in A1.
 
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,6 +16,28 @@ if (process.platform !== 'darwin') {
 	throw new Error('the native host build is macOS only for now');
 }
 
+/** The call count that NULL3D_FUNCTIONS in null3d.h names. */
+async function coreCallCount(): Promise<number> {
+	const path = join(ROOT, 'crates/null3d-native/include/null3d.h');
+	const header = await Bun.file(path).text();
+	const marker = '#define NULL3D_FUNCTIONS(X)';
+	const start = header.indexOf(marker);
+	if (start === -1) throw new Error(`${path} lacks ${marker}`);
+	const lines: string[] = [];
+	for (const line of header.slice(start).split('\n')) {
+		lines.push(line);
+		if (!line.trimEnd().endsWith('\\')) break;
+	}
+	const names = [...lines.join('\n').matchAll(/\bX\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g)].map(
+		([, name]) => name,
+	);
+	if (names.length === 0 || new Set(names).size !== names.length) {
+		throw new Error(`${path} has a missing or duplicate NULL3D_FUNCTIONS entry`);
+	}
+	return names.length;
+}
+
+const expectedCalls = await coreCallCount();
 const native = await buildNative();
 mkdirSync(OUT, { recursive: true });
 const binary = join(OUT, 'null3d-host');
@@ -27,6 +50,7 @@ const command = [
 	'-Wextra',
 	'-Werror',
 	'-pthread',
+	`-DNULL3D_EXPECTED_CORE_CALLS=${expectedCalls}`,
 	'-I',
 	join(ROOT, 'native/host'),
 	'-I',

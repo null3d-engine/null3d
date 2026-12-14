@@ -4,7 +4,10 @@
 #include "null3d.h"
 #include "text.h"
 
+#include <algorithm>
 #include <chrono>
+#include <system_error>
+#include <utility>
 
 namespace null3d::host {
 
@@ -49,12 +52,10 @@ Host::Host(Platform& platform) : platform_(platform) {}
 
 Host::~Host() {
 	if (core_host_set_) {
+		const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);
 		StopJobWorkers();
-		if (engine_active_) {
-			null3d_destroyEngine();
-			engine_active_ = false;
-			job_worker_count_ = 0;
-		}
+		if (had_engine) null3d_destroyEngine();
+		job_worker_count_.store(0, std::memory_order_relaxed);
 	}
 	ReleaseContext();
 	ClearHostPointer(this);
@@ -202,7 +203,7 @@ void* Host::JobWordPointer(uint32_t address, size_t bytes, size_t alignment) con
 }
 
 bool Host::SetJobWorkersYielded(bool yielded) {
-	if (!engine_active_) return false;
+	if (!engine_active_.load(std::memory_order_acquire)) return false;
 	const uint32_t yield_address = null3d_jobsYieldAddress();
 	const uint32_t wake_address = null3d_jobsWakeAddress();
 	if (yield_address == 0 || wake_address == 0) return false;
@@ -227,7 +228,7 @@ bool Host::SetJobWorkersYielded(bool yielded) {
 }
 
 bool Host::StopJobWorkersThroughControlBlock() {
-	if (!engine_active_) return false;
+	if (!engine_active_.load(std::memory_order_acquire)) return false;
 	const uint32_t stop_address = null3d_jobsStopAddress();
 	const uint32_t wake_address = null3d_jobsWakeAddress();
 	if (stop_address == 0 || wake_address == 0) return false;
@@ -247,6 +248,11 @@ void Host::WakeJobWorkers() {
 	null3d_wake_job_workers();
 }
 
+void Host::SetJobWorkerCallHandler(JobWorkerCallHandler handler) {
+	std::lock_guard<std::mutex> lock(call_handler_mutex_);
+	call_handler_ = std::move(handler);
+}
+
 double Host::Now() const {
 	return platform_.NowMs();
 }
@@ -256,27 +262,29 @@ void Host::Report(const char* bytes, size_t length) const {
 }
 
 void Host::PrepareInitEngine() {
-	if (!engine_active_) StopJobWorkers();
+	if (!engine_active_.load(std::memory_order_acquire)) StopJobWorkers();
 }
 
 void Host::AfterInitEngine(uint32_t requested_workers, bool started) {
 	if (started) {
-		engine_active_ = true;
-		job_worker_count_ = requested_workers;
+		job_worker_count_.store(
+			std::min(requested_workers, kMaxJobWorkers), std::memory_order_release);
+		engine_active_.store(true, std::memory_order_release);
 		StartJobWorkers();
-	} else if (!engine_active_) {
-		job_worker_count_ = 0;
+	} else if (!engine_active_.load(std::memory_order_acquire)) {
+		job_worker_count_.store(0, std::memory_order_relaxed);
 		StopJobWorkers();
 	}
 }
 
 void Host::BeforeDestroyEngine() {
+	engine_active_.store(false, std::memory_order_release);
 	StopJobWorkers();
 }
 
 void Host::AfterDestroyEngine() {
-	engine_active_ = false;
-	job_worker_count_ = 0;
+	engine_active_.store(false, std::memory_order_release);
+	job_worker_count_.store(0, std::memory_order_relaxed);
 }
 
 bool Host::RefreshMemory(JSValueRef* exception) {
@@ -288,12 +296,25 @@ bool Host::RefreshMemory(JSValueRef* exception) {
 }
 
 void Host::WorkerLoop(uint32_t index) {
-	worker_threads_started_.fetch_add(1, std::memory_order_relaxed);
 	for (;;) {
 		const uint32_t outcome = null3d_jobWorkerLoop(index);
 		if (outcome == 0) break;
 		if (outcome == 1) {
+			JobWorkerCallHandler handler;
+			{
+				std::lock_guard<std::mutex> lock(call_handler_mutex_);
+				handler = call_handler_;
+			}
+			if (handler) {
+				try {
+					handler(index);
+				} catch (...) {
+					constexpr char message[] = "null3D host job worker call failed";
+					Report(message, sizeof(message) - 1);
+				}
+			}
 			null3d_jobWorkerCallDone(index);
+			worker_calls_completed_.fetch_add(1, std::memory_order_relaxed);
 			continue;
 		}
 		if (outcome == 2) {
@@ -307,17 +328,36 @@ void Host::WorkerLoop(uint32_t index) {
 }
 
 void Host::StartJobWorkers() {
-	std::lock_guard<std::mutex> lock(workers_mutex_);
-	if (!engine_active_ || stopping_workers_ || job_worker_count_ == 0 || !workers_.empty()) {
-		return;
+	std::vector<std::thread> failed;
+	uint32_t count = 0;
+	{
+		std::lock_guard<std::mutex> lock(workers_mutex_);
+		if (!engine_active_.load(std::memory_order_acquire) || stopping_workers_ ||
+			job_worker_count_.load(std::memory_order_acquire) == 0 || !workers_.empty()) {
+			return;
+		}
+		count = job_worker_count_.load(std::memory_order_acquire);
+		try {
+			workers_.reserve(count);
+			for (uint32_t index = 0; index < count; ++index) {
+				workers_.emplace_back([this, index] { WorkerLoop(index); });
+				worker_threads_started_.fetch_add(1, std::memory_order_relaxed);
+			}
+		} catch (const std::system_error&) {
+			failed.swap(workers_);
+		}
+		if (failed.empty()) {
+			const uint32_t previous = peak_job_workers_.load(std::memory_order_relaxed);
+			if (count > previous) peak_job_workers_.store(count, std::memory_order_relaxed);
+		}
 	}
-	workers_.reserve(job_worker_count_);
-	for (uint32_t index = 0; index < job_worker_count_; ++index) {
-		workers_.emplace_back([this, index] { WorkerLoop(index); });
-	}
-	const uint32_t previous = peak_job_workers_.load(std::memory_order_relaxed);
-	if (job_worker_count_ > previous) {
-		peak_job_workers_.store(job_worker_count_, std::memory_order_relaxed);
+	if (!failed.empty()) {
+		null3d_stop_job_workers();
+		for (std::thread& worker : failed) {
+			if (worker.joinable()) worker.join();
+		}
+		constexpr char message[] = "null3D host could not start its job workers";
+		Report(message, sizeof(message) - 1);
 	}
 }
 

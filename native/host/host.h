@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -16,9 +17,16 @@
 
 namespace null3d::host {
 
+// The core's MAX_WORKERS. The host starts no more threads than the core can name.
+inline constexpr uint32_t kMaxJobWorkers = 255;
+
 // One JavaScriptCore context that runs the core's calls through the glue object and wraps the core's
-// memory as the memory object's buffer. A process holds one core host at a time. The platform must
-// outlive the host.
+// memory as the memory object's buffer. The core takes the host's callbacks once per process
+// through `null3d_set_host`, so only the first Host in a process can Initialize; a later Host fails
+// even after the first is destroyed. The platform must outlive the host.
+//
+// The glue holds the 322 calls from null3d.h and no WebAssembly loader export (`initSync`). A native
+// TypeScript host replaces the WebAssembly loader and its required-export check with these calls.
 class Host {
 public:
 	explicit Host(Platform& platform);
@@ -52,6 +60,11 @@ public:
 	bool StopJobWorkersThroughControlBlock();
 	// Wakes every native job worker that waits for work.
 	void WakeJobWorkers();
+	// Gives the action that a job worker thread runs when the core asks it to leave its loop for a
+	// host task. The host calls null3d_jobWorkerCallDone(index) after the handler returns. The
+	// handler runs on the worker thread and must not call it itself.
+	using JobWorkerCallHandler = std::function<void(uint32_t index)>;
+	void SetJobWorkerCallHandler(JobWorkerCallHandler handler);
 
 	Platform& platform() { return platform_; }
 	const Platform& platform() const { return platform_; }
@@ -73,7 +86,10 @@ public:
 	uint32_t worker_yields() const {
 		return worker_yields_.load(std::memory_order_relaxed);
 	}
-	bool engine_active() const { return engine_active_; }
+	uint32_t worker_calls_completed() const {
+		return worker_calls_completed_.load(std::memory_order_relaxed);
+	}
+	bool engine_active() const { return engine_active_.load(std::memory_order_acquire); }
 
 	// The active host for callback entries. Worker threads use the process-wide host; the sketch
 	// thread uses its current script's host.
@@ -105,15 +121,18 @@ private:
 	std::unique_ptr<MemoryBridge> memory_;
 	size_t glue_function_count_ = 0;
 	bool core_host_set_ = false;
-	bool engine_active_ = false;
-	uint32_t job_worker_count_ = 0;
+	std::atomic<bool> engine_active_{false};
+	std::atomic<uint32_t> job_worker_count_{0};
 	mutable std::mutex workers_mutex_;
 	bool stopping_workers_ = false;
 	std::vector<std::thread> workers_;
+	mutable std::mutex call_handler_mutex_;
+	JobWorkerCallHandler call_handler_;
 	std::atomic<uint32_t> peak_job_workers_{0};
 	std::atomic<uint32_t> worker_threads_started_{0};
 	std::atomic<uint32_t> worker_threads_exited_{0};
 	std::atomic<uint32_t> worker_yields_{0};
+	std::atomic<uint32_t> worker_calls_completed_{0};
 };
 
 } // namespace null3d::host

@@ -48,8 +48,19 @@ function initEngine(workers, expectedObjects) {
 }
 globalThis.initHostEngine = initEngine;
 
+function addTestPass(pass, target, reads) {
+	return glue.addPass(0, pass, target, reads, 64, 64, false, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0);
+}
+
 const names = Object.keys(glue);
-check(names.length === 322, `glue has ${names.length} functions, expected 322`);
+check(
+	Number.isInteger(globalThis.expectedCoreCalls),
+	'the host runner did not give the expected core call count',
+);
+check(
+	names.length === globalThis.expectedCoreCalls,
+	`glue has ${names.length} functions, expected ${globalThis.expectedCoreCalls}`,
+);
 for (const name of names) check(typeof glue[name] === 'function', `glue.${name} is not a function`);
 
 check(memory !== null && typeof memory === 'object', 'the memory global object is missing');
@@ -127,9 +138,90 @@ check(glue.allowMotion(true, true) === 0, 'allowMotion failed');
 check(typeof glue.setDepthPrepass(true) === 'number', 'setDepthPrepass did not return a number');
 check(typeof glue.jobWorkerCalls(0) === 'number', 'jobWorkerCalls did not return a number');
 
+// Text arguments: the core must see the full bytes, their lengths, and zero bytes, both in the
+// names it resolves and in the message it returns.
+check(addTestPass('host-pass-one', 'host-target-one', '') > 0, 'the first test pass failed');
+const missingText = addTestPass('host-pass-missing', 'host-target-missing', 'host-missing-target');
+check(
+	missingText === 0 && glue.lastErrorCode() === 1502,
+	`a missing target text returned ${missingText} with error ${glue.lastErrorCode()}`,
+);
+const missingMessage = glue.renderGraphMessage();
+check(
+	missingMessage.includes('host-pass-missing') && missingMessage.includes('host-missing-target'),
+	`the text arguments did not reach the core: ${missingMessage}`,
+);
+const nilTarget = 'zero\0target';
+check(addTestPass('host-pass-nil', nilTarget, '') > 0, 'the zero-byte target pass failed');
+const truncatedRead = addTestPass('host-pass-short', 'host-target-short', 'zero');
+check(
+	truncatedRead === 0 &&
+		glue.lastErrorCode() === 1502 &&
+		glue.renderGraphMessage().includes('host-pass-short'),
+	'a zero-byte target was truncated before the core saw it',
+);
+check(
+	addTestPass('host-pass-nil-read', 'host-target-nil-read', nilTarget) > 0,
+	'a zero-byte target name did not resolve',
+);
+check(addTestPass('host-pass-alpha', 'host-alpha-target', '') > 0, 'the alpha test pass failed');
+const nilRead = addTestPass('host-pass-nil-missing', 'host-target-nil-missing', 'alpha\0beta');
+check(
+	nilRead === 0 && glue.lastErrorCode() === 1502,
+	'a zero-byte reads name was truncated before the core saw it',
+);
+const nilMessage = glue.renderGraphMessage();
+check(
+	nilMessage.includes('host-pass-nil-missing') && nilMessage.includes('alpha\0beta'),
+	`the returned graph message lost the zero-byte text: ${nilMessage}`,
+);
+
+// Float32Array arguments: the core must see the length and the values at the pointer.
+const featureId = glue.createFeatureInstances(0, 4);
+check(featureId !== 0, `createFeatureInstances failed with ${glue.lastErrorCode()}`);
+const rowValues = new Float32Array(16);
+for (let k = 0; k < 16; k++) rowValues[k] = 5000.25 + k * 1.5;
+check(
+	glue.setFeatureInstanceRows(featureId, 0, 1, rowValues) === 0,
+	'a valid Float32Array row was refused',
+);
+check(
+	glue.setFeatureInstanceRows(featureId, 0, 1, new Float32Array(0)) === 1,
+	'an empty Float32Array passed the core length check',
+);
+check(
+	glue.setFeatureInstanceRows(featureId, 0, 1, new Float32Array(15)) === 1,
+	'a short Float32Array passed the core length check',
+);
+const memoryFloats = new Float32Array(memory.buffer);
+let rowFound = -1;
+for (let i = 0; i + 16 <= memoryFloats.length; i++) {
+	if (
+		memoryFloats[i] !== rowValues[0] ||
+		memoryFloats[i + 1] !== rowValues[1] ||
+		memoryFloats[i + 2] !== rowValues[2] ||
+		memoryFloats[i + 15] !== rowValues[15]
+	) {
+		continue;
+	}
+	let equal = true;
+	for (let j = 0; j < 16; j++) {
+		if (memoryFloats[i + j] !== rowValues[j]) {
+			equal = false;
+			break;
+		}
+	}
+	if (equal) {
+		rowFound = i;
+		break;
+	}
+}
+check(rowFound >= 0, 'the Float32Array values did not reach core memory');
+
 const firstBuffer = memory.buffer;
 check(firstBuffer instanceof ArrayBuffer, 'memory.buffer is not an ArrayBuffer after initEngine');
 check(firstBuffer.byteLength > 0, 'memory.buffer is empty after initEngine');
+const firstLength = firstBuffer.byteLength;
 const capacityBefore = glue.sceneCapacity();
 check(capacityBefore > 0, `sceneCapacity is ${capacityBefore}`);
 for (const addressOf of [
@@ -140,16 +232,21 @@ for (const addressOf of [
 ]) {
 	const address = addressOf();
 	check(
-		Number.isInteger(address) && address > 0 && address < firstBuffer.byteLength,
-		`address ${address} is outside the ${firstBuffer.byteLength} memory bytes`,
+		Number.isInteger(address) && address > 0 && address < firstLength,
+		`address ${address} is outside the ${firstLength} memory bytes`,
 	);
 }
+const callValues = glue.callValues();
 check(
-	new Uint8Array(firstBuffer, firstBuffer.byteLength - 1, 1).length === 1,
-	'the last usable byte is not readable',
+	Number.isInteger(callValues) && callValues > 0 && callValues + 8 <= firstLength,
+	`callValues address ${callValues} is outside the ${firstLength} memory bytes`,
 );
+const marker = new Uint8Array([17, 34, 51, 68, 85, 102, 119, 136]);
+new Uint8Array(firstBuffer, callValues, marker.length).set(marker);
+const firstLastByte = new Uint8Array(firstBuffer, firstLength - 1, 1)[0];
+check(typeof firstLastByte === 'number', 'the last usable byte is not readable');
+expectThrows(() => new Uint8Array(firstBuffer, firstLength, 1), 'RangeError');
 
-const firstLength = firstBuffer.byteLength;
 const staging = glue.reserveObjects(50000);
 check(staging !== 0, `reserveObjects failed with ${glue.lastErrorCode()}`);
 const grownBuffer = memory.buffer;
@@ -165,14 +262,30 @@ check(
 	staging + 16 <= grownBuffer.byteLength,
 	`staging handles at ${staging} are outside the ${grownBuffer.byteLength} memory bytes`,
 );
+const stagingHandles = new Uint32Array(grownBuffer, staging, 4);
 check(
-	new Uint32Array(grownBuffer, staging, 4).length === 4,
+	stagingHandles.length === 4 && typeof stagingHandles[0] === 'number',
 	'the staging handles are not readable in the new buffer',
 );
+const oldMarker = new Uint8Array(firstBuffer, callValues, marker.length);
+const newMarker = new Uint8Array(grownBuffer, callValues, marker.length);
 check(
-	new Uint8Array(firstBuffer, firstLength - 1, 1).length === 1,
+	oldMarker.every((value, index) => value === marker[index]),
+	'the old ArrayBuffer lost its bytes after growth',
+);
+check(
+	newMarker.every((value, index) => value === marker[index]),
+	'the grown ArrayBuffer lost the bytes written before growth',
+);
+check(
+	new Uint8Array(firstBuffer, firstLength - 1, 1)[0] === firstLastByte,
 	'the old ArrayBuffer is no longer readable',
 );
+check(
+	typeof new Uint8Array(grownBuffer, grownBuffer.byteLength - 1, 1)[0] === 'number',
+	'the grown ArrayBuffer last usable byte is not readable',
+);
+expectThrows(() => new Uint8Array(grownBuffer, grownBuffer.byteLength, 1), 'RangeError');
 
 check(glue.destroyEngine() === undefined, 'destroyEngine did not return undefined');
 check(memory.buffer === grownBuffer, 'destroyEngine replaced the memory buffer without growth');

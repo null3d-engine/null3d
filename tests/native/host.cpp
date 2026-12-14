@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <iterator>
 #include <mutex>
 #include <sstream>
@@ -23,6 +24,10 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#ifndef NULL3D_EXPECTED_CORE_CALLS
+#error "build tools/native/build-host.ts so NULL3D_EXPECTED_CORE_CALLS comes from null3d.h"
+#endif
 
 namespace {
 
@@ -61,6 +66,7 @@ int main(int argc, char** argv) {
 	std::mutex frame_mutex;
 	double frame_time = -1;
 	std::atomic<bool> helper_ran{false};
+	std::atomic<uint32_t> job_call_mask{0};
 
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_root;
@@ -72,6 +78,58 @@ int main(int argc, char** argv) {
 	if (captured_log.str() != "hello\n") {
 		std::fprintf(stderr, "platform Log wrote \"%s\"\n", captured_log.str().c_str());
 		return 1;
+	}
+	captured_log.str("");
+	captured_log.clear();
+	{
+		std::ostringstream default_log;
+		std::streambuf* original = std::cerr.rdbuf(default_log.rdbuf());
+		{
+			null3d::host::HeadlessPlatform default_platform;
+			default_platform.Log("default-line", 12);
+		}
+		std::cerr.rdbuf(original);
+		if (default_log.str() != "default-line\n") {
+			std::fprintf(
+				stderr, "default platform Log wrote \"%s\"\n", default_log.str().c_str());
+			return 1;
+		}
+	}
+	{
+		std::vector<std::thread> loggers;
+		for (int index = 0; index < 4; ++index) {
+			loggers.emplace_back([&platform] {
+				for (int line = 0; line < 25; ++line) platform.Log("concurrent", 10);
+			});
+		}
+		for (std::thread& logger : loggers) logger.join();
+		const std::string lines = captured_log.str();
+		if (lines.size() != 11 * 100 ||
+			std::count(lines.begin(), lines.end(), '\n') != 100) {
+			std::fprintf(stderr, "concurrent platform Log calls lost or split lines\n");
+			return 1;
+		}
+		captured_log.str("");
+		captured_log.clear();
+	}
+	{
+		std::atomic<bool> clock_order_bad{false};
+		std::vector<std::thread> clocks;
+		for (int index = 0; index < 4; ++index) {
+			clocks.emplace_back([&] {
+				double previous = platform.NowMs();
+				for (int sample = 0; sample < 2000; ++sample) {
+					const double now = platform.NowMs();
+					if (now < previous) clock_order_bad.store(true);
+					previous = now;
+				}
+			});
+		}
+		for (std::thread& clock : clocks) clock.join();
+		if (clock_order_bad.load()) {
+			std::fprintf(stderr, "concurrent platform NowMs calls went backwards\n");
+			return 1;
+		}
 	}
 	const double clock_before = platform.NowMs();
 	std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -248,12 +306,26 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "host init failed: %s\n", error.c_str());
 		return 1;
 	}
+	host.Report("host-report", 11);
+	if (captured_log.str() != "host-report\n") {
+		std::fprintf(
+			stderr, "host Report wrote \"%s\" to the platform log\n", captured_log.str().c_str());
+		return 1;
+	}
+	captured_log.str("");
+	captured_log.clear();
+	constexpr size_t kCoreCalls = NULL3D_EXPECTED_CORE_CALLS;
+	if (!host.RunScript(
+			"globalThis.expectedCoreCalls = " + std::to_string(kCoreCalls) + ";",
+			"test-setup.js", &error)) {
+		std::fprintf(stderr, "test setup failed: %s\n", error.c_str());
+		return 1;
+	}
 	if (!host.RunScript(source, script_path, &error)) {
 		std::fprintf(stderr, "script failed: %s\n", error.c_str());
 		return 1;
 	}
 
-	constexpr size_t kCoreCalls = 322;
 	if (host.glue_function_count() != kCoreCalls) {
 		std::fprintf(
 			stderr, "host installed %zu core calls, expected %zu\n",
@@ -268,11 +340,14 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "the host left %zu job threads\n", host.job_threads());
 		return 1;
 	}
-	if (host.worker_threads_started() != host.worker_threads_exited() ||
-		host.worker_threads_started() < 5) {
+	if (host.worker_threads_started() != 7 || host.worker_threads_exited() != 7) {
 		std::fprintf(
-			stderr, "job threads started %u and exited %u, expected 5 or more\n",
+			stderr, "the script started %u and stopped %u job threads, expected 7 each\n",
 			host.worker_threads_started(), host.worker_threads_exited());
+		return 1;
+	}
+	if (host.worker_calls_completed() != 0 || host.worker_yields() != 0) {
+		std::fprintf(stderr, "the script recorded unexpected worker callbacks\n");
 		return 1;
 	}
 	if (host.peak_job_workers() != 3) {
@@ -291,14 +366,41 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
+	host.SetJobWorkerCallHandler([&](uint32_t index) {
+		job_call_mask.fetch_or(1u << index, std::memory_order_relaxed);
+	});
 	if (!host.RunScript(
-			"if (initHostEngine(2, 0) !== 0) throw new Error('job control engine start failed');",
+			"if (initHostEngine(2, 0) !== 0) throw new Error('job control engine start failed');\n"
+			"glue.callJobWorker(0);\nglue.callJobWorker(1);",
 			"job-control-init.js", &error)) {
 		std::fprintf(stderr, "job control init script failed: %s\n", error.c_str());
 		return 1;
 	}
 	if (!host.engine_active()) {
 		std::fprintf(stderr, "job control engine did not become active\n");
+		return 1;
+	}
+	if (host.worker_threads_started() != 9 || host.worker_threads_exited() != 7 ||
+		host.job_threads() != 2) {
+		std::fprintf(
+			stderr, "job control start counted %u started and %u stopped threads\n",
+			host.worker_threads_started(), host.worker_threads_exited());
+		return 1;
+	}
+	if (!WaitUntil(
+			[&] {
+				return host.worker_calls_completed() == 2 &&
+					job_call_mask.load(std::memory_order_relaxed) == 3;
+			},
+			2000)) {
+		std::fprintf(stderr, "job worker callbacks did not run on both workers\n");
+		return 1;
+	}
+	if (!host.RunScript(
+			"if (glue.jobWorkerCalls(0) !== 0 || glue.jobWorkerCalls(1) !== 0) "
+			"throw new Error('job worker calls were not ended');",
+			"job-call-done.js", &error)) {
+		std::fprintf(stderr, "job worker call completion failed: %s\n", error.c_str());
 		return 1;
 	}
 	null3d::host::SurfaceConfiguration active_surface;
@@ -352,31 +454,81 @@ int main(int argc, char** argv) {
 	}
 
 	const uint32_t started = host.worker_threads_started();
+	if (started != 9) {
+		std::fprintf(stderr, "job control started at %u threads, expected 9\n", started);
+		return 1;
+	}
 	if (!host.StopJobWorkersThroughControlBlock() ||
 		!WaitUntil([&] { return host.worker_threads_exited() == started; }, 2000)) {
 		std::fprintf(stderr, "control-block stop did not end the job workers\n");
 		return 1;
 	}
 	if (!host.RunScript("glue.destroyEngine();", "job-control-destroy.js", &error) ||
-		host.engine_active() || host.job_threads() != 0) {
+		host.engine_active() || host.job_threads() != 0 ||
+		host.worker_threads_started() != 9 || host.worker_threads_exited() != 9) {
 		std::fprintf(stderr, "job control cleanup failed: %s\n", error.c_str());
+		return 1;
+	}
+
+	// Destroy an engine while its workers still run, so a missing stop before destroy fails here.
+	if (!host.RunScript(
+			"if (initHostEngine(2, 0) !== 0) throw new Error('live destroy engine start failed');",
+			"live-destroy-init.js", &error)) {
+		std::fprintf(stderr, "live destroy init failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (host.worker_threads_started() != 11 || host.worker_threads_exited() != 9 ||
+		host.job_threads() != 2) {
+		std::fprintf(stderr, "live destroy engine did not start two workers\n");
+		return 1;
+	}
+	if (!host.RunScript("glue.destroyEngine();", "live-destroy.js", &error) ||
+		host.engine_active() || host.job_threads() != 0 ||
+		host.worker_threads_started() != 11 || host.worker_threads_exited() != 11) {
+		std::fprintf(stderr, "destroy did not stop live job workers: %s\n", error.c_str());
+		return 1;
+	}
+
+	// The core clamps a requested worker count to its MAX_WORKERS; the host must do the same.
+	if (!host.RunScript(
+			"if (initHostEngine(256, 0) !== 0) throw new Error('clamped engine start failed');",
+			"clamp-init.js", &error)) {
+		std::fprintf(stderr, "clamped engine init failed: %s\n", error.c_str());
+		return 1;
+	}
+	const uint32_t clamped_started = 11 + null3d::host::kMaxJobWorkers;
+	if (host.worker_threads_started() != clamped_started ||
+		host.worker_threads_exited() != 11 ||
+		host.job_threads() != null3d::host::kMaxJobWorkers ||
+		host.peak_job_workers() != null3d::host::kMaxJobWorkers) {
+		std::fprintf(
+			stderr,
+			"worker count clamp failed: %u started, %u stopped, %zu threads, %u peak\n",
+			host.worker_threads_started(), host.worker_threads_exited(), host.job_threads(),
+			host.peak_job_workers());
+		return 1;
+	}
+	if (!host.RunScript("glue.destroyEngine();", "clamp-destroy.js", &error) ||
+		host.engine_active() || host.job_threads() != 0 ||
+		host.worker_threads_started() != clamped_started ||
+		host.worker_threads_exited() != clamped_started ||
+		host.peak_job_workers() != null3d::host::kMaxJobWorkers) {
+		std::fprintf(stderr, "clamped engine cleanup failed: %s\n", error.c_str());
 		return 1;
 	}
 	if (!host.CheckMemoryBridge(&error)) {
 		std::fprintf(stderr, "memory bridge check failed after job control: %s\n", error.c_str());
 		return 1;
 	}
-	if (host.worker_threads_started() != host.worker_threads_exited() ||
-		host.worker_threads_started() < 5 || host.peak_job_workers() != 3 ||
-		host.memory_wrap_count() < 2) {
-		std::fprintf(stderr, "host counters are inconsistent after job control\n");
+	if (host.memory_wrap_count() < 2) {
+		std::fprintf(stderr, "host memory wrap count fell after job control\n");
 		return 1;
 	}
 
 	std::printf(
 		"host ok: %zu core calls, %zu memory wraps, %u peak job workers, "
-		"%u worker threads started and stopped, %u yields\n",
+		"%u worker threads started and stopped, %u yields, %u worker calls\n",
 		host.glue_function_count(), host.memory_wrap_count(), host.peak_job_workers(),
-		host.worker_threads_started(), host.worker_yields());
+		host.worker_threads_started(), host.worker_yields(), host.worker_calls_completed());
 	return 0;
 }
