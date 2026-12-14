@@ -146,9 +146,32 @@ if (controlLine) {
 	}
 }
 const logControlOk = /NULL3D_CREEK_CONTROL_OK control=invalid-gpu-call/.test(logText);
-const pictureSha256 = createHash('sha256').update(readFileSync(picturePath)).digest('hex');
+const runPath = resolve(option('--run-record', resolve(results, 'live-emulator-run.json')));
+if (!existsSync(runPath)) throw new Error(`no live run record at ${runPath}`);
+const runRecord = JSON.parse(readFileSync(runPath, 'utf8'));
+const RECORDED_PNG_SHA256 = '99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d';
+const RECORDED_RGBA_SHA256 = '5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c';
+const sha256File = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
+const pictureSha256 = sha256File(picturePath);
+const referenceSha256 = sha256File(referencePath);
+const pictureRgba = Buffer.alloc(width * height * 4);
+for (let i = 0, j = 0; j < picture.rgb.length; i += 4, j += 3) {
+	pictureRgba[i] = picture.rgb[j];
+	pictureRgba[i + 1] = picture.rgb[j + 1];
+	pictureRgba[i + 2] = picture.rgb[j + 2];
+	pictureRgba[i + 3] = 255;
+}
+const pictureRgbaSha256 = createHash('sha256').update(pictureRgba).digest('hex');
+const recordedReferenceSha256 = runRecord.reference?.pngSha256;
 const pictureUnchanged =
-	pictureSha256 === invalidCall.pictureSha256AtRun && invalidCall.pictureUnchanged === true;
+	pictureSha256 === RECORDED_PNG_SHA256 &&
+	pictureRgbaSha256 === RECORDED_RGBA_SHA256 &&
+	pictureSha256 === invalidCall.pictureSha256AtRun &&
+	invalidCall.pictureUnchanged === true &&
+	runRecord.native?.pngSha256 === RECORDED_PNG_SHA256 &&
+	runRecord.native?.rgbaSha256 === RECORDED_RGBA_SHA256 &&
+	typeof recordedReferenceSha256 === 'string' &&
+	referenceSha256 === recordedReferenceSha256;
 const validationErrors = Number.isInteger(logControl?.validationErrors)
 	? logControl.validationErrors
 	: 0;
@@ -167,6 +190,7 @@ const rightInvalidCall =
 controls.invalidGpuCall = {
 	file: relative(repo, invalidCallPath),
 	log: relative(repo, logPath),
+	runRecord: relative(repo, runPath),
 	command: invalidCall.command,
 	validationErrors,
 	detected,
@@ -174,6 +198,11 @@ controls.invalidGpuCall = {
 	controlOk: logControlOk,
 	pictureUnchanged,
 	pictureSha256,
+	pictureRgbaSha256,
+	recordedPngSha256: RECORDED_PNG_SHA256,
+	recordedRgbaSha256: RECORDED_RGBA_SHA256,
+	referenceSha256,
+	recordedReferenceSha256,
 	right: rightInvalidCall,
 	text: `${validationErrors} validation errors, detected=${detected}, errorName=${String(logControl?.errorName ?? null)}, controlOk=${logControlOk}, pictureUnchanged=${pictureUnchanged}`,
 };

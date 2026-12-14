@@ -80,6 +80,7 @@
 		"invalidGpuCall": {
 			"file": "bench/native-h2/creek-frame/results/live-invalid-call.json",
 			"log": "bench/native-h2/creek-frame/results/live-invalid-call-log.txt",
+			"runRecord": "bench/native-h2/creek-frame/results/live-emulator-run.json",
 			"command": "adb -s emulator-5580 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez capture true --ez invalid_call true",
 			"validationErrors": 1,
 			"detected": true,
@@ -87,6 +88,11 @@
 			"controlOk": true,
 			"pictureUnchanged": true,
 			"pictureSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
+			"pictureRgbaSha256": "5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c",
+			"recordedPngSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
+			"recordedRgbaSha256": "5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c",
+			"referenceSha256": "5d275aa6533abaac08724630a7ae4ac00440b4c1d9485f5446d7fee6b4c1d36e",
+			"recordedReferenceSha256": "5d275aa6533abaac08724630a7ae4ac00440b4c1d9485f5446d7fee6b4c1d36e",
 			"right": true,
 			"text": "1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true"
 		}

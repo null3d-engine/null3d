@@ -522,8 +522,9 @@ and in `live-controls.json`: after the same picture capture, the app made one in
 call and recorded `validationErrors: 1`, `detected: true`, `errorName: GPUValidationError`, and
 `NULL3D_CREEK_CONTROL_OK`. The picture SHA-256 stayed `99170865…e289d`, so the passed picture and
 limits are unchanged. `live-controls.mjs` reads the result and log, requires the validation error
-count above zero, `detected`, `GPUValidationError`, `CONTROL_OK` and the unchanged picture hash, and
-exits nonzero if any is missing or wrong.
+count above zero, `detected`, `GPUValidationError`, `CONTROL_OK`, and re-hashes the picture PNG and
+RGBA pixels against the recorded `99170865…` and `5f5c4819…` hashes and the run record; it exits
+nonzero if any is missing or changed.
 
 The live app logged 43 of 43 pipelines, hold frame 61 at 1 second, a 960 x 540 canvas at pixel
 ratio 1, the WebGPU tier, `directDraws: false`, and new frame, surface-present and failure deltas
