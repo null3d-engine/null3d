@@ -80,12 +80,13 @@ Other options:
   `--check-result`, it applies the scene checks to a saved result.
 - `--frame` runs the app of `../creek-frame/`, which replays a recorded frame, and reads
   `CREEK_RESULT`. It is described under "Recorded frame runs".
-- `--reference <file>` names the picture that a `--frame` run is judged with.
+- `--reference <file>` names the picture that a `--frame` run is judged with. A `<file>.json`
+  beside it must name the engine build that drew the picture.
 - `--check-result <file>` parses a saved result, log or screen dump and applies the same
   acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
 - `--dry-run` verifies the credentials, the plan and the device names, and prints the planned
-  sessions.
+  sessions. It cannot be used with `--hub`.
 
 To check a saved record without a session:
 
@@ -160,10 +161,11 @@ when one does not. A picture that has no reference is not judged, so it is rejec
 marked as a diagnostic is never counted.
 
 - `--limits <file>` gives the picture's limits, from `creek-frame/web/limits.mjs`.
-- `--allow-shader-changes <n>` allows changed shaders. An emulator on a Mac's GPU needs 1. A phone
-  run leaves it out.
+- `--allow-shader-changes <n>` allows changed shaders on a local emulator. An emulator on a Mac's
+  GPU needs 1. Phone runs refuse a non-zero count.
 - `--hub <url> --udid <serial>` uses an Appium server of your own and one local device, with no
-  BrowserStack session.
+  BrowserStack session. Each run installs the named app again, clears the device log before it
+  starts, and refuses `--dry-run`.
 
 `--frame --check-result <log>` judges a saved log with the picture beside it. The `--hub` mode runs
 the app on an emulator through a local Appium server, waits for its result, copies the full picture

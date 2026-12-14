@@ -1,7 +1,8 @@
 // Reads and judges the results of the app that replays a recorded frame (creek-frame). For each
 // record the app writes a CREEK_RESULT line on its calls and a CREEK_PICTURE line on the picture
 // that it saved, then CREEK_DONE with the number of records. The app judges nothing. A record is
-// good only when three results hold: no error, every call made, and the right picture.
+// good only when four checks hold: no error, every call made, the right picture, and no shader
+// change beyond the allowed count.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -27,12 +28,18 @@ export function framesFromLog(text) {
 export const framesEnded = ({ expected, appError }) =>
 	expected !== undefined || appError !== undefined;
 
-/** The reference picture and its limits, with the engine build that drew it when a file says it. */
+/** The reference picture and its limits, with the engine build that drew it. */
 export function loadReference(path, limitsPath) {
 	const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
+	const buildPath = `${path}.json`;
+	if (!existsSync(buildPath))
+		throw new Error(`${buildPath} is missing; a reference must name the engine build that drew it`);
+	const build = json(buildPath);
+	if (!build?.coreSha256)
+		throw new Error(`${buildPath} does not name the engine core build that drew the reference`);
 	return {
 		picture: loadPng(path),
-		build: existsSync(`${path}.json`) ? json(`${path}.json`) : undefined,
+		build,
 		limits: limitsPath ? json(limitsPath) : undefined,
 	};
 }

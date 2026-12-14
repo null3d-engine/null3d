@@ -485,7 +485,7 @@ async function runFrames(client, sessionId, device, app, context, names, prefix,
 		resultVersion: 'frame',
 		commit: context.commit ?? null,
 		source: whole ? 'device-log' : 'live-log',
-		session: details?.browser_url ?? null,
+		session: details?.browser_url ? redact(details.browser_url) : null,
 		status: accepted ? 'ok' : 'rejected',
 		accepted,
 		...(accepted ? {} : { error: judged.problems.join('; ') }),
@@ -707,7 +707,7 @@ async function runDevice(device, app, context) {
 		parseMarkerFromLog(deviceLog, 'H2META') ??
 		parseMarkerFromLog(appiumLog, 'H2META') ??
 		parseMarker(decodeEntities(captured?.sourceText ?? ''), 'H2META');
-	const sessionLink = details?.browser_url ?? null;
+	const sessionLink = details?.browser_url ? redact(details.browser_url) : null;
 	const artifacts = { ...captured };
 	if (artifacts.screenshot)
 		artifacts.screenshot = relative(import.meta.dirname, artifacts.screenshot);
@@ -1023,6 +1023,7 @@ async function runLocalFrames(options, frameRules) {
 		'appium:udid': options.udid,
 		'appium:app': app,
 		'appium:autoLaunch': true,
+		'appium:enforceAppInstall': true,
 		'appium:newCommandTimeout': 300,
 		// Start from an empty log so that a line from an earlier run cannot end the wait.
 		'appium:clearDeviceLogsOnStart': true,
@@ -1088,6 +1089,8 @@ async function main() {
 		console.log(USAGE);
 		return 0;
 	}
+	if (options.hub && options.dryRun)
+		throw new Error('--dry-run cannot start a local Appium session; leave out --hub');
 	const frameRules = options.frame && {
 		reference: options.reference && loadReference(options.reference, options.limits),
 		shaderChanges: Number(options.allowShaderChanges ?? 0),
@@ -1119,6 +1122,8 @@ async function main() {
 
 	const scene = Boolean(options.scene);
 	const frame = Boolean(options.frame);
+	if (frame && frameRules.shaderChanges > 0)
+		throw new Error('--allow-shader-changes is for local emulators; phone runs allow no changes');
 	if (
 		frame &&
 		pickDevices(listOption(options.only), APP_DEVICES).some((d) => d.platform !== 'android')

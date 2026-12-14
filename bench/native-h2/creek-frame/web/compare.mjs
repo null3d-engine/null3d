@@ -141,9 +141,11 @@ export function judge(reference, picture, limits) {
 	};
 }
 
-/** Refuses two files that say they come from different builds of the engine. */
+/** Refuses a comparison unless both sides name the same engine core build. */
 export function sameBuild(first, second) {
-	if (first?.coreSha256 && second?.coreSha256 && first.coreSha256 !== second.coreSha256)
+	if (!first?.coreSha256 || !second?.coreSha256)
+		throw new Error('both the reference and the result must name their engine core build');
+	if (first.coreSha256 !== second.coreSha256)
 		throw new Error(`two builds of the engine: ${first.commit} and ${second.commit}`);
 }
 
