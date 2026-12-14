@@ -15,6 +15,7 @@ null3d-gpu = { path = "../null3d-gpu" }
 
 [dev-dependencies]
 null3d-core = { path = "../null3d-core" }
+null3d-gpu = { path = "../null3d-gpu", features = ["mock"] }
 null3d-render = { path = "../null3d-render" }
 
 [lints]

@@ -7,6 +7,7 @@
 //! Dawn bridge, and tests use [`trace::TraceBridge`].
 
 pub mod bridge;
+pub mod c_api;
 pub mod decode;
 pub mod error;
 pub mod state;

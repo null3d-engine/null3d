@@ -240,6 +240,14 @@ fn fits(offset: u32, length: u32, size: u32) -> bool {
     u64::from(offset) + u64::from(length) <= u64::from(size)
 }
 
+/// One command that a replay carried out, after validation. The commands of a bundle appear at the
+/// point where the bundle runs, in the order the bundle recorded them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockTrace {
+    pub op: Op,
+    pub operands: Vec<u32>,
+}
+
 #[derive(Default)]
 pub struct MockBackend {
     /// What the device offers beyond the portable budget.
@@ -300,6 +308,16 @@ pub struct MockBackend {
     pub draws: u32,
     pub dispatches: u32,
     pub submits: u32,
+    /// True while the backend records the commands that a replay carries out.
+    trace_enabled: bool,
+    /// The commands that the replay carried out, with each bundle's commands at its executions.
+    trace: Vec<MockTrace>,
+    /// The commands of the bundle that is being recorded.
+    recording_trace: Vec<MockTrace>,
+    /// The id of the bundle that is being recorded for the trace.
+    bundle_trace_id: u32,
+    /// Each recorded bundle's commands, for the trace.
+    bundle_traces: HashMap<u32, Vec<MockTrace>>,
 }
 
 fn missing(op: Op, what: &'static str, id: u32) -> MockError {
@@ -359,6 +377,27 @@ impl MockBackend {
         let replayed = self.replay(words);
         self.capturing = false;
         replayed
+    }
+
+    /// Sets whether a replay records the commands that it carries out. A trace starts empty.
+    pub fn trace_enabled(&mut self, enabled: bool) {
+        self.trace_enabled = enabled;
+        if !enabled {
+            self.trace.clear();
+            self.recording_trace.clear();
+            self.bundle_traces.clear();
+        }
+    }
+
+    /// The commands recorded since tracing started or was cleared.
+    pub fn trace(&self) -> &[MockTrace] {
+        &self.trace
+    }
+
+    /// Clears the recorded commands, keeping tracing on.
+    pub fn clear_trace(&mut self) {
+        self.trace.clear();
+        self.recording_trace.clear();
     }
 
     /// True when a capture's replay leaves out the command.
@@ -1407,10 +1446,52 @@ impl MockBackend {
         Ok(())
     }
 
-    fn execute(&mut self, Command { op, operands: o }: Command<'_>) -> Result<(), MockError> {
-        if self.capturing && self.capture_skips(op, o) {
+    fn execute(&mut self, command: Command<'_>) -> Result<(), MockError> {
+        let op = command.op;
+        let operands = command.operands;
+        if self.capturing && self.capture_skips(op, operands) {
             return Ok(());
         }
+        self.execute_command(command)?;
+        if !self.trace_enabled {
+            return Ok(());
+        }
+        match op {
+            Op::BeginBundle => {
+                self.recording_trace.clear();
+                self.bundle_trace_id = operands[0];
+            }
+            Op::EndBundle => {
+                let recorded = std::mem::take(&mut self.recording_trace);
+                self.bundle_traces.insert(self.bundle_trace_id, recorded);
+            }
+            Op::ExecuteBundles => {
+                let count = operands[0] as usize;
+                for &id in &operands[1..1 + count] {
+                    if let Some(entries) = self.bundle_traces.get(&id) {
+                        self.trace.extend(entries.iter().cloned());
+                    }
+                }
+            }
+            _ => {
+                let entry = MockTrace {
+                    op,
+                    operands: operands.to_vec(),
+                };
+                if self.recording.is_some() {
+                    self.recording_trace.push(entry);
+                } else {
+                    self.trace.push(entry);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn execute_command(
+        &mut self,
+        Command { op, operands: o }: Command<'_>,
+    ) -> Result<(), MockError> {
         match op {
             Op::CreateBuffer => {
                 let usage = o[2];
@@ -1934,6 +2015,58 @@ mod tests {
         list.push(Op::SetIndexBuffer, &[2, index_format::UINT16, 0, 0])
             .unwrap();
         list.push(Op::DrawIndexedIndirect, &[4, 0]).unwrap();
+    }
+
+    #[test]
+    fn a_trace_records_commands_and_bundle_commands_when_they_run() {
+        let mut list = DrawList::with_capacity(256);
+        setup(&mut list);
+        list.push(Op::ResizeCanvas, &[64, 64]).unwrap();
+        list.push(Op::WriteBuffer, &[1, 0, 0x1000, 4096]).unwrap();
+        list.push(
+            Op::BeginBundle,
+            &[9, format::CANVAS, format::DEPTH32_FLOAT, 4],
+        )
+        .unwrap();
+        draw_bucket(&mut list);
+        list.push(Op::EndBundle, &[]).unwrap();
+        begin_scene_pass(&mut list);
+        list.push(Op::ExecuteBundles, &[1, 9]).unwrap();
+        list.push(Op::EndRenderPass, &[]).unwrap();
+        list.push(Op::Submit, &[]).unwrap();
+
+        let mut backend = MockBackend::default();
+        backend.trace_enabled(true);
+        assert_eq!(backend.replay(list.words()), Ok(()));
+        let ops: Vec<Op> = backend.trace().iter().map(|entry| entry.op).collect();
+        assert!(!ops.contains(&Op::BeginBundle));
+        assert!(!ops.contains(&Op::EndBundle));
+        assert!(!ops.contains(&Op::ExecuteBundles));
+        let pass = ops
+            .iter()
+            .position(|op| *op == Op::BeginRenderPass)
+            .expect("the pass is traced");
+        assert_eq!(
+            &ops[pass..],
+            [
+                Op::BeginRenderPass,
+                Op::SetPipeline,
+                Op::SetBindGroup,
+                Op::SetVertexBuffer,
+                Op::SetIndexBuffer,
+                Op::DrawIndexedIndirect,
+                Op::EndRenderPass,
+                Op::Submit,
+            ]
+        );
+        let resize = ops.iter().position(|op| *op == Op::ResizeCanvas).unwrap();
+        let write = ops.iter().position(|op| *op == Op::WriteBuffer).unwrap();
+        assert!(resize < write && write < pass);
+
+        backend.clear_trace();
+        assert!(backend.trace().is_empty());
+        assert_eq!(backend.replay(list.words()), Ok(()));
+        assert_eq!(backend.trace().len(), ops.len());
     }
 
     #[test]
