@@ -4,9 +4,9 @@ Status: decided by the owner. The native host, the binding and the core memory b
 spikes; the production host is pending.
 
 Summary: The native build takes the H2 route: the Rust core and the WebGPU calls are native, and
-the TypeScript scene API and draw-list replay stay in JavaScriptCore. It holds the web frame rate
-on every measurement that survives validation, because the scene is GPU-bound. An all-Rust route
-waits until CPU work becomes the limit.
+the TypeScript scene API and draw-list replay stay in JavaScriptCore. The browser is GPU-bound on
+every measurement that survives validation, so the route should hold the web frame rate. No native
+frame has tested that. An all-Rust route waits until CPU work becomes the limit.
 
 ## Question
 
@@ -32,8 +32,8 @@ The validated web frame times and the port CPU model at Creek's captured counts:
 | GPU time, ms | 119.34 | 120.18 | timer unusable | - | - | - |
 | Web CPU, ms | 21.96 | 7.84 | 5.47 | - | - | - |
 | Frames a second | 7.5 | 7.14 | 11.36 | - | - | - |
-| H2 CPU, ms indirect | - | - | 4.34-7.76 | 13.07-14.05 | 10.22-13.31 |
-| All-Rust CPU, ms indirect | - | - | 1.95-4.93 | 4.74-5.06 | 2.08-4.89 |
+| H2 CPU, ms indirect | - | - | - | 4.34-7.76 | 13.07-14.05 | 10.22-13.31 |
+| All-Rust CPU, ms indirect | - | - | - | 1.95-4.93 | 4.74-5.06 | 2.08-4.89 |
 
 The Pixel 9, iPad and Pixel 10 rows are measured web frames; the iPhone and processor rows are the
 CPU model. Every measured row is GPU- or frame-bound: the GPU or frame time is far above the CPU on
@@ -46,6 +46,19 @@ grown scene, through the real-browser runner on BrowserStack and on an attached 
 from the scene harness at Creek's shape, the replay and binding benchmarks scaled to 1,620 and
 2,415 calls, the native Dawn record and submit, and a native Rust core benchmark. The commands and
 the raw runs are in `bench/native-h2/notes/h2-fps-answer.md` and `bench/native-h2/fps/gpu/`.
+
+No native GPU time supports this decision. The spikes timed a synthetic frame on native Dawn, at
+2.820 ms on the iPad and 1.394 ms on the Galaxy S24, and the only pictures read back from that frame
+are solid black or empty ([note](../../bench/native-h2/notes/h2-fps-native-gpu.md)). The table does
+not use those times: its GPU times come from the real Creek page in a browser.
+
+The H2 CPU row does include the spikes' time to record and submit that frame. It is processor time,
+so it stands for the calls that were made.
+
+The evidence is weaker in one place. That a native build does the same GPU work, and so holds the web
+frame rate, is an inference from the browser's times and the shared draw graph. No native run has
+shown a correct frame or timed one. The first replayed Creek frame in
+[the native port plan](../native-port.md) is the first test of it.
 
 ## Look
 

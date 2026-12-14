@@ -94,7 +94,7 @@ lazy pass begin does not rebuild them. `BUNDLES=1` also records each render pass
 bundle on the first frame and executes the bundle on later frames; the two compute passes stay
 direct. `ANALYSIS=1` adds the per-phase breakdown and three interleaved baseline/optimized
 rounds (`H2DECODE_PHASES_*`, `H2DECODE_ANALYSIS`). Every mode keeps the same calls, counts,
-uploads and readback checksum.
+uploads and readback checksum, which is the checksum of solid black.
 
 On the S24+ the pass-cache record median is 2.57-3.23 ms against 5.88-9.16 ms for the baseline.
 With render bundles the main frame is 0.65 ms (1.57-1.78 ms in the hot analysis sequence) and
@@ -167,16 +167,17 @@ present failures and no validation errors. The emulator shows 36,449 orange and
 
 Both devices report 1,455 calls and 9,623 fields, 614 draws, five render passes,
 two compute passes, four dispatches and six frame bind groups, with zero
-validation errors. Both readbacks are 3,686,400 bytes with 921,600 non-zero
-bytes and checksum `45748149181973379`, and the native and JavaScriptCore
-readbacks match. The checksum also matches the iOS simulator's lit resolve
-record, so SwiftShader Vulkan, Xclipse Vulkan and Metal produced the same
-pixels.
+validation errors. Both readbacks are 3,686,400 bytes with checksum
+`45748149181973379`, and the native and JavaScriptCore readbacks match. That is
+the checksum of 1,280 x 720 pixels of opaque black, and the 921,600 non-zero
+bytes are the alpha. The iOS simulator's lit resolve is the same black. The
+devices ran the commands, and no picture shows what the commands drew.
 
 The emulator's recorded frame takes 1.54-1.66 ms of CPU and the phone takes
 5.79-11.03 ms (the first phone run is cold); the phone's queue wait is
-3.21-4.32 ms against the emulator's 22.1-23.6 ms. The phone run is real-Vulkan
-device evidence; the emulator run proves the code path.
+3.21-4.32 ms against the emulator's 22.1-23.6 ms. The processor times stand. The
+queue waits time commands whose picture is solid black, so they are not the cost
+of a drawn frame.
 
 The spike requests the `timestamp-query` feature and writes two GPU timestamps
 around the recorded frame and disables Dawn's default timestamp quantization.
@@ -184,13 +185,14 @@ The app logs them as `H2DECODE_RECORD_GPU`. The SwiftShader emulator reports
 20.616 ms median (p95 22.083, ten samples); the Galaxy S24's Xclipse 940
 reports 1.394 ms (p95 1.408, ten samples). The frame's CPU record is 1.641 ms
 and 3.964 ms. The GPU figures
-are for the synthetic 1,455-call frame, not a Creek frame. The method and the
+are for the commands of the synthetic 1,455-call frame, not for a Creek frame,
+and not for a drawn one, since the picture is solid black. The method and the
 limits are in [the native GPU note](../notes/h2-fps-native-gpu.md).
 
 With the opt-in pass cache the record falls to 0.91-0.92 ms on the emulator and
 1.25-1.58 ms (main frame) or 2.70-3.23 ms (analysis median) on the phone. The
-optimized readback is the same 3,686,400 bytes with 921,600 non-zero and checksum
-`45748149181973379`. With render bundles the record is 0.67-1.16 ms on the
+optimized readback is the same solid black (`45748149181973379`), so it does not
+check the optimized picture. With render bundles the record is 0.67-1.16 ms on the
 emulator and 0.65-1.78 ms on the phone, with the same readback. The full
 breakdown and the failed bind-group variants are in the note.
 

@@ -22,13 +22,17 @@ needs, and one null3D project must build for the web and for each native platfor
 | Dawn, pinned release | Prebuilt, Vulkan | Prebuilt, Metal | Prebuilt, Metal |
 | JavaScript JIT in an app | Yes | No | Yes, with the `allow-jit` entitlement |
 | `WebAssembly` in the JavaScript engine | No | Not measured | Yes |
-| The recorded frame on Dawn | Emulator and Galaxy S24, no validation error | iPad and simulator, no validation error | Not run |
+| The recorded commands on Dawn | Emulator, Galaxy S24 and S24+, no validation error | iPad and simulator, no validation error | Not run |
+| The picture read back from them | Solid black on all three | Solid black on the simulator, empty on the iPad | Not run |
 
 How the data was produced: the Android and iOS rows come from the spikes in
 [Native H2 benchmarks](../native-h2-bench.md), and the notes under `bench/native-h2/notes/` name each
 run. The Mac column comes from small test programs on an M5 Max with macOS 26.7. They loaded the
 system's JavaScriptCore, and compiled the engine's threaded WebAssembly core in it without running
 it. One typed-array loop took about 490 ms without the entitlement and 13 ms with it.
+
+The picture row is a limit of this data. The devices accept and run the same commands, and no picture
+shows what those commands drew. The plan's A0 settles that before the production code starts.
 
 The Android emulator gives an app the computer's graphics chip when it starts with `-gpu host`. The
 Vulkan device is then the M5 Max, through MoltenVK. No null3D frame has run on that path yet.

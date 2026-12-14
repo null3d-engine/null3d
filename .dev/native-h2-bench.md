@@ -95,6 +95,10 @@ core benchmark. At Creek's counts the H2 CPU is 4.3 to 7.8 ms indirect on the iP
 13.3 ms on the S24+ with its JIT, and 13.1 to 14.1 ms on the iPad; the all-Rust path is 1.9 to 5.1
 ms on the same devices. The GPU time is larger than either everywhere measured.
 
+The native Dawn spikes add processor times and no more. Their GPU times, 2.820 ms on the iPad and
+1.394 ms on the Galaxy S24, belong to a synthetic frame whose read-back picture is solid black or
+empty. They show that the timer works, not what a drawn frame costs.
+
 Reaching 60 fps at these presets is a rendering-cost question, not a port question: by frame time
 the main rows are 4.98 to 10.98 times over the 16.67 ms budget, and the iPhone Low is borderline at
 1.37 times by its median. Lower resolution, fewer passes, fewer triangles and level of detail are

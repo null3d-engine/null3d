@@ -1,9 +1,12 @@
 # Native GPU time for the H2 steady frame
 
-This note measures the GPU time of the H2 steady frame on native Dawn, so that
-the 60 frames-per-second answer does not rest on browser GPU figures alone. The
-two spikes read GPU timestamps around the recorded frame on Metal and on
-Vulkan. The figures cover the synthetic 1,455-call frame, not a Creek frame.
+This note measures the time that the GPU spends on the H2 steady frame on native
+Dawn. The two spikes read GPU timestamps around the recorded frame on Metal and
+on Vulkan. The figures cover the synthetic 1,455-call frame, not a Creek frame.
+They are also not the cost of drawing that frame: every picture read back from
+it is solid black or empty (section 3). The 60 frames-per-second answer
+therefore still rests on browser GPU figures alone.
+
 The Creek captures supply command counts only, because their call stream cannot
 be turned into a packed trace.
 
@@ -21,9 +24,21 @@ work to the second timestamp after it. The CPU record figure is the time to
 replay the frame's calls into command buffers. The submit figure is the time
 inside the queue submit call. The queue wait figure is separate.
 
-The two real GPU figures put the synthetic frame far inside a 60 fps budget of
-16.67 ms. They do not show that a Creek frame fits that budget. Section 5 says
-why.
+What each GPU time stands for:
+
+| Time | What holds | What does not |
+| --- | --- | --- |
+| iPad, 2.820 ms | The time between two timestamps around the submitted commands | A cost of 614 draws or of their shading. The final texture read back is empty, and the lit result was never read on the iPad |
+| Galaxy S24, 1.394 ms | The same | The same. The lit result read back is solid black |
+| Emulator, 20.616 ms | The timer's code path on Vulkan | The same, and SwiftShader is not a phone |
+
+The queue waits have the same limit, because they time the same work. The CPU
+record and submit times stand: they time the calls that the processor made, and
+those calls ran with no validation error.
+
+None of the times shows that this frame, or a Creek frame, fits a 60 fps budget
+of 16.67 ms. Draws that put no triangle on the target cost less than draws that
+do. Section 5 gives the second reason, the mix of the frame.
 
 The Android emulator runs SwiftShader, a CPU implementation of Vulkan, so its
 figure is a code-path check and not a phone figure. The Galaxy S24 is the real
@@ -98,10 +113,22 @@ It is the same on both platforms:
 | Triangles, from the replay workload | about 7,261 |
 
 The seven render pipelines use the engine's generated WGSL. The compute
-pipeline remains the replay bundle's stub. The final draw writes no colour, so
-the final readback is zero on iOS. This is the known state of the spike, not a
-fault of the timing path. The Android readback is non-zero and its checksum
-matches the iOS lit resolve record.
+pipeline remains the replay bundle's stub.
+
+The table counts commands, not pixels. Two pictures were read back:
+
+- The final texture, on the iPad and the simulator. Its checksum is
+  `11929556525502169987`, the checksum of 3,686,400 zero bytes.
+- The lit resolve, on the simulator, the emulator, the Galaxy S24 and the S24+.
+  Its checksum is `45748149181973379`, the checksum of 1,280 x 720 pixels of
+  opaque black. The 921,600 non-zero bytes are one alpha byte for each pixel.
+
+Both follow from the spike's own sum: FNV-1a with the start value
+1469598103934665603 and the prime 1099511628211. The frame's lit pass clears to
+a dark blue, so the black is not that clear alone. The materials' colours in the
+trace are zero, so draws could shade black, and an empty target could look the
+same. The readback cannot tell these apart. It proves nothing about what the
+draws put on the target.
 
 ## 4. Per device
 
@@ -126,7 +153,8 @@ The APK has SHA-256
 as `bs://cb12b9053c0089c1a03bb1fb1ec9d625765fe3eb`. The session ran on a
 Samsung Galaxy S24 with Android 16.0 and the Samsung Xclipse 940 GPU (RDNA 3,
 driver 24.0.545). The app launched, ran the recorded frame and passed
-every check, including the readback checksum `45748149181973379`.
+every check. The readback check passes on any non-zero byte, and here it passed
+on solid black (checksum `45748149181973379`).
 
 The session is
 `https://app-automate.browserstack.com/builds/1ac4685bb4d0ead3c7561561f2cde712bd559bb4/sessions/2b4fe1b4be73836c077f086ef201064188675fdd`.
@@ -136,7 +164,7 @@ also saves the full device log, Appium log, screenshot and screen dump under
 `bench/native-h2/runner/artifacts/` on the machine that runs the session.
 
 The GPU median is 1.394 ms. The ten samples lie between 1.375 ms and 1.408 ms,
-so the timer resolves the frame's variation. With Dawn's default timestamp
+so the timer resolves the variation between frames. With Dawn's default timestamp
 quantization left on, the earlier run reported one value of 1.376 ms for all ten
 samples.
 
@@ -197,8 +225,9 @@ from the synthetic frame in the parts that drive GPU time:
 | Upload bytes | 171,940 | 593,600 | 79,116 |
 
 The synthetic frame has more draws than the direct Creek frame but far fewer
-triangles, render passes and dispatches. The GPU time above is for the
-synthetic mix only. It does not predict a Creek frame's GPU time, because Creek
+triangles, render passes and dispatches. No picture shows that its triangles
+reached the target at all. The GPU time above is for the synthetic commands only.
+It does not predict a Creek frame's GPU time, because Creek
 draws two orders of magnitude more triangles and begins 34 passes.
 
 ## 6. Limits
@@ -215,9 +244,9 @@ draws two orders of magnitude more triangles and begins 34 passes.
   differs by device, and the logged resolution is 0.001 ms.
 - The Android emulator is software Vulkan. Its figure is not a phone figure.
 - The iPhone 17 simulator offers no timestamp query, so it has no GPU figure.
-- The iOS device frame still writes no colour in the final pass, so its
-  recorded frame readback is zero. The timing path does not depend on that
-  readback.
+- No readback shows a drawn picture: the final texture is empty on iOS, and the
+  lit result is solid black wherever it was read. The timer works without a
+  picture, but its figure cannot then be read as the cost of drawing.
 - The earlier iPhone 17 App Automate attempt did not launch and was not repeated.
   The iPad run remains the iOS device figure.
 
