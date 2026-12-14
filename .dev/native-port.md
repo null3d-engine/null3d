@@ -360,10 +360,19 @@ native build downloads the source of the same version, checks its SHA-256, and c
 | meshoptimizer's decoder | 1.3.0 | Compressed glTF meshes, such as Creek's | A1 |
 | Basis Universal's transcoder | 2.50 | KTX2 textures, such as Creek's | A1 |
 | Draco's glTF decoder | 1.5.7 | Draco glTF meshes | A3 |
-| meshoptimizer's simplifier, encoder and clusterizer | 1.3.0 | Levels of detail that the engine makes at load | A3 |
+| meshoptimizer's simplifier, encoder and clusterizer | 1.3.0 | Levels of detail that the engine makes at load, which Creek's A1 frame needs for its code-built land mesh | A1 |
+
+The native wrappers check meshoptimizer's input preconditions and the engine's KTX2 header and size
+limits before they call the libraries. Native builds compile upstream assertions out, so a malformed
+input must fail cleanly rather than reach an unchecked call.
+
+Native builds compile the decoders with `-ffp-contract=off`. WebAssembly leaves multiply-add pairs
+unfused, and arm64 contracts them, which changes Basis's BC7 output. Keep the flag on every decoder
+object for host and Android builds.
 
 A test sends the same files through the WebAssembly module and the native one, and the two outputs
-must be equal byte for byte.
+must be equal byte for byte. A second test sends malformed and oversized inputs to the native
+wrappers and requires a clean failure.
 
 ### Later platforms
 
