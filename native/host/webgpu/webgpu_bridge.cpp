@@ -107,33 +107,50 @@ std::string RepairShaderForMoltenVk(const std::string& vendor, const std::string
 	}
 	if (workgroup_atomics.empty()) return code;
 
-	std::unordered_map<std::string, std::string> aliases;
-	for (size_t i = 0; i + 4 < tokens.size(); ++i) {
-		if (!Matches(tokens[i], "let") || !IsShaderIdentifier(tokens[i + 1])) continue;
-		size_t equal = i + 2;
-		while (equal < tokens.size() && !Matches(tokens[equal], "=") &&
-			   !Matches(tokens[equal], ";") && !Matches(tokens[equal], "{") &&
-			   !Matches(tokens[equal], "}")) {
-			++equal;
+	std::vector<std::unordered_map<std::string, std::string>> scopes(1);
+	auto find_alias = [&](const std::string& name) -> const std::string* {
+		for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope) {
+			const auto found = scope->find(name);
+			if (found != scope->end()) return &found->second;
 		}
-		if (equal + 3 >= tokens.size() || !Matches(tokens[equal], "=") ||
-			!Matches(tokens[equal + 1], "&") || !IsShaderIdentifier(tokens[equal + 2]) ||
-			!Matches(tokens[equal + 3], ";")) {
-			continue;
-		}
-		const std::string target(tokens[equal + 2].text);
-		if (workgroup_atomics.find(target) != workgroup_atomics.end()) {
-			aliases.emplace(std::string(tokens[i + 1].text), target);
-		}
-	}
+		return nullptr;
+	};
 
 	std::vector<ShaderReplacement> replacements;
-	for (size_t i = 0; i + 3 < tokens.size(); ++i) {
-		if (!Matches(tokens[i], "atomicLoad") || !Matches(tokens[i + 1], "(")) continue;
+	for (size_t i = 0; i < tokens.size(); ++i) {
+		if (Matches(tokens[i], "{")) {
+			scopes.emplace_back();
+			continue;
+		}
+		if (Matches(tokens[i], "}")) {
+			if (scopes.size() > 1) scopes.pop_back();
+			continue;
+		}
+		if (Matches(tokens[i], "let") && i + 1 < tokens.size() &&
+			IsShaderIdentifier(tokens[i + 1])) {
+			size_t equal = i + 2;
+			while (equal < tokens.size() && !Matches(tokens[equal], "=") &&
+				   !Matches(tokens[equal], ";") && !Matches(tokens[equal], "{") &&
+				   !Matches(tokens[equal], "}")) {
+				++equal;
+			}
+			if (equal + 3 < tokens.size() && Matches(tokens[equal], "=") &&
+				Matches(tokens[equal + 1], "&") && IsShaderIdentifier(tokens[equal + 2]) &&
+				Matches(tokens[equal + 3], ";")) {
+				const std::string target(tokens[equal + 2].text);
+				if (workgroup_atomics.find(target) != workgroup_atomics.end()) {
+					scopes.back()[std::string(tokens[i + 1].text)] = target;
+				}
+			}
+		}
+		if (!Matches(tokens[i], "atomicLoad") || i + 1 >= tokens.size() ||
+			!Matches(tokens[i + 1], "(")) {
+			continue;
+		}
 		size_t cursor = i + 2;
-		bool nested = false;
-		if (cursor < tokens.size() && Matches(tokens[cursor], "(")) {
-			nested = true;
+		size_t extra_parens = 0;
+		while (cursor < tokens.size() && Matches(tokens[cursor], "(")) {
+			++extra_parens;
 			++cursor;
 		}
 		std::string target;
@@ -143,19 +160,22 @@ std::string RepairShaderForMoltenVk(const std::string& vendor, const std::string
 			if (workgroup_atomics.find(target) == workgroup_atomics.end()) continue;
 			cursor += 2;
 		} else if (cursor < tokens.size() && IsShaderIdentifier(tokens[cursor])) {
-			const auto alias = aliases.find(std::string(tokens[cursor].text));
-			if (alias == aliases.end()) continue;
-			target = alias->second;
+			const std::string* alias = find_alias(std::string(tokens[cursor].text));
+			if (alias == nullptr) continue;
+			target = *alias;
 			++cursor;
 		} else {
 			continue;
 		}
-		if (cursor >= tokens.size() || !Matches(tokens[cursor], ")")) continue;
-		++cursor;
-		if (nested) {
-			if (cursor >= tokens.size() || !Matches(tokens[cursor], ")")) continue;
+		bool closed = true;
+		for (size_t paren = 0; paren <= extra_parens; ++paren) {
+			if (cursor >= tokens.size() || !Matches(tokens[cursor], ")")) {
+				closed = false;
+				break;
+			}
 			++cursor;
 		}
+		if (!closed) continue;
 		const size_t end_token = cursor - 1;
 		replacements.push_back(
 			{tokens[i].begin, tokens[end_token].end,

@@ -192,7 +192,9 @@ int main(int argc, char** argv) {
 			"  let d = atomicLoad(& exact_more);\n"
 			"  let e = atomicLoad(& private_counter);\n"
 			"  let g = atomicLoad(& ghost);\n"
-			"  return a + b + c + d + e + g;\n"
+			"  let h = atomicLoad(((& counter)));\n"
+			"  let i = atomicLoad(/* read */ & exact);\n"
+			"  return a + b + c + d + e + g + h + i;\n"
 			"}\n";
 		const std::string varied_expected =
 			"// var<workgroup> ghost: atomic<u32>; atomicLoad(&ghost);\n"
@@ -209,7 +211,9 @@ int main(int argc, char** argv) {
 			"  let d = atomicLoad(& exact_more);\n"
 			"  let e = atomicLoad(& private_counter);\n"
 			"  let g = atomicLoad(& ghost);\n"
-			"  return a + b + c + d + e + g;\n"
+			"  let h = atomicAdd(&counter, 0i);\n"
+			"  let i = atomicAdd(&exact, 0u);\n"
+			"  return a + b + c + d + e + g + h + i;\n"
 			"}\n";
 		const std::string varied_repaired = RepairShaderForMoltenVk("apple", varied);
 		if (varied_repaired != varied_expected) {
@@ -218,7 +222,36 @@ int main(int argc, char** argv) {
 				varied_repaired.c_str());
 			return 1;
 		}
-		for (const std::string& text : {shader, varied}) {
+		const std::string scoped =
+			"var<workgroup> first_counter: atomic<u32>;\n"
+			"var<workgroup> second_counter: atomic<u32>;\n"
+			"fn one() -> u32 {\n"
+			"  let p = & first_counter;\n"
+			"  return atomicLoad(p);\n"
+			"}\n"
+			"fn two() -> u32 {\n"
+			"  let p = & second_counter;\n"
+			"  return atomicLoad(p);\n"
+			"}\n";
+		const std::string scoped_expected =
+			"var<workgroup> first_counter: atomic<u32>;\n"
+			"var<workgroup> second_counter: atomic<u32>;\n"
+			"fn one() -> u32 {\n"
+			"  let p = & first_counter;\n"
+			"  return atomicAdd(&first_counter, 0u);\n"
+			"}\n"
+			"fn two() -> u32 {\n"
+			"  let p = & second_counter;\n"
+			"  return atomicAdd(&second_counter, 0u);\n"
+			"}\n";
+		const std::string scoped_repaired = RepairShaderForMoltenVk("apple", scoped);
+		if (scoped_repaired != scoped_expected) {
+			std::fprintf(
+				stderr, "MoltenVK shader repair mixed pointer aliases across functions:\n%s\n",
+				scoped_repaired.c_str());
+			return 1;
+		}
+		for (const std::string& text : {shader, varied, scoped}) {
 			for (const char* vendor : {"", "amd", "intel", "arm", "samsung", "google", "Apple"}) {
 				if (RepairShaderForMoltenVk(vendor, text) != text) {
 					std::fprintf(
