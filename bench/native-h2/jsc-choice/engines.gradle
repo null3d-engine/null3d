@@ -1,7 +1,8 @@
 // The settings that the three test apps share. Each app gets one build per engine, with its own
 // application ID, so every build can stay installed beside the others on one device.
 
-// Each engine with the oldest Android version that its package accepts.
+// The minimum Android version that each test app targets. The prebuilt packages accept older
+// versions than their apps declare; the 294992 package's manifest says 4.1.
 def engines = [r294992: 24, jsc2026004: 24, bunwebkit: 28, webkit2545: 29]
 
 android {

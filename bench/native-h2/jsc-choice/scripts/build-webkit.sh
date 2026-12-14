@@ -2,12 +2,13 @@
 # Builds libjsc.so for 64-bit Android from WebKit's own stable release and puts it in
 # engines/webkit2545. One patch adds a source file that WebKit's build files leave out on Android.
 # ICU, the Unicode library that JavaScriptCore needs, is built from its own release and linked in,
-# with English locale data only.
+# with English locale data only. The build writes a manifest and the licence notices beside the
+# libraries.
 #
 #   scripts/build-webkit.sh [abi ...]     default: arm64-v8a x86_64
 #
-# It needs the NDK and the SDK's CMake, and the host's perl, python3, ruby and gperf. Set JOBS to
-# limit the compile jobs.
+# It needs the NDK and the SDK's CMake, the host's perl, python3, ruby and gperf, and Bun for the
+# manifest and notices. Set JOBS to limit the compile jobs.
 set -Eeuo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -19,30 +20,67 @@ CMAKE_TOOLS="${SDK}/cmake/3.22.1/bin"
 
 WEBKIT_URL="https://webkitgtk.org/releases/webkitgtk-2.54.5.tar.xz"
 WEBKIT_SHA256="006a84c92c71a7f168d4dce7db8b3cbe7bd92fe6cb5c87565cdbfd56aedbd7b1"
+WEBKIT_VERSION="2.54.5"
 ICU_URL="https://github.com/unicode-org/icu/releases/download/release-79.1"
+ICU_VERSION="79.1"
 ICU_SOURCE_SHA256="06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99"
 ICU_DATA_SHA256="b3a430009bb5fab77b1a4b98fab85cc8f887e26d4e4166121724298ae14d7224"
+API_MAP="${ROOT}/scripts/jsc-api.map"
+ICU_DATA_FILTER="${ROOT}/scripts/icu-data-filter.json"
+WEBKIT_PATCH="${ROOT}/scripts/webkit-android.patch"
 
 WORK="${DOWNLOADS}/${ENGINE}"
 WEBKIT="${WORK}/webkitgtk-2.54.5"
 ICU="${WORK}/icu/source"
+MARKER="${WORK}/.source-inputs"
 trap 'echo "error: the build stopped. Its logs are in ${WORK}" >&2' ERR
 
+ICU_BASE_FLAGS="-O2 -fPIC -ffunction-sections -fdata-sections"
+WEBKIT_BASE_FLAGS="-g0"
+WEBKIT_CXX_BASE_FLAGS="-g0 -DU_STATIC_IMPLEMENTATION=1"
+PREFIX_MAP_FLAGS=(
+	"-ffile-prefix-map=${WORK}=/webkit"
+	"-fmacro-prefix-map=${WORK}=/webkit"
+	"-ffile-prefix-map=${NDK}=/ndk"
+	"-fmacro-prefix-map=${NDK}=/ndk"
+	"-ffile-prefix-map=${ROOT}=/jsc-choice"
+	"-fmacro-prefix-map=${ROOT}=/jsc-choice"
+)
+PREFIX_MAP_LIST="-ffile-prefix-map=${WORK}=/webkit -fmacro-prefix-map=${WORK}=/webkit -ffile-prefix-map=${NDK}=/ndk -fmacro-prefix-map=${NDK}=/ndk -ffile-prefix-map=${ROOT}=/jsc-choice -fmacro-prefix-map=${ROOT}=/jsc-choice"
+LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=${API_MAP}"
+LINKER_FLAGS_DESC="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined -Wl,--version-script=<root>/scripts/jsc-api.map"
+
+inputs_hash() {
+	{
+		printf '%s\n' "${WEBKIT_URL}" "${WEBKIT_SHA256}" "${ICU_URL}" "${ICU_VERSION}" \
+			"${ICU_SOURCE_SHA256}" "${ICU_DATA_SHA256}"
+		shasum -a 256 "${WEBKIT_PATCH}" "${ICU_DATA_FILTER}" "${API_MAP}"
+	} | shasum -a 256 | awk '{print $1}'
+}
+
+INPUT_HASH="$(inputs_hash)"
+
 unpack() {
-	fetch "${WEBKIT_URL}" "${WEBKIT_SHA256}" "${DOWNLOADS}/webkitgtk-2.54.5.tar.xz"
-	fetch "${ICU_URL}/icu4c-79.1-sources.tgz" "${ICU_SOURCE_SHA256}" "${DOWNLOADS}/icu4c-79.1-sources.tgz"
-	fetch "${ICU_URL}/icu4c-79.1-data.zip" "${ICU_DATA_SHA256}" "${DOWNLOADS}/icu4c-79.1-data.zip"
+	fetch "${WEBKIT_URL}" "${WEBKIT_SHA256}" "${DOWNLOADS}/webkitgtk-${WEBKIT_VERSION}.tar.xz"
+	fetch "${ICU_URL}/icu4c-${ICU_VERSION}-sources.tgz" "${ICU_SOURCE_SHA256}" \
+		"${DOWNLOADS}/icu4c-${ICU_VERSION}-sources.tgz"
+	fetch "${ICU_URL}/icu4c-${ICU_VERSION}-data.zip" "${ICU_DATA_SHA256}" \
+		"${DOWNLOADS}/icu4c-${ICU_VERSION}-data.zip"
 	mkdir -p "${WORK}"
-	if [[ ! -d "${WEBKIT}" ]]; then
-		tar -xJf "${DOWNLOADS}/webkitgtk-2.54.5.tar.xz" -C "${WORK}"
-		patch -s -d "${WEBKIT}" -p1 <"${ROOT}/scripts/webkit-android.patch"
+	if [[ -f "${MARKER}" && "$(cat "${MARKER}")" == "${INPUT_HASH}" && -d "${WEBKIT}" && -d "${ICU}" ]]; then
+		return
 	fi
-	if [[ ! -d "${ICU}" ]]; then
-		tar -xzf "${DOWNLOADS}/icu4c-79.1-sources.tgz" -C "${WORK}"
-		# The source archive holds packed data, which cannot be filtered. The data archive can.
-		rm -rf "${ICU}/data"
-		unzip -qo "${DOWNLOADS}/icu4c-79.1-data.zip" -d "${ICU}"
-	fi
+	# A missing marker or a changed input rebuilds every source and build product from the pinned
+	# inputs, so that no stale or partly patched tree can be reused.
+	echo "Unpacking pinned sources and applying the patch"
+	rm -rf "${WEBKIT}" "${WORK}/icu" "${WORK}/icu-host" "${WORK}/build-"* "${WORK}/icu-"*
+	tar -xJf "${DOWNLOADS}/webkitgtk-${WEBKIT_VERSION}.tar.xz" -C "${WORK}"
+	patch -s -d "${WEBKIT}" -p1 <"${WEBKIT_PATCH}"
+	tar -xzf "${DOWNLOADS}/icu4c-${ICU_VERSION}-sources.tgz" -C "${WORK}"
+	# The source archive holds packed data, which cannot be filtered. The data archive can.
+	rm -rf "${ICU}/data"
+	unzip -qo "${DOWNLOADS}/icu4c-${ICU_VERSION}-data.zip" -d "${ICU}"
+	printf '%s\n' "${INPUT_HASH}" >"${MARKER}"
 }
 
 # ICU's build runs its own tools, so the host needs a build before any Android build can start.
@@ -51,7 +89,7 @@ build_host_icu() {
 	mkdir -p "${WORK}/icu-host"
 	(
 		cd "${WORK}/icu-host"
-		ICU_DATA_FILTER_FILE="${ROOT}/scripts/icu-data-filter.json" "${ICU}/configure" \
+		ICU_DATA_FILTER_FILE="${ICU_DATA_FILTER}" "${ICU}/configure" \
 			--enable-static --disable-shared --disable-tests --disable-samples --disable-extras
 		make -j"${JOBS}"
 	) >"${WORK}/icu-host.log" 2>&1
@@ -61,12 +99,13 @@ build_icu() {
 	local abi="$1" triple="$2" prefix="${WORK}/icu-$1"
 	[[ -f "${prefix}/lib/libicudata.a" ]] && return
 	mkdir -p "${prefix}-build"
+	local flags="${ICU_BASE_FLAGS} ${PREFIX_MAP_LIST}"
 	(
 		cd "${prefix}-build"
 		export CC="${NDK_TOOLS}/${triple}${API_LEVEL}-clang" CXX="${NDK_TOOLS}/${triple}${API_LEVEL}-clang++"
 		export AR="${NDK_TOOLS}/llvm-ar" RANLIB="${NDK_TOOLS}/llvm-ranlib"
-		export CFLAGS="-O2 -fPIC -ffunction-sections -fdata-sections" CXXFLAGS="-O2 -fPIC -ffunction-sections -fdata-sections"
-		export ICU_DATA_FILTER_FILE="${ROOT}/scripts/icu-data-filter.json"
+		export CFLAGS="${flags}" CXXFLAGS="${flags}"
+		export ICU_DATA_FILTER_FILE="${ICU_DATA_FILTER}"
 		"${ICU}/configure" --host="${triple}" --with-cross-build="${WORK}/icu-host" --prefix="${prefix}" \
 			--enable-static --disable-shared --with-data-packaging=static \
 			--disable-tests --disable-samples --disable-extras --disable-tools
@@ -88,9 +127,9 @@ build_webkit() {
 		-DANDROID_ABI="${abi}" -DANDROID_PLATFORM="android-${API_LEVEL}" -DANDROID_STL=c++_static \
 		-DPORT=JSCOnly -DCMAKE_BUILD_TYPE=Release -DENABLE_API_TESTS=OFF -DUSE_HEADER_MAPS=OFF \
 		-DENABLE_FTL_JIT=ON "${icu_options[@]}" \
-		-DCMAKE_C_FLAGS="-g0" -DCMAKE_CXX_FLAGS="-g0 -DU_STATIC_IMPLEMENTATION=1" \
-		-DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--no-undefined \
--Wl,--version-script=${WORK}/api.map" \
+		-DCMAKE_C_FLAGS="${WEBKIT_BASE_FLAGS} ${PREFIX_MAP_LIST}" \
+		-DCMAKE_CXX_FLAGS="${WEBKIT_CXX_BASE_FLAGS} ${PREFIX_MAP_LIST}" \
+		-DCMAKE_SHARED_LINKER_FLAGS="${LINKER_FLAGS}" \
 		-DCMAKE_CXX_STANDARD_LIBRARIES="-latomic -lm -llog -Wl,-soname,libjsc.so" >"${build}.log" 2>&1
 	"${CMAKE_TOOLS}/ninja" -C "${build}" -j "${JOBS}" JavaScriptCore >>"${build}.log" 2>&1
 	mkdir -p "${ENGINES}/${ENGINE}/jniLibs/${abi}"
@@ -99,7 +138,6 @@ build_webkit() {
 }
 
 unpack
-printf '{ global: JS*; kJS*; local: *; };\n' >"${WORK}/api.map"
 copy_headers "${WEBKIT}/Source/JavaScriptCore/API" "${ENGINE}"
 build_host_icu
 if [[ $# -eq 0 ]]; then
@@ -116,5 +154,34 @@ for abi in "$@"; do
 	esac
 	build_icu "${abi}" "${triple}"
 	build_webkit "${abi}"
+	bun "${ROOT}/scripts/check-alignment.ts" "${ENGINES}/${ENGINE}/jniLibs/${abi}/libjsc.so"
+	bun "${ROOT}/scripts/check-exports.ts" \
+		--library="${ENGINES}/${ENGINE}/jniLibs/${abi}/libjsc.so" \
+		--headers="${ENGINES}/${ENGINE}/include/JavaScriptCore" \
+		--map-file="${API_MAP}" \
+		--ndk-tools="${NDK_TOOLS}"
 done
+bun "${ROOT}/scripts/manifest.ts" \
+	--root="${ROOT}" \
+	--out="${ENGINES}/${ENGINE}/build-manifest.json" \
+	--abis="$(IFS=,; echo "$*")" \
+	--api-level="${API_LEVEL}" \
+	--ndk="${NDK}" \
+	--ndk-tools="${NDK_TOOLS}" \
+	--cmake-tools="${CMAKE_TOOLS}" \
+	--webkit-url="${WEBKIT_URL}" \
+	--webkit-version="${WEBKIT_VERSION}" \
+	--webkit-sha256="${WEBKIT_SHA256}" \
+	--icu-url="${ICU_URL}" \
+	--icu-version="${ICU_VERSION}" \
+	--icu-source-sha256="${ICU_SOURCE_SHA256}" \
+	--icu-data-sha256="${ICU_DATA_SHA256}" \
+	--marker="${INPUT_HASH}" \
+	--prefix-maps="<work>=/webkit <ndk>=/ndk <root>=/jsc-choice" \
+	--c-flags="${WEBKIT_BASE_FLAGS} <prefix maps>" \
+	--cxx-flags="${WEBKIT_CXX_BASE_FLAGS} <prefix maps>" \
+	--icu-c-flags="${ICU_BASE_FLAGS} <prefix maps>" \
+	--icu-cxx-flags="${ICU_BASE_FLAGS} <prefix maps>" \
+	--linker-flags="${LINKER_FLAGS_DESC}"
+bun "${ROOT}/scripts/notices.ts" --work="${WORK}" --out="${ENGINES}/${ENGINE}" --ndk="${NDK}"
 shasum -a 256 "${ENGINES}/${ENGINE}"/jniLibs/*/libjsc.so
