@@ -319,7 +319,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + " };";
             }
             if (inlineWorkers) setup += "\nglobalThis.__null3dTestInlineWorkers = true;";
-            if (steadyProbe) setup += "\nglobalThis.__null3dSteadyProbe = { enabled: true };";
+            if (steadyProbe) {
+                setup +=
+                        "\nglobalThis.__null3dSteadyProbe = { enabled: true, inlineWorkers: "
+                                + inlineWorkers
+                                + " };";
+            }
             String error = created.runScript(setup, "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 

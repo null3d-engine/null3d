@@ -1243,7 +1243,16 @@ void Bridge::Stop() {
 }
 
 void Bridge::ProcessEvents() {
-	if (instance_ != nullptr) wgpuInstanceProcessEvents(instance_);
+	if (instance_ == nullptr) return;
+	if (!replay_profile_enabled()) {
+		wgpuInstanceProcessEvents(instance_);
+		return;
+	}
+	const auto start = std::chrono::steady_clock::now();
+	wgpuInstanceProcessEvents(instance_);
+	const auto elapsed = std::chrono::duration<double, std::milli>(
+		std::chrono::steady_clock::now() - start);
+	RecordReplayProcessEvents(elapsed.count());
 }
 
 void Bridge::KeepAlive(std::shared_ptr<void> box) {
@@ -1317,6 +1326,37 @@ uint64_t Bridge::canvas_surface_present_calls() const {
 uint64_t Bridge::canvas_surface_present_failures() const {
 	std::lock_guard<std::mutex> lock(present_mutex_);
 	return surface_present_failures_;
+}
+
+void Bridge::SetReplayProfile(bool enabled) {
+	{
+		std::lock_guard<std::mutex> lock(replay_profile_mutex_);
+		replay_profile_ = ReplayProfileStats{};
+	}
+	replay_profile_enabled_.store(enabled, std::memory_order_release);
+}
+
+Bridge::ReplayProfileStats Bridge::ReplayProfile() const {
+	std::lock_guard<std::mutex> lock(replay_profile_mutex_);
+	return replay_profile_;
+}
+
+void Bridge::RecordReplaySubmit(double ms) {
+	std::lock_guard<std::mutex> lock(replay_profile_mutex_);
+	++replay_profile_.submit_calls;
+	replay_profile_.submit_ms += ms;
+}
+
+void Bridge::RecordReplayPresent(double ms) {
+	std::lock_guard<std::mutex> lock(replay_profile_mutex_);
+	++replay_profile_.present_calls;
+	replay_profile_.present_ms += ms;
+}
+
+void Bridge::RecordReplayProcessEvents(double ms) {
+	std::lock_guard<std::mutex> lock(replay_profile_mutex_);
+	++replay_profile_.process_events_calls;
+	replay_profile_.process_events_ms += ms;
 }
 
 WGPUSurface Bridge::EnsureSurface() {
@@ -1989,7 +2029,15 @@ void Device::Submit(
 		}
 		handles.push_back(command->handle());
 	}
-	wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
+	if (bridge_ && bridge_->replay_profile_enabled()) {
+		const auto start = std::chrono::steady_clock::now();
+		wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
+		const double elapsed = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - start).count();
+		bridge_->RecordReplaySubmit(elapsed);
+	} else {
+		wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
+	}
 	if (bridge_ && !commands.empty()) bridge_->ScheduleCanvasPresent();
 }
 
@@ -2637,7 +2685,17 @@ bool CanvasContext::PresentSurface(std::string* error) {
 	}
 	WGPUSurface surface = bridge_->surface();
 	if (surface == nullptr) return true;
-	const WGPUStatus status = wgpuSurfacePresent(surface);
+	double present_ms = 0;
+	WGPUStatus status = WGPUStatus_Success;
+	if (bridge_->replay_profile_enabled()) {
+		const auto start = std::chrono::steady_clock::now();
+		status = wgpuSurfacePresent(surface);
+		present_ms = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - start).count();
+		bridge_->RecordReplayPresent(present_ms);
+	} else {
+		status = wgpuSurfacePresent(surface);
+	}
 	bridge_->RecordSurfacePresent(status == WGPUStatus_Success);
 	if (status != WGPUStatus_Success) {
 		if (error != nullptr) {

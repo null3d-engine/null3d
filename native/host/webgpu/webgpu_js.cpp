@@ -706,6 +706,12 @@ JSValueRef GpuGetPreferredCanvasFormat(
 JSValueRef GpuPresentStats(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
+JSValueRef GpuSetReplayProfile(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef GpuReplayProfile(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
 JSValueRef AdapterRequestDevice(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
@@ -860,6 +866,8 @@ JSClassRef GpuClass() {
 		{"requestAdapter", &GpuRequestAdapter, kJSPropertyAttributeNone},
 		{"getPreferredCanvasFormat", &GpuGetPreferredCanvasFormat, kJSPropertyAttributeNone},
 		{"presentStats", &GpuPresentStats, kJSPropertyAttributeNone},
+		{"setReplayProfile", &GpuSetReplayProfile, kJSPropertyAttributeNone},
+		{"replayProfile", &GpuReplayProfile, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
 	static JSClassRef cls = [] {
@@ -3496,6 +3504,57 @@ JSValueRef GpuPresentStats(
 		!SetNumberProperty(
 			context, result, "surfacePresentFailures",
 			static_cast<double>(holder->bridge->canvas_surface_present_failures()), exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return result;
+}
+
+JSValueRef GpuSetReplayProfile(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<GpuHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Gpu, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->bridge) {
+		ThrowError(context, exception, "the WebGPU bridge is not active");
+		return JSValueMakeUndefined(context);
+	}
+	const bool enabled = argc > 0 && JSValueToBoolean(context, argv[0]);
+	holder->bridge->SetReplayProfile(enabled);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef GpuReplayProfile(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<GpuHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Gpu, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->bridge) {
+		ThrowError(context, exception, "the WebGPU bridge is not active");
+		return JSValueMakeUndefined(context);
+	}
+	const Bridge::ReplayProfileStats stats = holder->bridge->ReplayProfile();
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr) {
+		ThrowError(context, exception, "cannot create the replay profile object");
+		return JSValueMakeUndefined(context);
+	}
+	if (!SetNumberProperty(
+			context, result, "submitCalls", static_cast<double>(stats.submit_calls), exception) ||
+		!SetNumberProperty(context, result, "submitMs", stats.submit_ms, exception) ||
+		!SetNumberProperty(
+			context, result, "presentCalls", static_cast<double>(stats.present_calls), exception) ||
+		!SetNumberProperty(context, result, "presentMs", stats.present_ms, exception) ||
+		!SetNumberProperty(
+			context, result, "processEventsCalls",
+			static_cast<double>(stats.process_events_calls), exception) ||
+		!SetNumberProperty(
+			context, result, "processEventsMs", stats.process_events_ms, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	return result;

@@ -2,6 +2,7 @@
 // services and the job control words after it ends.
 //
 // Usage: null3d-host <script.js>
+//        null3d-host --live <asset-dir>  Run the built live sketch and boot path headlessly.
 
 #include "event_loop.h"
 #include "headless_platform.h"
@@ -65,9 +66,75 @@ bool WaitForScript(
 	return false;
 }
 
+bool RunLiveHost(const std::string& asset_dir) {
+	null3d::host::HeadlessPlatformOptions options;
+	options.asset_root = asset_dir;
+	options.log_stream = &std::cout;
+	options.device_info = {
+		"null3D-live-host/1",
+		8,
+		false,
+		0,
+		1.0,
+		960,
+		540,
+		"https://appassets.androidplatform.net/",
+		true,
+		false,
+		false,
+		"light",
+	};
+	null3d::host::HeadlessPlatform platform(options);
+	null3d::host::Host host(platform);
+	std::string error;
+	if (!host.Initialize(&error)) {
+		std::fprintf(stderr, "live host init failed: %s\n", error.c_str());
+		return false;
+	}
+	if (!host.RunScript(
+			"globalThis.__null3dSurface = { width: 960, height: 540 };\n"
+			"globalThis.__null3dSteadyProbe = { enabled: true, inlineWorkers: false };",
+			"live-setup.js", &error)) {
+		std::fprintf(stderr, "live setup failed: %s\n", error.c_str());
+		return false;
+	}
+	for (const char* asset : {"sketch.js", "boot.js"}) {
+		std::vector<uint8_t> bytes;
+		if (!platform.ReadAsset(asset, &bytes, &error)) {
+			std::fprintf(stderr, "cannot read %s: %s\n", asset, error.c_str());
+			return false;
+		}
+		const std::string source(bytes.begin(), bytes.end());
+		if (!host.RunScript(source, asset, &error)) {
+			std::fprintf(stderr, "%s failed: %s\n", asset, error.c_str());
+			return false;
+		}
+	}
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(900);
+	std::string last_error = "pending";
+	while (std::chrono::steady_clock::now() < deadline) {
+		if (host.RunScript(
+				"if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
+				"if (globalThis.__creekSteadyError) throw new Error('CREEKERRS: ' + globalThis.__creekSteadyError);\n"
+				"if (globalThis.__creekSteadyDone !== true) throw new Error('PENDING');",
+				"live-wait.js", &error)) {
+			std::printf("NULL3D_LIVE_HOST_OK\n");
+			return true;
+		}
+		last_error = error;
+		if (last_error.find("CREEKERR") != std::string::npos) break;
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+	std::fprintf(stderr, "live host did not finish: %s\n", last_error.c_str());
+	return false;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+	if (argc == 3 && std::string(argv[1]) == "--live") {
+		return RunLiveHost(argv[2]) ? 0 : 1;
+	}
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: null3d-host <script.js>\n");
 		return 2;

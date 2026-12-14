@@ -378,6 +378,22 @@ public:
 	uint64_t canvas_surface_present_calls() const;
 	uint64_t canvas_surface_present_failures() const;
 
+	struct ReplayProfileStats {
+		uint64_t submit_calls = 0;
+		double submit_ms = 0;
+		uint64_t present_calls = 0;
+		double present_ms = 0;
+		uint64_t process_events_calls = 0;
+		double process_events_ms = 0;
+	};
+	// Test-only timing of the queue submit, surface present and Dawn event processing calls.
+	void SetReplayProfile(bool enabled);
+	bool replay_profile_enabled() const { return replay_profile_enabled_.load(std::memory_order_acquire); }
+	ReplayProfileStats ReplayProfile() const;
+	void RecordReplaySubmit(double ms);
+	void RecordReplayPresent(double ms);
+	void RecordReplayProcessEvents(double ms);
+
 	void RequestAdapter(
 		const AdapterOptions& options,
 		std::function<void(std::shared_ptr<Adapter>, std::string)> done);
@@ -396,6 +412,9 @@ private:
 	uint64_t present_frames_ = 0;
 	uint64_t surface_present_calls_ = 0;
 	uint64_t surface_present_failures_ = 0;
+	std::atomic<bool> replay_profile_enabled_{false};
+	mutable std::mutex replay_profile_mutex_;
+	ReplayProfileStats replay_profile_{};
 };
 
 class Adapter : public std::enable_shared_from_this<Adapter> {
