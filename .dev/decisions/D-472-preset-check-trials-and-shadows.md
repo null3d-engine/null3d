@@ -15,8 +15,9 @@ A 45.5 s Ultra recording showed two abrupt luma steps, +2.35 levels at 36.7 s an
 3. A check lowers at most one step from the preset that it started with, so it never falls from High to Low in one check.
 4. After a lowering, the check measures again. A step that does not reach 10% more frames per second is taken back, and the check stops lowering for that start.
 5. On a desktop with core WebGPU, a High that holds 98% of the target or more trials Ultra. Ultra is kept, and stored, only when it holds the target. Otherwise High comes back and the check stops.
-6. A preset that the visitor picks with `quality.setPreset` in the sketch's controls is stored per sketch and capped by the GPU path's highest preset. The next start runs it without a check. A crashed start can still lower it.
-7. The lowest quality tier keeps the sun's cast shadows on. It takes its savings from the render scale, bloom and reflections. It does not enter where the render-scale floor is already the whole canvas, as at Ultra, where a transient miss would otherwise drop the scale from the whole canvas to a third.
+6. A check that takes a preset back ends once that preset draws at play's rate again, for 4 s at most. A page that waits for `engine.presetChecked` then measures steady play.
+7. A preset that the visitor picks with `quality.setPreset` in the sketch's controls is stored per sketch and capped by the GPU path's highest preset. The next start runs it without a check. A crashed start can still lower it.
+8. The lowest quality tier keeps the sun's cast shadows on. It takes its savings from the render scale, bloom and reflections. It does not enter where the render-scale floor is already the whole canvas, as at Ultra, where a transient miss would otherwise drop the scale from the whole canvas to a third.
 
 ## Data
 
@@ -53,6 +54,7 @@ At Ultra the picture keeps its resolution and its shadows through a transient mi
 Take the rules above.
 
 - The settle wait is the runner's own settled state: no loads, no texture waits and no pipeline builds, and during play no named work. Before play, work that a sketch names for after the first frame cannot run yet, and the full texture chains wait for that frame, so they do not hold the check. The check cannot await `engine.settled`, which waits for the check to end.
+- The wait after a take-back is the one that a lowering already had. Without it, the check ended at the first frame of the restored preset, which was still making its GPU objects. The render scale test then counted 35 new objects in steady play, where it allows none (CI run 49209693138). With the take-back forced on a Mac's SwiftShader, WebGL2 counted 55 in 3 runs of 3. With the wait it counted none in 3 of 3.
 - The one-step cap uses the preset that the check starts with, which is the stored or requested preset. A resumed check may take one more step from its own start.
 - The 10% gain is `CHECK_GAIN_SHARE`; the comfort for the upward trial is `CHECK_COMFORT_SHARE` at 98%.
 - The result records `endedAt`, so a check that took a step back ends at the preset it restored, not at the round that missed.
