@@ -588,11 +588,14 @@ function darkMesh(scene: SketchContext['scene']) {
 	return scene.createMesh({ name: 'Crate', mesh, material });
 }
 
-/** The quality that the tests' page chose: Medium, with no check. */
+/** The option that the page gives on a phone or a tablet, where the frame-budget governor runs. */
+const GOVERNED = { governor: true };
+
+/** The quality that the tests' page chose on a tablet: Medium, with no check. */
 const MEDIUM: QualityStart = {
 	preset: 'medium',
-	settings: presetSettings('medium'),
-	options: {},
+	settings: presetSettings('medium', GOVERNED),
+	options: GOVERNED,
 	highest: 'ultra',
 };
 
@@ -2582,7 +2585,7 @@ describe('SketchRunner', () => {
 			ctx.textures.setUploadBudget(2048);
 			return {};
 		});
-		const medium = presetSettings('medium');
+		const medium = presetSettings('medium', GOVERNED);
 		expect(log).toEqual([
 			textureOption(C.TEXTURE_OPTION_UPLOAD_BUDGET, medium.uploadBytesPerFrame),
 			textureOption(C.TEXTURE_OPTION_MAX_ANISOTROPY, medium.maxAnisotropy),

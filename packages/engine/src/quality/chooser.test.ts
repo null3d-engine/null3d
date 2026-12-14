@@ -7,6 +7,7 @@ import {
 	crashTier,
 	type DeviceHints,
 	deviceKind,
+	governorRuns,
 	gpuOcclusionChoice,
 	hintedPreset,
 	MOBILE_TEXTURE_MEMORY_MIB,
@@ -110,6 +111,19 @@ describe('gpuOcclusionChoice', () => {
 		expect(gpuOcclusionChoice('tablet', undefined)).toBe(false);
 		expect(gpuOcclusionChoice('phone', true)).toBe(true);
 		expect(gpuOcclusionChoice('desktop', false)).toBe(false);
+	});
+});
+
+describe('governorRuns', () => {
+	it('guards phones and tablets during play, and keeps a desktop on its picture (D-474)', () => {
+		expect(governorRuns('phone', false)).toBe(true);
+		expect(governorRuns('tablet', false)).toBe(true);
+		expect(governorRuns('desktop', false)).toBe(false);
+	});
+
+	it('runs on every device that starts in the lowest tier, which only the governor can leave', () => {
+		for (const kind of ['phone', 'tablet', 'desktop'] as const)
+			expect(governorRuns(kind, true)).toBe(true);
 	});
 });
 

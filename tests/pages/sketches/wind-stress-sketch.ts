@@ -92,7 +92,7 @@ export default defineSketch((ctx: SketchContext) => {
 		positions[i * 3 + 2] = Math.sin(angle) * radius;
 	}
 	cards.markDirty();
-	// The page measures the governor's steps on every preset, and the heavy ones leave it off.
+	// The page measures the governor's steps on every device, and desktops leave it off.
 	quality.set({ governor: true });
 	// The page starts with no load, so the light phase keeps its budget.
 	cards.setActiveCount(0);

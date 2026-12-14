@@ -100,7 +100,7 @@ Some devices cannot draw a float target in the anti-aliasing mode. These are Web
 - the moment transparency layer
 - a full-screen pass that reads the scene color
 
-The scene's shaders apply the vignette themselves there. Low and Medium let the render scale drop below 1, so there the final pass usually runs. With FXAA or no anti-aliasing, the final pass reads the target and keeps its colors.
+The scene's shaders apply the vignette themselves there. On phones and tablets the render scale can drop below 1 by default, so there the final pass usually runs. With FXAA or no anti-aliasing, the final pass reads the target and keeps its colors.
 
 Effects that need HDR color, such as bloom, move compatibility mode to HDR color with FXAA when a sketch turns them on. They move a WebGL2 device too, where only MSAA kept it on the 8-bit path. Where no float target draws at all, they stay off. [The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color) explains both.
 

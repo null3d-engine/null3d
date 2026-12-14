@@ -76,7 +76,7 @@ export function readPinnedScale(moduleUrl: string): number | null {
 
 /**
  * Sets the quality switches that a sketch's own address names: the governor, which `?governor=off`
- * turns off on a preset that runs it, and a pinned render scale, which holds one scale and turns the governor off so no step
+ * turns off on a device that runs it, and a pinned render scale, which holds one scale and turns the governor off so no step
  * can move it. Every benchmark sketch that lets the scale move uses this one path, so none can drop
  * one of the two switches.
  */

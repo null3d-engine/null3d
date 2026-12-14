@@ -817,7 +817,7 @@ quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade:
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
 quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, and bloom off; the sun's shadows stay on
-quality.set({ governor: true });        // the governor on every preset; by default Low and Medium run it, High and Ultra do not
+quality.set({ governor: true });        // the governor on every device; by default phones and tablets run it, desktops do not
 quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
 quality.settings.shadowCascades;        // cascades of lights that name none; fixed at the start, with shadowMapSize
 quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; fixed at the start

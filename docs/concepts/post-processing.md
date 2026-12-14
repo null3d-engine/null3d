@@ -46,7 +46,7 @@ flowchart LR
 4. In the FXAA mode, which Low uses, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
-Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on Low and Medium by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
+Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
 
 Every full-screen pass reads and writes the whole screen once more. On a phone at its full resolution that is tens of megabytes per frame, so the engine keeps such passes few. Bloom's passes draw small levels of a fixed size. The outline draws only a mask of the outlined meshes. The final pass reads their results without a pass of its own.
 
@@ -75,7 +75,7 @@ The [`post.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engin
 
 ## Below the whole canvas's render scale
 
-The engine can draw the scene at a lower scale than the canvas, then scale the image up, to hold a frame rate on a slow GPU ([Dynamic resolution](quality-presets.md#dynamic-resolution)). While the render scale can drop below 1, the final pass runs in two steps. It can drop on Low and Medium by default, and on High when a sketch turns the [governor](quality-presets.md#the-frame-budget-governor) on.
+The engine can draw the scene at a lower scale than the canvas, then scale the image up, to hold a frame rate on a slow GPU ([Dynamic resolution](quality-presets.md#dynamic-resolution)). While the render scale can drop below 1, the final pass runs in two steps. It can drop while the [governor](quality-presets.md#the-frame-budget-governor) runs, as on phones and tablets by default, and when a sketch sets a `maxRenderScale` below 1.
 
 The first step tone maps the image at the render size into an 8-bit target. The second step scales that target up to the canvas with an upscaler that keeps edges sharp, then draws the outline's line, applies the color grading table and dithers. While the scale cannot drop below 1, one pass does all of this work. The [`final_pass.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs) module records both steps, and [`final.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/final.wgsl) draws them.
 
@@ -93,7 +93,7 @@ The first step tone maps the image at the render size into an 8-bit target. The 
 
 The two steps also draw at the whole canvas's scale while the sketch sets `sharpen`, since the sharpening reads display color. Without it, one pass does the work there, as the sections below describe.
 
-Two costs come with the split. Both go away while the render scale cannot drop, as on High and Ultra by default. `quality.set({ minRenderScale: 1 })` keeps it there on the other presets:
+Two costs come with the split. Both go away while the render scale cannot drop, as on desktops by default. `quality.set({ minRenderScale: 1 })` keeps it there on phones and tablets:
 
 - While the scale can drop, the frame holds an extra 8-bit target the size of the canvas: 4 bytes for each canvas pixel, about 33 MB at 3840 x 2160. A frame at the whole canvas's scale does not draw into it.
 - While the scale can drop, the last pass of custom effects does not fold into the final pass. The engine still joins effects into fewer passes at every scale.

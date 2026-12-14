@@ -37,7 +37,7 @@ export default defineSketch(async (ctx) => {
 	// Low and Medium draw the flat layers, and WebGL2 stops at Medium. The demo shows the physical
 	// sky's march, so it asks for both on every preset, with the steps of the preset that runs: a
 	// phone at Low would otherwise draw the analytic sky's smooth slab instead of a sea of cloud.
-	// The clouds' budget lets the frame-budget governor, where the preset runs it, cut the steps
+	// The clouds' budget lets the frame-budget governor, where the device runs it, cut the steps
 	// before it lowers the render scale. Hold mode keeps them whole.
 	let share = 1;
 	const fitClouds = () => {

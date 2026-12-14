@@ -17,7 +17,7 @@ A 45.5 s Ultra recording showed two abrupt luma steps, +2.35 levels at 36.7 s an
 5. On a desktop with core WebGPU, a High that holds 98% of the target or more trials Ultra. Ultra is kept, and stored, only when it holds the target. Otherwise High comes back and the check stops.
 6. A check that takes a preset back ends once that preset draws at play's rate again, for 4 s at most. A page that waits for `engine.presetChecked` then measures steady play.
 7. A preset that the visitor picks with `quality.setPreset` in the sketch's controls is stored per sketch and capped by the GPU path's highest preset. The next start runs it without a check. A crashed start can still lower it.
-8. The lowest quality tier keeps the sun's cast shadows on. It takes its savings from the render scale, bloom and reflections. It does not enter where the render-scale floor is already the whole canvas, as at Ultra, where a transient miss would otherwise drop the scale from the whole canvas to a third. High and Ultra leave the governor off by default, so they reach no tier unless a sketch turns it on ([D-474](D-474-governor-off-on-high-and-ultra.md)).
+8. The lowest quality tier keeps the sun's cast shadows on. It takes its savings from the render scale, bloom and reflections. It does not enter where the render-scale floor is already the whole canvas, as at Ultra, where a transient miss would otherwise drop the scale from the whole canvas to a third. Desktops leave the governor off by default, so during play they reach no tier unless a sketch turns it on ([D-474](D-474-governor-on-phones-and-tablets.md)).
 
 ## Data
 

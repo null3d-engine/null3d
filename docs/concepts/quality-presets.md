@@ -26,8 +26,9 @@ flowchart TD
     sketch --> play["Play from the first frame"]
     play --> check{"Preset check in the first frames:<br/>does the scene hold its frame rate?"}
     check -- "no: one preset lower,<br/>then measure again" --> check
-    check -- "yes, or Low" --> governor["On Low and Medium,<br/>the governor starts"]
-    check -- "High or Ultra holds" --> fixed["The picture stays as it is"]
+    check -- "yes, or Low" --> governor{"Phone or tablet?"}
+    governor -- "yes" --> guard["The governor starts"]
+    governor -- "no, a desktop" --> fixed["The picture stays as it is"]
     play -- "quality.setPreset" --> play
 ```
 
@@ -135,7 +136,7 @@ The [rules of the preset check](quality-preset-tables.md#rules-of-the-preset-che
 
 The preset check and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. By default it is the display's refresh rate, at most 60 frames per second. The engine still draws at the display's full rate when the GPU allows it. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
 
-On High and Ultra the governor is off by default, so only the preset check defends the target there.
+On desktops the governor is off by default, so only the preset check defends the target there.
 
 A preset that holds 60 plays smoothly on a faster display. A higher target would push 120 Hz tablets and laptops to lighter presets.
 
@@ -377,7 +378,7 @@ The engine can draw the scene at a render scale below the canvas's size. Its fin
 
 Most of a frame's GPU work grows with the pixels that it fills. So a lower scale keeps the frame rate on a GPU that falls behind, and the image gets softer.
 
-The [frame-budget governor](#the-frame-budget-governor) moves the scale, so it moves by default on Low and Medium only. High and Ultra draw at `maxRenderScale`, the whole canvas, until a sketch turns the governor on.
+The [frame-budget governor](#the-frame-budget-governor) moves the scale, so by default it moves on phones and tablets only. A desktop draws at `maxRenderScale`, the whole canvas, until a sketch turns the governor on.
 
 While the governor runs, the engine moves the scale between the `minRenderScale` and `maxRenderScale` settings:
 
@@ -408,7 +409,7 @@ The controller's rules are in [governor.ts](https://github.com/null3d-engine/nul
 
 </details>
 
-The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. A preset whose render scale cannot drop is the exception. By default that is High and Ultra. There the engine makes the objects that scale the picture up when the scale can first drop: when a sketch turns the governor on at High, or sets a lower scale. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
+The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. The exception is a page whose render scale cannot drop, as on desktops by default and at Ultra. There the engine makes the objects that scale the picture up when the scale can first drop: when a sketch turns the governor on, or sets a lower scale. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
 
 A sketch reads the scale in `quality.renderScale`, and changes the range with `quality.set`:
 
@@ -440,25 +441,25 @@ Some GPU paths draw the scene's color in 8 bits: WebGPU's compatibility mode, an
 
 ## The frame-budget governor
 
-The governor lowers the quality during play when frames take too long, and raises it again when they have time to spare. Its default follows the preset:
+The governor lowers the quality during play when frames take too long, and raises it again when they have time to spare. Its default follows the kind of device, whatever preset runs:
 
-| Preset | Governor | When the device falls behind during play |
+| Device | Governor | When the device falls behind during play |
 | --- | --- | --- |
-| Low, Medium | On | The quality drops step by step, and the frame rate holds |
-| High, Ultra | Off | The picture stays the same, and the frame rate drops |
+| Phone, tablet | On | The quality drops step by step, and the frame rate holds |
+| Desktop | Off | The picture stays the same, and the frame rate drops |
 
-Phones and tablets run Low and Medium. They slow down as they heat up, long after the [preset check](#the-preset-check) has ended, so they need a guard during play. High and Ultra run on desktops. There the preset check settles the preset in the first seconds. After that, a computer that gets busy for a moment drops some frames, and the player never sees the graphics get worse.
+Phones and tablets slow down as they heat up, long after the [preset check](#the-preset-check) has ended, so they need a guard during play. Low also has no lighter preset to fall to. On a desktop, the preset check settles the preset in the first seconds. After that, a computer that gets busy for a moment drops some frames, and the player never sees the graphics get worse.
 
 A sketch changes the default with one line in its setup:
 
 ```ts
-// Keep the frame rate on every preset, and let the quality drop when the device falls behind.
+// Guard the frame rate on every device, and let the quality drop when the device falls behind.
 quality.set({ governor: true });
 ```
 
-`quality.set({ governor: false })` turns the governor off on Low and Medium too. Keep it on there, unless you have tested the page on a warm phone for 10 minutes. The choice holds while the preset check changes the preset. Turn the governor on too when a page names High or Ultra for phones or tablets.
+`quality.set({ governor: false })` turns the governor off on phones and tablets too. Keep it on there, unless you have tested the page on a warm phone for 10 minutes. The choice holds while the preset check changes the preset.
 
-`quality.setPreset` gives every setting the new preset's value. If your page lets the player switch presets, set the governor again after each switch:
+`quality.setPreset` gives the governor the device's default again. If your page lets the player switch presets, set the governor again after each switch:
 
 ```ts
 quality.onChange(() => {
@@ -504,7 +505,7 @@ Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a device on High reaches the tier only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
 The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
 
@@ -528,7 +529,7 @@ The entry goes on trial as a step down does. Frames that come clearly slower aft
 
 </details>
 
-`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor stays the default path to the tier.
+`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
 

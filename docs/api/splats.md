@@ -163,7 +163,7 @@ holds these preset rows. Its [select.ts](https://github.com/null3d-engine/null3d
 with [the Rust crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-splats),
 chooses the splats.
 
-The frame-budget governor, which Low and Medium run by default, lowers the count when frames take too long, and the stats overlay shows
+The frame-budget governor, which phones and tablets run by default, lowers the count when frames take too long, and the stats overlay shows
 the feature's memory beside the engine's own figures. Its draw records inside the engine's transparent
 pass, so the row reads `gpu not measured` and shows no GPU time of its own.
 

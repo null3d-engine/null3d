@@ -141,6 +141,9 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 	expect(webgpu.notesAtFirstFrame).toHaveLength(1);
 	const webgl2 = await openQuality(page, 'gpu=webgl2');
 	expect(chosen(webgl2)).toBe('medium');
+	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
+	expect(webgpu.sketch.settings.governor).toBe(false);
+	expect(webgl2.sketch.settings.governor).toBe(false);
 });
 
 test.describe('on a phone', () => {
@@ -161,6 +164,14 @@ test.describe('on a phone', () => {
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
 		// No preset is lighter than Low, so the engine does not check it.
 		expect(result.mode.presetCheck).toBeNull();
+	});
+
+	test('the governor runs on a phone at every preset (D-474)', async ({ page }) => {
+		for (const preset of ['low', 'high'])
+			expect([
+				preset,
+				(await openQuality(page, `gpu=webgpu&preset=${preset}`)).sketch.settings.governor,
+			]).toEqual([preset, true]);
 	});
 });
 
@@ -203,6 +214,8 @@ test('each start that crashed the tab makes the next start lighter', async ({ co
 		2,
 		'webgl2',
 	]);
+	// This start is in the lowest tier, which only the governor can leave, so it runs here too.
+	expect(afterTwo.sketch.settings.governor).toBe(true);
 	await third.close();
 
 	// The third start closed the page normally, so the next start is a normal one again.

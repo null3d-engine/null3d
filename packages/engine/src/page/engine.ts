@@ -31,6 +31,7 @@ import {
 	crashLowest,
 	crashTier,
 	deviceKind,
+	governorRuns,
 	gpuOcclusionChoice,
 	memoryPreset,
 	type PresetRequest,
@@ -3587,6 +3588,7 @@ async function startEngine(
 		const tierSettings = {
 			...pageSettings,
 			gpuOcclusion,
+			governor: governorRuns(deviceKind(presetRequest.hints), startLowest),
 			...(startLowest ? lowestTierSettings(tier) : {}),
 		};
 		const textureCapMiB = textureMemoryCap(deviceKind(presetRequest.hints));

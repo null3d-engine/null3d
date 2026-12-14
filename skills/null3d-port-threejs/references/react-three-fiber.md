@@ -161,7 +161,7 @@ Never mirror per-frame scene state into React state: it re-renders React every f
 
 ## 5. Adaptive quality: `PerformanceMonitor` and `AdaptiveDpr`
 
-drei's components measure the frame rate on the main thread, and the app reacts by changing the pixel ratio. null3D has this built in. Its frame-budget governor runs in the engine, with no component (`concepts/quality-presets`). Low and Medium, the presets of phones and tablets, turn it on. High and Ultra leave it off, so a desktop keeps its picture. If the R3F app adapts on desktops too, call `quality.set({ governor: true })` in the setup. Remove the drei components, and do not rebuild them with your own frame timer, because it would fight the governor.
+drei's components measure the frame rate on the main thread, and the app reacts by changing the pixel ratio. null3D has this built in. Its frame-budget governor runs in the engine, with no component (`concepts/quality-presets`). It is on by default on phones and tablets. It is off on desktops, so a desktop keeps its picture. If the R3F app adapts on desktops too, call `quality.set({ governor: true })` in the setup. Remove the drei components, and do not rebuild them with your own frame timer, because it would fight the governor.
 
 | drei | What it does | null3D |
 | --- | --- | --- |
@@ -178,7 +178,7 @@ The governor judges each window by the slower of two rates: frames presented, an
 ```ts
 // sketch.ts: the R3F app used <PerformanceMonitor onChange={({ factor }) => setDpr(0.5 + 1.5 * factor)} />.
 // The cap (2) moves to createEngine({ maxPixelRatio: 2 }) on the page. The low end becomes a render scale.
-// The app adapted on every device, so the governor runs on High and Ultra too.
+// The app adapted on every device, so the governor runs on desktops too.
 quality.set({ governor: true, minRenderScale: 0.5, maxRenderScale: 1 });
 const SPARKS = { low: 500, medium: 1000, high: 2000, ultra: 4000 };
 let sparkScale = 1;

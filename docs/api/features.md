@@ -260,7 +260,7 @@ A setting's row holds four values, from Low to Ultra. It can also hold a `webgl2
 | `'scale'` | Takes the budget's share of the value, rounded where the values are whole numbers | A count that costs its number, such as a splat budget |
 | `'double'` | Doubles the value for each step taken, up to the range's highest value | An interval whose work happens less often, such as a reflection cadence |
 
-A setting with a `governor` needs the feature's `budget`. Its steps happen only while the quality governor runs, by default on Low and Medium. The budget's scale is what the steps move. The steps follow the sketch's other budgets: each step of the budgets' scale comes before a step of the render scale. Each step lowers the share by a quarter. `min` stops the scale above 0, so the feature always keeps its share of work.
+A setting with a `governor` needs the feature's `budget`. Its steps happen only while the quality governor runs, by default on phones and tablets. The budget's scale is what the steps move. The steps follow the sketch's other budgets: each step of the budgets' scale comes before a step of the render scale. Each step lowers the share by a quarter. `min` stops the scale above 0, so the feature always keeps its share of work.
 
 The `quality` callback runs once when the feature is added, and again whenever the preset, the GPU path's column or the budget's share changes its values. The feature reads its values in each frame from its handle: `splats.settings.budgetSplats`, `splats.budgetScale` and `splats.budgetMs`. The handle keeps the same objects, so a value read in a frame allocates nothing.
 

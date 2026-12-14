@@ -189,7 +189,7 @@ A cascade that waits keeps the box it drew with. When the camera moves or turns,
 
 A camera that moves smoothly, as S4's does, keeps the far cascades to their turns: the boxes hold its view until their next turns.
 
-When frames run long on Low or Medium, the [frame-budget governor](quality-presets.md#the-frame-budget-governor) also lowers shadow settings during play.
+When frames run long on a phone or a tablet, the [frame-budget governor](quality-presets.md#the-frame-budget-governor) also lowers shadow settings during play.
 
 ## Filtering
 

@@ -176,7 +176,7 @@ The runner watches each browser's results while a run goes on. Three guards keep
 ## The showcase plan
 
 - The `showcase` plan runs gate item 1 of M2 on one device. It plays the showcase scenes S4, S5 and S6 for 10 minutes each, and each against its three.js twin.
-- First come the sustained runs. Each scene runs on each of null3D's GPU paths for 5 minutes of warm-up and 5 measured, as M1's gate ran S4. It runs as an app does: with the preset that the engine chooses, and with the quality governor where that preset runs it (Low and Medium).
+- First come the sustained runs. Each scene runs on each of null3D's GPU paths for 5 minutes of warm-up and 5 measured, as M1's gate ran S4. It runs as an app does: with the preset that the engine chooses, and with the quality governor on phones and tablets.
 - A sustained run passes when at least 95% of its measured seconds hold the target frame rate. The target is the display's rate, up to 60. A second holds it when it completes at least 95% of the target's frames. `SUSTAINED_HELD_PERCENT` in `tests/lib/plans.ts` holds the share.
 - The runner page rests for 5 minutes before each sustained run after the first, so the device starts each one cooler. The runner records the phone's heat over USB, and the refresh guard checks the display's rate before each page.
 - Then each scene's null3D pages and its twins on WebGPU and WebGL take turns, 5 runs each. The summary compares their CPU time per frame on the busiest thread. `--runs` changes the count.
