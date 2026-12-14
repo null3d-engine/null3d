@@ -159,6 +159,10 @@ const scaled = (bytes: readonly number[], decode: (c: number) => number) =>
 const pace = (project: string) =>
 	project === 'chromium-swiftshader' ? 'preset=low&settle=1' : 'preset=high&settle=3';
 
+// Each test opens a page of its own, so they run in parallel, and CI's split by time can divide the
+// file between shards. In order, they hold one shard for longer than any other file.
+test.describe.configure({ mode: 'parallel' });
+
 const PATHS = [
 	{ gpu: 'webgpu', tier: 'webgpu' },
 	{ gpu: 'compat', tier: 'webgpu-compat' },
