@@ -2,6 +2,8 @@
 	"generatedAt": "2026-12-14T23:36:00.224Z",
 	"nativeEmulator": {
 		"commit": "4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"coreNote": "The hash of the checkout web core (packages/engine/dist/wasm/single/null3d_bg.wasm). The native pages load the Rust core library built from the same core sources; apkSha256 identifies the Android build.",
 		"apkSha256": "a2b38e033a2da2d87fff5b783e0909ecf3a2f08e7a960d29ae2ee29d44705f2d",
 		"device": {
 			"avd": "h2-jsc-16k",
@@ -260,10 +262,14 @@
 				"processEventsMs": 50.514708000000006
 			}
 		},
-		"log": "bench/native-h2/creek-frame/results/live-steady-native-log.txt"
+		"log": "bench/native-h2/creek-frame/results/live-steady-native-log.txt",
+		"keepTextureCopiesNote": "true because Android reports phone device hints, so the engine keeps texture copies as phones do (D-164); the macOS host and Chrome on the desktop adapter report desktop hints and free them."
 	},
 	"macNative": {
 		"commit": "4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"hostBinarySha256": "3eb3404dcd0f245c41fb97c9c73310025a588ce72b87e7983c3aaeaaeb0cdedd",
+		"coreNote": "The hash of the checkout web core (packages/engine/dist/wasm/single/null3d_bg.wasm). The native pages load the Rust core library built from the same core sources; hostBinarySha256 identifies the macOS host binary.",
 		"command": "./target/native-host/null3d-host --live platforms/android/live/src/main/assets",
 		"build": "bun tools/native/build-host.ts",
 		"platform": "macOS HeadlessPlatform, Dawn Metal offscreen canvas, no window surface",
@@ -496,7 +502,8 @@
 		},
 		"log": "bench/native-h2/creek-frame/results/live-steady-mac-log.txt",
 		"wallSeconds": 250,
-		"wallNote": "file creation to final log; includes the 11.443 s steady window"
+		"wallNote": "file creation to final log; includes the 11.443 s steady window",
+		"keepTextureCopiesNote": "false, matching Chrome: both report desktop device hints and free texture copies."
 	},
 	"chrome": {
 		"browser": "158.0.8127.109",

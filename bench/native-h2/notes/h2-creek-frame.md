@@ -650,6 +650,14 @@ source commit. It runs `sketch.js` and `boot.js` on the shared host's `HeadlessP
 Dawn over Metal and its offscreen canvas, at the same size, preset, draw path and single build,
 with the same steady probe.
 
+All three runs use engine core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a` (the single-build WebAssembly
+core in this checkout; the native pages load the Rust core library built from the same core
+sources). The Android live app reports phone device hints, so the engine keeps texture copies as
+phones do under D-164; its fine mode records `keepTextureCopies: true`. The macOS host and Chrome
+on the whole adapter report desktop hints and free texture copies. That setting changes whether
+texel copies stay after upload, not the drawing commands measured in replay.
+
 Chrome on this computer uses the same engine code and WebGPU core; its recorded engine commit
 `4342d750ef1b64edeea3af05bdfbaef88e2066b6` is an ancestor of the native host commit with no
 engine-code differences. Headless Chrome opens the
@@ -689,12 +697,15 @@ presented 591 frames at 59.004 fps. Its presented interval median was 16.665 ms 
 16.670, max 166.655), CPU median 0.680 ms (p95 1.178, max 174.955), GPU median 4.759 ms (p95
 7.498, max 8.350), and it had 1 slow frame.
 
-The replay phase's CPU is TypeScript command recording through the native WebGPU bridge, not
-queue submit, encoder finish, surface present or Android guest emulation: recording is 1618.554
-of 1621.014 ms emulator replay and 3547.843 of 3630.954 ms macOS replay, while submit is about
-1.5-1.7 ms per call and finish 0.02 ms. The macOS native host is slower than the emulator, so the
-cost appears without guest emulation; D-02's native Rust replay addresses it. The emulator numbers
-are host-GPU emulator speeds, not phone speeds. Evidence: `results/live-steady-native-log.txt`,
+The replay phase includes encoder finish and queue submit as well as drawing-command recording.
+The steady profile separates them: TypeScript command recording through the native WebGPU bridge
+is 1618.554 of 1621.014 ms emulator replay and 3547.843 of 3630.954 ms macOS replay, while submit
+is about 1.5-1.7 ms per call and finish 0.02 ms. Surface present and Android guest emulation do not
+account for it. The macOS native host is slower than the emulator, so the cost appears without
+guest emulation; D-02's native Rust replay addresses it. The macOS host frees texture copies like
+Chrome (`keepTextureCopies: false`) yet still spent 3547.843 ms recording, so the emulator's
+`true` value does not explain the replay cost. The emulator numbers are host-GPU emulator speeds,
+not phone speeds. Evidence: `results/live-steady-native-log.txt`,
 `results/live-steady-mac-log.txt`, `results/chrome-steady.json`,
 `results/live-steady-frames.json` and `bench/native-h2/creek-frame/web/steady.mjs`.
 
