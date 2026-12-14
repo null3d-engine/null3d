@@ -1663,7 +1663,7 @@ impl Layout {
             }
         };
         if settings.lists_fades() && !self.index_instances {
-            for (pipeline, material) in measured_fade_pipelines(key_counts, levels, eligible) {
+            for (pipeline, material) in measured_fade_pipelines(key_counts, levels) {
                 pipelines_of(pipelines, pipeline, material);
             }
         }

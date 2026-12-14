@@ -790,7 +790,7 @@ impl Layout {
             _ => pipelines.opaque(key, targets, prepass),
         };
         if settings.lists_fades() {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels, eligible) {
+            for (pipeline, _) in measured_fade_pipelines(key_counts, levels) {
                 pipelines_of(pipelines, pipeline);
             }
         }

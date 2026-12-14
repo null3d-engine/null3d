@@ -412,9 +412,10 @@ export interface Switches {
 	gpuSamples: 'every' | undefined;
 	/**
 	 * `record` for `?permutations=record`, which collects the permutation words that the scene's
-	 * pipelines ask for, and those that the governor would add, and publishes them on `window.__null3dPermutations` once the drawing thread
-	 * answers. The words found so far grow on `window.__null3dPermutationsHeard`, so a tool can wait
-	 * for the set to stop growing without taking a partial set for the answer.
+	 * pipelines ask for, and those that the governor would add, and publishes them on
+	 * `window.__null3dPermutations` once the drawing thread answers. The words found so far grow on
+	 * `window.__null3dPermutationsHeard`, so a tool can wait for the set to stop growing without
+	 * taking a partial set for the answer.
 	 */
 	permutations: 'record' | undefined;
 	/**

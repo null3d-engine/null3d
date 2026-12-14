@@ -340,6 +340,45 @@ fn a_recording_asks_for_the_fading_pipelines_that_the_governor_turns_on_and_draw
     lists_the_governed_fades(cpu_world, Op::DrawIndexed);
 }
 
+#[test]
+fn a_recording_lists_the_fades_of_a_mesh_that_draws_its_patches() {
+    // A desktop draws one copy of the mesh as patches, and a device that draws none its levels.
+    let record = |patches: bool| {
+        let mut world = World::new();
+        let mesh = world.add_object(&grid(64, 64), Shading::Lit);
+        let settings = world.renderer.settings_mut();
+        let lower =
+            [grid(4, 4), grid(2, 2)].map(|level| settings.meshes_mut().add(&level).unwrap() + 1);
+        settings
+            .set_mesh_levels(
+                mesh,
+                &lower,
+                &[0.01, 0.05],
+                &[Switch::Error; 2],
+                &[0, 0],
+                0b110 << 16,
+            )
+            .unwrap();
+        settings.set_lists_fades(true);
+        if patches {
+            world
+                .renderer
+                .set_mesh_patches(mesh, Some(one_patch_tree()))
+                .unwrap();
+        }
+        let (pipelines, _) = fading_pipelines(&mut world, Op::DrawIndexedIndirect);
+        let draws_patches = world
+            .commands()
+            .iter()
+            .any(|(op, o)| *op == Op::CreateComputePipeline && o[1] == template::CLUSTER);
+        assert_eq!(draws_patches, patches);
+        pipelines
+    };
+    let whole = record(false);
+    assert!(!whole.is_empty());
+    assert_eq!(record(true), whole);
+}
+
 /// The world drawn by the WebGL2 frame builder, one draw per bucket.
 fn cpu_world() -> World<CpuCulledRenderer> {
     World::build(CpuCulledRenderer::new(CpuCulledConfig {
