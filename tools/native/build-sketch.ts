@@ -6,15 +6,7 @@
 // other modules can be mapped with --module <key>=<file>, repeated for each one. A sketch's path is
 // relative to the examples folder or to the repository root. Files that the sketch loads by address
 // can be copied into the output with --copy-dir <source>:<dest>, repeated for each one.
-import {
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { build } from 'vite';
 import null3d, {
@@ -25,6 +17,7 @@ import null3d, {
 import { acquirePageBuildLock } from '../lib/build-cache.ts';
 import { refuseStaleCore } from '../lib/core-sources.ts';
 import { checkNativeOutDir } from '../lib/native-out.ts';
+import { normalizeNativeSourceMap } from '../lib/native-source-map.ts';
 import { refuseInQuietWindow } from '../lib/quiet-window.ts';
 import { copyNamedSamples } from '../lib/samples.ts';
 import { ensureShaderModules } from '../lib/shader-modules.ts';
@@ -54,26 +47,6 @@ function options(args: readonly string[]): Map<string, string[]> {
 		found.set(arg, list);
 	}
 	return found;
-}
-
-/** Rewrites one built script's source map to repository paths and drops its source contents. */
-function normalizeSourceMap(root: string, mapPath: string): void {
-	if (!existsSync(mapPath)) return;
-	const map = JSON.parse(readFileSync(mapPath, 'utf8')) as {
-		sources?: string[];
-		sourceRoot?: string;
-		sourcesContent?: unknown;
-	};
-	if (Array.isArray(map.sources))
-		map.sources = map.sources.map((source) => {
-			if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(source) || isAbsolute(source)) return source;
-			const resolved = resolve(dirname(mapPath), source);
-			const rel = relative(root, resolved).split(sep).join('/');
-			return rel === '' || rel.startsWith('../') ? source : rel;
-		});
-	delete map.sourceRoot;
-	delete map.sourcesContent;
-	writeFileSync(mapPath, JSON.stringify(map));
 }
 
 const args = options(process.argv.slice(2));
@@ -167,7 +140,7 @@ try {
 		},
 	});
 	for (const script of ['sketch.js', 'worker.js'])
-		normalizeSourceMap(ROOT, join(out, `${script}.map`));
+		normalizeNativeSourceMap(ROOT, join(out, `${script}.map`));
 } finally {
 	release();
 }

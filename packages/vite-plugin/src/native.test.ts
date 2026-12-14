@@ -3,7 +3,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { fixture } from '../../../tools/lib/fixture';
+import { normalizeNativeSourceMap } from '../../../tools/lib/native-source-map.ts';
 import { sourceResolve } from '../../../tools/lib/source-condition';
+import { log as nativeLog } from '../../engine/src/host/services/log.native.ts';
+import { SourceMapRemapper } from '../../engine/src/host/source-map.ts';
+import type { HostLogLevel, NativeHostHooks } from '../../engine/src/host/types.ts';
 import null3d from './index';
 import { NATIVE_MANIFEST, type NativeManifest, unsupportedApi } from './native';
 
@@ -784,5 +788,91 @@ export default data;
 		await expect(buildNative(throughGlobalMember)).rejects.toThrow(
 			/src\/sketch\.ts uses navigator\.storage/,
 		);
+	});
+});
+
+describe('native source maps', () => {
+	it('maps built stack frames and log messages through normalized maps after chunk rewriting', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/message.ts': `export function probe(): Error {
+	return new Error("real-map-probe");
+}
+`,
+			'src/worker.ts': `import { probe } from './message';
+export const result = probe();
+`,
+			'src/sketch.ts': `import { probe } from './message';
+export const worker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+export default { probe };
+`,
+		});
+		await build({
+			root,
+			configFile: false,
+			logLevel: 'silent',
+			resolve: sourceResolve,
+			build: { minify: false, sourcemap: true },
+			plugins: [
+				null3d({
+					native: { sketch: 'src/sketch.ts', assetBase: 'https://appassets.androidplatform.net/' },
+				}),
+			],
+		});
+		const out = join(root, 'dist');
+		const manifest = JSON.parse(readFileSync(join(out, NATIVE_MANIFEST), 'utf8')) as NativeManifest;
+		expect(manifest.assets).toContain('sketch.js.map');
+		expect(manifest.assets).toContain('worker.js.map');
+
+		const maps = new Map<string, string>();
+		for (const script of ['sketch.js', 'worker.js']) {
+			const mapPath = join(out, `${script}.map`);
+			normalizeNativeSourceMap(root, mapPath);
+			const text = readFileSync(mapPath, 'utf8');
+			maps.set(`${script}.map`, text);
+			const map = JSON.parse(text) as { sources: string[]; sourcesContent?: unknown };
+			expect(map.sourcesContent).toBeUndefined();
+			expect(map.sources).toContain('src/message.ts');
+			for (const source of map.sources) {
+				expect(source.startsWith('/')).toBe(false);
+				expect(source.startsWith('../')).toBe(false);
+			}
+		}
+		const remapper = new SourceMapRemapper((path) => maps.get(path));
+		const previous = (globalThis as { __null3dHost?: unknown }).__null3dHost;
+		try {
+			for (const script of ['sketch.js', 'worker.js']) {
+				const code = readFileSync(join(out, script), 'utf8');
+				const at = code.indexOf('new Error("real-map-probe")');
+				expect(at).toBeGreaterThan(-1);
+				const before = code.slice(0, at);
+				const line = before.split('\n').length;
+				const column = at - before.lastIndexOf('\n');
+				const stack = `probe@https://appassets.androidplatform.net/${script}:${line}:${column}`;
+				expect(remapper.remap(stack)).toMatch(/^probe@src\/message\.ts:2:\d+$/);
+
+				const logs: [HostLogLevel, string][] = [];
+				const hooks = {
+					log(level: HostLogLevel, message: string) {
+						logs.push([level, message]);
+					},
+					readAsset(path: string) {
+						const text = maps.get(path);
+						if (text === undefined) throw new Error(`missing ${path}`);
+						return new TextEncoder().encode(text).buffer;
+					},
+					utf8Decode(bytes: ArrayBuffer) {
+						return new TextDecoder().decode(new Uint8Array(bytes));
+					},
+				} as unknown as NativeHostHooks;
+				(globalThis as { __null3dHost?: unknown }).__null3dHost = hooks;
+				const error = new Error('real-map-probe');
+				error.stack = `Error: real-map-probe\n${stack}`;
+				nativeLog('error', error);
+				expect(logs).toEqual([['error', expect.stringContaining('src/message.ts:2:')]]);
+			}
+		} finally {
+			(globalThis as { __null3dHost?: unknown }).__null3dHost = previous;
+		}
 	});
 });
