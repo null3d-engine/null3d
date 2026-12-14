@@ -810,26 +810,79 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	if (!host.RunScript(
-			"globalThis.__pausedCanvas = 'pending';\n"
-			"(async () => {\n"
-			"  try {\n"
-			"    const hooks = __null3dHost;\n"
-			"    const adapter = await hooks.gpu.requestAdapter();\n"
-			"    if (!adapter) throw new Error('no adapter while paused');\n"
-			"    const device = await adapter.requestDevice();\n"
-			"    const canvas = hooks.createCanvasContext();\n"
-			"    canvas.resize(32, 16);\n"
-			"    canvas.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });\n"
-			"    const first = canvas.getCurrentTexture();\n"
-			"    if (!first) throw new Error('no canvas texture while paused');\n"
-			"    if (canvas.getCurrentTexture() !== first) throw new Error('the paused canvas texture changed within a frame');\n"
-			"    canvas.unconfigure();\n"
-			"    device.destroy();\n"
-			"    globalThis.__pausedCanvas = '';\n"
-			"  } catch (failure) {\n"
-			"    globalThis.__pausedCanvas = String(failure);\n"
-			"  }\n"
-			"})();",
+			R"JS(globalThis.__pausedCanvas = 'pending';
+(async () => {
+  try {
+    const hooks = __null3dHost;
+    const adapter = await hooks.gpu.requestAdapter();
+    if (!adapter) throw new Error('no adapter while paused');
+    const device = await adapter.requestDevice();
+    const canvas = hooks.createCanvasContext();
+    canvas.resize(32, 16);
+    canvas.configure({
+      device,
+      format: 'rgba8unorm',
+      alphaMode: 'opaque',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+    const texture = canvas.getCurrentTexture();
+    if (!texture) throw new Error('no canvas texture while paused');
+    if (canvas.getCurrentTexture() !== texture) {
+      throw new Error('the paused canvas texture changed within a frame');
+    }
+    const readback = device.createBuffer({
+      size: 16 * 256,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const before = hooks.gpu.presentStats();
+    device.pushErrorScope('validation');
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: texture.createView(),
+          clearValue: [0, 1, 0, 1],
+          loadOp: 'clear',
+          storeOp: 'store',
+        },
+      ],
+    });
+    pass.end();
+    encoder.copyTextureToBuffer(
+      { texture },
+      { buffer: readback, bytesPerRow: 256, rowsPerImage: 16 },
+      [32, 16],
+    );
+    device.queue.submit([encoder.finish()]);
+    const error = await device.popErrorScope();
+    if (error) throw new Error('the paused canvas draw failed: ' + error.message);
+    await device.queue.onSubmittedWorkDone();
+    await readback.mapAsync(GPUMapMode.READ);
+    const bytes = new Uint8Array(readback.getMappedRange());
+    const at = 8 * 256 + 8 * 4;
+    if (bytes[at] !== 0 || bytes[at + 1] !== 255 || bytes[at + 2] !== 0 || bytes[at + 3] !== 255) {
+      throw new Error('the paused canvas readback differs: ' + Array.from(bytes.slice(at, at + 4)));
+    }
+    readback.unmap();
+    readback.destroy();
+    await new Promise((resolve) => hooks.setTimeout(resolve, 10));
+    const after = hooks.gpu.presentStats();
+    if (after.frames !== before.frames + 1) {
+      throw new Error('the paused canvas did not count as one frame: ' + JSON.stringify({ before, after }));
+    }
+    if (after.surfacePresents !== before.surfacePresents) {
+      throw new Error('the paused canvas called the surface present: ' + JSON.stringify({ before, after }));
+    }
+    if (after.surfacePresentFailures !== 0) {
+      throw new Error('the paused canvas had a surface present failure');
+    }
+    canvas.unconfigure();
+    device.destroy();
+    globalThis.__pausedCanvas = '';
+  } catch (failure) {
+    globalThis.__pausedCanvas = String(failure);
+  }
+})();)JS",
 			"paused-canvas.js", &error)) {
 		std::fprintf(stderr, "cannot start the paused canvas check: %s\n", error.c_str());
 		return 1;

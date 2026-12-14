@@ -126,6 +126,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             check(error == null, "the paused lifecycle check failed: " + error);
             check(!host.configureSurface(width, height, false),
                     "configure succeeded while paused");
+            error = host.runAssetScript("smoke-paused.js");
+            check(error == null, "the paused canvas script failed: " + error);
+            waitFor(host, "globalThis.__smokePausedReady === true", 3000);
             host.resume();
             check(!host.configureSurface(width, height, false),
                     "configure succeeded after resume before attaching a surface");
@@ -168,6 +171,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 "if (globalThis.__smokeWorkerError) throw new Error(globalThis.__smokeWorkerError);\n"
                         + "if (globalThis.__smokeImageError) throw new Error(globalThis.__smokeImageError);\n"
                         + "if (globalThis.__smokeGpuError) throw new Error(globalThis.__smokeGpuError);\n"
+                        + "if (globalThis.__smokePausedError) throw new Error(globalThis.__smokePausedError);\n"
                         + "if (!(" + condition + ")) throw new Error('pending');";
         while (System.currentTimeMillis() < deadline) {
             error = host.runScript(script, "smoke-wait.js");

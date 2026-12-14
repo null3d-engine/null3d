@@ -352,7 +352,9 @@ negative ranges, configures transparent and opaque surfaces, and releases the su
 through pause. It also checks the Java input event and the paused surface and frame clock. The start
 script requests a WebGPU adapter and device through the platform's native window surface, writes a
 buffer and reads it back, clears a canvas frame and presents it, and reads back an offscreen render
-target. It checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
+target. While paused, a second script draws and reads back the canvas offscreen texture without a
+surface present. After resume, a canvas frame presents through the window surface again. The test
+also checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
 
 `platforms/android/live/` builds a second app that runs the live engine's sketch on the window
 surface. The native sketch entry imports the shared TypeScript native page bootstrap
@@ -684,13 +686,14 @@ array-like and ranged dynamic offsets with bounded lengths, external image copie
 with flipY, BGRA and sRGB destinations, a subarray byte offset, a detaching getter and
 overflow-sized dimensions, queue completion after submitted work, timestamp and occlusion query
 sets with timestamp write and resolve validation and destruction, texture upload copies, canvas
-configuration, paused offscreen canvas drawing, transaction and texture identity, canvas
-submission and clear readback, error scopes
+configuration, paused offscreen canvas drawing and readback, transaction and texture identity,
+canvas submission and clear readback, error scopes
 and constructors, uncaptured errors, device loss, broadcast channels across main and worker
 contexts, and the optional device facts. The Android smoke test covers adapter and device creation
 over the Vulkan surface, a buffer readback, a configured canvas texture presented through queue
-submission, an offscreen render pass read back with a texture copy, and a canvas frame after a
-pause, resume and surface replacement. Running the host tests needs a Mac with a Metal adapter;
+submission, an offscreen render pass read back with a texture copy, a paused canvas draw and
+readback without a surface present, and a canvas frame after pause, resume and surface
+replacement. Running the host tests needs a Mac with a Metal adapter;
 the Android smoke test needs a Vulkan device or emulator.
 
 
