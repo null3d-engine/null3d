@@ -1,13 +1,15 @@
 # D-477: The Android app ships a JavaScriptCore that null3D builds from WebKit's own release
 
-Status: proposed, and it waits for a review. Built: the build script, the test apps, the alignment
-check, the notices generator, the source-offer template and the build manifest. A second build in
-another directory gave the same library hashes. The 4 KB speed test meets the rule below.
+Status: decided by the owner on 2026-12-14. The branch is merged into `feat/native-android`. Built:
+the build script, the test apps, the alignment check, the notices generator, the source-offer
+template and the build manifest. A second build in another directory gave the same library hashes.
+The 4 KB speed test meets the rule below.
+<!-- outside date -->
 
 Not built yet: the CI build and the published library. No phone has run. The 16 KB figures marked
 "not final" need another run; the 4 KB figures are in `results/pages-4k.json`.
 
-Summary: The Android app should ship `libjsc.so` built from the WebKitGTK 2.54.5 source, for 64-bit
+Summary: The Android app ships `libjsc.so` built from the WebKitGTK 2.54.5 source, for 64-bit
 processors and Android 10 or later. Of four builds, it is the only one that runs on 16 KB memory
 pages and passes every check there. The Maven package `jsc-android:2026004.0.1` has an older engine
 than the one that it would replace, and null3D's memory code fails on it.
@@ -16,7 +18,8 @@ than the one that it would replace, and null3D's memory code fails on it.
 
 The native spikes use `jsc-android` 294992. Its `libjsc.so` does not meet Google Play's rule for 16 KB
 memory pages. Is the Maven package `io.github.react-native-community:jsc-android:2026004.0.1`, which
-does, fit to replace it? If not, which build is?
+does, fit to replace it? If not, which build is? The owner chose the WebKitGTK 2.54.5 build; the
+data below gives the reasons.
 
 ## Rule
 
@@ -294,6 +297,6 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   further 40 bridge soak runs each passed all 14 checks (`results/bridge-16k-soak-rebuild.json`).
   The macOS host build also passes all 14 checks.
 - **The [native port plan](../native-port.md) now matches this record.** Section 2.3 says that the
-  proposed engine has WebAssembly, with the option needed for shared memory. It says the engine's
-  own modules and threads are untested. Section 6 records the proposal, the build checks and the
+  chosen engine has WebAssembly, with the option needed for shared memory. It says the engine's
+  own modules and threads are untested. Section 6 records the decision, the build checks and the
   x86_64 status. D-475 records the same WebAssembly condition.

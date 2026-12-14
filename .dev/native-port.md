@@ -17,7 +17,7 @@ every WebGPU call become native. Native services replace those of the browser:
 
 | Service | Web | Android | iOS, later |
 | --- | --- | --- | --- |
-| JavaScript runtime | The browser's engine | JavaScriptCore with its JIT, from the build that D-477 proposes and section 6 describes | The system's JavaScriptCore, no JIT |
+| JavaScript runtime | The browser's engine | JavaScriptCore with its JIT, from the WebKitGTK 2.54.5 build that D-477 chose and section 6 describes | The system's JavaScriptCore, no JIT |
 | Core | WebAssembly, threaded or single | Rust shared library | Rust static library |
 | WebGPU | The browser's | Dawn on Vulkan | Dawn on Metal |
 | Memory | `WebAssembly.Memory` | ArrayBuffer over native memory, no copy | The same |
@@ -73,7 +73,7 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 ### 2.3 What does not carry over by itself
 
 - **WebAssembly.** The `jsc-android` 294992 build has no `WebAssembly` global. The build that
-  [D-477](decisions/D-477-android-javascriptcore-build.md) proposes, WebKitGTK 2.54.5, enables
+  [D-477](decisions/D-477-android-javascriptcore-build.md) chose, WebKitGTK 2.54.5, enables
   `WebAssembly` and the JIT. Its probe runs a small module, grows memory and makes shared memory
   when the host sets `JSC_useSharedArrayBuffer=true`, which is off by default. `Atomics.waitAsync`
   is absent, and the engine has a message-based fallback in `packages/engine/src/shared/wake.ts`.
@@ -84,8 +84,8 @@ The Vite plugin stays the one build for scene code, and it gains a native target
   A developer's package has no such source in the project. Rapier, which the physics guide shows,
   is one.
 
-  If the proposed engine cannot run the engine's modules, or a developer package needs another
-  path, the options are a native build of each popular package, or a tool that turns WebAssembly
+  If the chosen engine cannot run the engine's modules, or a developer package needs another path,
+  the options are a native build of each popular package, or a tool that turns WebAssembly
   into C that the Android build compiles. The second would keep the promise for every package, so
   A3 tries it first. The tool must also find WebAssembly that a package keeps inside its
   JavaScript, as Rapier's `-compat` package does. The app must answer the package's calls to the
@@ -108,7 +108,7 @@ of an object that a group already holds, so the first run on a phone can still f
 | Browser call | Who uses it | Who supplies it on a native platform | Milestone |
 | --- | --- | --- | --- |
 | WebGPU objects: `navigator.gpu` and what it gives | The engine's renderer and device checks | The shared host, over Dawn | A1 |
-| WebAssembly: `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons | The proposed JavaScriptCore build, with shared memory when the host sets `JSC_useSharedArrayBuffer=true`. The engine's modules and threads are untested there. Native code replaces a module where that test needs it | A1 tests the core's modules; A3 decides the rest |
+| WebAssembly: `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons | The chosen JavaScriptCore build, with shared memory when the host sets `JSC_useSharedArrayBuffer=true`. The engine's modules and threads are untested there. Native code replaces a module where that test needs it | A1 tests the core's modules; A3 decides the rest |
 | Frame clock: `requestAnimationFrame` | The draw loops, page code and sound | The platform's frame clock | A1 |
 | Timers: `setTimeout`, `setInterval`, `queueMicrotask` | All parts | The shared host | A1 |
 | Log and clock: `console`, `performance` | All parts | The shared host, with the platform's log and clock | A1 |
@@ -287,11 +287,11 @@ bun run build:native --android
 
 ### The JavaScript engine build
 
-[D-477](decisions/D-477-android-javascriptcore-build.md) proposes that apps ship `libjsc.so` built
+[D-477](decisions/D-477-android-javascriptcore-build.md) decides that apps ship `libjsc.so` built
 from WebKitGTK 2.54.5 by `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. Its 4 KB speed
-comparison meets the record's rule, and the proposal waits for its review and phone runs. The
-spikes used `jsc-android` 294992, which fails Google Play's rule for 16 KB memory pages and crashes
-on such a device.
+comparison meets the record's rule. No phone has run the library, and the engine's own WebAssembly
+modules and threads are untested. The spikes used `jsc-android` 294992, which fails Google Play's
+rule for 16 KB memory pages and crashes on such a device.
 
 [D-477](decisions/D-477-android-javascriptcore-build.md) compares four builds: `jsc-android`
 294992, the Maven package `io.github.react-native-community:jsc-android:2026004.0.1`, the WebKit
