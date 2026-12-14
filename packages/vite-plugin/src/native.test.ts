@@ -363,6 +363,10 @@ export const enqueue = queueMicrotask;
 				'null3d-source': './src/scene/level-meshopt.ts',
 				default: './scene/level-meshopt.js',
 			},
+			'./scene/gltf': {
+				'null3d-source': './src/scene/gltf.ts',
+				default: './scene/gltf.js',
+			},
 		};
 		const root = fixture({
 			'package.json': '{"name":"demo","private":true}',
@@ -389,16 +393,36 @@ export function levelMeshopt() { return 'web-level-meshopt'; }
 			'node_modules/@null3d/engine/src/scene/level-meshopt.native.ts': `export const decoderUrl = new URL('../../vendor/meshopt/meshopt_simplifier.wasm', import.meta.url);
 export function levelMeshopt() { return 'native-level-meshopt'; }
 `,
+			'node_modules/@null3d/engine/src/scene/gltf.ts': `export const dracoUrl = new URL('../../vendor/draco/draco_decoder_gltf.wasm', import.meta.url);
+export function startGltfWorker() {
+  return new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), { type: 'module' });
+}
+`,
+			'node_modules/@null3d/engine/src/workers/gltf-worker.ts': `import { decoderUrl, meshoptDecoder } from '../scene/gltf-meshopt';
+export const workerUrls = [decoderUrl];
+export const workerDecoder = meshoptDecoder;
+`,
 			'node_modules/@null3d/engine/vendor/meshopt/meshopt_decoder.wasm': 'wasm-decoder',
 			'node_modules/@null3d/engine/vendor/meshopt/meshopt_simplifier.wasm': 'wasm-simplifier',
 			'node_modules/@null3d/engine/vendor/basis/basis_transcoder.wasm': 'wasm-basis',
+			'node_modules/@null3d/engine/vendor/draco/draco_decoder_gltf.wasm': 'wasm-draco',
 			'src/sketch.ts': `import { decoderUrl as meshoptUrl, meshoptDecoder } from '@null3d/engine/scene/gltf-meshopt';
 import { decoderUrl as ktx2Url, run } from '@null3d/engine/scene/ktx2-transcode';
 import { decoderUrl as levelUrl, levelMeshopt } from '@null3d/engine/scene/level-meshopt';
-export default { meshoptUrl, meshoptDecoder, ktx2Url, run, levelUrl, levelMeshopt };
+import { dracoUrl, startGltfWorker } from '@null3d/engine/scene/gltf';
+export default {
+  meshoptUrl,
+  meshoptDecoder,
+  ktx2Url,
+  run,
+  levelUrl,
+  levelMeshopt,
+  dracoUrl,
+  worker: () => startGltfWorker(),
+};
 `,
 		});
-		const { out, sketch, manifest } = await buildNative(root);
+		const { out, sketch, worker, manifest } = await buildNative(root);
 		expect(sketch).toContain('native-gltf-meshopt');
 		expect(sketch).toContain('native-ktx2');
 		expect(sketch).toContain('native-level-meshopt');
@@ -408,9 +432,19 @@ export default { meshoptUrl, meshoptDecoder, ktx2Url, run, levelUrl, levelMeshop
 		expect(sketch).toContain('native/decoders/meshopt_decoder');
 		expect(sketch).toContain('native/decoders/basis_transcoder');
 		expect(sketch).toContain('native/decoders/meshopt_simplifier');
-		expect(sketch).not.toContain('.wasm');
-		expect(filesIn(out).some((name) => name.endsWith('.wasm'))).toBe(false);
-		expect(manifest.assets.some((name) => name.endsWith('.wasm'))).toBe(false);
+		expect(sketch).not.toContain('meshopt_decoder.wasm');
+		expect(sketch).not.toContain('basis_transcoder.wasm');
+		expect(sketch).not.toContain('meshopt_simplifier.wasm');
+		// Helper workers select the native decoder wrapper too.
+		expect(worker).toContain('native-gltf-meshopt');
+		expect(worker).not.toContain('web-gltf-meshopt');
+		expect(worker).toContain('native/decoders/meshopt_decoder');
+		expect(worker).not.toContain('meshopt_decoder.wasm');
+		// Draco stays a WebAssembly file until A3, so its asset is emitted as before.
+		const wasmAssets = filesIn(out).filter((name) => name.endsWith('.wasm'));
+		expect(wasmAssets).toHaveLength(1);
+		expect(wasmAssets[0]).toContain('draco_decoder_gltf-');
+		expect(manifest.assets.filter((name) => name.endsWith('.wasm'))).toEqual(wasmAssets);
 	});
 
 	it('bundles the engine runtime with live worker and core glue references', async () => {

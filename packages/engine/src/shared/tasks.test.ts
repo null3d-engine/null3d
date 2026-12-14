@@ -860,6 +860,39 @@ describe("the task loader's caches", () => {
 		expect(calls).toBe(2);
 	});
 
+	test('uses a native decoder module without downloading its file', async () => {
+		const file = fileOf('native-skip');
+		const placeholder = new WebAssembly.Module(EMPTY_BYTES);
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			throw new Error('native decoder should not fetch');
+		}) as unknown as typeof fetch;
+		const module = await compileOnce(file, error, () => placeholder);
+		expect(module).toBe(placeholder);
+		expect(compiledModule(file)).toBe(placeholder);
+		expect(await compileOnce(file, error, () => new WebAssembly.Module(EMPTY_BYTES))).toBe(
+			placeholder,
+		);
+		expect(calls).toBe(0);
+	});
+
+	test('surfaces a missing native decoder hook without downloading its file', async () => {
+		const file = fileOf('native-missing-hook');
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			throw new Error('non-emitted decoder URL should not fetch');
+		}) as unknown as typeof fetch;
+		await expect(
+			compileOnce(file, error, () => {
+				throw new Error('null3D: the native host does not provide the meshoptDecode decoder hook.');
+			}),
+		).rejects.toThrow(/meshoptDecode/);
+		expect(compiledModule(file)).toBeUndefined();
+		expect(calls).toBe(0);
+	});
+
 	test('gives two concurrent asks the one pending download', async () => {
 		const file = fileOf('concurrent');
 		let calls = 0;

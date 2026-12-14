@@ -13,13 +13,15 @@ const DECODER_HOOKS: Readonly<Record<string, keyof NativeHostHooks>> = {
 	meshopt_clusterizer: 'meshoptBuildMeshlets',
 };
 
-/** True when the native decoder hooks replace the decoder WebAssembly file at `url`. */
+/** The native decoder placeholder for a rewritten decoder URL, or undefined for any other URL. */
 export function nativeDecoderModule(url: URL): WebAssembly.Module | undefined {
-	const name = url.pathname.slice(url.pathname.lastIndexOf('/') + 1).replace(/\.wasm$/, '');
-	const hook = DECODER_HOOKS[name];
+	const match = /(?:^|\/)native\/decoders\/([a-z_]+)$/.exec(url.pathname);
+	if (match === null) return undefined;
+	const hook = DECODER_HOOKS[match[1] as string];
 	if (hook === undefined) return undefined;
 	const hooks = nativeHostHooks();
-	if (hooks === undefined || typeof hooks[hook] !== 'function') return undefined;
+	if (hooks === undefined || typeof hooks[hook] !== 'function')
+		throw new Error(`null3D: the native host does not provide the ${hook} decoder hook.`);
 	return new ArrayBuffer(0) as unknown as WebAssembly.Module;
 }
 

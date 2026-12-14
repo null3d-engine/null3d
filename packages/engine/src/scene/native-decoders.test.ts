@@ -47,21 +47,26 @@ describe('native decoder wrappers', () => {
 				'native/decoders/meshopt_simplifier',
 				'native/decoders/meshopt_encoder',
 				'native/decoders/meshopt_clusterizer',
-				'vendor/meshopt/meshopt_decoder.wasm',
 			])
 				expect(
 					nativeDecoderModule(new URL(`https://appassets.androidplatform.net/${file}`)),
 				).toBeInstanceOf(ArrayBuffer);
-			expect(
-				nativeDecoderModule(new URL('https://appassets.androidplatform.net/vendor/other.wasm')),
-			).toBeUndefined();
+			for (const file of [
+				'vendor/meshopt/meshopt_decoder.wasm',
+				'basis_transcoder.wasm',
+				'assets/meshopt_decoder.wasm',
+				'native/decoders/unknown',
+			])
+				expect(
+					nativeDecoderModule(new URL(`https://appassets.androidplatform.net/${file}`)),
+				).toBeUndefined();
 		});
 		withHooks({}, () => {
-			expect(
+			expect(() =>
 				nativeDecoderModule(
 					new URL('https://appassets.androidplatform.net/native/decoders/meshopt_decoder'),
 				),
-			).toBeUndefined();
+			).toThrow(/meshoptDecode/);
 		});
 	});
 
@@ -220,6 +225,22 @@ describe('native decoder wrappers', () => {
 		expect(meshopt.heapBytes()).toBe(0);
 	});
 
+	test('reports a clear error for each missing level decoder hook', async () => {
+		const all: Record<string, unknown> = {
+			meshoptSimplify() {},
+			meshoptCacheOrder() {},
+			meshoptBuildMeshlets() {},
+			heapBytes: () => 0,
+		};
+		for (const name of ['meshoptSimplify', 'meshoptCacheOrder', 'meshoptBuildMeshlets']) {
+			const hooks = { ...all };
+			delete hooks[name];
+			await expect(withHooks(hooks, () => levelMeshopt())).rejects.toThrow(
+				new RegExp(`does not provide the ${name} decoder hook`),
+			);
+		}
+	});
+
 	test('transcode KTX2 files through ktx2Transcode', async () => {
 		const file = readFileSync(KTX2_FIXTURE);
 		const bytes = new Uint8Array(file);
@@ -266,5 +287,22 @@ describe('native decoder wrappers', () => {
 		const result = output as { output: ArrayBuffer; transfer?: Transferable[] };
 		expect(result.output.byteLength).toBe(expected);
 		expect(result.transfer).toEqual([result.output]);
+		await expect(
+			withHooks(
+				{
+					ktx2Transcode() {
+						return new ArrayBuffer(expected - 1);
+					},
+				},
+				() =>
+					nativeKtx2Transcode({
+						file: file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
+						format: BC7.transcoder,
+						levels: header.levels,
+						layers: header.layers,
+						maxSize: 4096,
+					}),
+			),
+		).rejects.toThrow(new RegExp(`wrote ${expected - 1} bytes.*${expected}`));
 	});
 });

@@ -373,8 +373,9 @@ These parts are stubs or open in this slice:
 - the TypeScript host layer does not use the host's frame clock or input queue yet.
 - the WebGPU binding supplies the frame path's objects and methods; the rest of the engine's
   WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
-- the native target routes the engine's meshopt, Basis and simplifier/clusterizer wrappers to the
-  native decoder hooks; Draco's decoder stays WebAssembly work for A3.
+- the native target replaces the five mapped decoder WebAssembly files (meshopt decode, Basis
+  transcode, simplifier, encoder and clusterizer) with the native decoder hooks. Draco's decoder and
+  the add-ons' own WebAssembly files stay WebAssembly work for A3.
 - the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
   process.
 - no CI job builds the Android library or runs the smoke app yet, and only `arm64-v8a` builds.

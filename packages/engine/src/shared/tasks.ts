@@ -114,11 +114,20 @@ export function hrefOf(url: URL): string {
  * Downloads and compiles a WebAssembly file once per thread: every later call gets the same
  * module. A failed download or compile lets a later call try again.
  */
-export function compileOnce(file: WasmFile, error: WasmError): Promise<WebAssembly.Module> {
+export function compileOnce(
+	file: WasmFile,
+	error: WasmError,
+	nativeDecoder: ((url: URL) => WebAssembly.Module | undefined) | undefined = nativeDecoderModule,
+): Promise<WebAssembly.Module> {
 	const key = hrefOf(file.url);
 	let module = compiled.get(key);
 	if (!module) {
-		const native = nativeDecoderModule?.(file.url);
+		let native: WebAssembly.Module | undefined;
+		try {
+			native = nativeDecoder?.(file.url);
+		} catch (failure) {
+			return Promise.reject(failure);
+		}
 		if (native !== undefined) {
 			RESOLVED.set(file.url, native);
 			const ready = Promise.resolve(native);
