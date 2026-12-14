@@ -1,22 +1,178 @@
 #include "webgpu_bridge.h"
 
 #include <chrono>
+#include <cctype>
 #include <cstring>
-#include <regex>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace null3d::host::webgpu {
 
+namespace {
+
+struct ShaderToken {
+	size_t begin = 0;
+	size_t end = 0;
+	std::string_view text;
+};
+
+bool IsShaderIdentifierStart(char c) {
+	const unsigned char byte = static_cast<unsigned char>(c);
+	return std::isalpha(byte) != 0 || c == '_';
+}
+
+bool IsShaderIdentifierPart(char c) {
+	const unsigned char byte = static_cast<unsigned char>(c);
+	return std::isalnum(byte) != 0 || c == '_';
+}
+
+bool IsShaderIdentifier(const ShaderToken& token) {
+	return !token.text.empty() && IsShaderIdentifierStart(token.text.front());
+}
+
+/** Splits WGSL into tokens while skipping whitespace and nested block comments. */
+std::vector<ShaderToken> TokenizeShader(const std::string& code) {
+	std::vector<ShaderToken> tokens;
+	size_t at = 0;
+	while (at < code.size()) {
+		const char c = code[at];
+		if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+			++at;
+			continue;
+		}
+		if (c == '/' && at + 1 < code.size() && code[at + 1] == '/') {
+			at += 2;
+			while (at < code.size() && code[at] != '\n') ++at;
+			continue;
+		}
+		if (c == '/' && at + 1 < code.size() && code[at + 1] == '*') {
+			at += 2;
+			int depth = 1;
+			while (at < code.size() && depth > 0) {
+				if (code[at] == '/' && at + 1 < code.size() && code[at + 1] == '*') {
+					++depth;
+					at += 2;
+				} else if (code[at] == '*' && at + 1 < code.size() && code[at + 1] == '/') {
+					--depth;
+					at += 2;
+				} else {
+					++at;
+				}
+			}
+			continue;
+		}
+		if (IsShaderIdentifierStart(c)) {
+			const size_t begin = at++;
+			while (at < code.size() && IsShaderIdentifierPart(code[at])) ++at;
+			tokens.push_back({begin, at, std::string_view(code).substr(begin, at - begin)});
+			continue;
+		}
+		const size_t begin = at++;
+		tokens.push_back({begin, at, std::string_view(code).substr(begin, 1)});
+	}
+	return tokens;
+}
+
+bool Matches(const ShaderToken& token, std::string_view word) {
+	return token.text == word;
+}
+
+struct ShaderReplacement {
+	size_t begin = 0;
+	size_t end = 0;
+	std::string text;
+};
+
+} // namespace
+
 std::string RepairShaderForMoltenVk(const std::string& vendor, const std::string& code) {
 	if (vendor != "apple") return code;
-	static const std::regex kWorkgroupAtomic(R"(var<workgroup> (\w+): atomic<u32>)");
-	std::string repaired = code;
-	for (auto at = std::sregex_iterator(code.begin(), code.end(), kWorkgroupAtomic);
-		 at != std::sregex_iterator(); ++at) {
-		const std::string name = (*at)[1];
-		const std::regex load(R"(atomicLoad\(\(?&)" + name + R"(\)?\))");
-		repaired = std::regex_replace(repaired, load, "atomicAdd(&" + name + ", 0u)");
+	const std::vector<ShaderToken> tokens = TokenizeShader(code);
+	std::unordered_map<std::string, std::string> workgroup_atomics;
+	for (size_t i = 0; i + 9 < tokens.size(); ++i) {
+		if (!Matches(tokens[i], "var") || !Matches(tokens[i + 1], "<") ||
+			!Matches(tokens[i + 2], "workgroup") || !Matches(tokens[i + 3], ">") ||
+			!IsShaderIdentifier(tokens[i + 4]) || !Matches(tokens[i + 5], ":") ||
+			!Matches(tokens[i + 6], "atomic") || !Matches(tokens[i + 7], "<") ||
+			!Matches(tokens[i + 9], ">")) {
+			continue;
+		}
+		if (Matches(tokens[i + 8], "u32")) {
+			workgroup_atomics.emplace(std::string(tokens[i + 4].text), "0u");
+		} else if (Matches(tokens[i + 8], "i32")) {
+			workgroup_atomics.emplace(std::string(tokens[i + 4].text), "0i");
+		}
 	}
+	if (workgroup_atomics.empty()) return code;
+
+	std::unordered_map<std::string, std::string> aliases;
+	for (size_t i = 0; i + 4 < tokens.size(); ++i) {
+		if (!Matches(tokens[i], "let") || !IsShaderIdentifier(tokens[i + 1])) continue;
+		size_t equal = i + 2;
+		while (equal < tokens.size() && !Matches(tokens[equal], "=") &&
+			   !Matches(tokens[equal], ";") && !Matches(tokens[equal], "{") &&
+			   !Matches(tokens[equal], "}")) {
+			++equal;
+		}
+		if (equal + 3 >= tokens.size() || !Matches(tokens[equal], "=") ||
+			!Matches(tokens[equal + 1], "&") || !IsShaderIdentifier(tokens[equal + 2]) ||
+			!Matches(tokens[equal + 3], ";")) {
+			continue;
+		}
+		const std::string target(tokens[equal + 2].text);
+		if (workgroup_atomics.find(target) != workgroup_atomics.end()) {
+			aliases.emplace(std::string(tokens[i + 1].text), target);
+		}
+	}
+
+	std::vector<ShaderReplacement> replacements;
+	for (size_t i = 0; i + 3 < tokens.size(); ++i) {
+		if (!Matches(tokens[i], "atomicLoad") || !Matches(tokens[i + 1], "(")) continue;
+		size_t cursor = i + 2;
+		bool nested = false;
+		if (cursor < tokens.size() && Matches(tokens[cursor], "(")) {
+			nested = true;
+			++cursor;
+		}
+		std::string target;
+		if (cursor + 1 < tokens.size() && Matches(tokens[cursor], "&") &&
+			IsShaderIdentifier(tokens[cursor + 1])) {
+			target = std::string(tokens[cursor + 1].text);
+			if (workgroup_atomics.find(target) == workgroup_atomics.end()) continue;
+			cursor += 2;
+		} else if (cursor < tokens.size() && IsShaderIdentifier(tokens[cursor])) {
+			const auto alias = aliases.find(std::string(tokens[cursor].text));
+			if (alias == aliases.end()) continue;
+			target = alias->second;
+			++cursor;
+		} else {
+			continue;
+		}
+		if (cursor >= tokens.size() || !Matches(tokens[cursor], ")")) continue;
+		++cursor;
+		if (nested) {
+			if (cursor >= tokens.size() || !Matches(tokens[cursor], ")")) continue;
+			++cursor;
+		}
+		const size_t end_token = cursor - 1;
+		replacements.push_back(
+			{tokens[i].begin, tokens[end_token].end,
+			 "atomicAdd(&" + target + ", " + workgroup_atomics.at(target) + ")"});
+		i = end_token;
+	}
+	if (replacements.empty()) return code;
+	std::string repaired;
+	repaired.reserve(code.size());
+	size_t at = 0;
+	for (const ShaderReplacement& replacement : replacements) {
+		if (replacement.begin < at) continue;
+		repaired.append(code, at, replacement.begin - at);
+		repaired += replacement.text;
+		at = replacement.end;
+	}
+	repaired.append(code, at, code.size() - at);
 	return repaired;
 }
 

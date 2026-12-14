@@ -177,11 +177,55 @@ int main(int argc, char** argv) {
 			std::fprintf(stderr, "MoltenVK shader repair changed unexpected text:\n%s\n", repaired.c_str());
 			return 1;
 		}
-		for (const char* vendor : {"", "amd", "intel", "arm", "samsung", "google", "Apple"}) {
-			if (RepairShaderForMoltenVk(vendor, shader) != shader) {
-				std::fprintf(
-					stderr, "MoltenVK shader repair changed a shader for vendor \"%s\"\n", vendor);
-				return 1;
+		const std::string varied =
+			"// var<workgroup> ghost: atomic<u32>; atomicLoad(&ghost);\n"
+			"/* var<workgroup> nested: atomic<i32>; /* atomicLoad(&nested); */ */\n"
+			"var < workgroup >\n"
+			"  counter : atomic < i32 > ;\n"
+			"var<workgroup> exact: atomic<u32>;\n"
+			"var<private> private_counter: atomic<u32>;\n"
+			"fn f() -> i32 {\n"
+			"  let p = & counter;\n"
+			"  let a = atomicLoad( ( & counter ) );\n"
+			"  let b = atomicLoad(p);\n"
+			"  let c = atomicLoad(& exact);\n"
+			"  let d = atomicLoad(& exact_more);\n"
+			"  let e = atomicLoad(& private_counter);\n"
+			"  let g = atomicLoad(& ghost);\n"
+			"  return a + b + c + d + e + g;\n"
+			"}\n";
+		const std::string varied_expected =
+			"// var<workgroup> ghost: atomic<u32>; atomicLoad(&ghost);\n"
+			"/* var<workgroup> nested: atomic<i32>; /* atomicLoad(&nested); */ */\n"
+			"var < workgroup >\n"
+			"  counter : atomic < i32 > ;\n"
+			"var<workgroup> exact: atomic<u32>;\n"
+			"var<private> private_counter: atomic<u32>;\n"
+			"fn f() -> i32 {\n"
+			"  let p = & counter;\n"
+			"  let a = atomicAdd(&counter, 0i);\n"
+			"  let b = atomicAdd(&counter, 0i);\n"
+			"  let c = atomicAdd(&exact, 0u);\n"
+			"  let d = atomicLoad(& exact_more);\n"
+			"  let e = atomicLoad(& private_counter);\n"
+			"  let g = atomicLoad(& ghost);\n"
+			"  return a + b + c + d + e + g;\n"
+			"}\n";
+		const std::string varied_repaired = RepairShaderForMoltenVk("apple", varied);
+		if (varied_repaired != varied_expected) {
+			std::fprintf(
+				stderr, "MoltenVK shader repair mishandled varied WGSL:\n%s\n",
+				varied_repaired.c_str());
+			return 1;
+		}
+		for (const std::string& text : {shader, varied}) {
+			for (const char* vendor : {"", "amd", "intel", "arm", "samsung", "google", "Apple"}) {
+				if (RepairShaderForMoltenVk(vendor, text) != text) {
+					std::fprintf(
+						stderr, "MoltenVK shader repair changed a shader for vendor \"%s\"\n",
+						vendor);
+					return 1;
+				}
 			}
 		}
 	}
