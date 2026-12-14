@@ -1411,7 +1411,6 @@ pub fn set_still_enabled(enabled: bool) {
 
 /// Says whether the page records its shader list: the frames then also ask for the pipelines that
 /// measured levels of detail fade with once the governor raises their threshold.
-#[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_lists_fades(lists);

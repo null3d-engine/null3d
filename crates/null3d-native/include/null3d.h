@@ -438,6 +438,12 @@ bool null3d_drawTablesRebuilt(void);
 void null3d_setStillEnabled(bool enabled);
 
 /**
+ * Says whether the page records its shader list: the frames then also ask for the pipelines that
+ * measured levels of detail fade with once the governor raises their threshold.
+ */
+void null3d_setListsFades(bool lists);
+
+/**
  * Draws the sky's volumetric clouds with the reference march while `on`, which a development
  * build's page switch asks for to measure the clouds against.
  */
@@ -2308,6 +2314,7 @@ uint32_t null3d_overlap(uint32_t kind, uint32_t layers);
 	X(patchRanges) \
 	X(drawTablesRebuilt) \
 	X(setStillEnabled) \
+	X(setListsFades) \
 	X(setCloudReference) \
 	X(frameRests) \
 	X(resetGpu) \

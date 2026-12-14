@@ -192,7 +192,7 @@ takes the parts that proved right, and does not import from the spikes.
 
 ## 4. The seam: one ABI, two bindings
 
-The engine's 321 calls are the public functions of `crates/null3d-engine/src/lib.rs`: scene calls,
+The engine's 322 calls are the public functions of `crates/null3d-engine/src/lib.rs`: scene calls,
 handles, addresses and frame steps. TypeScript calls them as `glue.*`. Nobody writes a binding by
 hand:
 

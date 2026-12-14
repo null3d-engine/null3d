@@ -57,6 +57,7 @@ const WEBGL2: CoreDevice = {
 	derivedCache: false,
 	occlusionBuffer: 0,
 	occlusionCheck: true,
+	recordsShaders: false,
 };
 
 /** A device on WebGPU, which culls in compute passes. */

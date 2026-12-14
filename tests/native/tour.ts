@@ -219,6 +219,17 @@ function gridMesh(stage: Stage, n: number, cards = false): { mesh: number; indic
 	return { mesh, indices };
 }
 
+/** Calls that work while the last error is clear, and the page's shader-list switch. */
+function basics(stage: Stage): void {
+	const { glue } = stage;
+	expect('engineVersion', glue.engineVersion());
+	glue.isThreadedBuild();
+	glue.lastErrorDetail(0);
+	glue.renderGraphMessage();
+	glue.setListsFades(true);
+	glue.setListsFades(false);
+}
+
 /** Meshes: their parts, levels, patches, trees, changes and end. */
 function meshes(stage: Stage): void {
 	const { glue } = stage;
@@ -1057,7 +1068,17 @@ export function limitTour(recorder: Recorder): void {
 
 /** Every part of the tour, on each way to draw, in one recording. */
 export function tour(recorder: Recorder): void {
-	const parts = { meshes, batches, textures, passes, lights, features, animations, queries };
+	const parts = {
+		basics,
+		meshes,
+		batches,
+		textures,
+		passes,
+		lights,
+		features,
+		animations,
+		queries,
+	};
 	const starts: Record<string, Start> = {
 		webgl2: { webgl2: true },
 		webgpu: { webgl2: false, antialias: 2 },

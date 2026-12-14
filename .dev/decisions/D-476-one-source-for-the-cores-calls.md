@@ -2,11 +2,11 @@
 
 Status: decided. Built: the shared engine crate, both bindings, the C header, the native heap and the Android link. Pending: the JavaScript binding over the C header. Task: A1 of the [native port plan](../native-port.md).
 
-Summary: The Rust signatures of the engine's 321 calls are the one source of the WebAssembly exports and of the C interface `null3d.h`. A native library keeps the core's memory in one reserved range of 4 GiB, which starts at a multiple of 4 GiB, so each address stays a 32-bit place in it.
+Summary: The Rust signatures of the engine's 322 calls are the one source of the WebAssembly exports and of the C interface `null3d.h`. A native library keeps the core's memory in one reserved range of 4 GiB, which starts at a multiple of 4 GiB, so each address stays a 32-bit place in it.
 
 ## Question
 
-TypeScript drives the core through 321 functions. Native apps need the same functions in C. What is the one source of both, and how does a 64-bit process keep the 32-bit addresses that the functions give?
+TypeScript drives the core through 322 functions. Native apps need the same functions in C. What is the one source of both, and how does a 64-bit process keep the 32-bit addresses that the functions give?
 
 ## Rule
 
@@ -17,7 +17,7 @@ TypeScript drives the core through 321 functions. Native apps need the same func
 
 ## Data
 
-The calls: 321 functions, counted by the generator in the engine's source, and by `WebAssembly.Module.exports` in both built cores. Their 586 arguments are 466 `u32`, 59 `bool`, 28 `f32`, 21 `f64`, 3 `i32`, 7 texts and 2 float arrays. Three give text, and 42 give an address. No call has a build condition of its own.
+The calls: 322 functions, counted by the generator in the engine's source, and by `WebAssembly.Module.exports` in both built cores. Their 587 arguments are 466 `u32`, 60 `bool`, 28 `f32`, 21 `f64`, 3 `i32`, 7 texts and 2 float arrays. Three give text, and 42 give an address. No call has a build condition of its own.
 
 | Measure | Before | With the shared crate and the native heap |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ The build stops, with the call's name, at a type that a binding cannot carry. It
 
 Rejected sources:
 
-- **A list in a file of its own, such as TOML.** It repeats 321 signatures that the compiler already checks, and each new call then changes two files.
+- **A list in a file of its own, such as TOML.** It repeats 322 signatures that the compiler already checks, and each new call then changes two files.
 - **wasm-bindgen's TypeScript declarations.** They call every number `number`, so a C header could not tell `u32` from `f32`.
 - **cbindgen.** It makes a header from `extern "C"` functions, which somebody must first write by hand.
 

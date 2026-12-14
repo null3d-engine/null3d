@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-bindings"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "syn 3.0.6",
 ]
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "null3d-engine"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "dlmalloc",
  "libc",
@@ -360,7 +360,7 @@ version = "0.2.15"
 
 [[package]]
 name = "null3d-native"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "libm",
  "null3d-bindings",
