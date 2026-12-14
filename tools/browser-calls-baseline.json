@@ -366,8 +366,7 @@
 		"clearTimeout": 2,
 		"FileSystemFileHandle": 1,
 		"navigator.storage": 1,
-		"setTimeout": 3,
-		"TextEncoder": 1
+		"setTimeout": 3
 	},
 	"packages/engine/src/scene/downloads.ts": {
 		"Blob": 1,

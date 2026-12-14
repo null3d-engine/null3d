@@ -12,8 +12,8 @@
 // Buffer views compressed with meshopt, and primitives compressed with Draco, decode through the
 // decoders that the caller passes in. The worker loads each decoder only for a file that needs it.
 //
-// The module imports only its sibling modules of the glTF worker and the plain-JS light-map
-// placement that the asset tool shares, so the worker's bundle holds no engine code.
+// The module imports its sibling modules of the glTF worker, the host text service and the
+// plain-JS light-map placement that the asset tool shares.
 
 import { needleLightMap } from '@null3d/baked-light/placement';
 import { utf8Decode } from '../host/services/text';

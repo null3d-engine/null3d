@@ -15,17 +15,33 @@ const SPECIAL_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'ftp', 'file']);
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const HEX = '0123456789ABCDEF';
 
+function stripTabsNewlines(value: string): string {
+	let out = '';
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code !== 0x09 && code !== 0x0a && code !== 0x0d) out += value[i];
+	}
+	return out;
+}
+
 function cleanUrlInput(value: string): string {
 	let start = 0;
 	let end = value.length;
 	while (start < end && value.charCodeAt(start) <= 0x20) start++;
 	while (end > start && value.charCodeAt(end - 1) <= 0x20) end--;
-	let out = '';
-	for (let i = start; i < end; i++) {
-		const code = value.charCodeAt(i);
-		if (code !== 0x09 && code !== 0x0a && code !== 0x0d) out += value[i];
+	return stripTabsNewlines(value.slice(start, end));
+}
+
+function parseUrlInput(input: string, baseText?: string): ParsedURL {
+	const text = cleanUrlInput(input);
+	const base = baseText === undefined ? undefined : cleanUrlInput(baseText);
+	if (SCHEME.test(text)) {
+		if (/^file:/i.test(text) && !/^file:\/\//i.test(text))
+			return resolveFileRelative(text.slice(5), base);
+		return parseAbsolute(text);
 	}
-	return out;
+	if (base !== undefined) return resolveRelative(text, base);
+	throw new TypeError(`Invalid URL: ${text}`);
 }
 
 function hexByte(byte: number): string {
@@ -548,14 +564,7 @@ export class HostURL {
 	private params: HostURLSearchParams;
 
 	constructor(input: string | URL | HostURL, base?: string | URL | HostURL) {
-		const text = cleanUrlInput(String(input));
-		const baseText = base === undefined ? undefined : cleanUrlInput(String(base));
-		if (SCHEME.test(text)) {
-			if (/^file:/i.test(text) && !/^file:\/\//i.test(text))
-				this.parts = resolveFileRelative(text.slice(5), baseText);
-			else this.parts = parseAbsolute(text);
-		} else if (baseText !== undefined) this.parts = resolveRelative(text, baseText);
-		else throw new TypeError(`Invalid URL: ${text}`);
+		this.parts = parseUrlInput(String(input), base === undefined ? undefined : String(base));
 		this.params = this.makeParams();
 	}
 
@@ -608,7 +617,10 @@ export class HostURL {
 	}
 
 	set pathname(value: string) {
-		this.parts.pathname = resolvePath(String(value), SPECIAL_SCHEMES.has(this.parts.scheme));
+		this.parts.pathname = resolvePath(
+			stripTabsNewlines(String(value)),
+			SPECIAL_SCHEMES.has(this.parts.scheme),
+		);
 	}
 
 	get search(): string {
@@ -616,7 +628,7 @@ export class HostURL {
 	}
 
 	set search(value: string) {
-		const text = String(value);
+		const text = stripTabsNewlines(String(value));
 		if (text === '') {
 			this.parts.search = '';
 		} else {
@@ -635,7 +647,7 @@ export class HostURL {
 	}
 
 	set hash(value: string) {
-		const text = String(value);
+		const text = stripTabsNewlines(String(value));
 		if (text === '') this.parts.hash = '';
 		else {
 			const fragment = text.startsWith('#') ? text.slice(1) : text;
@@ -648,7 +660,7 @@ export class HostURL {
 	}
 
 	set href(value: string) {
-		this.parts = parseAbsolute(String(value));
+		this.parts = parseUrlInput(String(value));
 		this.params = this.makeParams();
 	}
 

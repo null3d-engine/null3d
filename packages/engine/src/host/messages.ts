@@ -773,17 +773,52 @@ function channelRegistry(): ChannelRegistry {
 	return registry;
 }
 
-/** A BroadcastChannel among the channels of the current JavaScript context. */
-export class LocalBroadcastChannel implements HostBroadcastChannelLike {
+/** A BroadcastChannel with the behavior shared by the local and hooked implementations. */
+abstract class BaseBroadcastChannel implements HostBroadcastChannelLike {
 	readonly name: string;
 	onmessage: ((event: HostMessageEventLike) => void) | null = null;
 	onmessageerror: ((event: HostMessageEventLike) => void) | null = null;
-	private readonly listeners = new Set<(event: HostMessageEventLike) => void>();
-	private closed = false;
+	protected readonly listeners = new Set<(event: HostMessageEventLike) => void>();
+	protected closed = false;
+
+	protected constructor(name: string) {
+		this.name = String(name);
+	}
+
+	protected deliver(data: unknown): void {
+		if (this.closed) return;
+		const event = messageEvent(data);
+		this.onmessage?.(event);
+		for (const listener of [...this.listeners]) listener(event);
+	}
+
+	addEventListener(type: string, listener: (event: HostMessageEventLike) => void): void {
+		if (type !== 'message') return;
+		this.listeners.add(listener);
+	}
+
+	removeEventListener(type: string, listener: (event: HostMessageEventLike) => void): void {
+		if (type !== 'message') return;
+		this.listeners.delete(listener);
+	}
+
+	abstract postMessage(message: unknown): void;
+	abstract close(): void;
+}
+
+/** The BroadcastChannel hooks that the native host installs in a context. */
+export interface BroadcastHooks {
+	readonly broadcastOpen: (name: string, onMessage: (data: unknown) => void) => number;
+	readonly broadcastPost: (id: number, data: unknown) => void;
+	readonly broadcastClose: (id: number) => void;
+}
+
+/** A BroadcastChannel among the channels of the current JavaScript context. */
+export class LocalBroadcastChannel extends BaseBroadcastChannel {
 	private readonly runtime: MessageRuntime;
 
 	constructor(name: string, runtime: MessageRuntime) {
-		this.name = String(name);
+		super(name);
 		this.runtime = runtime;
 		const registry = channelRegistry();
 		let channels = registry.get(this.name);
@@ -816,30 +851,45 @@ export class LocalBroadcastChannel implements HostBroadcastChannelLike {
 		}
 	}
 
-	private deliver(data: unknown): void {
-		if (this.closed) return;
-		const event = messageEvent(data);
-		this.onmessage?.(event);
-		for (const listener of [...this.listeners]) listener(event);
-	}
-
 	close(): void {
 		if (this.closed) return;
+		this.closed = true;
 		const registry = channelRegistry();
 		const channels = registry.get(this.name);
 		if (channels === undefined) return;
 		channels.delete(this);
 		if (channels.size === 0) registry.delete(this.name);
 	}
+}
 
-	addEventListener(type: string, listener: (event: HostMessageEventLike) => void): void {
-		if (type !== 'message') return;
-		this.listeners.add(listener);
+/** A BroadcastChannel over the native host's cross-context broadcast hooks. */
+export class NativeBroadcastChannel extends BaseBroadcastChannel {
+	private readonly runtime: MessageRuntime;
+	private readonly id: number;
+
+	constructor(
+		name: string,
+		private readonly hooks: BroadcastHooks,
+		runtime: MessageRuntime,
+	) {
+		super(name);
+		this.runtime = runtime;
+		this.id = hooks.broadcastOpen(this.name, (data) => this.deliver(data));
 	}
 
-	removeEventListener(type: string, listener: (event: HostMessageEventLike) => void): void {
-		if (type !== 'message') return;
-		this.listeners.delete(listener);
+	postMessage(message: unknown): void {
+		if (this.closed) {
+			// A closed channel still clones its message in a browser, but delivers to nobody.
+			this.runtime.clone(message);
+			return;
+		}
+		this.hooks.broadcastPost(this.id, message);
+	}
+
+	close(): void {
+		if (this.closed) return;
+		this.closed = true;
+		this.hooks.broadcastClose(this.id);
 	}
 }
 

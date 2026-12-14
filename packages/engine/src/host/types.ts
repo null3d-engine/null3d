@@ -173,6 +173,9 @@ export interface NativeHostHooks {
 	terminateWorker?(id: number): void;
 	postToMain?(data: unknown, transfer?: HostTransferable[]): void;
 	setWorkerMessageHandler?(handler: (data: unknown) => void): void;
+	broadcastOpen?(name: string, onMessage: (data: unknown) => void): number;
+	broadcastPost?(id: number, data: unknown): void;
+	broadcastClose?(id: number): void;
 	createCanvasContext?(): NativeCanvasContextHooks;
 	setJobWorkersYielded?(yielded: boolean): boolean;
 	stopJobWorkersThroughControlBlock?(): boolean;

@@ -23,7 +23,7 @@
 // and a large model's arrays are copied once. A decode that meets another mark or layout, a cut
 // entry or an unknown tag is a miss.
 //
-// This module imports no engine module but types, so the worker that uses it holds no engine code.
+// This module imports only the host text service, the host types and engine types.
 
 import { utf8Encode } from '../host/services/text';
 import type { DerivedCache } from './derived-cache';

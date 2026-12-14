@@ -33,7 +33,10 @@
 // browser that never answers costs one wait per thread. Writes start after the call that asks for
 // them returns, and wait in memory up to a limit; a write past it is dropped.
 //
-// This module imports no engine module, so the loaders that use it keep it in their own files.
+// This module imports only the host text service and engine types, so the loaders that use it keep
+// it in their own files.
+
+import { utf8Encode } from '../host/services/text';
 
 /**
  * A namespace of the cache of derived data, which `assets.cache` gives: bytes by key, kept in the
@@ -214,11 +217,9 @@ export function checkOf(bytes: Uint8Array): number {
 	return hash >>> 0;
 }
 
-const encoder = new TextEncoder();
-
 /** The header of an entry of `bytes` under `key`, last used at `hour`. */
 export function entryHead(key: string, bytes: Uint8Array, hour: number): Uint8Array {
-	const name = encoder.encode(key);
+	const name = utf8Encode(key);
 	const head = new Uint8Array(HEAD_BYTES + name.length);
 	const words = new DataView(head.buffer);
 	words.setUint32(0, MARK, true);
@@ -241,7 +242,7 @@ export function readEntry(
 	if (file.length < HEAD_BYTES) return undefined;
 	const words = new DataView(file.buffer, file.byteOffset, HEAD_BYTES);
 	if (words.getUint32(0, true) !== MARK) return undefined;
-	const name = encoder.encode(key);
+	const name = utf8Encode(key);
 	const start = HEAD_BYTES + words.getUint32(16, true);
 	if (start !== HEAD_BYTES + name.length || file.length !== entrySize(words)) return undefined;
 	for (let k = 0; k < name.length; k++) if (file[HEAD_BYTES + k] !== name[k]) return undefined;

@@ -993,6 +993,63 @@ describe('native workers and messages', () => {
 		});
 	});
 
+	it('uses native broadcast hooks for cross-context channels', async () => {
+		const opened: { id: number; name: string; onMessage: (data: unknown) => void }[] = [];
+		const posts: [number, unknown][] = [];
+		const closed: number[] = [];
+		await withMock(
+			async (_mock, api) => {
+				const a = api.createBroadcastChannel('topic');
+				const b = api.createBroadcastChannel('topic');
+				expect(opened.map(({ id, name }) => ({ id, name }))).toEqual([
+					{ id: 1, name: 'topic' },
+					{ id: 2, name: 'topic' },
+				]);
+				const seenA: unknown[] = [];
+				const seenB: unknown[] = [];
+				a.onmessage = (event) => seenA.push(event.data);
+				b.onmessage = (event) => seenB.push(event.data);
+				a.postMessage({ n: 1 });
+				expect(posts).toEqual([[1, { n: 1 }]]);
+				opened[1]?.onMessage({ n: 1 });
+				expect(seenA).toEqual([]);
+				expect(seenB).toEqual([{ n: 1 }]);
+				const listenerSeen: unknown[] = [];
+				const listener = (event: { data?: unknown }) => listenerSeen.push(event.data);
+				b.addEventListener('message', listener as never);
+				opened[1]?.onMessage('both');
+				expect(seenB).toEqual([{ n: 1 }, 'both']);
+				expect(listenerSeen).toEqual(['both']);
+				b.removeEventListener('message', listener as never);
+				opened[1]?.onMessage('one');
+				expect(listenerSeen).toEqual(['both']);
+				expect(seenB).toEqual([{ n: 1 }, 'both', 'one']);
+				b.close();
+				b.close();
+				expect(closed).toEqual([2]);
+				opened[1]?.onMessage('after');
+				expect(seenB).toEqual([{ n: 1 }, 'both', 'one']);
+				expect(() => b.postMessage(() => {})).toThrow(/clon/i);
+				expect(() => b.postMessage('ignored')).not.toThrow();
+				a.close();
+				expect(closed).toEqual([2, 1]);
+			},
+			{
+				broadcastOpen(name, onMessage) {
+					const id = opened.length + 1;
+					opened.push({ id, name, onMessage });
+					return id;
+				},
+				broadcastPost(id, data) {
+					posts.push([id, data]);
+				},
+				broadcastClose(id) {
+					closed.push(id);
+				},
+			},
+		);
+	});
+
 	it('delivers BroadcastChannel messages to other channels of the same name only', async () => {
 		await withMock(async (mock, api) => {
 			const a = api.createBroadcastChannel('chan');
@@ -1330,6 +1387,46 @@ describe('native helper fidelity against browser classes', () => {
 			expect(ours.href).toBe('https://x/p?a%20b~#a%20b~');
 			ours.pathname = 'a b/é?x';
 			expect(ours.href).toBe('https://x/a%20b/%C3%A9%3Fx?a%20b~#a%20b~');
+
+			const setterCases: [string, string][] = [
+				['href', '  https://example.com/a  '],
+				['href', 'https://example.com/a\tb'],
+				['href', 'file:rel'],
+				['href', 'relative'],
+				['pathname', '/a b\tc\nd?e#f'],
+				['pathname', '  a b  '],
+				['search', '  ?a b\tc  '],
+				['search', '?a\nb'],
+				['search', '  '],
+				['hash', '  #a b\tc  '],
+				['hash', 'a\nb'],
+				['hash', '  '],
+			];
+			for (const [property, value] of setterCases) {
+				const mine = api.url('https://example.com/base/path?old#old') as unknown as HostURL;
+				const browser = new URL('https://example.com/base/path?old#old');
+				let mineError: unknown;
+				let browserError: unknown;
+				try {
+					(mine as unknown as Record<string, string>)[property] = value;
+				} catch (error) {
+					mineError = error;
+				}
+				try {
+					(browser as unknown as Record<string, string>)[property] = value;
+				} catch (error) {
+					browserError = error;
+				}
+				if (browserError !== undefined) {
+					expect(mineError, `${property}=${value}`).toBeInstanceOf(TypeError);
+					continue;
+				}
+				expect(mineError, `${property}=${value}`).toBeUndefined();
+				expect(mine.href, `${property}=${value}`).toBe(browser.href);
+				expect(mine.pathname, `${property}=${value}`).toBe(browser.pathname);
+				expect(mine.search, `${property}=${value}`).toBe(browser.search);
+				expect(mine.hash, `${property}=${value}`).toBe(browser.hash);
+			}
 
 			const paramStrings = [
 				"! +~*()'=",

@@ -23,6 +23,7 @@ import {
 	createLocalMessageChannel,
 	LocalBroadcastChannel,
 	type MessageRuntime,
+	NativeBroadcastChannel,
 	NativeWorker,
 	normalizeTransfer,
 } from './messages.ts';
@@ -514,6 +515,18 @@ export function createNativeHost(): Host {
 			return createLocalMessageChannel(runtime);
 		},
 		createBroadcastChannel(name: string) {
+			const hooks = requireNativeHostHooks();
+			const { broadcastOpen, broadcastPost, broadcastClose } = hooks;
+			if (
+				typeof broadcastOpen === 'function' &&
+				typeof broadcastPost === 'function' &&
+				typeof broadcastClose === 'function'
+			)
+				return new NativeBroadcastChannel(
+					name,
+					{ broadcastOpen, broadcastPost, broadcastClose },
+					runtime,
+				);
 			return new LocalBroadcastChannel(name, runtime);
 		},
 		workerPostMessage(message: unknown, transfer?: HostTransferOptions): void {
