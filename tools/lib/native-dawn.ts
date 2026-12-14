@@ -1,0 +1,135 @@
+// The pinned Dawn release that the shared host links for WebGPU: the binaries-158.1.0 archives
+// published by react-native-skia, the same release that the A0 spikes used. Archives download once
+// into a shared cache, every archive and library is verified by SHA-256, and the headers and
+// platform library extract under target/native-dawn, which git ignores.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { ndkTools } from '../build-native.ts';
+import { readZipEntries, readZipEntryBytes } from './native-16kb.ts';
+
+const REPO_ROOT = join(import.meta.dirname, '../..');
+
+/** The pinned Dawn release and the archives a native build uses. */
+export const DAWN = {
+	version: '158.1.0',
+	tag: 'binaries-158.1.0',
+	base_url: 'https://github.com/wcandillon/react-native-skia/releases/download/binaries-158.1.0',
+	headers: {
+		name: 'dawn-headers.zip',
+		sha256: '52306f91ada60f507924ae2b377423b4630ba2610f6921771026831d1dcd7ee6',
+	},
+	macos: {
+		name: 'dawn-apple-macos.zip',
+		sha256: '79f72607b6793e299fa6668c3c589f96f90f581b28a7782b6688239607facb9b',
+		library: 'libwebgpu_dawn.a',
+		library_sha256: 'e8a258afaabba308eda6e7913a0d165e95d63511f51a6b23ce68238c5c151fe6',
+	},
+	android: {
+		name: 'dawn-android-arm64-v8a.zip',
+		sha256: '9d6ba71daeb9b10b0209d542a0579bbb55dcf9be88af1792aaa5681b92860b94',
+		library: 'arm64-v8a/libwebgpu_dawn.so',
+		library_sha256: '261d75c1b1844d2650c8d97419da3a2da88fff7c9cfe59c0bd5bf2738b827e4a',
+	},
+} as const;
+
+export type DawnTarget = 'macos' | 'android';
+
+/** The NDK's shared C++ runtime, which the Dawn shared library requires on Android. */
+export const ANDROID_CXX_SHARED_SHA256 =
+	'ab4e6c71b96b851de45a8a9bd86369e7dbc2130a44b3b4520564be94847910f2';
+
+export function androidCxxShared(): { path: string; sha256: string } {
+	const path = join(ndkTools(), '../sysroot/usr/lib/aarch64-linux-android/libc++_shared.so');
+	if (!existsSync(path)) throw new Error(`missing the NDK shared C++ runtime: ${path}`);
+	return { path, sha256: ANDROID_CXX_SHARED_SHA256 };
+}
+
+export interface DawnBuild {
+	readonly target: DawnTarget;
+	readonly include_dir: string;
+	readonly library: string;
+	readonly library_sha256: string;
+	readonly archive: string;
+	readonly archive_sha256: string;
+}
+
+/** The folder that holds the downloaded archives, shared with the A0 spikes by default. */
+function archiveCache(): string {
+	const configured = process.env.NULL3D_DAWN_CACHE ?? process.env.H2_DAWN_CACHE;
+	if (configured) return configured;
+	return join(homedir(), 'Library/Caches/h2-dawn', DAWN.tag);
+}
+
+function sha256(bytes: Uint8Array): string {
+	return createHash('sha256')
+		.update(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+		.digest('hex');
+}
+
+async function verifiedArchive(name: string, expected: string): Promise<string> {
+	const folder = archiveCache();
+	mkdirSync(folder, { recursive: true });
+	const archive = join(folder, name);
+	if (existsSync(archive) && sha256(readFileSync(archive)) === expected) return archive;
+	const url = `${DAWN.base_url}/${name}`;
+	const response = await fetch(url, { redirect: 'follow' });
+	if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+	const bytes = new Uint8Array(await response.arrayBuffer());
+	const actual = sha256(bytes);
+	if (actual !== expected) {
+		throw new Error(`${name}: SHA-256 ${actual}, expected ${expected}`);
+	}
+	const temporary = `${archive}.download`;
+	writeFileSync(temporary, bytes);
+	renameSync(temporary, archive);
+	return archive;
+}
+
+function extract(archive: string, into: string): void {
+	const bytes = readFileSync(archive);
+	for (const entry of readZipEntries(bytes)) {
+		if (entry.name.endsWith('/')) continue;
+		if (entry.name.startsWith('/') || entry.name.split('/').includes('..')) {
+			throw new Error(`Dawn archive entry names an unsafe path: ${entry.name}`);
+		}
+		const out = join(into, entry.name);
+		mkdirSync(dirname(out), { recursive: true });
+		writeFileSync(out, readZipEntryBytes(bytes, entry));
+	}
+}
+
+/** Downloads, verifies and extracts the pinned Dawn headers and library for one platform. */
+export async function prepareDawn(target: DawnTarget = 'macos'): Promise<DawnBuild> {
+	const platform = DAWN[target];
+	const headers = await verifiedArchive(DAWN.headers.name, DAWN.headers.sha256);
+	const libraryArchive = await verifiedArchive(platform.name, platform.sha256);
+	const out = join(REPO_ROOT, 'target/native-dawn', target);
+	const marker = join(out, '.verified');
+	const expected = `${DAWN.headers.sha256}:${platform.sha256}`;
+	const library = join(out, platform.library);
+	if (
+		!existsSync(marker) ||
+		readFileSync(marker, 'utf8').trim() !== expected ||
+		!existsSync(library)
+	) {
+		rmSync(out, { recursive: true, force: true });
+		mkdirSync(out, { recursive: true });
+		extract(headers, out);
+		extract(libraryArchive, out);
+		writeFileSync(marker, `${expected}\n`);
+	}
+	const actual = sha256(readFileSync(library));
+	if (actual !== platform.library_sha256) {
+		throw new Error(`${library}: SHA-256 ${actual}, expected ${platform.library_sha256}`);
+	}
+	return {
+		target,
+		include_dir: join(out, 'include'),
+		library,
+		library_sha256: platform.library_sha256,
+		archive: libraryArchive,
+		archive_sha256: platform.sha256,
+	};
+}

@@ -40,6 +40,7 @@ public:
 	void ReleaseSurface() override;
 	bool CurrentSurface(SurfaceConfiguration* config) const override;
 	SurfaceHandle NativeSurfaceHandle() const override;
+	WGPUSurface CreateDawnSurface(WGPUInstance instance) override;
 
 	double DisplayIntervalMs() const override;
 	ThermalState Thermal() const override;

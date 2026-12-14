@@ -1,5 +1,7 @@
 #pragma once
 
+#include <webgpu/webgpu.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -177,6 +179,13 @@ public:
 	virtual void ReleaseSurface() = 0;
 	virtual bool CurrentSurface(SurfaceConfiguration* config) const = 0;
 	virtual SurfaceHandle NativeSurfaceHandle() const { return {}; }
+	// Graphics: creates the Dawn surface for the platform's current native surface, or null when
+	// the platform has no window (the headless host) or no surface is attached. The caller owns
+	// the returned surface and releases it.
+	virtual WGPUSurface CreateDawnSurface(WGPUInstance instance) {
+		(void)instance;
+		return nullptr;
+	}
 
 	// Frame clock: draw at the display's rate, pause it with lifecycle, and report thermal state.
 	virtual double DisplayIntervalMs() const = 0;

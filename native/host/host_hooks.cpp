@@ -42,6 +42,7 @@ constexpr const char* kHelperScript = R"JS((function () {
     mapSet: function (map, key, value) { map.set(key, value); },
     setValues: function (set) { return Array.from(set.values()); },
     newSet: function () { return new Set(); },
+    newSetFromArray: function (values) { return new Set(values); },
     setAdd: function (set, value) { set.add(value); },
     regexpInfo: function (value) { return [value.source, value.flags]; },
     errorInfo: function (value) { return [value.name, value.message, value.stack]; },
@@ -82,6 +83,23 @@ constexpr const char* kHelperScript = R"JS((function () {
     makeBigInt: function (text) { return BigInt(text); },
     queueMicrotask: function (callback) { Promise.resolve().then(callback); },
     copyBuffer: function (buffer) { return buffer.slice(0); },
+    sourceElementSize: function (value) {
+      if (value && typeof value === 'object' && ArrayBuffer.isView(value) &&
+          typeof value.BYTES_PER_ELEMENT === 'number') {
+        return value.BYTES_PER_ELEMENT;
+      }
+      return 1;
+    },
+    copyBytes: function (value) {
+      if (value instanceof ArrayBuffer) return value.slice(0);
+      if (ArrayBuffer.isView(value)) {
+        return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+      }
+      if (typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer) {
+        return new Uint8Array(value).slice().buffer;
+      }
+      return null;
+    },
     detachMove: function (buffer) { return buffer.transfer(); }
   };
 })())JS";

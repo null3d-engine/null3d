@@ -12,6 +12,15 @@ def jscDir = providers.gradleProperty('null3dJscDir')
 def decodersLib = providers.gradleProperty('null3dDecodersLib')
         .map { file(it) }
         .orElse(file("${repoRoot}/target/native-decoders/build/android/libnull3d_decoders.a"))
+def dawnLib = providers.gradleProperty('null3dDawnLib')
+        .map { file(it) }
+        .orElse(file("${repoRoot}/target/native-dawn/android/arm64-v8a/libwebgpu_dawn.so"))
+def dawnInclude = providers.gradleProperty('null3dDawnInclude')
+        .map { file(it) }
+        .orElse(file("${repoRoot}/target/native-dawn/android/include"))
+def cxxSharedLib = providers.gradleProperty('null3dCxxSharedLib')
+        .map { file(it) }
+        .getOrNull() ?: file("${android.ndkDirectory}/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so")
 
 def generatedJniLibs = layout.buildDirectory.dir('generated/jniLibs')
 
@@ -28,11 +37,22 @@ def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
         if (!decodersLib.get().isFile()) {
             throw new GradleException("missing ${decodersLib.get()}; run bun tools/native/build-decoders.ts --android")
         }
+        if (!dawnLib.get().isFile()) {
+            throw new GradleException("missing ${dawnLib.get()}; run bun tools/native/build-android-lib.ts")
+        }
+        if (!dawnInclude.get().isDirectory()) {
+            throw new GradleException("missing ${dawnInclude.get()}; run bun tools/native/build-android-lib.ts")
+        }
+        if (!cxxSharedLib.isFile()) {
+            throw new GradleException("missing ${cxxSharedLib}; run bun tools/native/build-android-lib.ts")
+        }
     }
     from(null3dNativeLib) {
         rename { 'libnull3d_native.so' }
     }
     from(jscLib)
+    from(dawnLib)
+    from(cxxSharedLib)
     into(generatedJniLibs.map { it.dir('arm64-v8a') })
 }
 
@@ -62,7 +82,9 @@ android {
                     "-DNULL3D_NATIVE_LIB=${null3dNativeLib.get().absolutePath}", \
                     "-DNULL3D_JSC_DIR=${jscDir.get().absolutePath}", \
                     "-DNULL3D_DECODERS_LIB=${decodersLib.get().absolutePath}", \
-                    '-DANDROID_STL=c++_static'
+                    "-DNULL3D_DAWN_LIB=${dawnLib.get().absolutePath}", \
+                    "-DNULL3D_DAWN_INCLUDE=${dawnInclude.get().absolutePath}", \
+                    '-DANDROID_STL=c++_shared'
                 cppFlags '-std=c++20 -O2'
             }
         }

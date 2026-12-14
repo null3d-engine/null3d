@@ -144,3 +144,39 @@ check(hooks.setJobWorkersYielded(false) === true, 'the yield release hook failed
 
 globalThis.__smokeCapacity = capacity;
 globalThis.__smokeMemoryBytes = memory.buffer.byteLength;
+
+globalThis.__smokeGpuError = '';
+globalThis.__smokeGpuReady = false;
+(async () => {
+	try {
+		const gpu = hooks.gpu;
+		if (!gpu || typeof gpu.requestAdapter !== 'function') {
+			throw new Error('the WebGPU hook is missing');
+		}
+		if (globalThis.navigator?.gpu !== gpu) {
+			throw new Error('navigator.gpu is not the WebGPU hook');
+		}
+		const adapter = await gpu.requestAdapter({ featureLevel: 'compatibility' });
+		if (!adapter) throw new Error('no WebGPU adapter');
+		const device = await adapter.requestDevice();
+		if (!device.queue || typeof device.queue.writeBuffer !== 'function') {
+			throw new Error('the WebGPU queue is missing');
+		}
+		const buffer = device.createBuffer({
+			size: 16,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		device.queue.writeBuffer(buffer, 0, new Uint32Array([11, 22, 33, 44]));
+		await buffer.mapAsync(GPUMapMode.READ);
+		const words = new Uint32Array(buffer.getMappedRange());
+		if (words[0] !== 11 || words[1] !== 22 || words[2] !== 33 || words[3] !== 44) {
+			throw new Error('the WebGPU readback differs');
+		}
+		buffer.unmap();
+		buffer.destroy();
+		device.destroy();
+		globalThis.__smokeGpuReady = true;
+	} catch (error) {
+		globalThis.__smokeGpuError = String(error);
+	}
+})();

@@ -16,6 +16,7 @@ import {
 	readZipEntries,
 	readZipEntryBytes,
 } from '../lib/native-16kb';
+import { androidCxxShared, prepareDawn } from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
@@ -26,7 +27,13 @@ const JSC_LIB = join(JSC_DIR, 'jniLibs/arm64-v8a/libjsc.so');
 const JSC_SHA256 = 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862';
 const AAR = join(ANDROID, 'lib/build/outputs/aar/lib-debug.aar');
 const APK = join(ANDROID, 'app/build/outputs/apk/debug/app-debug.apk');
-const REQUIRED_LIBRARIES = ['libnative_host.so', 'libjsc.so', 'libnull3d_native.so'];
+const REQUIRED_LIBRARIES = [
+	'libnative_host.so',
+	'libjsc.so',
+	'libnull3d_native.so',
+	'libwebgpu_dawn.so',
+	'libc++_shared.so',
+];
 
 function requireFile(path: string, message: string): void {
 	if (!existsSync(path)) throw new Error(`${message}: ${path}`);
@@ -54,6 +61,14 @@ const native = await buildNative({ android: true });
 console.log(`core library: ${native.path}`);
 const decoders = await buildNativeDecoders({ target: 'android' });
 console.log(`decoder library: ${decoders.library}`);
+const dawn = await prepareDawn('android');
+console.log(`dawn library: ${dawn.library}`);
+const cxxShared = androidCxxShared();
+if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
+	throw new Error(
+		`${cxxShared.path} has SHA-256 ${hashBytes(readFileSync(cxxShared.path))}, expected the NDK runtime ${cxxShared.sha256}`,
+	);
+}
 
 await run([
 	join(ANDROID, 'gradlew'),
@@ -63,6 +78,9 @@ await run([
 	`-Pnull3dJscDir=${JSC_DIR}`,
 	`-Pnull3dNativeLib=${native.path}`,
 	`-Pnull3dDecodersLib=${decoders.library}`,
+	`-Pnull3dDawnLib=${dawn.library}`,
+	`-Pnull3dDawnInclude=${dawn.include_dir}`,
+	`-Pnull3dCxxSharedLib=${cxxShared.path}`,
 	':lib:assembleDebug',
 	':app:assembleDebug',
 ]);
@@ -86,6 +104,11 @@ for (const entry of readZipEntries(aarBytes)) {
 			`the AAR's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
 		);
 	}
+	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
+		throw new Error(
+			`the AAR's libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
+		);
+	}
 	aarLibraries.set(name, hash);
 }
 for (const name of REQUIRED_LIBRARIES) {
@@ -106,6 +129,11 @@ for (const entry of apkEntries) {
 	if (name === 'libjsc.so' && hash !== JSC_SHA256) {
 		throw new Error(
 			`the APK's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
+		);
+	}
+	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
+		throw new Error(
+			`the APK's libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
 		);
 	}
 	const packaged = aarLibraries.get(name);

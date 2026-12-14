@@ -112,7 +112,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokeMicrotask === true && globalThis.__smokeTimer === true && "
                             + "globalThis.__smokeFrame === true && globalThis.__smokeWorkerReady === true && "
-                            + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4'",
+                            + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4' && "
+                            + "globalThis.__smokeGpuReady === true",
                     3000);
 
             host.sendInput(2, 12.5f, 34.5f, 1, 2, 3, 4, 5);
@@ -163,6 +164,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         String error = "pending";
         final String script =
                 "if (globalThis.__smokeWorkerError) throw new Error(globalThis.__smokeWorkerError);\n"
+                        + "if (globalThis.__smokeGpuError) throw new Error(globalThis.__smokeGpuError);\n"
                         + "if (!(" + condition + ")) throw new Error('pending');";
         while (System.currentTimeMillis() < deadline) {
             error = host.runScript(script, "smoke-wait.js");

@@ -1031,6 +1031,236 @@ async function runHostHookTests() {
 	host.terminateWorker(delayed.id);
 	host.terminateWorker(failing.id);
 	expectThrow(() => host.postToWorker(worker.id, { value: 1 }), Error, 'not running');
+	await runWebGpuTests();
+}
+
+async function runWebGpuTests() {
+	const hooks = globalThis.__null3dHost;
+	const gpu = hooks.gpu;
+	check(gpu !== null && typeof gpu === 'object', 'the WebGPU hook object is missing');
+	check(globalThis.navigator?.gpu === gpu, 'navigator.gpu is not the WebGPU hook object');
+	check(typeof gpu.requestAdapter === 'function', 'requestAdapter is not a function');
+	check(
+		typeof gpu.getPreferredCanvasFormat === 'function',
+		'getPreferredCanvasFormat is not a function',
+	);
+	check(gpu.wgslLanguageFeatures instanceof Set, 'wgslLanguageFeatures is not a Set');
+	check(gpu.wgslLanguageFeatures.size === 0, 'wgslLanguageFeatures is not empty');
+	check(gpu.getPreferredCanvasFormat() === 'rgba8unorm', 'preferred canvas format differs');
+	check(GPUBufferUsage.MAP_READ === 1 && GPUBufferUsage.COPY_DST === 8, 'GPUBufferUsage differs');
+	check(GPUTextureUsage.RENDER_ATTACHMENT === 16, 'GPUTextureUsage differs');
+	check(GPUShaderStage.FRAGMENT === 2, 'GPUShaderStage differs');
+	check(GPUMapMode.READ === 1 && GPUMapMode.WRITE === 2, 'GPUMapMode differs');
+
+	const badLevel = await gpu.requestAdapter({ featureLevel: 'bogus' }).then(
+		() => null,
+		(error) => error,
+	);
+	check(badLevel instanceof TypeError, 'an unknown feature level did not reject with TypeError');
+
+	const adapter = await gpu.requestAdapter({
+		featureLevel: 'compatibility',
+		powerPreference: 'high-performance',
+	});
+	check(adapter !== null && typeof adapter === 'object', 'no WebGPU adapter');
+	check(adapter.features instanceof Set, 'adapter.features is not a Set');
+	check([...adapter.features].length > 0, 'the adapter reports no features');
+	check(
+		[...adapter.features].every((name) => typeof name === 'string'),
+		'adapter feature names are not strings',
+	);
+	check(adapter.limits.maxBufferSize > 0, 'adapter maxBufferSize is not positive');
+	check(adapter.limits.maxTextureDimension2D > 0, 'adapter maxTextureDimension2D is not positive');
+	check(adapter.limits.maxBindGroups >= 4, 'adapter maxBindGroups is below four');
+	check(typeof adapter.info.vendor === 'string', 'adapter info vendor is not a string');
+	check(typeof adapter.info.architecture === 'string', 'adapter info architecture is not a string');
+	check(typeof adapter.info.device === 'string', 'adapter info device is not a string');
+	check(typeof adapter.info.description === 'string', 'adapter info description is not a string');
+
+	const badFeature = await adapter.requestDevice({ requiredFeatures: ['not-a-feature'] }).then(
+		() => null,
+		(error) => error,
+	);
+	check(
+		badFeature instanceof TypeError,
+		'an unknown required feature did not reject with TypeError',
+	);
+
+	const device = await adapter.requestDevice({
+		requiredLimits: { maxBufferSize: 1024 * 1024, maxStorageBufferBindingSize: 1024 * 1024 },
+	});
+	check(device !== null && typeof device === 'object', 'no WebGPU device');
+	check(
+		device.queue !== null && typeof device.queue.writeBuffer === 'function',
+		'the queue is missing',
+	);
+	check(device.features instanceof Set && device.features.size > 0, 'device.features is empty');
+	check(device.limits.maxBufferSize >= 1024 * 1024, 'device maxBufferSize is too small');
+
+	const readBuffer = device.createBuffer({
+		label: 'read buffer',
+		size: 16,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	check(readBuffer.size === 16, 'buffer.size differs');
+	check(readBuffer.label === 'read buffer', 'buffer.label differs');
+	check(
+		readBuffer.usage === (GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ),
+		'buffer.usage differs',
+	);
+	let unmapped = false;
+	try {
+		readBuffer.getMappedRange();
+	} catch {
+		unmapped = true;
+	}
+	check(unmapped, 'getMappedRange worked before mapping');
+	device.queue.writeBuffer(readBuffer, 0, new Uint32Array([7, 8, 9, 10]));
+	await readBuffer.mapAsync(GPUMapMode.READ);
+	const mapped = readBuffer.getMappedRange();
+	check(mapped instanceof ArrayBuffer && mapped.byteLength === 16, 'mapped range size differs');
+	const words = new Uint32Array(mapped);
+	check(
+		words[0] === 7 && words[1] === 8 && words[2] === 9 && words[3] === 10,
+		'mapped words differ',
+	);
+	readBuffer.unmap();
+	readBuffer.destroy();
+	const destroyedMap = await readBuffer.mapAsync(GPUMapMode.READ).then(
+		() => null,
+		(error) => error,
+	);
+	check(destroyedMap instanceof Error, 'mapping a destroyed buffer did not reject');
+
+	const sliceBuffer = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	device.queue.writeBuffer(sliceBuffer, 4, new Uint32Array([10, 20, 30, 40]), 1, 2);
+	await sliceBuffer.mapAsync(GPUMapMode.READ);
+	const sliceWords = new Uint32Array(sliceBuffer.getMappedRange());
+	check(
+		sliceWords[0] === 0 && sliceWords[1] === 20 && sliceWords[2] === 30 && sliceWords[3] === 0,
+		'typed-array element offsets were not applied',
+	);
+	sliceBuffer.unmap();
+	sliceBuffer.destroy();
+
+	const partial = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	device.queue.writeBuffer(partial, 0, new Uint32Array([1, 2, 3, 4]));
+	await partial.mapAsync(GPUMapMode.READ, 8, 8);
+	const partialWords = new Uint32Array(partial.getMappedRange(8, 8));
+	check(partialWords[0] === 3 && partialWords[1] === 4, 'partial mapped range differs');
+	partial.unmap();
+	partial.destroy();
+
+	const staging = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.MAP_WRITE | GPUBufferUsage.COPY_SRC,
+		mappedAtCreation: true,
+	});
+	const stagingRange = staging.getMappedRange();
+	check(
+		stagingRange instanceof ArrayBuffer && stagingRange.byteLength === 16,
+		'staging range differs',
+	);
+	new Uint8Array(stagingRange).set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+	staging.unmap();
+	staging.destroy();
+
+	const texture = device.createTexture({
+		label: 'test texture',
+		size: [4, 2, 1],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+	});
+	check(texture.width === 4 && texture.height === 2, 'texture size differs');
+	check(texture.depthOrArrayLayers === 1, 'texture depthOrArrayLayers differs');
+	check(texture.format === 'rgba8unorm', 'texture format differs');
+	check(texture.mipLevelCount === 1 && texture.sampleCount === 1, 'texture counts differ');
+	check(texture.dimension === '2d', 'texture dimension differs');
+	const view = texture.createView({ label: 'test view', dimension: '2d' });
+	check(view !== null && typeof view === 'object', 'texture.createView returned no view');
+	texture.destroy();
+
+	const shader = device.createShaderModule({
+		label: 'test shader',
+		code: `@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+			var points = array<vec2f, 3>(vec2f(0.0, 0.5), vec2f(-0.5, -0.5), vec2f(0.5, -0.5));
+			return vec4f(points[index], 0.0, 1.0);
+		}
+		@fragment fn fs() -> @location(0) vec4f {
+			return vec4f(1.0, 0.0, 0.0, 1.0);
+		}`,
+	});
+	check(shader.label === 'test shader', 'shader.label differs');
+	const pipeline = await device.createRenderPipelineAsync({
+		label: 'test pipeline',
+		layout: 'auto',
+		vertex: { module: shader, entryPoint: 'vs' },
+		fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+		primitive: { topology: 'triangle-list', cullMode: 'none' },
+	});
+	check(pipeline.label === 'test pipeline', 'pipeline.label differs');
+	const syncPipeline = device.createRenderPipeline({
+		label: 'sync pipeline',
+		layout: 'auto',
+		vertex: { module: shader, entryPoint: 'vs' },
+		fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
+	check(syncPipeline.label === 'sync pipeline', 'sync pipeline.label differs');
+	const badPipeline = await device
+		.createRenderPipelineAsync({
+			layout: 'auto',
+			vertex: { module: shader, entryPoint: 'missing_vertex' },
+			fragment: { module: shader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+		})
+		.then(
+			() => null,
+			(error) => error,
+		);
+	check(badPipeline instanceof Error, 'an invalid pipeline did not reject');
+	check(badPipeline.name === 'GPUPipelineError', 'pipeline rejection is not a GPUPipelineError');
+	check(badPipeline.reason === 'validation', 'pipeline rejection reason differs');
+
+	const errorPromise = new Promise((resolve) => {
+		device.onuncapturederror = (event) => resolve(event.error);
+	});
+	check(typeof device.onuncapturederror === 'function', 'onuncapturederror getter differs');
+	const invalid = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST });
+	invalid.destroy();
+	device.queue.writeBuffer(invalid, 0, new Uint8Array(4));
+	const uncaptured = await Promise.race([
+		errorPromise,
+		new Promise((resolve) => hooks.setTimeout(resolve, 2000)).then(() => {
+			throw new Error('no uncaptured device error arrived');
+		}),
+	]);
+	check(uncaptured instanceof Error, 'the uncaptured error event holds no Error');
+	check(
+		typeof uncaptured.message === 'string' && uncaptured.message.length > 0,
+		'uncaptured error message is empty',
+	);
+	check(uncaptured.name.startsWith('GPU'), 'uncaptured error name differs');
+	device.onuncapturederror = null;
+	check(device.onuncapturederror === null, 'onuncapturederror null setter differs');
+
+	const adapter2 = await gpu.requestAdapter({ featureLevel: 'compatibility' });
+	const device2 = await adapter2.requestDevice();
+	const lostInfo = device2.lost.then((info) => info);
+	check(device2.lost instanceof Promise, 'device.lost is not a Promise');
+	device2.destroy();
+	const lost = await lostInfo;
+	check(lost.reason === 'destroyed', 'device.lost reason differs');
+	check(
+		typeof lost.message === 'string' && lost.message.length > 0,
+		'device.lost message is empty',
+	);
+
+	device.destroy();
 }
 
 globalThis.__startHostHookTests = () => {

@@ -6,6 +6,8 @@
 #include "jsc_glue.h"
 #include "null3d.h"
 #include "text.h"
+#include "webgpu/webgpu_bridge.h"
+#include "webgpu/webgpu_js.h"
 
 #include <algorithm>
 #include <chrono>
@@ -153,6 +155,7 @@ Host::~Host() {
 		main_loop_->Stop();
 		main_loop_.reset();
 	}
+	webgpu_.reset();
 	frame_hub_.reset();
 	memory_.reset();
 	memory_object_ = nullptr;
@@ -239,6 +242,15 @@ bool Host::Initialize(std::string* error) {
 		if (!InstallWorkerMainHooks(loop, controls, &exception)) {
 			return fail("cannot bind the worker controls: " + JsExceptionText(context, exception));
 		}
+		webgpu_ = std::make_shared<webgpu::Bridge>(platform_);
+		std::string webgpu_error;
+		if (!webgpu_->Initialize(&webgpu_error)) {
+			return fail("cannot initialize WebGPU: " + webgpu_error);
+		}
+		exception = nullptr;
+		if (!InstallWebGpuHooks(loop, controls, webgpu_, &exception)) {
+			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
+		}
 		if (!SetJsProperty(context, global, "__null3dHost", controls, &exception)) {
 			return fail("cannot bind the native host controls: " + JsExceptionText(context, exception));
 		}
@@ -249,6 +261,7 @@ bool Host::Initialize(std::string* error) {
 	if (!main_loop_->Start(std::move(setup), &start_error)) {
 		frame_hub_->Close();
 		platform_.SetFrameCallback(nullptr);
+		webgpu_.reset();
 		main_loop_.reset();
 		frame_hub_.reset();
 		ClearHostPointer(this);
@@ -269,6 +282,7 @@ void Host::RequestPlatformFrame() {
 
 void Host::CleanupMainJs() {
 	ShutdownWorkersOnMainThread();
+	if (webgpu_) webgpu_->Stop();
 	if (core_host_set_) {
 		const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);
 		StopJobWorkers();

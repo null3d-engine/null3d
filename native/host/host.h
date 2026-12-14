@@ -18,6 +18,10 @@
 
 namespace null3d::host {
 
+namespace webgpu {
+class Bridge;
+}
+
 class EventLoop;
 class FrameHub;
 struct SerializedMessage;
@@ -155,6 +159,7 @@ private:
 	JSObjectRef glue_object_ = nullptr;
 	JSObjectRef memory_object_ = nullptr;
 	std::unique_ptr<MemoryBridge> memory_;
+	std::shared_ptr<webgpu::Bridge> webgpu_;
 	size_t glue_function_count_ = 0;
 	bool core_host_set_ = false;
 	std::atomic<bool> engine_active_{false};

@@ -205,6 +205,18 @@ SurfaceHandle AndroidPlatform::NativeSurfaceHandle() const {
 	return SurfaceHandle{SurfaceHandleKind::NativeWindow, static_cast<void*>(surface_window_)};
 }
 
+WGPUSurface AndroidPlatform::CreateDawnSurface(WGPUInstance instance) {
+	if (instance == nullptr) return nullptr;
+	std::lock_guard<std::mutex> lock(surface_mutex_);
+	if (surface_window_ == nullptr) return nullptr;
+	WGPUSurfaceSourceAndroidNativeWindow source = WGPU_SURFACE_SOURCE_ANDROID_NATIVE_WINDOW_INIT;
+	source.window = static_cast<void*>(surface_window_);
+	WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
+	descriptor.label = WGPUStringView{"null3d surface", 14};
+	descriptor.nextInChain = &source.chain;
+	return wgpuInstanceCreateSurface(instance, &descriptor);
+}
+
 double AndroidPlatform::DisplayIntervalMs() const {
 	return display_interval_ms_.load(std::memory_order_relaxed);
 }
