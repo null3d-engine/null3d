@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildNative, run } from '../build-native';
+import { type AndroidAbi, buildNative, parseAndroidAbi, run } from '../build-native';
 import {
 	checkLibraryPageSize,
 	findZipalign,
@@ -26,8 +26,15 @@ const ANDROID = join(ROOT, 'platforms/android');
 const WITH_LIVE = process.argv.includes('--live');
 const LIVE_APK = join(ANDROID, 'live/build/outputs/apk/debug/live-debug.apk');
 const JSC_DIR = join(ROOT, 'bench/native-h2/jsc-choice/engines/webkit2545');
-const JSC_LIB = join(JSC_DIR, 'jniLibs/arm64-v8a/libjsc.so');
-const JSC_SHA256 = 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862';
+const JSC_SHA256: Readonly<Record<AndroidAbi, string>> = {
+	'arm64-v8a': 'f62746b72b84d5dfae36ff6c3e0db945cb863e5c87dbee0c3866d1bfb1410862',
+	x86_64: '43043ae957136bb3ead7fc313b4b11c18dd205472082262ee48eb2290474af36',
+};
+const abiFlag = process.argv.indexOf('--abi');
+if (abiFlag !== -1 && process.argv[abiFlag + 1] === undefined)
+	throw new Error('--abi needs an Android ABI');
+const ABI = parseAndroidAbi(abiFlag === -1 ? undefined : process.argv[abiFlag + 1]);
+const JSC_LIB = join(JSC_DIR, 'jniLibs', ABI, 'libjsc.so');
 const AAR = join(ANDROID, 'lib/build/outputs/aar/lib-debug.aar');
 const APK = join(ANDROID, 'app/build/outputs/apk/debug/app-debug.apk');
 const REQUIRED_LIBRARIES = [
@@ -54,21 +61,21 @@ if (!existsSync(JSC_LIB)) {
 	);
 }
 const digest = hashBytes(readFileSync(JSC_LIB));
-if (digest !== JSC_SHA256) {
+if (digest !== JSC_SHA256[ABI]) {
 	throw new Error(
-		`${JSC_LIB} has SHA-256 ${digest}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
+		`${JSC_LIB} has SHA-256 ${digest}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
 	);
 }
 
-const native = await buildNative({ android: true });
+const native = await buildNative({ android: true, abi: ABI });
 console.log(`core library: ${native.path}`);
-const decoders = await buildNativeDecoders({ target: 'android' });
+const decoders = await buildNativeDecoders({ target: 'android', abi: ABI });
 console.log(`decoder library: ${decoders.library}`);
-const dawn = await prepareDawn('android');
+const dawn = await prepareDawn('android', ABI);
 console.log(`dawn library: ${dawn.library}`);
-const dawnNoticesDir = join(ROOT, 'target/native-dawn/android/notices');
-const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir);
-const cxxShared = androidCxxShared();
+const dawnNoticesDir = join(ROOT, `target/native-dawn/android-${ABI}/notices`);
+const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
+const cxxShared = androidCxxShared(ABI);
 if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 	throw new Error(
 		`${cxxShared.path} has SHA-256 ${hashBytes(readFileSync(cxxShared.path))}, expected the NDK runtime ${cxxShared.sha256}`,
@@ -80,6 +87,7 @@ await run([
 	'--no-daemon',
 	'-p',
 	ANDROID,
+	`-Pnull3dAbi=${ABI}`,
 	`-Pnull3dJscDir=${JSC_DIR}`,
 	`-Pnull3dNativeLib=${native.path}`,
 	`-Pnull3dDecodersLib=${decoders.library}`,
@@ -108,9 +116,9 @@ for (const entry of aarEntries) {
 	checkLibraryPageSize(`AAR ${entry.name}`, bytes);
 	checkNoMachineFolders(bytes, remap.folders, `AAR ${entry.name}`);
 	const hash = hashBytes(bytes);
-	if (name === 'libjsc.so' && hash !== JSC_SHA256) {
+	if (name === 'libjsc.so' && hash !== JSC_SHA256[ABI]) {
 		throw new Error(
-			`the AAR's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
+			`the AAR's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
 		);
 	}
 	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
@@ -135,9 +143,9 @@ for (const entry of apkEntries) {
 	checkLibraryPageSize(`APK ${entry.name}`, bytes);
 	checkNoMachineFolders(bytes, remap.folders, `APK ${entry.name}`);
 	const hash = hashBytes(bytes);
-	if (name === 'libjsc.so' && hash !== JSC_SHA256) {
+	if (name === 'libjsc.so' && hash !== JSC_SHA256[ABI]) {
 		throw new Error(
-			`the APK's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256}`,
+			`the APK's libjsc.so has SHA-256 ${hash}, expected the pinned WebKitGTK 2.54.5 build ${JSC_SHA256[ABI]}`,
 		);
 	}
 	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {

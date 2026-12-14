@@ -2,6 +2,7 @@
 // crates/null3d-native/include/null3d.h. Run from the repository root:
 //   bun tools/build-native.ts             build for this computer
 //   bun tools/build-native.ts --android   build for 64-bit Arm Android devices, and check the library
+//   bun tools/build-native.ts --android --abi x86_64   build for 64-bit x86 Android devices
 //
 // The Android build needs the Rust target and the NDK that this file names. ANDROID_NDK_HOME gives
 // the NDK's folder where it lies outside the Android SDK.
@@ -21,7 +22,24 @@ export const NDK_VERSION = '28.2.13676358';
 /** The oldest Android version that runs the engine, as its API level. */
 const ANDROID_API = 29;
 
-const ANDROID_TARGET = 'aarch64-linux-android';
+/** The Android processor ABIs that the native builds support. */
+export const ANDROID_ABIS = ['arm64-v8a', 'x86_64'] as const;
+
+/** One Android processor ABI that the native builds support. */
+export type AndroidAbi = (typeof ANDROID_ABIS)[number];
+
+/** The Rust target for each Android ABI. */
+export const ANDROID_TARGETS: Readonly<Record<AndroidAbi, string>> = {
+	'arm64-v8a': 'aarch64-linux-android',
+	x86_64: 'x86_64-linux-android',
+};
+
+/** Reads an Android ABI from a command line or a property, with Arm as the default. */
+export function parseAndroidAbi(text: string | undefined = undefined): AndroidAbi {
+	if (text === undefined || text === '') return 'arm64-v8a';
+	if ((ANDROID_ABIS as readonly string[]).includes(text)) return text as AndroidAbi;
+	throw new Error(`unknown Android ABI ${text}; use ${ANDROID_ABIS.join(' or ')}`);
+}
 
 export interface NativeLibrary {
 	/** The library's file. */
@@ -74,16 +92,17 @@ export interface AndroidToolchain {
 	readonly target: string;
 }
 
-/** The NDK toolchain for 64-bit Arm Android. */
-export function androidToolchain(): AndroidToolchain {
+/** The NDK toolchain for one Android ABI. */
+export function androidToolchain(abi: AndroidAbi = 'arm64-v8a'): AndroidToolchain {
 	const tools = ndkTools();
-	const prefix = join(tools, `${ANDROID_TARGET}${ANDROID_API}-`);
+	const target = ANDROID_TARGETS[abi];
+	const prefix = join(tools, `${target}${ANDROID_API}-`);
 	return {
 		tools,
 		cxx: `${prefix}clang++`,
 		cc: `${prefix}clang`,
 		ar: join(tools, 'llvm-ar'),
-		target: ANDROID_TARGET,
+		target,
 	};
 }
 
@@ -116,6 +135,11 @@ async function checkExports(nm: string[], library: string): Promise<void> {
 export async function buildNative({
 	android = false,
 	webMath = false,
+	abi = 'arm64-v8a',
+}: {
+	android?: boolean;
+	webMath?: boolean;
+	abi?: AndroidAbi;
 } = {}): Promise<NativeLibrary> {
 	const folder = webMath ? 'target/web-math' : 'target';
 	const command = ['cargo', 'build', '--release', '-p', 'null3d-native', '--target-dir', folder];
@@ -128,21 +152,29 @@ export async function buildNative({
 		await checkExports(mac ? ['nm', '-gU'] : ['nm', '-D', '--defined-only'], path);
 		return { path, cxx: 'clang++', target: hostTarget() };
 	}
+	const target = ANDROID_TARGETS[abi];
 	const tools = ndkTools();
-	const linker = join(tools, `${ANDROID_TARGET}${ANDROID_API}-clang`);
+	const linker = join(tools, `${target}${ANDROID_API}-clang`);
 	const remap = rustMachine(ROOT);
-	await run([...command, '--target', ANDROID_TARGET], {
-		CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: linker,
+	const linkerVariable = `CARGO_TARGET_${target.toUpperCase().replaceAll('-', '_')}_LINKER`;
+	await run([...command, '--target', target], {
+		[linkerVariable]: linker,
 		CARGO_ENCODED_RUSTFLAGS: remap.options.join('\x1f'),
 	});
-	const path = join(ROOT, folder, ANDROID_TARGET, 'release/libnull3d_native.so');
+	const path = join(ROOT, folder, target, 'release/libnull3d_native.so');
 	await checkAlignment(tools, path);
 	checkNoMachineFolders(readFileSync(path), remap.folders, path);
 	await checkExports([join(tools, 'llvm-nm'), '-D', '--defined-only'], path);
-	return { path, cxx: `${linker}++`, target: ANDROID_TARGET };
+	return { path, cxx: `${linker}++`, target };
 }
 
 if (import.meta.main) {
-	const { path } = await buildNative({ android: process.argv.includes('--android') });
+	const args = process.argv.slice(2);
+	const at = args.indexOf('--abi');
+	if (at !== -1 && args[at + 1] === undefined) throw new Error('--abi needs an Android ABI');
+	const abi = parseAndroidAbi(at === -1 ? undefined : args[at + 1]);
+	const android = args.includes('--android');
+	if (at !== -1 && !android) throw new Error('--abi applies only with --android');
+	const { path } = await buildNative({ android, abi });
 	console.log(`${path}: ${(Bun.file(path).size / 1024).toFixed(0)} KB`);
 }

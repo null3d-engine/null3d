@@ -5,7 +5,7 @@
 // download into target/native-decoders, which git ignores.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { androidToolchain, run } from '../build-native.ts';
+import { type AndroidAbi, androidToolchain, run } from '../build-native.ts';
 import { BASIS_DEFINITIONS, BASIS_SOURCE } from './basis-transcoder.ts';
 import { unpack } from './emsdk.ts';
 
@@ -44,9 +44,9 @@ export interface NativeDecoderBuild {
 	readonly basisRoot: string;
 }
 
-function toolsFor(target: 'host' | 'android'): DecoderTools {
+function toolsFor(target: 'host' | 'android', abi: AndroidAbi = 'arm64-v8a'): DecoderTools {
 	if (target === 'android') {
-		const tools = androidToolchain();
+		const tools = androidToolchain(abi);
 		return { cxx: tools.cxx, cc: tools.cc, ar: tools.ar };
 	}
 	return {
@@ -74,16 +74,18 @@ export async function buildNativeDecoders({
 	target = 'host',
 	root = REPO_ROOT,
 	sanitize = false,
+	abi = 'arm64-v8a',
 }: {
 	target?: 'host' | 'android';
 	root?: string;
 	sanitize?: boolean;
+	abi?: AndroidAbi;
 } = {}): Promise<NativeDecoderBuild> {
 	const { meshoptRoot, basisRoot } = await prepareDecoderSources();
-	const tools = toolsFor(target);
+	const tools = toolsFor(target, abi);
 	const out = join(
 		DECODER_BUILD,
-		target === 'android' ? 'android' : sanitize ? 'host-sanitized' : 'host',
+		target === 'android' ? `android-${abi}` : sanitize ? 'host-sanitized' : 'host',
 	);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });

@@ -3,18 +3,23 @@ plugins {
 }
 
 def repoRoot = rootProject.projectDir.parentFile.parentFile
+def abi = providers.gradleProperty('null3dAbi').orElse('arm64-v8a').get()
+if (!(abi == 'arm64-v8a' || abi == 'x86_64')) {
+    throw new GradleException("unsupported null3dAbi ${abi}; use arm64-v8a or x86_64")
+}
+def rustTarget = abi == 'x86_64' ? 'x86_64-linux-android' : 'aarch64-linux-android'
 def null3dNativeLib = providers.gradleProperty('null3dNativeLib')
         .map { file(it) }
-        .orElse(file("${repoRoot}/target/aarch64-linux-android/release/libnull3d_native.so"))
+        .orElse(file("${repoRoot}/target/${rustTarget}/release/libnull3d_native.so"))
 def jscDir = providers.gradleProperty('null3dJscDir')
         .map { file(it) }
         .orElse(file("${repoRoot}/bench/native-h2/jsc-choice/engines/webkit2545"))
 def decodersLib = providers.gradleProperty('null3dDecodersLib')
         .map { file(it) }
-        .orElse(file("${repoRoot}/target/native-decoders/build/android/libnull3d_decoders.a"))
+        .orElse(file("${repoRoot}/target/native-decoders/build/android-${abi}/libnull3d_decoders.a"))
 def dawnLib = providers.gradleProperty('null3dDawnLib')
         .map { file(it) }
-        .orElse(file("${repoRoot}/target/native-dawn/android/arm64-v8a/libwebgpu_dawn.so"))
+        .orElse(file("${repoRoot}/target/native-dawn/android-${abi}/${abi}/libwebgpu_dawn.so"))
 def dawnInclude = providers.gradleProperty('null3dDawnInclude')
         .map { file(it) }
         .orElse(file("${repoRoot}/target/native-dawn/android/include"))
@@ -26,11 +31,13 @@ def cxxSharedLib = providers.gradleProperty('null3dCxxSharedLib')
         .getOrNull()
 
 def generatedJniLibs = layout.buildDirectory.dir('generated/jniLibs')
+def generatedAbiLibs = layout.buildDirectory.dir("generated/jniLibs/${abi}")
 
-def jscLib = jscDir.map { new File(it, 'jniLibs/arm64-v8a/libjsc.so') }
+def jscLib = jscDir.map { new File(it, "jniLibs/${abi}/libjsc.so") }
 
 def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
     doFirst {
+        delete(generatedJniLibs.get().asFile)
         if (!null3dNativeLib.get().isFile()) {
             throw new GradleException("missing ${null3dNativeLib.get()}; run `bun run build:native --android`")
         }
@@ -59,7 +66,7 @@ def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
     from(jscLib)
     from(dawnLib)
     if (cxxSharedLib != null) from(cxxSharedLib)
-    into(generatedJniLibs.map { it.dir('arm64-v8a') })
+    into(generatedAbiLibs)
 }
 
 android {
@@ -79,7 +86,7 @@ android {
         targetSdk 36
 
         ndk {
-            abiFilters 'arm64-v8a'
+            abiFilters abi
         }
 
         externalNativeBuild {

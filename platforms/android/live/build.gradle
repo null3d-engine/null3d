@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+def abi = providers.gradleProperty('null3dAbi').orElse('arm64-v8a').get()
+if (!(abi == 'arm64-v8a' || abi == 'x86_64')) {
+    throw new GradleException("unsupported null3dAbi ${abi}; use arm64-v8a or x86_64")
+}
+
 android {
     namespace 'dev.null3d.nativehost.live'
     compileSdk 36
@@ -15,7 +20,7 @@ android {
         versionName '0.1'
 
         ndk {
-            abiFilters 'arm64-v8a'
+            abiFilters abi
         }
     }
 

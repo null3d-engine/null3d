@@ -16,6 +16,22 @@ export const DAWN_LICENSE_FILE = 'native/third_party/dawn/LICENSE';
 export const DAWN_LICENSE_SHA256 =
 	'0493f897193af1796d5054659f45ec7d4c5af648fa67a99f01d30e55cc805abc';
 
+/** The pinned Dawn Android archives, by ABI. */
+const DAWN_ANDROID = {
+	'arm64-v8a': {
+		name: 'dawn-android-arm64-v8a.zip',
+		sha256: '9d6ba71daeb9b10b0209d542a0579bbb55dcf9be88af1792aaa5681b92860b94',
+		library: 'arm64-v8a/libwebgpu_dawn.so',
+		library_sha256: '261d75c1b1844d2650c8d97419da3a2da88fff7c9cfe59c0bd5bf2738b827e4a',
+	},
+	x86_64: {
+		name: 'dawn-android-x86_64.zip',
+		sha256: '2dc9d121cd1d03b9d864daf42ea89363ac7aa9307194bfd624d13243ec744335',
+		library: 'x86_64/libwebgpu_dawn.so',
+		library_sha256: '532990b49040ecee655df661e071c8fbb012eb02dbd3caeefa791fac26adbc2d',
+	},
+} as const;
+
 /** The pinned Dawn release and the archives a native build uses. */
 export const DAWN = {
 	version: '158.1.0',
@@ -42,24 +58,33 @@ export const DAWN = {
 		library: 'libwebgpu_dawn.a',
 		library_sha256: 'e8a258afaabba308eda6e7913a0d165e95d63511f51a6b23ce68238c5c151fe6',
 	},
-	android: {
-		name: 'dawn-android-arm64-v8a.zip',
-		sha256: '9d6ba71daeb9b10b0209d542a0579bbb55dcf9be88af1792aaa5681b92860b94',
-		library: 'arm64-v8a/libwebgpu_dawn.so',
-		library_sha256: '261d75c1b1844d2650c8d97419da3a2da88fff7c9cfe59c0bd5bf2738b827e4a',
-	},
+	android: DAWN_ANDROID['arm64-v8a'],
+	androidAbis: DAWN_ANDROID,
 } as const;
 
 export type DawnTarget = 'macos' | 'android';
+export type DawnAndroidAbi = keyof typeof DAWN_ANDROID;
 
 /** The NDK's shared C++ runtime, which the Dawn shared library requires on Android. */
 export const ANDROID_CXX_SHARED_SHA256 =
 	'ab4e6c71b96b851de45a8a9bd86369e7dbc2130a44b3b4520564be94847910f2';
 
-export function androidCxxShared(): { path: string; sha256: string } {
-	const path = join(ndkTools(), '../sysroot/usr/lib/aarch64-linux-android/libc++_shared.so');
+const ANDROID_CXX_SHARED: Readonly<Record<DawnAndroidAbi, { triple: string; sha256: string }>> = {
+	'arm64-v8a': { triple: 'aarch64-linux-android', sha256: ANDROID_CXX_SHARED_SHA256 },
+	x86_64: {
+		triple: 'x86_64-linux-android',
+		sha256: 'e4cd73c8a3607269f3be58d15c21f78bff112e27f9398d6261e5f965668f8746',
+	},
+};
+
+export function androidCxxShared(abi: DawnAndroidAbi = 'arm64-v8a'): {
+	path: string;
+	sha256: string;
+} {
+	const { triple, sha256: expected } = ANDROID_CXX_SHARED[abi];
+	const path = join(ndkTools(), `../sysroot/usr/lib/${triple}/libc++_shared.so`);
 	if (!existsSync(path)) throw new Error(`missing the NDK shared C++ runtime: ${path}`);
-	return { path, sha256: ANDROID_CXX_SHARED_SHA256 };
+	return { path, sha256: expected };
 }
 
 export interface DawnBuild {
@@ -119,9 +144,13 @@ function extract(archive: string, into: string): void {
 }
 
 /** The text that ships with a package containing the Dawn WebGPU library. */
-export function dawnNoticeText(target: DawnTarget, build: DawnBuild): string {
+export function dawnNoticeText(
+	target: DawnTarget,
+	build: DawnBuild,
+	abi: DawnAndroidAbi = 'arm64-v8a',
+): string {
 	const license = readFileSync(join(REPO_ROOT, DAWN_LICENSE_FILE), 'utf8');
-	const platform = DAWN[target];
+	const platform = target === 'android' ? DAWN_ANDROID[abi] : DAWN.macos;
 	return [
 		'Dawn WebGPU implementation',
 		'===========================',
@@ -150,12 +179,13 @@ export function writeDawnNotices(
 	target: DawnTarget,
 	build: DawnBuild,
 	outDir: string,
+	abi: DawnAndroidAbi = 'arm64-v8a',
 ): { notice: string; manifest: string } {
 	mkdirSync(outDir, { recursive: true });
 	const notice = join(outDir, 'DAWN-NOTICES.txt');
 	const manifest = join(outDir, 'dawn-build-manifest.json');
-	writeFileSync(notice, dawnNoticeText(target, build));
-	const platform = DAWN[target];
+	writeFileSync(notice, dawnNoticeText(target, build, abi));
+	const platform = target === 'android' ? DAWN_ANDROID[abi] : DAWN.macos;
 	writeFileSync(
 		manifest,
 		`${JSON.stringify(
@@ -184,11 +214,18 @@ export function writeDawnNotices(
 }
 
 /** Downloads, verifies and extracts the pinned Dawn headers and library for one platform. */
-export async function prepareDawn(target: DawnTarget = 'macos'): Promise<DawnBuild> {
-	const platform = DAWN[target];
+export async function prepareDawn(
+	target: DawnTarget = 'macos',
+	abi: DawnAndroidAbi = 'arm64-v8a',
+): Promise<DawnBuild> {
+	const platform = target === 'android' ? DAWN_ANDROID[abi] : DAWN.macos;
 	const headers = await verifiedArchive(DAWN.headers.name, DAWN.headers.sha256);
 	const libraryArchive = await verifiedArchive(platform.name, platform.sha256);
-	const out = join(REPO_ROOT, 'target/native-dawn', target);
+	const out = join(
+		REPO_ROOT,
+		'target/native-dawn',
+		target === 'android' ? `android-${abi}` : target,
+	);
 	const marker = join(out, '.verified');
 	const expected = `${DAWN.headers.sha256}:${platform.sha256}`;
 	const library = join(out, platform.library);

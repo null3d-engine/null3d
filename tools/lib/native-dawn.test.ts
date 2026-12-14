@@ -40,6 +40,25 @@ describe('Dawn provenance', () => {
 		expect(notice).toContain('BSD-3-Clause');
 	});
 
+	test('names the x86_64 Android archive and library for that ABI', () => {
+		const x86 = DAWN.androidAbis.x86_64;
+		const notice = dawnNoticeText(
+			'android',
+			{
+				target: 'android',
+				include_dir: '',
+				library: '/tmp/libwebgpu_dawn.so',
+				library_sha256: x86.library_sha256,
+				archive: '/tmp/dawn-x86_64.zip',
+				archive_sha256: x86.sha256,
+			},
+			'x86_64',
+		);
+		expect(notice).toContain(x86.name);
+		expect(notice).toContain(x86.sha256);
+		expect(notice).toContain(x86.library_sha256);
+	});
+
 	test('writes the notice and manifest files beside the package output', () => {
 		const folder = mkdtempSync(join(tmpdir(), 'null3d-dawn-notices-'));
 		try {

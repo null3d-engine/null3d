@@ -10,9 +10,15 @@ if(NOT DEFINED NULL3D_ROOT)
     message(FATAL_ERROR "NULL3D_ROOT must name the repository root")
 endif()
 
+if(ANDROID_ABI STREQUAL "x86_64")
+    set(NULL3D_RUST_TARGET "x86_64-linux-android")
+else()
+    set(NULL3D_RUST_TARGET "aarch64-linux-android")
+endif()
+
 if(NOT DEFINED NULL3D_NATIVE_LIB)
     set(NULL3D_NATIVE_LIB
-        "${NULL3D_ROOT}/target/aarch64-linux-android/release/libnull3d_native.so")
+        "${NULL3D_ROOT}/target/${NULL3D_RUST_TARGET}/release/libnull3d_native.so")
 endif()
 
 if(NOT DEFINED NULL3D_JSC_DIR)
@@ -22,12 +28,12 @@ endif()
 
 if(NOT DEFINED NULL3D_DECODERS_LIB)
     set(NULL3D_DECODERS_LIB
-        "${NULL3D_ROOT}/target/native-decoders/build/android/libnull3d_decoders.a")
+        "${NULL3D_ROOT}/target/native-decoders/build/android-${ANDROID_ABI}/libnull3d_decoders.a")
 endif()
 
 if(NOT DEFINED NULL3D_DAWN_LIB)
     set(NULL3D_DAWN_LIB
-        "${NULL3D_ROOT}/target/native-dawn/android/arm64-v8a/libwebgpu_dawn.so")
+        "${NULL3D_ROOT}/target/native-dawn/android-${ANDROID_ABI}/${ANDROID_ABI}/libwebgpu_dawn.so")
 endif()
 
 if(NOT DEFINED NULL3D_DAWN_INCLUDE)
