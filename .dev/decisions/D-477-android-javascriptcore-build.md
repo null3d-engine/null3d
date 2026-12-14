@@ -263,10 +263,11 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   part in the build. `tools/lib/jsc-build.ts` reads the real builder OS from `uname`, checks the
   manifest's pinned inputs, script and patch hashes, input marker, build flags, NDK and tool
   versions, output hash, ELF class and machine, 16 KB alignment and exported API symbols. Normal CI
-  requires a committed hash for its builder OS and ABI. A new builder OS starts through the
-  non-caching `native-jsc-bootstrap` workflow, which builds the library, checks it and uploads it
-  with its reported SHA-256 for review. After review, the hash is committed to
-  `JSC_PINNED_SHA256`; normal CI then caches and verifies that library.
+  requires a committed hash for its builder OS and ABI. A new builder OS starts with the CI
+  workflow's `jsc-bootstrap` manual input: only the non-caching `native-jsc-bootstrap` job runs, and
+  it builds the library, checks it and uploads it with its reported SHA-256 for review. After
+  review, the hash is committed to `JSC_PINNED_SHA256`; normal CI then caches and verifies that
+  library.
 
 ## Consequences
 

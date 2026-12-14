@@ -217,14 +217,18 @@ describe("CI's workflow", () => {
 		// A merge into main squashes a pull request whose run checked each of its commits, so the
 		// commit check runs on every other event, and ci-passed accepts its skip on a push alone.
 		expect(jobNamed('commits').if).toBe(
-			"github.event_name != 'push' && !github.event.pull_request.draft",
+			expression(
+				"github.event_name != 'push' && !github.event.pull_request.draft && !inputs['jsc-bootstrap']",
+			),
 		);
 		expect(step?.env?.PUSH).toBe(expression("github.event_name == 'push'"));
 		expect(step?.run).toContain('$push and .key == "commits"');
 		// A pass-keyed job skips when the passes job found every part passed, and ci-passed knows it.
 		for (const name of Object.keys(PASS_KEYED)) {
 			expect(jobNamed(name).if, name).toBe(
-				expression(`!contains(fromJSON(needs.passes.outputs.passed), '${name}')`),
+				expression(
+					`!contains(fromJSON(needs.passes.outputs.passed), '${name}') && !inputs['jsc-bootstrap']`,
+				),
 			);
 			expect(needsOf(jobs[name]), name).toContain('passes');
 		}
@@ -236,23 +240,27 @@ describe("CI's workflow", () => {
 		expect(step?.run).toContain('($docs and .key != "changes")');
 		// The docs-only check skips on every other run, and that skip is expected.
 		expect(step?.run).toContain('.key == "docs-checks"');
-		// Every other job that ci-passed waits for runs in every run, a pull request's run included.
-		// The check of the browser shards' split runs after a shard's failure too, since a failing
-		// shard still records its split.
+		// The bootstrap job runs only on its manual input, and that skip is expected.
+		expect(step?.run).toContain('.key == "native-jsc-bootstrap"');
+		// Every other job that ci-passed waits for runs in every normal run, a pull request's run
+		// included, and skips when the bootstrap input asks for the manual build.
+		const bootstrapGate = "!inputs['jsc-bootstrap']";
 		for (const name of needsOf(jobs['ci-passed']))
 			if (name !== 'commits' && !(name in PASS_KEYED))
 				expect(jobNamed(name).if, name).toBe(
-					name === 'changes'
-						? expression('!github.event.pull_request.draft')
-						: name === SHARD_CHECK
-							? expression(
-									"!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true'",
-								)
-							: DOCS_SKIP_ROOTS.includes(name)
-								? expression("needs.changes.outputs.docs_only != 'true'")
-								: name === 'docs-checks'
-									? expression("needs.changes.outputs.docs_only == 'true'")
-									: undefined,
+					name === 'native-jsc-bootstrap'
+						? expression("github.event_name == 'workflow_dispatch' && inputs['jsc-bootstrap']")
+						: name === 'changes'
+							? expression(`!github.event.pull_request.draft && ${bootstrapGate}`)
+							: name === SHARD_CHECK
+								? expression(
+										`!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && ${bootstrapGate}`,
+									)
+								: DOCS_SKIP_ROOTS.includes(name)
+									? expression(`needs.changes.outputs.docs_only != 'true' && ${bootstrapGate}`)
+									: name === 'docs-checks'
+										? expression(`needs.changes.outputs.docs_only == 'true' && ${bootstrapGate}`)
+										: expression(bootstrapGate),
 				);
 	});
 
@@ -267,10 +275,10 @@ describe("CI's workflow", () => {
 		// The two jobs that need no other skip on a draft, and every other job but ci-passed needs one
 		// of them, directly or through others, so a draft starts no work.
 		const draft = '!github.event.pull_request.draft';
-		expect(jobNamed('changes').if).toBe(expression(draft));
+		expect(jobNamed('changes').if).toBe(expression(`${draft} && !inputs['jsc-bootstrap']`));
 		expect(String(jobNamed('commits').if)).toContain(draft);
 		const roots = Object.keys(jobs).filter((name) => needsOf(jobs[name]).length === 0);
-		expect(roots.sort()).toEqual(['changes', 'commits']);
+		expect(roots.sort()).toEqual(['changes', 'commits', 'native-jsc-bootstrap']);
 		// ci-passed still runs, and fails on a draft before it reads any job's result, so a draft
 		// cannot merge on a run that tested nothing.
 		const first = jobNamed('ci-passed').steps?.[0];
@@ -280,11 +288,13 @@ describe("CI's workflow", () => {
 
 	it('runs only the docs and commit checks when every changed file is documentation', () => {
 		expect(jobNamed('changes').outputs?.docs_only).toBe(expression('steps.docs.outputs.docs_only'));
-		expect(jobNamed('changes').if).toBe(expression('!github.event.pull_request.draft'));
+		expect(jobNamed('changes').if).toBe(
+			expression("!github.event.pull_request.draft && !inputs['jsc-bootstrap']"),
+		);
 		for (const name of DOCS_SKIP_ROOTS) expect(needsOf(jobNamed(name)), name).toContain('changes');
 		expect(needsOf(jobNamed('docs-checks'))).toEqual(['changes']);
 		expect(jobNamed('docs-checks').if).toBe(
-			expression("needs.changes.outputs.docs_only == 'true'"),
+			expression("needs.changes.outputs.docs_only == 'true' && !inputs['jsc-bootstrap']"),
 		);
 		// The build and every job after it cascade from a skipped shader-entries, size-base or build.
 		expect(needsOf(jobNamed('build'))).toEqual(['shader-entries']);
@@ -1049,21 +1059,23 @@ describe("CI's workflow", () => {
 		expect(String(steps[save]?.with?.key ?? '')).toBe(key);
 	});
 
-	it('keeps a non-caching bootstrap workflow for a new JavaScriptCore builder OS', () => {
-		const text = readFileSync(join(ROOT, '.github/workflows/native-jsc-bootstrap.yml'), 'utf8');
-		const parsed = Bun.YAML.parse(text) as {
-			on?: { workflow_dispatch?: unknown };
-			jobs?: Record<string, { steps?: { uses?: string; run?: string }[] }>;
-		};
-		expect(parsed.on?.workflow_dispatch).toBeDefined();
-		expect(text).not.toContain('actions/cache');
-		expect(text).toContain('--allow-unpinned');
-		expect(text).toContain('actions/upload-artifact@v4');
-		expect(
-			Object.values(parsed.jobs ?? {}).every((job) =>
-				(job.steps ?? []).every(({ uses }) => !uses?.startsWith('actions/cache/')),
-			),
-		).toBe(true);
+	it('keeps the JSC bootstrap build behind a manual input and skips every other job for it', () => {
+		expect(workflow.on.workflow_dispatch?.inputs?.['jsc-bootstrap']).toMatchObject({
+			type: 'boolean',
+			default: false,
+		});
+		const bootstrap = jobNamed('native-jsc-bootstrap');
+		expect(bootstrap.if).toBe(
+			expression("github.event_name == 'workflow_dispatch' && inputs['jsc-bootstrap']"),
+		);
+		const steps = bootstrap.steps ?? [];
+		expect(steps.some(({ uses }) => uses?.startsWith('actions/cache/'))).toBe(false);
+		expect(steps.some(({ run }) => run?.includes('--allow-unpinned'))).toBe(true);
+		expect(steps.some(({ uses }) => uses === 'actions/upload-artifact@v4')).toBe(true);
+		for (const [name, job] of Object.entries(jobs)) {
+			if (name === 'native-jsc-bootstrap') continue;
+			expect(String(job.if), name).toContain("!inputs['jsc-bootstrap']");
+		}
 	});
 
 	it('leaves the image references that a job does not read out of its checkout', () => {

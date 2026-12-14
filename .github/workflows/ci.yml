@@ -31,6 +31,10 @@ on:
         description: Keep every picture that the image tests draw, also from the shards that pass
         type: boolean
         default: false
+      jsc-bootstrap:
+        description: Build the unpinned libjsc bootstrap artifact and skip every other job
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -79,7 +83,7 @@ jobs:
     # picture tests draw. The diff is the merge commit against its first parent, which is main at
     # the event. A push or a hand-started run always takes the full run. On a draft pull request
     # this job skips, and every other job follows it, as each needs it directly or through others.
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -116,7 +120,7 @@ jobs:
     # A pull request that changes only documentation. The docs tools read the sources directly, so
     # these checks need none of the build job's files, and no other job runs (D-413).
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only == 'true' }}
+    if: ${{ needs.changes.outputs.docs_only == 'true' && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -141,6 +145,7 @@ jobs:
           for skill in skills/*/; do python3 "$RUNNER_TEMP/quick_validate.py" "$skill"; done
 
   docs-and-tools:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The type check and the unit tests read the shader modules, which the build job makes.
     needs: build
     runs-on: ubuntu-latest
@@ -253,6 +258,7 @@ jobs:
           key: typecheck-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   heavy-checks:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The checks that hold gigabytes, each in a process of its own: the generated shader set beside
     # the modules, the engine's WebGL2 programs in three parts and its WebGPU pipelines, the two
     # tree-shaking checks and the three release checks, which bundle the engine, the large meshopt
@@ -295,7 +301,7 @@ jobs:
     # readers are the null3d-fuzz crate's tests, which the rust-tests parts run with the same seed
     # and count, so this job leaves them out. The scheduled fuzz workflow runs the long pass.
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -326,7 +332,7 @@ jobs:
     # pull request into one commit whose message holds the others' messages, so main's run has no
     # commit of its own to check: the pull request's run checked each one, and ci-passed lets this
     # job skip on a push to main alone. A draft pull request's run checks nothing yet.
-    if: github.event_name != 'push' && !github.event.pull_request.draft
+    if: ${{ github.event_name != 'push' && !github.event.pull_request.draft && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -369,7 +375,7 @@ jobs:
 
   rust-lint:
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     # Formatting and Clippy. Clippy only checks the code and the tests compile it in full, so the
     # two share almost no build output and run as jobs of their own.
     runs-on: ubuntu-latest
@@ -399,7 +405,7 @@ jobs:
 
   passes:
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     # The Rust tests, the shader compiler's shards and the plugin's compiler tests pass again
     # without building when an earlier run passed them with the same inputs. This job works out
     # each of their parts' keys once and looks each one up (tools/lib/ci-passes.ts). A job whose
@@ -491,7 +497,7 @@ jobs:
     needs: passes
     # A part whose files passed in an earlier run passes again without building, and a run whose
     # every part passed starts none (the passes job).
-    if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'rust-tests') }}
+    if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'rust-tests') && !inputs['jsc-bootstrap'] }}
     env:
       # Unset for the parts that do not shard; each sharded test reads it only when it parses.
       NULL3D_SHADER_SHARD: ${{ matrix.shard || '' }}
@@ -624,7 +630,7 @@ jobs:
 
   shader-entries:
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     # The shader build's entries, compiled in shards at once into the per-entry cache, so that the
     # build job compiles none of them itself. Each shard takes a share of the manifest's builds by
     # build cost, and an entry that costs more than an even share, such as the textured standard
@@ -700,7 +706,7 @@ jobs:
 
   browser-caches:
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     # Fills the caches of Playwright's browser and of the sample content when they miss, once, so
     # that the jobs that read them, which start minutes later after the build job, find them, and do
     # not each download the same files from the package mirror at once. When a cache holds the
@@ -728,6 +734,7 @@ jobs:
           cache-only: "true"
 
   build:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The files that the other jobs need, built once on Linux: the engine's two WebAssembly files,
     # the shader compiler that the dev server runs on the WGSL in the test sketches, the asset
     # tool's formats that the unit tests load, and the shader modules, which git does not keep,
@@ -837,6 +844,7 @@ jobs:
           paths: packages/cli/dist packages/engine/dist packages/engine/src/generated packages/sound/dist packages/splats/dist packages/terrain/dist packages/vite-plugin/dist packages/wind/dist target/shader-modules.json
 
   sketch-shaders:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The WGSL that the test pages load, compiled into the Vite plugin's cache with the requests that
     # the dev server makes, each part a share of the compiles. A custom material builds into every
     # variant of the standard material, and a browser job that compiled the add-ons' materials
@@ -896,7 +904,7 @@ jobs:
 
   size-base:
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     # The sizes of the size check's base commit, built at that commit with its own toolchain,
     # packages and build script, as the check builds a base in a worktree. Many runs share a base:
     # a run on main builds on main's commit before its push, which that commit's own run kept. Each
@@ -1000,6 +1008,7 @@ jobs:
           retention-days: 1
 
   size-parts:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The engine test page's sizes, measured in parts at once. The page builds in under a minute,
     # and compressing its files at the highest gzip and Brotli levels is the size check's work: the
     # first-use shader files hold almost all of the build's bytes. Each part builds the same page
@@ -1051,6 +1060,7 @@ jobs:
           retention-days: 1
 
   wasm-checks:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The size check: the files of the build job, and the engine test page's sizes from the
     # size-parts jobs, against the base's sizes from the size-base job. The build job builds the
     # same files with the same flags, so the check builds no WebAssembly. A run on main then keeps
@@ -1123,6 +1133,7 @@ jobs:
           key: size-base-${{ github.sha }}
 
   native-core:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The core's two bindings give the same answers: the WebAssembly build of the build job, and the
     # native library that apps call through a C header (D-476). The job also builds the library and
     # the test program for 64-bit Arm Android devices. No runner has such a device, so CI proves that
@@ -1167,7 +1178,7 @@ jobs:
     # JavaScriptCore. Plan section 3 rule 1 requires the macOS build with no window from A1; the
     # Android job above checks the other platform.
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     runs-on: macos-15
     timeout-minutes: 20
     env:
@@ -1193,7 +1204,7 @@ jobs:
     # Builds the chosen WebKitGTK JavaScriptCore library for the x86_64 Android emulator and caches
     # it by its inputs. D-477 records the pinned source, patches and hashes.
     needs: changes
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -1242,6 +1253,7 @@ jobs:
           paths: bench/native-h2/jsc-choice/engines/webkit2545
 
   native-android:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # Builds the small CI sketch for 320 x 180 and draws it on an x86_64 SwiftShader emulator. The
     # emulator job runs on Linux KVM; the macOS runners cannot nest a hypervisor.
     needs: [build, native-jsc]
@@ -1309,6 +1321,48 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bun tools/native/sketch-android.ts --timeout 120000 --max-draw-ms 60000
 
+  native-jsc-bootstrap:
+    # Builds one unpinned x86_64 Android JavaScriptCore library for review without touching the
+    # cache. Every other job skips on this manual input. After review, commit the reported SHA-256
+    # to JSC_PINNED_SHA256 in tools/lib/jsc-build.ts; normal CI then caches and verifies that hash.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs['jsc-bootstrap'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install the NDK, CMake and tools that the JavaScriptCore build names
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gperf ruby patch libdigest-sha-perl
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+      - name: Build libjsc for x86_64
+        run: bench/native-h2/jsc-choice/scripts/build-webkit.sh x86_64
+      - name: Verify and report the libjsc hash
+        run: |
+          bun tools/native/verify-jsc.ts --abi x86_64 --symbols --allow-unpinned
+          lib=bench/native-h2/jsc-choice/engines/webkit2545/jniLibs/x86_64/libjsc.so
+          {
+            echo '### libjsc bootstrap hash'
+            echo '```'
+            sha256sum "$lib"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-jsc-bootstrap
+          path: bench/native-h2/jsc-choice/engines/webkit2545
+          retention-days: 7
+
   shader-compiler:
     # The shader crate's build tests again through the build job's shader compiler, which must give
     # the native build's results. The test that builds every shader splits into shards by build
@@ -1320,7 +1374,7 @@ jobs:
     # passes again without building, as the shader parts of rust-tests do.
     name: shader-compiler (${{ matrix.part }} of ${{ strategy.job-total }})
     needs: [build, passes]
-    if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler') }}
+    if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler') && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -1436,7 +1490,7 @@ jobs:
     # plugin's tests compare for the other part.
     name: shader-compiler-plugin (${{ matrix.script }}${{ matrix.share && format(' {0}', matrix.share) || '' }})
     needs: [build, passes]
-    if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler-plugin') }}
+    if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler-plugin') && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -1503,6 +1557,7 @@ jobs:
         run: echo "These inputs passed this part in an earlier run, so it built nothing." | tee -a "$GITHUB_STEP_SUMMARY"
 
   packages:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The npm packages as a developer installs them: each public package packed as the publish job
     # packs it, and checked for every file it needs, then installed into a fresh Vite project where
     # the command-line tool's test command type checks the project and draws its sketch on every
@@ -1565,6 +1620,7 @@ jobs:
         run: bun run test:packages
 
   browser:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The browser tests, the image test manifest among them, in shards at once. Each shard splits
     # the job's tests by the times in tests/shard-times.json, each group of tests whole and the
     # longest first to the shard that ends soonest with it, each file's setup counted once in a
@@ -1678,6 +1734,7 @@ jobs:
           if-no-files-found: ignore
 
   browser-alone:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The tests that run alone check frame rates, times and allocations, which a heavy test beside
     # them can upset (tests/lib/alone.ts). Each runs one at a time on a machine of its own shard, and
     # the shards split them by count. The showcase HUD test has a job of its own below.
@@ -1731,6 +1788,7 @@ jobs:
           if-no-files-found: ignore
 
   browser-heavy:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The heavy browser tests that HEAVY_TESTS names, one at a time on each machine. Side by side, two
     # of them each ran 3 to 4 times as long as alone, so the pair took longer than the two one after
     # the other. The shards split them by time, as the browser job's do, from the same times file.
@@ -1818,7 +1876,7 @@ jobs:
     # and this check fails, so re-run every job of a run older than a day. It needs the changes job
     # to have run, so a draft pull request, which skips it, starts no check.
     needs: [changes, browser, browser-heavy]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1836,6 +1894,7 @@ jobs:
       - run: bun tools/check-shards.ts target/shard-tests browser browser-heavy
 
   browser-production:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The production build projects' tests, which serve the production build of the test pages: the
     # engine and its errors after bundling, the start under a strict Content-Security-Policy and from
     # another origin, the KTX2, glTF and stats files that the build ships, the level plans that the
@@ -1942,6 +2001,7 @@ jobs:
           if-no-files-found: ignore
 
   browser-city:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # S6's image tests, the browser tests that load the city's files, which the browser job's shards
     # leave out, so that only this job waits for the load pages job, which builds those files.
     name: browser (the city)
@@ -2010,6 +2070,7 @@ jobs:
           if-no-files-found: ignore
 
   showcase:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The showcase HUD tests build the island in the page, wait for its first frame on the
     # software GPU, then pick through the controls or read the canvas between switches. Each test
     # opens a fresh page, so each pays the first frame again, and each runs on a machine of its own.
@@ -2079,6 +2140,7 @@ jobs:
           if-no-files-found: ignore
 
   bench:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The benchmark pages' tests on SwiftShader, in shards of about equal measured time.
     # Playwright's own --shard splits the test list into equal counts in file order, and these
     # tests differ too much in length for that: it gave one shard 221 tests and over 13 minutes,
@@ -2212,6 +2274,7 @@ jobs:
           if-no-files-found: ignore
 
   allocation:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The per-frame allocation check, `bun run bench:allocation`, on S1 with each GPU path, by the
     # owner's ruling. Each job takes a machine of its own, and the check is the only work there,
     # since a busy machine moves the figures. CI's Chromium draws on SwiftShader, which draws S1's
@@ -2312,6 +2375,7 @@ jobs:
         run: bun run bench:allocation --groups --middle-tier --gpu ${{ matrix.gpu }}
 
   load-pages:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The production build of the benchmark pages, which the bench shards and the allocation jobs
     # serve. It bundles the whole shader set, and each real-browser shard once built it before its
     # first page, for up to 11 minutes on a macOS machine in run 39554447893. This job builds it
@@ -2364,6 +2428,7 @@ jobs:
           link: "true"
 
   load-startup-pages:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The production build of the startup pages, which the prebuilt real-browser shards serve
     # through the load routes, as the load pages job builds the benchmark pages. Each build reads
     # about a gigabyte. The two jobs run on machines of their own, and each job that serves one
@@ -2407,6 +2472,7 @@ jobs:
           link: "true"
 
   real-browsers:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # Safari on GitHub's macOS machines and Firefox on its Linux machines, through the same test
     # pages, each browser in shards of its own. The Enterprise plan runs up to 50 macOS jobs at once.
     # In CI only Safari, which runs only on macOS, takes them, and the benchmark workflow's shards
@@ -2525,6 +2591,7 @@ jobs:
           if-no-files-found: ignore
 
   real-browsers-firefox:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # Firefox's share of the pages that the job above runs, in 64 shards rather than Safari's 49.
     # Firefox compiles every build of the shaders page, and the bounce light's surface term adds a
     # program for every build of the materials that shade, so its plan nearly doubled. Its shards
@@ -2548,6 +2615,7 @@ jobs:
     steps: *real-browser-steps
 
   real-browsers-prebuilt:
+    if: ${{ !inputs['jsc-bootstrap'] }}
     # The real-browsers job's pages that load what the load pages jobs make: the startup build of
     # the engine test page, through the load routes, and S6's pages, with the city's files. They
     # take about a minute of each browser's plan, so one shard in each browser runs them.
@@ -2630,7 +2698,7 @@ jobs:
     # GitHub's default condition needs every job before ci-passed to have passed, and a pass-keyed
     # job that passed in an earlier run is skipped, so this job reads ci-passed's own result.
     needs: ci-passed
-    if: ${{ !cancelled() && needs.ci-passed.result == 'success' && github.event_name == 'push' }}
+    if: ${{ !cancelled() && needs.ci-passed.result == 'success' && github.event_name == 'push' && !inputs['jsc-bootstrap'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -2665,10 +2733,11 @@ jobs:
     # every other job, also after a failure or a cancel, and fails unless each job passed. Four
     # kinds of job may skip: the commit check on a push to main, whose pull request's run checked its
     # commits; a pass-keyed job whose every part passed in an earlier run, which the passes job
-    # names; the docs checks on a run that is not documentation-only; and, on a pull request that
-    # changes only documentation, the build, test and device jobs that the docs-only path leaves
-    # out (D-413). The changes job itself must pass.
-    if: always()
+    # names; the docs checks on a run that is not documentation-only; the libjsc bootstrap job,
+    # which runs only on its manual input; and, on a pull request that changes only documentation,
+    # the build, test and device jobs that the docs-only path leaves out (D-413). The changes job
+    # itself must pass.
+    if: ${{ always() && !inputs['jsc-bootstrap'] }}
     needs:
       - changes
       - docs-checks
@@ -2690,6 +2759,7 @@ jobs:
       - native-host
       - native-jsc
       - native-android
+      - native-jsc-bootstrap
       - shader-compiler
       - shader-compiler-plugin
       - packages
@@ -2756,5 +2826,6 @@ jobs:
                   ($push and .key == "commits")
                   or (.key | IN($passed[]))
                   or .key == "docs-checks"
+                  or .key == "native-jsc-bootstrap"
                   or ($docs and .key != "changes"))))' \
             <<< "$NEEDS" > /dev/null
