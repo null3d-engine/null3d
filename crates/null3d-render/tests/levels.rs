@@ -295,6 +295,51 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
     assert!(draws(&cpu).len() > at_once);
 }
 
+/// The template and the permutation word of each fading pipeline that a frame of `world` creates,
+/// in order, and the number of its draws.
+fn fading_pipelines<B: FrameBuilder>(world: &mut World<B>, draw: Op) -> (Vec<(u32, u32)>, usize) {
+    world.record(true);
+    let commands = world.commands();
+    let mut pipelines: Vec<(u32, u32)> = commands
+        .iter()
+        .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[2] & permutation::LOD_FADE != 0)
+        .map(|(_, o)| (o[1], o[2]))
+        .collect();
+    pipelines.sort_unstable();
+    pipelines.dedup();
+    (pipelines, count(&commands, draw))
+}
+
+/// Checks that a recording of `new`'s world asks for the fading pipelines that a governed threshold
+/// asks for, and draws what the world draws without a recording.
+fn lists_the_governed_fades<B: FrameBuilder>(new: impl Fn() -> World<B>, draw: Op) {
+    let frame = |governed: bool, lists: bool| {
+        let mut world = new();
+        give_levels(&mut world, 0b110 << 16);
+        let settings = world.renderer.settings_mut();
+        settings.set_lists_fades(lists);
+        if governed {
+            settings.set_level_quality(LevelQuality {
+                threshold: 4.0,
+                governed: true,
+                ..LevelQuality::default()
+            });
+        }
+        fading_pipelines(&mut world, draw)
+    };
+    let (at_once, draws) = frame(false, false);
+    assert!(at_once.is_empty());
+    let (governed, _) = frame(true, false);
+    assert!(!governed.is_empty());
+    assert_eq!(frame(false, true), (governed, draws));
+}
+
+#[test]
+fn a_recording_asks_for_the_fading_pipelines_that_the_governor_turns_on_and_draws_none() {
+    lists_the_governed_fades(World::new, Op::DrawIndexedIndirect);
+    lists_the_governed_fades(cpu_world, Op::DrawIndexed);
+}
+
 /// The world drawn by the WebGL2 frame builder, one draw per bucket.
 fn cpu_world() -> World<CpuCulledRenderer> {
     World::build(CpuCulledRenderer::new(CpuCulledConfig {

@@ -471,6 +471,25 @@ pub(crate) fn expand_level_keys(
     });
 }
 
+/// The pipelines of the fade buckets that [`expand_level_keys`] would add to `keys`, its result,
+/// once the governed threshold makes measured levels fade, with the material of each. A recording
+/// of the shader list asks for them without a draw, since the device that records may never raise
+/// the threshold. `eligible` lets a base key pick levels, as it did for the expansion.
+pub(crate) fn measured_fade_pipelines<'a>(
+    keys: &'a [(BucketKey, u32)],
+    levels: &'a Levels,
+    eligible: impl Fn(&BucketKey) -> bool + 'a,
+) -> impl Iterator<Item = (DrawKey, u32)> + 'a {
+    keys.iter().filter_map(move |(key, _)| {
+        let (base, level) = key_level(key.3);
+        let set = levels.of(base)?;
+        let fades =
+            set.fades_at(level, true) || (level + 1 < set.len() && set.fades_at(level + 1, true));
+        (fades && fades_its_way(key.0) && !is_fade_key(key) && (level > 0 || eligible(key)))
+            .then(|| (fade_key(*key).0, key.4))
+    })
+}
+
 /// What a bucket key says of its level of detail: the level's switch value and measure, and the
 /// places in the sorted keys of the next coarser level's key and of the level's fade key. A levels
 /// debug view adds no fade bucket, so its fade place names the level's own key, and only a band

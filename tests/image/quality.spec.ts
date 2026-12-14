@@ -10,7 +10,10 @@
 // draws without the pipelines of the new preset.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { recordedWords } from '../../packages/cli/src/shader-words.js';
-import { PERMUTATION_UPSCALE } from '../../packages/engine/src/generated/gpu.ts';
+import {
+	PERMUTATION_LOD_FADE,
+	PERMUTATION_UPSCALE,
+} from '../../packages/engine/src/generated/gpu.ts';
 import type { PresetCheck } from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
@@ -155,6 +158,18 @@ test("a recording on a desktop lists the shader that scales a phone's picture", 
 	await page.goto('quality.html?gpu=webgpu&preset=high&permutations=record&hold=0');
 	expect(await recordedWords(page)).toContain(PERMUTATION_UPSCALE);
 });
+
+for (const gpu of ['webgpu', 'webgl2'])
+	test(`a recording on a desktop lists the shaders that a phone's governor fades levels with on ${gpu}`, async ({
+		page,
+	}) => {
+		const sketch = encodeURIComponent('/tests/pages/sketches/asset-levels-sketch.ts?scene=grid');
+		await page.goto(
+			`image.html?gpu=${gpu}&preset=high&permutations=record&hold=0&size=320x180&sketch=${sketch}`,
+		);
+		const words = (await recordedWords(page)) as number[];
+		expect(words.filter((word) => (word & PERMUTATION_LOD_FADE) !== 0)).not.toEqual([]);
+	});
 
 test.describe('on a phone', () => {
 	test.use({

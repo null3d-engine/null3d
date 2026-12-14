@@ -12,7 +12,7 @@ Name a list of the shader permutation words that your pages draw with, and a pro
 
 The engine's shader set holds every build of every permutation word, which is thousands of files and gigabytes. A page downloads only the few files that its device needs. A production build still copies every file into its output, and the host stores them all. A list of the words that your pages draw with makes the build copy only the builds of those words.
 
-The list is a text file with one hexadecimal word on each line. A word leaves out the bits that a device fixes when it starts: the draw index, tone mapping in the shader and half precision. So one list serves every device. Every recording also lists the shader that scales the picture up to the canvas. A desktop may never draw with it, but a phone needs it when the frame-budget governor lowers the render scale. The build keeps each listed word's builds for every value of those bits.
+The list is a text file with one hexadecimal word on each line. A word leaves out the bits that a device fixes when it starts: the draw index, tone mapping in the shader and half precision. So one list serves every device. Every recording also lists the shader that scales the picture up to the canvas. It also lists the shaders that fade an object between its [levels of detail](../concepts/lod.md). A desktop may never draw with these, but a phone needs them when the frame-budget governor lowers the render scale and the detail. Record the list again after you update the engine. The build keeps each listed word's builds for every value of those bits.
 
 The list belongs to one set of pages. A project that adds a scene records again, because the build compiles only what the list holds. `bun run build` without a list is a full build.
 

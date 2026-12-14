@@ -1,7 +1,7 @@
-// A recording run of a page: the permutation words that the thread that draws asked for, gathered
-// from its start until the page says it has shown every state that it offers, then published on the
-// page where the tool that writes a narrowed build's list reads them. A thread that never answers
-// publishes nothing, so the tool refuses to write a partial list rather than let a page fail at run
+// A recording run of a page: the permutation words that the thread that draws asked for, with the
+// word of the build that scales the picture up, gathered from its start until the page says it has
+// shown every state that it offers, then published on the page where the tool that writes a narrowed
+// build's list reads them. A thread that never answers publishes nothing, so the tool refuses to write a partial list rather than let a page fail at run
 // time. The words found so far go on a global of their own while the page runs, so a tool can wait
 // for a live page's set to stop growing without taking a partial set for the answer.
 

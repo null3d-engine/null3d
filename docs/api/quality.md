@@ -97,12 +97,12 @@ The new preset can need new pipelines, for objects that the sketch's `quality.on
 
 `quality.renderScale` is the render scale that the engine draws the scene at: the part of the canvas's width and height, from `minRenderScale` to `maxRenderScale`. The [governor](#the-frame-budget-governor) lowers it when frames take too long, and raises it again when they have time to spare. The final pass scales the image up to the canvas. While the governor is off, as on desktops by default, the scale stays at `maxRenderScale`. Give both settings one value to fix the scale:
 
-A sketch that first goes below the whole canvas during play still draws the whole canvas for a few frames. The engine builds the shader that scales the picture up meanwhile.
-
 ```ts
 quality.set({ minRenderScale: 0.75, maxRenderScale: 0.75 });
 console.log(quality.renderScale); // 0.75
 ```
+
+A sketch that first goes below the whole canvas during play still draws the whole canvas for a few frames. The engine builds the shader that scales the picture up meanwhile.
 
 [Quality presets](../concepts/quality-presets.md#dynamic-resolution) says when the engine moves the scale. The budget steps are in [budget.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/budget.ts).
 

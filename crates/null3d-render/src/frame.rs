@@ -1435,6 +1435,9 @@ pub struct SceneSettings {
     /// True while the page lets a still view accumulate its frames, which the image tests and hold
     /// mode turn off.
     still_enabled: bool,
+    /// True while the page records its shader list, so the layouts also ask for the pipelines that
+    /// measured levels fade with once the governor raises their threshold.
+    lists_fades: bool,
 }
 
 /// How objects and batches pick their meshes' levels of detail.
@@ -1530,6 +1533,7 @@ impl SceneSettings {
             morph_cap: u32::MAX,
             still: crate::still::Still::default(),
             still_enabled: true,
+            lists_fades: false,
             ao: None,
             ao_scale: ao::MAX_SCALE,
             contact_steps: 0,
@@ -2983,6 +2987,18 @@ impl SceneSettings {
     /// True while the page lets a still view accumulate its frames.
     pub fn still_enabled(&self) -> bool {
         self.still_enabled
+    }
+
+    /// Says whether the page records its shader list. The layouts then ask for the pipelines that
+    /// measured levels fade with, and draw nothing with them, so a list recorded on a device that
+    /// keeps its quality also serves a device whose governor raises the levels' threshold.
+    pub fn set_lists_fades(&mut self, lists: bool) {
+        self.lists_fades = lists;
+    }
+
+    /// True while the page records its shader list, as [`SceneSettings::set_lists_fades`] set it.
+    pub(crate) fn lists_fades(&self) -> bool {
+        self.lists_fades
     }
 
     /// True when the buckets of sources that draw in a distance band get fade buckets, which the

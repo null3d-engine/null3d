@@ -43,7 +43,9 @@ Rejected:
 - On a desktop, the sketch's budgets and an add-on's governed settings stay at full quality by default.
 - On a desktop, the render scale cannot drop by default. So the final pass runs in one step, and the frame holds no extra 8-bit target: 4 bytes for each canvas pixel. On the 8-bit GPU paths with MSAA, the scene can resolve straight into the canvas.
 - A sketch that first lets the scale drop during play makes those objects then. Until the pipeline that scales the image up is built, the frame draws the whole canvas, and everything that the core and the shaders read follows that size (`drawn_scale` in the frame builders). `quality.renderScale` gives the new scale at once. Before this record, the governor made the pipeline at the start on every device, and shaders could read the lower size too early.
-- A page that records its shader list always lists the build that scales the picture up. A list recorded on a desktop then holds the shader that a phone's governor needs.
+- A list recorded on a desktop must hold the shaders that a phone's governor needs, so a recording lists two kinds that its own frames may never draw with:
+  - The build that scales the picture up. It is one word for every page, so the recording adds it.
+  - The fading builds of measured levels, which the governor's first detail step turns on. The bit joins each material's own word, so the core asks for those pipelines while a page records, and draws nothing with them. The recorded pictures stay the same.
 - The allocation check and the soak turn the governor on with `?governor=on`, so a Mac still runs its frame code.
 - The Island showcase had its own rule by preset. It now takes the default.
 - The benchmark scenes that run as an app does, S4, S5 and S6, keep the engine's choice. Their sustained runs on a desktop therefore show the rate without the governor, and do not compare with such runs from before this record. Comparisons of two builds turn the governor off, as before.

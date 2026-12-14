@@ -767,6 +767,7 @@ async function start(
 				derivedCache: true,
 				occlusionBuffer: 0,
 				occlusionCheck: true,
+				recordsShaders: false,
 				...device,
 			},
 			loadFrames,
