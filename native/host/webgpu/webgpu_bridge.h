@@ -542,6 +542,7 @@ private:
 	WGPUMapMode map_mode_ = WGPUMapMode_None;
 	uint64_t map_offset_ = 0;
 	uint64_t map_size_ = 0;
+	std::vector<uint8_t> read_shadow_;
 	std::vector<MappedRangeRecord> mapped_ranges_;
 	std::shared_ptr<PendingBufferMap> pending_map_;
 };

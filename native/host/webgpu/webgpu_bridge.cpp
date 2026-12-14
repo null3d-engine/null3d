@@ -1,6 +1,7 @@
 #include "webgpu_bridge.h"
 
 #include <chrono>
+#include <cstring>
 #include <utility>
 
 namespace null3d::host::webgpu {
@@ -1801,6 +1802,7 @@ void Buffer::MapAsync(
 		map_mode_ = mode;
 		map_offset_ = offset;
 		map_size_ = size;
+		read_shadow_.clear();
 		mapped_ranges_.clear();
 		pending_map_ = pending;
 		handle = handle_;
@@ -1847,8 +1849,17 @@ bool Buffer::CheckMappedRange(uint64_t offset, uint64_t size, std::string* error
 const void* Buffer::MappedConstRange(uint64_t offset, uint64_t size, std::string* error) {
 	std::lock_guard<std::mutex> lock(mapping_mutex_);
 	if (!CheckMappedRange(offset, size, error)) return nullptr;
-	const void* pointer = wgpuBufferGetConstMappedRange(
-		handle_, static_cast<size_t>(offset), static_cast<size_t>(size));
+	const void* pointer = nullptr;
+	if (map_mode_ == WGPUMapMode_Read) {
+		if (read_shadow_.size() < map_size_ || offset < map_offset_) {
+			if (error != nullptr) *error = "the mapped range is unavailable";
+			return nullptr;
+		}
+		pointer = read_shadow_.data() + (offset - map_offset_);
+	} else {
+		pointer = wgpuBufferGetConstMappedRange(
+			handle_, static_cast<size_t>(offset), static_cast<size_t>(size));
+	}
 	if (pointer == nullptr) {
 		if (error != nullptr) *error = "the mapped range is unavailable";
 		return nullptr;
@@ -1880,12 +1891,26 @@ void Buffer::MapAsyncComplete(
 			accepted = true;
 			pending_map_.reset();
 			mapping_ = false;
-			const bool ok = status == WGPUMapAsyncStatus_Success;
-			mapped_ = ok && !destroyed_ && handle_ != nullptr;
+			bool ok = status == WGPUMapAsyncStatus_Success && !destroyed_ && handle_ != nullptr;
+			if (ok && map_mode_ == WGPUMapMode_Read) {
+				const void* mapped = wgpuBufferGetConstMappedRange(
+					handle_, static_cast<size_t>(map_offset_),
+					static_cast<size_t>(map_size_));
+				if (mapped == nullptr) {
+					ok = false;
+					status = WGPUMapAsyncStatus_Error;
+					if (message.empty()) message = "the mapped range is unavailable";
+				} else {
+					read_shadow_.resize(static_cast<size_t>(map_size_));
+					std::memcpy(read_shadow_.data(), mapped, static_cast<size_t>(map_size_));
+				}
+			}
+			mapped_ = ok;
 			if (!mapped_) {
 				map_mode_ = WGPUMapMode_None;
 				map_offset_ = 0;
 				map_size_ = 0;
+				read_shadow_.clear();
 				mapped_ranges_.clear();
 			}
 		}
@@ -1908,6 +1933,7 @@ void Buffer::Unmap() {
 		map_mode_ = WGPUMapMode_None;
 		map_offset_ = 0;
 		map_size_ = 0;
+		read_shadow_.clear();
 		mapped_ranges_.clear();
 	}
 	if (handle != nullptr && (was_mapped || pending)) wgpuBufferUnmap(handle);
@@ -1930,6 +1956,7 @@ void Buffer::Destroy() {
 		map_mode_ = WGPUMapMode_None;
 		map_offset_ = 0;
 		map_size_ = 0;
+		read_shadow_.clear();
 		mapped_ranges_.clear();
 	}
 	if (handle != nullptr) {

@@ -1629,6 +1629,16 @@ async function runWebGpuTests() {
 	device.queue.writeBuffer(readMapping, 0, new Uint32Array([1, 2, 3, 4]));
 	await readMapping.mapAsync(GPUMapMode.READ);
 	const readRange = readMapping.getMappedRange();
+	let readTransferError = null;
+	try {
+		readRange.transfer();
+	} catch (error) {
+		readTransferError = error;
+	}
+	check(
+		readTransferError instanceof TypeError,
+		'transferring a mapped read range did not throw TypeError',
+	);
 	new Uint8Array(readRange)[0] = 99;
 	readMapping.unmap();
 	check(readRange.byteLength === 0, 'the read mapped range was not detached on unmap');

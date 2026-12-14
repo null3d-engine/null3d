@@ -3707,8 +3707,9 @@ JSValueRef BufferGetMappedRange(
 				error.empty() ? std::string("the mapped range is unavailable") : error);
 			return JSValueMakeUndefined(context);
 		}
-		JSValueRef buffer = MakeArrayBufferFromBytes(
-			context, static_cast<const uint8_t*>(pointer), static_cast<size_t>(size), exception);
+		JSValueRef buffer = JSObjectMakeArrayBufferWithBytesNoCopy(
+			context, const_cast<void*>(pointer), static_cast<size_t>(size),
+			[](void*, void*) {}, nullptr, exception);
 		if (buffer == nullptr) return JSValueMakeUndefined(context);
 		result = JSValueToObject(context, buffer, exception);
 	}
@@ -3741,8 +3742,8 @@ JSValueRef BufferUnmap(
 		}
 	}
 	holder->pending_map.reset();
-	if (holder->buffer) holder->buffer->Unmap();
 	DetachMappedRanges(*holder);
+	if (holder->buffer) holder->buffer->Unmap();
 	return JSValueMakeUndefined(context);
 }
 
@@ -3764,8 +3765,8 @@ JSValueRef BufferDestroy(
 		}
 	}
 	holder->pending_map.reset();
-	if (holder->buffer) holder->buffer->Destroy();
 	DetachMappedRanges(*holder);
+	if (holder->buffer) holder->buffer->Destroy();
 	return JSValueMakeUndefined(context);
 }
 

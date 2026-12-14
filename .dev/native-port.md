@@ -589,8 +589,9 @@ into the host before writing; it applies the WebGPU element units for typed-arra
 work should avoid the copy on the upload path. Mapped ranges check alignment, bounds and overlaps;
 `unmap` and `destroy` detach their `ArrayBuffer` views, transferring a mapped range view throws a
 `TypeError`, and a pending map that is unmapped or destroyed rejects with an `AbortError`. A mapped
-write range still points at Dawn's memory while it is mapped, so the detached views are the only
-protection after unmap. The adapter reports one device
+write range points at Dawn's memory while it is mapped, so the detached views are the only
+protection after unmap. A read mapping copies its range once when the map completes and its views
+alias that copy, so writes are discarded on unmap as the specification requires. The adapter reports one device
 only, as Dawn consumes an adapter after device creation, so a second `requestDevice` calls
 `requestAdapter` again. The event loop poller calls `wgpuInstanceProcessEvents` every 4 ms; a future
 slice can use Dawn futures to wait instead, and the JavaScript binding installs WebGPU in the main
