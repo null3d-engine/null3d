@@ -318,11 +318,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "null3d-bindings"
+version = "0.2.14"
+dependencies = [
+ "syn 3.0.6",
+]
+
+[[package]]
 name = "null3d-core"
 version = "0.2.14"
 dependencies = [
  "atomic-wait",
  "null3d-core",
+]
+
+[[package]]
+name = "null3d-engine"
+version = "0.2.14"
+dependencies = [
+ "dlmalloc",
+ "null3d-core",
+ "null3d-gpu",
+ "null3d-render",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -393,10 +411,8 @@ dependencies = [
 name = "null3d-wasm"
 version = "0.2.14"
 dependencies = [
- "dlmalloc",
- "null3d-core",
- "null3d-gpu",
- "null3d-render",
+ "null3d-bindings",
+ "null3d-engine",
  "wasm-bindgen",
 ]
 

@@ -1,0 +1,26 @@
+[package]
+name = "null3d-engine"
+description = "The engine and the calls that TypeScript makes to it, which each platform's binding wraps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+null3d-core = { path = "../null3d-core" }
+null3d-gpu = { path = "../null3d-gpu" }
+null3d-render = { path = "../null3d-render" }
+
+# The browser's functions that the engine calls, and the threaded build's heap (src/heap.rs), the
+# allocator that the standard library uses on this target.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+dlmalloc = "=0.2.14"
+
+# The heap's own tests, which run it on the host over a memory of their own.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+dlmalloc = "=0.2.14"
+
+[lints]
+workspace = true

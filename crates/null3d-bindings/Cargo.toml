@@ -1,0 +1,15 @@
+[package]
+name = "null3d-bindings"
+description = "Writes the bindings of the engine's calls, for the build scripts of the crates that hold them."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The version that wasm-bindgen's own macros use, so a build compiles one.
+[dependencies]
+syn = { version = "3", features = ["full"] }
+
+[lints]
+workspace = true

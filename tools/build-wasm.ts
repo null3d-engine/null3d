@@ -265,7 +265,7 @@ interface Variant {
 	releasesInstance: boolean;
 	/**
 	 * True when the core's heap takes back the pages of a reused memory, from one page past the
-	 * linker's memory (`crates/null3d-wasm/src/heap.rs`), which `checkHeapStart` checks.
+	 * linker's memory (`crates/null3d-engine/src/heap.rs`), which `checkHeapStart` checks.
 	 */
 	reclaimsHeap: boolean;
 }
@@ -348,7 +348,7 @@ export function checkHeapStart(linked: Uint8Array, bound: Uint8Array): void {
 	const after = memoryImportLimits(bound)?.initial;
 	if (before === undefined || after !== before + 1)
 		throw new Error(
-			`wasm-bindgen made the threaded core's memory ${after ?? 'unknown'} pages from the linker's ${before ?? 'unknown'}, not one page more: update BINDGEN_PAGES in crates/null3d-wasm/src/heap.rs for this wasm-bindgen version`,
+			`wasm-bindgen made the threaded core's memory ${after ?? 'unknown'} pages from the linker's ${before ?? 'unknown'}, not one page more: update BINDGEN_PAGES in crates/null3d-engine/src/heap.rs for this wasm-bindgen version`,
 		);
 }
 

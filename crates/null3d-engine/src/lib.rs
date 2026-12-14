@@ -1,6 +1,10 @@
-//! The WebAssembly entry point. The same source builds twice: the threaded build uses shared
-//! memory and atomics, and the single-threaded build runs where the page is not cross-origin
-//! isolated.
+//! The engine, and the calls that TypeScript makes to it. Each public function of this file is one
+//! call, and its signature is the source of every binding: `null3d-bindings` writes the functions
+//! that bind it from this file, under its name in camel case. So every call is a plain function of
+//! numbers and text, and each build has the same calls.
+//!
+//! The WebAssembly binding (`null3d-wasm`) builds twice: the threaded build uses shared memory and
+//! atomics, and the single-threaded build runs where the page is not cross-origin isolated.
 //!
 //! The sketch thread (the sketch worker, or the page in single-threaded mode) owns the engine: the
 //! scene, the instance batches, meshes, materials and the frame builder. TypeScript reads and
@@ -95,46 +99,29 @@ use null3d_render::view::{
     CanvasRect, Compute, ComputeBuffers, Fullscreen, MAX_VIEWS, PassSource, View, ViewId,
     ViewNames, ViewTarget,
 };
-use wasm_bindgen::prelude::*;
 
 pub mod constants;
 // The host's tests run the heap over a memory of their own, without the engine that calls the rest.
 #[cfg(any(target_arch = "wasm32", test))]
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod heap;
+pub mod host;
 
 use constants::{
     CLIP_PENDING, animation_field, animation_problem, arrays_problem, batch_field, call_value,
     camera_target, debug_line_field, map_slot, mesh_arrays, morph_arrays, play_arg, play_flag,
     query, ring_field, scene_field, shading, texture_option, texture_stat,
 };
+use host::{console_error, performance_now, want_job_workers};
 
 /// The engine version, as the loader reports it.
-#[wasm_bindgen(js_name = engineVersion)]
 pub fn engine_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
 /// True in the build compiled with atomics and shared memory.
-#[wasm_bindgen(js_name = isThreadedBuild)]
 pub fn is_threaded_build() -> bool {
     cfg!(target_feature = "atomics")
-}
-
-#[wasm_bindgen]
-extern "C" {
-    /// The browser's clock, in milliseconds, on the thread that calls it.
-    #[wasm_bindgen(js_namespace = performance, js_name = now)]
-    fn performance_now() -> f64;
-    /// Asks the thread's host for job workers, which it starts as the work grows: the global
-    /// function that the module with the job workers' task ports defines (`shared/task-host.ts`)
-    /// in each thread that runs a sketch. The job system calls it when it queues a background task
-    /// before any job worker has joined.
-    #[wasm_bindgen(js_namespace = globalThis, js_name = __null3dWantJobWorkers)]
-    fn want_job_workers();
-    /// The browser's console, for the message of a panic, which a trap would otherwise lose.
-    #[wasm_bindgen(js_namespace = console, js_name = error)]
-    fn console_error(text: &str);
 }
 
 /// Brings this thread's view of the shared memory's size up to date, so that its copies and fills
@@ -568,13 +555,11 @@ fn address<T>(slice: &[T]) -> u32 {
 }
 
 /// The code of the last failure on this thread, from the engine's error table (1101 and up).
-#[wasm_bindgen(js_name = lastErrorCode)]
 pub fn last_error_code() -> u32 {
     LAST_ERROR.with(|e| e.get().0)
 }
 
 /// One of the last failure's two detail numbers; the error table says what each means.
-#[wasm_bindgen(js_name = lastErrorDetail)]
 pub fn last_error_detail(index: u32) -> u32 {
     LAST_ERROR.with(|e| e.get().1[(index & 1) as usize])
 }
@@ -612,7 +597,6 @@ static FILLED: AtomicUsize = AtomicUsize::new(0);
 /// reserve, and then makes plain requests until one spends the reserve. Without it, frees what the
 /// fills took, apart from the plain requests, as a page frees memory. Returns whether the reserve is
 /// spent.
-#[wasm_bindgen(js_name = fillHeapForTest)]
 pub fn fill_heap_for_test(fill: bool) -> bool {
     const PLAIN_BYTES: usize = 64 << 10;
     /// The most plain requests, which bound a fill in a heap that keeps no reserve.
@@ -677,7 +661,6 @@ fn take_back_reserve() {
 /// The bytes that a large request can still take under the memory's declared maximum: the maximum
 /// less the static part, the heap's reserve for small requests and what the allocations hold now.
 /// A load projects its own peak against it before it allocates. -1 for a memory without a maximum.
-#[wasm_bindgen(js_name = heapRoom)]
 pub fn heap_room() -> f64 {
     #[cfg(target_arch = "wasm32")]
     return heap::room().map_or(-1.0, |bytes| bytes as f64);
@@ -687,12 +670,10 @@ pub fn heap_room() -> f64 {
 
 /// Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. A build whose memory
 /// has none is left with 0.
-#[wasm_bindgen(js_name = setMemoryMaximum)]
 pub fn set_memory_maximum(mib: u32) {
     null3d_core::alloc::set_memory_maximum(mib);
 }
 
-#[wasm_bindgen(js_name = initEngine)]
 #[allow(clippy::too_many_arguments)]
 pub fn init_engine(
     job_workers: u32,
@@ -859,35 +840,30 @@ pub fn init_engine(
 
 /// The address of the environment's values (`constants::environment_value`), which TypeScript
 /// writes before it calls `setEnvironment`.
-#[wasm_bindgen(js_name = environmentValues)]
 pub fn environment_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.environment_values[..])))
 }
 
 /// The address of the block of the light probe grid's values (`LIGHT_PROBE_VALUE_*`), 32-bit floats
 /// that TypeScript writes before it calls `setLightProbeGrid`.
-#[wasm_bindgen(js_name = lightProbeValues)]
 pub fn light_probe_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.light_probe_values[..])))
 }
 
 /// The address of the block of the background's values (`background_value`), which TypeScript
 /// writes before it calls `setBackgroundSource`.
-#[wasm_bindgen(js_name = backgroundValues)]
 pub fn background_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.background_values[..])))
 }
 
 /// The address of a custom effect's uniforms, the floats that TypeScript writes before it calls
 /// `setEffect`.
-#[wasm_bindgen(js_name = effectValues)]
 pub fn effect_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.effect_values[..])))
 }
 
 /// The address of a custom effect's or a full-screen pass's texture handles, one for each texture
 /// that its WGSL declares and 0 after them, which TypeScript writes with its values.
-#[wasm_bindgen(js_name = effectTextures)]
 pub fn effect_textures() -> u32 {
     value_with_engine(|e| Ok(address(&e.effect_textures[..])))
 }
@@ -905,7 +881,6 @@ fn effect_maps(e: &Engine) -> EffectMaps {
 /// (`constants::effect_flag`), the uniforms at `effectValues` and the textures at
 /// `effectTextures`. A new place goes after the last one. Template 0 removes the effect at `index`
 /// and every one after it. The TypeScript API checks the places, the uniforms and the textures.
-#[wasm_bindgen(js_name = setEffect)]
 pub fn set_effect(index: u32, template: u32, flags: u32) -> u32 {
     with_engine(|e| {
         let level = (flags >> constants::effect_flag::BLOOM_SHIFT) & 0xff;
@@ -924,7 +899,6 @@ pub fn set_effect(index: u32, template: u32, flags: u32) -> u32 {
 /// Draws the `length` custom effects from place `index` on as one group, with the joined shader
 /// of render pipeline template `template`, from the next frame on, once its pipeline is built.
 /// Template 0 ends the group that starts at `index`.
-#[wasm_bindgen(js_name = setEffectGroup)]
 pub fn set_effect_group(index: u32, length: u32, template: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -937,7 +911,6 @@ pub fn set_effect_group(index: u32, length: u32, template: u32) -> u32 {
 /// Folds the custom effects from place `index` on into the final pass, with the final pass's
 /// build of render pipeline template `template`, from the next frame on, while nothing reads the
 /// image between them. Template 0 folds none.
-#[wasm_bindgen(js_name = setEffectFold)]
 pub fn set_effect_fold(index: u32, template: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -950,7 +923,6 @@ pub fn set_effect_fold(index: u32, template: u32) -> u32 {
 /// Makes the final pass map HDR color with the custom tone curve whose compiled WGSL has render
 /// pipeline templates from `template` on, from the next frame on: the pass's build at `template`
 /// and its bloom build at the next. Template 0 returns to the tone mapping that `setOutput` sets.
-#[wasm_bindgen(js_name = setToneCurve)]
 pub fn set_tone_curve(template: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -962,7 +934,6 @@ pub fn set_tone_curve(template: u32) -> u32 {
 
 /// The address of the post-processing values (`constants::post_value`), which TypeScript writes
 /// before it calls `setOutput`, `setBloom`, `setLut`, `setVignette`, `setSharpen` or `setOutline`.
-#[wasm_bindgen(js_name = postValues)]
 pub fn post_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.post_values[..])))
 }
@@ -971,7 +942,6 @@ pub fn post_values() -> u32 {
 // single-threaded build does, because the page keeps that build's instance for the next engine.
 // Its doc comment stays short: wasm-bindgen copies it into the glue that every page downloads.
 /// Drops the engine, so that `initEngine` can create another.
-#[wasm_bindgen(js_name = destroyEngine)]
 pub fn destroy_engine() {
     // SAFETY: as in `with_engine`; the sketch thread calls it after the engine's last step.
     unsafe { *ENGINE.0.get() = None };
@@ -980,7 +950,6 @@ pub fn destroy_engine() {
 // Each doc comment below stays short: wasm-bindgen copies it into the glue.
 /// Serves the job system on job worker `index` until it returns: 0 at stop, 1 for a call, 2 to
 /// yield to the thread's own tasks.
-#[wasm_bindgen(js_name = jobWorkerLoop)]
 pub fn job_worker_loop(index: u32) -> u32 {
     match JOBS.wait().worker_loop(index) {
         LoopExit::Stopped => 0,
@@ -990,7 +959,6 @@ pub fn job_worker_loop(index: u32) -> u32 {
 }
 
 /// Asks job worker `index` to leave its loop to run a task.
-#[wasm_bindgen(js_name = callJobWorker)]
 pub fn call_job_worker(index: u32) {
     if let Some(jobs) = JOBS.get() {
         jobs.call_worker(index);
@@ -998,7 +966,6 @@ pub fn call_job_worker(index: u32) {
 }
 
 /// Ends one task call of job worker `index`.
-#[wasm_bindgen(js_name = jobWorkerCallDone)]
 pub fn job_worker_call_done(index: u32) {
     if let Some(jobs) = JOBS.get() {
         jobs.call_done(index);
@@ -1006,7 +973,6 @@ pub fn job_worker_call_done(index: u32) {
 }
 
 /// The task calls of job worker `index` that it has not finished.
-#[wasm_bindgen(js_name = jobWorkerCalls)]
 pub fn job_worker_calls(index: u32) -> u32 {
     JOBS.get().map_or(0, |jobs| jobs.pending_calls(index))
 }
@@ -1014,7 +980,6 @@ pub fn job_worker_calls(index: u32) -> u32 {
 /// Counts the frame chunk that job worker `index` held when its loop failed as done and as
 /// failed, so the sketch thread's wait for it ends. The worker's own thread calls it after the
 /// failure.
-#[wasm_bindgen(js_name = jobWorkerFailed)]
 pub fn job_worker_failed(index: u32) {
     if let Some(jobs) = JOBS.get() {
         jobs.worker_failed(index);
@@ -1023,14 +988,12 @@ pub fn job_worker_failed(index: u32) {
 
 /// The work of the parallel loops that the sketch thread handed out since the last call, in the
 /// loops' base units, which starts the total again from zero. Reading it reads no clock.
-#[wasm_bindgen(js_name = takeHandedWork)]
 pub fn take_handed_work() -> u32 {
     JOBS.get().map_or(0, JobSystem::take_handed_work)
 }
 
 /// The whole microseconds that the sketch thread spent in parallel loops that it handed out since
 /// the last call, which starts the total again from zero. The page starts job workers as it grows.
-#[wasm_bindgen(js_name = takeHandedUs)]
 pub fn take_handed_us() -> u32 {
     JOBS.get().map_or(0, JobSystem::take_handed_us)
 }
@@ -1038,7 +1001,6 @@ pub fn take_handed_us() -> u32 {
 /// Starts or stops the timing of the parallel loops that the sketch thread hands out. Each timing
 /// reads the browser's clock, which allocates, so the sketch thread times them only while it may
 /// ask for more job workers.
-#[wasm_bindgen(js_name = timeHandedLoops)]
 pub fn time_handed_loops(on: bool) {
     if let Some(jobs) = JOBS.get() {
         jobs.time_handed_loops(on);
@@ -1047,27 +1009,23 @@ pub fn time_handed_loops(on: bool) {
 
 /// The whole microseconds job worker `index` spent on work since the last call for it, which
 /// starts its total again from zero. The sketch thread reads it once per frame.
-#[wasm_bindgen(js_name = takeJobBusyUs)]
 pub fn take_job_busy_us(index: u32) -> u32 {
     JOBS.get().map_or(0, |jobs| jobs.take_busy_us(index))
 }
 
 /// The address of the job system's wake word, or 0 before it exists.
-#[wasm_bindgen(js_name = jobsWakeAddress)]
 pub fn jobs_wake_address() -> u32 {
     JOBS.get()
         .map_or(0, |jobs| jobs.stop_words().0.as_ptr() as usize as u32)
 }
 
 /// The address of the job system's stop flag, a byte, or 0 before it exists.
-#[wasm_bindgen(js_name = jobsStopAddress)]
 pub fn jobs_stop_address() -> u32 {
     JOBS.get()
         .map_or(0, |jobs| jobs.stop_words().1.as_ptr() as usize as u32)
 }
 
 /// The address of the job system's yield word, or 0 before it exists.
-#[wasm_bindgen(js_name = jobsYieldAddress)]
 pub fn jobs_yield_address() -> u32 {
     JOBS.get()
         .map_or(0, |jobs| jobs.yield_word().as_ptr() as usize as u32)
@@ -1076,13 +1034,11 @@ pub fn jobs_yield_address() -> u32 {
 // --- Scene objects ---
 
 /// The number of object slots; arrays have one more row, because slot 0 is never used.
-#[wasm_bindgen(js_name = sceneCapacity)]
 pub fn scene_capacity() -> u32 {
     value_with_engine(|e| Ok(e.scene.capacity()))
 }
 
 /// The address of the count of moves of viewed arrays; views made at another count are stale.
-#[wasm_bindgen(js_name = arraysMovedAddress)]
 pub fn arrays_moved_address() -> u32 {
     ARRAYS_MOVED.as_ptr() as usize as u32
 }
@@ -1154,7 +1110,6 @@ fn grow_ahead(e: &mut Engine) {
 /// positions (3 floats), rotations (4), scales (3), local bounding radii (1), local bounding
 /// sphere centres (3), the whole cells of each position (3 integers, or 0 without large-world
 /// mode), or the dirty bitset's words, which TypeScript views as 32-bit words.
-#[wasm_bindgen(js_name = sceneArrays)]
 pub fn scene_arrays(field: u32) -> u32 {
     value_with_engine(|e| {
         Ok(match field {
@@ -1174,7 +1129,6 @@ pub fn scene_arrays(field: u32) -> u32 {
 
 /// Reserves an object slot, growing the scene when it is full, and returns its handle; TypeScript
 /// writes the object's transform, then a create command.
-#[wasm_bindgen(js_name = reserveObject)]
 pub fn reserve_object() -> u32 {
     value_with_engine(|e| {
         ensure_room(e, 1)?;
@@ -1186,7 +1140,6 @@ pub fn reserve_object() -> u32 {
 /// none when it cannot grow, and returns the address
 /// of their handles in the staging words. TypeScript writes the objects' transforms, then their
 /// create commands, as after `reserveObject`.
-#[wasm_bindgen(js_name = reserveObjects)]
 pub fn reserve_objects(count: u32) -> u32 {
     value_with_engine(|e| {
         ensure_room(e, count)?;
@@ -1199,7 +1152,6 @@ pub fn reserve_objects(count: u32) -> u32 {
 /// Copies an object's world matrix of the current frame into the engine's matrix words (see
 /// `worldMatrixAddress`): 12 numbers, rows of a 3 × 4 matrix, with its translation from the origin
 /// in 64-bit floats.
-#[wasm_bindgen(js_name = worldMatrix)]
 pub fn world_matrix(handle: u32) -> u32 {
     with_engine(
         |e| match e.scene.absolute_world_matrix(Handle::from_raw(handle)) {
@@ -1213,13 +1165,11 @@ pub fn world_matrix(handle: u32) -> u32 {
 }
 
 /// The address of the 12 64-bit floats that `worldMatrix` writes.
-#[wasm_bindgen(js_name = worldMatrixAddress)]
 pub fn world_matrix_address() -> u32 {
     value_with_engine(|e| Ok(address(&e.world_matrix)))
 }
 
 /// The address of the numbers of the next setter call (`constants::call_value`): 64-bit floats.
-#[wasm_bindgen(js_name = callValues)]
 pub fn call_values() -> u32 {
     value_with_engine(|e| Ok(address(&e.call_values)))
 }
@@ -1227,7 +1177,6 @@ pub fn call_values() -> u32 {
 /// The command ring (see `constants::ring_field`): the record array's address, its capacity in
 /// records, or the address of the write index TypeScript advances or of the read index the core
 /// advances.
-#[wasm_bindgen(js_name = commandRing)]
 pub fn command_ring(field: u32) -> u32 {
     value_with_engine(|e| {
         Ok(match field {
@@ -1248,7 +1197,6 @@ pub fn command_ring(field: u32) -> u32 {
 /// cross into WebAssembly without a new number object each frame; shaders read them as seconds.
 /// `records` is true when `recordFrame` follows: material places that come free from then on wait
 /// for the record's end, because the record may still draw objects that name them.
-#[wasm_bindgen(js_name = beginFrame)]
 pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32, records: bool) -> u32 {
     with_engine(|e| {
         let time = time_ms as f32 / 1000.0;
@@ -1281,7 +1229,6 @@ pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32, records: bool) -> u32
 
 /// Wakes the job workers ahead of the frame's engine work when the previous frame gave them work,
 /// so they are ready when this frame's parallel work comes.
-#[wasm_bindgen(js_name = prepareJobs)]
 pub fn prepare_jobs() {
     if let Some(jobs) = JOBS.get() {
         jobs.prepare_frame();
@@ -1289,7 +1236,6 @@ pub fn prepare_jobs() {
 }
 
 /// Updates world matrices and bounding spheres of scene objects, in parallel on the job workers.
-#[wasm_bindgen(js_name = updateTransforms)]
 pub fn update_transforms() -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
@@ -1302,7 +1248,6 @@ pub fn update_transforms() -> u32 {
 
 /// Updates the world matrices and bounding spheres of the objects that the sketch moved after
 /// `updateTransforms`, and of the objects below them. Call it before `cullFrame`.
-#[wasm_bindgen(js_name = updateLateTransforms)]
 pub fn update_late_transforms() -> u32 {
     with_engine(|e| {
         e.scene.update_late_transforms();
@@ -1312,13 +1257,11 @@ pub fn update_late_transforms() -> u32 {
 
 /// The times that an object or an instance row entered a new grid cell while every cell was in
 /// use, so that it went into the origin's cell instead.
-#[wasm_bindgen(js_name = cellsRefused)]
 pub fn cells_refused() -> u32 {
     value_with_engine(|e| Ok(e.scene.cell_table().refused()))
 }
 
 /// Updates the rows of every instance batch that need it.
-#[wasm_bindgen(js_name = updateBatches)]
 pub fn update_batches(frame: u32) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
@@ -1336,7 +1279,6 @@ pub fn update_batches(frame: u32) -> u32 {
 /// every pipeline built, and 1 for a frame that draws or 0 for one that loads only. The frame
 /// values that the cull builds are the ones its frame draws with, so they must be the render
 /// size's, as `recordFrame`'s are.
-#[wasm_bindgen(js_name = cullFrame)]
 pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, draws: u32) -> u32 {
     if heap_reserve_spent() {
         return reserve_spent_failure();
@@ -1363,7 +1305,6 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
 /// Records the frame's upload list and its draw list for a canvas of this size in device pixels.
 /// The scene draws at a render scale of `scale` thousandths of the canvas's width and height, from
 /// 1 to 1000. `draws` is 1 for a frame that draws and 0 for a frame that loads only.
-#[wasm_bindgen(js_name = recordFrame)]
 pub fn record_frame(
     frame: u32,
     width: u32,
@@ -1416,7 +1357,6 @@ pub fn record_frame(
 
 /// The index list entries that a recorded frame draws, where the frame builder culls on the CPU,
 /// or `NOT_COUNTED` where the GPU culls.
-#[wasm_bindgen(js_name = visibleEntries)]
 pub fn visible_entries(frame: u32) -> u32 {
     value_with_engine(|e| {
         Ok(e.renderer
@@ -1428,7 +1368,6 @@ pub fn visible_entries(frame: u32) -> u32 {
 /// The sources inside the camera's frustum that occlusion culling hid: in a recorded frame, where
 /// the frame builder culls on the CPU, or in the newest frame whose counts the GPU sent back, where
 /// GPU occlusion culling runs. `NOT_COUNTED` where neither runs.
-#[wasm_bindgen(js_name = occludedEntries)]
 pub fn occluded_entries(frame: u32) -> u32 {
     value_with_engine(|e| {
         Ok(e.renderer
@@ -1439,7 +1378,6 @@ pub fn occluded_entries(frame: u32) -> u32 {
 
 /// The ranges of cluster-tree patches that a recorded frame's views draw, the shadow views included,
 /// or `NOT_COUNTED` where the GPU path picks the patches itself.
-#[wasm_bindgen(js_name = patchRanges)]
 pub fn patch_ranges(frame: u32) -> u32 {
     value_with_engine(|e| {
         Ok(e.renderer
@@ -1449,7 +1387,6 @@ pub fn patch_ranges(frame: u32) -> u32 {
 }
 
 /// True when the last recorded frame rebuilt its draw tables after a structure change.
-#[wasm_bindgen(js_name = drawTablesRebuilt)]
 pub fn draw_tables_rebuilt() -> bool {
     let mut rebuilt = false;
     with_engine(|e| {
@@ -1461,7 +1398,6 @@ pub fn draw_tables_rebuilt() -> bool {
 
 /// Says whether a still view may accumulate its frames and rest: the image tests and hold mode turn
 /// the accumulation off, so a captured frame is the frame the sketch drew once.
-#[wasm_bindgen(js_name = setStillEnabled)]
 pub fn set_still_enabled(enabled: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_still_enabled(enabled);
@@ -1471,7 +1407,6 @@ pub fn set_still_enabled(enabled: bool) {
 
 /// Draws the sky's volumetric clouds with the reference march while `on`, which a development
 /// build's page switch asks for to measure the clouds against.
-#[wasm_bindgen(js_name = setCloudReference)]
 pub fn set_cloud_reference(on: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_cloud_reference(on);
@@ -1481,7 +1416,6 @@ pub fn set_cloud_reference(on: bool) {
 
 /// True when the last recorded frame's still view has accumulated enough frames that the thread
 /// that draws may take frames without drawing them.
-#[wasm_bindgen(js_name = frameRests)]
 pub fn frame_rests() -> bool {
     let mut rests = false;
     with_engine(|e| {
@@ -1495,7 +1429,6 @@ pub fn frame_rests() -> bool {
 
 /// Makes the next recorded frame create every GPU object again and upload the whole scene, after
 /// the thread that draws replaced a GPU device the browser took away.
-#[wasm_bindgen(js_name = resetGpu)]
 pub fn reset_gpu() -> u32 {
     with_engine(|e| {
         e.renderer.reset_gpu();
@@ -1505,13 +1438,11 @@ pub fn reset_gpu() -> u32 {
 
 /// The address of the draw list of a frame parity. It moves when a frame needs more room than any
 /// before, so the thread that draws reads it with each frame.
-#[wasm_bindgen(js_name = drawListAddress)]
 pub fn draw_list_address(parity: u32) -> u32 {
     value_with_engine(|e| Ok(address(e.renderer.list(parity).words())))
 }
 
 /// The number of 32-bit words recorded for a frame.
-#[wasm_bindgen(js_name = drawListWords)]
 pub fn draw_list_words(frame: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.list(frame).len() as u32))
 }
@@ -1519,7 +1450,6 @@ pub fn draw_list_words(frame: u32) -> u32 {
 /// The generation of the plan's texture list, which changes when a pass change makes the frame
 /// make some targets again. A frame's list recorded under an older generation names textures that
 /// a later plan replaced, so the thread that draws skips it.
-#[wasm_bindgen(js_name = planEpoch)]
 pub fn plan_epoch() -> u32 {
     value_with_engine(|e| Ok(e.renderer.plan_epoch()))
 }
@@ -1533,7 +1463,6 @@ pub fn plan_epoch() -> u32 {
 
 /// Fills the register with what each table and allocator holds, and returns the address of three
 /// numbers per area: the bytes that it reserves, uses and has used at most.
-#[wasm_bindgen(js_name = updateMemoryRegister)]
 pub fn update_memory_register() -> u32 {
     value_with_engine(|e| {
         e.memory.begin();
@@ -1550,7 +1479,6 @@ pub fn update_memory_register() -> u32 {
 }
 
 /// The number of memory areas that `updateMemoryRegister` reports.
-#[wasm_bindgen(js_name = memoryAreas)]
 pub fn memory_areas() -> u32 {
     MEMORY_AREA_COUNT as u32
 }
@@ -1565,7 +1493,6 @@ pub fn memory_areas() -> u32 {
 // The doc comments stay short: wasm-bindgen copies them into the glue that every page downloads.
 
 /// Makes room for debug line points.
-#[wasm_bindgen(js_name = reserveDebugLines)]
 pub fn reserve_debug_lines(points: u32) -> u32 {
     with_engine(|e| match e.lines.reserve(points) {
         Ok(()) => 0,
@@ -1576,7 +1503,6 @@ pub fn reserve_debug_lines(points: u32) -> u32 {
 }
 
 /// The address of a debug line array.
-#[wasm_bindgen(js_name = debugLineArrays)]
 pub fn debug_line_arrays(field: u32) -> u32 {
     value_with_engine(|e| {
         Ok(match field {
@@ -1588,7 +1514,6 @@ pub fn debug_line_arrays(field: u32) -> u32 {
 
 // Fails when the arrays have room for fewer points.
 /// Draws debug line points in the next frame.
-#[wasm_bindgen(js_name = drawDebugLines)]
 pub fn draw_debug_lines(points: u32) -> u32 {
     with_engine(|e| {
         if e.lines.set_points(points) {
@@ -1606,7 +1531,6 @@ pub fn draw_debug_lines(points: u32) -> u32 {
 
 /// Creates an instance batch of one mesh and one material, and returns its id. With `row_values`,
 /// each row has a colour and four values of its own, which shaders read.
-#[wasm_bindgen(js_name = createBatch)]
 pub fn create_batch(
     capacity: u32,
     dynamic: bool,
@@ -1635,7 +1559,6 @@ pub fn create_batch(
 /// placed in the space of each row by `part`, 12 numbers of a 3 × 4 matrix by rows. With a
 /// `source` batch other than 0, the part reads that batch's rows, and takes its capacity, its
 /// dynamic flag and whether its rows have row values; without one, it owns `capacity` rows.
-#[wasm_bindgen(js_name = createBatchPart)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_batch_part(
     source: u32,
@@ -1677,7 +1600,6 @@ pub fn create_batch_part(
 /// `material`, a sprite material. Frames come from an atlas of `columns` by `rows`, and with
 /// `screen_size` the sizes are in CSS pixels of the screen rather than in world units. `points`
 /// marks a batch of points, which a raycast's point threshold reaches. Returns its id.
-#[wasm_bindgen(js_name = createSpriteBatch)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_sprite_batch(
     capacity: u32,
@@ -1702,7 +1624,6 @@ pub fn create_sprite_batch(
 /// drawn with `mesh`, the segment mesh, and `material`, a line material. The segments are `width`
 /// CSS pixels wide, or `width` world units with `world_units`, and dashed with `dashed`. Returns
 /// its id.
-#[wasm_bindgen(js_name = createLineBatch)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_line_batch(
     points: u32,
@@ -1736,7 +1657,6 @@ pub fn create_line_batch(
 
 /// Sets the width of a line batch's segments to the first call value: CSS pixels, or world units
 /// for a batch made with world units. Every segment updates and uploads again.
-#[wasm_bindgen(js_name = setLineWidth)]
 pub fn set_line_width(batch: u32) -> u32 {
     with_engine(|e| {
         let [width] = e.call_values();
@@ -1815,7 +1735,6 @@ fn add_batch(
     Ok(id.raw())
 }
 
-#[wasm_bindgen(js_name = destroyBatch)]
 pub fn destroy_batch(batch: u32, frame: u32) -> u32 {
     with_engine(|e| {
         let id = Handle::from_raw(batch);
@@ -1843,7 +1762,6 @@ pub fn destroy_batch(batch: u32, frame: u32) -> u32 {
 /// (one 32-bit integer a row), and 0 for scales. A line batch has positions (3 floats a point) and
 /// colors (3 floats a point), and 0 for the others. Every batch also has the words of its dirty
 /// rows' bitset, which TypeScript views as 32-bit words.
-#[wasm_bindgen(js_name = batchArrays)]
 pub fn batch_arrays(batch: u32, field: u32) -> u32 {
     value_with_engine(|e| {
         let batch = e
@@ -1885,7 +1803,6 @@ pub fn batch_arrays(batch: u32, field: u32) -> u32 {
 }
 
 /// Keeps every row of a batch whatever a view's frustum says, or culls its rows again.
-#[wasm_bindgen(js_name = setBatchUnculled)]
 pub fn set_batch_unculled(batch: u32, unculled: bool) -> u32 {
     with_engine(|e| match e.batches.get_mut(Handle::from_raw(batch)) {
         Ok(batch) => {
@@ -1898,7 +1815,6 @@ pub fn set_batch_unculled(batch: u32, unculled: bool) -> u32 {
 
 /// Draws only the first `count` rows, or for a line batch, the segments of its first `count`
 /// points.
-#[wasm_bindgen(js_name = setBatchActiveCount)]
 pub fn set_batch_active_count(batch: u32, count: u32) -> u32 {
     with_engine(|e| match e.batches.get_mut(Handle::from_raw(batch)) {
         // A new active count changes which rows draw, not the scene's structure: the renderer
@@ -1917,7 +1833,6 @@ pub fn set_batch_active_count(batch: u32, count: u32) -> u32 {
 /// distance, which is 0 for none, and the end distance, which is infinite for none. A row with an
 /// entry of its own in the batch's row ranges keeps it. The renderer's tables depend on the range,
 /// so a change rebuilds them.
-#[wasm_bindgen(js_name = setBatchDrawRange)]
 pub fn set_batch_draw_range(batch: u32) -> u32 {
     with_engine(|e| {
         let [start, end, ..] = e.call_values;
@@ -1935,7 +1850,6 @@ pub fn set_batch_draw_range(batch: u32) -> u32 {
 /// Makes the rows' own distance ranges of a batch, two floats a row, if they do not exist, and
 /// returns their address. The first call fills every row with the batch's range. Fails with the
 /// core's error when memory cannot grow.
-#[wasm_bindgen(js_name = reserveBatchRanges)]
 pub fn reserve_batch_ranges(batch: u32) -> u32 {
     value_with_engine(|e| match e.batches.get_mut(Handle::from_raw(batch)) {
         Ok(batch) => match batch.try_row_ranges_mut() {
@@ -1951,7 +1865,6 @@ pub fn reserve_batch_ranges(batch: u32) -> u32 {
     })
 }
 
-#[wasm_bindgen(js_name = setBatchLayers)]
 pub fn set_batch_layers(batch: u32, mask: u32) -> u32 {
     with_engine(|e| match e.batches.get_mut(Handle::from_raw(batch)) {
         Ok(batch) => {
@@ -1969,7 +1882,6 @@ pub fn set_batch_layers(batch: u32, mask: u32) -> u32 {
 /// around that center until it holds the one around the origin. Every row is marked for update, so
 /// the next frame writes its new sphere, and the renderer's tables are built again, so the GPU
 /// culling reads the new radius too.
-#[wasm_bindgen(js_name = setBatchBounds)]
 pub fn set_batch_bounds(batch: u32) -> u32 {
     with_engine(|e| {
         let [radius] = e.call_values();
@@ -1990,7 +1902,6 @@ pub fn set_batch_bounds(batch: u32) -> u32 {
 /// occlusion culling, from the cast, receive and opt-out bits of an object's flags. Sprite and line
 /// batches take none. The renderer's tables depend on the bits, so a change rebuilds them, as an
 /// object's new flags do.
-#[wasm_bindgen(js_name = setBatchShadows)]
 pub fn set_batch_shadows(batch: u32, bits: u32) -> u32 {
     with_engine(|e| match e.batches.get_mut(Handle::from_raw(batch)) {
         Ok(batch) => {
@@ -2006,7 +1917,6 @@ pub fn set_batch_shadows(batch: u32, bits: u32) -> u32 {
 
 /// Places a batch's origin, which its rows' positions are relative to, at the first three call
 /// values in 64-bit floats, and marks every row for update.
-#[wasm_bindgen(js_name = setBatchOrigin)]
 pub fn set_batch_origin(batch: u32) -> u32 {
     with_engine(|e| {
         let [x, y, z, ..] = e.call_values;
@@ -2022,7 +1932,6 @@ pub fn set_batch_origin(batch: u32) -> u32 {
 
 /// Marks rows of a static batch for update and upload, or for a line batch, points whose segments
 /// update.
-#[wasm_bindgen(js_name = markBatchDirty)]
 pub fn mark_batch_dirty(batch: u32, start: u32, count: u32) -> u32 {
     with_engine(|e| {
         match e
@@ -2038,7 +1947,6 @@ pub fn mark_batch_dirty(batch: u32, start: u32, count: u32) -> u32 {
 
 /// Makes room for `slots` chunk places in `cloud`'s run of the splats add-on's table. A pack
 /// never grows the table between frames.
-#[wasm_bindgen(js_name = splatChunksReserve)]
 pub fn splat_chunks_reserve(cloud: u32, slots: u32) -> u32 {
     with_engine(|e| match e.chunk_rows.reserve(cloud, slots) {
         Ok(()) => 0,
@@ -2048,7 +1956,6 @@ pub fn splat_chunks_reserve(cloud: u32, slots: u32) -> u32 {
 
 /// Stores `count` rows at `slot` of `cloud`, replacing what the slot held. The add-on then writes
 /// the arrays at the addresses that `splatChunkField` gives.
-#[wasm_bindgen(js_name = splatChunkPrepare)]
 pub fn splat_chunk_prepare(cloud: u32, slot: u32, count: u32) -> u32 {
     with_engine(|e| match e.chunk_rows.prepare(cloud, slot, count) {
         Ok(()) => 0,
@@ -2058,13 +1965,11 @@ pub fn splat_chunk_prepare(cloud: u32, slot: u32, count: u32) -> u32 {
 
 /// The address of one of a chunk's arrays: positions (0), rotations (1), scales (2) or colors (3).
 /// 0 for a cloud, slot or field that holds none.
-#[wasm_bindgen(js_name = splatChunkField)]
 pub fn splat_chunk_field(cloud: u32, slot: u32, field: u32) -> u32 {
     value_with_engine(|e| Ok(e.chunk_rows.field(cloud, slot, field) as u32))
 }
 
 /// Forgets a chunk, so its slot draws nothing.
-#[wasm_bindgen(js_name = splatChunkDestroy)]
 pub fn splat_chunk_destroy(cloud: u32, slot: u32) -> u32 {
     with_engine(|e| {
         e.chunk_rows.destroy(cloud, slot);
@@ -2073,7 +1978,6 @@ pub fn splat_chunk_destroy(cloud: u32, slot: u32) -> u32 {
 }
 
 /// Forgets every chunk of a cloud, which a page frees with the cloud.
-#[wasm_bindgen(js_name = splatChunksDrop)]
 pub fn splat_chunks_drop(cloud: u32) -> u32 {
     with_engine(|e| {
         e.chunk_rows.drop_cloud(cloud);
@@ -2084,7 +1988,6 @@ pub fn splat_chunks_drop(cloud: u32) -> u32 {
 /// Makes room for `slots` chosen counts in the pack's plan, which TypeScript then writes, and
 /// returns their address. The plan only grows, so a writer with fewer slots keeps a view of its
 /// own prefix; a writer that outgrows it moves the plan, and every writer reads the address again.
-#[wasm_bindgen(js_name = splatPackPlan)]
 pub fn splat_pack_plan(slots: u32) -> u32 {
     value_with_engine(|e| {
         let slots = slots as usize;
@@ -2105,7 +2008,6 @@ pub fn splat_pack_plan(slots: u32) -> u32 {
 /// Packs the chosen prefix of every chunk of `cloud` into the batch's rows, in slot order, and
 /// sets the batch's active count. Returns 0, or the core's error; `splatPackedCount` gives the
 /// batch's active count after the pack, which on a refused pack is the count that it kept.
-#[wasm_bindgen(js_name = splatPack)]
 pub fn splat_pack(batch: u32, cloud: u32, slots: u32) -> u32 {
     with_engine(|e| {
         let slots = (slots as usize).min(e.splat_counts.len());
@@ -2125,14 +2027,12 @@ pub fn splat_pack(batch: u32, cloud: u32, slots: u32) -> u32 {
 
 /// The batch's active count after the last pack: the rows that it wrote, or the count that the
 /// batch kept when it owns no transform rows.
-#[wasm_bindgen(js_name = splatPackedCount)]
 pub fn splat_packed_count() -> u32 {
     value_with_engine(|e| Ok(e.splat_packed))
 }
 
 /// The address of the memory epoch, which grows by one each time WebAssembly memory grows, so
 /// TypeScript knows to rebuild its views.
-#[wasm_bindgen(js_name = memoryEpoch)]
 pub fn memory_epoch() -> u32 {
     value_with_engine(|e| Ok(e.batches.memory_epoch_word().as_ptr() as usize as u32))
 }
@@ -2154,7 +2054,6 @@ fn add_mesh(e: &mut Engine, geometry: &Geometry) -> Result<u32, u32> {
 
 /// A mesh from a geometry generator: `shape` is a `Shape` code, and the numbers after it are the
 /// arguments of the three.js class's constructor, in their order. Returns the mesh id.
-#[wasm_bindgen(js_name = createShapeMesh)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_shape_mesh(
     shape: u32,
@@ -2197,7 +2096,6 @@ fn reserve_staging(e: &mut Engine, words: u32) -> Result<u32, u32> {
 
 /// Makes room for `words` 32-bit words of a mesh's arrays, which TypeScript then writes, and
 /// returns their address. `createMeshFromArrays` reads them, and frees them.
-#[wasm_bindgen(js_name = meshArrays)]
 pub fn mesh_arrays(words: u32) -> u32 {
     value_with_engine(|e| reserve_staging(e, words))
 }
@@ -2207,7 +2105,6 @@ pub fn mesh_arrays(words: u32) -> u32 {
 /// in its attribute's type field of a vertex format. Normals and tangents that `layout` asks for
 /// are computed on the job workers. With `targets` morph targets, the arrays that `morph`
 /// (`constants::morph_arrays` bits) names follow the indices. Returns the mesh id.
-#[wasm_bindgen(js_name = createMeshFromArrays)]
 pub fn create_mesh_from_arrays(
     vertices: u32,
     indices: u32,
@@ -2279,7 +2176,6 @@ pub fn create_mesh_from_arrays(
 /// TypeScript wrote into the staging words, which the call frees. A level of a mesh with levels
 /// that the file stores as the base's own vertices with other indices costs the GPU indices
 /// alone. Returns the mesh id.
-#[wasm_bindgen(js_name = createLevelMesh)]
 pub fn create_level_mesh(base: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
         let staging = std::mem::take(&mut e.staging);
@@ -2312,7 +2208,6 @@ pub fn create_level_mesh(base: u32, indices: u32) -> u32 {
 /// groups, as `setMeshPieces` lays them out, then its `indices` indices, which name the base's own
 /// vertices. A level with pieces keeps its triangles' order, which must come part by part; one
 /// whose triangles do not draws them part by part, without pieces. Returns the mesh id.
-#[wasm_bindgen(js_name = createSplitLevel)]
 pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u32 {
     use null3d_render::pieces::{MAX_PIECES, PIECE_WORDS};
     value_with_engine(|e| {
@@ -2351,7 +2246,6 @@ pub fn create_split_level(base: u32, count: u32, groups: u32, indices: u32) -> u
 /// vertices holds, each attribute's floats and the part's triangles, as
 /// `MeshStorage::planning_part` lays them out. The caller copies them before its next call that
 /// uses the staging words.
-#[wasm_bindgen(js_name = meshPlanningPart)]
 pub fn mesh_planning_part(mesh: u32, part: u32) -> u32 {
     value_with_engine(|e| {
         e.staging.clear();
@@ -2373,7 +2267,6 @@ pub fn mesh_planning_part(mesh: u32, part: u32) -> u32 {
 /// geometry at once. The indices name the mesh's own vertices. Fails with the problem for a mesh
 /// that cannot take them: one that is split into parts, morphed, a level of its own, or drawn as
 /// lines. Returns 0 when the mesh takes the list.
-#[wasm_bindgen(js_name = replaceMeshIndices)]
 pub fn replace_mesh_indices(mesh: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
         let staging = std::mem::take(&mut e.staging);
@@ -2410,7 +2303,6 @@ pub fn replace_mesh_indices(mesh: u32, indices: u32) -> u32 {
 /// the pieces leave the pieces without groups. A mesh made in code takes them the same way as a
 /// file's, at any time after it is made. Returns 1 when the mesh takes them, and 0 when they do
 /// not fit its list, which then draws whole as before.
-#[wasm_bindgen(js_name = setMeshPieces)]
 pub fn set_mesh_pieces(mesh: u32, count: u32, groups: u32) -> u32 {
     give_pieces(mesh, count, groups, 0)
 }
@@ -2423,7 +2315,6 @@ pub fn set_mesh_pieces(mesh: u32, count: u32, groups: u32) -> u32 {
 /// vertex updates read. A mesh split into parts takes a list whose triangles come part by part,
 /// as `createSplitLevel` draws them. A list that the mesh held before goes, with its pieces, as a
 /// destroyed mesh goes. Returns 1 when the mesh takes them, and 0 otherwise.
-#[wasm_bindgen(js_name = setMeshPieceList)]
 pub fn set_mesh_piece_list(mesh: u32, count: u32, groups: u32, indices: u32) -> u32 {
     give_pieces(mesh, count, groups, indices)
 }
@@ -2520,7 +2411,6 @@ fn mesh_failure(error: MeshError) -> u32 {
 // the address that `morphWeightsAddress` gives. The table never moves once it exists.
 
 /// Makes a block of `count` morph weights, all 0, and returns its id plus one.
-#[wasm_bindgen(js_name = createMorphWeights)]
 pub fn create_morph_weights(count: u32) -> u32 {
     value_with_engine(|e| {
         e.morphs
@@ -2531,14 +2421,12 @@ pub fn create_morph_weights(count: u32) -> u32 {
 }
 
 /// Frees block `id` of the morph weight table.
-#[wasm_bindgen(js_name = destroyMorphWeights)]
 pub fn destroy_morph_weights(id: u32) -> u32 {
     with_engine(|e| e.morphs.destroy(id).map_or_else(core_failure, |()| 0))
 }
 
 /// Links block `id` of the morph weight table to the animated instance with id `instance` minus
 /// one, whose skeleton's joints from `joint` on animate its weights, or with 0, unlinks it.
-#[wasm_bindgen(js_name = linkMorphWeights)]
 pub fn link_morph_weights(id: u32, instance: u32, joint: u32) -> u32 {
     with_engine(|e| {
         let link = instance.checked_sub(1).map(|instance| (instance, joint));
@@ -2547,7 +2435,6 @@ pub fn link_morph_weights(id: u32, instance: u32, joint: u32) -> u32 {
 }
 
 /// The address of the morph weight table, or 0 before its first block.
-#[wasm_bindgen(js_name = morphWeightsAddress)]
 pub fn morph_weights_address() -> u32 {
     value_with_engine(|e| {
         Ok(match e.morphs.values() {
@@ -2558,7 +2445,6 @@ pub fn morph_weights_address() -> u32 {
 }
 
 /// The first weight of block `id` in the morph weight table.
-#[wasm_bindgen(js_name = morphWeightsFirst)]
 pub fn morph_weights_first(id: u32) -> u32 {
     value_with_engine(|e| match e.morphs.block(id) {
         Some(block) => Ok(block.first),
@@ -2571,7 +2457,6 @@ pub fn morph_weights_first(id: u32) -> u32 {
 
 /// The most morph weights of each object that vertex shaders that morph keep, the largest, from
 /// the next frame on.
-#[wasm_bindgen(js_name = setMorphTargets)]
 pub fn set_morph_targets(cap: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_morph_cap(cap);
@@ -2583,7 +2468,6 @@ pub fn set_morph_targets(cap: u32) -> u32 {
 /// `MeshBvh::to_bytes`, from the first `bytes` bytes of the staging words. Raycasts then use it
 /// instead of building one. Returns 1 when the mesh takes the tree, and 0 when the tree does not
 /// fit the mesh's triangles, which then get a tree of their own on the first query.
-#[wasm_bindgen(js_name = setMeshBvh)]
 pub fn set_mesh_bvh(mesh: u32, bytes: u32) -> u32 {
     value_with_engine(|e| {
         let staging = std::mem::take(&mut e.staging);
@@ -2612,7 +2496,6 @@ pub fn set_mesh_bvh(mesh: u32, bytes: u32) -> u32 {
 /// three floats, then `indices` indices, three per triangle, in the staging words. Objects with
 /// the mesh draw it in place of the mesh. Returns 1 when the mesh takes it, and 0 when it holds
 /// no triangle, too many, or a corner that is not a number.
-#[wasm_bindgen(js_name = setMeshBlocker)]
 pub fn set_mesh_blocker(mesh: u32, vertices: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
         let staging = std::mem::take(&mut e.staging);
@@ -2716,7 +2599,6 @@ impl StagedPatches {
 /// eight words each, four floats of its bounding sphere and then four integers of its run, its
 /// parent and its error, followed by `indices` indices, in the staging words. Returns 1 when the
 /// mesh takes the tree, and 0 when the tree does not cover the mesh's vertices.
-#[wasm_bindgen(js_name = setMeshPatches)]
 pub fn set_mesh_patches(mesh: u32, patches: u32, indices: u32, root: u32) -> u32 {
     value_with_engine(|e| {
         let staging = std::mem::take(&mut e.staging);
@@ -2785,7 +2667,6 @@ fn patch_failure(error: PatchError) -> u32 {
 /// the band's own indices, and a parent names a patch that the tree already holds. Returns 1 when
 /// the mesh takes the band, 0 when it has no tree, and the code of the rule that refused it
 /// otherwise (see [`set_mesh_patches`]).
-#[wasm_bindgen(js_name = appendMeshPatches)]
 pub fn append_mesh_patches(mesh: u32, patches: u32, indices: u32) -> u32 {
     value_with_engine(|e| {
         let staging = std::mem::take(&mut e.staging);
@@ -2932,7 +2813,6 @@ fn staged_values(words: &[u32], ty: Type, count: usize) -> Values<'_> {
 /// Destroys `count` meshes whose ids, counting from 1, the staging words hold: their data goes,
 /// the meshes after them in each page move down, and the next frame gives their ids to later
 /// meshes. Fails, destroying none, for an id that names no live mesh.
-#[wasm_bindgen(js_name = destroyMeshes)]
 pub fn destroy_meshes(count: u32) -> u32 {
     with_engine(|e| {
         let mut ids = std::mem::take(&mut e.staging);
@@ -2964,7 +2844,6 @@ pub fn destroy_meshes(count: u32) -> u32 {
 /// first update of a mesh changes the scene's structure once, so the shadow tiles of point and
 /// spot lights watch the objects that draw it. New positions make queries build the mesh's tree
 /// again. Fails, changing nothing, for an update that does not fit the mesh.
-#[wasm_bindgen(js_name = updateVertices)]
 pub fn update_vertices(mesh: u32, location: u32, components: u32, start: u32, count: u32) -> u32 {
     with_engine(|e| {
         let Some(id) = mesh.checked_sub(1) else {
@@ -3031,7 +2910,6 @@ fn release_mesh_ids(e: &mut Engine) {
 
 /// The GPU bytes of every mesh: the mesh pages' buffers and the texture of morph deltas, as the
 /// frames recorded so far made them.
-#[wasm_bindgen(js_name = meshMemoryBytes)]
 pub fn mesh_memory_bytes() -> f64 {
     let mut bytes = 0.0;
     with_engine(|e| {
@@ -3055,14 +2933,12 @@ fn mesh_value<T: Default>(mesh: u32, value: impl FnOnce(&MeshSlot) -> T) -> T {
 }
 
 /// The distance from a mesh's bounding center to its farthest vertex, or 0 for an unknown mesh.
-#[wasm_bindgen(js_name = meshRadius)]
 pub fn mesh_radius(mesh: u32) -> f32 {
     mesh_value(mesh, |slot| slot.radius)
 }
 
 /// One axis of a mesh's bounding center, the center of the box around its vertices: 0 for x, 1
 /// for y and 2 for z. 0 for an unknown mesh.
-#[wasm_bindgen(js_name = meshCenter)]
 pub fn mesh_center(mesh: u32, axis: u32) -> f32 {
     mesh_value(mesh, |slot| slot.center[(axis as usize).min(2)])
 }
@@ -3073,7 +2949,6 @@ pub fn mesh_center(mesh: u32, axis: u32) -> f32 {
 /// The rectangle starts at `address` in the engine's memory, each row is `row_bytes` long, and
 /// there are `height` rows. The caller writes the rectangle there first, and gives a length that it
 /// really wrote: this function trusts the three numbers and turns exactly that many bytes.
-#[wasm_bindgen(js_name = turnRows)]
 pub fn turn_rows(address: u32, row_bytes: u32, height: u32) {
     let row = row_bytes as usize;
     let rows = height as usize;
@@ -3102,14 +2977,12 @@ fn turn_rows_bytes(bytes: &mut [u8], row: usize) {
 }
 
 /// A mesh's vertex count, or 0 for an unknown mesh.
-#[wasm_bindgen(js_name = meshVertexCount)]
 pub fn mesh_vertex_count(mesh: u32) -> u32 {
     mesh_value(mesh, |slot| slot.vertex_count)
 }
 
 /// A mesh's vertex format: its attribute bits and type fields, or 0 for an unknown mesh. A mesh
 /// with joints or morph targets has their bits.
-#[wasm_bindgen(js_name = meshFormat)]
 pub fn mesh_format(mesh: u32) -> u32 {
     mesh_value(mesh, |slot| slot.format)
 }
@@ -3129,7 +3002,6 @@ pub fn mesh_format(mesh: u32) -> u32 {
 /// past it the material's casters stand still, so far shadow cascades keep their layers. Zero sways
 /// at every distance. A `single_layer` that is not 0 draws the material's blended surfaces in the
 /// camera's one-sample layer while the scene has more than one sample.
-#[wasm_bindgen(js_name = createMaterial)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_material(
     shading: u32,
@@ -3188,7 +3060,6 @@ pub fn create_material(
 // Destroying a material changes which objects draw, as a new material does.
 /// Destroys a material: objects that still use it draw nothing. Its place in the material table
 /// goes back at once when nothing uses it, and otherwise when its last user leaves it.
-#[wasm_bindgen(js_name = destroyMaterial)]
 pub fn destroy_material(material: u32) -> u32 {
     with_engine(|e| {
         let table = e.renderer.settings_mut().materials_mut();
@@ -3207,7 +3078,6 @@ pub fn destroy_material(material: u32) -> u32 {
 /// Moves one object from material `from` to material `to`, both by engine id counting from 1, or 0
 /// for none, as one step: a failure changes neither count. A destroyed material whose last user
 /// leaves gives its place back.
-#[wasm_bindgen(js_name = moveMaterialUser)]
 pub fn move_material_user(from: u32, to: u32) -> u32 {
     with_engine(
         |e| match e.renderer.settings_mut().move_material_user(from, to) {
@@ -3223,7 +3093,6 @@ pub fn move_material_user(from: u32, to: u32) -> u32 {
 /// The places of the material table that materials hold: the live ones, the destroyed ones that
 /// objects, batches, levels or the override material still use, and the ones that the frame being
 /// recorded may still draw. A new material fails with E1501 once every place is held.
-#[wasm_bindgen(js_name = materialsTaken)]
 pub fn materials_taken() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().taken()))
 }
@@ -3231,7 +3100,6 @@ pub fn materials_taken() -> u32 {
 /// The destroyed materials that still hold their places in the material table, because objects,
 /// batches, levels or the override material still use them, or the frame being recorded may still
 /// draw them.
-#[wasm_bindgen(js_name = materialsWaiting)]
 pub fn materials_waiting() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().waiting()))
 }
@@ -3239,7 +3107,6 @@ pub fn materials_waiting() -> u32 {
 /// The address of a live material's row: `MATERIAL_FLOATS` floats, which
 /// `constants::material_param` places, as the sketch last set them. Read it before the next call
 /// into the engine, which may move the row. 0 for a material that is not live.
-#[wasm_bindgen(js_name = materialRow)]
 pub fn material_row(material: u32) -> u32 {
     value_with_engine(|e| {
         let table = e.renderer.settings().materials();
@@ -3254,7 +3121,6 @@ pub fn material_row(material: u32) -> u32 {
 
 /// A live material's features (`MATERIAL_FEATURE` bits), fixed at its creation, or 0 for a
 /// material that is not live.
-#[wasm_bindgen(js_name = materialFeatures)]
 pub fn material_features(material: u32) -> u32 {
     value_with_engine(|e| {
         let table = e.renderer.settings().materials();
@@ -3269,7 +3135,6 @@ pub fn material_features(material: u32) -> u32 {
 
 /// What the pair of mesh `mesh` and material `material` takes light from, for the scene's
 /// lighting report: the bits of `constants::pair_light`, or 0 for a pair that no pipeline draws.
-#[wasm_bindgen(js_name = pairLight)]
 pub fn pair_light(mesh: u32, material: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().pair_light(mesh, material)))
 }
@@ -3277,7 +3142,6 @@ pub fn pair_light(mesh: u32, material: u32) -> u32 {
 /// 1 when the range of light `light` meets the world bounding sphere of the object `handle`, as
 /// the last transform update placed both, and 0 when it does not or the object is gone. A light
 /// without a range reaches every object.
-#[wasm_bindgen(js_name = lightReaches)]
 pub fn light_reaches(light: u32, handle: u32) -> u32 {
     value_with_engine(|e| {
         Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
@@ -3293,7 +3157,6 @@ pub fn light_reaches(light: u32, handle: u32) -> u32 {
 /// object `handle`, as the last transform update placed both, and 0 when the light lies inside it.
 /// Answers -1 when the light is of another kind or the object is gone. The lighting check decides
 /// whether the surface is large enough for the gap to matter.
-#[wasm_bindgen(js_name = shadowGap)]
 pub fn shadow_gap(light: u32, handle: u32) -> f32 {
     float_with_engine(|e| {
         Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
@@ -3308,7 +3171,6 @@ pub fn shadow_gap(light: u32, handle: u32) -> f32 {
 
 /// The radius in meters of the world bounding sphere of the object `handle`, as the last transform
 /// update placed it, or 0 when the object is gone.
-#[wasm_bindgen(js_name = worldRadius)]
 pub fn world_radius(handle: u32) -> f32 {
     float_with_engine(|e| {
         Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
@@ -3320,7 +3182,6 @@ pub fn world_radius(handle: u32) -> f32 {
 
 /// 1 when a reflection probe lights some of the world bounding sphere of the object `handle`, as
 /// the last transform update placed it, and 0 when none does or the object is gone.
-#[wasm_bindgen(js_name = probesReach)]
 pub fn probes_reach(handle: u32) -> u32 {
     value_with_engine(|e| {
         Ok(match e.scene.absolute_sphere(Handle::from_raw(handle)) {
@@ -3335,7 +3196,6 @@ pub fn probes_reach(handle: u32) -> u32 {
 /// Changes one value of a material, by the float where the value starts in the material's row
 /// (`constants::material_param`), and keeps the others. The value takes as many of the first three
 /// call values as it has floats. Colors are linear.
-#[wasm_bindgen(js_name = setMaterialValue)]
 pub fn set_material_value(material: u32, param: u32) -> u32 {
     with_engine(|e| {
         let values: [f32; 3] = e.call_values();
@@ -3350,7 +3210,6 @@ pub fn set_material_value(material: u32, param: u32) -> u32 {
 }
 
 /// Sets or clears one row flag of a material after its creation, by a `MATERIAL_FLAG` bit.
-#[wasm_bindgen(js_name = setMaterialFlag)]
 pub fn set_material_flag(material: u32, bit: u32, on: bool) -> u32 {
     with_engine(|e| {
         let id = material.wrapping_sub(1);
@@ -3368,7 +3227,6 @@ pub fn set_material_flag(material: u32, bit: u32, on: bool) -> u32 {
 /// Changes `count` custom values of a material, the first 1 to 4 call values, from float `at` of
 /// its row of custom values, and keeps the others: a custom material's uniform, as the shader
 /// compiler placed it.
-#[wasm_bindgen(js_name = setMaterialValues)]
 pub fn set_material_values(material: u32, at: u32, count: u32) -> u32 {
     with_engine(|e| {
         let values: [f32; 4] = e.call_values();
@@ -3386,7 +3244,6 @@ pub fn set_material_values(material: u32, at: u32, count: u32) -> u32 {
 /// Gives a material a map in a slot (`constants::map_slot`), or one of the maps that take a slot
 /// the material has no other use for, after the slots. The shader reads it at the second texture
 /// coordinates when `second_uv` is 1.
-#[wasm_bindgen(js_name = setMaterialMap)]
 pub fn set_material_map(material: u32, slot: u32, texture: u32, second_uv: u32) -> u32 {
     // The engine's own calls name only the slots and layer maps that exist, and the height maps'
     // two slots of their own.
@@ -3443,7 +3300,6 @@ pub fn set_material_map(material: u32, slot: u32, texture: u32, second_uv: u32) 
 /// `scale` for the map's white, plus `bias` for every vertex, in the mesh's units, as three.js's
 /// `displacementScale` and `displacementBias`. Objects and batches with the material grow their
 /// bounds when the farthest distance grows.
-#[wasm_bindgen(js_name = setMaterialDisplacement)]
 pub fn set_material_displacement(material: u32, scale: f32, bias: f32) -> u32 {
     with_engine(|e| {
         let settings = e.renderer.settings_mut();
@@ -3513,7 +3369,6 @@ fn grow_bounds(e: &mut Engine, chosen: impl Fn(u32, u32) -> bool) {
 // texture's data brings, as a KTX2 file's do. The rest set its sampler: the address modes along u
 // and v, the filters of magnified and minified texels and between mip levels, and the anisotropy.
 /// Creates a texture and returns its handle.
-#[wasm_bindgen(js_name = createTexture)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_texture(
     width: u32,
@@ -3558,7 +3413,6 @@ pub fn create_texture(
 // clamped at its edges, as a color grading table is. Its texels come from `setTextureData`, slice
 // after slice.
 /// Creates a 3D texture and returns its handle.
-#[wasm_bindgen(js_name = createVolumeTexture)]
 pub fn create_volume_texture(width: u32, height: u32, depth: u32, format: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3574,7 +3428,6 @@ pub fn create_volume_texture(width: u32, height: u32, depth: u32, format: u32) -
 // with linear filters within and between levels. Its texels come from `setTextureData`: each level
 // in turn from the largest, each level's six faces in turn.
 /// Creates a cube texture and returns its handle.
-#[wasm_bindgen(js_name = createCubeTexture)]
 pub fn create_cube_texture(size: u32, levels: u32, format: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3590,7 +3443,6 @@ pub fn create_cube_texture(size: u32, levels: u32, format: u32) -> u32 {
 // that id, in id order, and the image uploads once the thread has it. An image of another size
 // moves the texture to another array, which changes the draw tables.
 /// Gives a texture an image and returns the image's id.
-#[wasm_bindgen(js_name = setTextureImage)]
 pub fn set_texture_image(texture: u32, width: u32, height: u32, flags: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3606,7 +3458,6 @@ pub fn set_texture_image(texture: u32, width: u32, height: u32, flags: u32) -> u
 // to -Z, uploaded with the `upload_flags` in `flags`, and returns the first image's id. TypeScript
 // sends the images to the thread that draws under that id and the five after it, in id order.
 /// Gives a cube texture six images and returns the first one's id.
-#[wasm_bindgen(js_name = setCubeImages)]
 pub fn set_cube_images(texture: u32, flags: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3621,7 +3472,6 @@ pub fn set_cube_images(texture: u32, flags: u32) -> u32 {
 // generator's name to the thread that draws under that id, in id order, and the cube fills in the
 // first frame after the thread has loaded the generator's code and built its pipelines.
 /// Gives a cube texture texels from a generator and returns the generator's id.
-#[wasm_bindgen(js_name = generateTexture)]
 pub fn generate_texture(texture: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3638,7 +3488,6 @@ pub fn generate_texture(texture: u32) -> u32 {
 // The texels upload in the texture's turn, and the store frees the memory once no list reads it.
 // Texels of another size move the texture to another array, which changes the draw tables.
 /// Gives a texture new texels and returns the address to write them at.
-#[wasm_bindgen(js_name = setTextureData)]
 pub fn set_texture_data(texture: u32, width: u32, height: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3658,7 +3507,6 @@ pub fn set_texture_data(texture: u32, width: u32, height: u32) -> u32 {
 // again. Returns 0 while the texture still waits for all its texels, because a rectangle cannot
 // fill the rest: the caller fills the whole texture instead.
 /// Gives a rectangle of a texture new texels and returns the address to write them at.
-#[wasm_bindgen(js_name = setTextureRegion)]
 pub fn set_texture_region(texture: u32, x: u32, y: u32, width: u32, height: u32) -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3673,7 +3521,6 @@ pub fn set_texture_region(texture: u32, x: u32, y: u32, width: u32, height: u32)
 // Destroys a texture. Materials that map it draw with their colors alone, which changes the draw
 // tables.
 /// Destroys a texture.
-#[wasm_bindgen(js_name = destroyTexture)]
 pub fn destroy_texture(texture: u32, frame: u32) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3690,7 +3537,6 @@ pub fn destroy_texture(texture: u32, frame: u32) -> u32 {
 // Tells the texture store what the thread that draws has: the newest image id it received, which
 // says that every earlier id arrived too, and the newest frame it took. The sketch thread calls it before it records each frame.
 /// Tells the texture store what the thread that draws has.
-#[wasm_bindgen(js_name = syncTextures)]
 pub fn sync_textures(images_arrived: u32, frames_taken: u32) {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3706,7 +3552,6 @@ pub fn sync_textures(images_arrived: u32, frames_taken: u32) {
 // below `RESIDENCY_GROUPS`. Its uploads wait behind those of every earlier group, and the store
 // counts its group's waiting textures. A texture whose texels wait moves to its group's place.
 /// Puts a texture into a residency group.
-#[wasm_bindgen(js_name = setTextureGroup)]
 pub fn set_texture_group(texture: u32, group: u32) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3721,7 +3566,6 @@ pub fn set_texture_group(texture: u32, group: u32) -> u32 {
 // -128 to 127. A waiting texture moves at once, and a hidden full chain takes the texture's
 // priority.
 /// Sets a texture's upload priority.
-#[wasm_bindgen(js_name = setTexturePriority)]
 pub fn set_texture_priority(texture: u32, priority: i32) -> u32 {
     with_engine(|e| {
         let Ok(priority) = i8::try_from(priority) else {
@@ -3740,7 +3584,6 @@ pub fn set_texture_priority(texture: u32, priority: i32) -> u32 {
 // must be waiting, from data or a 2D image. `textureStat`'s `DROPPED_LEVELS` then gives the levels
 // held back: 0 leaves the texture as it was. Returns 0, or the failure code.
 /// Makes a texture's first upload progressive.
-#[wasm_bindgen(js_name = setTextureProgressive)]
 pub fn set_texture_progressive(texture: u32, hold_back: u32) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3757,7 +3600,6 @@ pub fn set_texture_progressive(texture: u32, hold_back: u32) -> u32 {
 // Holds or releases every hidden full chain. While held, a scene's first frame draws every reduced
 // first map, and the full chains upload after it.
 /// Holds or releases the hidden full chains.
-#[wasm_bindgen(js_name = setTextureFullChains)]
 pub fn set_texture_full_chains(held: bool) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3769,7 +3611,6 @@ pub fn set_texture_full_chains(held: bool) -> u32 {
 // Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
 // Only such a texture drops levels under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
-#[wasm_bindgen(js_name = setTextureReloadable)]
 pub fn set_texture_reloadable(texture: u32) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3784,7 +3625,6 @@ pub fn set_texture_reloadable(texture: u32) -> u32 {
 // the levels to leave out (`RELOAD_LEVEL`) and the hidden texture that takes the texels
 // (`RELOAD_TEXTURE`), whose `setTextureImage` or `setTextureData` the page then calls.
 /// Takes the next texture whose texels the page should load again.
-#[wasm_bindgen(js_name = takeTextureReload)]
 pub fn take_texture_reload() -> u32 {
     value_with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3795,7 +3635,6 @@ pub fn take_texture_reload() -> u32 {
 // Stops a texture's load again for good, after the page could not load its texels: it keeps the
 // levels it holds and drops no more.
 /// Stops a texture's load again for good.
-#[wasm_bindgen(js_name = failTextureReload)]
 pub fn fail_texture_reload(texture: u32) {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3807,7 +3646,6 @@ pub fn fail_texture_reload(texture: u32) {
 // One of the texture store's numbers (`constants::texture_stat`). `texture` names the texture of
 // the numbers about one texture. Fails with 0 for a texture that is not live.
 /// Reads one of the texture store's numbers.
-#[wasm_bindgen(js_name = textureStat)]
 pub fn texture_stat(field: u32, texture: u32) -> f64 {
     let mut value = 0.0;
     with_engine(|e| {
@@ -3865,7 +3703,6 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
 /// The array layer that a map of `texture` samples on the GPU: the first layer of the state that a
 /// pass wrote last, for a pass that keeps two states, and the texture's own first layer otherwise.
 /// 0 while no image of the texture is on the GPU.
-#[wasm_bindgen(js_name = textureLayer)]
 pub fn texture_layer(texture: u32) -> u32 {
     let mut layer = 0;
     with_engine(|e| {
@@ -3883,7 +3720,6 @@ pub fn texture_layer(texture: u32) -> u32 {
 // Sets up the shadow atlas of point and spot lights: its most tiles, from 0, which turns their
 // shadows off, the texels on each side of each tile, and whether point lights cast shadows.
 /// Sets up the shadow atlas of point and spot lights.
-#[wasm_bindgen(js_name = setShadowTiles)]
 pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_tile_settings(TileSettings {
@@ -3898,7 +3734,6 @@ pub fn set_shadow_tiles(tiles: u32, size: u32, point_shadows: bool) -> u32 {
 // Changes one of the texture store's settings (`constants::texture_option`): the bytes one frame
 // may upload, the largest anisotropy, or an upload of every waiting image in the next frame.
 /// Changes one of the texture store's settings.
-#[wasm_bindgen(js_name = setTextureOption)]
 pub fn set_texture_option(option: u32, value: u32) -> u32 {
     with_engine(|e| {
         let textures = e.renderer.settings_mut().textures_mut();
@@ -3922,7 +3757,6 @@ pub fn set_texture_option(option: u32, value: u32) -> u32 {
 /// distance, the far distance and the lens shift across and up, in fractions of the view's width and
 /// height. With `target` the shadows' camera (`constants::camera_target`), the camera fits the main
 /// directional light's cascades instead.
-#[wasm_bindgen(js_name = setPerspectiveCamera)]
 pub fn set_perspective_camera(camera: u32, layers: u32, target: u32) -> u32 {
     set_camera(
         camera,
@@ -3945,7 +3779,6 @@ pub fn set_perspective_camera(camera: u32, layers: u32, target: u32) -> u32 {
 /// in fractions of the view's width and height. It draws the objects whose layer masks share a bit
 /// with `layers`. With `target` the shadows' camera, it fits the main
 /// directional light's cascades.
-#[wasm_bindgen(js_name = setOrthographicCamera)]
 pub fn set_orthographic_camera(camera: u32, layers: u32, target: u32) -> u32 {
     set_camera(
         camera,
@@ -4025,7 +3858,6 @@ fn graph_failure(e: &mut Engine, error: GraphError) -> u32 {
 /// Either draws in one frame of every `every`. Returns the view's place, from 1, or 0 when the
 /// builder draws the most views already, or when the pass does not fit the render graph, with the
 /// graph's error (E1502 to E1505), whose message `renderGraphMessage` gives.
-#[wasm_bindgen(js_name = addPass)]
 #[allow(clippy::too_many_arguments)]
 pub fn add_pass(
     kind: u32,
@@ -4090,7 +3922,6 @@ pub fn add_pass(
 /// in place of a compute pass: it then keeps `history`'s two states of `layers` layers each, draws
 /// `steps` runs a frame, and writes a target of `format`, a draw list format code, or of the
 /// scene's views' format with 0. Returns the view's place, from 1, or 0 as `addPass` does.
-#[wasm_bindgen(js_name = addFullscreenPass)]
 #[allow(clippy::too_many_arguments)]
 pub fn add_fullscreen_pass(
     pass: &str,
@@ -4154,7 +3985,6 @@ pub fn add_fullscreen_pass(
 /// layers of each state, and `history` a flag: a pass with history keeps two states, and each run
 /// writes one and reads the other. `steps` is the number of runs that a frame records, which the
 /// page changes with `setComputeSteps`. Returns the view's place, from 1, or 0 as `addPass` does.
-#[wasm_bindgen(js_name = addComputePass)]
 #[allow(clippy::too_many_arguments)]
 pub fn add_compute_pass(
     pass: &str,
@@ -4221,7 +4051,6 @@ pub fn add_compute_pass(
 /// textures at `effectTextures`, from the next frame on. A texture that shows the pass's own
 /// target, or closes a loop of passes, fails with the render graph's error, and the pass keeps
 /// what it had.
-#[wasm_bindgen(js_name = setComputeValues)]
 pub fn set_compute_values(place: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
@@ -4250,7 +4079,6 @@ pub fn set_compute_values(place: u32) -> u32 {
 
 /// Gives the compute pass of view place `place`, from 1, the number of runs that a frame records,
 /// from the next frame on. A pass that keeps history swaps its two states between runs.
-#[wasm_bindgen(js_name = setComputeSteps)]
 pub fn set_compute_steps(place: u32, steps: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
@@ -4261,7 +4089,6 @@ pub fn set_compute_steps(place: u32, steps: u32) -> u32 {
 
 /// Asks the compute pass of view place `place`, from 1, to start its states again: the next frame
 /// clears both states before the pass's first run.
-#[wasm_bindgen(js_name = resetComputeState)]
 pub fn reset_compute_state(place: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
@@ -4274,7 +4101,6 @@ pub fn reset_compute_state(place: u32) -> u32 {
 /// the textures at `effectTextures`, from the next frame on. A texture that shows the pass's own
 /// target, or closes a loop of passes, fails with the render graph's error, and the pass keeps
 /// what it had.
-#[wasm_bindgen(js_name = setPassValues)]
 pub fn set_pass_values(place: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
@@ -4349,7 +4175,6 @@ fn add_view_of(
 /// targets of reflection
 /// passes without a scale of their own take, from the next frame on: the quality preset's
 /// reflection scale.
-#[wasm_bindgen(js_name = setReflectionScale)]
 pub fn set_reflection_scale() -> u32 {
     with_engine(|e| {
         let [scale] = e.call_values();
@@ -4362,7 +4187,6 @@ pub fn set_reflection_scale() -> u32 {
 
 /// Sets the most area lights that one frame shades, from the next frame on: the quality preset's
 /// `areaLights`. Past it, the area lights nearest the camera shade.
-#[wasm_bindgen(js_name = setAreaLightCap)]
 pub fn set_area_light_cap(cap: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_area_light_cap(cap);
@@ -4373,7 +4197,6 @@ pub fn set_area_light_cap(cap: u32) -> u32 {
 /// Fits the light clusters' depth slices to the depth that the frame before measured, from the next
 /// frame on, or leaves them on the CPU's slicing: the quality preset's `lightFit`. It runs only on
 /// WebGPU, where the light clustering passes do this work.
-#[wasm_bindgen(js_name = setLightFit)]
 pub fn set_light_fit(enabled: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_light_fit(enabled != 0);
@@ -4392,7 +4215,6 @@ fn halvings_of(scale: f32) -> u8 {
 /// from its top-left corner. Its lens is set through `setPerspectiveCamera` or
 /// `setOrthographicCamera` with `constants::camera_target::PASS_VIEWS` plus its place. Returns the
 /// view's place, from 1, or 0 when the builder draws the most views already.
-#[wasm_bindgen(js_name = addSceneView)]
 pub fn add_scene_view() -> u32 {
     value_with_engine(|e| {
         let [x, y, width, height] = e.call_values();
@@ -4422,7 +4244,6 @@ pub fn add_scene_view() -> u32 {
 
 /// Sets the rectangle of the canvas that the view of place `place`, from 1, draws into, from the
 /// next frame on, from the call values as [`addSceneView`] gives them.
-#[wasm_bindgen(js_name = setSceneViewRect)]
 pub fn set_scene_view_rect(place: u32) -> u32 {
     with_engine(|e| {
         let [x, y, width, height] = e.call_values();
@@ -4445,14 +4266,12 @@ pub fn set_scene_view_rect(place: u32) -> u32 {
 
 /// Removes the scene pass of view place `place`, from 1. Fails with the render graph's error
 /// (E1502 to E1505) when another running pass reads its target, and keeps the pass.
-#[wasm_bindgen(js_name = removeScenePass)]
 pub fn remove_scene_pass(place: u32) -> u32 {
     remove_pass_view(place)
 }
 
 /// Removes the view of place `place`, from 1: a scene pass, a reflection pass or a view that
 /// draws into a rectangle of the canvas.
-#[wasm_bindgen(js_name = removeSceneView)]
 pub fn remove_scene_view(place: u32) -> u32 {
     remove_pass_view(place)
 }
@@ -4477,7 +4296,6 @@ fn remove_pass_view(place: u32) -> u32 {
 
 /// Switches the scene pass of view place `place`, from 1, on or off. A pass switched off keeps the
 /// last image it drew in its target.
-#[wasm_bindgen(js_name = setScenePassEnabled)]
 pub fn set_scene_pass_enabled(place: u32, enabled: bool) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
@@ -4490,7 +4308,6 @@ pub fn set_scene_pass_enabled(place: u32, enabled: bool) -> u32 {
 /// next frame on: it draws in the next frame, then waits `every - 1` frames. The render graph does
 /// not compile again, so a caller may change the cadence with the quality preset or the frame
 /// budget without paying for a new plan.
-#[wasm_bindgen(js_name = setScenePassEvery)]
 pub fn set_scene_pass_every(place: u32, every: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
@@ -4503,7 +4320,6 @@ pub fn set_scene_pass_every(place: u32, every: u32) -> u32 {
 /// returns its handle. It holds the pass's `width` x `height` texels, or for a reflection pass,
 /// whose target follows the render size, 0 x 0, and samples as no texture until the pass first
 /// draws.
-#[wasm_bindgen(js_name = createPassTexture)]
 pub fn create_pass_texture(place: u32, width: u32, height: u32) -> u32 {
     value_with_engine(|e| {
         let settings = e.renderer.settings_mut();
@@ -4542,7 +4358,6 @@ pub fn create_pass_texture(place: u32, width: u32, height: u32) -> u32 {
 
 /// The message of the last render graph error that a call met, with the passes and resources by
 /// name.
-#[wasm_bindgen(js_name = renderGraphMessage)]
 pub fn render_graph_message() -> String {
     // SAFETY: as in `with_engine`.
     let engine = unsafe { (*ENGINE.0.get()).as_ref() };
@@ -4550,7 +4365,6 @@ pub fn render_graph_message() -> String {
 }
 
 /// The render graph of the passes as they are now, as Graphviz DOT text.
-#[wasm_bindgen(js_name = renderGraphDot)]
 pub fn render_graph_dot() -> String {
     // SAFETY: as in `with_engine`.
     let engine = unsafe { (*ENGINE.0.get()).as_mut() };
@@ -4567,7 +4381,6 @@ static TWO_STEP_VALUES: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
 
 /// Turns the development probe of the two-step pass on or off. Its answers stay zero until it is on,
 /// so a page that never asks for them prints nothing.
-#[wasm_bindgen(js_name = setDebugTwoStep)]
 pub fn set_debug_two_step(on: bool) {
     TWO_STEP_PROBE.store(on, Ordering::Relaxed);
 }
@@ -4576,7 +4389,6 @@ pub fn set_debug_two_step(on: bool) {
 /// memory: whether the frame wanted the two-step pass, declared it, had its second step built and
 /// drew it, then the render scale in thousandths. The address is zero, with no answers to read,
 /// until `setDebugTwoStep(true)`.
-#[wasm_bindgen(js_name = debugTwoStep)]
 pub fn debug_two_step() -> u32 {
     if !TWO_STEP_PROBE.load(Ordering::Relaxed) {
         return 0;
@@ -4592,7 +4404,6 @@ pub fn debug_two_step() -> u32 {
 
 /// Fits the main directional light's cascades to the camera's view again, after a camera with the
 /// shadows' target fitted them.
-#[wasm_bindgen(js_name = clearShadowCamera)]
 pub fn clear_shadow_camera() -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_shadow_camera(None);
@@ -4606,7 +4417,6 @@ pub fn clear_shadow_camera() -> u32 {
 // then on. Destroying the object frees nothing here, so TypeScript destroys the light too.
 
 /// Adds a light of `kind` for the object `handle`; returns its id.
-#[wasm_bindgen(js_name = createLight)]
 pub fn create_light(handle: u32, kind: u32) -> u32 {
     value_with_engine(|e| {
         e.lights
@@ -4617,7 +4427,6 @@ pub fn create_light(handle: u32, kind: u32) -> u32 {
 
 /// Adds a light for the object `handle` with the kind, colors and numbers of light `light`, and
 /// returns its id.
-#[wasm_bindgen(js_name = copyLight)]
 pub fn copy_light(light: u32, handle: u32) -> u32 {
     value_with_engine(|e| {
         e.lights
@@ -4627,13 +4436,11 @@ pub fn copy_light(light: u32, handle: u32) -> u32 {
 }
 
 /// Frees a light's row.
-#[wasm_bindgen(js_name = destroyLight)]
 pub fn destroy_light(light: u32) -> u32 {
     with_engine(|e| e.lights.destroy(light).map_or_else(core_failure, |()| 0))
 }
 
 /// Sets one of a light's linear colors to the first three call values.
-#[wasm_bindgen(js_name = setLightColor)]
 pub fn set_light_color(light: u32, which: u32) -> u32 {
     with_engine(|e| {
         let rgb = e.call_values();
@@ -4645,7 +4452,6 @@ pub fn set_light_color(light: u32, which: u32) -> u32 {
 
 /// Sets the object whose shadow the light draws into a tile of its own to the object whose handle
 /// is `object`, or stops with 0.
-#[wasm_bindgen(js_name = setLightHero)]
 pub fn set_light_hero(light: u32, object: u32) -> u32 {
     with_engine(|e| {
         e.lights
@@ -4655,7 +4461,6 @@ pub fn set_light_hero(light: u32, object: u32) -> u32 {
 }
 
 /// Sets one of a light's numbers to the first call value.
-#[wasm_bindgen(js_name = setLightValue)]
 pub fn set_light_value(light: u32, which: u32) -> u32 {
     with_engine(|e| {
         let [value] = e.call_values();
@@ -4667,7 +4472,6 @@ pub fn set_light_value(light: u32, which: u32) -> u32 {
 
 /// Sets the number that each light created from now on starts with to the first call value, such
 /// as the shadow cascades of the quality preset.
-#[wasm_bindgen(js_name = setLightDefault)]
 pub fn set_light_default(which: u32) -> u32 {
     with_engine(|e| {
         let [value] = e.call_values();
@@ -4683,7 +4487,6 @@ pub fn set_light_default(which: u32) -> u32 {
 // light's image, and the map that a spot light projects over its cone, go the same way, through
 // `lightImage` and `finishLightImage`.
 /// Makes room for the area lights' tables, and returns the address of their half floats.
-#[wasm_bindgen(js_name = areaLightTables)]
 pub fn area_light_tables() -> u32 {
     value_with_engine(|e| {
         let tables = e.renderer.settings_mut().light_tables_mut();
@@ -4696,7 +4499,6 @@ pub fn area_light_tables() -> u32 {
 
 /// Marks the area lights' tables as written, so the next frame uploads them and lists area
 /// lights.
-#[wasm_bindgen(js_name = finishAreaLightTables)]
 pub fn finish_area_light_tables() -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().light_tables_mut().finish_area();
@@ -4708,7 +4510,6 @@ pub fn finish_area_light_tables() -> u32 {
 /// half floats. The size is a power of two from `IMAGE_SIZE` to `MAX_IMAGE_SIZE` texels; a
 /// detailed picture keeps more of its detail. Fails with E1501 when every place for an image is
 /// taken, or when the size is one that no image takes.
-#[wasm_bindgen(js_name = lightImage)]
 pub fn light_image(light: u32, size: u32) -> u32 {
     value_with_engine(|e| {
         e.lights.object(light).map_err(core_failure)?;
@@ -4731,7 +4532,6 @@ pub fn light_image(light: u32, size: u32) -> u32 {
 /// the picture from the frame after. The copy is a snapshot: later changes to the texture do not
 /// reach the light. Fails with E1501 when every place for an image is taken, or when the size is
 /// one that no image takes.
-#[wasm_bindgen(js_name = setLightMapTexture)]
 pub fn set_light_map_texture(light: u32, texture: u32, size: u32) -> u32 {
     value_with_engine(|e| {
         e.lights.object(light).map_err(core_failure)?;
@@ -4750,7 +4550,6 @@ pub fn set_light_map_texture(light: u32, texture: u32, size: u32) -> u32 {
 }
 
 /// Marks light `light`'s image as written, so the next frame uploads it and the light shows it.
-#[wasm_bindgen(js_name = finishLightImage)]
 pub fn finish_light_image(light: u32) -> u32 {
     with_engine(|e| {
         let probe_layers = e.renderer.settings().probes().probe_layers();
@@ -4770,7 +4569,6 @@ pub fn finish_light_image(light: u32) -> u32 {
 /// next frame shows: the picture of a light that `scene.clone` copies. A light without such a
 /// picture gives nothing, and a picture from a texture is not copied here, since the copy's light
 /// asks for the texture again. Fails with E1501 when every place for an image is taken.
-#[wasm_bindgen(js_name = copyLightImage)]
 pub fn copy_light_image(from: u32, to: u32) -> u32 {
     with_engine(|e| {
         if let Err(error) = e.lights.object(to) {
@@ -4789,7 +4587,6 @@ pub fn copy_light_image(from: u32, to: u32) -> u32 {
 }
 
 /// Takes light `light`'s image away, so it lights with its color alone.
-#[wasm_bindgen(js_name = removeLightImage)]
 pub fn remove_light_image(light: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -4807,7 +4604,6 @@ pub fn remove_light_image(light: u32) -> u32 {
 }
 
 /// The linear background color: the first three call values.
-#[wasm_bindgen(js_name = setBackground)]
 pub fn set_background() -> u32 {
     with_engine(|e| {
         let rgb = e.call_values();
@@ -4818,7 +4614,6 @@ pub fn set_background() -> u32 {
 
 /// Sets the layers whose objects decals mark, as a 32-bit mask. An object that is also on another
 /// layer shows no decals: it draws again after them, over its own pixels.
-#[wasm_bindgen(js_name = setDecalLayers)]
 pub fn set_decal_layers(mask: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_decal_layers(mask);
@@ -4828,7 +4623,6 @@ pub fn set_decal_layers(mask: u32) -> u32 {
 
 /// The device pixels per CSS pixel that the canvas draws with, the first call value, which sizes
 /// sprites given in pixels of the screen.
-#[wasm_bindgen(js_name = setPixelRatio)]
 pub fn set_pixel_ratio() -> u32 {
     with_engine(|e| {
         let [ratio] = e.call_values();
@@ -4838,7 +4632,6 @@ pub fn set_pixel_ratio() -> u32 {
 }
 
 /// Says whether the render scale may drop below the whole canvas, as the quality settings allow.
-#[wasm_bindgen(js_name = setRenderScaling)]
 pub fn set_render_scaling(scaling: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_render_scaling(scaling);
@@ -4849,7 +4642,6 @@ pub fn set_render_scaling(scaling: bool) -> u32 {
 /// What casts shadows in the last recorded frame: the main directional light's cascades in the
 /// bits of `shadow_casters::CASCADE_MASK`, 0 when it casts none, and `shadow_casters::TILES` when
 /// point or spot lights cast shadows. The quality governor lightens only the shadows that exist.
-#[wasm_bindgen(js_name = shadowCasters)]
 pub fn shadow_casters() -> u32 {
     value_with_engine(|e| {
         let tiles = if e.renderer.casts_tile_shadows() {
@@ -4863,7 +4655,6 @@ pub fn shadow_casters() -> u32 {
 }
 
 /// 1 while some mesh has levels of detail, which the quality governor's detail steps need, else 0.
-#[wasm_bindgen(js_name = hasLevels)]
 pub fn has_levels() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().levels().any())))
 }
@@ -4875,7 +4666,6 @@ pub fn has_levels() -> u32 {
 /// `flags`, counted from the base level, mark the levels that hand over in a fading band, and the
 /// high 16 bits the levels whose switch is a measured error. The next frame rebuilds the draw
 /// tables. Fails with the problem for levels that the mesh cannot take.
-#[wasm_bindgen(js_name = setMeshLevels)]
 pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
     with_engine(|e| {
         let count = count as usize;
@@ -4935,7 +4725,6 @@ pub fn set_mesh_levels(base: u32, count: u32, flags: u32) -> u32 {
 /// stops the thinning. The mesh, its levels, and the objects and batches that draw it grow their
 /// bounds to hold every card wherever thinning puts it. Fails for values out of range, and for a
 /// mesh that is not live or whose vertices hold no cards.
-#[wasm_bindgen(js_name = setMeshCards)]
 pub fn set_mesh_cards(base: u32) -> u32 {
     with_engine(|e| {
         let [size, floor] = e.call_values();
@@ -4962,7 +4751,6 @@ pub fn set_mesh_cards(base: u32) -> u32 {
 /// began last on, in place of a watch that the mesh had. The loader of a model with staged levels
 /// calls it before it waits for the next stage, so a level that the camera never picks costs no
 /// download. 0 for success.
-#[wasm_bindgen(js_name = watchStageLevels)]
 pub fn watch_stage_levels(mesh: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().watch_stage_levels(mesh);
@@ -4972,7 +4760,6 @@ pub fn watch_stage_levels(mesh: u32) -> u32 {
 
 /// The levels of the mesh `mesh` that a view picked since its watch began, one bit each, bit 0 for
 /// the mesh itself. 0 for a mesh that no loader watches.
-#[wasm_bindgen(js_name = stageLevelPicks)]
 pub fn stage_level_picks(mesh: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().stage_level_picks(mesh)))
 }
@@ -4980,7 +4767,6 @@ pub fn stage_level_picks(mesh: u32) -> u32 {
 /// The bands of the tree of cluster patches of the mesh `mesh` that a view drew since its watch
 /// began, one bit each, bit 0 for the band that the file holds. 0 for a mesh that no loader
 /// watches.
-#[wasm_bindgen(js_name = stageBandPicks)]
 pub fn stage_band_picks(mesh: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().stage_band_picks(mesh)))
 }
@@ -4989,7 +4775,6 @@ pub fn stage_band_picks(mesh: u32) -> u32 {
 /// nothing while no loader waits on it. The loader of a model with staged levels releases a watch
 /// that it has no more use for, and watches the mesh again when the camera could want its next
 /// stage. 0 for success.
-#[wasm_bindgen(js_name = unwatchStageLevels)]
 pub fn unwatch_stage_levels(mesh: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().unwatch_stage_levels(mesh);
@@ -4999,7 +4784,6 @@ pub fn unwatch_stage_levels(mesh: u32) -> u32 {
 
 /// The frames that drew the mesh `mesh` since its watch began: 0 for a mesh that no loader
 /// watches.
-#[wasm_bindgen(js_name = stageFrames)]
 pub fn stage_frames(mesh: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().stage_frames(mesh)))
 }
@@ -5012,7 +4796,6 @@ pub fn stage_frames(mesh: u32) -> u32 {
 /// `bands` says whether a source's distance band fades at each edge, and `governed` whether the
 /// frame-time governor raised the thresholds above the quality settings' own.
 /// Turning the bands on or off, or measured levels' fades, rebuilds the draw tables.
-#[wasm_bindgen(js_name = setLevelQuality)]
 pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
     with_engine(|e| {
         let [threshold, shadow_threshold, card_pixels] = e.call_values();
@@ -5034,7 +4817,6 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
 /// draws in every frame while a moving caster touches it, and, as the first call value, the share
 /// of each cascade's length over which it blends into the next. The TypeScript API checks them.
-#[wasm_bindgen(js_name = setShadowQuality)]
 pub fn set_shadow_quality(filter: u32, far_interval: u32, follow_movers: bool) -> u32 {
     with_engine(|e| {
         let [blend] = e.call_values();
@@ -5051,7 +4833,6 @@ pub fn set_shadow_quality(filter: u32, far_interval: u32, follow_movers: bool) -
 
 /// The tone mapping, by code, and the exposure from the post-processing values, from the next
 /// frame on. The TypeScript API checks both, so an unknown code keeps the tone mapping as it was.
-#[wasm_bindgen(js_name = setOutput)]
 pub fn set_output(tone_mapping: u32) -> u32 {
     with_engine(|e| {
         let exposure = e.post_value(constants::post_value::EXPOSURE);
@@ -5068,7 +4849,6 @@ pub fn set_output(tone_mapping: u32) -> u32 {
 
 /// Turns bloom on with its intensity, threshold, soft edge, blend and level weights from the
 /// post-processing values, or off, from the next frame on. The TypeScript API checks the values.
-#[wasm_bindgen(js_name = setBloom)]
 pub fn set_bloom(on: bool) -> u32 {
     with_engine(|e| {
         use constants::post_value as place;
@@ -5089,7 +4869,6 @@ pub fn set_bloom(on: bool) -> u32 {
 /// Makes a particle system of `capacity` records for the object in scene slot `slot`, whose
 /// material has the particle shading, and returns its id: 0 when the scene holds the most systems
 /// already. The records and values start at 0, which draws nothing.
-#[wasm_bindgen(js_name = createParticles)]
 pub fn create_particles(slot: u32, capacity: u32) -> u32 {
     value_with_engine(|e| {
         let bytes = u64::from(capacity) * u64::from(null3d_render::particles::RECORD_BYTES);
@@ -5102,7 +4881,6 @@ pub fn create_particles(slot: u32, capacity: u32) -> u32 {
 }
 
 /// Forgets a particle system. Its object draws nothing from then on.
-#[wasm_bindgen(js_name = destroyParticles)]
 pub fn destroy_particles(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().destroy(id);
@@ -5111,21 +4889,18 @@ pub fn destroy_particles(id: u32) -> u32 {
 }
 
 /// The address of a particle system's records in engine memory, or 0 for no such system.
-#[wasm_bindgen(js_name = particleRecords)]
 pub fn particle_records(id: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().particles().records_address(id)))
 }
 
 /// The address of a particle system's values in engine memory, then its frame's values, or 0 for
 /// no such system.
-#[wasm_bindgen(js_name = particleValues)]
 pub fn particle_values(id: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().particles().values_address(id)))
 }
 
 /// Marks `count` records of a particle system from `start` on, which TypeScript wrote, for the
 /// next frame's upload.
-#[wasm_bindgen(js_name = markParticleRecords)]
 pub fn mark_particle_records(id: u32, start: u32, count: u32) -> u32 {
     with_engine(|e| {
         let table = e.renderer.settings_mut().particles_mut();
@@ -5135,7 +4910,6 @@ pub fn mark_particle_records(id: u32, start: u32, count: u32) -> u32 {
 }
 
 /// Marks a particle system's values, which TypeScript wrote, for the next frame's upload.
-#[wasm_bindgen(js_name = markParticleValues)]
 pub fn mark_particle_values(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().mark_values(id);
@@ -5147,7 +4921,6 @@ pub fn mark_particle_values(id: u32) -> u32 {
 /// number, which the sketch fills before it asks for their records. Each birth takes nine
 /// numbers: the birth place, the birth time, the velocity, the lifetime and the seed. 0 means the
 /// memory cannot grow.
-#[wasm_bindgen(js_name = particleRecordBlock)]
 pub fn particle_record_block(count: u32) -> u32 {
     value_with_engine(|e| {
         let address = e
@@ -5165,7 +4938,6 @@ pub fn particle_record_block(count: u32) -> u32 {
 
 /// Writes the records of `count` births from the block that `particleRecordBlock` gave, from
 /// record `first` on, and marks them for the next frame's upload.
-#[wasm_bindgen(js_name = writeParticleRecords)]
 pub fn write_particle_records(id: u32, count: u32, first: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -5178,7 +4950,6 @@ pub fn write_particle_records(id: u32, count: u32, first: u32) -> u32 {
 
 /// Takes whole `seconds` off the birth times of records `from..to`, which moves the time that
 /// they count from, and marks them for the next frame's upload.
-#[wasm_bindgen(js_name = shiftParticleRecords)]
 pub fn shift_particle_records(id: u32, from: u32, to: u32, seconds: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -5193,7 +4964,6 @@ pub fn shift_particle_records(id: u32, from: u32, to: u32, seconds: u32) -> u32 
 /// or 0 for no such system or when the memory cannot grow. The sketch writes the emitter's
 /// settings into the block and calls `configureParticleEmitter` once, then writes the frame's
 /// numbers and calls `emitParticleFrame` in every frame.
-#[wasm_bindgen(js_name = particleEmitterBlock)]
 pub fn particle_emitter_block(id: u32, floats: u32) -> u32 {
     value_with_engine(|e| {
         let address = e
@@ -5211,7 +4981,6 @@ pub fn particle_emitter_block(id: u32, floats: u32) -> u32 {
 
 /// Reads a particle system's emitter settings from its block, which the sketch wrote, and starts
 /// its births and its time base again.
-#[wasm_bindgen(js_name = configureParticleEmitter)]
 pub fn configure_particle_emitter(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -5224,7 +4993,6 @@ pub fn configure_particle_emitter(id: u32) -> u32 {
 
 /// The address of a particle system's sub-emitter inverse world matrices, 16 numbers each, or 0
 /// for none. The sketch writes them for the frame's events.
-#[wasm_bindgen(js_name = particleSubMatrices)]
 pub fn particle_sub_matrices(id: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().particles().emitter_sub_matrices(id)))
 }
@@ -5232,7 +5000,6 @@ pub fn particle_sub_matrices(id: u32) -> u32 {
 /// Emits the births of a particle system's frame, fires the sub-emitters that fall due by its
 /// end, and moves its time base when the time calls for it. The sketch writes the frame's numbers
 /// into the emitter block first.
-#[wasm_bindgen(js_name = emitParticleFrame)]
 pub fn emit_particle_frame(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().emit_frame(id);
@@ -5242,7 +5009,6 @@ pub fn emit_particle_frame(id: u32) -> u32 {
 
 /// Emits `count` particles of a system at once, at the place and velocity in its emitter block,
 /// and plans their sub-emitter events.
-#[wasm_bindgen(js_name = burstParticles)]
 pub fn burst_particles(id: u32, count: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().burst(id, count);
@@ -5254,7 +5020,6 @@ pub fn burst_particles(id: u32, count: u32) -> u32 {
 /// `slot`, whose material is a full shader of the sketch's that makes its vertices from the vertex
 /// and instance indices, and returns its id: 0 when the scene holds the most draws already. No mesh
 /// data and no per-instance data reach the GPU.
-#[wasm_bindgen(js_name = createVertexDraw)]
 pub fn create_vertex_draw(slot: u32, vertices: u32, instances: u32) -> u32 {
     value_with_engine(|e| {
         e.renderer
@@ -5267,7 +5032,6 @@ pub fn create_vertex_draw(slot: u32, vertices: u32, instances: u32) -> u32 {
 
 /// Forgets a draw that makes its vertices from a vertex count. Its object draws nothing from then
 /// on.
-#[wasm_bindgen(js_name = destroyVertexDraw)]
 pub fn destroy_vertex_draw(id: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().vertex_draws_mut().destroy(id);
@@ -5277,7 +5041,6 @@ pub fn destroy_vertex_draw(id: u32) -> u32 {
 
 /// Sets the vertices of one shape and the number of its copies for a draw that makes its own
 /// vertices. A frame reads them, so the change uploads nothing.
-#[wasm_bindgen(js_name = setVertexDrawCounts)]
 pub fn set_vertex_draw_counts(id: u32, vertices: u32, instances: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -5291,7 +5054,6 @@ pub fn set_vertex_draw_counts(id: u32, vertices: u32, instances: u32) -> u32 {
 /// Makes a draw of at most `capacity` instances for the object in scene slot `slot`, whose
 /// instance count the GPU writes, and returns its id: 0 when the scene holds the most such draws
 /// already.
-#[wasm_bindgen(js_name = createFeatureInstances)]
 pub fn create_feature_instances(slot: u32, capacity: u32) -> u32 {
     value_with_engine(|e| {
         // The draw gets a bucket of its own, so the layout is rebuilt for the frame after it.
@@ -5305,7 +5067,6 @@ pub fn create_feature_instances(slot: u32, capacity: u32) -> u32 {
 }
 
 /// Forgets a draw whose instance count the GPU writes. Its object draws nothing from then on.
-#[wasm_bindgen(js_name = destroyFeatureInstances)]
 pub fn destroy_feature_instances(id: u32) -> u32 {
     with_engine(|e| {
         // The draw's bucket goes with it, so the layout is rebuilt for the frame after.
@@ -5320,7 +5081,6 @@ pub fn destroy_feature_instances(id: u32) -> u32 {
 
 /// Sets the count that a page without compute draws for a draw whose instance count the GPU
 /// writes. The count word starts each frame from it.
-#[wasm_bindgen(js_name = setFeatureInstanceCount)]
 pub fn set_feature_instance_count(id: u32, count: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -5333,7 +5093,6 @@ pub fn set_feature_instance_count(id: u32, count: u32) -> u32 {
 
 /// Tells the engine whether the add-on's feature draws now, for a draw whose instance count the GPU
 /// writes. A draw that is not ready records no draw, no conversion and no count copy.
-#[wasm_bindgen(js_name = setFeatureInstanceReady)]
 pub fn set_feature_instance_ready(id: u32, ready: bool) -> u32 {
     with_engine(|e| {
         u32::from(
@@ -5346,13 +5105,11 @@ pub fn set_feature_instance_ready(id: u32, ready: bool) -> u32 {
 }
 
 /// The id of the per-instance buffer that a draw whose instance count the GPU writes reads.
-#[wasm_bindgen(js_name = featureInstanceBuffer)]
 pub fn feature_instance_buffer(id: u32) -> u32 {
     null3d_render::gpu_driven::feature_buffer_ids(id).0
 }
 
 /// The id of the count word that a draw whose instance count the GPU writes takes.
-#[wasm_bindgen(js_name = featureInstanceCountBuffer)]
 pub fn feature_instance_count_buffer(id: u32) -> u32 {
     null3d_render::gpu_driven::feature_buffer_ids(id).1
 }
@@ -5360,7 +5117,6 @@ pub fn feature_instance_count_buffer(id: u32) -> u32 {
 /// Writes `count` per-instance rows from `values` at row `start`, as the engine's instance
 /// buffers hold them: three world-matrix rows, then the ids. Returns 0, or 1 for a draw that the
 /// values do not fit.
-#[wasm_bindgen(js_name = setFeatureInstanceRows)]
 pub fn set_feature_instance_rows(id: u32, start: u32, count: u32, values: &[f32]) -> u32 {
     with_engine(|e| {
         u32::from(
@@ -5376,7 +5132,6 @@ pub fn set_feature_instance_rows(id: u32, start: u32, count: u32, values: &[f32]
 /// set it, and the lowest quality tier turns it off on WebGL2. Ambient occlusion, contact shadows,
 /// the bounce light and screen-space reflections still draw it while they run, as they read its
 /// depth.
-#[wasm_bindgen(js_name = setDepthPrepass)]
 pub fn set_depth_prepass(on: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_depth_prepass(on);
@@ -5387,7 +5142,6 @@ pub fn set_depth_prepass(on: bool) -> u32 {
 /// Lets particle systems with a soft fade fade near the surfaces behind them, which copies the
 /// camera's opaque depth while one draws, or draws them with hard edges: the quality preset's soft
 /// particles.
-#[wasm_bindgen(js_name = setSoftParticles)]
 pub fn set_soft_particles(on: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().particles_mut().set_soft(on);
@@ -5398,7 +5152,6 @@ pub fn set_soft_particles(on: bool) -> u32 {
 /// Turns depth of field on with its focus, aperture, focal length, largest blur, blades and focus
 /// point from the post-processing values, or off, from the next frame on. The TypeScript API checks
 /// the values.
-#[wasm_bindgen(js_name = setDof)]
 pub fn set_dof(on: bool) -> u32 {
     with_engine(|e| {
         use constants::post_value as place;
@@ -5420,7 +5173,6 @@ pub fn set_dof(on: bool) -> u32 {
 /// Turns automatic exposure on with its metering, percentiles, center weight, speeds, range and
 /// compensation from the post-processing values, or off, from the next frame on. The TypeScript
 /// API checks the values.
-#[wasm_bindgen(js_name = setAutoExposure)]
 pub fn set_auto_exposure(on: bool) -> u32 {
     with_engine(|e| {
         use constants::post_value as place;
@@ -5449,7 +5201,6 @@ pub fn set_auto_exposure(on: bool) -> u32 {
 /// sequence's sub-pixel offsets, `phone` picks the path whose reads cost less per pixel,
 /// `reactive` names the transparency signals that lower the history, as bits, and `exposure`
 /// scales the history by the frame's exposure ratio.
-#[wasm_bindgen(js_name = setTaa)]
 pub fn set_taa(feedback: u32, jitter: bool, phone: bool, reactive: u32, exposure: bool) -> u32 {
     with_engine(|e| {
         let taa = (feedback > 0).then(|| null3d_render::taa::Taa {
@@ -5467,7 +5218,6 @@ pub fn set_taa(feedback: u32, jitter: bool, phone: bool, reactive: u32, exposure
 /// Sets the meter of automatic exposure, which the quality settings set, from the next frame on:
 /// 0 the downsample, 1 the histogram where the GPU path has compute shaders. Other codes keep the
 /// meter as it was.
-#[wasm_bindgen(js_name = setExposureMeter)]
 pub fn set_exposure_meter(meter: u32) -> u32 {
     with_engine(|e| {
         if let Some(meter) = ExposureMeter::from_code(meter) {
@@ -5480,7 +5230,6 @@ pub fn set_exposure_meter(meter: u32) -> u32 {
 /// Sets the taps of depth of field's gather, which the quality settings set, from the next frame
 /// on: one of 16, 22, 43 or 71, or 0, which draws no depth of field. Other counts take the next
 /// count up, at most 71.
-#[wasm_bindgen(js_name = setDofTaps)]
 pub fn set_dof_taps(taps: u32) -> u32 {
     with_engine(|e| {
         let taps = match taps {
@@ -5498,7 +5247,6 @@ pub fn set_dof_taps(taps: u32) -> u32 {
 /// Sets the taps of each step of the subsurface blur, which the quality settings set, from the
 /// next frame on: one of 11, 17 or 25, or 0, which draws no blur and no skin pass. Other counts
 /// take the next count up, at most 25.
-#[wasm_bindgen(js_name = setSubsurfaceTaps)]
 pub fn set_subsurface_taps(taps: u32) -> u32 {
     with_engine(|e| {
         let counts = subsurface::TAP_COUNTS;
@@ -5516,7 +5264,6 @@ pub fn set_subsurface_taps(taps: u32) -> u32 {
 
 /// Turns ambient occlusion on with its settings from the post-processing values, or off, from the
 /// next frame on. The TypeScript API checks the values.
-#[wasm_bindgen(js_name = setAo)]
 pub fn set_ao(on: bool) -> u32 {
     with_engine(|e| {
         let value = |place| e.post_value(place);
@@ -5537,7 +5284,6 @@ pub fn set_ao(on: bool) -> u32 {
 
 /// Sets the size of ambient occlusion's targets, in thousandths of the render size each way, from
 /// the next frame on: 0 draws none.
-#[wasm_bindgen(js_name = setAoScale)]
 pub fn set_ao_scale(thousandths: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -5550,7 +5296,6 @@ pub fn set_ao_scale(thousandths: u32) -> u32 {
 /// Turns screen-space reflections on with their intensity, most distance, thickness and most
 /// roughness from the post-processing values, or off, from the next frame on. The TypeScript API
 /// checks the values.
-#[wasm_bindgen(js_name = setSsr)]
 pub fn set_ssr(on: bool) -> u32 {
     with_engine(|e| {
         let value = |place| e.post_value(place);
@@ -5570,7 +5315,6 @@ pub fn set_ssr(on: bool) -> u32 {
 /// reflections or bounce light read it, or when temporal anti-aliasing is on for the next frame,
 /// whose record advances its history before its passes build, else 0. A frame that reads the frame
 /// before must draw, and hold mode then records its frame twice.
-#[wasm_bindgen(js_name = readsLastFrame)]
 pub fn reads_last_frame() -> u32 {
     // SAFETY: as in `with_engine`.
     let engine = unsafe { (*ENGINE.0.get()).as_ref() };
@@ -5580,7 +5324,6 @@ pub fn reads_last_frame() -> u32 {
 /// Sets the size of screen-space reflections' grid, in thousandths of the render size each way,
 /// and the most steps of their march, which the quality settings set, from the next frame on: a
 /// size of 0 draws none.
-#[wasm_bindgen(js_name = setSsrQuality)]
 pub fn set_ssr_quality(thousandths: u32, steps: u32) -> u32 {
     with_engine(|e| {
         let settings = e.renderer.settings_mut();
@@ -5593,7 +5336,6 @@ pub fn set_ssr_quality(thousandths: u32, steps: u32) -> u32 {
 /// Sets the rays that each texel of screen-space bounce light casts, from the quality settings,
 /// from the next frame on: 0 draws none. The light draws on ambient occlusion's grid, and the
 /// steps of each ray's march are the engine's default.
-#[wasm_bindgen(js_name = setBounceRays)]
 pub fn set_bounce_rays(rays: u32) -> u32 {
     with_engine(|e| {
         let settings = e.renderer.settings_mut();
@@ -5604,7 +5346,6 @@ pub fn set_bounce_rays(rays: u32) -> u32 {
 
 /// Sets the steps of each march of the main directional light's contact shadows, from the next
 /// frame on: 0 draws none.
-#[wasm_bindgen(js_name = setContactSteps)]
 pub fn set_contact_steps(steps: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_contact_steps(steps);
@@ -5617,7 +5358,6 @@ pub fn set_contact_steps(steps: u32) -> u32 {
 /// share of the graded color, and its domain, the colors that the table's first and last texels
 /// along each axis stand for. The TypeScript API checks the values. Fails for a texture that is
 /// not live.
-#[wasm_bindgen(js_name = setLut)]
 pub fn set_lut(texture: u32) -> u32 {
     with_engine(|e| {
         let intensity = e.post_value(constants::post_value::LUT_INTENSITY);
@@ -5642,7 +5382,6 @@ pub fn set_lut(texture: u32) -> u32 {
 /// Grades the canvas color with the built-in grading table in 3D texture `texture`, or with none
 /// when `texture` is 0, from the next frame on. A job worker baked the sketch's grading values into
 /// the table's texels. The TypeScript API checks the values. Fails for a texture that is not live.
-#[wasm_bindgen(js_name = setGrade)]
 pub fn set_grade(texture: u32) -> u32 {
     with_engine(|e| {
         let settings = e.renderer.settings_mut();
@@ -5659,7 +5398,6 @@ pub fn set_grade(texture: u32) -> u32 {
 /// with none when `texture` is 0, from the next frame on. The environment's values give its
 /// intensity, its rotation and the coefficients of its diffuse light. The TypeScript API checks the
 /// values. Fails for a texture that is not live.
-#[wasm_bindgen(js_name = setEnvironment)]
 pub fn set_environment(texture: u32) -> u32 {
     with_engine(|e| {
         use constants::environment_value as at;
@@ -5690,7 +5428,6 @@ pub fn set_environment(texture: u32) -> u32 {
 /// and the share of the environment's diffuse light it takes come from the block that
 /// `lightProbeValues` gives. The TypeScript API checks the values. Fails for a texture that is not
 /// live, or not a 3D texture, which the frame's group could not bind.
-#[wasm_bindgen(js_name = setLightProbeGrid)]
 pub fn set_light_probe_grid(texture: u32) -> u32 {
     with_engine(|e| {
         use constants::light_probe_value as at;
@@ -5721,7 +5458,6 @@ pub fn set_light_probe_grid(texture: u32) -> u32 {
 
 /// Turns the vignette on with its intensity, size, falloff and roundness from the post-processing
 /// values, or off, from the next frame on. The TypeScript API checks the values.
-#[wasm_bindgen(js_name = setVignette)]
 pub fn set_vignette(on: bool) -> u32 {
     with_engine(|e| {
         let vignette = on.then_some(Vignette {
@@ -5737,7 +5473,6 @@ pub fn set_vignette(on: bool) -> u32 {
 
 /// Turns the sharpening on with its strength from the post-processing values, or off, from the next
 /// frame on. The TypeScript API checks the values.
-#[wasm_bindgen(js_name = setSharpen)]
 pub fn set_sharpen(on: bool) -> u32 {
     with_engine(|e| {
         let sharpen = on.then(|| e.post_value(constants::post_value::SHARPEN));
@@ -5749,7 +5484,6 @@ pub fn set_sharpen(on: bool) -> u32 {
 /// Turns outlines on with the line's colors and width from the post-processing values, or off, from
 /// the next frame on. They draw around the objects whose outlined flag is set. The TypeScript API
 /// checks the values.
-#[wasm_bindgen(js_name = setOutline)]
 pub fn set_outline(on: bool) -> u32 {
     with_engine(|e| {
         let outline = on.then(|| Outline {
@@ -5768,7 +5502,6 @@ pub fn set_outline(on: bool) -> u32 {
 /// the 8-bit path. `truncates` says whether the device writes the packed small float format by
 /// rounding toward zero, as the start-up probe measured. The next frame makes the targets and the
 /// pipelines that draw into them again.
-#[wasm_bindgen(js_name = setCanvasOutput)]
 pub fn set_canvas_output(scene_color: u32, antialias: u32, truncates: bool) -> u32 {
     with_engine(|e| {
         e.renderer.set_canvas_output(
@@ -5783,7 +5516,6 @@ pub fn set_canvas_output(scene_color: u32, antialias: u32, truncates: bool) -> u
 /// Says whether the device draws the motion target, two half floats per pixel, with one sample,
 /// and with MSAA's samples, as the page's test of its float targets found. Where it does not draw
 /// it at the scene's samples, the motion debug view shows the camera's motion alone.
-#[wasm_bindgen(js_name = allowMotion)]
 pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
     with_engine(|e| {
         e.renderer.allow_motion(one_sample, multisampled);
@@ -5793,14 +5525,12 @@ pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
 
 /// 1 when the frame's passes read the motion since the frame before, as the motion debug view
 /// does, so that hold mode draws the frame before the held one first, else 0.
-#[wasm_bindgen(js_name = holdsFrameBefore)]
 pub fn holds_frame_before() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().motion_wanted())))
 }
 
 /// The texels on the short side of bloom's base, and the governor's halvings of it, from the
 /// next frame on.
-#[wasm_bindgen(js_name = setBloomChain)]
 pub fn set_bloom_chain(size: u32, halvings: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_bloom_chain(size, halvings);
@@ -5810,7 +5540,6 @@ pub fn set_bloom_chain(size: u32, halvings: u32) -> u32 {
 
 /// Lets materials with parallax draw it, or draws them with their displacement alone, from the
 /// next frame on, as the quality preset's `parallax` says.
-#[wasm_bindgen(js_name = setParallax)]
 pub fn set_parallax(on: bool) -> u32 {
     with_engine(|e| {
         if e.renderer.settings_mut().set_parallax(on) {
@@ -5822,7 +5551,6 @@ pub fn set_parallax(on: bool) -> u32 {
 
 /// Draws the blended surfaces in the camera's moment transparency layer, or back to front in the
 /// transparent pass, from the next frame on, as the quality preset's `momentTransparency` says.
-#[wasm_bindgen(js_name = setMomentTransparency)]
 pub fn set_moment_transparency(on: bool) -> u32 {
     with_engine(|e| {
         if e.renderer.settings_mut().set_moment_transparency(on) {
@@ -5834,7 +5562,6 @@ pub fn set_moment_transparency(on: bool) -> u32 {
 
 /// Turns software occlusion culling on or off from the next frame on, where the frame builder
 /// culls on the CPU: objects with the occluder flag then hide what lies wholly behind them.
-#[wasm_bindgen(js_name = setSoftwareOcclusion)]
 pub fn set_software_occlusion(on: bool) -> u32 {
     with_engine(|e| {
         e.renderer.set_software_occlusion(on);
@@ -5844,7 +5571,6 @@ pub fn set_software_occlusion(on: bool) -> u32 {
 
 /// Notes the GPU's time for frame `frame`, from its submit to its completion, in microseconds, which
 /// GPU occlusion culling's check compares with its passes on and off. Elsewhere it does nothing.
-#[wasm_bindgen(js_name = gpuFrameTime)]
 pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
     with_engine(|e| {
         e.renderer.gpu_frame_time(frame, micros);
@@ -5854,7 +5580,6 @@ pub fn gpu_frame_time(frame: u32, micros: u32) -> u32 {
 
 /// Sets the control slot that GPU occlusion culling's reads of its counts raise. Nothing reads the
 /// slot: the counts name their frame.
-#[wasm_bindgen(js_name = setOcclusionReadSlot)]
 pub fn set_occlusion_read_slot(slot: u32) -> u32 {
     with_engine(|e| {
         e.renderer.set_occlusion_read_slot(slot);
@@ -5864,7 +5589,6 @@ pub fn set_occlusion_read_slot(slot: u32) -> u32 {
 
 /// Holds GPU occlusion culling's passes on in every frame from the next one on, without its
 /// check's trials, or lets the check judge them again. Elsewhere it does nothing.
-#[wasm_bindgen(js_name = holdOcclusionCheck)]
 pub fn hold_occlusion_check(held: bool) -> u32 {
     with_engine(|e| {
         e.renderer.hold_occlusion_check(held);
@@ -5874,7 +5598,6 @@ pub fn hold_occlusion_check(held: bool) -> u32 {
 
 /// Sets the pixels that software occlusion culling's buffer holds about from the next frame on,
 /// or 0 for the core's default, where the frame builder culls on the CPU.
-#[wasm_bindgen(js_name = setOcclusionBuffer)]
 pub fn set_occlusion_buffer(pixels: u32) -> u32 {
     with_engine(|e| {
         e.renderer.set_occlusion_buffer(pixels);
@@ -5887,7 +5610,6 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 // cube map is cube texture or texture `texture`; the analytic and the physical sky take none. The TypeScript API checks the
 // values. Fails for a texture that is not live.
 /// Draws a background source behind every object, or none.
-#[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
     with_engine(|e| {
         use constants::background_value as at;
@@ -5934,7 +5656,6 @@ pub fn set_background_source(kind: u32, texture: u32) -> u32 {
 /// environment map makes of it. `map` is the same WGSL built into the shader that fills that map's
 /// cube faces, so its reflections and the light taken from it hold the layer too. Removes the layer
 /// for `template` 0. The TypeScript API checks the values.
-#[wasm_bindgen(js_name = setSkyLayer)]
 pub fn set_sky_layer(
     template: u32,
     map: u32,
@@ -6051,7 +5772,6 @@ fn cloud_layers_of(values: &[f32]) -> CloudLayers {
 
 /// Draws the physical sky while `on`, else the analytic sky in its place, from the next frame on,
 /// as the quality settings choose.
-#[wasm_bindgen(js_name = setPhysicalSky)]
 pub fn set_physical_sky(on: bool) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_physical_sky(on);
@@ -6061,7 +5781,6 @@ pub fn set_physical_sky(on: bool) -> u32 {
 
 /// Sets the steps of each ray of the sky's volumetric cloud tier, from the next frame on: 0 draws
 /// the flat layer, as the lighter presets do.
-#[wasm_bindgen(js_name = setCloudSteps)]
 pub fn set_cloud_steps(steps: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_cloud_steps(steps);
@@ -6079,7 +5798,6 @@ pub fn set_cloud_steps(steps: u32) -> u32 {
 /// Makes a generated cube texture a map of the scene's sky. `capture` is the stage at which the map
 /// captures the light that a sky layer over it gives, which the page places a stage or two before
 /// the last, so that the read lands before the levels that the last stage publishes.
-#[wasm_bindgen(js_name = addSkyMap)]
 pub fn add_sky_map(texture: u32, stages: u32, capture: u32) -> u32 {
     with_engine(|e| {
         let sky = sky_of(&e.background_values[..]);
@@ -6107,7 +5825,6 @@ pub fn add_sky_map(texture: u32, stages: u32, capture: u32) -> u32 {
 // fails with TOO_MANY_VIEWS when the view list has no room for them.
 /// Sets a reflection probe.
 #[allow(clippy::too_many_arguments)]
-#[wasm_bindgen(js_name = setReflectionProbe)]
 pub fn set_reflection_probe(
     slot: u32,
     low_x: f64,
@@ -6146,7 +5863,6 @@ pub fn set_reflection_probe(
 
 // Removes reflection probe `slot`. The last probe takes the capture views with it.
 /// Removes a reflection probe.
-#[wasm_bindgen(js_name = removeReflectionProbe)]
 pub fn remove_reflection_probe(slot: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().remove_probe(slot as usize);
@@ -6156,7 +5872,6 @@ pub fn remove_reflection_probe(slot: u32) -> u32 {
 
 // Makes reflection probe `slot` capture the scene again, in a frame soon.
 /// Makes a reflection probe capture again.
-#[wasm_bindgen(js_name = captureReflectionProbe)]
 pub fn capture_reflection_probe(slot: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -6170,7 +5885,6 @@ pub fn capture_reflection_probe(slot: u32) -> u32 {
 // Sets the texels across each reflection probe map's largest level, 128, 256 or 512, from the
 // next frame on: the quality preset's probe size. A new size captures every probe again.
 /// Sets the size of reflection probes' maps.
-#[wasm_bindgen(js_name = setProbeSize)]
 pub fn set_probe_size(size: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_probe_size(size);
@@ -6181,13 +5895,11 @@ pub fn set_probe_size(size: u32) -> u32 {
 // Returns 1 while a reflection probe waits for its first capture or for a capture that a recapture
 // asked for, and 0 otherwise. A frame that skips its draws would lose that capture.
 /// True while a reflection probe waits for its first capture or for one that a recapture asked for.
-#[wasm_bindgen(js_name = probesWaiting)]
 pub fn probes_waiting() -> u32 {
     with_engine(|e| u32::from(e.renderer.settings().probes().waiting()))
 }
 
 /// True while a light's picture waits for its texture's texels to be copied.
-#[wasm_bindgen(js_name = lightImagesWaiting)]
 pub fn light_images_waiting() -> u32 {
     with_engine(|e| {
         u32::from(
@@ -6203,7 +5915,6 @@ pub fn light_images_waiting() -> u32 {
 // once: the thread that draws keeps the generator for the page's life. Probes capture once it holds
 // it.
 /// Takes the id of the reflection probes' generator.
-#[wasm_bindgen(js_name = probeGenerator)]
 pub fn probe_generator() -> u32 {
     value_with_engine(|e| {
         let settings = e.renderer.settings_mut();
@@ -6219,7 +5930,6 @@ pub fn probe_generator() -> u32 {
 /// Draws the scene with a debug view (`debug_view::code`), or with its materials with `LIT`, from
 /// the next frame on. A change rebuilds the draw tables. The TypeScript API checks the code, so an
 /// unknown one keeps the view as it was.
-#[wasm_bindgen(js_name = setDebugView)]
 pub fn set_debug_view(view: u32) -> u32 {
     with_engine(|e| {
         if let Some(view) = DebugView::from_code(view)
@@ -6234,7 +5944,6 @@ pub fn set_debug_view(view: u32) -> u32 {
 /// Sets what the debug switches force in the material rows that the GPU reads
 /// (`debug_view::row_switch` bits), from the next frame on, for every material, those made later
 /// too. 0 uploads the rows as the sketch set them again.
-#[wasm_bindgen(js_name = setDebugRows)]
 pub fn set_debug_rows(code: u32) -> u32 {
     with_engine(|e| {
         e.renderer
@@ -6246,7 +5955,6 @@ pub fn set_debug_rows(code: u32) -> u32 {
 
 /// Draws every mesh of the main pass with the material whose id is `material` in place of its own,
 /// or with its own materials with 0, from the next frame on. A change rebuilds the draw tables.
-#[wasm_bindgen(js_name = setOverrideMaterial)]
 pub fn set_override_material(material: u32) -> u32 {
     value_with_engine(|e| {
         // An id that no live material has, as a material of another engine's table, is rejected
@@ -6266,7 +5974,6 @@ pub fn set_override_material(material: u32) -> u32 {
 /// color, the density of exponential and exponential squared fog, the near and far distances of
 /// linear fog, the height where the fog has that density, its height falloff, its sun glow, the
 /// glow's exponent and the background's share of the fog.
-#[wasm_bindgen(js_name = setFog)]
 pub fn set_fog(curve: u32) -> u32 {
     with_engine(|e| {
         let [r, g, b, values @ ..]: [f32; 11] = e.call_values();
@@ -6280,7 +5987,6 @@ pub fn set_fog(curve: u32) -> u32 {
 /// and spot lights that the scene's fog scatters toward the camera, through their shadows. The call
 /// values give how much light the fog scatters, Henyey-Greenstein's anisotropy, the distance that
 /// its grid reaches, and the fog's density. The TypeScript API checks the values.
-#[wasm_bindgen(js_name = setFogVolume)]
 pub fn set_fog_volume(on: bool) -> u32 {
     with_engine(|e| {
         let [intensity, anisotropy, distance, density]: [f32; 4] = e.call_values();
@@ -6298,7 +6004,6 @@ pub fn set_fog_volume(on: bool) -> u32 {
 /// Sets the slices of the volumetric fog's grid, which the quality settings set, from the next
 /// frame on: one of 32, 64 or 96, or 0, which draws no volumetric fog. Other counts take the next
 /// count up, at most 96.
-#[wasm_bindgen(js_name = setFogSlices)]
 pub fn set_fog_slices(slices: u32) -> u32 {
     with_engine(|e| {
         let counts = fog_volume::SLICE_COUNTS;
@@ -6316,7 +6021,6 @@ pub fn set_fog_slices(slices: u32) -> u32 {
 
 /// Sets the frame-budget governor's halvings of the slices that each frame draws of the
 /// volumetric fog's grid, from the next frame on. A halving makes no GPU object.
-#[wasm_bindgen(js_name = setFogHalvings)]
 pub fn set_fog_halvings(halvings: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_fog_halvings(halvings);
@@ -6384,7 +6088,6 @@ fn with_play_args(
 
 /// Creates the animation table for `instances` animated objects with `joints` joints in all, at
 /// most as many as the joint texture's rows hold on every WebGL2 device.
-#[wasm_bindgen(js_name = initAnimations)]
 pub fn init_animations(instances: u32, joints: u32) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
@@ -6407,7 +6110,6 @@ pub fn init_animations(instances: u32, joints: u32) -> u32 {
 }
 
 /// Makes room for `words` staging words of animation data and returns their address.
-#[wasm_bindgen(js_name = animationStaging)]
 pub fn animation_staging(words: u32) -> u32 {
     value_with_engine(|e| reserve_staging(e, words))
 }
@@ -6415,7 +6117,6 @@ pub fn animation_staging(words: u32) -> u32 {
 // The staging words hold each joint's parent, then its rest pose (`REST_FLOATS` floats), then its
 // inverse bind matrix (12 floats, row-major 3 × 4).
 /// Creates a skeleton of `joints` joints from the staging words; returns its id plus one.
-#[wasm_bindgen(js_name = createSkeleton)]
 pub fn create_skeleton(joints: u32) -> u32 {
     with_animations(|animations, staging| {
         let staged = std::mem::take(staging);
@@ -6441,7 +6142,6 @@ pub fn create_skeleton(joints: u32) -> u32 {
 // key count), then each track's key times and values as floats, track after track. The clip is
 // resampled at `rate` keys per second (`resample`).
 /// Creates a clip for `skeleton` from the staging words; returns its id plus one.
-#[wasm_bindgen(js_name = createClip)]
 pub fn create_clip(skeleton: u32, tracks: u32, rate: f32) -> u32 {
     with_animations(|animations, staging| {
         let staged = std::mem::take(staging);
@@ -6491,7 +6191,6 @@ fn run_clip_job(arg: u64, _: WorkerId) {
 // resamples it.
 /// Starts resampling a clip for `skeleton` from the staging words; returns a ticket for
 /// `clipReady`, plus one.
-#[wasm_bindgen(js_name = createClipLater)]
 pub fn create_clip_later(skeleton: u32, tracks: u32, rate: f32) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
@@ -6535,7 +6234,6 @@ pub fn create_clip_later(skeleton: u32, tracks: u32, rate: f32) -> u32 {
 
 /// The clip of a `createClipLater` ticket: its id plus one once a job worker has resampled it,
 /// [`CLIP_PENDING`] before that, or 0 for a failure. A ticket that gave an id or failed is spent.
-#[wasm_bindgen(js_name = clipReady)]
 pub fn clip_ready(ticket: u32) -> u32 {
     value_with_engine(|e| {
         let slot = ticket.wrapping_sub(1) as usize;
@@ -6575,7 +6273,6 @@ pub fn clip_ready(ticket: u32) -> u32 {
 
 /// Removes `skeleton` with its clips and joint masks; their ids go to later ones. Fails while an
 /// animated instance uses it. Clips of it that job workers still resample are dropped.
-#[wasm_bindgen(js_name = destroySkeleton)]
 pub fn destroy_skeleton(skeleton: u32) -> u32 {
     with_engine(|e| {
         let id = skeleton.wrapping_sub(1);
@@ -6596,7 +6293,6 @@ pub fn destroy_skeleton(skeleton: u32) -> u32 {
 
 /// Adds an animated instance of `skeleton` that moves the object of handle `object`; returns its
 /// id plus one.
-#[wasm_bindgen(js_name = createAnimatedInstance)]
 pub fn create_animated_instance(skeleton: u32, object: u32) -> u32 {
     value_with_engine(|e| {
         let Some(animations) = e.animations.as_mut() else {
@@ -6643,7 +6339,6 @@ fn make_room_for_instance(
 
 /// The most animated instances that the animation table holds now, or 0 before it exists. The
 /// table grows as instances need it, which moves its arrays.
-#[wasm_bindgen(js_name = animationCapacity)]
 pub fn animation_capacity() -> u32 {
     value_with_engine(|e| {
         Ok(e.animations
@@ -6653,7 +6348,6 @@ pub fn animation_capacity() -> u32 {
 }
 
 /// Makes the table of joint overrides and look-at targets, once; returns 0.
-#[wasm_bindgen(js_name = enableJointOverrides)]
 pub fn enable_joint_overrides() -> u32 {
     with_animations(|animations, _| {
         enable_overrides(animations)?;
@@ -6675,7 +6369,6 @@ fn enable_overrides(animations: &mut Animations) -> Result<(), u32> {
 }
 
 /// Removes an animated instance; its id and joints go to later instances.
-#[wasm_bindgen(js_name = removeAnimatedInstance)]
 pub fn remove_animated_instance(instance: u32) -> u32 {
     with_animations(|animations, _| {
         animations
@@ -6687,14 +6380,12 @@ pub fn remove_animated_instance(instance: u32) -> u32 {
 
 /// The clips that loading resampled at each frame, plus one: the others held keys on their frames
 /// already, as the asset tool writes them, and were copied.
-#[wasm_bindgen(js_name = resampledClips)]
 pub fn resampled_clips() -> u32 {
     with_animations(|animations, _| Ok(animations.resampled_clips() + 1))
 }
 
 /// The first joint of animated instance `instance` in the skinning matrices, plus one, or 0 when
 /// no live instance has that id.
-#[wasm_bindgen(js_name = animatedInstanceJoints)]
 pub fn animated_instance_joints(instance: u32) -> u32 {
     with_animations(|animations, _| {
         let id = instance.wrapping_sub(1);
@@ -6708,7 +6399,6 @@ pub fn animated_instance_joints(instance: u32) -> u32 {
 }
 
 /// The address of an animation table array (`constants::animation_field`).
-#[wasm_bindgen(js_name = animationArrays)]
 pub fn animation_arrays(field: u32) -> u32 {
     with_play_args(|animations, _, args| {
         Ok(match field {
@@ -6732,7 +6422,6 @@ pub fn animation_arrays(field: u32) -> u32 {
 
 /// Plays clip `clip` on instance `instance`, on layer `layer`, with `flags`
 /// (`constants::play_flag`) and the numbers in `PLAY_ARGS`: `Animations::play`.
-#[wasm_bindgen(js_name = animatorPlay)]
 pub fn animator_play(instance: u32, clip: u32, layer: u32, flags: u32) -> u32 {
     with_play_args(|animations, _, args| {
         let play = Play {
@@ -6756,7 +6445,6 @@ pub fn animator_play(instance: u32, clip: u32, layer: u32, flags: u32) -> u32 {
 // The staging words hold `count` clip ids plus one, then `count` blend points as floats.
 /// Plays a 1D blend of the staged clips on instance `instance`, on layer `layer`, with `flags`
 /// and the numbers in `PLAY_ARGS`: `Animations::play_blend`.
-#[wasm_bindgen(js_name = animatorPlayBlend)]
 pub fn animator_play_blend(instance: u32, count: u32, layer: u32, flags: u32) -> u32 {
     // The staging words stay with the engine, so switching blends reuses them.
     with_play_args(|animations, staging, args| {
@@ -6791,7 +6479,6 @@ pub fn animator_play_blend(instance: u32, count: u32, layer: u32, flags: u32) ->
 
 /// Stops clip `clip` on instance `instance`, or every clip when `clip` is 0, fading out over the
 /// seconds of the next play's fade (`PLAY_ARGS`).
-#[wasm_bindgen(js_name = animatorStop)]
 pub fn animator_stop(instance: u32, clip: u32) -> u32 {
     with_play_args(|animations, _, args| {
         let clip = clip.checked_sub(1);
@@ -6804,7 +6491,6 @@ pub fn animator_stop(instance: u32, clip: u32) -> u32 {
 
 // The staging words hold one weight from 0 to 1 per joint of the skeleton.
 /// Creates a joint mask for `skeleton` from the staging words; returns its id plus one.
-#[wasm_bindgen(js_name = createJointMask)]
 pub fn create_joint_mask(skeleton: u32) -> u32 {
     with_animations(|animations, staging| {
         let staged = std::mem::take(staging);
@@ -6816,7 +6502,6 @@ pub fn create_joint_mask(skeleton: u32) -> u32 {
 }
 
 /// Gives layer `layer` of instance `instance` joint mask `mask`, or every joint when `mask` is 0.
-#[wasm_bindgen(js_name = setLayerMask)]
 pub fn set_layer_mask(instance: u32, layer: u32, mask: u32) -> u32 {
     with_animations(|animations, _| {
         animations
@@ -6828,7 +6513,6 @@ pub fn set_layer_mask(instance: u32, layer: u32, mask: u32) -> u32 {
 
 // The staging words hold `count` event times in seconds as floats, then `count` event ids.
 /// Sets the events of clip `clip` from the staging words.
-#[wasm_bindgen(js_name = setClipEvents)]
 pub fn set_clip_events(clip: u32, count: u32) -> u32 {
     with_animations(|animations, staging| {
         let staged = std::mem::take(staging);
@@ -6845,7 +6529,6 @@ pub fn set_clip_events(clip: u32, count: u32) -> u32 {
 /// skinning matrices, on the job workers. Then the bounds of skinned and morphed objects follow
 /// their poses and weights, which marks the objects before the transform update. The microseconds
 /// cross from TypeScript as a whole number, so no number object is made for them.
-#[wasm_bindgen(js_name = updateAnimations)]
 pub fn update_animations(step_us: u32) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
@@ -7046,7 +6729,6 @@ fn run_query(f: impl FnOnce(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
 /// the answer lands in, and `slot` the control slot that the read raises once its bytes are in
 /// engine memory. Returns 0 when the frame will draw the pick, and 1 when a pick already waits for
 /// a frame.
-#[wasm_bindgen(js_name = requestPick)]
 pub fn request_pick(x: i32, y: i32, ring: u32, slot: u32) -> u32 {
     with_engine(|e| {
         if ring as usize >= null3d_render::pick::RING {
@@ -7071,14 +6753,12 @@ pub fn request_pick(x: i32, y: i32, ring: u32, slot: u32) -> u32 {
 }
 
 /// The address in engine memory of the pick ring's results, four words for each read.
-#[wasm_bindgen(js_name = pickResultAddress)]
 pub fn pick_result_address() -> u32 {
     value_with_engine(|e| Ok(address(&e.pick_results[..])))
 }
 
 /// 1 while a pick waits for the next recorded frame to draw it, else 0. That frame must draw: its
 /// copy and read run whatever the frame's draws do, so a skipped draw would answer with no hit.
-#[wasm_bindgen(js_name = pickWaiting)]
 pub fn pick_waiting() -> u32 {
     with_engine(|e| u32::from(e.renderer.settings().picking()))
 }
@@ -7086,14 +6766,12 @@ pub fn pick_waiting() -> u32 {
 /// True when the frame that recorded the landed pick drew every source of the scene. Else a pick
 /// answers with a raycast, which tests triangles and ignores masks. The frame is the one that
 /// copied the ids, not the frame that reads them, since the scene can change between the two.
-#[wasm_bindgen(js_name = pickCoversScene)]
 pub fn pick_covers_scene() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.pick_covered)))
 }
 
 /// The engine frame that recorded the landed pick, or -1 when no pick has landed. A ray from that
 /// frame's camera finds the texture coordinates of the pixel that the pick tested.
-#[wasm_bindgen(js_name = pickFrame)]
 pub fn pick_frame() -> i32 {
     // The stored value names no frame with the largest unsigned number, which reads as -1 here and
     // matches the frame numbers that rung before the first. Engine frames never reach that number.
@@ -7102,13 +6780,11 @@ pub fn pick_frame() -> i32 {
 
 /// The object or batch id that a pick's source key names, or 0 for a key that names nothing, such
 /// as a miss.
-#[wasm_bindgen(js_name = pickTargetId)]
 pub fn pick_target_id(key: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.pick_target(key).map_or(0, |(id, _)| id)))
 }
 
 /// The instance row that a pick's source key names, or 0xFFFFFFFF for an object of the scene.
-#[wasm_bindgen(js_name = pickTargetRow)]
 pub fn pick_target_row(key: u32) -> u32 {
     value_with_engine(|e| Ok(e.renderer.pick_target(key).map_or(u32::MAX, |(_, row)| row)))
 }
@@ -7119,7 +6795,6 @@ pub fn pick_target_row(key: u32) -> u32 {
 /// `slot` the control slot that rises once the bytes are in engine memory. Returns 0 when another
 /// read waits for its frame, the target's format code plus one when the frame will copy the region,
 /// and the largest number when the pass or the region cannot be read.
-#[wasm_bindgen(js_name = requestPassRead)]
 #[allow(clippy::too_many_arguments)]
 pub fn request_pass_read(
     place: u32,
@@ -7221,19 +6896,16 @@ pub fn request_pass_read(
 }
 
 /// The address in engine memory of the readback ring's regions, one after another.
-#[wasm_bindgen(js_name = passReadAddress)]
 pub fn pass_read_address() -> u32 {
     value_with_engine(|e| Ok(address(&e.pass_read_bytes[..])))
 }
 
 /// The bytes of one readback ring region.
-#[wasm_bindgen(js_name = passReadStride)]
 pub fn pass_read_stride() -> u32 {
     null3d_render::readback::MAX_BYTES
 }
 
 /// The address of a query array, or the hit array's capacity in records.
-#[wasm_bindgen(js_name = queryArrays)]
 pub fn query_arrays(field: u32) -> u32 {
     value_with_engine(|e| {
         Ok(match field {
@@ -7246,7 +6918,6 @@ pub fn query_arrays(field: u32) -> u32 {
 }
 
 /// Makes room for a batch of `count` rays.
-#[wasm_bindgen(js_name = reserveRays)]
 pub fn reserve_rays(count: u32) -> u32 {
     with_engine(|e| {
         let n = count as usize;
@@ -7269,7 +6940,6 @@ pub fn reserve_rays(count: u32) -> u32 {
 }
 
 /// Casts the input's ray on the layers of `layers`.
-#[wasm_bindgen(js_name = raycast)]
 pub fn raycast(kind: u32, layers: u32) -> u32 {
     run_query(|q| {
         let input = q.input;
@@ -7289,7 +6959,6 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
 }
 
 /// Casts the first `count` rays of the ray array on the job workers.
-#[wasm_bindgen(js_name = raycastBatch)]
 pub fn raycast_batch(count: u32, layers: u32) -> u32 {
     run_query(|q| {
         let (ray_floats, hit_floats) = (query::RAY_FLOATS as usize, query::HIT_FLOATS as usize);
@@ -7316,7 +6985,6 @@ pub fn raycast_batch(count: u32, layers: u32) -> u32 {
 }
 
 /// Finds the objects on the layers of `layers` with a triangle in the input's sphere or box.
-#[wasm_bindgen(js_name = overlap)]
 pub fn overlap(kind: u32, layers: u32) -> u32 {
     run_query(|q| {
         let input = q.input;

@@ -274,7 +274,7 @@ Rejected:
 
 - The lit shader, `crates/null3d-shaders/wgsl/lit.wgsl`, holds the guard and the flag's factor. The
   row flag lives in `crates/null3d-render/src/materials.rs` and
-  `crates/null3d-wasm/src/constants.rs`. The engine's `packages/engine/src/scene/resources.ts` takes
+  `crates/null3d-engine/src/constants.rs`. The engine's `packages/engine/src/scene/resources.ts` takes
   `environmentDiffuse` at creation and in `set`.
 - The regression test, `tests/image/lightmap-regression.spec.ts`, draws a light map with faulted
   blocks. One direction points exactly against the surface and one points 150 degrees from it. Two
