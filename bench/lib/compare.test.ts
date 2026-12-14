@@ -48,14 +48,29 @@ interface RunFacts {
 	preset?: string;
 	/** Quality steps in each measured second, for a page that records a trace. */
 	steps?: readonly number[];
+	/** The 1-minute load average before the page opened and after it closed. */
+	machineLoad?: { before: number; after: number };
+	/** Other processes' work while the page ran. */
+	otherWork?: BenchResult['otherWork'];
 }
 
 /** A null3D page's result whose busiest thread, the sketch worker, takes `cpu` ms per frame. */
 function result(
 	cpu: number,
-	{ update = 0, refreshHz = 60, frames = 600, gpuMs = null, preset, steps }: RunFacts = {},
+	{
+		update = 0,
+		refreshHz = 60,
+		frames = 600,
+		gpuMs = null,
+		preset,
+		steps,
+		machineLoad,
+		otherWork,
+	}: RunFacts = {},
 ) {
 	return {
+		...(machineLoad && { machineLoad }),
+		...(otherWork && { otherWork }),
 		...(preset !== undefined && { mode: { jobWorkers: 1, preset } }),
 		...(steps !== undefined && {
 			trace: steps.map((count) => ({
@@ -149,6 +164,35 @@ describe('bad runs', () => {
 			{ run: failed, reason: 'the page failed: no result within 80 s' },
 			{ run: empty, reason: 'it measured no frames' },
 		]);
+	});
+
+	test('are dropped when they opened at the quiet load or shared the computer with heavy work', () => {
+		const quiet = run('baseline', 1, result(1, { machineLoad: { before: 7.9, after: 10 } }));
+		const loaded = run('baseline', 2, result(1, { machineLoad: { before: 8, after: 3 } }));
+		const shared = run(
+			'new',
+			1,
+			result(1, {
+				machineLoad: { before: 2, after: 3 },
+				otherWork: {
+					start: [],
+					end: [],
+					during: [{ pid: 7, name: 'indexer', cores: 1.2 }],
+				},
+			}),
+		);
+		const { kept, dropped } = selectRuns([quiet, loaded, shared]);
+		expect(kept).toEqual([quiet]);
+		expect(dropped.map((entry) => entry.run)).toEqual([loaded, shared]);
+		expect(dropped[0]?.reason).toContain('the 1-minute load was 8.0');
+		expect(dropped[1]?.reason).toContain('indexer (7) 1.20 cores');
+		// A page whose new build has one hot-loaded run keeps the other two in its medians.
+		const runs = page([1, 1, 1], [1, 1, 1]).map((entry) =>
+			entry.build === 'new' && entry.round === 2
+				? run('new', 2, result(100, { machineLoad: { before: 9, after: 10 } }))
+				: entry,
+		);
+		expect(compare(runs).comparisons[0]?.new.median).toBe(1);
 	});
 
 	test('are dropped when they measured another refresh rate than most runs of their page', () => {
@@ -781,6 +825,34 @@ describe('the report', () => {
 			'Not compared: s2 null3d-webgpu, as the new build kept 2 runs of 2 and the baseline 0 runs of 2, so 0 rounds have a run of each, and a comparison needs 2.',
 		);
 		expect(text).toContain('Refresh rate: 60 Hz on every page. Dropped runs: baseline s2');
+	});
+
+	test('prints the load range and warns when a run opened above the quiet limit', () => {
+		const runs = [
+			...page([2, 2, 2], [2, 2, 2], { machineLoad: { before: 3, after: 4 } }),
+			run('new', 4, result(2, { machineLoad: { before: 9.5, after: 6 } })),
+		];
+		const selection = selectRuns(runs);
+		const comparison = compareBuilds(selection);
+		const text = compareReport(comparison, judge(comparison), {
+			...context,
+			selection,
+			trailers: { changes: [], problems: [] },
+		}).join('\n');
+		expect(text).toContain(
+			'The 1-minute load average ran from 3.0 to 9.5 around the pages. It reached 8 or more, where other work spoils the timing figures: take them again on a quiet computer.',
+		);
+		expect(text).toContain(
+			'Dropped runs: new s1 null3d-webgpu round 4 (the 1-minute load was 9.5 as the page opened',
+		);
+		const quiet = selectRuns(page([2, 2, 2], [2, 2, 2], { machineLoad: { before: 2, after: 3 } }));
+		const quietText = compareReport(compareBuilds(quiet), judge(compareBuilds(quiet)), {
+			...context,
+			selection: quiet,
+			trailers: { changes: [], problems: [] },
+		}).join('\n');
+		expect(quietText).toContain('The 1-minute load average ran from 2.0 to 3.0 around the pages.');
+		expect(quietText).not.toContain('It reached 8 or more');
 	});
 
 	test('says when the measurement changed, and lists the pages it does not judge', () => {
