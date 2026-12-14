@@ -15,6 +15,7 @@
 // arrive, so giving a stage up is not the end of the chain.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+import { CHANNEL_STEP } from '../pages/lib/frame-difference.ts';
 
 interface StagedResult {
 	tier: string;
@@ -35,8 +36,11 @@ interface StagedResult {
 	failures: string[];
 }
 
-/** The share of the pixels in which two pictures of one size differ. */
-function differing(a: string, b: string): number {
+/**
+ * The share of the pixels in which two pictures of one size differ. A pixel counts only when a
+ * channel differs by more than `steps`, which is the picture comparison's threshold by default.
+ */
+function differing(a: string, b: string, steps = 13): number {
 	const one = Buffer.from(a, 'base64');
 	const other = Buffer.from(b, 'base64');
 	expect(other.length).toBe(one.length);
@@ -44,23 +48,23 @@ function differing(a: string, b: string): number {
 	for (let at = 0; at < one.length; at += 4)
 		if (
 			one.readUInt32LE(at) !== other.readUInt32LE(at) &&
-			// A pixel counts only when a channel differs by more than the comparison's threshold.
 			Math.max(
 				Math.abs((one[at] as number) - (other[at] as number)),
 				Math.abs((one[at + 1] as number) - (other[at + 1] as number)),
 				Math.abs((one[at + 2] as number) - (other[at + 2] as number)),
-			) > 13
+			) > steps
 		)
 			different += 1;
 	return different / (one.length / 4);
 }
 
 /**
- * Asserts that a run's first and last pictures are the same. Ambient occlusion settles over the
- * engine's first frames, so the first picture can be a color step or two away from the last one.
+ * Asserts that a run's first and last pictures are the same. Bounce light takes each frame's light
+ * from the frame before, so it settles over the engine's first frames, and the first picture can be
+ * a color step or two away from the last one.
  */
 function expectStill(result: StagedResult) {
-	expect(differing(result.coarsePixels, result.finePixels)).toBeLessThan(0.001);
+	expect(differing(result.coarsePixels, result.finePixels, CHANNEL_STEP)).toBeLessThan(0.001);
 }
 
 /** Asserts the staged run's checks, which every path runs. */
