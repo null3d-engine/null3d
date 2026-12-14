@@ -97,7 +97,7 @@ build_host_icu() {
 
 build_icu() {
 	local abi="$1" triple="$2" prefix="${WORK}/icu-$1"
-	[[ -f "${prefix}/lib/libicudata.a" ]] && return
+	[[ -f "${prefix}/lib/libicudata.a" && -f "${prefix}/lib/libicui18n.a" && -f "${prefix}/lib/libicuuc.a" ]] && return
 	mkdir -p "${prefix}-build"
 	local flags="${ICU_BASE_FLAGS} ${PREFIX_MAP_LIST}"
 	(

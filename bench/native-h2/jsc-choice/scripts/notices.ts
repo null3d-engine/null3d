@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 interface LicenceFile {
 	label: string;
 	path: string;
+	display?: string;
 }
 
 interface Component {
@@ -132,6 +133,7 @@ const components: Component[] = [
 			{
 				label: 'LLVM Project, libc++, libc++abi and compiler-rt licences',
 				path: join(prebuilt, ndkNoticeDirectory, 'NOTICE'),
+				display: `android-ndk/toolchains/llvm/prebuilt/${ndkNoticeDirectory}/NOTICE`,
 			},
 		],
 	},
@@ -168,7 +170,8 @@ lines.push('');
 lines.push('Linked components:');
 for (const component of components) {
 	lines.push(`- ${component.name}: ${component.description}`);
-	for (const file of component.files) lines.push(`  Licence: ${file.label} (${file.path})`);
+	for (const file of component.files)
+		lines.push(`  Licence: ${file.label} (${file.display ?? file.path})`);
 	if (component.note) lines.push(`  ${component.note}`);
 }
 lines.push('');
@@ -182,7 +185,7 @@ for (const component of components) {
 		lines.push('');
 		lines.push('==============================================================================');
 		lines.push(`${component.name}: ${file.label}`);
-		lines.push(`Source file: ${file.path}`);
+		lines.push(`Source file: ${file.display ?? file.path}`);
 		lines.push('==============================================================================');
 		lines.push('');
 		if (seen.has(hash)) {
