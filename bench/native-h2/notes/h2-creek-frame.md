@@ -283,7 +283,9 @@ each list of calls twice, the second time in the order that the pass-by-pass mod
   limits offered by the narrowed profile, canvas 960 x 540 at pixel ratio 1, two fresh loads
   byte-identical (0.000% of pixels differ, max 0) and both passing the judge. On this computer two
   loads differ by about 0.25% because the culling shader's instance order varies; the phone gave the
-  same bytes twice. The Pixel 9 picture differs from this computer's screen reference by 31.6% of
+  same bytes twice. Zero variation is fine because the two loads only need to agree, and the class
+  check catches the read-back class on its own. The Pixel 9 picture differs from this computer's
+  screen reference by 31.6% of
   pixels (mean 0.345, max 184, worst tile mean 3.3), so it must be compared only with a Pixel 9
   result, never with a picture from this computer. The reference is the canvas/screen class, not the
   read-back class.
