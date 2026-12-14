@@ -3612,6 +3612,7 @@ export declare function utf8Encode(text?: string): Uint8Array<ArrayBuffer>;
 
 export declare function clearInterval(id?: number): void;
 export declare function clearTimeout(id?: number): void;
+export declare function now(): number;
 export declare function queueMicrotask(callback: () => void): void;
 export declare function setInterval(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
 export declare function setTimeout(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;

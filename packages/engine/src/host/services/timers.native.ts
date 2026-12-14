@@ -1,7 +1,11 @@
-// The timer and microtask host service, native side. Calls go to the hooks that the JavaScriptCore
-// host installs, so native builds never use browser timer globals.
+// The clock, timer and microtask host service, native side. Calls go to the hooks that the
+// JavaScriptCore host installs, so native builds never use browser time or timer globals.
 
 import { requireNativeHostHooks } from '../native-hooks.ts';
+
+export function now(): number {
+	return requireNativeHostHooks().now();
+}
 
 export function setTimeout(
 	callback: (...args: unknown[]) => void,

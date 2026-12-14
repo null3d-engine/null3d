@@ -1,8 +1,4 @@
 {
-	"packages/engine/src/debug/channel.ts": {
-		"performance": 2,
-		"setTimeout": 1
-	},
 	"packages/engine/src/debug/draw.ts": {
 		"console": 1
 	},
@@ -187,7 +183,7 @@
 		"MessageChannel": 2,
 		"navigator.hardwareConcurrency": 1,
 		"navigator.userAgent": 1,
-		"performance": 11,
+		"performance": 2,
 		"removeEventListener": 4,
 		"requestAnimationFrame": 5,
 		"URL": 13,
@@ -263,9 +259,6 @@
 	},
 	"packages/engine/src/page/stats-switch.ts": {
 		"console": 1
-	},
-	"packages/engine/src/page/stop-jobs.ts": {
-		"performance": 2
 	},
 	"packages/engine/src/page/switches.ts": {
 		"URLSearchParams": 2

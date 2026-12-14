@@ -6,6 +6,7 @@ import { utf8Decode, utf8Encode } from './services/text.ts';
 import {
 	clearInterval,
 	clearTimeout,
+	now,
 	queueMicrotask,
 	setInterval,
 	setTimeout,
@@ -134,9 +135,7 @@ export function createWebHost(): Host {
 	};
 	const host: Host = {
 		kind: 'web',
-		now(): number {
-			return globalThis.performance.now();
-		},
+		now,
 		requestAnimationFrame(callback: (time: number) => void): number {
 			return globalThis.requestAnimationFrame(callback);
 		},

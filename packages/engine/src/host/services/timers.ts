@@ -1,5 +1,9 @@
-// The timer and microtask host service, web side. Each call reaches the browser's own method at
-// call time so tests and polyfills that replace a timer are seen.
+// The clock, timer and microtask host service, web side. Each call reaches the browser's own method
+// at call time so tests and polyfills that replace a clock or timer are seen.
+
+export function now(): number {
+	return globalThis.performance.now();
+}
 
 export function setTimeout(
 	callback: (...args: unknown[]) => void,

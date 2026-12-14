@@ -33,6 +33,7 @@ import { utf8Decode, utf8Encode } from './services/text.native.ts';
 import {
 	clearInterval,
 	clearTimeout,
+	now,
 	queueMicrotask,
 	setInterval,
 	setTimeout,
@@ -328,9 +329,7 @@ export function createNativeHost(): Host {
 	};
 	const host: Host = {
 		kind: 'native',
-		now(): number {
-			return requireNativeHostHooks().now();
-		},
+		now,
 		requestAnimationFrame(callback: (time: number) => void): number {
 			if (typeof callback !== 'function')
 				throw new TypeError('requestAnimationFrame expects a function.');

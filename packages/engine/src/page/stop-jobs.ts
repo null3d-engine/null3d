@@ -13,7 +13,7 @@
 // frame jobs instead of blocking.
 
 import { nativeHostHooks } from '../host/native-hooks.ts';
-import { clearTimeout, setTimeout } from '../host/services/timers';
+import { clearTimeout, now as hostNow, setTimeout } from '../host/services/timers';
 import { Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 
@@ -114,8 +114,8 @@ export function waitForJobWorkersToLeave(slots: Int32Array, ms = LEAVE_WAIT_MS):
 	// Native job workers run on native threads and do not update JobsServing. The host stops them
 	// through the core, so there is no loop of theirs for this function to wait out.
 	if (nativeHostHooks() !== undefined) return true;
-	const deadline = performance.now() + ms;
-	while (Atomics.load(slots, Slot.JobsServing) > 0) if (performance.now() > deadline) return false;
+	const deadline = hostNow() + ms;
+	while (Atomics.load(slots, Slot.JobsServing) > 0) if (hostNow() > deadline) return false;
 	return true;
 }
 
