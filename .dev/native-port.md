@@ -288,16 +288,16 @@ bun run build:native --android
 ### The JavaScript engine build
 
 [D-477](decisions/D-477-android-javascriptcore-build.md) proposes that apps ship `libjsc.so` built
-from WebKitGTK 2.54.5 by `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The proposal waits
-for its review and for the 4 KB speed test against 294992 in the record's rule. The spikes used
-`jsc-android` 294992, which fails Google Play's rule for 16 KB memory pages and crashes on such a
-device.
+from WebKitGTK 2.54.5 by `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. Its 4 KB speed
+comparison meets the record's rule, and the proposal waits for its review and phone runs. The
+spikes used `jsc-android` 294992, which fails Google Play's rule for 16 KB memory pages and crashes
+on such a device.
 
 [D-477](decisions/D-477-android-javascriptcore-build.md) compares four builds: `jsc-android`
 294992, the Maven package `io.github.react-native-community:jsc-android:2026004.0.1`, the WebKit
 fork that Bun 1.3.14 ships, and null3D's own WebKitGTK 2.54.5 build. Only WebKitGTK 2.54.5 passes
 all 14 memory bridge checks on a 16 KB emulator and exports only the public C API. Its arm64
-library is 37.3 MB, 13.3 MB after gzip, with English-only ICU locale data and the JIT tiers.
+library is 37.1 MB, 13.2 MB after gzip, with English-only ICU locale data and the JIT tiers.
 
 The build script pins every download's SHA-256, maps builder paths out of the library, writes a
 build manifest, the notices and the source offer, and checks the export list and 16 KB alignment.

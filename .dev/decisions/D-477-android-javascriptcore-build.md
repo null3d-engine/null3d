@@ -153,9 +153,9 @@ memory bridge runs get no stand-ins.
   2.54.5 took 0.58 ms for a scene update, Bun's fork 0.45 ms and the Maven build 1.07 ms. All gave the
   same checksums. `results/pages-16k-first.json` holds that run.
 - **The 4 KB speed comparison passes the rule.** `results/pages-4k.json` holds 5 repeats of replay
-  and scene on an emulator with 4 KB pages. The host load stayed from 2.9 to 7.6, all 80 runs
-  ended with results, and every engine gave the same checksums. WebKitGTK 2.54.5 was faster than
-  294992 in every replay mode and scene mode, with the JIT on and off.
+  and scene on an emulator with 4 KB pages. The host load stayed from 2.9 to 7.6, and all 80 runs
+  ended with results. WebKitGTK 2.54.5 was faster than 294992 in every replay mode and scene mode,
+  with the JIT on and off.
 
   | 4 KB pages, median ms | 294992 JIT | WebKitGTK JIT | 294992 no JIT | WebKitGTK no JIT |
   | --- | ---: | ---: | ---: | ---: |
@@ -167,9 +167,18 @@ memory bridge runs get no stand-ins.
   | Scene, `ts-faithful` | 1.12 | 0.170 | 5.45 | 3.28 |
   | Scene, `ts-faithful-replay` | 1.12 | 0.169 | 5.46 | 3.22 |
 
-  The command was `bun scripts/run.ts pages-4k --repeats 5 --tests replay,scene --serial
-  emulator-5594`. Maven 2026004.0.1 also ran, slower than WebKitGTK on every row. Bun's fork
-  aborted when it freed its context in all 10 runs, as before.
+  The scene checksums match on every engine. On replay, WebKitGTK, 294992 and Bun match; Maven's
+  `objectSink` and `packedSink` are lower by 60. The command was
+
+  ```sh
+  bun scripts/run.ts pages-4k --repeats 5 --tests replay,scene --serial emulator-5594
+  ```
+
+  Maven 2026004.0.1 also ran. It was slower than WebKitGTK on every JIT row and every replay row.
+  With the JIT off, it was faster on all three scene rows: `ts` 2.486 against 2.650, `ts-faithful`
+  3.133 against 3.279, and `ts-faithful-replay` 3.054 against 3.222. The rule compares WebKitGTK
+  with 294992, and it holds on every row. Bun's fork aborted when it freed its context in all 20
+  Bun runs (10 replay and 10 scene), after writing results.
 
 ## What is not measured
 
@@ -276,12 +285,14 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   broke this, and one run on this build stopped for good. The collector's thread waited for the
   bridge's lock, and the JavaScript thread waited for the collector.
 
-  The bridge now links a dropped buffer into a list without allocating, and every bridge function
-  drains that list on entry on the JavaScript thread. After the lock fix, 40 of 40 runs passed all
-  14 checks, half of them with the JIT (`results/bridge-16k-soak.json`). On the rebuilt library, 10
-  probe and bridge runs (`results/rebuild-16k.json`) and 40 bridge soak runs
-  (`results/bridge-16k-soak-rebuild.json`) passed all 14 checks on 16 KB pages. The macOS host build
-  also passes all 14 checks with the deferred-list change.
+  The bridge now counts dropped buffers on their block and lists the block once, without
+  allocating, and every bridge function drains that list on entry on the JavaScript thread. A
+  regression test wraps one block several times, drops the views and checks that the block is
+  freed. After the lock fix, 40 of 40 runs passed all 14 checks, half of them with the JIT
+  (`results/bridge-16k-soak.json`). On the rebuilt library, 10 probe runs and 10 bridge runs
+  (`results/rebuild-16k.json`) and 40 bridge soak runs (`results/bridge-16k-soak-rebuild.json`)
+  passed all 14 checks on 16 KB pages. The macOS host build passes all 14 checks with the counted
+  dropped list.
 - **The [native port plan](../native-port.md) now matches this record.** Section 2.3 says that the
   proposed engine has WebAssembly, with the option needed for shared memory. It says the engine's
   own modules and threads are untested. Section 6 records the proposal, the build checks and the
