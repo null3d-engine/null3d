@@ -95,7 +95,7 @@ fn build() -> World {
         } else {
             level.repeat(3)
         };
-        level = Vec::new();
+        level.clear();
         for (i, parent) in parents.into_iter().enumerate() {
             let h = scene.reserve().unwrap();
             scene.set_position(h, [i as f32 * 0.1, 1.0, 0.0]).unwrap();
