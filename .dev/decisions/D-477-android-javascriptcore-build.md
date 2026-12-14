@@ -290,9 +290,9 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   regression test wraps one block several times, drops the views and checks that the block is
   freed. After the lock fix, 40 of 40 runs passed all 14 checks, half of them with the JIT
   (`results/bridge-16k-soak.json`). On the rebuilt library with the counted dropped list, 10 probe
-  runs and 10 bridge runs (`results/rebuild-16k.json`) and 40 bridge soak runs
-  (`results/bridge-16k-soak-rebuild.json`) passed all 14 checks on 16 KB pages. The macOS host build
-  also passes all 14 checks.
+  runs passed their checks and 10 bridge runs passed all 14 checks (`results/rebuild-16k.json`). A
+  further 40 bridge soak runs each passed all 14 checks (`results/bridge-16k-soak-rebuild.json`).
+  The macOS host build also passes all 14 checks.
 - **The [native port plan](../native-port.md) now matches this record.** Section 2.3 says that the
   proposed engine has WebAssembly, with the option needed for shared memory. It says the engine's
   own modules and threads are untested. Section 6 records the proposal, the build checks and the

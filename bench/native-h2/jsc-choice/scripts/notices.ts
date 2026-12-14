@@ -197,7 +197,15 @@ for (const component of components) {
 	}
 }
 lines.push('');
-writeFileSync(join(out, 'NOTICES.txt'), `${lines.join('\n')}\n`);
+function writeNotice(name: string, content: string[]): void {
+	const text = content
+		.join('\n')
+		.replace(/[ \t]+$/gm, '')
+		.replace(/\n+$/, '');
+	writeFileSync(join(out, name), `${text}\n`);
+}
+
+writeNotice('NOTICES.txt', lines);
 
 const sourceLines = [
 	'SOURCE OFFER AND APP TERMS FOR libjsc.so',
@@ -262,5 +270,5 @@ const sourceLines = [
 	'separate matter for the null3D Android library.',
 	'',
 ];
-writeFileSync(join(out, 'SOURCE-OFFER.txt'), `${sourceLines.join('\n')}\n`);
+writeNotice('SOURCE-OFFER.txt', sourceLines);
 console.log(`wrote ${join(out, 'NOTICES.txt')} and ${join(out, 'SOURCE-OFFER.txt')}`);

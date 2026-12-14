@@ -58,4 +58,3 @@ How to rebuild and replace the library
 
 The app also uses Dawn and null3D's own native libraries; their notices and licences are a
 separate matter for the null3D Android library.
-
