@@ -1,0 +1,127 @@
+// Compares the engine core's two bindings: the WebAssembly build that pages run, and the native
+// library that apps call through null3d.h. Run from the repository root, after a build of the
+// WebAssembly files:
+//   bun run test:native                      compare on this computer
+//   bun run test:native --android <serial>   also compare on an Android device or emulator
+//   bun run test:native --android build      also build the Android player, with no device
+//
+// The recorder (recorder.ts) saves what TypeScript and the WebAssembly core do to each other, in
+// real sketches (sketches.ts) and in a script that calls each function (tour.ts). A C++ program
+// (play.cpp) makes the same calls on the native library, with no job worker and with several. Every
+// result, error and byte must be equal. The test fails too when no recording had a function work.
+
+import { mkdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { buildNative, type NativeLibrary, run } from '../../tools/build-native';
+import { webCore } from './core';
+import { Recorder } from './recorder';
+import { DEVICES, runExample } from './sketches';
+import { LIMIT_MIB, limitTour, tour, workerTour } from './tour';
+
+const FOLDER = join(import.meta.dir, '../../target/native-parity');
+
+/** The job worker counts that the player serves. */
+const WORKERS = [0, 4];
+
+/** The examples that record, each on its way to draw. Each uses other parts of the engine. */
+const EXAMPLES: readonly (readonly [string, keyof typeof DEVICES])[] = [
+	['objects', 'webgl2'],
+	['objects', 'webgpu'],
+	['objects', 'webgpu direct'],
+	['large-world', 'webgpu direct'],
+	['particles', 'webgpu'],
+	['math', 'webgl2'],
+	['morph-flowers', 'webgpu'],
+	['subsurface', 'webgl2'],
+];
+
+const FRAMES = 4;
+
+/** Where the player puts its files on an Android device. */
+const DEVICE_FOLDER = '/data/local/tmp/null3d-native';
+
+type Record = (recorder: Recorder, memory: WebAssembly.Memory) => void | Promise<void>;
+
+/** Makes every recording, and returns the files. Throws where a function worked in none. */
+async function record(): Promise<string[]> {
+	mkdirSync(FOLDER, { recursive: true });
+	const worked = new Set<string>();
+	let names: string[] = [];
+	const files: string[] = [];
+	const make = async (name: string, act: Record, maximumMiB = 0) => {
+		const core = await webCore(name, maximumMiB);
+		names = core.names;
+		const recorder = new Recorder(core.glue, core.memory, names);
+		await act(recorder, core.memory);
+		const path = join(FOLDER, `${name}.n3d`);
+		await Bun.write(path, recorder.finish());
+		files.push(path);
+		for (const call of recorder.succeeded) worked.add(call);
+	};
+	await make('tour', tour);
+	await make('workers', workerTour, LIMIT_MIB);
+	for (const [example, device] of EXAMPLES)
+		await make(`${example}-${device.replaceAll(' ', '-')}`, (recorder, memory) =>
+			runExample(recorder, memory, example, DEVICES[device] as (typeof DEVICES)[string], FRAMES),
+		);
+	await make('limit', limitTour, LIMIT_MIB);
+	const idle = names.filter((name) => !worked.has(name));
+	if (idle.length > 0)
+		throw new Error(`no recording has these functions work, so nothing compares them: ${idle}`);
+	console.log(`recorded all ${names.length} functions in ${files.length} recordings`);
+	return files;
+}
+
+/** Compiles the player for the system of `library`, from the published header alone. */
+async function buildPlayer(library: NativeLibrary, name: string, flags: string[]): Promise<string> {
+	const player = join(FOLDER, name);
+	await run([
+		library.cxx,
+		...['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror'],
+		'-Icrates/null3d-native/include',
+		'tests/native/play.cpp',
+		library.path,
+		...flags,
+		...['-o', player],
+	]);
+	return player;
+}
+
+/**
+ * Plays every recording with each count of job workers, and throws at the end where any failed, so
+ * one run shows every difference.
+ */
+async function each(play: (workers: number, file: string) => Promise<void>, files: string[]) {
+	let failed = 0;
+	for (const workers of WORKERS)
+		for (const file of files) await play(workers, file).catch(() => failed++);
+	if (failed > 0) throw new Error(`the native core differs in ${failed} plays`);
+}
+
+/** Plays the recordings on an Android device, which needs the player, the library and the files. */
+async function playOnAndroid(serial: string, player: string, library: string, files: string[]) {
+	const adb = (...words: string[]) => run(['adb', '-s', serial, ...words]);
+	await adb('shell', `rm -rf ${DEVICE_FOLDER} && mkdir -p ${DEVICE_FOLDER}`);
+	try {
+		await adb('push', player, library, ...files, DEVICE_FOLDER);
+		const play = `cd ${DEVICE_FOLDER} && LD_LIBRARY_PATH=. ./${basename(player)}`;
+		await each((workers, file) => adb('shell', `${play} ${workers} ${basename(file)}`), files);
+	} finally {
+		await adb('shell', `rm -rf ${DEVICE_FOLDER}`);
+	}
+}
+
+const at = process.argv.indexOf('--android');
+const android = at < 0 ? undefined : process.argv[at + 1];
+if (at >= 0 && !android) throw new Error('--android needs a device serial, or the word build');
+const files = await record();
+const library = await buildNative({ webMath: true });
+const player = await buildPlayer(library, 'play', ['-pthread']);
+await each((workers, file) => run([player, `${workers}`, file]), files);
+if (android) {
+	const other = await buildNative({ webMath: true, android: true });
+	const name = await buildPlayer(other, 'play-android', ['-static-libstdc++']);
+	if (android !== 'build') await playOnAndroid(android, name, other.path, files);
+}
+// The sketches leave waits behind that would keep the process alive.
+process.exit(0);

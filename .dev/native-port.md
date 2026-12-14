@@ -206,8 +206,11 @@ hand:
 - The clock, the request for job workers and the messages come from the program that runs the core.
   The header has one structure of callbacks for them.
 - A build stops at a call that a binding cannot carry. A Rust test fails when the header is old.
-- A parity test records what the WebAssembly core does, and repeats it on the native one. It compares
-  results, errors, draw lists and memory.
+- `bun run test:native` records what the WebAssembly core does, and repeats it on the native one. It
+  compares results, errors, draw lists and memory. With `--android <serial>` it also runs on a device
+  or an emulator.
+- `bun run build:native --android` builds the library for `arm64-v8a`, and checks its functions and
+  its 16 KB page alignment.
 
 The WebAssembly path stays as it is. The TypeScript layer needs to choose where `glue` comes from.
 

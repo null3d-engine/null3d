@@ -629,7 +629,8 @@ pub fn fill_heap_for_test(fill: bool) -> bool {
         if heap_reserve_spent() {
             break;
         }
-        std::mem::forget(vec![0u8; PLAIN_BYTES]);
+        // The compiler may leave out a block that nothing uses, so the block counts as used.
+        std::mem::forget(std::hint::black_box(vec![0u8; PLAIN_BYTES]));
     }
     heap_reserve_spent()
 }

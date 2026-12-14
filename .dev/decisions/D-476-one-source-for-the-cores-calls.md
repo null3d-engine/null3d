@@ -65,4 +65,6 @@ State that TypeScript reads in place must lie inside the range. A native library
 - Git keeps the header, for the reason in [D-105](D-105-generated-files-out-of-git.md).
 - A native program starts the job workers' threads itself. It ends their loops with `null3d_stop_job_workers`, because `Atomics.notify` reaches no native thread.
 - A native library takes sines, powers and logarithms from the system, so the last digits of a result can differ from the web build's.
+- `bun run test:native` records what the WebAssembly core does in six sketches and in scripts that use each call. It makes the same calls on the native library and compares every result, error, draw list and byte that TypeScript reads. It fails when no recording has a call succeed, when the header and the library list different functions, or when either core has a call that the other lacks.
+- That comparison is exact, because its library is built with `web-math`, a feature that takes the mathematics of the web build. Nobody ships that library. So the comparison says nothing about the last digits that the system's mathematics gives.
 - A panic ends a native process, where a page only loses its engine.
