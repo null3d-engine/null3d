@@ -1,14 +1,15 @@
 # D-479: Keep the helper thread for the web build's workers
 
-Status: decided for A1. Built: the native host's helper-thread worker, the test-only inline mode with
-frame delivery, the load probe and the steady probe. Pending: a phone run of the load and steady
-frame tests. The helper thread remains the default, and the inline switch stays off unless a test
-sets it.
+Status: provisional pending jsc-reviewer verdict. Decided for A1. Built: the native host's
+helper-thread worker, the test-only inline mode with frame delivery, the load probe and the steady
+probe. Pending: a phone run of the load and steady frame tests. The helper thread remains the
+default, and the inline switch stays off unless a test sets it.
 
 Summary: On the host-GPU emulator, inline Creek loading had 113 frame stalls of at least 50 ms
 against 41 with the helper thread, took 65.9 s to settle against 43.8 s, and had a longest callback
-interval of 3.21 s against 2.73 s. Slow frames in both modes were dominated by the emulator's
-draw-list replay CPU time. Keep the helper thread for the web build's workers.
+interval of 3.21 s against 2.73 s. Slow frames in both modes were dominated by TypeScript draw-list
+recording through the native WebGPU bridge, not by queue submit or emulator guest CPU. Keep the
+helper thread for the web build's workers.
 
 ## Question
 
@@ -40,12 +41,27 @@ host-GPU emulator's draw-list replay takes much of each slow frame. The load's f
 | Main-thread CPU busy time median / p95 / max over 100 s | 1097.215 / 1518.205 / 1967.005 ms | 548.021 / 1086.115 / 1423.288 ms | Same measure |
 | GPU time median / max over 100 s | 15.204 / 18.285 ms | 10.093 / 17.760 ms | Same measure |
 
-The emulator's draw-list replay took almost all of each slow frame's main-thread busy time in both
-modes: the highest busy frames had 1965.992 ms of replay of 1967.005 ms busy in helper and
-1087.358 ms of replay of 1088.483 ms busy in inline. That emulator cost made every presented frame
-slow, but the callback probe measured only intervals between callbacks, separate from startup. The
-helper thread had the shorter longest interval, fewer stalls and shorter load; inline added 72
-stalls at or above 50 ms and 22.1 s to the load.
+The slow frames' main-thread busy time in both modes was mostly replay: the highest busy frames
+had 1965.992 ms of replay of 1967.005 ms busy in helper and 1087.358 ms of replay of 1088.483 ms
+busy in inline. That cost made every presented frame slow, but the callback probe measured only
+intervals between callbacks, separate from startup. The helper thread had the shorter longest
+interval, fewer stalls and shorter load; inline added 72 stalls at or above 50 ms and 22.1 s to
+the load.
+
+The replay cost is TypeScript command recording through the native WebGPU bridge, not queue submit,
+surface present or Android guest CPU. In steady 10 s windows at source commit
+`4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8`, the emulator ran 8 frames in 11.087 s (0.642 fps)
+with replay median 1621.014 ms, JS recording median 1618.554 ms, queue-submit call median
+1.802 ms, encoder finish median 0.014 ms, native queue submit 1.670 ms per call and surface present
+0.356 ms per call.
+
+The macOS headless native host on Dawn Metal at the same commit was slower:
+3 frames in 11.443 s (0.265 fps), replay median 3630.954 ms, JS recording median 3547.843 ms,
+queue-submit call median 1.666 ms, encoder finish median 0.017 ms, and no surface present on its
+offscreen canvas. Chrome on this computer measured 59.004 fps with CPU median 0.680 ms and
+interval median 16.665 ms at the same preset, size and indirect path. The TypeScript replay over
+the native bridge is therefore the bottleneck, which native Rust replay addresses under D-02; emulator
+numbers are not phone speeds.
 
 How the data was produced: the arm64 live app at source commit
 `ed3093847a9235a25714ce2f4fd5b300a2f2be33` (APK SHA-256
@@ -60,7 +76,11 @@ resolved and ran for 100 s with `slowMs: 50`; the load slow frames are those tha
 settle time. The logs and parsed figures are `live-load-helper-log.txt`,
 `live-load-inline-log.txt` and `live-load-frames.json` in `bench/native-h2/creek-frame/results/`. The
 inline worker registers with the frame hub, so its `requestFrame` callbacks are delivered and the
-timed frames exercise that path. No phone has run this test.
+timed frames exercise that path. The steady profile used source commit
+`4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8` and APK SHA-256
+`a2b38e033a2da2d87fff5b783e0909ecf3a2f08e7a960d29ae2ee29d44705f2d`; its logs are
+`live-steady-native-log.txt`, `live-steady-mac-log.txt` and `live-steady-frames.json`, with the
+Chrome record `chrome-steady.json`. No phone has run these tests.
 
 ## Look
 
@@ -77,6 +97,7 @@ app's `inline_workers` extra.
 
 The native host keeps its helper-thread worker and default behavior. `native/host/worker.cpp` and
 `native/host/event_loop.cpp` hold the test-only inline path with frame delivery, and the live app
-keeps the `load_probe`, `inline_workers` and `steady_probe` extras for the measurements. The Creek
-note records the test statements, results and evidence. Shipped defaults, the web build and its
-sizes do not change. A phone run of the same tests remains open.
+keeps the `load_probe`, `inline_workers` and `steady_probe` extras for the measurements, and the
+native host has test-only replay-profile hooks and a `--live` headless macOS runner. The Creek note
+records the test statements, results and evidence. Shipped defaults, the web build and its sizes do
+not change. A phone run of the same tests remains open.

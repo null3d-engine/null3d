@@ -412,9 +412,14 @@ longest interval, percentiles and intervals of at least 50 ms. It also starts a 
 `NULL3D_CREEK_LOAD_MEASURE_SLOW` with the load slow frames and their main-thread phases. With the
 `inline_workers` boolean extra, it sets the test-only `__null3dTestInlineWorkers` global so helper
 workers run on the main event loop's thread. With the `steady_probe` boolean extra, once the scene
-has settled it runs `engine.measure` for 10 s and logs `NULL3D_CREEK_STEADY` with the frame
-counts, presented intervals, fps, CPU and GPU time and slow frames. The extras default off;
-shipped behavior, the web build and its sizes do not change.
+has settled it runs `engine.measure` for 10 s and logs `NULL3D_CREEK_STEADY` with the inline worker
+flag, frame counts, presented intervals, fps, CPU and GPU time, main-thread phases and slow
+frames. It also logs `NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and
+work-done times from the page and native submit, present and event-processing timings from
+test-only host hooks. The extras default off; shipped behavior, the web build and its sizes do not
+change. `bun tools/native/build-host.ts` builds the host test binary, and
+`target/native-host/null3d-host --live platforms/android/live/src/main/assets` runs the built live
+sketch and boot scripts headlessly on the macOS headless Dawn Metal platform.
 
 The Android platform provides:
 

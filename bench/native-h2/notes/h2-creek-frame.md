@@ -633,28 +633,53 @@ figures are `results/live-load-helper-log.txt`, `results/live-load-inline-log.tx
 
 ### A1 Creek steady frame test, stated before the run
 
-The native steady run uses source commit `ed3093847a9235a25714ce2f4fd5b300a2f2be33` and APK
-SHA-256 `dd6db58193556cf9a0f763c5cff2747824b5a02f8fa1ddcfc88429a221c016b8` with the
+The native emulator steady run uses source commit `4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8` and
+APK SHA-256 `a2b38e033a2da2d87fff5b783e0909ecf3a2f08e7a960d29ae2ee29d44705f2d` with the
 `steady_probe` extra. It runs normal live Creek at 960 x 540, density 160, pixel ratio 1, Low
 preset, WebGPU, indirect draws, and the single build on the main thread. Once the scene settles
 and the 500 ms settle wait ends, `engine.measure(10, { slowMs: 50 })` runs for a fixed 10 s and
-logs `NULL3D_CREEK_STEADY` with the frame counts, presented frame intervals, fps, CPU and GPU time,
-refresh rate and slow frames.
+logs `NULL3D_CREEK_STEADY` with the inline worker flag, frame counts, presented frame intervals,
+fps, CPU and GPU time, main-thread phases and slow frames. A separate
+`NULL3D_CREEK_REPLAY_PROFILE` line records JS command-recording, encoder-finish, queue-submit and
+`onSubmittedWorkDone` times through the page's WebGPU device, plus native queue-submit,
+surface-present and Dawn event-processing times from test-only bridge hooks.
 
-Chrome on this computer uses the same engine source commit and core. Headless Chrome opens the
+The macOS native steady run uses `target/native-host/null3d-host --live
+platforms/android/live/src/main/assets`, built by `bun tools/native/build-host.ts`, from the same
+source commit. It runs `sketch.js` and `boot.js` on the shared host's `HeadlessPlatform` with
+Dawn over Metal and its offscreen canvas, at the same size, preset, draw path and single build,
+with the same steady probe.
+
+Chrome on this computer uses the same engine code and WebGPU core; its recorded engine commit
+`4342d750ef1b64edeea3af05bdfbaef88e2066b6` is an ancestor of the native host commit with no
+engine-code differences. Headless Chrome opens the
 whole adapter (not the narrowed phone profile), with a 960 x 540 viewport and device pixel ratio 1,
 at `http://localhost:5194/examples/index.html?demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off`.
 After `engine.settled` and the same 500 ms wait, it runs `engine.measure(10, { slowMs: 50 })` and
 records the same fields. The emulator runs on this computer's GPU; these are not phone speeds.
 
-
 ### A1 Creek steady frame result
 
-The native live app ran the stated commit, APK and conditions with `--ez steady_probe true`. Its
-10.16 s measurement window held 11 frames and 11 presented frames, 1.146 fps, presented interval
-median 600.135 ms (mean 872.725, p95 1958.667, max 2200.306), CPU median 1076.859 ms (p95
-1130.638, max 1147.538), GPU latency median 1080.185 ms, one GPU timing sample of 17.826 ms,
-refresh 60 Hz and 6 slow frames. The emulator's draw-list replay took most of each frame's CPU time.
+The emulator steady run at the stated commit and APK had an 11.087 s window with 8 frames and 8
+presented frames: 0.642 fps, presented interval median 1307.928 ms (p95 3284.254, max 3383.475),
+CPU median 1622.496 ms (p95 1755.976, max 1764.608), GPU latency median 1592.719 ms, one GPU
+timing sample of 16.450 ms, 6 slow frames and replay phase median 1621.014 ms. Its replay profile
+had 9 command recording samples with median 1618.554 ms (max 1760.231), encoder finish median
+0.014 ms and queue-submit call median 1.802 ms. Native timing gave 15.027 ms of queue submit
+over 9 calls (1.670 ms per call), 2.137 ms of surface present over 6 calls (0.356 ms per call),
+50.515 ms of Dawn event processing over 15 calls (3.368 ms per call), and `onSubmittedWorkDone`
+median 1624.254 ms over 7 settled calls. `inlineWorkers` was false.
+
+The macOS native run at the same commit had an 11.443 s window with 3 frames and 3 presented
+frames: 0.265 fps, interval median 3572.656 ms (p95 4152.825, max 4217.288), CPU median
+3634.494 ms (p95 4140.200, max 4196.389), GPU latency median 3573.716 ms, no GPU timing samples,
+3 slow frames and replay phase median 3630.954 ms. Its replay profile had 4 recording samples
+with median 3547.843 ms (max 4185.899), encoder finish median 0.017 ms and queue-submit call
+median 1.666 ms. Native timing gave 5.994 ms of queue submit over 4 calls (1.499 ms per call), no
+surface present calls on the offscreen canvas, 0.181 ms of Dawn event processing over 14 calls,
+and `onSubmittedWorkDone` median 4217.546 ms over 2 settled calls. The run took about 250 s from
+its log file's creation to its final line, including the 11.443 s steady window; no per-frame load
+probe was logged on the macOS run.
 
 Chrome on this computer (headless Chrome 158.0.8127.109, Apple M5 Max Metal 3, whole adapter) ran
 the same measure in 10.002 s at source commit `4342d750ef1b64edeea3af05bdfbaef88e2066b6` and core
@@ -662,8 +687,15 @@ SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. Its 
 at device pixel ratio 1, Low preset, WebGPU, indirect draws and single build on the main thread
 presented 591 frames at 59.004 fps. Its presented interval median was 16.665 ms (p95 16.670, p99
 16.670, max 166.655), CPU median 0.680 ms (p95 1.178, max 174.955), GPU median 4.759 ms (p95
-7.498, max 8.350), and it had 1 slow frame. The emulator numbers are host-GPU emulator speeds, not
-phone speeds. Evidence: `results/live-steady-native-log.txt`, `results/chrome-steady.json`,
+7.498, max 8.350), and it had 1 slow frame.
+
+The replay phase's CPU is TypeScript command recording through the native WebGPU bridge, not
+queue submit, encoder finish, surface present or Android guest emulation: recording is 1618.554
+of 1621.014 ms emulator replay and 3547.843 of 3630.954 ms macOS replay, while submit is about
+1.5-1.7 ms per call and finish 0.02 ms. The macOS native host is slower than the emulator, so the
+cost appears without guest emulation; D-02's native Rust replay addresses it. The emulator numbers
+are host-GPU emulator speeds, not phone speeds. Evidence: `results/live-steady-native-log.txt`,
+`results/live-steady-mac-log.txt`, `results/chrome-steady.json`,
 `results/live-steady-frames.json` and `bench/native-h2/creek-frame/web/steady.mjs`.
 
 ## A1 Pixel 9 live engine picture test, stated before the run
