@@ -594,6 +594,38 @@ export class NativeWorker implements HostWorkerLike {
 	}
 }
 
+/** Clones a message sent within one context, moving any ImageBitmaps that it transfers. */
+function cloneLocalMessage(
+	runtime: MessageRuntime,
+	message: unknown,
+	transferOrOptions?: HostTransferOptions,
+): unknown {
+	const transfer = normalizeTransfer(transferOrOptions);
+	if (transfer.length === 0) return runtime.clone(message);
+	const bitmaps: HostImageBitmap[] = [];
+	const buffers: ArrayBuffer[] = [];
+	for (const item of transfer) {
+		if (item instanceof HostImageBitmap) bitmaps.push(item);
+		else if (item instanceof ArrayBuffer) buffers.push(item);
+		else throw errorClone();
+	}
+	if (bitmaps.length === 0) return runtime.clone(message, buffers);
+	const bitmapIds = new Set<string>();
+	const received = new Map<string, HostImageBitmap>();
+	for (const bitmap of bitmaps) {
+		const id = bitmapIdOf(bitmap);
+		if (bitmapIds.has(id)) throw errorClone();
+		if (bitmap.isClosed) throw new Error('A closed ImageBitmap cannot be transferred.');
+		bitmapIds.add(id);
+		received.set(id, new HostImageBitmap(bitmap.width, bitmap.height, bitmap.data, bitmap.format));
+	}
+	const replaced = replaceTransferReferences(message, new Set(), bitmapIds, new Map());
+	const cloned = buffers.length === 0 ? runtime.clone(replaced) : runtime.clone(replaced, buffers);
+	const payload = replaceIncomingPorts(cloned, new Map(), received, new Map());
+	for (const bitmap of bitmaps) bitmap.close();
+	return payload;
+}
+
 /** One end of an in-thread or tunneled message channel. */
 export class LocalMessagePort implements HostMessagePortLike {
 	readonly id: string;
@@ -682,9 +714,7 @@ export class LocalMessagePort implements HostMessagePortLike {
 			return;
 		}
 		if (this.other === undefined) return;
-		const transfer = normalizeTransfer(transferOrOptions);
-		const copy =
-			transfer.length === 0 ? this.runtime.clone(message) : this.runtime.clone(message, transfer);
+		const copy = cloneLocalMessage(this.runtime, message, transferOrOptions);
 		const destination = this.other;
 		this.runtime.schedule(() => destination.deliver(copy));
 	}

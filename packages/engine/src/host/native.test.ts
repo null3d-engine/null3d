@@ -961,6 +961,38 @@ describe('native workers and messages', () => {
 		});
 	});
 
+	it('transfers ImageBitmap values through a same-context MessageChannel', async () => {
+		await withMock(async (mock, api) => {
+			const channel = api.createMessageChannel();
+			const received: unknown[] = [];
+			channel.port1.onmessage = (event) => received.push(event.data);
+			const image = new HostImageBitmap(
+				2,
+				1,
+				new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]),
+				'bgra8',
+			);
+			const buffer = new Uint8Array([9, 10]).buffer;
+			channel.port2.postMessage({ image, buffer, label: 'same' }, [image, buffer]);
+			expect(image.isClosed).toBe(true);
+			expect(buffer.byteLength).toBe(0);
+			expect(received).toEqual([]);
+			mock.flush();
+			const payload = received[0] as {
+				image: HostImageBitmap;
+				buffer: ArrayBuffer;
+				label: string;
+			};
+			expect(payload.label).toBe('same');
+			expect(payload.image).toBeInstanceOf(HostImageBitmap);
+			expect(payload.image.width).toBe(2);
+			expect(payload.image.height).toBe(1);
+			expect(payload.image.format).toBe('bgra8');
+			expect([...payload.image.data]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+			expect([...new Uint8Array(payload.buffer)]).toEqual([9, 10]);
+		});
+	});
+
 	it('delivers BroadcastChannel messages to other channels of the same name only', async () => {
 		await withMock(async (mock, api) => {
 			const a = api.createBroadcastChannel('chan');
@@ -1270,6 +1302,11 @@ describe('native helper fidelity against browser classes', () => {
 				'data:a b?c d#e f',
 				'blob:https://example.com/abc',
 				'https:///path',
+				'  https://example.com/a  ',
+				'\nhttps://example.com/a\tb\n',
+				'file:rel',
+				'file:../x',
+				'file:',
 			])
 				compare(input);
 			compare('a b/é?x y#z z', 'https://example.com/dir/page');
@@ -1280,6 +1317,8 @@ describe('native helper fidelity against browser classes', () => {
 			compare('file:rel', 'file:///a/b/c');
 			compare('file:../x', 'file:///a/b/c');
 			compare('file:rel', 'https://example.com/x/y');
+			compare('  file:rel  ', '  file:///a/b/c  ');
+			compare('  rel  ', '  https://example.com/a/b  ');
 			expect(() => api.url('https://example.com:abc/p')).toThrow(TypeError);
 			expect(() => api.url('https://example.com:65536/p')).toThrow(TypeError);
 			expect(() => api.url('https://[::1/p')).toThrow(TypeError);

@@ -15,6 +15,19 @@ const SPECIAL_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'ftp', 'file']);
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const HEX = '0123456789ABCDEF';
 
+function cleanUrlInput(value: string): string {
+	let start = 0;
+	let end = value.length;
+	while (start < end && value.charCodeAt(start) <= 0x20) start++;
+	while (end > start && value.charCodeAt(end - 1) <= 0x20) end--;
+	let out = '';
+	for (let i = start; i < end; i++) {
+		const code = value.charCodeAt(i);
+		if (code !== 0x09 && code !== 0x0a && code !== 0x0d) out += value[i];
+	}
+	return out;
+}
+
 function hexByte(byte: number): string {
 	return `%${HEX[(byte >> 4) & 15]}${HEX[byte & 15]}`;
 }
@@ -535,10 +548,10 @@ export class HostURL {
 	private params: HostURLSearchParams;
 
 	constructor(input: string | URL | HostURL, base?: string | URL | HostURL) {
-		const text = String(input);
-		const baseText = base === undefined ? undefined : String(base);
+		const text = cleanUrlInput(String(input));
+		const baseText = base === undefined ? undefined : cleanUrlInput(String(base));
 		if (SCHEME.test(text)) {
-			if (/^file:/i.test(text) && baseText !== undefined && !/^file:\/\//i.test(text))
+			if (/^file:/i.test(text) && !/^file:\/\//i.test(text))
 				this.parts = resolveFileRelative(text.slice(5), baseText);
 			else this.parts = parseAbsolute(text);
 		} else if (baseText !== undefined) this.parts = resolveRelative(text, baseText);
@@ -657,8 +670,8 @@ export class HostURL {
 	}
 }
 
-function resolveFileRelative(input: string, baseText: string): ParsedURL {
-	const base = parseAbsolute(baseText);
+function resolveFileRelative(input: string, baseText: string | undefined): ParsedURL {
+	const base = baseText === undefined ? undefined : parseAbsolute(baseText);
 	let rest = input;
 	let hash = '';
 	const hashAt = rest.indexOf('#');
@@ -673,18 +686,19 @@ function resolveFileRelative(input: string, baseText: string): ParsedURL {
 		rest = rest.slice(0, queryAt);
 	}
 	if (rest.startsWith('//')) return parseAbsolute(`file:${rest}${search}${hash}`);
+	const baseIsFile = base?.scheme === 'file';
 	const result: ParsedURL = {
 		scheme: 'file',
 		username: '',
 		password: '',
-		host: base.scheme === 'file' ? base.host : '',
-		hostname: base.scheme === 'file' ? base.hostname : '',
+		host: baseIsFile ? base.host : '',
+		hostname: baseIsFile ? base.hostname : '',
 		port: '',
 		pathname: '',
 		search,
 		hash,
 	};
-	if (base.scheme === 'file') {
+	if (baseIsFile) {
 		const directory = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1) || '/';
 		result.pathname = resolvePath(rest.startsWith('/') ? rest : `${directory}${rest}`, true);
 	} else {
