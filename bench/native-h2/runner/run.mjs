@@ -427,14 +427,39 @@ async function pullPictures(client, sessionId, pictures, prefix, log) {
 	const files = {};
 	for (const { record, path } of pictures) {
 		const file = `${prefix}-${safeName(record)}.png`;
-		// The second path is the app's own folder, which a debug build lets the driver read.
-		for (const from of [path, `@dev.null3d.creekframe/files/${record}.png`]) {
+		// App Automate accepts the shared folder as /sdcard/Android/data/<package>; the app's own
+		// folder is the fallback for a local Appium server.
+		const shared = path.replace(/^\/storage\/emulated\/0\//, '/sdcard/');
+		for (const from of [...new Set([path, shared, `@dev.null3d.creekframe/files/${record}.png`])]) {
 			try {
 				writeBase64(file, await client.pullFile(sessionId, from));
 				files[record] = file;
 				break;
 			} catch (error) {
 				log(`  no picture from ${from}: ${error.message.slice(0, 300)}`);
+			}
+		}
+		if (files[record]) continue;
+		// App Automate's Android driver has no mobile: pullFile. Read the app's own copy through
+		// its shell command instead, as base64, and check that the answer is a PNG.
+		const name = basename(path);
+		const attempts = [
+			['run-as', ['dev.null3d.creekframe', 'base64', `files/${name}`]],
+			['base64', [path]],
+		];
+		for (const [command, args] of attempts) {
+			try {
+				const text = await client.shell(sessionId, command, args);
+				const data = String(text).replace(/\s+/g, '');
+				const bytes = Buffer.from(data, 'base64');
+				if (bytes.length < 24 || bytes.toString('latin1', 1, 4) !== 'PNG')
+					throw new Error('the shell answer is not a PNG');
+				writeBase64(file, data);
+				files[record] = file;
+				log(`  copied picture ${record} through the device shell (${command})`);
+				break;
+			} catch (error) {
+				log(`  no picture from shell ${command}: ${error.message.slice(0, 300)}`);
 			}
 		}
 	}

@@ -169,7 +169,10 @@ marked as a diagnostic is never counted.
 
 `--frame --check-result <log>` judges a saved log with the picture beside it. The `--hub` mode runs
 the app on an emulator through a local Appium server, waits for its result, copies the full picture
-out and judges it. A cloud device has not run that path yet.
+out and judges it. On App Automate's Android driver, `mobile: pullFile` is absent and `mobile: shell`
+stays disabled by `adb_shell`; the runner then uses Appium's legacy `pull_file` route with the shared
+`/sdcard/Android/data/<package>` path. A Pixel 9 run copied the full picture and passed; its
+evidence is in `creek-frame/results/`.
 
 ## Device matrix
 
