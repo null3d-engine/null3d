@@ -377,6 +377,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "null3d-replay"
+version = "0.2.15"
+dependencies = [
+ "null3d-core",
+ "null3d-gpu",
+ "null3d-render",
+]
+
+[[package]]
 name = "null3d-shaders"
 version = "0.2.15"
 dependencies = [

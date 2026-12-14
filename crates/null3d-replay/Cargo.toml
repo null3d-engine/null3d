@@ -1,0 +1,21 @@
+[package]
+name = "null3d-replay"
+description = "The native replay of the engine's WebGPU draw lists."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+null3d-gpu = { path = "../null3d-gpu" }
+
+[dev-dependencies]
+null3d-core = { path = "../null3d-core" }
+null3d-render = { path = "../null3d-render" }
+
+[lints]
+workspace = true
