@@ -5,23 +5,38 @@
 import { SourceMapRemapper } from './source-map.ts';
 import type { NativeHostHooks } from './types.ts';
 
+const remappers = new WeakMap<NativeHostHooks, SourceMapRemapper>();
 const mappedLogHooks = new WeakSet<NativeHostHooks>();
 
-/** Wraps a hooks object's log method once, mapping stack locations before the host sees them. */
-export function mapHookLogs(hooks: NativeHostHooks): void {
-	if (mappedLogHooks.has(hooks)) return;
-	mappedLogHooks.add(hooks);
+/** The remapper that one hooks object shares across every log path. */
+export function remapperFor(hooks: NativeHostHooks): SourceMapRemapper {
+	let remapper = remappers.get(hooks);
+	if (remapper === undefined) {
+		remapper = new SourceMapRemapper((path) => {
+			try {
+				return hooks.utf8Decode(hooks.readAsset(path));
+			} catch {
+				return undefined;
+			}
+		});
+		remappers.set(hooks, remapper);
+	}
+	return remapper;
+}
+
+/**
+ * Wraps a hooks object's log method once, mapping stack locations before the host sees them.
+ * Returns false when the hooks object refuses the assignment.
+ */
+export function mapHookLogs(hooks: NativeHostHooks): boolean {
+	if (mappedLogHooks.has(hooks)) return true;
 	const original = hooks.log;
-	const remapper = new SourceMapRemapper((path) => {
-		try {
-			return hooks.utf8Decode(hooks.readAsset(path));
-		} catch {
-			return undefined;
-		}
-	});
+	const remapper = remapperFor(hooks);
 	try {
 		hooks.log = (level, message) => original.call(hooks, level, remapper.remap(String(message)));
+		mappedLogHooks.add(hooks);
+		return true;
 	} catch {
-		// A host that freezes its hooks keeps the log service's own mapping wrapper.
+		return false;
 	}
 }

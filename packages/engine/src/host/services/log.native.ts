@@ -2,7 +2,7 @@
 // through the build's source maps and pass them to the JavaScriptCore host's log hook.
 
 import { requireNativeHostHooks } from '../native-hooks.ts';
-import { mapHookLogs } from '../source-map-hooks.ts';
+import { mapHookLogs, remapperFor } from '../source-map-hooks.ts';
 import type { HostLogLevel } from '../types.ts';
 
 function formatLogArg(value: unknown): string {
@@ -22,6 +22,7 @@ function formatLogArg(value: unknown): string {
 
 export function log(level: HostLogLevel, ...args: unknown[]): void {
 	const hooks = requireNativeHostHooks();
-	mapHookLogs(hooks);
-	hooks.log(level, args.map(formatLogArg).join(' '));
+	const message = args.map(formatLogArg).join(' ');
+	if (mapHookLogs(hooks)) hooks.log(level, message);
+	else hooks.log(level, remapperFor(hooks).remap(message));
 }

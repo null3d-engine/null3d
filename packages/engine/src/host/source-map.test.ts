@@ -67,6 +67,27 @@ describe('native log service', () => {
 		expect(logs).toEqual([['error', 'Error: boom\nfoo@src/a.ts:2:1']]);
 	});
 
+	it('maps a service log when the hooks object cannot be wrapped', () => {
+		const logs: [HostLogLevel, string][] = [];
+		const hooks = Object.freeze({
+			log(level: HostLogLevel, message: string) {
+				logs.push([level, message]);
+			},
+			readAsset(path: string) {
+				if (path !== 'sketch.js.map') throw new Error('missing');
+				return new TextEncoder().encode(MAP).buffer;
+			},
+			utf8Decode(bytes: ArrayBuffer) {
+				return new TextDecoder().decode(new Uint8Array(bytes));
+			},
+		}) as unknown as NativeHostHooks;
+		(globalThis as { __null3dHost?: unknown }).__null3dHost = hooks;
+		const error = new Error('boom');
+		error.stack = 'Error: boom\nfoo@sketch.js:2:5';
+		log('error', error);
+		expect(logs).toEqual([['error', 'Error: boom\nfoo@src/a.ts:2:1']]);
+	});
+
 	it('shares one remapper between service logs and direct hook logs', () => {
 		let reads = 0;
 		const logs: [HostLogLevel, string][] = [];
