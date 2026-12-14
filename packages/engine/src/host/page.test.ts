@@ -219,6 +219,36 @@ describe('native page bootstrap', () => {
 		expect(controller.signal.aborted).toBe(true);
 	});
 
+	it('sizes the document canvas from the surface global in device pixels', () => {
+		const target: Record<string, unknown> = {};
+		const GLOBALS = globalThis as unknown as Record<string, unknown>;
+		const previous = GLOBALS.__null3dHost;
+		GLOBALS.__null3dHost = {
+			deviceFacts: () => ({ ...FACTS, devicePixelRatio: 1 }),
+		} as unknown as NativeHostHooks;
+		target.__null3dSurface = { width: 960, height: 540 };
+		try {
+			installNativePageScope({ target });
+		} finally {
+			if (previous === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
+			else GLOBALS.__null3dHost = previous;
+		}
+		const document = target.document as {
+			createElement(tag: string): {
+				width: number;
+				height: number;
+				style: { width?: string; height?: string };
+				getBoundingClientRect(): { width: number; height: number };
+			};
+		};
+		const canvas = document.createElement('canvas');
+		expect(canvas.width).toBe(960);
+		expect(canvas.height).toBe(540);
+		expect(canvas.style.width).toBe('960px');
+		expect(canvas.style.height).toBe('540px');
+		expect(canvas.getBoundingClientRect()).toMatchObject({ width: 960, height: 540 });
+	});
+
 	it('installs a host canvas, document and worker channel', async () => {
 		const { target, calls, workerPosts, workerMessage } = install({ width: 640, height: 360 });
 		const document = target.document as {
@@ -231,6 +261,7 @@ describe('native page bootstrap', () => {
 		const canvas = document.createElement('canvas') as unknown as {
 			width: number;
 			height: number;
+			style: { width?: string; height?: string };
 			getContext(kind: string): unknown;
 			getBoundingClientRect(): { width: number; height: number };
 			setAttribute(name: string, value: string): void;
@@ -238,7 +269,10 @@ describe('native page bootstrap', () => {
 		};
 		expect(canvas.width).toBe(640);
 		expect(canvas.height).toBe(360);
-		expect(canvas.getBoundingClientRect().width).toBe(640);
+		expect(canvas.style.width).toBe('320px');
+		expect(canvas.style.height).toBe('180px');
+		expect(canvas.getBoundingClientRect().width).toBe(320);
+		expect(canvas.getBoundingClientRect().height).toBe(180);
 		expect(canvas.getContext('webgl2')).toBeNull();
 		const context = canvas.getContext('webgpu') as {
 			configure(configuration: unknown): void;

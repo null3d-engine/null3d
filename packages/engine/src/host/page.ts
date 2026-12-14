@@ -215,8 +215,15 @@ function normalSize(value: unknown): number | undefined {
 function createPageCanvas(
 	host: Host,
 	options: { readonly width?: number; readonly height?: number },
+	ratio: number,
 ): HostCanvasLike {
-	const canvas = host.createCanvas(options);
+	const style: Record<string, string> = {};
+	if (options.width !== undefined) style.width = `${options.width / ratio}px`;
+	if (options.height !== undefined) style.height = `${options.height / ratio}px`;
+	const canvas = host.createCanvas({
+		...options,
+		...(Object.keys(style).length > 0 ? { style } : {}),
+	});
 	const getContext = canvas.getContext.bind(canvas);
 	canvas.getContext = (contextId: string, contextOptions?: unknown) => {
 		const kind = String(contextId).toLowerCase();
@@ -250,6 +257,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 			target[name] = value;
 		}
 	};
+	const ratio = facts.devicePixelRatio > 0 ? facts.devicePixelRatio : 1;
 	const surfaceSize = (): { width?: number; height?: number } => {
 		const surface = target.__null3dSurface as
 			| { readonly width?: unknown; readonly height?: unknown }
@@ -443,7 +451,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 		},
 		createElement: (tag: string) => {
 			const name = String(tag).toLowerCase();
-			return name === 'canvas' ? createPageCanvas(host, surfaceSize()) : makeElement(name);
+			return name === 'canvas' ? createPageCanvas(host, surfaceSize(), ratio) : makeElement(name);
 		},
 		createElementNS: (_namespace: string, tag: string) => makeElement(tag),
 		createTextNode: (value: unknown) => ({
