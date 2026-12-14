@@ -24,7 +24,7 @@ const EXPOSURE = 0.9;
 const LANTERNS = [1.6, 8, -1.6, 1, 1.6, -6, -1.6, -13];
 /** What the camera looks at down the path. */
 const TARGET = [0, 3, -20] as const;
-/** Where the user's camera may go: over the wood's rolling floor, and short of its edges. */
+/** Where the user's camera may go: above the rolling floor, and short of the floor's edges. */
 const BOUNDS: CameraBounds = {
 	center: [TARGET[0], TARGET[2]],
 	focus: 10,
