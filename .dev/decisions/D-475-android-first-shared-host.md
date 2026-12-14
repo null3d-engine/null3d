@@ -1,0 +1,63 @@
+# D-475: Build the Android app first, on a host that later platforms share
+
+Status: decided by the owner. The spikes are built. The shared host and the Android library are pending.
+
+Summary: Android is the first native platform. Its native code goes into a shared host with a thin
+Android layer, so that iOS and desktop hosts can follow. Real-device runs use BrowserStack App
+Automate.
+
+## Question
+
+Which native platform comes first, and how much of its code must later platforms be able to use?
+
+## Rule
+
+The owner picks the order. The layout must let a second platform add only what that platform alone
+needs, and one null3D project must build for the web and for each native platform.
+
+## Data
+
+| Measure | Android | iOS | Mac |
+| --- | --- | --- | --- |
+| Dawn, pinned release | Prebuilt, Vulkan | Prebuilt, Metal | Prebuilt, Metal |
+| JavaScript JIT in an app | Yes | No | Yes, with the `allow-jit` entitlement |
+| `WebAssembly` in the JavaScript engine | No | Not measured | Yes |
+| The recorded frame on Dawn | Emulator and Galaxy S24, no validation error | iPad and simulator, no validation error | Not run |
+
+How the data was produced: the Android and iOS rows come from the spikes in
+[Native H2 benchmarks](../native-h2-bench.md), and the notes under `bench/native-h2/notes/` name each
+run. The Mac column comes from small test programs on an M5 Max with macOS 26.7. They loaded the
+system's JavaScriptCore, and compiled the engine's threaded WebAssembly core in it without running
+it. One typed-array loop took about 490 ms without the entitlement and 13 ms with it.
+
+The Android emulator gives an app the computer's graphics chip when it starts with `-gpu host`. The
+Vulkan device is then the M5 Max, through MoltenVK. No null3D frame has run on that path yet.
+
+## Look
+
+The platforms draw the same graph with the same shaders, so the order changes no picture.
+
+## Decision
+
+- **Android first.** The owner chose it.
+- **A shared host.** The JavaScriptCore glue, the memory bridge, the Dawn binding and the decoder
+  hold no Android call. The Android layer gives them a surface, a clock, files, input and audio.
+- **BrowserStack App Automate for real devices.** It offers phones with Xclipse, Mali, Adreno and
+  PowerVR graphics. The emulator judges each change before a device run.
+
+Rejected:
+
+- **Mac first.** Its tests would be quicker to run, and its JavaScript engine can load WebAssembly.
+  The owner does not need a Mac app now.
+- **iOS first.** Its JavaScript engine is part of the system. The owner chose Android, and a
+  third-party iOS app has no JIT.
+- **An Android app with its own copy of the binding.** It would start sooner, but the spikes already
+  hold the decoder twice, in Objective-C++ and in C++. A third platform would add one more.
+
+## Consequences
+
+- [The native port plan](../native-port.md) holds the layout, the project's shape, the milestones and
+  the device table.
+- `jsc-android` runs no WebAssembly, so each such part of the engine needs a native build. A
+  developer's WebAssembly package needs an answer too, which the plan's A3 gives.
+- A browser global in engine code needs a place in the host interface, so CI gets a check for it.
