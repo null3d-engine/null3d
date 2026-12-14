@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { HostBlob, HostHeaders, HostImageBitmap, HostResponse, utf8Codec } from './helpers.ts';
 import { createNativeHost, currentHost, host, isNativeHost } from './index.ts';
-import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
+import type { HostCanvasConfiguration, NativeDeviceFacts, NativeHostHooks } from './types.ts';
 import { HostURL, HostURLSearchParams } from './url.ts';
 
 const DEFAULT_FACTS: NativeDeviceFacts = {
@@ -1122,19 +1122,25 @@ describe('native canvas', () => {
 		let unconfigured = 0;
 		let textureCalls = 0;
 		const texture = { width: 640, height: 360 };
+		let currentConfiguration: HostCanvasConfiguration | null = null;
 		const raw = {
 			resize(width: number, height: number) {
 				resizes.push([width, height]);
 			},
-			configure(config: unknown) {
+			configure(config: HostCanvasConfiguration) {
 				configs.push(config);
+				currentConfiguration = config;
 			},
 			unconfigure() {
 				unconfigured += 1;
+				currentConfiguration = null;
 			},
 			getCurrentTexture() {
 				textureCalls += 1;
 				return texture;
+			},
+			getConfiguration() {
+				return currentConfiguration;
 			},
 		};
 		let created = 0;
@@ -1162,8 +1168,12 @@ describe('native canvas', () => {
 					device: { marker: 'device' },
 					format: 'rgba8unorm',
 					alphaMode: 'opaque' as const,
+					usage: 0x10,
+					viewFormats: ['rgba8unorm', 'bgra8unorm'],
+					colorSpace: 'srgb',
 				};
 				context?.configure(configuration);
+				expect(context?.getConfiguration()).toBe(configuration);
 				expect(resizes).toEqual([
 					[640, 150],
 					[640, 360],
@@ -1174,6 +1184,7 @@ describe('native canvas', () => {
 				expect(textureCalls).toBe(1);
 				context?.unconfigure();
 				expect(unconfigured).toBe(1);
+				expect(context?.getConfiguration()).toBeNull();
 
 				expect(() => canvas.getContext('webgl2')).toThrow(/WebGPU context.*webgl2/);
 				expect(() => {

@@ -37,6 +37,8 @@ export interface HostCanvasConfiguration {
 	alphaMode?: 'opaque' | 'premultiplied';
 	usage?: number;
 	viewFormats?: readonly string[];
+	colorSpace?: string;
+	toneMapping?: unknown;
 }
 
 /** What the native host installs for createCanvasContext. */
@@ -45,6 +47,7 @@ export interface NativeCanvasContextHooks {
 	configure(configuration: HostCanvasConfiguration): void;
 	unconfigure(): void;
 	getCurrentTexture(): unknown;
+	getConfiguration?(): HostCanvasConfiguration | null;
 }
 
 /** The WebGPU context operations that a host canvas gives. */
@@ -53,6 +56,7 @@ export interface HostCanvasContextLike {
 	configure(configuration: HostCanvasConfiguration): void;
 	unconfigure(): void;
 	getCurrentTexture(): unknown;
+	getConfiguration(): HostCanvasConfiguration | null;
 }
 
 /** The options of host.createCanvas. */

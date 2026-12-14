@@ -75,6 +75,12 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 	getCurrentTexture(): unknown {
 		return this.raw.getCurrentTexture();
 	}
+
+	getConfiguration(): HostCanvasConfiguration | null {
+		if (typeof this.raw.getConfiguration !== 'function')
+			throw new Error('null3D: the native host canvas context does not provide getConfiguration.');
+		return this.raw.getConfiguration();
+	}
 }
 
 /** A canvas in TypeScript over the native host's platform surface and WebGPU context hook. */
