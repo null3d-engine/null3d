@@ -125,6 +125,8 @@ private:
 	bool RunDueTimer();
 	std::chrono::steady_clock::time_point NextTimerDeadline() const;
 	bool PopTask(std::function<void()>& task);
+	bool ReportThroughLogHook(const std::string& text);
+	void ReportUncaught(const std::string& text);
 
 	Host& host_;
 	std::string name_;

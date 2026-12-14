@@ -495,6 +495,35 @@ async function runHostHookTests() {
 	expectThrow(() => host.log('verbose', 'x'), TypeError, 'log level');
 	expectThrow(() => host.log(42, 'x'), TypeError);
 
+	// An uncaught callback exception reaches the JavaScript log hook, where a page bootstrap can
+	// map its stack locations before the native host writes the line to the platform log.
+	{
+		const seen = [];
+		const originalLog = host.log;
+		const marker = 'uncaught host log mapping test';
+		const rawFrame = 'frame@remap-fixture.js:12:34';
+		const mappedFrame = 'frame@src/remap-fixture.ts:5:6';
+		host.log = (level, message) => {
+			const text = String(message);
+			seen.push([level, text]);
+			originalLog.call(host, level, text.replace(rawFrame, mappedFrame));
+		};
+		try {
+			host.setTimeout(() => {
+				throw new Error(`${marker}\n${rawFrame}`);
+			}, 0);
+			await waitFor(() => seen.length > 0, 'uncaught exception log hook');
+			const entry = seen[0];
+			check(entry !== undefined && entry[0] === 'error', 'uncaught log level is not error');
+			check(
+				entry[1].includes(marker) && entry[1].includes(rawFrame),
+				`uncaught log did not reach the hook with its stack: ${entry[1]}`,
+			);
+		} finally {
+			host.log = originalLog;
+		}
+	}
+
 	const encoded = new Uint8Array(host.utf8Encode('Aé😀'));
 	check(
 		Array.from(encoded).join(',') === '65,195,169,240,159,152,128',

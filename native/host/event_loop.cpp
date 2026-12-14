@@ -15,6 +15,23 @@ namespace {
 
 thread_local EventLoop* tls_loop = nullptr;
 
+// Keeps a JavaScript value alive while native code looks up or calls with it.
+class ProtectedValue {
+public:
+	ProtectedValue(JSContextRef context, JSValueRef value) : context_(context), value_(value) {
+		if (context_ != nullptr && value_ != nullptr) JSValueProtect(context_, value_);
+	}
+	~ProtectedValue() {
+		if (context_ != nullptr && value_ != nullptr) JSValueUnprotect(context_, value_);
+	}
+	ProtectedValue(const ProtectedValue&) = delete;
+	ProtectedValue& operator=(const ProtectedValue&) = delete;
+
+private:
+	JSContextRef context_;
+	JSValueRef value_;
+};
+
 } // namespace
 
 EventLoop::EventLoop(Host& host, std::string name)
@@ -255,14 +272,9 @@ void EventLoop::RunLoop() {
 			try {
 				poller_();
 			} catch (const std::exception& failure) {
-				const std::string message =
-					std::string("event loop poller failed: ") + failure.what();
-				if (uncaught_handler_) uncaught_handler_(message);
-				else host_.Report(message.data(), message.size());
+				ReportUncaught(std::string("event loop poller failed: ") + failure.what());
 			} catch (...) {
-				constexpr char message[] = "event loop poller failed";
-				if (uncaught_handler_) uncaught_handler_(message);
-				else host_.Report(message, sizeof(message) - 1);
+				ReportUncaught("event loop poller failed");
 			}
 			continue;
 		}
@@ -271,14 +283,9 @@ void EventLoop::RunLoop() {
 			try {
 				if (task) task();
 			} catch (const std::exception& failure) {
-				const std::string message =
-					std::string("event loop task failed: ") + failure.what();
-				if (uncaught_handler_) uncaught_handler_(message);
-				else host_.Report(message.data(), message.size());
+				ReportUncaught(std::string("event loop task failed: ") + failure.what());
 			} catch (...) {
-				constexpr char message[] = "event loop task failed";
-				if (uncaught_handler_) uncaught_handler_(message);
-				else host_.Report(message, sizeof(message) - 1);
+				ReportUncaught("event loop task failed");
 			}
 			continue;
 		}
@@ -369,8 +376,59 @@ void EventLoop::ReportException(
 	JSContextRef context, JSValueRef exception, const std::string& label) {
 	std::string text = JsExceptionText(context != nullptr ? context : context_, exception);
 	if (!label.empty()) text = label + ": " + text;
-	if (uncaught_handler_) uncaught_handler_(text);
-	else host_.Report(text.data(), text.size());
+	ReportUncaught(text);
+}
+
+// Calls the JavaScript host log hook, which the page bootstrap wraps with its source-map
+// remapper. Returns false when the hook is missing or throws, so the caller logs the raw text.
+bool EventLoop::ReportThroughLogHook(const std::string& text) {
+	if (context_ == nullptr || global_ == nullptr) return false;
+	JSValueRef failure = nullptr;
+	JSStringRef host_name = MakeJsString("__null3dHost", 12);
+	if (host_name == nullptr) return false;
+	JSValueRef hooks_value = JSObjectGetProperty(context_, global_, host_name, &failure);
+	JSStringRelease(host_name);
+	if (failure != nullptr || hooks_value == nullptr || !JSValueIsObject(context_, hooks_value))
+		return false;
+	ProtectedValue hooks_guard(context_, hooks_value);
+	JSObjectRef hooks = JSValueToObject(context_, hooks_value, &failure);
+	if (failure != nullptr || hooks == nullptr) return false;
+
+	JSStringRef log_name = MakeJsString("log", 3);
+	if (log_name == nullptr) return false;
+	JSValueRef log_value = JSObjectGetProperty(context_, hooks, log_name, &failure);
+	JSStringRelease(log_name);
+	if (failure != nullptr || log_value == nullptr || !JSValueIsObject(context_, log_value))
+		return false;
+	ProtectedValue log_guard(context_, log_value);
+	JSObjectRef log_fn = JSValueToObject(context_, log_value, &failure);
+	if (failure != nullptr || log_fn == nullptr || !JSObjectIsFunction(context_, log_fn))
+		return false;
+
+	JSValueRef level = MakeJsStringValue(context_, "error", 5);
+	if (level == nullptr) return false;
+	ProtectedValue level_guard(context_, level);
+	JSValueRef message = MakeJsStringValue(context_, text.data(), text.size());
+	if (message == nullptr) return false;
+	ProtectedValue message_guard(context_, message);
+
+	JSValueRef arguments[2] = {level, message};
+	JSValueRef call_failure = nullptr;
+	try {
+		JSObjectCallAsFunction(context_, log_fn, hooks, 2, arguments, &call_failure);
+	} catch (...) {
+		return false;
+	}
+	return call_failure == nullptr;
+}
+
+void EventLoop::ReportUncaught(const std::string& text) {
+	if (uncaught_handler_) {
+		uncaught_handler_(text);
+		return;
+	}
+	if (ReportThroughLogHook(text)) return;
+	host_.Report(text.data(), text.size());
 }
 
 void EventLoop::SetUncaughtHandler(std::function<void(const std::string&)> handler) {

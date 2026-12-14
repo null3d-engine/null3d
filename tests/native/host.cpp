@@ -1206,6 +1206,11 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "the host log hook wrote no log line\n");
 		return 1;
 	}
+	if (captured_log.str().find("frame@src/remap-fixture.ts:5:6") == std::string::npos ||
+		captured_log.str().find("frame@remap-fixture.js:12:34") != std::string::npos) {
+		std::fprintf(stderr, "an uncaught exception did not reach the mapped log hook\n");
+		return 1;
+	}
 
 	{
 		null3d::host::EventLoop stopped(host, "run-sync-stop");
