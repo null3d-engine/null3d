@@ -7,7 +7,8 @@
 // frame metrics, and with `?capture`, a PNG file of the frame after the measured seconds, in
 // base64, so people can see what the device drew at full speed. The engine's own switches, such
 // as `?gpu=webgpu`, `?latency=low` or `?preset=low`, pick the GPU path, the thread mode and the
-// quality preset. `?governor=off` keeps the quality governor off in a scene that turns it on.
+// quality preset. `?governor=on` and `?governor=off` set the quality governor in a scene that leaves
+// it to the engine.
 import { createEngine, type Engine, type EngineOptions, type SecondRates } from '@null3d/engine';
 import { timedRun } from '../../../packages/cli/src/protocol.js';
 import {
@@ -214,7 +215,7 @@ export function runNull3dPage(
 			sketchUrl.searchParams.set('shadowFilter', String(options.shadowFilter));
 		if (options.shadowCascadeBlend !== null)
 			sketchUrl.searchParams.set('shadowCascadeBlend', String(options.shadowCascadeBlend));
-		if (!options.governor) sketchUrl.searchParams.set('governor', 'off');
+		if (options.governor !== null) sketchUrl.searchParams.set('governor', options.governor);
 		if (options.renderScale !== null)
 			sketchUrl.searchParams.set('renderScale', String(options.renderScale));
 		// A scene with a playable demo, such as S5, reads `demo` to take the user's input.

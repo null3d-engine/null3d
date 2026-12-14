@@ -1095,8 +1095,9 @@ async function main(): Promise<void> {
 		const kind = gpu === 'webgl2' ? 'null3d-webgl2' : 'null3d-webgpu';
 		// `?keep` runs the scene as a timed run draws it until the page closes, with no measurement of
 		// the page's own, so no timer of the page's runs and the engine never stops before the samples
-		// end. A demo would add the playable controls and the stats overlay of S5 and S6.
-		const query = `keep&n=${n}${counts}${chosen.map((choice) => (swiftShader ? (choice.swiftShaderQuery ?? choice.query) : choice.query)).join('')}${swiftShader ? `&frames&maxPixelRatio=${SWIFTSHADER_PIXEL_RATIO}` : ''}`;
+		// end. A demo would add the playable controls and the stats overlay of S5 and S6. The governor
+		// runs, as it does on a phone, so the samples cover its frame code in the scenes that let it.
+		const query = `keep&governor=on&n=${n}${counts}${chosen.map((choice) => (swiftShader ? (choice.swiftShaderQuery ?? choice.query) : choice.query)).join('')}${swiftShader ? `&frames&maxPixelRatio=${SWIFTSHADER_PIXEL_RATIO}` : ''}`;
 		const url = `${server.url}${pagePath(scene, kind, query)}`;
 		await page.goto(url);
 		// On a real GPU the engine draws a frame at each of the display's frames, so the check counts

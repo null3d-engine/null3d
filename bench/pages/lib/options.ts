@@ -71,10 +71,12 @@ export interface RunOptions {
 	 */
 	maxPixelRatio: number | null;
 	/**
-	 * False with `?governor=off`, which keeps the quality governor off in a null3D scene that turns
-	 * it on, such as S4, so that a comparison of two builds measures the same work in every run.
+	 * `?governor=on` or `?governor=off`: whether the quality governor runs in a null3D scene that
+	 * leaves it to the engine, such as S4, or null for the engine's choice for the device. Off, a
+	 * comparison of two builds measures the same work in every run. On, a desktop runs the frame
+	 * code that a phone runs.
 	 */
-	governor: boolean;
+	governor: 'on' | 'off' | null;
 	/**
 	 * `?renderScale=`: the render scale that a null3D scene holds, between 0.25 and 1, or null for
 	 * the preset's range and the governor's steps. A reading that names one scale's cost pins it,
@@ -202,7 +204,9 @@ export function readRunOptions(params: URLSearchParams): RunOptions {
 			(v) => Number.isFinite(v) && v >= 0.5,
 			'a pixel ratio of 0.5 or more',
 		),
-		governor: !params.has('governor') || readChoice(params, 'governor', ['off']) !== 'off',
+		governor: params.has('governor')
+			? readChoice<'on' | 'off'>(params, 'governor', ['on', 'off'])
+			: null,
 		renderScale: readNumber(
 			params,
 			'renderScale',

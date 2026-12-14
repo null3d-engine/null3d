@@ -125,7 +125,8 @@ export type ApplyQuality = (update: QualityUpdate, changed: readonly QualitySett
 /**
  * What the frame-budget governor has lowered, in `quality.governor`. It lowers a sketch's budgets
  * and the render scale in turn, a budget's step first, which `quality.renderScale` reports, then
- * the settings here, and last the volumetric fog's slices, which have no member here.
+ * the settings here, and last the volumetric fog's slices, which have no member here. The
+ * `governor` setting turns it on: by default it is on for phones and tablets, and off for desktops.
  *
  * @category api/quality
  */
@@ -260,7 +261,8 @@ export interface Quality {
 	 * The render scale that the engine draws the scene at: the part of the canvas's width and
 	 * height, from `minRenderScale` to `maxRenderScale`. The engine lowers it when frames take too
 	 * long and raises it again when they have time to spare. A change of the range applies to the
-	 * frame being drawn.
+	 * frame being drawn. The first change below the whole canvas draws the whole canvas for a few
+	 * frames more, until the engine has built the shader that scales the picture up.
 	 */
 	readonly renderScale: number;
 	/**
@@ -268,7 +270,8 @@ export interface Quality {
 	 * governor lowers the render scale, then the levels of detail, the shadow settings, the effects'
 	 * settings and the far characters' updates, one step at a time, in the order that the quality
 	 * presets page lists. The `onChange` handlers run after each of those steps, but not after a
-	 * step of the render scale. Hold mode has no governor, so it draws with the settings as set.
+	 * step of the render scale. While `settings.governor` is false, as on desktops by default,
+	 * and in hold mode, the frames draw with the settings as set.
 	 */
 	readonly governor: QualityGovernor;
 	/**

@@ -168,7 +168,7 @@ On WebGPU, the GPU then culls the objects and counts the draws itself. The core'
 
 ## Where it runs
 
-A null3D scene runs in every current browser on computers, tablets and phones, and you write no code for a browser or a GPU. At startup the engine tests what the browser can do and picks its GPU path. Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/) and dynamic resolution then fit the work to the device. When frames take too long, the engine lowers its settings.
+A null3D scene runs in every current browser on computers, tablets and phones, and you write no code for a browser or a GPU. At startup the engine tests what the browser can do and picks its GPU path. Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/) and dynamic resolution then fit the work to the device. On phones and tablets, the engine lowers its settings when frames take too long.
 
 | Device and browser | GPU path |
 | --- | --- |
@@ -212,7 +212,7 @@ Every demo runs live in your browser at [null3d.dev/demos](https://null3d.dev/de
 - **Cameras and views.** [Split screens, picture in picture and mirrors](https://null3d.dev/docs/guides/multiple-views/) draw in the same frame. [Render layers](https://null3d.dev/docs/concepts/render-layers/) choose what each camera draws.
 - **Screens and video.** [In-world screens](https://null3d.dev/docs/guides/screens/) that your code draws with the 2D canvas API, and [videos](https://null3d.dev/docs/guides/video-textures/) on any surface.
 - **Interaction.** Keyboard, pointer, touch and gamepad [input](https://null3d.dev/docs/api/input/), [picking](https://null3d.dev/docs/api/raycast/), camera controls, and [HTML labels](https://null3d.dev/docs/api/ui/) that follow objects. A [physics library](https://null3d.dev/docs/guides/physics/) of your choice runs in your sketch.
-- **Fits each device.** Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/), chosen from facts about the device and never from browser or GPU names. Dynamic resolution and a frame budget hold the frame rate. Sketches run on [phones and tablets](https://null3d.dev/docs/guides/phones/) with no changes.
+- **Fits each device.** Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/), chosen from facts about the device and never from browser or GPU names. On phones and tablets, dynamic resolution and a frame budget hold the frame rate. A desktop keeps its picture. Sketches run on [phones and tablets](https://null3d.dev/docs/guides/phones/) with no changes.
 - **Fast start.** The [start guide](https://null3d.dev/docs/guides/start-time/) cuts the wait before the first frame. [Loading screens](https://null3d.dev/docs/guides/loading-screens/) name the step that the viewer waits for.
 - **Shipping.** [Deploying](https://null3d.dev/docs/guides/deploying/) covers hosts and their headers. Games can [play offline](https://null3d.dev/docs/guides/offline-play/) after the first visit and ship as [desktop apps with Electron](https://null3d.dev/docs/guides/electron/). The [accessibility guide](https://null3d.dev/docs/guides/accessibility/) shows how the page tells screen readers what the scene shows.
 - **Testing.** [Image tests](https://null3d.dev/docs/guides/testing/) draw the same frame on every run. A [deterministic simulation](https://null3d.dev/docs/guides/deterministic-simulation/) keeps game rules replayable, for example to check a score on a server.

@@ -777,7 +777,7 @@ class ModeNote {
 
 /** The words that say what the quality does below the target. */
 const BELOW_TARGET =
-	'The preset check and the quality governor lower the quality when frames fall below it.';
+	'The preset check, and the quality governor where it runs, lower the quality when frames fall below it.';
 
 /**
  * The words of the target's symbol, for a target frame rate and the display's refresh rate, 0

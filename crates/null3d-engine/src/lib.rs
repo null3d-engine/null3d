@@ -369,19 +369,22 @@ impl Engine {
     /// The frame builder, and the frame's input for it. The frame's upload list and its lights are
     /// recorded once, by the frame's first step. `pipelines_built` is the newest frame that the
     /// thread that draws drew with every pipeline built, and `draws` is false for a frame that
-    /// loads only, whose draws and dispatches the thread that draws drops.
+    /// loads only, whose draws and dispatches the thread that draws drops. The input takes the
+    /// render scale that the frame draws at, which is the whole canvas's while the pipeline that
+    /// scales the image up still builds, whatever `asked_scale` is.
     fn frame(
         &mut self,
         frame: u32,
         canvas: (u32, u32),
-        render_scale: RenderScale,
+        asked_scale: RenderScale,
         jobs: &'static JobSystem,
         pipelines_built: u32,
         draws: bool,
     ) -> (&mut dyn FrameBuilder, FrameInput<'_>) {
-        self.renderer
-            .settings_mut()
-            .set_last_frame_size(canvas, render_scale);
+        let render_scale = self.renderer.drawn_scale(asked_scale, pipelines_built);
+        let settings = self.renderer.settings_mut();
+        settings.set_level_scale(render_scale);
+        settings.set_last_frame_size(canvas, render_scale);
         if self.snapshot.frame() != frame {
             self.fix_image_layers();
             self.snapshot.record(frame, &self.scene, &self.batches);
@@ -1291,7 +1294,6 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32, d
     };
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
-        e.renderer.settings_mut().set_level_scale(scale);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         match renderer.cull(&input) {
             Ok(()) => 0,
@@ -1331,7 +1333,6 @@ pub fn record_frame(
     };
     with_engine(|e| {
         let scale = RenderScale::from_thousandths(scale);
-        e.renderer.settings_mut().set_level_scale(scale);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
@@ -1404,6 +1405,16 @@ pub fn draw_tables_rebuilt() -> bool {
 pub fn set_still_enabled(enabled: bool) {
     with_engine(|e| {
         e.renderer.settings_mut().set_still_enabled(enabled);
+        0
+    });
+}
+
+/// Says whether the page records its shader list: the frames then also ask for the pipelines that
+/// measured levels of detail fade with once the governor raises their threshold.
+#[wasm_bindgen(js_name = setListsFades)]
+pub fn set_lists_fades(lists: bool) {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_lists_fades(lists);
         0
     });
 }
