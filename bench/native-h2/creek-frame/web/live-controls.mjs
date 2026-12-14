@@ -1,13 +1,13 @@
-// Runs the wrong-picture controls for the live emulator pair under the one-machine limits.
+// Runs the wrong-picture controls for a live engine pair under the one-machine limits.
 //
 //   node bench/native-h2/creek-frame/web/live-controls.mjs \
 //     --out bench/native-h2/creek-frame/results/live-controls.json
 //
-// The reference is Chrome's picture from the same test and the accepted picture is the live
-// emulator capture. Black, swapped, shifted, one-frame-later and bloom-draw-removed pictures must
-// all be refused. The later frame comes from reference.mjs with --hold 1.0166667 at the same
-// engine build. The bloom-draw-removed picture comes from replaying the pinned record without its
-// bloom draw on this computer's player.
+// The reference is Chrome's picture from the same test and the accepted picture is a live engine
+// capture. Black, swapped, shifted, one-frame-later and bloom-draw-removed pictures must all be
+// refused. The later frame comes from the same browser capture at hold 1.0166667. The
+// bloom-draw-removed picture comes from replaying the pinned record without its bloom draw on this
+// computer's player. The run record names the accepted picture and reference hashes.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -29,6 +29,7 @@ const invalidCallPath = resolve(
 );
 const player = resolve(target, 'creek-frame');
 const out = resolve(option('--out', resolve(results, 'live-controls.json')));
+const label = option('--label', 'the live emulator picture');
 const reference = loadPng(referencePath);
 const picture = loadPng(picturePath);
 const { width, height, rgb } = reference;
@@ -43,7 +44,7 @@ const made = (value) => ({ width, height, rgb: Buffer.from(rgb.map((_, i) => val
 const black = made(() => 0);
 const controls = {};
 controls.referenceItself = verdict(true, 'the reference itself', judge(reference, reference));
-controls.namedPicture = verdict(true, 'the live emulator picture', judge(reference, picture));
+controls.namedPicture = verdict(true, label, judge(reference, picture));
 controls.black = verdict(false, 'a black picture', judge(reference, black));
 controls.blackVersusBlack = verdict(false, 'black against black', judge(black, black));
 controls.redBlueSwap = verdict(
@@ -63,7 +64,7 @@ controls.onePixelShift = verdict(
 	),
 );
 if (!existsSync(laterPath)) {
-	throw new Error(`no later frame at ${laterPath}; run reference.mjs --hold 1.0166667`);
+	throw new Error(`no later frame at ${laterPath}; capture the same page with hold 1.0166667`);
 }
 controls.frameOneStepLater = verdict(
 	false,
@@ -149,8 +150,11 @@ const logControlOk = /NULL3D_CREEK_CONTROL_OK control=invalid-gpu-call/.test(log
 const runPath = resolve(option('--run-record', resolve(results, 'live-emulator-run.json')));
 if (!existsSync(runPath)) throw new Error(`no live run record at ${runPath}`);
 const runRecord = JSON.parse(readFileSync(runPath, 'utf8'));
-const RECORDED_PNG_SHA256 = '99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d';
-const RECORDED_RGBA_SHA256 = '5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c';
+const recordedPngSha256 = runRecord.native?.pngSha256;
+const recordedRgbaSha256 = runRecord.native?.rgbaSha256;
+const recordedReferenceSha256 = runRecord.reference?.pngSha256;
+if (typeof recordedPngSha256 !== 'string' || typeof recordedRgbaSha256 !== 'string')
+	throw new Error(`the run record ${runPath} names no picture PNG and RGBA hashes`);
 const sha256File = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const pictureSha256 = sha256File(picturePath);
 const referenceSha256 = sha256File(referencePath);
@@ -162,14 +166,17 @@ for (let i = 0, j = 0; j < picture.rgb.length; i += 4, j += 3) {
 	pictureRgba[i + 3] = 255;
 }
 const pictureRgbaSha256 = createHash('sha256').update(pictureRgba).digest('hex');
-const recordedReferenceSha256 = runRecord.reference?.pngSha256;
+const pictureRelative = relative(repo, picturePath);
+const referenceRelative = relative(repo, referencePath);
 const pictureUnchanged =
-	pictureSha256 === RECORDED_PNG_SHA256 &&
-	pictureRgbaSha256 === RECORDED_RGBA_SHA256 &&
+	runRecord.native?.picture === pictureRelative &&
+	runRecord.reference?.picture === referenceRelative &&
+	invalidCall.picture === pictureRelative &&
+	pictureSha256 === recordedPngSha256 &&
+	pictureRgbaSha256 === recordedRgbaSha256 &&
 	pictureSha256 === invalidCall.pictureSha256AtRun &&
+	invalidCall.passedPictureSha256 === recordedPngSha256 &&
 	invalidCall.pictureUnchanged === true &&
-	runRecord.native?.pngSha256 === RECORDED_PNG_SHA256 &&
-	runRecord.native?.rgbaSha256 === RECORDED_RGBA_SHA256 &&
 	typeof recordedReferenceSha256 === 'string' &&
 	referenceSha256 === recordedReferenceSha256;
 const validationErrors = Number.isInteger(logControl?.validationErrors)
@@ -183,6 +190,7 @@ const rightInvalidCall =
 	logControl?.errorName === 'GPUValidationError' &&
 	logControlOk &&
 	pictureUnchanged &&
+	invalidCall.control?.control === 'invalid-gpu-call' &&
 	invalidCall.right === true &&
 	invalidCall.controlOk === true &&
 	invalidCall.validationErrors === validationErrors &&
@@ -199,8 +207,8 @@ controls.invalidGpuCall = {
 	pictureUnchanged,
 	pictureSha256,
 	pictureRgbaSha256,
-	recordedPngSha256: RECORDED_PNG_SHA256,
-	recordedRgbaSha256: RECORDED_RGBA_SHA256,
+	recordedPngSha256,
+	recordedRgbaSha256,
 	referenceSha256,
 	recordedReferenceSha256,
 	right: rightInvalidCall,
@@ -222,8 +230,7 @@ const right = [
 	'invalidGpuCall',
 ].every((name) => controls[name].right);
 writeJson(out, {
-	command:
-		'node bench/native-h2/creek-frame/web/live-controls.mjs --out bench/native-h2/creek-frame/results/live-controls.json',
+	command: `node bench/native-h2/creek-frame/web/live-controls.mjs ${process.argv.slice(2).join(' ')}`,
 	limits: {
 		kind: 'one-machine',
 		threshold: 0.1,

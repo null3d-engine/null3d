@@ -12,6 +12,7 @@
 //   --base <url>       the HTTPS dev server address the phone opens through the tunnel
 //   --out <file>       where the reference picture goes
 //   --record <folder>  the record whose engine build and needs it must match
+//   --hold <seconds>   the time that the page holds; default 1
 //   --os-version <v>   the Pixel 9 Android version; default 17.0
 //   --local-id <id>    the BrowserStack Local tunnel identifier, when one names it
 //   --wait <seconds>   how long to wait for the preflight and the held frame; default 900
@@ -28,8 +29,6 @@ import { canvasReadBackClass, compare, describe as describeCompare, judge } from
 import { engineBuild, loadPng, option, repo } from './page.mjs';
 
 const AUTOMATE_API = 'https://api.browserstack.com/automate';
-const QUERY =
-	'demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off';
 const PAGE = '/bench/native-h2/creek-frame/web/reference-phone.html';
 
 const optionValue = (name, fallback) => option(name, fallback);
@@ -38,12 +37,15 @@ const record = resolve(optionValue('--record', resolve(repo, 'target/native-h2/c
 const out = resolve(
 	optionValue('--out', resolve(repo, 'target/native-h2/creek-frame/pixel9/reference.png')),
 );
+const hold = Number(optionValue('--hold', '1'));
+const QUERY = `demo=creek&ui=off&preset=low&hold=${hold}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
 const osVersion = optionValue('--os-version', '17.0');
 const localIdentifier = optionValue('--local-id');
 const waitSeconds = Number(optionValue('--wait', '900'));
 const dryRun = process.argv.includes('--dry-run');
 const preflightOnly = process.argv.includes('--preflight-only');
 
+if (!Number.isFinite(hold) || hold <= 0) throw new Error('--hold takes a positive time in seconds');
 if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) throw new Error('--wait takes seconds');
 if (!dryRun && !base)
 	throw new Error(
@@ -241,7 +243,18 @@ async function loadAndCapture(session, load) {
 	await answerPrompt(session);
 	const held = await waitFor(
 		session,
-		`const value = globalThis.__null3dHold; return value ? JSON.stringify({ ok: value.ok !== false, ready: Boolean(value.pixels), error: value.error ?? null }) : "";`,
+		`const value = globalThis.__null3dHold;
+		return value ? JSON.stringify({
+			ok: value.ok !== false,
+			ready: Boolean(value.pixels),
+			error: value.error ?? null,
+			time: value.time ?? null,
+			frame: value.frame ?? null,
+			tier: value.tier ?? null,
+			directDraws: value.directDraws ?? null,
+			width: value.width ?? null,
+			height: value.height ?? null,
+		}) : "";`,
 		(value) =>
 			typeof value === 'string' &&
 			value.startsWith('{') &&
@@ -251,6 +264,16 @@ async function loadAndCapture(session, load) {
 	const state = JSON.parse(held);
 	if (!state.ready || state.error)
 		throw new Error(`the page did not hold its frame: ${state.error ?? 'no pixels'}`);
+	if (state.tier !== 'webgpu')
+		throw new Error(`the held frame drew on ${state.tier}, not the WebGPU tier`);
+	if (state.directDraws !== false)
+		throw new Error(
+			`the held frame did not use the indirect draw path: directDraws=${String(state.directDraws)}`,
+		);
+	if (state.width !== 960 || state.height !== 540)
+		throw new Error(`the held frame is ${state.width} by ${state.height}, not 960 by 540`);
+	if (typeof state.time !== 'number' || Math.abs(state.time - hold) > 1e-9)
+		throw new Error(`the held frame time is ${String(state.time)}, not the requested hold ${hold}`);
 	const facts = JSON.parse(
 		await execute(
 			session,
@@ -365,7 +388,7 @@ async function loadAndCapture(session, load) {
 			throw new Error('the read-back picture answered no PNG data');
 		readBackPng = Buffer.from(readBack.data.slice('data:image/png;base64,'.length), 'base64');
 	}
-	return { png, facts, readBackPng };
+	return { png, facts, readBackPng, held: state };
 }
 
 /** The Chrome version named in a user agent string. */
@@ -433,7 +456,9 @@ try {
 		};
 		const metadata = {
 			query: QUERY,
+			hold,
 			method: 'WebGPU canvas.toBlob after the held frame, two loads',
+			held: first.held,
 			device: 'Google Pixel 9',
 			osVersion,
 			userAgent: preflight.userAgent ?? null,
