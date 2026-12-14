@@ -64,13 +64,13 @@ export function judgeFrames(run, { files = {}, reference, shaderChanges = 0 } = 
 		};
 		const counts = { passed: frame.counts === 'equal', text: frame.counts ?? 'unknown' };
 		const picture = pictureResult(frame, logged, files[frame.record], reference);
-		const changes = frame.shaderChanges ?? Number.NaN;
+		const changes = frame.shaderChanges;
 		const shaders = {
-			passed: changes <= shaderChanges,
-			text: [changes, ...(frame.changedShaders ?? [])].join(' '),
+			passed: typeof changes === 'number' && changes <= shaderChanges,
+			text: [changes ?? 'not reported', ...(frame.changedShaders ?? [])].join(' '),
 		};
 		const ok = [errors, counts, picture, shaders].every((result) => result.passed);
-		const diagnostic = frame.diagnostic !== false;
+		const diagnostic = frame.diagnostic === true;
 		return { record: frame.record, diagnostic, ok, errors, counts, picture, shaders };
 	});
 	const problems = [];

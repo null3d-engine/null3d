@@ -1024,6 +1024,8 @@ async function runLocalFrames(options, frameRules) {
 		'appium:app': app,
 		'appium:autoLaunch': true,
 		'appium:newCommandTimeout': 300,
+		// Start from an empty log so that a line from an earlier run cannot end the wait.
+		'appium:clearDeviceLogsOnStart': true,
 	});
 	const context = {
 		hub: options.hub,

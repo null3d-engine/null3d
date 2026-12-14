@@ -165,8 +165,9 @@ marked as a diagnostic is never counted.
 - `--hub <url> --udid <serial>` uses an Appium server of your own and one local device, with no
   BrowserStack session.
 
-`--frame --check-result <log>` judges a saved log with the picture beside it. This has judged emulator
-runs. The session, the copy of the file and the `--hub` mode have not run yet.
+`--frame --check-result <log>` judges a saved log with the picture beside it. The `--hub` mode runs
+the app on an emulator through a local Appium server, waits for its result, copies the full picture
+out and judges it. A cloud device has not run that path yet.
 
 ## Device matrix
 

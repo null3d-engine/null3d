@@ -168,6 +168,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
   const std::string folder = text(folderText);
   const std::string output = text(outputText);
   const std::string name = folder.substr(folder.rfind('/') + 1);
+  bool diagnostic = false;
   try {
     std::vector<Asset> open;
     AAssetManager* assets = AAssetManager_fromJava(env, assetManager);
@@ -175,6 +176,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     const std::string_view trace =
         Open(assets, folder + (passes ? "/trace-passes.jsonl" : "/trace.jsonl"), open);
     const std::string_view meta = Open(assets, folder + "/meta.json", open);
+    const Json root = Json::Parse(meta);
+    diagnostic = root.Find("diagnostic") != nullptr;
     const Record record = {trace, reinterpret_cast<const uint8_t*>(blobs.data()), blobs.size(), meta};
 
     const wgpu::Instance instance = wgpu::CreateInstance();
@@ -221,12 +224,10 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     std::string repairs;
     for (const std::string& shader : result.repairs)
       repairs += (repairs.empty() ? "\"" : ",\"") + Escape(shader) + "\"";
-    const Json root = Json::Parse(meta);
     const Json& engine = *root.Find("engine");
-    const char* diagnostic = root.Find("diagnostic") ? "true" : "false";
     Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"engine\":{\"commit\":\"" + engine.Find("commit")->Text() +
         "\",\"coreSha256\":\"" + engine.Find("coreSha256")->Text() + "\"},\"diagnostic\":" +
-        diagnostic +
+        (diagnostic ? "true" : "false") +
         ",\"shaderChanges\":" + std::to_string(result.repairs.size()) +
         ",\"changedShaders\":[" + repairs +
         "],\"validationErrors\":" + std::to_string(result.errors) + ",\"firstError\":\"" +
@@ -238,8 +239,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte*>(picture.bytes.data()));
     return bytes;
   } catch (const std::exception& error) {
-    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"firstError\":\"" +
-        Escape(error.what()) + "\"}");
+    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"diagnostic\":" +
+        (diagnostic ? "true" : "false") + ",\"firstError\":\"" + Escape(error.what()) + "\"}");
     return nullptr;
   }
 }
