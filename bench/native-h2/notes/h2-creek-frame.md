@@ -573,22 +573,24 @@ This test is stated before any BrowserStack session for the Pixel 9 live engine 
 session has run for it. creek-reviewer approves this statement before the first cloud run.
 
 The source commit for the app and the engine pages is
-`363e34573e45b80b9fbdcbb692a018f8b2c7a805`. Its live APK is built for 64-bit ARM from that
-commit and has SHA-256 `bcb7e2c29b57b778d504e95c7f9075b914031b34f355ae24d300da976d420bd9`
+`cd32437d158d83ccc277a0c9e5e8b7c30018517b`. Its live APK is built for 64-bit ARM from that
+commit and has SHA-256 `a1fbe132f7ff5cbe82272bb9bcb8c39185d89d160db083a38571e217307dea26`
 (146,009,348 bytes). `unzip -l` shows `lib/arm64-v8a/libjsc.so` and
 `lib/arm64-v8a/libnull3d_native.so` and no other ABI. The APK was checked at this head with the
-capture mode and the capture pixel-ratio override. On the workspace host-GPU emulator at its
-default physical density, the override gave the same PNG and RGBA hashes as the accepted
-density-160 capture, so the Pixel 9 test needs no density change. The engine core is
+capture mode and the capture pixel-ratio override. The pixel ratio branches and capture flag have a
+JVM unit test: `PixelRatioTest` checks finite positive overrides, zero, negative, NaN and infinite
+fallbacks to display density, and fixed ratio 1 only in capture mode. On the workspace host-GPU
+emulator at its default physical density, the override gave the same PNG and RGBA hashes as the
+accepted density-160 capture, so the Pixel 9 test needs no density change. The engine core is
 `packages/engine/dist/wasm/single/null3d_bg.wasm` with SHA-256
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`.
 
-The expected Chrome reference and the app run both use the engine source commit
-`363e34573` and this core. The test scripts and this note were added in later commits; they change
-no file under `packages/` or `examples/` (`git diff --name-only 363e34573..HEAD -- packages examples`
-is empty), so the served engine pages and core are identical. The reference's `.json` names the
-checkout commit that ran the browser script and records the same core hash, as the earlier Pixel 9
-reference did.
+The expected Chrome reference and the app run both use the same engine pages and core as source
+commit `363e34573`, from which the engine pages and core are unchanged (`git diff --name-only
+363e34573..HEAD -- packages examples` is empty). The test scripts and this note were added in
+later commits, so the served engine pages and core are identical. The reference's `.json` names
+the checkout commit that ran the browser script and records the same core hash, as the earlier
+Pixel 9 reference did.
 
 | Item | Value |
 | --- | --- |
