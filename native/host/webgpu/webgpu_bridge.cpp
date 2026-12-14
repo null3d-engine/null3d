@@ -164,55 +164,186 @@ std::vector<WGPUFeatureName> AdapterFeatures(WGPUAdapter adapter) {
 
 struct PipelineStorage {
 	std::string label;
+	std::string vertex_entry_text;
+	std::string fragment_entry_text;
+	std::shared_ptr<PipelineLayout> layout;
+	std::shared_ptr<ShaderModule> vertex_module;
+	std::shared_ptr<ShaderModule> fragment_module;
 	WGPUStringView label_view{};
 	WGPUStringView vertex_entry{};
 	WGPUStringView fragment_entry{};
+	std::vector<std::string> vertex_key_text;
+	std::vector<std::string> fragment_key_text;
+	std::vector<WGPUConstantEntry> vertex_constants;
+	std::vector<WGPUConstantEntry> fragment_constants;
+	std::vector<std::vector<WGPUVertexAttribute>> vertex_attributes;
+	std::vector<WGPUVertexBufferLayout> vertex_buffers;
+	std::vector<WGPUBlendState> blends;
 	std::vector<WGPUColorTargetState> targets;
+	WGPUVertexState vertex{};
 	WGPUFragmentState fragment{};
 	WGPUPrimitiveState primitive{};
+	WGPUDepthStencilState depth = WGPU_DEPTH_STENCIL_STATE_INIT;
 	WGPUMultisampleState multisample{};
 	WGPURenderPipelineDescriptor descriptor{};
 };
 
-void FillPipelineStorage(
-	const RenderPipelineDesc& desc, PipelineStorage* storage) {
+void FillConstants(
+	const std::vector<ConstantEntryDesc>& input, std::vector<std::string>* keys,
+	std::vector<WGPUConstantEntry>* constants) {
+	keys->resize(input.size());
+	constants->resize(input.size());
+	for (size_t i = 0; i < input.size(); ++i) {
+		(*keys)[i] = input[i].key;
+		WGPUConstantEntry entry = WGPU_CONSTANT_ENTRY_INIT;
+		entry.key = ToStringView((*keys)[i]);
+		entry.value = input[i].value;
+		(*constants)[i] = entry;
+	}
+}
+
+void FillPipelineStorage(const RenderPipelineDesc& desc, PipelineStorage* storage) {
 	storage->label = desc.label;
+	storage->vertex_entry_text = desc.vertex_entry;
+	storage->fragment_entry_text = desc.fragment_entry;
 	storage->label_view = ToStringView(storage->label);
-	storage->vertex_entry = ToStringView(desc.vertex_entry);
-	storage->fragment_entry = ToStringView(desc.fragment_entry);
-	storage->targets.clear();
-	storage->targets.reserve(desc.targets.size());
-	for (const ColorTarget& target : desc.targets) {
+	storage->vertex_entry = ToStringView(storage->vertex_entry_text);
+	storage->fragment_entry = ToStringView(storage->fragment_entry_text);
+	storage->layout = desc.layout;
+	storage->vertex_module = desc.vertex_module;
+	storage->fragment_module = desc.fragment_module;
+	FillConstants(desc.vertex_constants, &storage->vertex_key_text, &storage->vertex_constants);
+	FillConstants(
+		desc.fragment_constants, &storage->fragment_key_text, &storage->fragment_constants);
+	storage->vertex_attributes.resize(desc.vertex_buffers.size());
+	storage->vertex_buffers.resize(desc.vertex_buffers.size());
+	for (size_t i = 0; i < desc.vertex_buffers.size(); ++i) {
+		const VertexBufferLayoutDesc& source = desc.vertex_buffers[i];
+		std::vector<WGPUVertexAttribute>& attributes = storage->vertex_attributes[i];
+		attributes.resize(source.attributes.size());
+		for (size_t j = 0; j < source.attributes.size(); ++j) {
+			WGPUVertexAttribute attribute = WGPU_VERTEX_ATTRIBUTE_INIT;
+			attribute.format = source.attributes[j].format;
+			attribute.offset = source.attributes[j].offset;
+			attribute.shaderLocation = source.attributes[j].shader_location;
+			attributes[j] = attribute;
+		}
+		WGPUVertexBufferLayout buffer = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+		buffer.stepMode = source.step_mode;
+		buffer.arrayStride = source.array_stride;
+		buffer.attributeCount = attributes.size();
+		buffer.attributes = attributes.empty() ? nullptr : attributes.data();
+		storage->vertex_buffers[i] = buffer;
+	}
+	storage->blends.resize(desc.targets.size());
+	storage->targets.resize(desc.targets.size());
+	for (size_t i = 0; i < desc.targets.size(); ++i) {
+		const ColorTarget& target = desc.targets[i];
+		if (target.has_blend) {
+			WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
+			blend.color.operation = target.blend.color.operation;
+			blend.color.srcFactor = target.blend.color.src_factor;
+			blend.color.dstFactor = target.blend.color.dst_factor;
+			blend.alpha.operation = target.blend.alpha.operation;
+			blend.alpha.srcFactor = target.blend.alpha.src_factor;
+			blend.alpha.dstFactor = target.blend.alpha.dst_factor;
+			storage->blends[i] = blend;
+		}
 		WGPUColorTargetState state = WGPU_COLOR_TARGET_STATE_INIT;
 		state.format = target.format;
+		state.blend = target.has_blend ? &storage->blends[i] : nullptr;
 		state.writeMask = target.write_mask;
-		storage->targets.push_back(state);
+		storage->targets[i] = state;
 	}
-	storage->fragment = WGPUFragmentState{};
+	storage->vertex = WGPU_VERTEX_STATE_INIT;
+	storage->vertex.module = desc.vertex_module ? desc.vertex_module->handle() : nullptr;
+	storage->vertex.entryPoint = storage->vertex_entry;
+	storage->vertex.constantCount = storage->vertex_constants.size();
+	storage->vertex.constants =
+		storage->vertex_constants.empty() ? nullptr : storage->vertex_constants.data();
+	storage->vertex.bufferCount = storage->vertex_buffers.size();
+	storage->vertex.buffers =
+		storage->vertex_buffers.empty() ? nullptr : storage->vertex_buffers.data();
 	storage->fragment = WGPU_FRAGMENT_STATE_INIT;
 	if (desc.fragment_module) {
 		storage->fragment.module = desc.fragment_module->handle();
 		storage->fragment.entryPoint = storage->fragment_entry;
+		storage->fragment.constantCount = storage->fragment_constants.size();
+		storage->fragment.constants =
+			storage->fragment_constants.empty() ? nullptr : storage->fragment_constants.data();
 		storage->fragment.targetCount = storage->targets.size();
-		storage->fragment.targets = storage->targets.empty() ? nullptr : storage->targets.data();
+		storage->fragment.targets =
+			storage->targets.empty() ? nullptr : storage->targets.data();
 	}
 	storage->primitive = WGPU_PRIMITIVE_STATE_INIT;
 	storage->primitive.topology = desc.topology;
+	storage->primitive.stripIndexFormat = desc.strip_index_format;
 	storage->primitive.frontFace = desc.front_face;
 	storage->primitive.cullMode = desc.cull_mode;
+	storage->primitive.unclippedDepth = desc.unclipped_depth ? WGPU_TRUE : WGPU_FALSE;
+	if (desc.has_depth_stencil) {
+		const DepthStencilDesc& source = desc.depth_stencil;
+		storage->depth = WGPU_DEPTH_STENCIL_STATE_INIT;
+		storage->depth.format = source.format;
+		storage->depth.depthWriteEnabled = source.depth_write_enabled;
+		storage->depth.depthCompare = source.depth_compare;
+		storage->depth.stencilFront = source.stencil_front;
+		storage->depth.stencilBack = source.stencil_back;
+		storage->depth.stencilReadMask = source.stencil_read_mask;
+		storage->depth.stencilWriteMask = source.stencil_write_mask;
+		storage->depth.depthBias = source.depth_bias;
+		storage->depth.depthBiasSlopeScale = source.depth_bias_slope_scale;
+		storage->depth.depthBiasClamp = source.depth_bias_clamp;
+	}
 	storage->multisample = WGPU_MULTISAMPLE_STATE_INIT;
 	storage->multisample.count = desc.sample_count;
 	storage->multisample.mask = desc.sample_mask;
 	storage->multisample.alphaToCoverageEnabled = desc.alpha_to_coverage ? WGPU_TRUE : WGPU_FALSE;
 	storage->descriptor = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
 	storage->descriptor.label = storage->label_view;
-	storage->descriptor.layout = nullptr;
-	storage->descriptor.vertex.module =
-		desc.vertex_module ? desc.vertex_module->handle() : nullptr;
-	storage->descriptor.vertex.entryPoint = storage->vertex_entry;
+	storage->descriptor.layout =
+		!desc.auto_layout && desc.layout ? desc.layout->handle() : nullptr;
+	storage->descriptor.vertex = storage->vertex;
 	storage->descriptor.primitive = storage->primitive;
+	storage->descriptor.depthStencil =
+		desc.has_depth_stencil ? &storage->depth : nullptr;
 	storage->descriptor.multisample = storage->multisample;
 	storage->descriptor.fragment = desc.fragment_module ? &storage->fragment : nullptr;
+}
+
+struct ComputePipelineStorage {
+	std::string label;
+	std::string entry_text;
+	std::shared_ptr<PipelineLayout> layout;
+	std::shared_ptr<ShaderModule> module;
+	WGPUStringView label_view{};
+	WGPUStringView entry{};
+	std::vector<std::string> key_text;
+	std::vector<WGPUConstantEntry> constants;
+	WGPUComputeState compute{};
+	WGPUComputePipelineDescriptor descriptor{};
+};
+
+void FillComputePipelineStorage(
+	const ComputePipelineDesc& desc, ComputePipelineStorage* storage) {
+	storage->label = desc.label;
+	storage->entry_text = desc.entry_point;
+	storage->layout = desc.layout;
+	storage->module = desc.module;
+	storage->label_view = ToStringView(storage->label);
+	storage->entry = ToStringView(storage->entry_text);
+	FillConstants(desc.constants, &storage->key_text, &storage->constants);
+	storage->compute = WGPU_COMPUTE_STATE_INIT;
+	storage->compute.module = desc.module ? desc.module->handle() : nullptr;
+	storage->compute.entryPoint = storage->entry;
+	storage->compute.constantCount = storage->constants.size();
+	storage->compute.constants =
+		storage->constants.empty() ? nullptr : storage->constants.data();
+	storage->descriptor = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+	storage->descriptor.label = storage->label_view;
+	storage->descriptor.layout =
+		!desc.auto_layout && desc.layout ? desc.layout->handle() : nullptr;
+	storage->descriptor.compute = storage->compute;
 }
 
 struct DeviceCallbacks {
@@ -348,8 +479,6 @@ void BufferMapCallback(
 struct PipelineRequest {
 	std::shared_ptr<Device> device;
 	std::shared_ptr<PipelineStorage> storage;
-	std::shared_ptr<ShaderModule> vertex_module;
-	std::shared_ptr<ShaderModule> fragment_module;
 	std::function<void(std::shared_ptr<RenderPipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
 		done;
 };
@@ -370,6 +499,45 @@ void RenderPipelineCallback(
 	auto wrapped = std::make_shared<RenderPipeline>(
 		request->device, pipeline, request->storage ? request->storage->label : std::string());
 	if (request->done) request->done(std::move(wrapped), status, {});
+}
+
+struct ComputePipelineRequest {
+	std::shared_ptr<Device> device;
+	std::shared_ptr<ComputePipelineStorage> storage;
+	std::function<void(std::shared_ptr<ComputePipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
+		done;
+};
+
+void ComputePipelineCallback(
+	WGPUCreatePipelineAsyncStatus status, WGPUComputePipeline pipeline, WGPUStringView message,
+	void* userdata1, void* userdata2) {
+	(void)userdata2;
+	std::unique_ptr<ComputePipelineRequest> request(
+		static_cast<ComputePipelineRequest*>(userdata1));
+	if (!request) return;
+	if (status != WGPUCreatePipelineAsyncStatus_Success || pipeline == nullptr) {
+		if (pipeline != nullptr) wgpuComputePipelineRelease(pipeline);
+		if (request->done) {
+			request->done(nullptr, status, FromStringView(message));
+		}
+		return;
+	}
+	auto wrapped = std::make_shared<ComputePipeline>(
+		request->device, pipeline, request->storage ? request->storage->label : std::string());
+	if (request->done) request->done(std::move(wrapped), status, {});
+}
+
+struct ErrorScopeRequest {
+	std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done;
+};
+
+void PopErrorScopeCallback(
+	WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message,
+	void* userdata1, void* userdata2) {
+	(void)userdata2;
+	std::unique_ptr<ErrorScopeRequest> request(static_cast<ErrorScopeRequest*>(userdata1));
+	if (!request) return;
+	if (request->done) request->done(status, type, FromStringView(message));
 }
 
 bool ToSurfaceFormat(WGPUTextureFormat format, SurfaceFormat* out) {
@@ -510,6 +678,220 @@ bool CullModeFromString(const std::string& name, WGPUCullMode* mode) {
 	return FromName(name, table, mode);
 }
 
+bool AddressModeFromString(const std::string& name, WGPUAddressMode* mode) {
+	static const std::vector<std::pair<const char*, WGPUAddressMode>> table = {
+		{"clamp-to-edge", WGPUAddressMode_ClampToEdge},
+		{"repeat", WGPUAddressMode_Repeat},
+		{"mirror-repeat", WGPUAddressMode_MirrorRepeat},
+	};
+	return FromName(name, table, mode);
+}
+
+bool FilterModeFromString(const std::string& name, WGPUFilterMode* mode) {
+	static const std::vector<std::pair<const char*, WGPUFilterMode>> table = {
+		{"nearest", WGPUFilterMode_Nearest},
+		{"linear", WGPUFilterMode_Linear},
+	};
+	return FromName(name, table, mode);
+}
+
+bool MipmapFilterModeFromString(const std::string& name, WGPUMipmapFilterMode* mode) {
+	static const std::vector<std::pair<const char*, WGPUMipmapFilterMode>> table = {
+		{"nearest", WGPUMipmapFilterMode_Nearest},
+		{"linear", WGPUMipmapFilterMode_Linear},
+	};
+	return FromName(name, table, mode);
+}
+
+bool CompareFunctionFromString(const std::string& name, WGPUCompareFunction* function) {
+	static const std::vector<std::pair<const char*, WGPUCompareFunction>> table = {
+		{"never", WGPUCompareFunction_Never},
+		{"less", WGPUCompareFunction_Less},
+		{"equal", WGPUCompareFunction_Equal},
+		{"less-equal", WGPUCompareFunction_LessEqual},
+		{"greater", WGPUCompareFunction_Greater},
+		{"not-equal", WGPUCompareFunction_NotEqual},
+		{"greater-equal", WGPUCompareFunction_GreaterEqual},
+		{"always", WGPUCompareFunction_Always},
+	};
+	return FromName(name, table, function);
+}
+
+bool BlendFactorFromString(const std::string& name, WGPUBlendFactor* factor) {
+	static const std::vector<std::pair<const char*, WGPUBlendFactor>> table = {
+		{"zero", WGPUBlendFactor_Zero},
+		{"one", WGPUBlendFactor_One},
+		{"src", WGPUBlendFactor_Src},
+		{"one-minus-src", WGPUBlendFactor_OneMinusSrc},
+		{"src-alpha", WGPUBlendFactor_SrcAlpha},
+		{"one-minus-src-alpha", WGPUBlendFactor_OneMinusSrcAlpha},
+		{"dst", WGPUBlendFactor_Dst},
+		{"one-minus-dst", WGPUBlendFactor_OneMinusDst},
+		{"dst-alpha", WGPUBlendFactor_DstAlpha},
+		{"one-minus-dst-alpha", WGPUBlendFactor_OneMinusDstAlpha},
+		{"src-alpha-saturated", WGPUBlendFactor_SrcAlphaSaturated},
+		{"constant", WGPUBlendFactor_Constant},
+		{"one-minus-constant", WGPUBlendFactor_OneMinusConstant},
+		{"src1", WGPUBlendFactor_Src1},
+		{"one-minus-src1", WGPUBlendFactor_OneMinusSrc1},
+		{"src1-alpha", WGPUBlendFactor_Src1Alpha},
+		{"one-minus-src1-alpha", WGPUBlendFactor_OneMinusSrc1Alpha},
+	};
+	return FromName(name, table, factor);
+}
+
+bool BlendOperationFromString(const std::string& name, WGPUBlendOperation* operation) {
+	static const std::vector<std::pair<const char*, WGPUBlendOperation>> table = {
+		{"add", WGPUBlendOperation_Add},
+		{"subtract", WGPUBlendOperation_Subtract},
+		{"reverse-subtract", WGPUBlendOperation_ReverseSubtract},
+		{"min", WGPUBlendOperation_Min},
+		{"max", WGPUBlendOperation_Max},
+	};
+	return FromName(name, table, operation);
+}
+
+bool StencilOperationFromString(const std::string& name, WGPUStencilOperation* operation) {
+	static const std::vector<std::pair<const char*, WGPUStencilOperation>> table = {
+		{"keep", WGPUStencilOperation_Keep},
+		{"zero", WGPUStencilOperation_Zero},
+		{"replace", WGPUStencilOperation_Replace},
+		{"invert", WGPUStencilOperation_Invert},
+		{"increment-clamp", WGPUStencilOperation_IncrementClamp},
+		{"decrement-clamp", WGPUStencilOperation_DecrementClamp},
+		{"increment-wrap", WGPUStencilOperation_IncrementWrap},
+		{"decrement-wrap", WGPUStencilOperation_DecrementWrap},
+	};
+	return FromName(name, table, operation);
+}
+
+bool LoadOpFromString(const std::string& name, WGPULoadOp* op) {
+	static const std::vector<std::pair<const char*, WGPULoadOp>> table = {
+		{"load", WGPULoadOp_Load},
+		{"clear", WGPULoadOp_Clear},
+	};
+	return FromName(name, table, op);
+}
+
+bool StoreOpFromString(const std::string& name, WGPUStoreOp* op) {
+	static const std::vector<std::pair<const char*, WGPUStoreOp>> table = {
+		{"store", WGPUStoreOp_Store},
+		{"discard", WGPUStoreOp_Discard},
+	};
+	return FromName(name, table, op);
+}
+
+bool IndexFormatFromString(const std::string& name, WGPUIndexFormat* format) {
+	static const std::vector<std::pair<const char*, WGPUIndexFormat>> table = {
+		{"uint16", WGPUIndexFormat_Uint16},
+		{"uint32", WGPUIndexFormat_Uint32},
+	};
+	return FromName(name, table, format);
+}
+
+bool VertexFormatFromString(const std::string& name, WGPUVertexFormat* format) {
+	static const std::vector<std::pair<const char*, WGPUVertexFormat>> table = {
+		{"uint8", WGPUVertexFormat_Uint8},
+		{"uint8x2", WGPUVertexFormat_Uint8x2},
+		{"uint8x4", WGPUVertexFormat_Uint8x4},
+		{"sint8", WGPUVertexFormat_Sint8},
+		{"sint8x2", WGPUVertexFormat_Sint8x2},
+		{"sint8x4", WGPUVertexFormat_Sint8x4},
+		{"unorm8", WGPUVertexFormat_Unorm8},
+		{"unorm8x2", WGPUVertexFormat_Unorm8x2},
+		{"unorm8x4", WGPUVertexFormat_Unorm8x4},
+		{"snorm8", WGPUVertexFormat_Snorm8},
+		{"snorm8x2", WGPUVertexFormat_Snorm8x2},
+		{"snorm8x4", WGPUVertexFormat_Snorm8x4},
+		{"uint16", WGPUVertexFormat_Uint16},
+		{"uint16x2", WGPUVertexFormat_Uint16x2},
+		{"uint16x4", WGPUVertexFormat_Uint16x4},
+		{"sint16", WGPUVertexFormat_Sint16},
+		{"sint16x2", WGPUVertexFormat_Sint16x2},
+		{"sint16x4", WGPUVertexFormat_Sint16x4},
+		{"unorm16", WGPUVertexFormat_Unorm16},
+		{"unorm16x2", WGPUVertexFormat_Unorm16x2},
+		{"unorm16x4", WGPUVertexFormat_Unorm16x4},
+		{"snorm16", WGPUVertexFormat_Snorm16},
+		{"snorm16x2", WGPUVertexFormat_Snorm16x2},
+		{"snorm16x4", WGPUVertexFormat_Snorm16x4},
+		{"float16", WGPUVertexFormat_Float16},
+		{"float16x2", WGPUVertexFormat_Float16x2},
+		{"float16x4", WGPUVertexFormat_Float16x4},
+		{"float32", WGPUVertexFormat_Float32},
+		{"float32x2", WGPUVertexFormat_Float32x2},
+		{"float32x3", WGPUVertexFormat_Float32x3},
+		{"float32x4", WGPUVertexFormat_Float32x4},
+		{"uint32", WGPUVertexFormat_Uint32},
+		{"uint32x2", WGPUVertexFormat_Uint32x2},
+		{"uint32x3", WGPUVertexFormat_Uint32x3},
+		{"uint32x4", WGPUVertexFormat_Uint32x4},
+		{"sint32", WGPUVertexFormat_Sint32},
+		{"sint32x2", WGPUVertexFormat_Sint32x2},
+		{"sint32x3", WGPUVertexFormat_Sint32x3},
+		{"sint32x4", WGPUVertexFormat_Sint32x4},
+		{"unorm10-10-10-2", WGPUVertexFormat_Unorm10_10_10_2},
+		{"unorm8x4-bgra", WGPUVertexFormat_Unorm8x4BGRA},
+		{"snorm10-10-10-2", WGPUVertexFormat_Snorm10_10_10_2},
+	};
+	return FromName(name, table, format);
+}
+
+bool VertexStepModeFromString(const std::string& name, WGPUVertexStepMode* mode) {
+	static const std::vector<std::pair<const char*, WGPUVertexStepMode>> table = {
+		{"vertex", WGPUVertexStepMode_Vertex},
+		{"instance", WGPUVertexStepMode_Instance},
+	};
+	return FromName(name, table, mode);
+}
+
+bool BufferBindingTypeFromString(const std::string& name, WGPUBufferBindingType* type) {
+	static const std::vector<std::pair<const char*, WGPUBufferBindingType>> table = {
+		{"uniform", WGPUBufferBindingType_Uniform},
+		{"storage", WGPUBufferBindingType_Storage},
+		{"read-only-storage", WGPUBufferBindingType_ReadOnlyStorage},
+	};
+	return FromName(name, table, type);
+}
+
+bool SamplerBindingTypeFromString(const std::string& name, WGPUSamplerBindingType* type) {
+	static const std::vector<std::pair<const char*, WGPUSamplerBindingType>> table = {
+		{"filtering", WGPUSamplerBindingType_Filtering},
+		{"non-filtering", WGPUSamplerBindingType_NonFiltering},
+		{"comparison", WGPUSamplerBindingType_Comparison},
+	};
+	return FromName(name, table, type);
+}
+
+bool TextureSampleTypeFromString(const std::string& name, WGPUTextureSampleType* type) {
+	static const std::vector<std::pair<const char*, WGPUTextureSampleType>> table = {
+		{"float", WGPUTextureSampleType_Float},
+		{"unfilterable-float", WGPUTextureSampleType_UnfilterableFloat},
+		{"depth", WGPUTextureSampleType_Depth},
+		{"sint", WGPUTextureSampleType_Sint},
+		{"uint", WGPUTextureSampleType_Uint},
+	};
+	return FromName(name, table, type);
+}
+
+bool StorageTextureAccessFromString(const std::string& name, WGPUStorageTextureAccess* access) {
+	static const std::vector<std::pair<const char*, WGPUStorageTextureAccess>> table = {
+		{"write-only", WGPUStorageTextureAccess_WriteOnly},
+		{"read-only", WGPUStorageTextureAccess_ReadOnly},
+		{"read-write", WGPUStorageTextureAccess_ReadWrite},
+	};
+	return FromName(name, table, access);
+}
+
+bool TextureAspectFromString(const std::string& name, WGPUTextureAspect* aspect) {
+	static const std::vector<std::pair<const char*, WGPUTextureAspect>> table = {
+		{"all", WGPUTextureAspect_All},
+		{"stencil-only", WGPUTextureAspect_StencilOnly},
+		{"depth-only", WGPUTextureAspect_DepthOnly},
+	};
+	return FromName(name, table, aspect);
+}
+
 Bridge::Bridge(Platform& platform) : platform_(platform) {}
 
 Bridge::~Bridge() {
@@ -537,27 +919,16 @@ bool Bridge::Initialize(std::string* error) {
 		if (error != nullptr) *error = "wgpuCreateInstance returned null";
 		return false;
 	}
-	try {
-		pump_ = std::thread([this] { PumpLoop(); });
-	} catch (const std::exception& failure) {
-		wgpuInstanceRelease(instance_);
-		instance_ = nullptr;
-		if (error != nullptr) *error = std::string("cannot start the WebGPU event pump: ") + failure.what();
-		return false;
-	}
 	return true;
 }
 
 void Bridge::Stop() {
-	{
-		std::lock_guard<std::mutex> lock(pump_mutex_);
-		if (stopping_) return;
-		stopping_ = true;
-	}
-	pump_cv_.notify_all();
-	if (pump_.joinable()) {
-		if (pump_.get_id() != std::this_thread::get_id()) pump_.join();
-	}
+	if (instance_ == nullptr) return;
+	wgpuInstanceProcessEvents(instance_);
+}
+
+void Bridge::ProcessEvents() {
+	if (instance_ != nullptr) wgpuInstanceProcessEvents(instance_);
 }
 
 void Bridge::KeepAlive(std::shared_ptr<void> box) {
@@ -566,17 +937,22 @@ void Bridge::KeepAlive(std::shared_ptr<void> box) {
 	boxes_.push_back(std::move(box));
 }
 
-void Bridge::PumpLoop() {
-	while (true) {
-		{
-			std::lock_guard<std::mutex> lock(pump_mutex_);
-			if (stopping_) return;
-		}
-		wgpuInstanceProcessEvents(instance_);
-		std::unique_lock<std::mutex> lock(pump_mutex_);
-		if (stopping_) return;
-		pump_cv_.wait_for(lock, std::chrono::milliseconds(4), [this] { return stopping_; });
+void Bridge::MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas) {
+	if (!canvas) return;
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	pending_present_ = canvas;
+}
+
+bool Bridge::PresentCanvasTexture(std::string* error) {
+	if (error != nullptr) error->clear();
+	std::shared_ptr<CanvasContext> canvas;
+	{
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		canvas = pending_present_.lock();
+		pending_present_.reset();
 	}
+	if (!canvas) return true;
+	return canvas->PresentSurface(error);
 }
 
 WGPUSurface Bridge::EnsureSurface() {
@@ -841,9 +1217,7 @@ void Device::CreateRenderPipelineAsync(
 		WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = &RenderPipelineCallback;
-	auto* request = new PipelineRequest{
-		shared_from_this(), storage, descriptor.vertex_module, descriptor.fragment_module,
-		std::move(done)};
+	auto* request = new PipelineRequest{shared_from_this(), storage, std::move(done)};
 	callback.userdata1 = request;
 	wgpuDeviceCreateRenderPipelineAsync(handle_, &storage->descriptor, callback);
 }
@@ -865,6 +1239,291 @@ void Device::WriteBuffer(
 		return;
 	}
 	wgpuQueueWriteBuffer(queue_, buffer->handle(), buffer_offset, data, size);
+}
+
+std::shared_ptr<BindGroupLayout> Device::CreateBindGroupLayout(
+	const BindGroupLayoutDesc& descriptor, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	std::vector<WGPUBindGroupLayoutEntry> entries;
+	entries.reserve(descriptor.entries.size());
+	for (const BindGroupLayoutEntryDesc& source : descriptor.entries) {
+		WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+		entry.binding = source.binding;
+		entry.visibility = source.visibility;
+		entry.bindingArraySize = source.binding_array_size;
+		if (source.has_buffer) entry.buffer = source.buffer;
+		if (source.has_sampler) entry.sampler = source.sampler;
+		if (source.has_texture) entry.texture = source.texture;
+		if (source.has_storage_texture) entry.storageTexture = source.storage_texture;
+		entries.push_back(entry);
+	}
+	WGPUBindGroupLayoutDescriptor raw = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+	raw.label = ToStringView(descriptor.label);
+	raw.entryCount = entries.size();
+	raw.entries = entries.empty() ? nullptr : entries.data();
+	WGPUBindGroupLayout layout = wgpuDeviceCreateBindGroupLayout(handle_, &raw);
+	if (layout == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreateBindGroupLayout returned null";
+		return nullptr;
+	}
+	return std::make_shared<BindGroupLayout>(shared_from_this(), layout, descriptor.label);
+}
+
+std::shared_ptr<PipelineLayout> Device::CreatePipelineLayout(
+	const PipelineLayoutDesc& descriptor, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	std::vector<WGPUBindGroupLayout> layouts;
+	layouts.reserve(descriptor.layouts.size());
+	for (const auto& layout : descriptor.layouts) {
+		if (!layout || layout->handle() == nullptr) {
+			if (error != nullptr) *error = "a pipeline layout needs bind group layouts";
+			return nullptr;
+		}
+		layouts.push_back(layout->handle());
+	}
+	WGPUPipelineLayoutDescriptor raw = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+	raw.label = ToStringView(descriptor.label);
+	raw.bindGroupLayoutCount = layouts.size();
+	raw.bindGroupLayouts = layouts.empty() ? nullptr : layouts.data();
+	WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(handle_, &raw);
+	if (layout == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreatePipelineLayout returned null";
+		return nullptr;
+	}
+	return std::make_shared<PipelineLayout>(
+		shared_from_this(), layout, descriptor.label, descriptor.layouts);
+}
+
+std::shared_ptr<Sampler> Device::CreateSampler(
+	const SamplerDesc& descriptor, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	WGPUSamplerDescriptor raw = WGPU_SAMPLER_DESCRIPTOR_INIT;
+	raw.label = ToStringView(descriptor.label);
+	raw.addressModeU = descriptor.address_mode_u;
+	raw.addressModeV = descriptor.address_mode_v;
+	raw.addressModeW = descriptor.address_mode_w;
+	raw.magFilter = descriptor.mag_filter;
+	raw.minFilter = descriptor.min_filter;
+	raw.mipmapFilter = descriptor.mipmap_filter;
+	raw.lodMinClamp = descriptor.lod_min_clamp;
+	raw.lodMaxClamp = descriptor.lod_max_clamp;
+	raw.compare = descriptor.compare;
+	raw.maxAnisotropy = descriptor.max_anisotropy;
+	WGPUSampler sampler = wgpuDeviceCreateSampler(handle_, &raw);
+	if (sampler == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreateSampler returned null";
+		return nullptr;
+	}
+	return std::make_shared<Sampler>(shared_from_this(), sampler, descriptor.label);
+}
+
+std::shared_ptr<BindGroup> Device::CreateBindGroup(
+	const BindGroupDesc& descriptor, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	if (!descriptor.layout || descriptor.layout->handle() == nullptr) {
+		if (error != nullptr) *error = "a bind group needs a layout";
+		return nullptr;
+	}
+	std::vector<WGPUBindGroupEntry> entries;
+	entries.reserve(descriptor.entries.size());
+	for (const BindGroupEntryDesc& source : descriptor.entries) {
+		WGPUBindGroupEntry entry = WGPU_BIND_GROUP_ENTRY_INIT;
+		entry.binding = source.binding;
+		switch (source.kind) {
+		case BindGroupEntryDesc::ResourceKind::Buffer:
+			if (!source.buffer || source.buffer->handle() == nullptr) {
+				if (error != nullptr) *error = "a bind group buffer is not valid";
+				return nullptr;
+			}
+			entry.buffer = source.buffer->handle();
+			entry.offset = source.offset;
+			entry.size = source.size;
+			break;
+		case BindGroupEntryDesc::ResourceKind::Sampler:
+			if (!source.sampler || source.sampler->handle() == nullptr) {
+				if (error != nullptr) *error = "a bind group sampler is not valid";
+				return nullptr;
+			}
+			entry.sampler = source.sampler->handle();
+			break;
+		case BindGroupEntryDesc::ResourceKind::TextureView:
+			if (!source.view || source.view->handle() == nullptr) {
+				if (error != nullptr) *error = "a bind group texture view is not valid";
+				return nullptr;
+			}
+			entry.textureView = source.view->handle();
+			break;
+		default:
+			if (error != nullptr) *error = "a bind group entry has no resource";
+			return nullptr;
+		}
+		entries.push_back(entry);
+	}
+	WGPUBindGroupDescriptor raw = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+	raw.label = ToStringView(descriptor.label);
+	raw.layout = descriptor.layout->handle();
+	raw.entryCount = entries.size();
+	raw.entries = entries.empty() ? nullptr : entries.data();
+	WGPUBindGroup group = wgpuDeviceCreateBindGroup(handle_, &raw);
+	if (group == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreateBindGroup returned null";
+		return nullptr;
+	}
+	return std::make_shared<BindGroup>(shared_from_this(), group, descriptor.label);
+}
+
+std::shared_ptr<ComputePipeline> Device::CreateComputePipeline(
+	const ComputePipelineDesc& descriptor, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	if (!descriptor.module) {
+		if (error != nullptr) *error = "a compute pipeline needs a shader module";
+		return nullptr;
+	}
+	ComputePipelineStorage storage;
+	FillComputePipelineStorage(descriptor, &storage);
+	WGPUComputePipeline pipeline = wgpuDeviceCreateComputePipeline(handle_, &storage.descriptor);
+	if (pipeline == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreateComputePipeline returned null";
+		return nullptr;
+	}
+	return std::make_shared<ComputePipeline>(shared_from_this(), pipeline, descriptor.label);
+}
+
+void Device::CreateComputePipelineAsync(
+	const ComputePipelineDesc& descriptor,
+	std::function<void(
+		std::shared_ptr<ComputePipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
+		done) {
+	if (handle_ == nullptr || !descriptor.module) {
+		if (done) {
+			done(
+				nullptr, WGPUCreatePipelineAsyncStatus_ValidationError,
+				handle_ == nullptr ? "the device is released"
+								   : "a compute pipeline needs a shader module");
+		}
+		return;
+	}
+	auto storage = std::make_shared<ComputePipelineStorage>();
+	FillComputePipelineStorage(descriptor, storage.get());
+	WGPUCreateComputePipelineAsyncCallbackInfo callback =
+		WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.callback = &ComputePipelineCallback;
+	auto* request = new ComputePipelineRequest{shared_from_this(), storage, std::move(done)};
+	callback.userdata1 = request;
+	wgpuDeviceCreateComputePipelineAsync(handle_, &storage->descriptor, callback);
+}
+
+std::shared_ptr<CommandEncoder> Device::CreateCommandEncoder(
+	const std::string& label, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return nullptr;
+	}
+	WGPUCommandEncoderDescriptor descriptor = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+	descriptor.label = ToStringView(label);
+	WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(handle_, &descriptor);
+	if (encoder == nullptr) {
+		if (error != nullptr) *error = "wgpuDeviceCreateCommandEncoder returned null";
+		return nullptr;
+	}
+	return std::make_shared<CommandEncoder>(shared_from_this(), encoder, label);
+}
+
+void Device::WriteTexture(
+	const std::shared_ptr<Texture>& texture, const TexelCopyTextureInfoDesc& destination,
+	const uint8_t* data, size_t size, const TexelCopyBufferLayoutDesc& data_layout,
+	const Extent3DDesc& write_size, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || queue_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	if (!texture || texture->handle() == nullptr) {
+		if (error != nullptr) *error = "the texture is not valid";
+		return;
+	}
+	WGPUTexelCopyTextureInfo raw_destination = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+	raw_destination.texture = texture->handle();
+	raw_destination.mipLevel = destination.mip_level;
+	raw_destination.origin = WGPUOrigin3D{
+		destination.origin_x, destination.origin_y, destination.origin_z};
+	raw_destination.aspect = destination.aspect == WGPUTextureAspect_Undefined
+		? WGPUTextureAspect_All
+		: destination.aspect;
+	WGPUTexelCopyBufferLayout raw_layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+	raw_layout.offset = data_layout.offset;
+	raw_layout.bytesPerRow = data_layout.bytes_per_row;
+	raw_layout.rowsPerImage = data_layout.rows_per_image;
+	WGPUExtent3D raw_size = WGPUExtent3D{
+		write_size.width, write_size.height, write_size.depth_or_array_layers};
+	wgpuQueueWriteTexture(queue_, &raw_destination, data, size, &raw_layout, &raw_size);
+}
+
+void Device::Submit(
+	const std::vector<std::shared_ptr<CommandBuffer>>& commands, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || queue_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	std::vector<WGPUCommandBuffer> handles;
+	handles.reserve(commands.size());
+	for (const auto& command : commands) {
+		if (!command || command->handle() == nullptr) {
+			if (error != nullptr) *error = "a submitted command buffer is not valid";
+			return;
+		}
+		handles.push_back(command->handle());
+	}
+	wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
+	if (bridge_ && !bridge_->PresentCanvasTexture(error)) return;
+}
+
+void Device::PushErrorScope(WGPUErrorFilter filter, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	wgpuDevicePushErrorScope(handle_, filter);
+}
+
+void Device::PopErrorScope(
+	std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done,
+	std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	WGPUPopErrorScopeCallbackInfo callback = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.callback = &PopErrorScopeCallback;
+	auto* request = new ErrorScopeRequest{std::move(done)};
+	callback.userdata1 = request;
+	wgpuDevicePopErrorScope(handle_, callback);
 }
 
 Buffer::Buffer(
@@ -1241,6 +1900,7 @@ std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 		descriptor.sample_count = 1;
 		descriptor.mip_level_count = 1;
 		descriptor.dimension = WGPUTextureDimension_2D;
+		bridge_->MarkCanvasTextureAcquired(shared_from_this());
 		return std::make_shared<Texture>(device_, surface_texture.texture, descriptor);
 	}
 	if (!offscreen_) {
@@ -1248,6 +1908,22 @@ std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 		return nullptr;
 	}
 	return offscreen_;
+}
+
+bool CanvasContext::PresentSurface(std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!surface_configured_ || !bridge_) return true;
+	WGPUSurface surface = bridge_->surface();
+	if (surface == nullptr) return true;
+	const WGPUStatus status = wgpuSurfacePresent(surface);
+	if (status != WGPUStatus_Success) {
+		if (error != nullptr) {
+			*error = "the platform surface could not present the canvas texture, status " +
+				std::to_string(static_cast<unsigned>(status));
+		}
+		return false;
+	}
+	return true;
 }
 
 ShaderModule::ShaderModule(
@@ -1270,6 +1946,533 @@ RenderPipeline::~RenderPipeline() {
 		wgpuRenderPipelineRelease(handle_);
 		handle_ = nullptr;
 	}
+}
+
+
+std::shared_ptr<BindGroupLayout> RenderPipeline::GetBindGroupLayout(
+	uint32_t index, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the pipeline is released";
+		return nullptr;
+	}
+	WGPUBindGroupLayout layout = wgpuRenderPipelineGetBindGroupLayout(handle_, index);
+	if (layout == nullptr) {
+		if (error != nullptr) *error = "the pipeline has no bind group layout at that index";
+		return nullptr;
+	}
+	return std::make_shared<BindGroupLayout>(device_, layout, std::string());
+}
+
+ComputePipeline::ComputePipeline(
+	std::shared_ptr<Device> device, WGPUComputePipeline handle, std::string label)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)) {}
+
+ComputePipeline::~ComputePipeline() {
+	if (handle_ != nullptr) {
+		wgpuComputePipelineRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+std::shared_ptr<BindGroupLayout> ComputePipeline::GetBindGroupLayout(
+	uint32_t index, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr) {
+		if (error != nullptr) *error = "the pipeline is released";
+		return nullptr;
+	}
+	WGPUBindGroupLayout layout = wgpuComputePipelineGetBindGroupLayout(handle_, index);
+	if (layout == nullptr) {
+		if (error != nullptr) *error = "the pipeline has no bind group layout at that index";
+		return nullptr;
+	}
+	return std::make_shared<BindGroupLayout>(device_, layout, std::string());
+}
+
+BindGroupLayout::BindGroupLayout(
+	std::shared_ptr<Device> device, WGPUBindGroupLayout handle, std::string label)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)) {}
+
+BindGroupLayout::~BindGroupLayout() {
+	if (handle_ != nullptr) {
+		wgpuBindGroupLayoutRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+PipelineLayout::PipelineLayout(
+	std::shared_ptr<Device> device, WGPUPipelineLayout handle, std::string label,
+	std::vector<std::shared_ptr<BindGroupLayout>> layouts)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)),
+	  layouts_(std::move(layouts)) {}
+
+PipelineLayout::~PipelineLayout() {
+	if (handle_ != nullptr) {
+		wgpuPipelineLayoutRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+Sampler::Sampler(std::shared_ptr<Device> device, WGPUSampler handle, std::string label)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)) {}
+
+Sampler::~Sampler() {
+	if (handle_ != nullptr) {
+		wgpuSamplerRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+BindGroup::BindGroup(std::shared_ptr<Device> device, WGPUBindGroup handle, std::string label)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)) {}
+
+BindGroup::~BindGroup() {
+	if (handle_ != nullptr) {
+		wgpuBindGroupRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+CommandBuffer::CommandBuffer(std::shared_ptr<Device> device, WGPUCommandBuffer handle)
+	: device_(std::move(device)), handle_(handle) {}
+
+CommandBuffer::~CommandBuffer() {
+	if (handle_ != nullptr) {
+		wgpuCommandBufferRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+RenderPassEncoder::RenderPassEncoder(
+	std::shared_ptr<Device> device, WGPURenderPassEncoder handle,
+	std::shared_ptr<CommandEncoder> encoder)
+	: device_(std::move(device)), encoder_(std::move(encoder)), handle_(handle) {}
+
+RenderPassEncoder::~RenderPassEncoder() {
+	if (handle_ != nullptr) {
+		if (!ended_) wgpuRenderPassEncoderEnd(handle_);
+		wgpuRenderPassEncoderRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+bool RenderPassEncoder::CheckOpen(std::string* error) const {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || ended_) {
+		if (error != nullptr) *error = "the render pass has ended";
+		return false;
+	}
+	return true;
+}
+
+bool RenderPassEncoder::SetPipeline(
+	const std::shared_ptr<RenderPipeline>& pipeline, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!pipeline || pipeline->handle() == nullptr) {
+		if (error != nullptr) *error = "the render pipeline is not valid";
+		return false;
+	}
+	wgpuRenderPassEncoderSetPipeline(handle_, pipeline->handle());
+	return true;
+}
+
+bool RenderPassEncoder::SetBindGroup(
+	uint32_t index, const std::shared_ptr<BindGroup>& group,
+	const std::vector<uint32_t>& dynamic_offsets, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (group && group->handle() == nullptr) {
+		if (error != nullptr) *error = "the bind group is not valid";
+		return false;
+	}
+	wgpuRenderPassEncoderSetBindGroup(
+		handle_, index, group ? group->handle() : nullptr, dynamic_offsets.size(),
+		dynamic_offsets.empty() ? nullptr : dynamic_offsets.data());
+	return true;
+}
+
+bool RenderPassEncoder::SetVertexBuffer(
+	uint32_t slot, const std::shared_ptr<Buffer>& buffer, uint64_t offset,
+	std::optional<uint64_t> size, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (buffer && buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "the vertex buffer is not valid";
+		return false;
+	}
+	wgpuRenderPassEncoderSetVertexBuffer(
+		handle_, slot, buffer ? buffer->handle() : nullptr, offset,
+		size.has_value() ? *size : WGPU_WHOLE_SIZE);
+	return true;
+}
+
+bool RenderPassEncoder::SetIndexBuffer(
+	const std::shared_ptr<Buffer>& buffer, WGPUIndexFormat format, uint64_t offset,
+	std::optional<uint64_t> size, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!buffer || buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "the index buffer is not valid";
+		return false;
+	}
+	wgpuRenderPassEncoderSetIndexBuffer(
+		handle_, buffer->handle(), format, offset,
+		size.has_value() ? *size : WGPU_WHOLE_SIZE);
+	return true;
+}
+
+bool RenderPassEncoder::Draw(
+	uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex,
+	uint32_t first_instance, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	wgpuRenderPassEncoderDraw(handle_, vertex_count, instance_count, first_vertex, first_instance);
+	return true;
+}
+
+bool RenderPassEncoder::DrawIndexed(
+	uint32_t index_count, uint32_t instance_count, uint32_t first_index, int32_t base_vertex,
+	uint32_t first_instance, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	wgpuRenderPassEncoderDrawIndexed(
+		handle_, index_count, instance_count, first_index, base_vertex, first_instance);
+	return true;
+}
+
+bool RenderPassEncoder::DrawIndirect(
+	const std::shared_ptr<Buffer>& buffer, uint64_t offset, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!buffer || buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "the indirect buffer is not valid";
+		return false;
+	}
+	wgpuRenderPassEncoderDrawIndirect(handle_, buffer->handle(), offset);
+	return true;
+}
+
+bool RenderPassEncoder::DrawIndexedIndirect(
+	const std::shared_ptr<Buffer>& buffer, uint64_t offset, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!buffer || buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "the indirect buffer is not valid";
+		return false;
+	}
+	wgpuRenderPassEncoderDrawIndexedIndirect(handle_, buffer->handle(), offset);
+	return true;
+}
+
+bool RenderPassEncoder::SetViewport(
+	float x, float y, float width, float height, float min_depth, float max_depth,
+	std::string* error) {
+	if (!CheckOpen(error)) return false;
+	wgpuRenderPassEncoderSetViewport(handle_, x, y, width, height, min_depth, max_depth);
+	return true;
+}
+
+bool RenderPassEncoder::SetScissorRect(
+	uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	wgpuRenderPassEncoderSetScissorRect(handle_, x, y, width, height);
+	return true;
+}
+
+bool RenderPassEncoder::SetBlendConstant(
+	double r, double g, double b, double a, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	WGPUColor color{r, g, b, a};
+	wgpuRenderPassEncoderSetBlendConstant(handle_, &color);
+	return true;
+}
+
+bool RenderPassEncoder::SetStencilReference(uint32_t reference, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	wgpuRenderPassEncoderSetStencilReference(handle_, reference);
+	return true;
+}
+
+void RenderPassEncoder::End() {
+	if (handle_ == nullptr || ended_) return;
+	wgpuRenderPassEncoderEnd(handle_);
+	wgpuRenderPassEncoderRelease(handle_);
+	handle_ = nullptr;
+	ended_ = true;
+}
+
+ComputePassEncoder::ComputePassEncoder(
+	std::shared_ptr<Device> device, WGPUComputePassEncoder handle,
+	std::shared_ptr<CommandEncoder> encoder)
+	: device_(std::move(device)), encoder_(std::move(encoder)), handle_(handle) {}
+
+ComputePassEncoder::~ComputePassEncoder() {
+	if (handle_ != nullptr) {
+		if (!ended_) wgpuComputePassEncoderEnd(handle_);
+		wgpuComputePassEncoderRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+bool ComputePassEncoder::CheckOpen(std::string* error) const {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || ended_) {
+		if (error != nullptr) *error = "the compute pass has ended";
+		return false;
+	}
+	return true;
+}
+
+bool ComputePassEncoder::SetPipeline(
+	const std::shared_ptr<ComputePipeline>& pipeline, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!pipeline || pipeline->handle() == nullptr) {
+		if (error != nullptr) *error = "the compute pipeline is not valid";
+		return false;
+	}
+	wgpuComputePassEncoderSetPipeline(handle_, pipeline->handle());
+	return true;
+}
+
+bool ComputePassEncoder::SetBindGroup(
+	uint32_t index, const std::shared_ptr<BindGroup>& group,
+	const std::vector<uint32_t>& dynamic_offsets, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (group && group->handle() == nullptr) {
+		if (error != nullptr) *error = "the bind group is not valid";
+		return false;
+	}
+	wgpuComputePassEncoderSetBindGroup(
+		handle_, index, group ? group->handle() : nullptr, dynamic_offsets.size(),
+		dynamic_offsets.empty() ? nullptr : dynamic_offsets.data());
+	return true;
+}
+
+bool ComputePassEncoder::DispatchWorkgroups(
+	uint32_t x, uint32_t y, uint32_t z, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	wgpuComputePassEncoderDispatchWorkgroups(handle_, x, y, z);
+	return true;
+}
+
+bool ComputePassEncoder::DispatchWorkgroupsIndirect(
+	const std::shared_ptr<Buffer>& buffer, uint64_t offset, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!buffer || buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "the indirect buffer is not valid";
+		return false;
+	}
+	wgpuComputePassEncoderDispatchWorkgroupsIndirect(handle_, buffer->handle(), offset);
+	return true;
+}
+
+void ComputePassEncoder::End() {
+	if (handle_ == nullptr || ended_) return;
+	wgpuComputePassEncoderEnd(handle_);
+	wgpuComputePassEncoderRelease(handle_);
+	handle_ = nullptr;
+	ended_ = true;
+}
+
+namespace {
+
+WGPUTexelCopyTextureInfo CopyTextureInfo(const TexelCopyTextureInfoDesc& source) {
+	WGPUTexelCopyTextureInfo raw = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+	if (source.texture) raw.texture = source.texture->handle();
+	raw.mipLevel = source.mip_level;
+	raw.origin = WGPUOrigin3D{source.origin_x, source.origin_y, source.origin_z};
+	raw.aspect = source.aspect == WGPUTextureAspect_Undefined ? WGPUTextureAspect_All
+															   : source.aspect;
+	return raw;
+}
+
+WGPUTexelCopyBufferInfo CopyBufferInfo(const TexelCopyBufferInfoDesc& source) {
+	WGPUTexelCopyBufferInfo raw = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+	if (source.buffer) raw.buffer = source.buffer->handle();
+	raw.layout.offset = source.layout.offset;
+	raw.layout.bytesPerRow = source.layout.bytes_per_row;
+	raw.layout.rowsPerImage = source.layout.rows_per_image;
+	return raw;
+}
+
+WGPUExtent3D CopyExtent(const Extent3DDesc& extent) {
+	return WGPUExtent3D{
+		extent.width, extent.height, extent.depth_or_array_layers};
+}
+
+} // namespace
+
+CommandEncoder::CommandEncoder(
+	std::shared_ptr<Device> device, WGPUCommandEncoder handle, std::string label)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)) {}
+
+CommandEncoder::~CommandEncoder() {
+	if (handle_ != nullptr) {
+		wgpuCommandEncoderRelease(handle_);
+		handle_ = nullptr;
+	}
+}
+
+bool CommandEncoder::CheckOpen(std::string* error) const {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || finished_) {
+		if (error != nullptr) *error = "the command encoder is finished";
+		return false;
+	}
+	return true;
+}
+
+std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
+	const RenderPassDesc& descriptor, std::string* error) {
+	if (!CheckOpen(error)) return nullptr;
+	std::vector<WGPURenderPassColorAttachment> colors;
+	colors.reserve(descriptor.color_attachments.size());
+	for (const RenderPassColorAttachmentDesc& source : descriptor.color_attachments) {
+		if (source.view && source.view->handle() == nullptr) {
+			if (error != nullptr) *error = "a color attachment view is not valid";
+			return nullptr;
+		}
+		if (source.resolve_target && source.resolve_target->handle() == nullptr) {
+			if (error != nullptr) *error = "a resolve target view is not valid";
+			return nullptr;
+		}
+		WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+		attachment.view = source.view ? source.view->handle() : nullptr;
+		attachment.resolveTarget =
+			source.resolve_target ? source.resolve_target->handle() : nullptr;
+		attachment.loadOp = source.load_op;
+		attachment.storeOp = source.store_op;
+		attachment.clearValue = WGPUColor{
+			source.clear_r, source.clear_g, source.clear_b, source.clear_a};
+		attachment.depthSlice = source.depth_slice;
+		colors.push_back(attachment);
+	}
+	WGPURenderPassDepthStencilAttachment depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+	if (descriptor.depth_stencil.has_value()) {
+		const RenderPassDepthStencilAttachmentDesc& source = *descriptor.depth_stencil;
+		if (!source.view || source.view->handle() == nullptr) {
+			if (error != nullptr) *error = "the depth attachment view is not valid";
+			return nullptr;
+		}
+		depth.view = source.view->handle();
+		depth.depthLoadOp = source.depth_load_op;
+		depth.depthStoreOp = source.depth_store_op;
+		depth.depthClearValue = source.depth_clear_value;
+		depth.depthReadOnly = source.depth_read_only ? WGPU_TRUE : WGPU_FALSE;
+		depth.stencilLoadOp = source.stencil_load_op;
+		depth.stencilStoreOp = source.stencil_store_op;
+		depth.stencilClearValue = source.stencil_clear_value;
+		depth.stencilReadOnly = source.stencil_read_only ? WGPU_TRUE : WGPU_FALSE;
+	}
+	WGPURenderPassDescriptor raw = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+	raw.label = ToStringView(descriptor.label);
+	raw.colorAttachmentCount = colors.size();
+	raw.colorAttachments = colors.empty() ? nullptr : colors.data();
+	raw.depthStencilAttachment =
+		descriptor.depth_stencil.has_value() ? &depth : nullptr;
+	WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(handle_, &raw);
+	if (pass == nullptr) {
+		if (error != nullptr) *error = "wgpuCommandEncoderBeginRenderPass returned null";
+		return nullptr;
+	}
+	return std::make_shared<RenderPassEncoder>(device_, pass, shared_from_this());
+}
+
+std::shared_ptr<ComputePassEncoder> CommandEncoder::BeginComputePass(
+	const std::string& label, std::string* error) {
+	if (!CheckOpen(error)) return nullptr;
+	WGPUComputePassDescriptor descriptor = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+	descriptor.label = ToStringView(label);
+	WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(handle_, &descriptor);
+	if (pass == nullptr) {
+		if (error != nullptr) *error = "wgpuCommandEncoderBeginComputePass returned null";
+		return nullptr;
+	}
+	return std::make_shared<ComputePassEncoder>(device_, pass, shared_from_this());
+}
+
+bool CommandEncoder::CopyBufferToBuffer(
+	const std::shared_ptr<Buffer>& source, uint64_t source_offset,
+	const std::shared_ptr<Buffer>& destination, uint64_t destination_offset, uint64_t size,
+	std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!source || source->handle() == nullptr || !destination ||
+		destination->handle() == nullptr) {
+		if (error != nullptr) *error = "a copied buffer is not valid";
+		return false;
+	}
+	wgpuCommandEncoderCopyBufferToBuffer(
+		handle_, source->handle(), source_offset, destination->handle(), destination_offset, size);
+	return true;
+}
+
+bool CommandEncoder::CopyBufferToTexture(
+	const TexelCopyBufferInfoDesc& source, const TexelCopyTextureInfoDesc& destination,
+	const Extent3DDesc& copy_size, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!source.buffer || source.buffer->handle() == nullptr || !destination.texture ||
+		destination.texture->handle() == nullptr) {
+		if (error != nullptr) *error = "a texture copy source or destination is not valid";
+		return false;
+	}
+	WGPUTexelCopyBufferInfo raw_source = CopyBufferInfo(source);
+	WGPUTexelCopyTextureInfo raw_destination = CopyTextureInfo(destination);
+	WGPUExtent3D raw_size = CopyExtent(copy_size);
+	wgpuCommandEncoderCopyBufferToTexture(handle_, &raw_source, &raw_destination, &raw_size);
+	return true;
+}
+
+bool CommandEncoder::CopyTextureToBuffer(
+	const TexelCopyTextureInfoDesc& source, const TexelCopyBufferInfoDesc& destination,
+	const Extent3DDesc& copy_size, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!source.texture || source.texture->handle() == nullptr || !destination.buffer ||
+		destination.buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "a texture copy source or destination is not valid";
+		return false;
+	}
+	WGPUTexelCopyTextureInfo raw_source = CopyTextureInfo(source);
+	WGPUTexelCopyBufferInfo raw_destination = CopyBufferInfo(destination);
+	WGPUExtent3D raw_size = CopyExtent(copy_size);
+	wgpuCommandEncoderCopyTextureToBuffer(handle_, &raw_source, &raw_destination, &raw_size);
+	return true;
+}
+
+bool CommandEncoder::CopyTextureToTexture(
+	const TexelCopyTextureInfoDesc& source, const TexelCopyTextureInfoDesc& destination,
+	const Extent3DDesc& copy_size, std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!source.texture || source.texture->handle() == nullptr || !destination.texture ||
+		destination.texture->handle() == nullptr) {
+		if (error != nullptr) *error = "a texture copy source or destination is not valid";
+		return false;
+	}
+	WGPUTexelCopyTextureInfo raw_source = CopyTextureInfo(source);
+	WGPUTexelCopyTextureInfo raw_destination = CopyTextureInfo(destination);
+	WGPUExtent3D raw_size = CopyExtent(copy_size);
+	wgpuCommandEncoderCopyTextureToTexture(handle_, &raw_source, &raw_destination, &raw_size);
+	return true;
+}
+
+bool CommandEncoder::ClearBuffer(
+	const std::shared_ptr<Buffer>& buffer, uint64_t offset, uint64_t size,
+	std::string* error) {
+	if (!CheckOpen(error)) return false;
+	if (!buffer || buffer->handle() == nullptr) {
+		if (error != nullptr) *error = "the cleared buffer is not valid";
+		return false;
+	}
+	wgpuCommandEncoderClearBuffer(handle_, buffer->handle(), offset, size);
+	return true;
+}
+
+std::shared_ptr<CommandBuffer> CommandEncoder::Finish(std::string* error) {
+	if (!CheckOpen(error)) return nullptr;
+	WGPUCommandBufferDescriptor descriptor = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+	descriptor.label = ToStringView(label_);
+	WGPUCommandBuffer command = wgpuCommandEncoderFinish(handle_, &descriptor);
+	if (command == nullptr) {
+		if (error != nullptr) *error = "wgpuCommandEncoderFinish returned null";
+		return nullptr;
+	}
+	wgpuCommandEncoderRelease(handle_);
+	handle_ = nullptr;
+	finished_ = true;
+	return std::make_shared<CommandBuffer>(device_, command);
 }
 
 } // namespace null3d::host::webgpu

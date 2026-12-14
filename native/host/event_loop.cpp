@@ -238,10 +238,34 @@ bool EventLoop::PopTask(std::function<void()>& task) {
 	return true;
 }
 
+void EventLoop::SetPoller(std::function<void()> poller, std::chrono::milliseconds interval) {
+	poller_ = std::move(poller);
+	if (poller_) {
+		poller_interval_ = interval.count() > 0 ? interval : std::chrono::milliseconds(1);
+		next_poll_ = std::chrono::steady_clock::now();
+	}
+}
+
 void EventLoop::RunLoop() {
 	for (;;) {
 		if (stopping_flag_.load(std::memory_order_acquire)) return;
 		if (RunDueTimer()) continue;
+		if (poller_ && std::chrono::steady_clock::now() >= next_poll_) {
+			next_poll_ = std::chrono::steady_clock::now() + poller_interval_;
+			try {
+				poller_();
+			} catch (const std::exception& failure) {
+				const std::string message =
+					std::string("event loop poller failed: ") + failure.what();
+				if (uncaught_handler_) uncaught_handler_(message);
+				else host_.Report(message.data(), message.size());
+			} catch (...) {
+				constexpr char message[] = "event loop poller failed";
+				if (uncaught_handler_) uncaught_handler_(message);
+				else host_.Report(message, sizeof(message) - 1);
+			}
+			continue;
+		}
 		std::function<void()> task;
 		if (PopTask(task)) {
 			try {
@@ -260,7 +284,13 @@ void EventLoop::RunLoop() {
 		}
 		std::unique_lock<std::mutex> lock(state_mutex_);
 		if (stopping_state_ || !tasks_.empty()) continue;
-		const auto deadline = NextTimerDeadline();
+		auto deadline = NextTimerDeadline();
+		if (poller_) {
+			if (deadline == std::chrono::steady_clock::time_point::max() ||
+				next_poll_ < deadline) {
+				deadline = next_poll_;
+			}
+		}
 		if (deadline != std::chrono::steady_clock::time_point::max()) {
 			state_condition_.wait_until(lock, deadline, [this] {
 				return stopping_state_ || !tasks_.empty();

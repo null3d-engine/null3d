@@ -4,7 +4,6 @@
 
 #include <webgpu/webgpu.h>
 
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -12,7 +11,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace null3d::host::webgpu {
@@ -70,24 +68,200 @@ struct TextureViewDescriptor {
 	std::optional<WGPUTextureUsage> usage;
 };
 
+struct BlendComponentDesc {
+	WGPUBlendOperation operation = WGPUBlendOperation_Add;
+	WGPUBlendFactor src_factor = WGPUBlendFactor_One;
+	WGPUBlendFactor dst_factor = WGPUBlendFactor_Zero;
+};
+
+struct BlendStateDesc {
+	BlendComponentDesc color;
+	BlendComponentDesc alpha;
+};
+
 struct ColorTarget {
 	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	bool has_blend = false;
+	BlendStateDesc blend{};
 	WGPUColorWriteMask write_mask = WGPUColorWriteMask_All;
+};
+
+struct ConstantEntryDesc {
+	std::string key;
+	double value = 0;
+};
+
+struct VertexAttributeDesc {
+	WGPUVertexFormat format = WGPUVertexFormat_Force32;
+	uint64_t offset = 0;
+	uint32_t shader_location = 0;
+};
+
+struct VertexBufferLayoutDesc {
+	WGPUVertexStepMode step_mode = WGPUVertexStepMode_Vertex;
+	uint64_t array_stride = 0;
+	std::vector<VertexAttributeDesc> attributes;
+};
+
+struct DepthStencilDesc {
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	WGPUOptionalBool depth_write_enabled = WGPUOptionalBool_False;
+	WGPUCompareFunction depth_compare = WGPUCompareFunction_Always;
+	WGPUStencilFaceState stencil_front = {
+		WGPUCompareFunction_Always, WGPUStencilOperation_Keep, WGPUStencilOperation_Keep,
+		WGPUStencilOperation_Keep};
+	WGPUStencilFaceState stencil_back = {
+		WGPUCompareFunction_Always, WGPUStencilOperation_Keep, WGPUStencilOperation_Keep,
+		WGPUStencilOperation_Keep};
+	uint32_t stencil_read_mask = 0xffffffffu;
+	uint32_t stencil_write_mask = 0xffffffffu;
+	int32_t depth_bias = 0;
+	float depth_bias_slope_scale = 0;
+	float depth_bias_clamp = 0;
 };
 
 struct RenderPipelineDesc {
 	std::string label;
+	std::shared_ptr<class PipelineLayout> layout;
+	bool auto_layout = true;
 	std::shared_ptr<class ShaderModule> vertex_module;
 	std::string vertex_entry;
+	std::vector<ConstantEntryDesc> vertex_constants;
+	std::vector<VertexBufferLayoutDesc> vertex_buffers;
 	std::shared_ptr<class ShaderModule> fragment_module;
 	std::string fragment_entry;
+	std::vector<ConstantEntryDesc> fragment_constants;
 	std::vector<ColorTarget> targets;
 	WGPUPrimitiveTopology topology = WGPUPrimitiveTopology_TriangleList;
+	WGPUIndexFormat strip_index_format = WGPUIndexFormat_Undefined;
 	WGPUFrontFace front_face = WGPUFrontFace_CCW;
 	WGPUCullMode cull_mode = WGPUCullMode_None;
+	bool unclipped_depth = false;
+	bool has_depth_stencil = false;
+	DepthStencilDesc depth_stencil{};
 	uint32_t sample_count = 1;
 	uint32_t sample_mask = 0xffffffffu;
 	bool alpha_to_coverage = false;
+};
+
+struct ComputePipelineDesc {
+	std::string label;
+	std::shared_ptr<class PipelineLayout> layout;
+	bool auto_layout = true;
+	std::shared_ptr<class ShaderModule> module;
+	std::string entry_point;
+	std::vector<ConstantEntryDesc> constants;
+};
+
+struct BindGroupLayoutEntryDesc {
+	uint32_t binding = 0;
+	WGPUShaderStage visibility = WGPUShaderStage_None;
+	uint32_t binding_array_size = 0;
+	bool has_buffer = false;
+	WGPUBufferBindingLayout buffer = WGPU_BUFFER_BINDING_LAYOUT_INIT;
+	bool has_sampler = false;
+	WGPUSamplerBindingLayout sampler = WGPU_SAMPLER_BINDING_LAYOUT_INIT;
+	bool has_texture = false;
+	WGPUTextureBindingLayout texture = WGPU_TEXTURE_BINDING_LAYOUT_INIT;
+	bool has_storage_texture = false;
+	WGPUStorageTextureBindingLayout storage_texture = WGPU_STORAGE_TEXTURE_BINDING_LAYOUT_INIT;
+};
+
+struct BindGroupLayoutDesc {
+	std::string label;
+	std::vector<BindGroupLayoutEntryDesc> entries;
+};
+
+struct PipelineLayoutDesc {
+	std::string label;
+	std::vector<std::shared_ptr<class BindGroupLayout>> layouts;
+};
+
+struct SamplerDesc {
+	std::string label;
+	WGPUAddressMode address_mode_u = WGPUAddressMode_ClampToEdge;
+	WGPUAddressMode address_mode_v = WGPUAddressMode_ClampToEdge;
+	WGPUAddressMode address_mode_w = WGPUAddressMode_ClampToEdge;
+	WGPUFilterMode mag_filter = WGPUFilterMode_Nearest;
+	WGPUFilterMode min_filter = WGPUFilterMode_Nearest;
+	WGPUMipmapFilterMode mipmap_filter = WGPUMipmapFilterMode_Nearest;
+	float lod_min_clamp = 0;
+	float lod_max_clamp = 32;
+	WGPUCompareFunction compare = WGPUCompareFunction_Undefined;
+	uint16_t max_anisotropy = 1;
+};
+
+struct BindGroupEntryDesc {
+	enum class ResourceKind : uint8_t { None, Buffer, Sampler, TextureView };
+	uint32_t binding = 0;
+	ResourceKind kind = ResourceKind::None;
+	std::shared_ptr<class Buffer> buffer;
+	uint64_t offset = 0;
+	uint64_t size = WGPU_WHOLE_SIZE;
+	std::shared_ptr<class Sampler> sampler;
+	std::shared_ptr<class TextureView> view;
+};
+
+struct BindGroupDesc {
+	std::string label;
+	std::shared_ptr<class BindGroupLayout> layout;
+	std::vector<BindGroupEntryDesc> entries;
+};
+
+struct TexelCopyTextureInfoDesc {
+	std::shared_ptr<class Texture> texture;
+	uint32_t mip_level = 0;
+	uint32_t origin_x = 0;
+	uint32_t origin_y = 0;
+	uint32_t origin_z = 0;
+	WGPUTextureAspect aspect = WGPUTextureAspect_Undefined;
+};
+
+struct TexelCopyBufferLayoutDesc {
+	uint64_t offset = 0;
+	uint32_t bytes_per_row = WGPU_COPY_STRIDE_UNDEFINED;
+	uint32_t rows_per_image = WGPU_COPY_STRIDE_UNDEFINED;
+};
+
+struct TexelCopyBufferInfoDesc {
+	std::shared_ptr<class Buffer> buffer;
+	TexelCopyBufferLayoutDesc layout;
+};
+
+struct Extent3DDesc {
+	uint32_t width = 0;
+	uint32_t height = 0;
+	uint32_t depth_or_array_layers = 1;
+};
+
+struct RenderPassColorAttachmentDesc {
+	std::shared_ptr<class TextureView> view;
+	std::shared_ptr<class TextureView> resolve_target;
+	WGPULoadOp load_op = WGPULoadOp_Undefined;
+	WGPUStoreOp store_op = WGPUStoreOp_Undefined;
+	double clear_r = 0;
+	double clear_g = 0;
+	double clear_b = 0;
+	double clear_a = 0;
+	uint32_t depth_slice = WGPU_DEPTH_SLICE_UNDEFINED;
+};
+
+struct RenderPassDepthStencilAttachmentDesc {
+	std::shared_ptr<class TextureView> view;
+	WGPULoadOp depth_load_op = WGPULoadOp_Undefined;
+	WGPUStoreOp depth_store_op = WGPUStoreOp_Undefined;
+	float depth_clear_value = 1.0f;
+	bool depth_read_only = false;
+	WGPULoadOp stencil_load_op = WGPULoadOp_Undefined;
+	WGPUStoreOp stencil_store_op = WGPUStoreOp_Undefined;
+	uint32_t stencil_clear_value = 0;
+	bool stencil_read_only = false;
+};
+
+struct RenderPassDesc {
+	std::string label;
+	std::vector<RenderPassColorAttachmentDesc> color_attachments;
+	std::optional<RenderPassDepthStencilAttachmentDesc> depth_stencil;
 };
 
 const char* FeatureNameString(WGPUFeatureName feature);
@@ -106,6 +280,23 @@ const char* FrontFaceString(WGPUFrontFace face);
 bool FrontFaceFromString(const std::string& name, WGPUFrontFace* face);
 const char* CullModeString(WGPUCullMode mode);
 bool CullModeFromString(const std::string& name, WGPUCullMode* mode);
+bool AddressModeFromString(const std::string& name, WGPUAddressMode* mode);
+bool FilterModeFromString(const std::string& name, WGPUFilterMode* mode);
+bool MipmapFilterModeFromString(const std::string& name, WGPUMipmapFilterMode* mode);
+bool CompareFunctionFromString(const std::string& name, WGPUCompareFunction* function);
+bool BlendFactorFromString(const std::string& name, WGPUBlendFactor* factor);
+bool BlendOperationFromString(const std::string& name, WGPUBlendOperation* operation);
+bool StencilOperationFromString(const std::string& name, WGPUStencilOperation* operation);
+bool LoadOpFromString(const std::string& name, WGPULoadOp* op);
+bool StoreOpFromString(const std::string& name, WGPUStoreOp* op);
+bool IndexFormatFromString(const std::string& name, WGPUIndexFormat* format);
+bool VertexFormatFromString(const std::string& name, WGPUVertexFormat* format);
+bool VertexStepModeFromString(const std::string& name, WGPUVertexStepMode* mode);
+bool BufferBindingTypeFromString(const std::string& name, WGPUBufferBindingType* type);
+bool SamplerBindingTypeFromString(const std::string& name, WGPUSamplerBindingType* type);
+bool TextureSampleTypeFromString(const std::string& name, WGPUTextureSampleType* type);
+bool StorageTextureAccessFromString(const std::string& name, WGPUStorageTextureAccess* access);
+bool TextureAspectFromString(const std::string& name, WGPUTextureAspect* aspect);
 
 class Bridge;
 class Adapter;
@@ -115,6 +306,16 @@ class Texture;
 class TextureView;
 class ShaderModule;
 class RenderPipeline;
+class ComputePipeline;
+class BindGroupLayout;
+class PipelineLayout;
+class Sampler;
+class BindGroup;
+class CommandEncoder;
+class CommandBuffer;
+class RenderPassEncoder;
+class ComputePassEncoder;
+class CanvasContext;
 class Queue;
 
 // Owns the Dawn instance, the platform's surface and the event pump for one JavaScript context.
@@ -130,29 +331,28 @@ public:
 
 	bool Initialize(std::string* error);
 	void Stop();
+	void ProcessEvents();
 
 	Platform& platform() { return platform_; }
 	WGPUInstance instance() const { return instance_; }
 	WGPUSurface surface() const { return surface_; }
 	WGPUSurface EnsureSurface();
 	void KeepAlive(std::shared_ptr<void> box);
+	void MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas);
+	bool PresentCanvasTexture(std::string* error);
 
 	void RequestAdapter(
 		const AdapterOptions& options,
 		std::function<void(std::shared_ptr<Adapter>, std::string)> done);
 
 private:
-	void PumpLoop();
-
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
 	WGPUSurface surface_ = nullptr;
-	std::thread pump_;
-	std::mutex pump_mutex_;
-	std::condition_variable pump_cv_;
-	bool stopping_ = false;
 	std::mutex boxes_mutex_;
 	std::vector<std::shared_ptr<void>> boxes_;
+	std::mutex present_mutex_;
+	std::weak_ptr<CanvasContext> pending_present_;
 };
 
 class Adapter : public std::enable_shared_from_this<Adapter> {
@@ -220,9 +420,33 @@ public:
 		std::function<void(
 			std::shared_ptr<RenderPipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
 			done);
+	std::shared_ptr<BindGroupLayout> CreateBindGroupLayout(
+		const BindGroupLayoutDesc& descriptor, std::string* error);
+	std::shared_ptr<PipelineLayout> CreatePipelineLayout(
+		const PipelineLayoutDesc& descriptor, std::string* error);
+	std::shared_ptr<Sampler> CreateSampler(const SamplerDesc& descriptor, std::string* error);
+	std::shared_ptr<BindGroup> CreateBindGroup(const BindGroupDesc& descriptor, std::string* error);
+	std::shared_ptr<ComputePipeline> CreateComputePipeline(
+		const ComputePipelineDesc& descriptor, std::string* error);
+	void CreateComputePipelineAsync(
+		const ComputePipelineDesc& descriptor,
+		std::function<void(
+			std::shared_ptr<ComputePipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
+			done);
+	std::shared_ptr<CommandEncoder> CreateCommandEncoder(
+		const std::string& label, std::string* error);
 	void WriteBuffer(
 		const std::shared_ptr<Buffer>& buffer, uint64_t buffer_offset, const uint8_t* data,
 		size_t size, std::string* error);
+	void WriteTexture(
+		const std::shared_ptr<Texture>& texture, const TexelCopyTextureInfoDesc& destination,
+		const uint8_t* data, size_t size, const TexelCopyBufferLayoutDesc& data_layout,
+		const Extent3DDesc& write_size, std::string* error);
+	void Submit(const std::vector<std::shared_ptr<CommandBuffer>>& commands, std::string* error);
+	void PushErrorScope(WGPUErrorFilter filter, std::string* error);
+	void PopErrorScope(
+		std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done,
+		std::string* error);
 
 private:
 	std::shared_ptr<Bridge> bridge_;
@@ -328,7 +552,7 @@ private:
 // One WebGPU canvas context tied to the platform surface. Repeated calls return the same context.
 // On a platform with a native window it configures Dawn's surface; on the windowless host it owns
 // an offscreen texture of the configured size and format.
-class CanvasContext {
+class CanvasContext : public std::enable_shared_from_this<CanvasContext> {
 public:
 	explicit CanvasContext(std::shared_ptr<Bridge> bridge);
 	~CanvasContext();
@@ -345,6 +569,7 @@ public:
 		WGPUTextureUsage usage, std::string* error);
 	void Unconfigure();
 	std::shared_ptr<Texture> GetCurrentTexture(std::string* error);
+	bool PresentSurface(std::string* error);
 
 private:
 	bool ApplyConfiguration(std::string* error);
@@ -388,11 +613,239 @@ public:
 
 	WGPURenderPipeline handle() const { return handle_; }
 	const std::string& label() const { return label_; }
+	std::shared_ptr<BindGroupLayout> GetBindGroupLayout(uint32_t index, std::string* error);
 
 private:
 	std::shared_ptr<Device> device_;
 	WGPURenderPipeline handle_;
 	std::string label_;
+};
+
+class ComputePipeline {
+public:
+	ComputePipeline(std::shared_ptr<Device> device, WGPUComputePipeline handle, std::string label);
+	~ComputePipeline();
+
+	ComputePipeline(const ComputePipeline&) = delete;
+	ComputePipeline& operator=(const ComputePipeline&) = delete;
+
+	WGPUComputePipeline handle() const { return handle_; }
+	const std::string& label() const { return label_; }
+	std::shared_ptr<BindGroupLayout> GetBindGroupLayout(uint32_t index, std::string* error);
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUComputePipeline handle_;
+	std::string label_;
+};
+
+class BindGroupLayout {
+public:
+	BindGroupLayout(std::shared_ptr<Device> device, WGPUBindGroupLayout handle, std::string label);
+	~BindGroupLayout();
+
+	BindGroupLayout(const BindGroupLayout&) = delete;
+	BindGroupLayout& operator=(const BindGroupLayout&) = delete;
+
+	WGPUBindGroupLayout handle() const { return handle_; }
+	const std::string& label() const { return label_; }
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUBindGroupLayout handle_;
+	std::string label_;
+};
+
+class PipelineLayout {
+public:
+	PipelineLayout(
+		std::shared_ptr<Device> device, WGPUPipelineLayout handle, std::string label,
+		std::vector<std::shared_ptr<BindGroupLayout>> layouts);
+	~PipelineLayout();
+
+	PipelineLayout(const PipelineLayout&) = delete;
+	PipelineLayout& operator=(const PipelineLayout&) = delete;
+
+	WGPUPipelineLayout handle() const { return handle_; }
+	const std::string& label() const { return label_; }
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUPipelineLayout handle_;
+	std::string label_;
+	std::vector<std::shared_ptr<BindGroupLayout>> layouts_;
+};
+
+class Sampler {
+public:
+	Sampler(std::shared_ptr<Device> device, WGPUSampler handle, std::string label);
+	~Sampler();
+
+	Sampler(const Sampler&) = delete;
+	Sampler& operator=(const Sampler&) = delete;
+
+	WGPUSampler handle() const { return handle_; }
+	const std::string& label() const { return label_; }
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUSampler handle_;
+	std::string label_;
+};
+
+class BindGroup {
+public:
+	BindGroup(std::shared_ptr<Device> device, WGPUBindGroup handle, std::string label);
+	~BindGroup();
+
+	BindGroup(const BindGroup&) = delete;
+	BindGroup& operator=(const BindGroup&) = delete;
+
+	WGPUBindGroup handle() const { return handle_; }
+	const std::string& label() const { return label_; }
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUBindGroup handle_;
+	std::string label_;
+};
+
+class CommandBuffer {
+public:
+	CommandBuffer(std::shared_ptr<Device> device, WGPUCommandBuffer handle);
+	~CommandBuffer();
+
+	CommandBuffer(const CommandBuffer&) = delete;
+	CommandBuffer& operator=(const CommandBuffer&) = delete;
+
+	WGPUCommandBuffer handle() const { return handle_; }
+
+private:
+	std::shared_ptr<Device> device_;
+	WGPUCommandBuffer handle_;
+};
+
+class CommandEncoder;
+
+class RenderPassEncoder {
+public:
+	RenderPassEncoder(
+		std::shared_ptr<Device> device, WGPURenderPassEncoder handle,
+		std::shared_ptr<CommandEncoder> encoder);
+	~RenderPassEncoder();
+
+	RenderPassEncoder(const RenderPassEncoder&) = delete;
+	RenderPassEncoder& operator=(const RenderPassEncoder&) = delete;
+
+	bool SetPipeline(
+		const std::shared_ptr<RenderPipeline>& pipeline, std::string* error);
+	bool SetBindGroup(
+		uint32_t index, const std::shared_ptr<BindGroup>& group,
+		const std::vector<uint32_t>& dynamic_offsets, std::string* error);
+	bool SetVertexBuffer(
+		uint32_t slot, const std::shared_ptr<Buffer>& buffer, uint64_t offset,
+		std::optional<uint64_t> size, std::string* error);
+	bool SetIndexBuffer(
+		const std::shared_ptr<Buffer>& buffer, WGPUIndexFormat format, uint64_t offset,
+		std::optional<uint64_t> size, std::string* error);
+	bool Draw(
+		uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex,
+		uint32_t first_instance, std::string* error);
+	bool DrawIndexed(
+		uint32_t index_count, uint32_t instance_count, uint32_t first_index,
+		int32_t base_vertex, uint32_t first_instance, std::string* error);
+	bool DrawIndirect(
+		const std::shared_ptr<Buffer>& buffer, uint64_t offset, std::string* error);
+	bool DrawIndexedIndirect(
+		const std::shared_ptr<Buffer>& buffer, uint64_t offset, std::string* error);
+	bool SetViewport(
+		float x, float y, float width, float height, float min_depth, float max_depth,
+		std::string* error);
+	bool SetScissorRect(
+		uint32_t x, uint32_t y, uint32_t width, uint32_t height, std::string* error);
+	bool SetBlendConstant(double r, double g, double b, double a, std::string* error);
+	bool SetStencilReference(uint32_t reference, std::string* error);
+	void End();
+
+private:
+	bool CheckOpen(std::string* error) const;
+
+	std::shared_ptr<Device> device_;
+	std::shared_ptr<CommandEncoder> encoder_;
+	WGPURenderPassEncoder handle_;
+	bool ended_ = false;
+};
+
+class ComputePassEncoder {
+public:
+	ComputePassEncoder(
+		std::shared_ptr<Device> device, WGPUComputePassEncoder handle,
+		std::shared_ptr<CommandEncoder> encoder);
+	~ComputePassEncoder();
+
+	ComputePassEncoder(const ComputePassEncoder&) = delete;
+	ComputePassEncoder& operator=(const ComputePassEncoder&) = delete;
+
+	bool SetPipeline(
+		const std::shared_ptr<ComputePipeline>& pipeline, std::string* error);
+	bool SetBindGroup(
+		uint32_t index, const std::shared_ptr<BindGroup>& group,
+		const std::vector<uint32_t>& dynamic_offsets, std::string* error);
+	bool DispatchWorkgroups(
+		uint32_t x, uint32_t y, uint32_t z, std::string* error);
+	bool DispatchWorkgroupsIndirect(
+		const std::shared_ptr<Buffer>& buffer, uint64_t offset, std::string* error);
+	void End();
+
+private:
+	bool CheckOpen(std::string* error) const;
+
+	std::shared_ptr<Device> device_;
+	std::shared_ptr<CommandEncoder> encoder_;
+	WGPUComputePassEncoder handle_;
+	bool ended_ = false;
+};
+
+class CommandEncoder : public std::enable_shared_from_this<CommandEncoder> {
+public:
+	CommandEncoder(std::shared_ptr<Device> device, WGPUCommandEncoder handle, std::string label);
+	~CommandEncoder();
+
+	CommandEncoder(const CommandEncoder&) = delete;
+	CommandEncoder& operator=(const CommandEncoder&) = delete;
+
+	bool finished() const { return finished_; }
+	const std::string& label() const { return label_; }
+
+	std::shared_ptr<RenderPassEncoder> BeginRenderPass(
+		const RenderPassDesc& descriptor, std::string* error);
+	std::shared_ptr<ComputePassEncoder> BeginComputePass(
+		const std::string& label, std::string* error);
+	bool CopyBufferToBuffer(
+		const std::shared_ptr<Buffer>& source, uint64_t source_offset,
+		const std::shared_ptr<Buffer>& destination, uint64_t destination_offset, uint64_t size,
+		std::string* error);
+	bool CopyBufferToTexture(
+		const TexelCopyBufferInfoDesc& source, const TexelCopyTextureInfoDesc& destination,
+		const Extent3DDesc& copy_size, std::string* error);
+	bool CopyTextureToBuffer(
+		const TexelCopyTextureInfoDesc& source, const TexelCopyBufferInfoDesc& destination,
+		const Extent3DDesc& copy_size, std::string* error);
+	bool CopyTextureToTexture(
+		const TexelCopyTextureInfoDesc& source, const TexelCopyTextureInfoDesc& destination,
+		const Extent3DDesc& copy_size, std::string* error);
+	bool ClearBuffer(
+		const std::shared_ptr<Buffer>& buffer, uint64_t offset, uint64_t size,
+		std::string* error);
+	std::shared_ptr<CommandBuffer> Finish(std::string* error);
+
+private:
+	bool CheckOpen(std::string* error) const;
+
+	std::shared_ptr<Device> device_;
+	WGPUCommandEncoder handle_;
+	std::string label_;
+	bool finished_ = false;
 };
 
 } // namespace null3d::host::webgpu

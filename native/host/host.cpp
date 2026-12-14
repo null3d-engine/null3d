@@ -255,6 +255,9 @@ bool Host::Initialize(std::string* error) {
 		if (!InstallWebGpuHooks(loop, controls, webgpu_, &exception)) {
 			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
 		}
+		loop.SetPoller([this] {
+			if (webgpu_) webgpu_->ProcessEvents();
+		}, std::chrono::milliseconds(4));
 		if (!SetJsProperty(context, global, "__null3dHost", controls, &exception)) {
 			return fail("cannot bind the native host controls: " + JsExceptionText(context, exception));
 		}
@@ -286,6 +289,7 @@ void Host::RequestPlatformFrame() {
 
 void Host::CleanupMainJs() {
 	ShutdownWorkersOnMainThread();
+	if (main_loop_) main_loop_->SetPoller(nullptr, std::chrono::milliseconds(0));
 	if (webgpu_) webgpu_->Stop();
 	if (core_host_set_) {
 		const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);

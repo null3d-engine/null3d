@@ -95,6 +95,10 @@ public:
 	// Runs on the JavaScript thread before the context is released.
 	void SetCleanup(std::function<void()> cleanup) { cleanup_ = std::move(cleanup); }
 
+	// Runs a native poller on the JavaScript thread at the given interval while the loop waits.
+	// Call with an empty function to remove it.
+	void SetPoller(std::function<void()> poller, std::chrono::milliseconds interval);
+
 private:
 	struct Timer {
 		JSObjectRef callback = nullptr;
@@ -151,6 +155,9 @@ private:
 	uint64_t next_id_ = 1;
 	std::map<uint64_t, Timer> timers_;
 	std::map<uint64_t, JSObjectRef> frame_callbacks_;
+	std::function<void()> poller_;
+	std::chrono::milliseconds poller_interval_{4};
+	std::chrono::steady_clock::time_point next_poll_{};
 };
 
 } // namespace null3d::host
