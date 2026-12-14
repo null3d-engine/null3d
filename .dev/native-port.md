@@ -267,8 +267,11 @@ need one. A separate render thread is a later step, if the measured frame needs 
 
 Every native platform uses a pinned Dawn build: the `binaries-158.1.0` release of
 `react-native-skia` (revision `1716e88c`), which the spikes use. It has builds for Android, iOS,
-the iOS simulator and macOS. The build checks the SHA-256 of every archive, and keeps the archives
-in a shared cache.
+the iOS simulator and macOS. `tools/lib/native-dawn.ts` checks the SHA-256 of the headers archive
+and of each platform archive, keeps the archives in the shared cache under
+`~/Library/Caches/h2-dawn/binaries-158.1.0`, and extracts them under `target/native-dawn`. The
+macOS host links the static `libwebgpu_dawn.a` with Metal and its supporting frameworks; the
+Android host links the shared `libwebgpu_dawn.so`.
 
 ```sh
 rustup target add aarch64-linux-android
@@ -279,8 +282,9 @@ bun run build:native --android
   `libnull3d_native.so` for `arm64-v8a` with NDK 28.2.13676358, and checks its functions and its
   16 KB page alignment. An `x86_64` build uses the same crate and the `x86_64-linux-android` target.
   No command builds it yet.
-- The Android library holds `libnull3d_native.so`, `libjsc.so`, and `libnative_host.so`, the
-  shared host with its JNI layer. The Dawn library joins them with the graphics binding.
+- The Android library holds `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.so`,
+  `libc++_shared.so`, and `libnative_host.so`, the shared host with its JNI layer and the linked
+  decoder archive. The NDK shared C++ runtime serves both the host and Dawn.
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
   [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
   checks the Vulkan version when it starts, and stops with a clear message when the device lacks it.
@@ -311,20 +315,24 @@ arm64 only. The x86_64 library is built and checked for alignment, but no device
 ### The Android platform layer
 
 `platforms/android/` holds a Gradle project with two modules: `:lib` builds the AAR, and `:app`
-builds the smoke app. The `:lib` CMake build compiles the shared host from `native/host/` with the
-Android platform in `platforms/android/lib/src/main/cpp/` and its JNI layer, and links
-`libnull3d_native.so`, `libjsc.so` and `libnull3d_decoders.a`.
+builds the smoke app. The `:lib` CMake build compiles the shared host from `native/host/`,
+including its WebGPU binding, with the Android platform in `platforms/android/lib/src/main/cpp/`
+and its JNI layer. It links `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.so` and
+`libnull3d_decoders.a`, and packages the NDK's `libc++_shared.so`.
 
-`bun tools/native/build-android-lib.ts` builds the core library and the native decoder library.
-It checks that `libjsc.so` matches the SHA-256 of the WebKitGTK 2.54.5 build, and runs Gradle with
-those checked library paths. It checks every native library in both the AAR and the APK: Google
-Play's full 16 KB memory page rule, no build-machine path in the bytes, the packaged `libjsc.so`
-hash, and that the AAR and APK hold the same libraries. It also checks the APK's 16 KB library
-offsets. The Android core build remaps the Rust toolchain paths out of the library and fails when a
-machine folder remains. It needs the JavaScriptCore library from
+`bun tools/native/build-android-lib.ts` builds the core library and the native decoder library,
+and prepares the pinned Dawn library and headers. It checks that `libjsc.so` matches the SHA-256
+of the WebKitGTK 2.54.5 build, that `libwebgpu_dawn.so` matches the pinned Dawn release, and that
+the NDK shared C++ runtime matches its hash before Gradle strips it. It runs Gradle with those
+checked library paths. It checks every native library in both the AAR and the APK: Google Play's
+full 16 KB memory page rule, no build-machine path in the bytes, the packaged `libjsc.so` and
+`libwebgpu_dawn.so` hashes, and that the AAR and APK hold the same libraries. It also checks the
+APK's 16 KB library offsets. The Android core build remaps the Rust toolchain paths out of the
+library and fails when a machine folder remains. It needs the JavaScriptCore library from
 `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib`,
-`null3dJscDir` and `null3dDecodersLib` override the library paths. The decoder build uses the shared
-decoder tool, with its Basis definitions and arm64 floating-point contraction setting.
+`null3dJscDir`, `null3dDecodersLib`, `null3dDawnLib`, `null3dDawnInclude` and `null3dCxxSharedLib`
+override the library and include paths. The decoder build uses the shared decoder tool, with its
+Basis definitions and arm64 floating-point contraction setting.
 
 `bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
 `NULL3D_ANDROID_SMOKE_OK` in logcat. It requires Android 10 or later and, by default, a 16 KB page
@@ -332,13 +340,16 @@ device; `--allow-other-page-sizes` permits another page size. The app starts an 
 JNI layer and the Android platform. It checks text with BMP, supplementary and zero code units in
 both source and errors. It reads assets as whole files and byte ranges, rejects parent paths and
 negative ranges, configures transparent and opaque surfaces, and releases the surface directly and
-through pause. It also checks the Java input event and the paused surface and frame clock. It checks the
-frame clock, helper thread, input queue and stubs, then destroys the engine.
+through pause. It also checks the Java input event and the paused surface and frame clock. The start
+script requests a WebGPU adapter and device through the platform's native window surface, writes a
+buffer and reads it back. It checks the frame clock, helper thread, input queue and stubs, then
+destroys the engine.
 
 The Android platform provides:
 
 - log to logcat tag `null3d`, a monotonic clock, and surface offers, configuration and release over
-  `ANativeWindow` with RGBA8. `NativeSurfaceHandle` gives the native window for the Dawn binding.
+  `ANativeWindow` with RGBA8. `NativeSurfaceHandle` gives the native window, and `CreateDawnSurface`
+  makes the Dawn surface from it with Android's native window surface source.
 - a Choreographer frame clock on its own looper thread, woken by an eventfd, with the display
   interval from frame times and the thermal state from the API 30 thermal service when present.
 - assets from the APK asset manager as whole files and byte ranges, with web-style path
@@ -352,8 +363,9 @@ These parts are stubs or open in this slice:
 
 - image decode calls its callback with an error, and audio start returns an error; stop audio does
   nothing.
-- the TypeScript host layer does not use the host's frame clock or input queue yet, and the surface
-  handle has no Dawn binding yet.
+- the TypeScript host layer does not use the host's frame clock or input queue yet.
+- the WebGPU binding supplies the first slice of objects and methods; the rest of the engine's
+  WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
 - the native decoder library is linked into the host, and no JavaScript host hook calls it yet.
 - the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
   process.
@@ -442,6 +454,83 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
 
 The headless host's image decoder is a test hook; without one, `decodeImage` rejects with a clear
 error. Section 6 lists the Android stubs.
+
+### The WebGPU binding
+
+The shared host supplies WebGPU objects over Dawn. `native/host/webgpu/webgpu_bridge.{h,cpp}`
+holds the Dawn instance, the platform surface, the event pump and reference-counted wrappers for
+adapters, devices, buffers, textures, texture views, shader modules and render pipelines. It holds
+no JavaScriptCore call. `native/host/webgpu/webgpu_js.{h,cpp}` maps those wrappers to
+JavaScriptCore classes, parses descriptors, creates deferred promises and posts asynchronous
+completions back to the host event loop. `Platform::CreateDawnSurface` is the surface seam:
+`AndroidPlatform` builds a Dawn surface from its `ANativeWindow`, and the headless macOS platform
+returns null, so the host requests an offscreen Metal adapter and device with no window.
+
+The engine's WebGPU calls are:
+
+- `navigator.gpu`: `requestAdapter` (feature level and power preference) and
+  `getPreferredCanvasFormat`; the probe also reads `wgslLanguageFeatures`.
+- An adapter: `info`, `features` as a set, `limits`, and `requestDevice` with `requiredFeatures`
+  and `requiredLimits`.
+- A device: `features`, `limits`, `queue`, `lost`, `onuncapturederror`; `createBuffer`,
+  `createTexture`, `createShaderModule`, `createBindGroupLayout`, `createPipelineLayout`,
+  `createBindGroup`, `createSampler`, `createRenderPipeline`, `createRenderPipelineAsync`,
+  `createComputePipeline`, `createComputePipelineAsync`, `createCommandEncoder`, `createQuerySet`,
+  `pushErrorScope`, `popErrorScope` and `destroy`.
+- The queue: `submit`, `writeBuffer`, `writeTexture`, `copyExternalImageToTexture` and
+  `onSubmittedWorkDone`.
+- Buffers, textures and views: mapping, mapped ranges, views and destroy.
+- Shaders and pipelines: WGSL modules, render and compute pipelines, async builds and their
+  rejection as `GPUPipelineError` with `validation` or `internal` reason, and
+  `getBindGroupLayout`.
+- Command encoding: render and compute passes, copy and clear commands, timestamp writes and query
+  resolution, draws and dispatches with their state, and command buffer submission.
+- A canvas: `getContext('webgpu')`, `configure`, `unconfigure` and `getCurrentTexture`.
+- Constants: `GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage` and `GPUMapMode`.
+
+The A0 recorded trace uses a subset of that surface: create buffers, textures, samplers, shader
+modules, bind group layouts, pipeline layouts, bind groups, render and compute pipelines, query
+sets and command encoders; write and copy buffers and textures; record render and compute passes
+with pipelines, bind groups, vertex and index buffers, draws, dispatches and indirect draws; resolve
+and write timestamps; submit; wait for queue work; and map readback.
+
+This first slice installs `globalThis.__null3dHost.gpu` and sets `navigator.gpu` on an existing
+navigator object, or creates a minimal navigator with `gpu` when none exists. It implements:
+
+- `requestAdapter` and `getPreferredCanvasFormat` (which returns `rgba8unorm` for the platform's
+  RGBA8 surface).
+- Adapter `features`, `limits`, `info` and `requestDevice`; device `features`, `limits`, `queue`,
+  `lost`, `onuncapturederror`, `createBuffer`, `createTexture`, `createShaderModule`,
+  `createRenderPipeline`, `createRenderPipelineAsync` and `destroy`.
+- `queue.writeBuffer`; buffer `mapAsync`, `getMappedRange`, `unmap` and `destroy`; texture
+  `createView` and `destroy`.
+- Render pipelines with automatic layout, a vertex module and entry point, fragment targets with
+  format and write mask, primitive topology, front face and cull mode, and multisample count, mask
+  and alpha-to-coverage.
+- Asynchronous adapter, device, mapping and pipeline results as promises on the host event loop;
+  `device.lost` and `uncaptured error` events.
+
+The rest of the list above is open. In particular there is no canvas context, command encoder or
+pass encoder, compute pipeline, bind group, sampler, error scope, WGSL language feature report,
+texture upload, external image copy, worker-context WebGPU, or pipeline state for vertex buffer
+layouts, blend, depth stencil, pipeline layout objects, strip index formats or unclipped depth.
+`queue.writeBuffer` copies typed-array and buffer data into the host before writing; it applies the
+WebGPU element units for typed-array offsets, but later work should avoid the copy on the upload
+path. A mapped write range is an external `ArrayBuffer` over Dawn's memory that is not detached on
+`unmap`. The adapter reports one device only, as Dawn consumes an adapter after device creation, so
+a second `requestDevice` calls `requestAdapter` again. The surface is created once for the current
+native window and is not recreated when Android replaces its surface. The event pump calls
+`wgpuInstanceProcessEvents` every 4 ms until the host stops; a future slice can use Dawn futures to
+wait instead. The JavaScript binding installs WebGPU in the main context only, so worker GPU use
+needs another slice.
+
+Tests in `tests/native/host.js` cover the adapter, device, buffer readback, typed-array offsets,
+partial mapped ranges, mapped-at-creation staging, texture and view creation, render pipelines,
+pipeline rejection, uncaptured errors and device loss on the macOS headless host. The Android smoke
+test covers adapter and device creation over the Vulkan surface and a buffer readback. Running the
+host tests needs a Mac with a Metal adapter; the Android smoke test needs a Vulkan device or
+emulator.
+
 
 ## 8. Tests and devices
 
