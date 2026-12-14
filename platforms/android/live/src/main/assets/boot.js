@@ -4,7 +4,6 @@
 (async () => {
 	const hooks = globalThis.__null3dHost;
 	const log = (level, message) => hooks.log(level, message);
-	const surface = globalThis.__null3dSurface || { width: 1080, height: 2400 };
 	function withTimeout(promise, ms, message) {
 		let timer;
 		const timeout = new Promise((_, reject) => {
@@ -48,9 +47,6 @@
 		if (typeof document !== 'object' || typeof document.createElement !== 'function')
 			throw new Error('the shared native page bootstrap did not install document');
 		const canvas = document.createElement('canvas');
-		const ratio = Number(globalThis.devicePixelRatio) || 1;
-		canvas.style.width = surface.width / ratio + 'px';
-		canvas.style.height = surface.height / ratio + 'px';
 		const before =
 			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
 		let growing = null;
