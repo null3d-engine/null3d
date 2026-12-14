@@ -5,9 +5,11 @@
 //
 // JavaScriptCore can call the deallocator on its collector's thread, while the JavaScript thread
 // waits for the collection inside any API call. So the deallocator calls no JavaScriptCore function,
-// allocates nothing, and takes no lock that is held across one. It links the block into a
-// lock-protected list, and every bridge function drains that list on entry, on the JavaScript
-// thread. Everything else here runs on the JavaScript thread alone.
+// allocates nothing, and takes no lock that is held across one. It counts the dropped buffers on
+// their block and puts the block on a lock-protected list once, and every bridge function drains
+// that list on entry, on the JavaScript thread. Several buffers can share one block, so a block
+// holds a count of pending releases rather than one list entry per release. Everything else here
+// runs on the JavaScript thread alone.
 
 #include "zc_bridge.h"
 
@@ -36,13 +38,17 @@ struct Block {
 	int refs;
 	bool reservation;
 	JSObjectRef cached;
-	/** The next block the collector dropped, or the next in a drain. */
+	/** How many buffer deallocators have run for this block since its last drain. */
+	int pendingDrops;
+	/** Whether this block is on the dropped list. */
+	bool queued;
+	/** The next block on the dropped list. */
 	Block* droppedNext;
 };
 
 JSContextRef gContext = nullptr;
 std::map<int, Block*> gBlocks;
-/** Head of the list of blocks whose buffers the collector dropped. The lock covers this list only. */
+/** Head of the list of blocks with dropped buffers. The lock covers this list and its counts. */
 Block* gDropped = nullptr;
 std::mutex gDroppedLock;
 int gNextId = 1;
@@ -103,20 +109,25 @@ void Release(Block* block) {
 	delete block;
 }
 
-/** Releases the blocks that the collector dropped since the last drain. JavaScript thread only. */
+/** Releases the buffer references that the collector dropped. JavaScript thread only. */
 void ReleaseDropped() {
-	Block* dropped = nullptr;
-	{
-		std::lock_guard<std::mutex> guard(gDroppedLock);
-		dropped = gDropped;
-		gDropped = nullptr;
-	}
-	while (dropped) {
-		Block* next = dropped->droppedNext;
-		dropped->droppedNext = nullptr;
-		gDeallocated++;
-		Release(dropped);
-		dropped = next;
+	while (true) {
+		Block* block = nullptr;
+		int count = 0;
+		{
+			std::lock_guard<std::mutex> guard(gDroppedLock);
+			block = gDropped;
+			if (!block) break;
+			gDropped = block->droppedNext;
+			block->droppedNext = nullptr;
+			block->queued = false;
+			count = block->pendingDrops;
+			block->pendingDrops = 0;
+		}
+		for (int index = 0; index < count; index++) {
+			gDeallocated++;
+			Release(block);
+		}
 	}
 }
 
@@ -149,8 +160,12 @@ void BufferDeallocator(void* bytes, void* context) {
 	(void)bytes;
 	Block* block = static_cast<Block*>(context);
 	std::lock_guard<std::mutex> guard(gDroppedLock);
-	block->droppedNext = gDropped;
-	gDropped = block;
+	block->pendingDrops++;
+	if (!block->queued) {
+		block->queued = true;
+		block->droppedNext = gDropped;
+		gDropped = block;
+	}
 }
 
 double MonotonicNs() {
@@ -187,7 +202,7 @@ JSValueRef Alloc(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 		return ThrowError(context, exception, "native allocation failed");
 	}
 	memset(pointer, 0, static_cast<size_t>(requested));
-	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr, nullptr};
+	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr, 0, false, nullptr};
 	gBlocks[block->id] = block;
 	gLiveBytes += static_cast<long long>(block->size);
 	gLiveBlocks++;
@@ -233,7 +248,7 @@ JSValueRef GrowCopy(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 		memset(static_cast<unsigned char*>(pointer) + copied, 0,
 		       static_cast<size_t>(requested) - copied);
 	}
-	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr, nullptr};
+	Block* block = new Block{gNextId++, pointer, static_cast<size_t>(requested), 1, false, nullptr, 0, false, nullptr};
 	gBlocks[block->id] = block;
 	gLiveBytes += static_cast<long long>(block->size);
 	gLiveBlocks++;
@@ -334,7 +349,7 @@ JSValueRef Reserve(JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
 	if (pointer == MAP_FAILED) {
 		return ThrowError(context, exception, "address space reservation failed");
 	}
-	Block* block = new Block{gNextId++, pointer, size, 1, true, nullptr, nullptr};
+	Block* block = new Block{gNextId++, pointer, size, 1, true, nullptr, 0, false, nullptr};
 	gBlocks[block->id] = block;
 	gLiveBytes += static_cast<long long>(block->size);
 	gLiveBlocks++;
