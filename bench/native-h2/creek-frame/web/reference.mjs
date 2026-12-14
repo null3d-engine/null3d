@@ -15,6 +15,7 @@
 
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { writeJson } from '../../runner/lib/util.mjs';
 import { engineBuild, launch, narrowAdapter, option, readBytes, savePng } from './page.mjs';
 
 const base = process.env.NULL3D_BASE_URL ?? 'http://localhost:5193';
@@ -51,7 +52,7 @@ try {
 		const [pixels] = await readBytes(page, '[__null3dHold.pixels]', [width * height * 4]);
 		savePng(out, width, height, pixels);
 	} else writeFileSync(out, await settledScreen());
-	writeFileSync(`${out}.json`, JSON.stringify({ query, ...engineBuild() }));
+	writeJson(`${out}.json`, { query, ...engineBuild() });
 } finally {
 	await browser.close();
 }
