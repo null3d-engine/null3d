@@ -260,11 +260,17 @@ Datum readDatum(Input &in, std::map<uint32_t, Region> &regions) {
 	return datum;
 }
 
-bool sameNumber(double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); }
+bool sameNumber(double a, double b) {
+	uint64_t x = 0;
+	uint64_t y = 0;
+	std::memcpy(&x, &a, sizeof x);
+	std::memcpy(&y, &b, sizeof y);
+	return x == y;
+}
 
 /** Makes one call, and compares its result and the thread's last error. */
 void call(Input &in, const std::vector<std::string> &names, std::map<uint32_t, Region> &regions,
-	uint32_t lists[2], uint32_t jobWorkers) {
+	uint32_t lists[2], uint32_t jobWorkers, bool webThreaded) {
 	const std::string &name = names.at(in.read<uint32_t>());
 	doing = "call " + std::to_string(totals.calls) + ", " + name;
 	const auto count = in.read<uint8_t>();
@@ -300,8 +306,21 @@ void call(Input &in, const std::vector<std::string> &names, std::map<uint32_t, R
 		break;
 	case Value::Number: {
 		const auto number = in.read<double>();
-		char line[96];
-		std::snprintf(line, sizeof line, "gave %.17g instead of %.17g", result.number, number);
+		if (name == "isThreadedBuild") {
+			if (!sameNumber(result.number, 1.0))
+				fail("the native core reports isThreadedBuild false");
+			if (!sameNumber(number, webThreaded ? 1.0 : 0.0))
+				fail("the recording's isThreadedBuild disagrees with its web build kind");
+			break;
+		}
+		uint64_t actualBits = 0;
+		uint64_t expectedBits = 0;
+		std::memcpy(&actualBits, &result.number, sizeof actualBits);
+		std::memcpy(&expectedBits, &number, sizeof expectedBits);
+		char line[160];
+		std::snprintf(line, sizeof line,
+			"gave %.17g (0x%016" PRIx64 ") instead of %.17g (0x%016" PRIx64 ")", result.number,
+			actualBits, number, expectedBits);
 		if (result.kind != kind || !sameNumber(result.number, number)) fail(line);
 		break;
 	}
@@ -389,7 +408,7 @@ void play(const char *path, uint32_t jobWorkers) {
 		switch (in.read<Step>()) {
 		case Step::End: return;
 		case Step::Part: part = in.text(); break;
-		case Step::Call: call(in, names, regions, lists, jobWorkers); break;
+		case Step::Call: call(in, names, regions, lists, jobWorkers, webThreaded); break;
 		case Step::Write: {
 			Region &region = regions.at(in.read<uint32_t>());
 			const auto at = in.read<uint32_t>();

@@ -378,7 +378,7 @@ export class Recorder {
 				sources.push({ at: a + 8, from: word(8), bytes: word(9) });
 			else if (op === G.OP_MULTI_DRAW_INDEXED)
 				for (const k of [1, 2, 3]) sources.push({ at: a + k, from: word(k), bytes: 4 * word(0) });
-			else if (op === G.OP_READ_BUFFER) sources.push({ at: a + 3, from: word(3), bytes: 0 });
+			else if (op === G.OP_READ_BUFFER) sources.push({ at: a + 3, from: word(3), bytes: word(2) });
 			if (header >>> 8 === 0) throw new Error(`the draw list has an empty command at word ${i}`);
 			i += header >>> 8;
 		}

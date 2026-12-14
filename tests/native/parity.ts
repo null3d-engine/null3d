@@ -9,6 +9,10 @@
 // real sketches (sketches.ts) and in a script that calls each function (tour.ts). A C++ program
 // (play.cpp) makes the same calls on the native library, with no job worker and with several. Every
 // result, error and byte must be equal. The test fails too when no recording had a function work.
+//
+// The native library is built with web-math, the web build's mathematics, so exact bits compare.
+// Shipped libraries use the system's mathematics, whose last digits can differ in uploaded float
+// bytes. This test does not measure a shipped library.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
