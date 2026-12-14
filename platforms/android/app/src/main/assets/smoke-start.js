@@ -139,6 +139,35 @@ globalThis.__smokeImageError = '';
 		) {
 			throw new Error('the Android grayscale PNG pixels differ');
 		}
+		const rgb16 = await hooks.decodeImage(hooks.readAsset('images/rgb16.png'), {});
+		if (rgb16.width !== 2 || rgb16.height !== 2) {
+			throw new Error(`the Android 16-bit PNG decoded as ${rgb16.width}x${rgb16.height}`);
+		}
+		const rgb16Bytes = new Uint8Array(rgb16.pixels);
+		for (const [at, value] of [
+			[0, 255],
+			[1, 0],
+			[2, 128],
+			[3, 255],
+			[4, 0],
+			[5, 255],
+			[6, 64],
+			[7, 255],
+			[8, 128],
+			[9, 64],
+			[10, 32],
+			[11, 255],
+			[12, 255],
+			[13, 255],
+			[14, 255],
+			[15, 255],
+		]) {
+			if (Math.abs(rgb16Bytes[at] - value) > 1) {
+				throw new Error(
+					`the Android 16-bit PNG byte ${at} is ${rgb16Bytes[at]}, expected ${value}`,
+				);
+			}
+		}
 		const p3Default = await hooks.decodeImage(hooks.readAsset('images/p3.png'), {});
 		if (
 			new Uint8Array(p3Default.pixels).join(',') !==
@@ -170,7 +199,7 @@ globalThis.__smokeImageError = '';
 		try {
 			await hooks.decodeImage(hooks.readAsset('images/bomb.png'), {});
 		} catch (error) {
-			bombRejected = String(error).includes('too large');
+			bombRejected = String(error).includes('header dimensions');
 		}
 		if (!bombRejected) throw new Error('the Android image decoder accepted the size bomb');
 		const concurrent = await Promise.all([
