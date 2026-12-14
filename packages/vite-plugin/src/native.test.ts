@@ -170,6 +170,8 @@ self.onmessage = () => fromB();
 		]);
 		expect(manifest.assets).toContain('sketch.js');
 		expect(manifest.assets).toContain('worker.js');
+		expect(manifest.assets).toContain('worker.js.map');
+		expect(manifest.assets).not.toContain(NATIVE_MANIFEST);
 		expect(manifest.assets).toContain(`assets/${data}`);
 		expect(manifest.assets).toContain('native/libcore.so');
 

@@ -1548,7 +1548,7 @@ function filesIn(dir: string, prefix = ''): string[] {
 		if (entry.isDirectory()) found.push(...filesIn(path, `${prefix}${entry.name}/`));
 		else {
 			const name = `${prefix}${entry.name}`;
-			if (name !== NATIVE_MANIFEST && !name.endsWith('.map')) found.push(name);
+			if (name !== NATIVE_MANIFEST) found.push(name);
 		}
 	}
 	return found.sort();
