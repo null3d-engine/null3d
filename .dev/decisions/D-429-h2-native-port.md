@@ -4,9 +4,10 @@ Status: decided by the owner. The native host, the binding and the core memory b
 spikes; the production host is pending.
 
 Summary: The native build takes the H2 route: the Rust core and the WebGPU calls are native, and
-the TypeScript scene API and draw-list replay stay in JavaScriptCore. The browser is GPU-bound on
-every measurement that survives validation, so the route should hold the web frame rate. No native
-frame has tested that. An all-Rust route waits until CPU work becomes the limit.
+the TypeScript scene API and draw-list replay stay in JavaScriptCore. Every web measurement that
+survives validation is limited by the GPU or by the frame time, and the CPU is never the limit. So
+the route should hold the web frame rate, and no native frame has tested that. An all-Rust route
+waits until CPU work becomes the limit.
 
 ## Question
 
@@ -26,7 +27,7 @@ target.
 
 The validated web frame times and the port CPU model at Creek's captured counts:
 
-| Measure | Pixel 9, High | iPad Pro 2018, Low | Pixel 10, Low | iPhone 17 | iPad 2018 | Galaxy S24+ |
+| Measure | Pixel 9, High | iPad Pro 2018, Low | Pixel 10, Low | iPhone 17 | iPad 2018 | Galaxy S24+, with JIT |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Frame time, ms | 116.73 | 138.96 | 83.02 | - | - | - |
 | GPU time, ms | 119.34 | 120.18 | timer unusable | - | - | - |
@@ -37,8 +38,10 @@ The validated web frame times and the port CPU model at Creek's captured counts:
 
 The Pixel 9, iPad and Pixel 10 rows are measured web frames; the iPhone and processor rows are the
 CPU model. Every measured row is GPU- or frame-bound: the GPU or frame time is far above the CPU on
-the same device, including the Pixel 9's 119.34 ms of GPU time against 21.96 ms of CPU. The iPhone
-17 High row is a Safari WebGPU span of 165.34 ms, not native Metal. No High timing exists on the
+the same device, including the Pixel 9's 119.34 ms of GPU time against 21.96 ms of CPU. The Pixel
+10's GPU timer is unusable, so its row shows only that the CPU is not the limit.
+
+The iPhone 17 High row is a Safari WebGPU span of 165.34 ms, not native Metal. No High timing exists on the
 iPad or Pixel 10: both failed to build the grown High pipelines.
 
 How the data was produced: the real Creek page at the Low and High presets with WebGPU and the

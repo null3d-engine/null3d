@@ -24,7 +24,7 @@ every WebGPU call become native. Native services replace those of the browser:
 | Surface | Canvas | `ANativeWindow` and a swapchain | `CAMetalLayer` and a drawable |
 | Frame clock | `requestAnimationFrame` | `Choreographer` | `CADisplayLink` |
 | Assets | HTTP | APK assets and streaming | App bundle and streaming |
-| Audio | Web Audio | The sound add-on's mixer on `AAudio` | The same mixer on `AVAudioEngine` |
+| Audio | Web Audio | The sound add-on's Rust code and a native mixer, on `AAudio` | The same on `AVAudioEngine` |
 
 A Mac host would pair the iOS column's Metal and JavaScriptCore with a desktop window and input. It
 has no place in the order yet.
@@ -90,14 +90,14 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 - **Browser calls.** JavaScriptCore runs the language alone. It has no `fetch`, no timers and no
   `URL`. The table below lists every browser call in the source, and says who supplies it.
 
-A script made the list with the TypeScript compiler. It reads every file of `packages/*/src` and
-`examples/`, and finds each global name that the browser's type library declares. It leaves out
-tests, generated files, and the command-line tool and Vite plugin, which run on the developer's
-computer. The count is the number of files.
+`bun tools/browser-calls.ts` counts the files that use each call, in `packages/*/src` and `examples/`.
+It leaves out tests, generated files, and the command-line tool and Vite plugin, which run on the
+developer's computer. The script holds the group of each call, one for each row that has a count
+below. It fails on a call that no group holds, so a new call cannot go without a supplier.
 
 | Browser call | Who uses it | Who supplies it on a native platform | Milestone |
 | --- | --- | --- | --- |
-| `navigator.gpu` and the WebGPU objects | The engine's renderer and device checks (6) | The shared host, over Dawn | A1 |
+| `navigator.gpu` and the WebGPU objects | The engine's renderer and device checks (18) | The shared host, over Dawn | A1 |
 | `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons (15) | Nobody: native code replaces each module | A1 for the core and Creek's decoders, A3 for the rest |
 | `requestAnimationFrame` | The draw loops, page code and sound (13) | The platform's frame clock | A1 |
 | `setTimeout`, `setInterval`, `queueMicrotask` | All parts (50) | The shared host | A1 |
@@ -112,10 +112,10 @@ computer. The count is the number of files.
 | `DecompressionStream`, `CompressionStream`, `WritableStream` | Area lights, OpenEXR panoramas, SPZ splats and the module loader (5) | The shared host | A3 |
 | `crypto.subtle`, `indexedDB`, `caches` | The caches of converted models and textures (5) | Nobody at first: the caches stay off. A5 decides if start time needs one | A5 |
 | `OffscreenCanvas` with a 2D context | Eight demos, frame captures and the device checks (8) | Open: section 10 | A3 |
-| `document`, `window`, HTML elements, input events, `navigator.getGamepads` | The engine's page code and the demo pages | The Android app takes the page's part | A2 |
+| `document`, `window`, HTML elements, input events, `navigator.getGamepads` | The engine's page code and the demo pages (29) | The Android app takes the page's part | A2 |
 | `<video>`, for video textures | The engine's page code | The platform's video player | A3 |
-| `AudioContext`, its nodes and `AudioWorklet` | The sound add-on | Its mixer, on the platform's audio callback | A3 |
-| `PerformanceObserver`, `CSSStyleSheet`, `localStorage` and other page tools | The statistics panel and the inspector | Nobody: they are web tools | None |
+| `AudioContext`, its nodes and `AudioWorklet` | The sound add-on (1) | A native mixer on the platform's audio callback, with the add-on's Rust code (section 7) | A3 |
+| `PerformanceObserver`, `CSSStyleSheet`, `localStorage` and other page tools | The statistics panel, the inspector and page checks (10) | Nobody: they are web tools | None |
 
 The eight demos that draw with `OffscreenCanvas` are `baked-light`, `canvas-screen`,
 `coat-and-sheen`, `picking`, `shared-textures`, `showroom`, `skyway` and `wet-street`. Most use the
@@ -291,7 +291,11 @@ Each service is one part of the host interface:
 - **Assets.** Read the paths that the web build uses, with range reads for streamed content.
 - **Image decode.** The platform's decoder, away from the JavaScript thread.
 - **Helper thread.** A second JavaScript context for the work of the web build's workers.
-- **Audio.** The sound add-on's Rust mixer on the platform's audio callback.
+- **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
+  and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
+  the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
+  HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
+  of that.
 - **Lifecycle.** A pause stops the clock and releases the surface. The core keeps its memory.
 
 ## 8. Tests and devices
@@ -312,7 +316,7 @@ log. The production runner starts from it, and reads one result format from ever
 | Galaxy S24 | Xclipse 940 | Every milestone |
 | Pixel 9 | Mali | Every milestone |
 | Galaxy S25 | Adreno | Every milestone from A2 |
-| Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start, A5 for the full set, as the oldest supported system |
+| Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start, A5 for the full set, as the oldest supported system. Record which chip the phone has |
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
@@ -322,22 +326,46 @@ from two sessions. Run one session at a time, and keep each short.
 
 ### When a picture counts
 
-State the test before the run: one commit, one address, the preset, the hold time, the picture size
-and the limits, with the governor off. The reference is a picture from a browser that runs no
-recorder. Two GPUs round fine detail in different ways, so a native picture is compared only with a
-reference from the same GPU:
+State the test before the run: one commit, one address, the preset, the hold time, the picture size,
+the draw path and the limits, with the governor off. The reference is a picture from a browser that
+runs no recorder. Two GPUs round fine detail in different ways, so a native picture is compared only
+with a reference from the same GPU:
 
 | Native picture | Reference |
 | --- | --- |
 | Emulator with `-gpu host` | Chrome on the same computer |
 | Emulator with SwiftShader | Chrome with SwiftShader, at the same preset |
-| Pixel 9, Galaxy S25 | Chrome on the same phone model, on WebGPU |
-| Galaxy S24 | None from a browser: its Chrome offers [no WebGPU adapter](tested-devices.md). A person compares the first picture with the Pixel 9's, and the accepted one becomes the reference |
+| Pixel 9, Galaxy S25, Pixel 10, Galaxy Tab A9 Plus | Chrome on the same phone model, on WebGPU |
+| Galaxy S24, Galaxy S20 with Android 10 | None from a browser, so the rule below applies |
 
 The limits are those of the repository's image tests on one machine: at most 0.1% of pixels differ,
 at a color threshold of 0.1, and the mean difference is at most one level of 255. Creek shows why
 other GPUs need their own references. Linux Firefox on a software GPU differs from a Mac in 0.566% of
 its pixels, past even the 0.5% limit for other devices.
+
+### A phone with no reference
+
+Chrome offers [no WebGPU adapter](tested-devices.md) on the Galaxy S24, and it has only
+[WebGL2 on Android 10](devices.md#what-each-gpu-path-needs). A picture from WebGL2 is another GPU
+path, so it is no reference. These phones are judged by how far two other GPUs already differ:
+
+1. Draw the same frame on the emulator with `-gpu host` and on the Pixel 9. Each must first pass
+   against its own reference.
+2. Measure how far those two pictures differ: the share of pixels, the mean difference, and the same
+   two figures in the worst tile of 32 x 32 pixels. The tiles catch a small object that is missing.
+3. Multiply each figure by 1.5, because a third GPU can lie further from the Pixel 9 than the
+   emulator does. A limit never goes below the one-machine limit above. Write the four limits down
+   before the phone runs.
+4. Check that the limits still refuse every wrong picture in the list below. If one passes, the
+   limits are too wide for that frame, so choose a frame where the two GPUs agree better.
+5. Compare the phone's picture with the Pixel 9's under those limits. A person who did not build the
+   change then looks at both pictures.
+
+A picture that passes all five becomes the phone's reference for that frame. Every new demo and every
+intended change of the picture starts again from step 1. No limit has a number yet, because no
+correct native picture exists to measure.
+
+### Prove that the check can fail
 
 A comparison counts only when it can fail. With each result, show that the same script refuses:
 
@@ -351,36 +379,84 @@ show the need. Their picture check passed on three devices, and the picture was 
 
 ### When a frame rate counts
 
-The governor, a lower preset or a smaller picture can each raise a frame rate. Pin all of them, and
-the camera's time, and record them beside each figure. Run the web and native builds in turns on the
-same phone model, for at least three pairs, because two cloud sessions can give two different phones.
-The Galaxy S24 has only WebGL2 in Chrome, so its web figure is another GPU path. Report it, and do
-not use it to pass A2.
+The governor, a lower preset or a smaller picture can each raise a frame rate. Pin all of them, the
+draw path (`?direct=off`) and the camera's time, and record them beside each figure. Choose a preset
+that draws below the display's rate, because the display's rate hides every difference above it.
+
+Frame time here is the measured time divided by the frames drawn. The median interval will not do,
+because it moves in whole steps of the display's refresh. Compare the builds this way:
+
+1. Run the web and native builds in turns on the same phone model, for seven pairs of 60 seconds.
+2. Divide the native frame time by the web's in each pair, and take the median of the seven.
+3. The native build passes when that median is 1.05 or less.
+
+The margin comes from two runs of one web build on the Galaxy S25 at Low. Their frame rates differ by
+4.7%, over 5 seconds each ([runs](../bench/native-h2/fps/gpu/README.md)). When the ratios of the
+pairs have a standard deviation of 5%, two equal builds pass about 98 times in 100. A build that is
+10% slower then fails about 98 times in 100. A smaller slowdown can pass, so report the median as
+well as the verdict.
+
+Two runs are little evidence for that 5%. So each phone first runs seven pairs of the web build
+against itself. When the standard deviation of those ratios is above 5%, use longer runs or more
+pairs, and keep the margin.
+
+The Galaxy S24 has only WebGL2 in Chrome, so its web figure is another GPU path. Report it,
+and do not use it to pass A2.
+
+### When sound counts
+
+Sound has no picture, so it has three checks of its own:
+
+- **The Rust code.** A test sends one scripted scene through the WebAssembly module and the native
+  one. Every gain, place, pitch and cutoff must be equal bit for bit, because both builds run the
+  same arithmetic.
+- **The mixed sound.** Chrome renders the same scene to a file through an offline audio context, and
+  the native mixer renders it with no device. In each block of 20 ms, the level of each channel must
+  agree within 1 dB wherever the sound is above -60 dB. One decibel is about the smallest change that
+  a listener hears. A missing voice, swapped channels and a sound 100 ms late must each fail.
+- **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
+  are not silent, with no underrun after the first second. A person listens to it on one phone.
 
 ## 9. Milestones
 
 | Milestone | Deliverable | Done when |
 | --- | --- | --- |
-| A0 | The recorded replay: an Android app draws one Creek frame that a browser recorded | The picture passes section 8 on the emulator, the Pixel 9 and the Galaxy S24. Every recorded call runs, none is skipped or repaired, and no validation error appears |
-| A1 | The base, then the live engine's frame: the seam, `null3d-native`, the host interface, the shared C++ host, the memory bridge, and the parts that load Creek | The parity test of section 4 passes. The live engine draws A0's frame in an Android app, and it passes section 8 on the same devices. The web build's pictures and speed hold. CI runs the emulator job and the macOS job |
-| A2 | An interactive Creek | Touch, assets, rotation, pause and resume work. On the Pixel 9 and the Galaxy S25, the median frame time is no longer than the web build's in each pair, by the rules of section 8 |
-| A3 | Sound, and the other parts that were WebAssembly | Terrain, wind, splats, sound, Draco and the mesh level modules run on the phones, and their demos' pictures pass section 8. The choice for other packages is recorded, and the physics guide's example runs |
-| A4 | One project, two builds | The three templates and the shared sketches build for the web and Android from one source, with the commands above. Each runs on a phone, its picture passes section 8, and the game template shows its score |
+| A0 | The recorded replay: an Android app draws one Creek frame that a browser recorded | Each phone meets the recording's list of needs. The picture passes section 8 on the emulator, the Pixel 9 and the Galaxy S24. Every recorded call runs, none is skipped or repaired, and no validation error appears |
+| A1 | The base, then the live engine's frame: the seam, `null3d-native`, the host interface, the shared C++ host, the memory bridge, the native build of one sketch, and the parts that load Creek | The parity test of section 4 passes. The live engine draws A0's frame in an Android app, and it passes section 8 on the same devices. On the Galaxy S20 with Android 10, the app starts and draws the CI job's small scene, which passes section 8. The web build's pictures and speed hold. CI runs the emulator job and the macOS job |
+| A2 | An interactive Creek | Touch, assets, rotation, pause and resume work. On the Pixel 9 and the Galaxy S25, the median ratio of native to web frame time is 1.05 or less, by the rules of section 8 |
+| A3 | Sound, and the other parts that were WebAssembly | Terrain, wind, splats, Draco and the mesh level modules run on the phones, and their demos' pictures pass section 8. Sound passes its three checks there. The choice for other packages is recorded, and the physics guide's example runs |
+| A4 | One project, two builds, with the finished commands | The three templates and the shared sketches build for the web and Android from one source, with the commands above. Each runs on a phone, its picture passes section 8, and the game template shows its score |
 | A5 | Release | The library is published, the docs and skills cover it, CI runs every shared sketch on the emulator, and the device table passes |
 
 A0 and A1 answer two questions. A0 asks whether Dawn and a phone's driver draw a real Creek frame
 from a list of calls. It uses no live engine, no native core and no loader, so a pass says nothing
 about them. The live frame at the end of A1 does.
 
+A0's recording comes from Chrome on a Mac, and the engine chose its GPU features and formats for that
+computer. A phone that lacks one cannot run the recording. So the recording carries a list of what it
+needs:
+
+- the features that the page asked its GPU for, such as `shader-f16` and `rg11b10ufloat-renderable`;
+- the limits that it asked for, and the largest buffer, binding and texture that the frame uses;
+- the texture formats of the frame, such as ASTC, ETC2 or BC;
+- the draw path, which is the indirect one. Chrome always takes it, and `?direct=off` pins it.
+
+The replay app first prints what each phone's GPU offers and compares it with the list. When a phone
+lacks something, make one new recording that every device can run, with its choices pinned, and use
+the same choices in the reference page. The app never changes a call to suit a phone.
+
 A1's work has this order, because each step needs the one before:
 
 1. Pick the JavaScript engine build, and repeat the spikes' JIT, memory and speed runs on it.
 2. Build the seam and the memory bridge of sections 4 and 5.
 3. Build the host interface, with the browser calls that the table in section 2.3 marks A1.
-4. List the WebAssembly files that the Creek page loads, and build each one that the frame needs. The
+4. Build the Vite plugin's native target of section 2.2, as far as Creek needs it: one script for the
+   sketch, one for the helper thread, the asset paths, the start options and the native modules. A
+   script in the repository runs it. The commands for developers stay in A4.
+5. List the WebAssembly files that the Creek page loads, and build each one that the frame needs. The
    meshopt and Basis decoders are two of them, because Creek's models use both. Add image decoding
    and the helper thread for the glTF worker's work.
-5. Draw the live engine's frame.
+6. Draw the live engine's frame.
 
 No spike has drawn a correct frame. They ran the recorded commands with no validation error, and the
 picture that they read back is solid black or empty. Their workload was also not a full Creek frame.
