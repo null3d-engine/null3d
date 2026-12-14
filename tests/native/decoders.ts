@@ -111,6 +111,27 @@ function runDriver(
 	return { ok: true, bytes: readFileSync(output) };
 }
 
+/** Writes bytes into the driver's temporary folder and returns the path. */
+function tempFile(driver: Driver, name: string, data: Uint8Array): string {
+	const path = join(driver.temp, name);
+	writeFileSync(path, data);
+	return path;
+}
+
+/** Requires the native driver to refuse an input with a clear error. */
+function refuseInput(
+	driver: Driver,
+	args: readonly string[],
+	output: string,
+	label: string,
+	pattern: RegExp,
+): void {
+	const result = runDriver(driver, args, output);
+	if (result.ok) throw new Error(`${label}: the native driver accepted the malformed input`);
+	if (!pattern.test(result.error))
+		throw new Error(`${label}: the native error "${result.error}" lacks ${pattern}`);
+}
+
 /** The meshopt buffer views of a binary glTF test file. */
 function meshoptGlbCases(path: string): MeshoptCase[] {
 	const bytes = readFileSync(path);
@@ -414,9 +435,10 @@ async function checkMeshoptLevels(driver: Driver): Promise<number> {
 	let checks = 0;
 
 	const simplifier = await levelModule('meshopt_simplifier.wasm');
-	for (const [lock, options] of [
-		[mesh.lock, 1],
-		[undefined, 0],
+	for (const [lock, options, target, error] of [
+		[mesh.lock, 1, 1000, 0.02],
+		[undefined, 0, 1000, 0.02],
+		[undefined, 8, 600, 0.05],
 	] as const) {
 		const te = simplifier.sbrk(4);
 		const ti = simplifier.sbrk(mesh.indices.length * 4);
@@ -443,8 +465,8 @@ async function checkMeshoptLevels(driver: Driver): Promise<number> {
 			sw,
 			mesh.weights.length,
 			vl,
-			1000,
-			0.02,
+			target,
+			error,
 			options,
 			te,
 		);
@@ -466,15 +488,17 @@ async function checkMeshoptLevels(driver: Driver): Promise<number> {
 				'5',
 				weightsFile,
 				lock ? lockFile : '-',
-				'1000',
-				'0.02',
+				`${target}`,
+				`${error}`,
 				`${options}`,
 			],
 			outputFile,
 		);
 		if (!native.ok) throw new Error(`simplify: the native call failed: ${native.error}`);
 		if (!native.bytes.equals(expected))
-			throw new Error(`simplify (options ${options}): the native output differs from WebAssembly`);
+			throw new Error(
+				`simplify (options ${options}, target ${target}): the native output differs from WebAssembly`,
+			);
 		checks++;
 	}
 	console.log(`meshopt levels: simplify matched WebAssembly`);
@@ -498,38 +522,44 @@ async function checkMeshoptLevels(driver: Driver): Promise<number> {
 	}
 
 	const clusterizer = await levelModule('meshopt_clusterizer.wasm');
-	{
-		const maxVertices = 256;
-		const minTriangles = 128;
-		const maxTriangles = 128;
-		const coneWeight = 0.25;
+	const compareMeshlets = (
+		label: string,
+		data: {
+			positions: Float32Array;
+			indices: Uint32Array;
+		},
+		files: { indices: string; positions: string },
+		config: readonly [number, number, number, number, number],
+	) => {
+		const [maxVertices, minTriangles, maxTriangles, coneWeight, splitFactor] = config;
+		const vertexCount = data.positions.length / 3;
 		const bound = clusterizer.meshopt_buildMeshletsBound(
-			mesh.indices.length,
+			data.indices.length,
 			maxVertices,
 			minTriangles,
 		);
 		const meshletsAt = clusterizer.sbrk(bound * 16);
-		const verticesAt = clusterizer.sbrk(mesh.indices.length * 4);
-		const trianglesAt = clusterizer.sbrk(mesh.indices.length);
-		const indicesAt = clusterizer.sbrk(mesh.indices.byteLength);
-		const positionsAt = clusterizer.sbrk(mesh.positions.byteLength);
+		const verticesAt = clusterizer.sbrk(data.indices.length * 4);
+		const trianglesAt = clusterizer.sbrk(data.indices.length);
+		const indicesAt = clusterizer.sbrk(data.indices.byteLength);
+		const positionsAt = clusterizer.sbrk(data.positions.byteLength);
 		let heap = new Uint8Array(clusterizer.memory.buffer);
-		heap.set(bytesOf(mesh.indices), indicesAt);
-		heap.set(bytesOf(mesh.positions), positionsAt);
+		heap.set(bytesOf(data.indices), indicesAt);
+		heap.set(bytesOf(data.positions), positionsAt);
 		const count = clusterizer.meshopt_buildMeshletsFlex(
 			meshletsAt,
 			verticesAt,
 			trianglesAt,
 			indicesAt,
-			mesh.indices.length,
+			data.indices.length,
 			positionsAt,
-			vertices,
+			vertexCount,
 			12,
 			maxVertices,
 			minTriangles,
 			maxTriangles,
 			coneWeight,
-			0,
+			splitFactor,
 		);
 		heap = new Uint8Array(clusterizer.memory.buffer);
 		const meshlets = new Uint32Array(count * 4);
@@ -542,8 +572,9 @@ async function checkMeshoptLevels(driver: Driver): Promise<number> {
 				meshlets[k * 4 + 2] as number,
 			);
 		const last = (count - 1) * 4;
-		const used = (meshlets[last] as number) + (meshlets[last + 2] as number);
-		const corners = (meshlets[last + 1] as number) + (meshlets[last + 3] as number) * 3;
+		const used = count > 0 ? (meshlets[last] as number) + (meshlets[last + 2] as number) : 0;
+		const corners =
+			count > 0 ? (meshlets[last + 1] as number) + (meshlets[last + 3] as number) * 3 : 0;
 		heap = new Uint8Array(clusterizer.memory.buffer);
 		const expectedMeshlets = Buffer.concat([
 			Buffer.from(new Uint32Array([count, count * 4, used, corners]).buffer),
@@ -556,23 +587,63 @@ async function checkMeshoptLevels(driver: Driver): Promise<number> {
 			driver,
 			[
 				'meshlets',
-				indicesFile,
-				positionsFile,
+				files.indices,
+				files.positions,
 				'3',
 				`${maxVertices}`,
 				`${minTriangles}`,
 				`${maxTriangles}`,
 				`${coneWeight}`,
-				'0',
+				`${splitFactor}`,
 			],
 			outputFile,
 		);
-		if (!native.ok) throw new Error(`meshlets: the native call failed: ${native.error}`);
+		if (!native.ok) throw new Error(`${label}: the native call failed: ${native.error}`);
 		if (!native.bytes.equals(expectedMeshlets))
-			throw new Error('meshlets: the native output differs from WebAssembly');
+			throw new Error(`${label}: the native output differs from WebAssembly`);
 		checks++;
-		console.log(`meshopt levels: meshlet builder matched WebAssembly`);
+	};
+	const gridFiles = { indices: indicesFile, positions: positionsFile };
+	for (const config of [
+		[256, 128, 128, 0.25, 0],
+		[64, 16, 64, 0, 0],
+		[128, 32, 128, 0.6, 1.5],
+		[3, 1, 1, 0.5, 0.5],
+	] as const) {
+		compareMeshlets(
+			`meshlets (max vertices ${config[0]}, split ${config[4]}, cone ${config[3]})`,
+			mesh,
+			gridFiles,
+			config,
+		);
 	}
+	const degenerate = {
+		positions: new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]),
+		indices: new Uint32Array([0, 1, 2]),
+	};
+	compareMeshlets(
+		'meshlets (degenerate triangle)',
+		degenerate,
+		{
+			indices: write('degenerate-indices.bin', bytesOf(degenerate.indices)),
+			positions: write('degenerate-positions.bin', bytesOf(degenerate.positions)),
+		},
+		[3, 1, 1, 0, 0],
+	);
+	const emptyIndices = write('empty-indices.bin', new Uint8Array());
+	const emptyPositions = write('empty-positions.bin', new Uint8Array());
+	const emptyOutput = join(driver.temp, 'empty-meshlets.bin');
+	const emptyNative = runDriver(
+		driver,
+		['meshlets', emptyIndices, emptyPositions, '3', '16', '4', '8', '0.25', '0'],
+		emptyOutput,
+	);
+	if (!emptyNative.ok)
+		throw new Error(`meshlets (empty): the native call failed: ${emptyNative.error}`);
+	if (!emptyNative.bytes.equals(Buffer.alloc(16)))
+		throw new Error('meshlets (empty): the native output is not an empty meshlet list');
+	console.log(`meshopt levels: meshlet builder matched WebAssembly`);
+
 	return checks;
 }
 
@@ -615,6 +686,259 @@ async function checkKtx2(driver: Driver): Promise<number> {
 	return checks;
 }
 
+/** Sends malformed and oversized inputs to the native wrappers and requires clean refusals. */
+async function checkMalformedInputs(driver: Driver): Promise<number> {
+	const output = join(driver.temp, 'malformed-output.bin');
+	let checks = 0;
+	const expectRefused = (args: readonly string[], label: string, pattern: RegExp) => {
+		refuseInput(driver, args, output, label, pattern);
+		checks++;
+	};
+	const write = (name: string, data: Uint8Array) => tempFile(driver, name, data);
+
+	const indices3 = write('mal-idx3.bin', bytesOf(new Uint32Array([0, 1, 2])));
+	const indices4 = write('mal-idx4.bin', bytesOf(new Uint32Array([0, 1, 2, 0])));
+	const indicesOut = write('mal-idxout.bin', bytesOf(new Uint32Array([0, 1, 99])));
+	const positions3 = write('mal-pos3.bin', bytesOf(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])));
+	const positions2 = write('mal-pos2.bin', bytesOf(new Float32Array([0, 0, 1, 0, 0, 1])));
+	const positions65 = write('mal-pos65.bin', bytesOf(new Float32Array(195)));
+	const attributes2 = write('mal-attr2.bin', bytesOf(new Float32Array([0, 0, 1, 0, 0, 1])));
+	const attributesEmpty = write('mal-attr-empty.bin', new Uint8Array());
+	const weights1 = write('mal-w1.bin', bytesOf(new Float32Array([1])));
+	const weights2 = write('mal-w2.bin', bytesOf(new Float32Array([1, 1])));
+	const weights33 = write('mal-w33.bin', bytesOf(new Float32Array(33).fill(1)));
+	const weightsNeg = write('mal-wneg.bin', bytesOf(new Float32Array([-1])));
+	const weightsNan = write('mal-wnan.bin', bytesOf(new Float32Array([Number.NaN])));
+
+	const simplify = (
+		label: string,
+		pattern: RegExp,
+		overrides: {
+			indices?: string;
+			positions?: string;
+			posStride?: string;
+			attributes?: string;
+			attrStride?: string;
+			weights?: string;
+			target?: string;
+			error?: string;
+			options?: string;
+		} = {},
+	) => {
+		expectRefused(
+			[
+				'simplify',
+				overrides.indices ?? indices3,
+				overrides.positions ?? positions3,
+				overrides.posStride ?? '3',
+				overrides.attributes ?? attributes2,
+				overrides.attrStride ?? '2',
+				overrides.weights ?? weights1,
+				'-',
+				overrides.target ?? '3',
+				overrides.error ?? '0.1',
+				overrides.options ?? '0',
+			],
+			label,
+			pattern,
+		);
+	};
+	simplify('simplify: index count not a multiple of three', /multiple of three/, {
+		indices: indices4,
+	});
+	simplify('simplify: position stride below 12 bytes', /position stride/, {
+		positions: positions2,
+		posStride: '2',
+	});
+	simplify('simplify: position stride above 256 bytes', /position stride/, {
+		positions: positions65,
+		posStride: '65',
+	});
+	simplify('simplify: attribute stride below the weights', /attribute stride/, {
+		attrStride: '1',
+		weights: weights2,
+	});
+	simplify('simplify: more than 32 weights', /too many attribute weights/, {
+		attrStride: '33',
+		weights: weights33,
+	});
+	simplify('simplify: negative weight', /weight/, { weights: weightsNeg });
+	simplify('simplify: NaN weight', /weight/, { weights: weightsNan });
+	simplify('simplify: missing attributes', /attributes are missing/, {
+		attributes: attributesEmpty,
+	});
+	simplify('simplify: target above the index count', /target index count/, { target: '4' });
+	simplify('simplify: negative target error', /target error/, { error: '-0.1' });
+	simplify('simplify: index outside the vertex count', /index is outside/, {
+		indices: indicesOut,
+	});
+	simplify('simplify: internal option flag', /options hold an internal flag/, {
+		options: `${1 << 29}`,
+	});
+	const emptyIndices = write('mal-empty-indices.bin', new Uint8Array());
+	const emptySimplifyOutput = join(driver.temp, 'mal-empty-simplify.bin');
+	const emptySimplify = runDriver(
+		driver,
+		['simplify', emptyIndices, positions3, '3', attributes2, '2', weights1, '-', '0', '0.1', '0'],
+		emptySimplifyOutput,
+	);
+	if (!emptySimplify.ok)
+		throw new Error(`simplify (empty): the native call failed: ${emptySimplify.error}`);
+	if (emptySimplify.bytes.length !== 4)
+		throw new Error('simplify (empty): the native output is not one result error word');
+	checks++;
+
+	const expectCacheRefused = (args: readonly string[], label: string, pattern: RegExp) =>
+		expectRefused(['cache-order', ...args], label, pattern);
+	expectCacheRefused(
+		[indices4, '3'],
+		'cache-order: index count not a multiple of three',
+		/multiple of three/,
+	);
+	expectCacheRefused(
+		[indicesOut, '3'],
+		'cache-order: index outside the vertex count',
+		/index is outside/,
+	);
+	expectCacheRefused([indices3, '0'], 'cache-order: no vertices', /no vertices/);
+	const cacheEmpty = join(driver.temp, 'mal-empty-cache.bin');
+	const cacheEmptyResult = runDriver(driver, ['cache-order', emptyIndices, '0'], cacheEmpty);
+	if (!cacheEmptyResult.ok)
+		throw new Error(`cache-order (empty): the native call failed: ${cacheEmptyResult.error}`);
+	if (cacheEmptyResult.bytes.length !== 0)
+		throw new Error('cache-order (empty): the native output is not empty');
+	checks++;
+
+	const meshlets = (
+		label: string,
+		pattern: RegExp,
+		overrides: {
+			indices?: string;
+			positions?: string;
+			posStride?: string;
+			maxVertices?: string;
+			minTriangles?: string;
+			maxTriangles?: string;
+			coneWeight?: string;
+			splitFactor?: string;
+		} = {},
+	) => {
+		expectRefused(
+			[
+				'meshlets',
+				overrides.indices ?? indices3,
+				overrides.positions ?? positions3,
+				overrides.posStride ?? '3',
+				overrides.maxVertices ?? '16',
+				overrides.minTriangles ?? '4',
+				overrides.maxTriangles ?? '8',
+				overrides.coneWeight ?? '0.25',
+				overrides.splitFactor ?? '0',
+			],
+			label,
+			pattern,
+		);
+	};
+	meshlets('meshlets: too few max vertices', /maximum meshlet vertices/, { maxVertices: '2' });
+	meshlets('meshlets: too many max vertices', /maximum meshlet vertices/, { maxVertices: '257' });
+	meshlets('meshlets: zero min triangles', /triangle range/, { minTriangles: '0' });
+	meshlets('meshlets: min above max triangles', /triangle range/, { minTriangles: '9' });
+	meshlets('meshlets: too many max triangles', /triangle range/, { maxTriangles: '513' });
+	meshlets('meshlets: negative cone weight', /cone weight/, { coneWeight: '-0.1' });
+	meshlets('meshlets: cone weight above one', /cone weight/, { coneWeight: '1.5' });
+	meshlets('meshlets: negative split factor', /split factor/, { splitFactor: '-1' });
+	meshlets('meshlets: position stride below 12 bytes', /position stride/, {
+		positions: positions2,
+		posStride: '2',
+	});
+	meshlets('meshlets: index count not a multiple of three', /multiple of three/, {
+		indices: indices4,
+	});
+	meshlets('meshlets: index outside the vertex count', /index is outside/, {
+		indices: indicesOut,
+	});
+
+	const uastcPath = join(KTX2_TEST_FILES, 'quarters-uastc.ktx2');
+	const uastc = new Uint8Array(readFileSync(uastcPath));
+	const patched = (
+		name: string,
+		base: Uint8Array,
+		changes: readonly { at: number; word?: number; byte?: number }[],
+	): string => {
+		const copy = new Uint8Array(base);
+		const view = new DataView(copy.buffer, copy.byteOffset, copy.byteLength);
+		for (const change of changes) {
+			if (change.word !== undefined) view.setUint32(change.at, change.word, true);
+			if (change.byte !== undefined) copy[change.at] = change.byte;
+		}
+		return write(name, copy);
+	};
+	const ktx = (
+		label: string,
+		file: string,
+		pattern: RegExp,
+		format = 'cTFRGBA32',
+		levels = '0',
+		layers = '0',
+	) => expectRefused(['ktx2', format, levels, layers, file], label, pattern);
+
+	ktx('ktx2: empty file', write('mal-ktx-empty.bin', new Uint8Array()), /KTX2 file is empty/);
+	ktx('ktx2: bad identifier', write('mal-ktx-zeros.bin', new Uint8Array(80)), /KTX2 header/);
+	ktx('ktx2: cube map', patched('mal-ktx-cube.bin', uastc, [{ at: 36, word: 2 }]), /cube map/);
+	ktx('ktx2: 3D texture', patched('mal-ktx-3d.bin', uastc, [{ at: 28, word: 1 }]), /3D texture/);
+	ktx('ktx2: zero width', patched('mal-ktx-zero.bin', uastc, [{ at: 20, word: 0 }]), /no texels/);
+	const dfd = new DataView(uastc.buffer, uastc.byteOffset, uastc.byteLength).getUint32(48, true);
+	ktx(
+		'ktx2: unsupported color model',
+		patched('mal-ktx-model.bin', uastc, [{ at: dfd + 12, byte: 99 }]),
+		/color model/,
+	);
+	ktx(
+		'ktx2: ETC1S with the wrong supercompression',
+		patched('mal-ktx-etc1s.bin', uastc, [{ at: dfd + 12, byte: 163 }]),
+		/BasisLZ/,
+	);
+	ktx(
+		'ktx2: truncated level index',
+		patched('mal-ktx-cut.bin', uastc, [{ at: 40, word: 1000 }]),
+		/level index is cut short/,
+	);
+	ktx(
+		'ktx2: level data outside the file',
+		patched('mal-ktx-offset.bin', uastc, [{ at: 80, word: 100000 }]),
+		/outside the file/,
+	);
+	ktx(
+		'ktx2: level decompresses past its texels',
+		patched('mal-ktx-uncompressed.bin', uastc, [{ at: 96, word: 0x0fffffff }]),
+		/decompresses/,
+	);
+	ktx(
+		'ktx2: side larger than the device',
+		patched('mal-ktx-side.bin', uastc, [
+			{ at: 20, word: 8192 },
+			{ at: 24, word: 4 },
+		]),
+		/larger than the 4096/,
+	);
+	ktx(
+		'ktx2: too many layers',
+		patched('mal-ktx-layers.bin', uastc, [{ at: 32, word: 257 }]),
+		/257 layers, more than the 256/,
+	);
+	const checker = new Uint8Array(readFileSync(join(KTX2_TEST_FILES, 'checker-4096-uastc.ktx2')));
+	ktx(
+		'ktx2: texture bytes above the limit',
+		patched('mal-ktx-bytes.bin', checker, [{ at: 32, word: 4 }]),
+		/texels take more than/,
+	);
+	ktx('ktx2: request above the file levels', uastcPath, /fewer mip levels/, 'cTFRGBA32', '99', '1');
+	ktx('ktx2: request above the file layers', uastcPath, /fewer layers/, 'cTFRGBA32', '0', '2');
+
+	console.log(`malformed inputs: ${checks} cases refused cleanly`);
+	return checks;
+}
+
 /** Runs every parity check and returns how many outputs were compared. */
 export async function checkDecoderParity(cli: string): Promise<number> {
 	const temp = mkdtempSync(join(tmpdir(), 'null3d-decoders-'));
@@ -623,6 +947,7 @@ export async function checkDecoderParity(cli: string): Promise<number> {
 		const meshopt = await checkMeshopt(driver);
 		const levels = await checkMeshoptLevels(driver);
 		const ktx2 = await checkKtx2(driver);
+		await checkMalformedInputs(driver);
 		return meshopt + levels + ktx2;
 	} finally {
 		rmSync(temp, { recursive: true, force: true });

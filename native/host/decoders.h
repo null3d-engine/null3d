@@ -58,16 +58,28 @@ enum class Ktx2Format : uint8_t {
 /** Reads a Basis transcoder format name, such as `cTFBC7_RGBA`, into `format`. */
 bool ParseKtx2Format(std::string_view name, Ktx2Format* format);
 
+/** The bounds that the engine applies to a KTX2 file before its transcoder allocates. */
+struct Ktx2Limits {
+	/** The widest and tallest texture that the device takes, as the engine's `maxSize`. */
+	uint32_t maxSize = 4096;
+	/** The most layers that one texture may hold. */
+	uint32_t maxLayers = 256;
+	/** The most bytes that one texture's texels may take. */
+	uint64_t itemBytes = 256ull * 1024 * 1024;
+};
+
 /**
- * Transcodes a KTX2 file with Basis Universal's transcoder, as the engine's KTX2 task does: every
- * requested mip level in turn, and each level's layers in turn, into `format`. `levels` or
- * `layers` of 0 select all that the file holds, with one layer for a texture that holds none.
- * `output` receives the concatenated texels on success; on failure it is empty and `error`, when
- * given, says why.
+ * Transcodes a KTX2 file with Basis Universal's transcoder, as the engine's KTX2 task does: reads
+ * the file's header and level index against the engine's rules and `limits` before the transcoder
+ * allocates, then writes every requested mip level in turn, and each level's layers in turn, into
+ * `format`. `levels` or `layers` of 0 select all that the file holds, with one layer for a texture
+ * that holds none. `output` receives the concatenated texels on success; on failure it is empty
+ * and `error`, when given, says why.
  */
 bool TranscodeKtx2(
 	const uint8_t* file, size_t file_length,
 	Ktx2Format format, uint32_t levels, uint32_t layers,
-	std::vector<uint8_t>* output, std::string* error);
+	std::vector<uint8_t>* output, std::string* error,
+	const Ktx2Limits* limits = nullptr);
 
 } // namespace null3d::host

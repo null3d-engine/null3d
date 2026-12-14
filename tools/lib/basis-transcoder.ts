@@ -31,7 +31,7 @@ export const BASIS_DEFINITIONS = [
 	'BASISD_SUPPORT_KTX2_ZSTD=1',
 ] as const;
 
-/** The KTX2 test files: ETC1S, UASTC and UASTC HDR data, written by basisu 2.50. */ /** The KTX2 test files: ETC1S, UASTC and UASTC HDR data, written by basisu 2.50. */
+/** The KTX2 test files: ETC1S, UASTC and UASTC HDR data, written by basisu 2.50. */
 export const KTX2_TEST_FILES = join(import.meta.dirname, '../../tests/pages/assets/textures');
 
 /** Every format that the engine's KTX2 loader asks the transcoder for (scene/ktx2.ts). */

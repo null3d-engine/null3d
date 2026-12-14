@@ -73,21 +73,37 @@ export async function prepareDecoderSources(): Promise<{ meshoptRoot: string; ba
 export async function buildNativeDecoders({
 	target = 'host',
 	root = REPO_ROOT,
+	sanitize = false,
 }: {
 	target?: 'host' | 'android';
 	root?: string;
+	sanitize?: boolean;
 } = {}): Promise<NativeDecoderBuild> {
 	const { meshoptRoot, basisRoot } = await prepareDecoderSources();
 	const tools = toolsFor(target);
-	const out = join(DECODER_BUILD, target);
+	const out = join(
+		DECODER_BUILD,
+		target === 'android' ? 'android' : sanitize ? 'host-sanitized' : 'host',
+	);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 
 	const header = join(root, 'native/host');
-	const definitions = BASIS_DEFINITIONS.map((definition) => `-D${definition}`);
+	const definitions = BASIS_DEFINITIONS.filter((definition) => definition !== 'NDEBUG').map(
+		(definition) => `-D${definition}`,
+	);
 	// WebAssembly leaves multiply-add pairs unfused. Native arm64 contracts them, which changes a
 	// near-tie in Basis's BC7 mode choice and wrote other bytes on some blocks.
-	const common = ['-O3', '-DNDEBUG', '-fno-strict-aliasing', '-ffp-contract=off'];
+	const sanitize_flags = sanitize
+		? [
+				'-O1',
+				'-g',
+				'-fno-omit-frame-pointer',
+				'-fsanitize=address,undefined',
+				'-fno-sanitize-recover=all',
+			]
+		: ['-O3'];
+	const common = [...sanitize_flags, '-DNDEBUG', '-fno-strict-aliasing', '-ffp-contract=off'];
 	const pthread = target === 'host' ? ['-pthread'] : [];
 	const objects: string[] = [];
 	const compile = async (compiler: string, args: string[], source: string, name: string) => {
@@ -168,10 +184,19 @@ export async function buildNativeDecoders({
 	let cli: string | undefined;
 	if (target === 'host') {
 		cli = join(out, 'decoders');
+		const sanitizer_link = sanitize
+			? [
+					'-O1',
+					'-g',
+					'-fno-omit-frame-pointer',
+					'-fsanitize=address,undefined',
+					'-fno-sanitize-recover=all',
+				]
+			: ['-O2'];
 		await run([
 			tools.cxx,
 			'-std=c++20',
-			'-O2',
+			...sanitizer_link,
 			'-Wall',
 			'-Wextra',
 			'-Werror',
