@@ -38,6 +38,15 @@ enum class HolderKind : uint8_t {
 	Queue,
 	CanvasContext,
 	CanvasFactory,
+	BindGroupLayout,
+	PipelineLayout,
+	Sampler,
+	BindGroup,
+	ComputePipeline,
+	CommandEncoder,
+	CommandBuffer,
+	RenderPassEncoder,
+	ComputePassEncoder,
 };
 
 struct JsHolder {
@@ -114,6 +123,26 @@ struct QueueHolder {
 struct CanvasContextHolder {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<CanvasContext> context;
+};
+
+struct ComputePipelineHolder {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<ComputePipeline> pipeline;
+};
+
+struct CommandEncoderHolder {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<CommandEncoder> encoder;
+};
+
+struct RenderPassEncoderHolder {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<RenderPassEncoder> pass;
+};
+
+struct ComputePassEncoderHolder {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<ComputePassEncoder> pass;
 };
 
 GpuHolder::~GpuHolder() {
@@ -567,6 +596,89 @@ JSValueRef TextureDestroy(
 
 JSValueRef QueueWriteBuffer(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueWriteTexture(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueSubmit(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef DeviceCreateBindGroupLayout(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DeviceCreatePipelineLayout(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DeviceCreateSampler(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DeviceCreateBindGroup(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DeviceCreateComputePipeline(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DeviceCreateComputePipelineAsync(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DeviceCreateCommandEncoder(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DevicePushErrorScope(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef DevicePopErrorScope(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef GetRenderPipelineBindGroupLayout(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef GetComputePipelineBindGroupLayout(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef EncoderBeginRenderPass(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderBeginComputePass(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderCopyBufferToBuffer(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderCopyBufferToTexture(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderCopyTextureToBuffer(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderCopyTextureToTexture(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderClearBuffer(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef EncoderFinish(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef RenderPassSetPipeline(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetBindGroup(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetVertexBuffer(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetIndexBuffer(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassDraw(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassDrawIndexed(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassDrawIndirect(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassDrawIndexedIndirect(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetViewport(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetScissorRect(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetBlendConstant(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassSetStencilReference(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef RenderPassEnd(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef ComputePassSetPipeline(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef ComputePassSetBindGroup(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef ComputePassDispatchWorkgroups(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef ComputePassDispatchWorkgroupsIndirect(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef ComputePassEnd(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
 JSValueRef CanvasFactoryCall(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
@@ -615,8 +727,17 @@ JSClassRef DeviceClass() {
 		{"createBuffer", &DeviceCreateBuffer, kJSPropertyAttributeNone},
 		{"createTexture", &DeviceCreateTexture, kJSPropertyAttributeNone},
 		{"createShaderModule", &DeviceCreateShaderModule, kJSPropertyAttributeNone},
+		{"createBindGroupLayout", &DeviceCreateBindGroupLayout, kJSPropertyAttributeNone},
+		{"createPipelineLayout", &DeviceCreatePipelineLayout, kJSPropertyAttributeNone},
+		{"createSampler", &DeviceCreateSampler, kJSPropertyAttributeNone},
+		{"createBindGroup", &DeviceCreateBindGroup, kJSPropertyAttributeNone},
 		{"createRenderPipeline", &DeviceCreateRenderPipeline, kJSPropertyAttributeNone},
 		{"createRenderPipelineAsync", &DeviceCreateRenderPipelineAsync, kJSPropertyAttributeNone},
+		{"createComputePipeline", &DeviceCreateComputePipeline, kJSPropertyAttributeNone},
+		{"createComputePipelineAsync", &DeviceCreateComputePipelineAsync, kJSPropertyAttributeNone},
+		{"createCommandEncoder", &DeviceCreateCommandEncoder, kJSPropertyAttributeNone},
+		{"pushErrorScope", &DevicePushErrorScope, kJSPropertyAttributeNone},
+		{"popErrorScope", &DevicePopErrorScope, kJSPropertyAttributeNone},
 		{"destroy", &DeviceDestroy, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
@@ -691,10 +812,15 @@ JSClassRef ShaderModuleClass() {
 }
 
 JSClassRef RenderPipelineClass() {
+	static const JSStaticFunction functions[] = {
+		{"getBindGroupLayout", &GetRenderPipelineBindGroupLayout, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
 	static JSClassRef cls = [] {
 		JSClassDefinition definition = kJSClassDefinitionEmpty;
 		definition.className = "GPURenderPipeline";
 		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
 		return JSClassCreate(&definition);
 	}();
 	return cls;
@@ -703,6 +829,8 @@ JSClassRef RenderPipelineClass() {
 JSClassRef QueueClass() {
 	static const JSStaticFunction functions[] = {
 		{"writeBuffer", &QueueWriteBuffer, kJSPropertyAttributeNone},
+		{"writeTexture", &QueueWriteTexture, kJSPropertyAttributeNone},
+		{"submit", &QueueSubmit, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
 	static JSClassRef cls = [] {
@@ -744,6 +872,140 @@ JSClassRef CanvasFactoryClass() {
 	return cls;
 }
 
+JSClassRef BindGroupLayoutClass() {
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUBindGroupLayout";
+		definition.finalize = &FinalizeObject;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef PipelineLayoutClass() {
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUPipelineLayout";
+		definition.finalize = &FinalizeObject;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef SamplerClass() {
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUSampler";
+		definition.finalize = &FinalizeObject;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef BindGroupClass() {
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUBindGroup";
+		definition.finalize = &FinalizeObject;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef ComputePipelineClass() {
+	static const JSStaticFunction functions[] = {
+		{"getBindGroupLayout", &GetComputePipelineBindGroupLayout, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUComputePipeline";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef CommandEncoderClass() {
+	static const JSStaticFunction functions[] = {
+		{"beginRenderPass", &EncoderBeginRenderPass, kJSPropertyAttributeNone},
+		{"beginComputePass", &EncoderBeginComputePass, kJSPropertyAttributeNone},
+		{"copyBufferToBuffer", &EncoderCopyBufferToBuffer, kJSPropertyAttributeNone},
+		{"copyBufferToTexture", &EncoderCopyBufferToTexture, kJSPropertyAttributeNone},
+		{"copyTextureToBuffer", &EncoderCopyTextureToBuffer, kJSPropertyAttributeNone},
+		{"copyTextureToTexture", &EncoderCopyTextureToTexture, kJSPropertyAttributeNone},
+		{"clearBuffer", &EncoderClearBuffer, kJSPropertyAttributeNone},
+		{"finish", &EncoderFinish, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUCommandEncoder";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef CommandBufferClass() {
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUCommandBuffer";
+		definition.finalize = &FinalizeObject;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef RenderPassEncoderClass() {
+	static const JSStaticFunction functions[] = {
+		{"setPipeline", &RenderPassSetPipeline, kJSPropertyAttributeNone},
+		{"setBindGroup", &RenderPassSetBindGroup, kJSPropertyAttributeNone},
+		{"setVertexBuffer", &RenderPassSetVertexBuffer, kJSPropertyAttributeNone},
+		{"setIndexBuffer", &RenderPassSetIndexBuffer, kJSPropertyAttributeNone},
+		{"draw", &RenderPassDraw, kJSPropertyAttributeNone},
+		{"drawIndexed", &RenderPassDrawIndexed, kJSPropertyAttributeNone},
+		{"drawIndirect", &RenderPassDrawIndirect, kJSPropertyAttributeNone},
+		{"drawIndexedIndirect", &RenderPassDrawIndexedIndirect, kJSPropertyAttributeNone},
+		{"setViewport", &RenderPassSetViewport, kJSPropertyAttributeNone},
+		{"setScissorRect", &RenderPassSetScissorRect, kJSPropertyAttributeNone},
+		{"setBlendConstant", &RenderPassSetBlendConstant, kJSPropertyAttributeNone},
+		{"setStencilReference", &RenderPassSetStencilReference, kJSPropertyAttributeNone},
+		{"end", &RenderPassEnd, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPURenderPassEncoder";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSClassRef ComputePassEncoderClass() {
+	static const JSStaticFunction functions[] = {
+		{"setPipeline", &ComputePassSetPipeline, kJSPropertyAttributeNone},
+		{"setBindGroup", &ComputePassSetBindGroup, kJSPropertyAttributeNone},
+		{"dispatchWorkgroups", &ComputePassDispatchWorkgroups, kJSPropertyAttributeNone},
+		{"dispatchWorkgroupsIndirect", &ComputePassDispatchWorkgroupsIndirect,
+		 kJSPropertyAttributeNone},
+		{"end", &ComputePassEnd, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "GPUComputePassEncoder";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
 bool ReadByteData(
 	EventLoop& loop, JSValueRef value, std::vector<uint8_t>* out, JSValueRef* exception) {
 	JSContextRef context = loop.context();
@@ -762,6 +1024,297 @@ bool ReadByteData(
 	if (!ReadArrayBufferBytes(context, copied, &bytes, &length, exception)) return false;
 	out->assign(bytes, bytes + length);
 	return true;
+}
+
+
+bool ReadBoolProperty(
+	JSContextRef context, JSObjectRef object, const char* name, bool fallback, bool* out,
+	JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	*out = IsUndefinedOrNull(context, value) ? fallback : JSValueToBoolean(context, value);
+	return true;
+}
+
+bool ReadOptionalUint32Property(
+	JSContextRef context, JSObjectRef object, const char* name, uint32_t* out,
+	JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	if (IsUndefinedOrNull(context, value)) return true;
+	return ReadUint32(context, value, name, out, exception);
+}
+
+bool ReadOptionalUint64Property(
+	JSContextRef context, JSObjectRef object, const char* name, uint64_t* out,
+	JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	if (IsUndefinedOrNull(context, value)) return true;
+	return ReadUnsigned(context, value, name, out, exception);
+}
+
+bool ReadArrayItems(
+	JSContextRef context, JSValueRef value, const char* label, std::vector<JSValueRef>* out,
+	JSValueRef* exception) {
+	out->clear();
+	if (value == nullptr || !JSValueIsArray(context, value)) {
+		ThrowTypeError(context, exception, std::string(label) + " must be an array");
+		return false;
+	}
+	JSObjectRef array = JSValueToObject(context, value, exception);
+	if (array == nullptr) return false;
+	JSValueRef length_value = nullptr;
+	if (!GetProperty(context, array, "length", &length_value, exception)) return false;
+	uint32_t length = 0;
+	if (!ReadUint32(context, length_value, label, &length, exception)) return false;
+	out->reserve(length);
+	for (uint32_t i = 0; i < length; ++i) {
+		JSValueRef item = JSObjectGetPropertyAtIndex(context, array, i, exception);
+		if (item == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+		out->push_back(item);
+	}
+	return true;
+}
+
+bool ReadColor(
+	JSContextRef context, JSValueRef value, double* r, double* g, double* b, double* a,
+	JSValueRef* exception) {
+	*r = *g = *b = 0;
+	*a = 1;
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a color object");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (JSValueIsArray(context, value)) {
+		std::vector<JSValueRef> items;
+		if (!ReadArrayItems(context, value, "color", &items, exception)) return false;
+		if (items.size() < 3) {
+			ThrowTypeError(context, exception, "a color array needs at least three values");
+			return false;
+		}
+		if (!ReadNumber(context, items[0], r, exception) ||
+			!ReadNumber(context, items[1], g, exception) ||
+			!ReadNumber(context, items[2], b, exception)) {
+			return false;
+		}
+		if (items.size() > 3 && !ReadNumber(context, items[3], a, exception)) return false;
+		return true;
+	}
+	JSValueRef component = nullptr;
+	if (!GetProperty(context, object, "r", &component, exception)) return false;
+	if (!IsUndefinedOrNull(context, component) && !ReadNumber(context, component, r, exception)) {
+		return false;
+	}
+	if (!GetProperty(context, object, "g", &component, exception)) return false;
+	if (!IsUndefinedOrNull(context, component) && !ReadNumber(context, component, g, exception)) {
+		return false;
+	}
+	if (!GetProperty(context, object, "b", &component, exception)) return false;
+	if (!IsUndefinedOrNull(context, component) && !ReadNumber(context, component, b, exception)) {
+		return false;
+	}
+	if (!GetProperty(context, object, "a", &component, exception)) return false;
+	if (!IsUndefinedOrNull(context, component) && !ReadNumber(context, component, a, exception)) {
+		return false;
+	}
+	return true;
+}
+
+bool ReadOrigin3D(
+	JSContextRef context, JSValueRef value, uint32_t* x, uint32_t* y, uint32_t* z,
+	JSValueRef* exception) {
+	*x = *y = *z = 0;
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a copy origin");
+		return false;
+	}
+	if (JSValueIsArray(context, value)) {
+		std::vector<JSValueRef> items;
+		if (!ReadArrayItems(context, value, "copy origin", &items, exception)) return false;
+		if (items.size() > 0 && !ReadUint32(context, items[0], "origin x", x, exception)) return false;
+		if (items.size() > 1 && !ReadUint32(context, items[1], "origin y", y, exception)) return false;
+		if (items.size() > 2 && !ReadUint32(context, items[2], "origin z", z, exception)) return false;
+		return true;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	return ReadOptionalUint32Property(context, object, "x", x, exception) &&
+		ReadOptionalUint32Property(context, object, "y", y, exception) &&
+		ReadOptionalUint32Property(context, object, "z", z, exception);
+}
+
+bool ReadExtent3D(
+	JSContextRef context, JSValueRef value, Extent3DDesc* out, JSValueRef* exception) {
+	*out = Extent3DDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a copy size");
+		return false;
+	}
+	if (JSValueIsArray(context, value)) {
+		std::vector<JSValueRef> items;
+		if (!ReadArrayItems(context, value, "copy size", &items, exception)) return false;
+		if (items.empty() || items.size() > 3) {
+			ThrowTypeError(context, exception, "a copy size holds one to three numbers");
+			return false;
+		}
+		if (!ReadUint32(context, items[0], "copy width", &out->width, exception)) return false;
+		out->height = 1;
+		out->depth_or_array_layers = 1;
+		if (items.size() > 1 && !ReadUint32(context, items[1], "copy height", &out->height, exception)) {
+			return false;
+		}
+		if (items.size() > 2 &&
+			!ReadUint32(
+				context, items[2], "copy depthOrArrayLayers", &out->depth_or_array_layers,
+				exception)) {
+			return false;
+		}
+		return true;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef width = nullptr;
+	if (!GetProperty(context, object, "width", &width, exception)) return false;
+	if (IsUndefinedOrNull(context, width) ||
+		!ReadUint32(context, width, "copy width", &out->width, exception)) {
+		if (exception == nullptr || *exception == nullptr) {
+			ThrowTypeError(context, exception, "copy size needs a width");
+		}
+		return false;
+	}
+	out->height = 1;
+	out->depth_or_array_layers = 1;
+	if (!ReadOptionalUint32Property(context, object, "height", &out->height, exception) ||
+		!ReadOptionalUint32Property(
+			context, object, "depthOrArrayLayers", &out->depth_or_array_layers, exception)) {
+		return false;
+	}
+	return true;
+}
+
+bool ReadBufferObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<Buffer>* out, JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUBuffer");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<BufferHolder> holder;
+	if (!GetHolder(context, object, HolderKind::Buffer, &holder, exception)) return false;
+	if (!holder->buffer) {
+		ThrowError(context, exception, "the buffer is not active");
+		return false;
+	}
+	*out = holder->buffer;
+	return true;
+}
+
+bool ReadTextureObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<Texture>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUTexture");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<TextureHolder> holder;
+	if (!GetHolder(context, object, HolderKind::Texture, &holder, exception)) return false;
+	if (!holder->texture) {
+		ThrowError(context, exception, "the texture is not active");
+		return false;
+	}
+	*out = holder->texture;
+	return true;
+}
+
+bool ReadTextureViewObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<TextureView>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUTextureView");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<TextureViewHolder> holder;
+	if (!GetHolder(context, object, HolderKind::TextureView, &holder, exception)) return false;
+	*out = holder->view;
+	return true;
+}
+
+bool ParseTexelCopyTextureInfo(
+	JSContextRef context, JSValueRef value, TexelCopyTextureInfoDesc* out,
+	JSValueRef* exception) {
+	*out = TexelCopyTextureInfoDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a texture copy info object");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef texture = nullptr;
+	if (!GetProperty(context, object, "texture", &texture, exception)) return false;
+	if (!ReadTextureObject(context, texture, &out->texture, exception)) return false;
+	if (!ReadOptionalUint32Property(context, object, "mipLevel", &out->mip_level, exception)) {
+		return false;
+	}
+	JSValueRef origin = nullptr;
+	if (!GetProperty(context, object, "origin", &origin, exception)) return false;
+	if (!ReadOrigin3D(
+			context, origin, &out->origin_x, &out->origin_y, &out->origin_z, exception)) {
+		return false;
+	}
+	JSValueRef aspect = nullptr;
+	if (!GetProperty(context, object, "aspect", &aspect, exception)) return false;
+	if (!IsUndefinedOrNull(context, aspect)) {
+		std::string name;
+		if (!ReadString(context, aspect, &name, exception)) return false;
+		if (!TextureAspectFromString(name, &out->aspect)) {
+			ThrowTypeError(context, exception, "unknown texture aspect " + name);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ReadTexelCopyBufferLayout(
+	JSContextRef context, JSObjectRef object, TexelCopyBufferLayoutDesc* out,
+	JSValueRef* exception) {
+	if (!ReadOptionalUint64Property(context, object, "offset", &out->offset, exception)) {
+		return false;
+	}
+	if (!ReadOptionalUint32Property(
+			context, object, "bytesPerRow", &out->bytes_per_row, exception)) {
+		return false;
+	}
+	if (!ReadOptionalUint32Property(
+			context, object, "rowsPerImage", &out->rows_per_image, exception)) {
+		return false;
+	}
+	return true;
+}
+
+bool ParseTexelCopyBufferInfo(
+	JSContextRef context, JSValueRef value, TexelCopyBufferInfoDesc* out,
+	JSValueRef* exception) {
+	*out = TexelCopyBufferInfoDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a buffer copy info object");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef buffer = nullptr;
+	if (!GetProperty(context, object, "buffer", &buffer, exception)) return false;
+	if (!ReadBufferObject(context, buffer, &out->buffer, exception)) return false;
+	return ReadTexelCopyBufferLayout(context, object, &out->layout, exception);
 }
 
 std::string ReasonName(WGPUDeviceLostReason reason) {
@@ -1079,28 +1632,623 @@ bool ParseTextureViewDescriptor(
 	return true;
 }
 
+bool GetOptionalObjectProperty(
+	JSContextRef context, JSObjectRef object, const char* name, JSObjectRef* out,
+	bool* present, JSValueRef* exception) {
+	*present = false;
+	*out = nullptr;
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, std::string(name) + " must be an object");
+		return false;
+	}
+	JSObjectRef nested = JSValueToObject(context, value, exception);
+	if (nested == nullptr) return false;
+	*out = nested;
+	*present = true;
+	return true;
+}
+
 bool ParseShaderModule(
 	JSContextRef context, JSValueRef value, std::shared_ptr<ShaderModule>* module,
-	JSValueRef* exception) {
-	if (value == nullptr || !JSValueIsObject(context, value)) {
-		ThrowTypeError(context, exception, "expected a shader module");
+	JSValueRef* exception);
+
+bool ParseConstants(
+	EventLoop& loop, JSContextRef context, JSValueRef value,
+	std::vector<ConstantEntryDesc>* out, JSValueRef* exception) {
+	out->clear();
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "pipeline constants must be an object");
 		return false;
 	}
 	JSObjectRef object = JSValueToObject(context, value, exception);
 	if (object == nullptr) return false;
-	std::shared_ptr<ShaderModuleHolder> holder;
-	if (!GetHolder(context, object, HolderKind::ShaderModule, &holder, exception)) return false;
-	if (!holder->module) {
-		ThrowError(context, exception, "the shader module is not active");
+	JSValueRef keys_value = loop.CallHelper("objectKeys", 1, &value, exception);
+	if (keys_value == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+	loop.ProtectTracked(keys_value);
+	std::vector<JSValueRef> keys;
+	bool read_ok = ReadArrayItems(context, keys_value, "constant keys", &keys, exception);
+	std::vector<std::string> names;
+	if (read_ok) {
+		for (JSValueRef key_value : keys) {
+			std::string key;
+			if (!ReadString(context, key_value, &key, exception)) {
+				read_ok = false;
+				break;
+			}
+			names.push_back(std::move(key));
+		}
+	}
+	loop.UnprotectTracked(keys_value);
+	if (!read_ok) return false;
+	for (const std::string& key : names) {
+		JSStringRef key_string = JSStringCreateWithUTF8CString(key.c_str());
+		if (key_string == nullptr) {
+			ThrowError(context, exception, "cannot make a constant name");
+			return false;
+		}
+		JSValueRef constant = JSObjectGetProperty(context, object, key_string, exception);
+		JSStringRelease(key_string);
+		if (constant == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+		double number = 0;
+		loop.ProtectTracked(constant);
+		const bool ok = ReadNumber(context, constant, &number, exception);
+		loop.UnprotectTracked(constant);
+		if (!ok) return false;
+		out->push_back(ConstantEntryDesc{key, number});
+	}
+	return true;
+}
+
+bool ParsePipelineLayoutChoice(
+	JSContextRef context, JSValueRef value, std::shared_ptr<PipelineLayout>* layout,
+	bool* auto_layout, JSValueRef* exception) {
+	layout->reset();
+	*auto_layout = true;
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (JSValueIsString(context, value)) {
+		std::string name;
+		if (!ReadString(context, value, &name, exception)) return false;
+		if (name == "auto") return true;
+		ThrowTypeError(context, exception, "unknown pipeline layout " + name);
 		return false;
 	}
-	*module = holder->module;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "pipeline layout must be 'auto' or a GPUPipelineLayout");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<PipelineLayout> found;
+	if (!GetHolder(context, object, HolderKind::PipelineLayout, &found, exception)) return false;
+	if (!found) {
+		ThrowError(context, exception, "the pipeline layout is not active");
+		return false;
+	}
+	*layout = std::move(found);
+	*auto_layout = false;
+	return true;
+}
+
+bool ParseBindGroupLayoutEntry(
+	JSContextRef context, JSValueRef value, BindGroupLayoutEntryDesc* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "bind group layout entries must be objects");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef binding = nullptr;
+	if (!GetProperty(context, object, "binding", &binding, exception)) return false;
+	if (IsUndefinedOrNull(context, binding) ||
+		!ReadUint32(context, binding, "binding", &out->binding, exception)) {
+		if (exception == nullptr || *exception == nullptr) {
+			ThrowTypeError(context, exception, "a layout entry needs a binding");
+		}
+		return false;
+	}
+	JSValueRef visibility = nullptr;
+	if (!GetProperty(context, object, "visibility", &visibility, exception)) return false;
+	if (IsUndefinedOrNull(context, visibility)) {
+		ThrowTypeError(context, exception, "a layout entry needs a visibility");
+		return false;
+	}
+	uint32_t raw_visibility = 0;
+	if (!ReadUint32(context, visibility, "visibility", &raw_visibility, exception)) return false;
+	out->visibility = static_cast<WGPUShaderStage>(raw_visibility);
+	if (!ReadOptionalUint32Property(
+			context, object, "bindingArraySize", &out->binding_array_size, exception)) {
+		return false;
+	}
+	JSObjectRef nested = nullptr;
+	bool present = false;
+	if (!GetOptionalObjectProperty(context, object, "buffer", &nested, &present, exception)) {
+		return false;
+	}
+	if (present) {
+		out->has_buffer = true;
+		out->buffer = WGPU_BUFFER_BINDING_LAYOUT_INIT;
+		std::string type_name = "uniform";
+		if (!ReadPropertyString(context, nested, "type", &type_name, exception)) return false;
+		if (!BufferBindingTypeFromString(type_name, &out->buffer.type)) {
+			ThrowTypeError(context, exception, "unknown buffer binding type " + type_name);
+			return false;
+		}
+		bool dynamic = false;
+		if (!ReadBoolProperty(context, nested, "hasDynamicOffset", false, &dynamic, exception)) {
+			return false;
+		}
+		out->buffer.hasDynamicOffset = dynamic ? WGPU_TRUE : WGPU_FALSE;
+		if (!ReadOptionalUint64Property(
+				context, nested, "minBindingSize", &out->buffer.minBindingSize, exception)) {
+			return false;
+		}
+	}
+	if (!GetOptionalObjectProperty(context, object, "sampler", &nested, &present, exception)) {
+		return false;
+	}
+	if (present) {
+		out->has_sampler = true;
+		out->sampler = WGPU_SAMPLER_BINDING_LAYOUT_INIT;
+		std::string type_name = "filtering";
+		if (!ReadPropertyString(context, nested, "type", &type_name, exception)) return false;
+		if (!SamplerBindingTypeFromString(type_name, &out->sampler.type)) {
+			ThrowTypeError(context, exception, "unknown sampler binding type " + type_name);
+			return false;
+		}
+	}
+	if (!GetOptionalObjectProperty(context, object, "texture", &nested, &present, exception)) {
+		return false;
+	}
+	if (present) {
+		out->has_texture = true;
+		out->texture = WGPU_TEXTURE_BINDING_LAYOUT_INIT;
+		std::string sample_type = "float";
+		if (!ReadPropertyString(context, nested, "sampleType", &sample_type, exception)) return false;
+		if (!TextureSampleTypeFromString(sample_type, &out->texture.sampleType)) {
+			ThrowTypeError(context, exception, "unknown texture sample type " + sample_type);
+			return false;
+		}
+		std::string dimension = "2d";
+		if (!ReadPropertyString(context, nested, "viewDimension", &dimension, exception)) {
+			return false;
+		}
+		if (!TextureViewDimensionFromString(dimension, &out->texture.viewDimension)) {
+			ThrowTypeError(context, exception, "unknown texture view dimension " + dimension);
+			return false;
+		}
+		bool multisampled = false;
+		if (!ReadBoolProperty(context, nested, "multisampled", false, &multisampled, exception)) {
+			return false;
+		}
+		out->texture.multisampled = multisampled ? WGPU_TRUE : WGPU_FALSE;
+	}
+	if (!GetOptionalObjectProperty(
+			context, object, "storageTexture", &nested, &present, exception)) {
+		return false;
+	}
+	if (present) {
+		out->has_storage_texture = true;
+		out->storage_texture = WGPU_STORAGE_TEXTURE_BINDING_LAYOUT_INIT;
+		std::string access = "write-only";
+		if (!ReadPropertyString(context, nested, "access", &access, exception)) return false;
+		if (!StorageTextureAccessFromString(access, &out->storage_texture.access)) {
+			ThrowTypeError(context, exception, "unknown storage texture access " + access);
+			return false;
+		}
+		std::string format_name;
+		if (!ReadPropertyString(context, nested, "format", &format_name, exception)) return false;
+		if (!TextureFormatFromString(format_name, &out->storage_texture.format)) {
+			ThrowTypeError(context, exception, "unknown storage texture format " + format_name);
+			return false;
+		}
+		std::string dimension = "2d";
+		if (!ReadPropertyString(context, nested, "viewDimension", &dimension, exception)) {
+			return false;
+		}
+		if (!TextureViewDimensionFromString(dimension, &out->storage_texture.viewDimension)) {
+			ThrowTypeError(context, exception, "unknown texture view dimension " + dimension);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ParseBindGroupLayoutDesc(
+	JSContextRef context, JSValueRef value, BindGroupLayoutDesc* out, JSValueRef* exception) {
+	*out = BindGroupLayoutDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "createBindGroupLayout needs a descriptor");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!ReadPropertyString(context, object, "label", &out->label, exception)) return false;
+	JSValueRef entries = nullptr;
+	if (!GetProperty(context, object, "entries", &entries, exception)) return false;
+	std::vector<JSValueRef> items;
+	if (!ReadArrayItems(context, entries, "bind group layout entries", &items, exception)) {
+		return false;
+	}
+	out->entries.reserve(items.size());
+	for (JSValueRef item : items) {
+		BindGroupLayoutEntryDesc entry;
+		if (!ParseBindGroupLayoutEntry(context, item, &entry, exception)) return false;
+		out->entries.push_back(std::move(entry));
+	}
+	return true;
+}
+
+bool ParsePipelineLayoutDesc(
+	JSContextRef context, JSValueRef value, PipelineLayoutDesc* out, JSValueRef* exception) {
+	*out = PipelineLayoutDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "createPipelineLayout needs a descriptor");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!ReadPropertyString(context, object, "label", &out->label, exception)) return false;
+	JSValueRef layouts = nullptr;
+	if (!GetProperty(context, object, "bindGroupLayouts", &layouts, exception)) return false;
+	std::vector<JSValueRef> items;
+	if (!ReadArrayItems(context, layouts, "bindGroupLayouts", &items, exception)) return false;
+	for (JSValueRef item : items) {
+		if (item == nullptr || !JSValueIsObject(context, item)) {
+			ThrowTypeError(context, exception, "bindGroupLayouts entries must be layouts");
+			return false;
+		}
+		JSObjectRef layout_object = JSValueToObject(context, item, exception);
+		if (layout_object == nullptr) return false;
+		std::shared_ptr<BindGroupLayout> layout;
+		if (!GetHolder(
+				context, layout_object, HolderKind::BindGroupLayout, &layout, exception)) {
+			return false;
+		}
+		if (!layout) {
+			ThrowError(context, exception, "the bind group layout is not active");
+			return false;
+		}
+		out->layouts.push_back(std::move(layout));
+	}
+	return true;
+}
+
+bool ParseSamplerDesc(
+	JSContextRef context, JSValueRef value, SamplerDesc* out, JSValueRef* exception) {
+	*out = SamplerDesc{};
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "createSampler needs a descriptor object");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!ReadPropertyString(context, object, "label", &out->label, exception)) return false;
+	const struct {
+		const char* name;
+		WGPUAddressMode* target;
+	} address_fields[] = {
+		{"addressModeU", &out->address_mode_u},
+		{"addressModeV", &out->address_mode_v},
+		{"addressModeW", &out->address_mode_w},
+	};
+	for (const auto& field : address_fields) {
+		std::string name;
+		if (!ReadPropertyString(context, object, field.name, &name, exception)) return false;
+		if (name.empty()) continue;
+		if (!AddressModeFromString(name, field.target)) {
+			ThrowTypeError(context, exception, std::string("unknown address mode ") + name);
+			return false;
+		}
+	}
+	const struct {
+		const char* name;
+		WGPUFilterMode* target;
+	} filter_fields[] = {
+		{"magFilter", &out->mag_filter},
+		{"minFilter", &out->min_filter},
+	};
+	for (const auto& field : filter_fields) {
+		std::string name;
+		if (!ReadPropertyString(context, object, field.name, &name, exception)) return false;
+		if (name.empty()) continue;
+		if (!FilterModeFromString(name, field.target)) {
+			ThrowTypeError(context, exception, std::string("unknown filter mode ") + name);
+			return false;
+		}
+	}
+	{
+		std::string name;
+		if (!ReadPropertyString(context, object, "mipmapFilter", &name, exception)) return false;
+		if (!name.empty() && !MipmapFilterModeFromString(name, &out->mipmap_filter)) {
+			ThrowTypeError(context, exception, "unknown mipmap filter mode " + name);
+			return false;
+		}
+	}
+	{
+		std::string name;
+		if (!ReadPropertyString(context, object, "compare", &name, exception)) return false;
+		if (!name.empty() && !CompareFunctionFromString(name, &out->compare)) {
+			ThrowTypeError(context, exception, "unknown compare function " + name);
+			return false;
+		}
+	}
+	JSValueRef value_ref = nullptr;
+	if (!GetProperty(context, object, "lodMinClamp", &value_ref, exception)) return false;
+	if (!IsUndefinedOrNull(context, value_ref)) {
+		double number = 0;
+		if (!ReadNumber(context, value_ref, &number, exception)) return false;
+		out->lod_min_clamp = static_cast<float>(number);
+	}
+	if (!GetProperty(context, object, "lodMaxClamp", &value_ref, exception)) return false;
+	if (!IsUndefinedOrNull(context, value_ref)) {
+		double number = 0;
+		if (!ReadNumber(context, value_ref, &number, exception)) return false;
+		out->lod_max_clamp = static_cast<float>(number);
+	}
+	uint32_t anisotropy = 1;
+	if (!ReadOptionalUint32Property(context, object, "maxAnisotropy", &anisotropy, exception)) {
+		return false;
+	}
+	out->max_anisotropy = static_cast<uint16_t>(anisotropy > 65535 ? 65535 : anisotropy);
+	return true;
+}
+
+bool ParseBindGroupDesc(
+	JSContextRef context, JSValueRef value, BindGroupDesc* out, JSValueRef* exception) {
+	*out = BindGroupDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "createBindGroup needs a descriptor");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!ReadPropertyString(context, object, "label", &out->label, exception)) return false;
+	JSValueRef layout = nullptr;
+	if (!GetProperty(context, object, "layout", &layout, exception)) return false;
+	if (layout == nullptr || !JSValueIsObject(context, layout)) {
+		ThrowTypeError(context, exception, "createBindGroup needs a layout");
+		return false;
+	}
+	JSObjectRef layout_object = JSValueToObject(context, layout, exception);
+	if (layout_object == nullptr) return false;
+	if (!GetHolder(
+			context, layout_object, HolderKind::BindGroupLayout, &out->layout, exception)) {
+		return false;
+	}
+	if (!out->layout) {
+		ThrowError(context, exception, "the bind group layout is not active");
+		return false;
+	}
+	JSValueRef entries = nullptr;
+	if (!GetProperty(context, object, "entries", &entries, exception)) return false;
+	std::vector<JSValueRef> items;
+	if (!ReadArrayItems(context, entries, "bind group entries", &items, exception)) return false;
+	for (JSValueRef item : items) {
+		if (item == nullptr || !JSValueIsObject(context, item)) {
+			ThrowTypeError(context, exception, "bind group entries must be objects");
+			return false;
+		}
+		JSObjectRef entry_object = JSValueToObject(context, item, exception);
+		if (entry_object == nullptr) return false;
+		BindGroupEntryDesc entry;
+		JSValueRef binding = nullptr;
+		if (!GetProperty(context, entry_object, "binding", &binding, exception)) return false;
+		if (IsUndefinedOrNull(context, binding) ||
+			!ReadUint32(context, binding, "binding", &entry.binding, exception)) {
+			if (exception == nullptr || *exception == nullptr) {
+				ThrowTypeError(context, exception, "a bind group entry needs a binding");
+			}
+			return false;
+		}
+		JSValueRef resource = nullptr;
+		if (!GetProperty(context, entry_object, "resource", &resource, exception)) return false;
+		if (resource == nullptr || !JSValueIsObject(context, resource)) {
+			ThrowTypeError(context, exception, "a bind group entry needs a resource");
+			return false;
+		}
+		JSObjectRef resource_object = JSValueToObject(context, resource, exception);
+		if (resource_object == nullptr) return false;
+		JsHolder* base = static_cast<JsHolder*>(JSObjectGetPrivate(resource_object));
+		if (base != nullptr) {
+			if (base->kind == HolderKind::Buffer) {
+				std::shared_ptr<BufferHolder> holder;
+				if (!GetHolder(context, resource_object, HolderKind::Buffer, &holder, exception)) {
+					return false;
+				}
+				if (!holder->buffer) {
+					ThrowError(context, exception, "the bind group buffer is not active");
+					return false;
+				}
+				entry.kind = BindGroupEntryDesc::ResourceKind::Buffer;
+				entry.buffer = holder->buffer;
+				entry.offset = 0;
+				entry.size = WGPU_WHOLE_SIZE;
+				out->entries.push_back(std::move(entry));
+				continue;
+			}
+			if (base->kind == HolderKind::Sampler) {
+				std::shared_ptr<Sampler> holder;
+				if (!GetHolder(context, resource_object, HolderKind::Sampler, &holder, exception)) {
+					return false;
+				}
+				entry.kind = BindGroupEntryDesc::ResourceKind::Sampler;
+				entry.sampler = std::move(holder);
+				out->entries.push_back(std::move(entry));
+				continue;
+			}
+			if (base->kind == HolderKind::TextureView) {
+				std::shared_ptr<TextureViewHolder> holder;
+				if (!GetHolder(
+						context, resource_object, HolderKind::TextureView, &holder, exception)) {
+					return false;
+				}
+				entry.kind = BindGroupEntryDesc::ResourceKind::TextureView;
+				entry.view = holder->view;
+				out->entries.push_back(std::move(entry));
+				continue;
+			}
+		}
+		JSValueRef buffer_value = nullptr;
+		if (!GetProperty(context, resource_object, "buffer", &buffer_value, exception)) {
+			return false;
+		}
+		if (!IsUndefinedOrNull(context, buffer_value)) {
+			if (!ReadBufferObject(context, buffer_value, &entry.buffer, exception)) return false;
+			entry.kind = BindGroupEntryDesc::ResourceKind::Buffer;
+			entry.offset = 0;
+			entry.size = WGPU_WHOLE_SIZE;
+			if (!ReadOptionalUint64Property(context, resource_object, "offset", &entry.offset, exception)) {
+				return false;
+			}
+			JSValueRef size = nullptr;
+			if (!GetProperty(context, resource_object, "size", &size, exception)) return false;
+			if (!IsUndefinedOrNull(context, size) &&
+				!ReadUnsigned(context, size, "binding size", &entry.size, exception)) {
+				return false;
+			}
+			out->entries.push_back(std::move(entry));
+			continue;
+		}
+		ThrowTypeError(context, exception, "a bind group resource is not supported");
+		return false;
+	}
+	return true;
+}
+
+bool ParseBlendComponent(
+	JSContextRef context, JSValueRef value, BlendComponentDesc* out, JSValueRef* exception) {
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "blend components must be objects");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::string name;
+	if (!ReadPropertyString(context, object, "operation", &name, exception)) return false;
+	if (!name.empty() && !BlendOperationFromString(name, &out->operation)) {
+		ThrowTypeError(context, exception, "unknown blend operation " + name);
+		return false;
+	}
+	if (!ReadPropertyString(context, object, "srcFactor", &name, exception)) return false;
+	if (!name.empty() && !BlendFactorFromString(name, &out->src_factor)) {
+		ThrowTypeError(context, exception, "unknown blend factor " + name);
+		return false;
+	}
+	if (!ReadPropertyString(context, object, "dstFactor", &name, exception)) return false;
+	if (!name.empty() && !BlendFactorFromString(name, &out->dst_factor)) {
+		ThrowTypeError(context, exception, "unknown blend factor " + name);
+		return false;
+	}
+	return true;
+}
+
+bool ParseStencilFace(
+	JSContextRef context, JSValueRef value, WGPUStencilFaceState* out, JSValueRef* exception) {
+	if (IsUndefinedOrNull(context, value)) return true;
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "stencil face states must be objects");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::string name;
+	if (!ReadPropertyString(context, object, "compare", &name, exception)) return false;
+	if (!name.empty() && !CompareFunctionFromString(name, &out->compare)) {
+		ThrowTypeError(context, exception, "unknown stencil compare function " + name);
+		return false;
+	}
+	const struct {
+		const char* name;
+		WGPUStencilOperation* target;
+	} fields[] = {
+		{"failOp", &out->failOp},
+		{"depthFailOp", &out->depthFailOp},
+		{"passOp", &out->passOp},
+	};
+	for (const auto& field : fields) {
+		if (!ReadPropertyString(context, object, field.name, &name, exception)) return false;
+		if (!name.empty() && !StencilOperationFromString(name, field.target)) {
+			ThrowTypeError(context, exception, "unknown stencil operation " + name);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool ParseVertexBuffers(
+	JSContextRef context, JSValueRef value,
+	std::vector<VertexBufferLayoutDesc>* out, JSValueRef* exception) {
+	out->clear();
+	if (IsUndefinedOrNull(context, value)) return true;
+	std::vector<JSValueRef> items;
+	if (!ReadArrayItems(context, value, "vertex buffers", &items, exception)) return false;
+	for (JSValueRef item : items) {
+		if (item == nullptr || !JSValueIsObject(context, item)) {
+			ThrowTypeError(context, exception, "vertex buffer layouts must be objects");
+			return false;
+		}
+		JSObjectRef object = JSValueToObject(context, item, exception);
+		if (object == nullptr) return false;
+		VertexBufferLayoutDesc layout;
+		if (!ReadOptionalUint64Property(
+				context, object, "arrayStride", &layout.array_stride, exception)) {
+			return false;
+		}
+		std::string step;
+		if (!ReadPropertyString(context, object, "stepMode", &step, exception)) return false;
+		if (!step.empty() && !VertexStepModeFromString(step, &layout.step_mode)) {
+			ThrowTypeError(context, exception, "unknown vertex step mode " + step);
+			return false;
+		}
+		JSValueRef attributes = nullptr;
+		if (!GetProperty(context, object, "attributes", &attributes, exception)) return false;
+		std::vector<JSValueRef> attribute_items;
+		if (!ReadArrayItems(context, attributes, "vertex attributes", &attribute_items, exception)) {
+			return false;
+		}
+		for (JSValueRef attribute_value : attribute_items) {
+			if (attribute_value == nullptr || !JSValueIsObject(context, attribute_value)) {
+				ThrowTypeError(context, exception, "vertex attributes must be objects");
+				return false;
+			}
+			JSObjectRef attribute_object = JSValueToObject(context, attribute_value, exception);
+			if (attribute_object == nullptr) return false;
+			VertexAttributeDesc attribute;
+			if (!ReadOptionalUint32Property(
+					context, attribute_object, "shaderLocation", &attribute.shader_location,
+					exception)) {
+				return false;
+			}
+			if (!ReadOptionalUint64Property(
+					context, attribute_object, "offset", &attribute.offset, exception)) {
+				return false;
+			}
+			std::string format;
+			if (!ReadPropertyString(context, attribute_object, "format", &format, exception)) {
+				return false;
+			}
+			if (!VertexFormatFromString(format, &attribute.format)) {
+				ThrowTypeError(context, exception, "unknown vertex format " + format);
+				return false;
+			}
+			layout.attributes.push_back(attribute);
+		}
+		out->push_back(std::move(layout));
+	}
 	return true;
 }
 
 bool ParseRenderPipelineDescriptor(
-	JSContextRef context, JSValueRef value, RenderPipelineDesc* descriptor,
+	EventLoop& loop, JSContextRef context, JSValueRef value, RenderPipelineDesc* descriptor,
 	JSValueRef* exception) {
+	*descriptor = RenderPipelineDesc{};
 	if (value == nullptr || !JSValueIsObject(context, value)) {
 		ThrowTypeError(context, exception, "pipeline creation needs a descriptor");
 		return false;
@@ -1110,19 +2258,9 @@ bool ParseRenderPipelineDescriptor(
 	if (!ReadPropertyString(context, object, "label", &descriptor->label, exception)) return false;
 	JSValueRef layout = nullptr;
 	if (!GetProperty(context, object, "layout", &layout, exception)) return false;
-	if (!IsUndefinedOrNull(context, layout)) {
-		if (!JSValueIsString(context, layout)) {
-			ThrowTypeError(
-				context, exception,
-				"pipeline layout objects are not supported in this WebGPU slice; use 'auto'");
-			return false;
-		}
-		std::string layout_name;
-		if (!ReadString(context, layout, &layout_name, exception)) return false;
-		if (layout_name != "auto") {
-			ThrowTypeError(context, exception, "unknown pipeline layout " + layout_name);
-			return false;
-		}
+	if (!ParsePipelineLayoutChoice(
+			context, layout, &descriptor->layout, &descriptor->auto_layout, exception)) {
+		return false;
 	}
 	JSValueRef vertex = nullptr;
 	if (!GetProperty(context, object, "vertex", &vertex, exception)) return false;
@@ -1141,29 +2279,15 @@ bool ParseRenderPipelineDescriptor(
 			context, vertex_object, "entryPoint", &descriptor->vertex_entry, exception)) {
 		return false;
 	}
+	JSValueRef constants = nullptr;
+	if (!GetProperty(context, vertex_object, "constants", &constants, exception)) return false;
+	if (!ParseConstants(loop, context, constants, &descriptor->vertex_constants, exception)) {
+		return false;
+	}
 	JSValueRef buffers = nullptr;
 	if (!GetProperty(context, vertex_object, "buffers", &buffers, exception)) return false;
-	if (!IsUndefinedOrNull(context, buffers)) {
-		if (!JSValueIsArray(context, buffers)) {
-			ThrowTypeError(context, exception, "vertex buffers must be an array");
-			return false;
-		}
-		JSValueRef length_value = nullptr;
-		if (!GetProperty(
-				context, JSValueToObject(context, buffers, exception), "length", &length_value,
-				exception)) {
-			return false;
-		}
-		uint32_t length = 0;
-		if (!ReadUint32(context, length_value, "vertex buffers length", &length, exception)) {
-			return false;
-		}
-		if (length != 0) {
-			ThrowTypeError(
-				context, exception,
-				"vertex buffer layouts are not supported in this WebGPU slice");
-			return false;
-		}
+	if (!ParseVertexBuffers(context, buffers, &descriptor->vertex_buffers, exception)) {
+		return false;
 	}
 	JSValueRef fragment = nullptr;
 	if (!GetProperty(context, object, "fragment", &fragment, exception)) return false;
@@ -1182,23 +2306,18 @@ bool ParseRenderPipelineDescriptor(
 				context, fragment_object, "entryPoint", &descriptor->fragment_entry, exception)) {
 			return false;
 		}
+		if (!GetProperty(context, fragment_object, "constants", &constants, exception)) return false;
+		if (!ParseConstants(
+				loop, context, constants, &descriptor->fragment_constants, exception)) {
+			return false;
+		}
 		JSValueRef targets = nullptr;
 		if (!GetProperty(context, fragment_object, "targets", &targets, exception)) return false;
-		if (IsUndefinedOrNull(context, targets) || !JSValueIsArray(context, targets)) {
-			ThrowTypeError(context, exception, "fragment targets must be an array");
+		std::vector<JSValueRef> target_items;
+		if (!ReadArrayItems(context, targets, "fragment targets", &target_items, exception)) {
 			return false;
 		}
-		JSObjectRef target_array = JSValueToObject(context, targets, exception);
-		if (target_array == nullptr) return false;
-		JSValueRef length_value = nullptr;
-		if (!GetProperty(context, target_array, "length", &length_value, exception)) return false;
-		uint32_t length = 0;
-		if (!ReadUint32(context, length_value, "fragment targets length", &length, exception)) {
-			return false;
-		}
-		for (uint32_t index = 0; index < length; ++index) {
-			JSValueRef item = JSObjectGetPropertyAtIndex(context, target_array, index, exception);
-			if (item == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+		for (JSValueRef item : target_items) {
 			JSObjectRef target = ToObject(context, item, "color target", exception);
 			if (target == nullptr) return false;
 			JSValueRef format = nullptr;
@@ -1219,10 +2338,15 @@ bool ParseRenderPipelineDescriptor(
 			JSValueRef blend = nullptr;
 			if (!GetProperty(context, target, "blend", &blend, exception)) return false;
 			if (!IsUndefinedOrNull(context, blend)) {
-				ThrowTypeError(
-					context, exception,
-					"blend state is not supported in this WebGPU slice");
-				return false;
+				JSObjectRef blend_object = ToObject(context, blend, "blend", exception);
+				if (blend_object == nullptr) return false;
+				color.has_blend = true;
+				color.blend = BlendStateDesc{};
+				JSValueRef part = nullptr;
+				if (!GetProperty(context, blend_object, "color", &part, exception)) return false;
+				if (!ParseBlendComponent(context, part, &color.blend.color, exception)) return false;
+				if (!GetProperty(context, blend_object, "alpha", &part, exception)) return false;
+				if (!ParseBlendComponent(context, part, &color.blend.alpha, exception)) return false;
 			}
 			JSValueRef write_mask = nullptr;
 			if (!GetProperty(context, target, "writeMask", &write_mask, exception)) return false;
@@ -1239,80 +2363,181 @@ bool ParseRenderPipelineDescriptor(
 	if (!IsUndefinedOrNull(context, primitive)) {
 		JSObjectRef primitive_object = ToObject(context, primitive, "primitive", exception);
 		if (primitive_object == nullptr) return false;
-		JSValueRef topology = nullptr;
-		if (!GetProperty(context, primitive_object, "topology", &topology, exception)) return false;
-		if (!IsUndefinedOrNull(context, topology)) {
-			std::string name;
-			if (!ReadString(context, topology, &name, exception)) return false;
-			if (!PrimitiveTopologyFromString(name, &descriptor->topology)) {
-				ThrowTypeError(context, exception, "unknown primitive topology " + name);
-				return false;
-			}
+		std::string name;
+		if (!ReadPropertyString(context, primitive_object, "topology", &name, exception)) {
+			return false;
 		}
-		JSValueRef front = nullptr;
-		if (!GetProperty(context, primitive_object, "frontFace", &front, exception)) return false;
-		if (!IsUndefinedOrNull(context, front)) {
-			std::string name;
-			if (!ReadString(context, front, &name, exception)) return false;
-			if (!FrontFaceFromString(name, &descriptor->front_face)) {
-				ThrowTypeError(context, exception, "unknown front face " + name);
-				return false;
-			}
+		if (!name.empty() && !PrimitiveTopologyFromString(name, &descriptor->topology)) {
+			ThrowTypeError(context, exception, "unknown primitive topology " + name);
+			return false;
 		}
-		JSValueRef cull = nullptr;
-		if (!GetProperty(context, primitive_object, "cullMode", &cull, exception)) return false;
-		if (!IsUndefinedOrNull(context, cull)) {
-			std::string name;
-			if (!ReadString(context, cull, &name, exception)) return false;
-			if (!CullModeFromString(name, &descriptor->cull_mode)) {
-				ThrowTypeError(context, exception, "unknown cull mode " + name);
-				return false;
-			}
+		if (!ReadPropertyString(context, primitive_object, "frontFace", &name, exception)) {
+			return false;
 		}
-		JSValueRef strip = nullptr;
-		if (!GetProperty(context, primitive_object, "stripIndexFormat", &strip, exception)) return false;
-		JSValueRef unclipped = nullptr;
-		if (!GetProperty(context, primitive_object, "unclippedDepth", &unclipped, exception)) return false;
-		if (!IsUndefinedOrNull(context, strip) || !IsUndefinedOrNull(context, unclipped)) {
-			ThrowTypeError(
-				context, exception,
-				"strip index format and unclipped depth are not supported in this WebGPU slice");
+		if (!name.empty() && !FrontFaceFromString(name, &descriptor->front_face)) {
+			ThrowTypeError(context, exception, "unknown front face " + name);
+			return false;
+		}
+		if (!ReadPropertyString(context, primitive_object, "cullMode", &name, exception)) {
+			return false;
+		}
+		if (!name.empty() && !CullModeFromString(name, &descriptor->cull_mode)) {
+			ThrowTypeError(context, exception, "unknown cull mode " + name);
+			return false;
+		}
+		if (!ReadPropertyString(
+				context, primitive_object, "stripIndexFormat", &name, exception)) {
+			return false;
+		}
+		if (!name.empty() && !IndexFormatFromString(name, &descriptor->strip_index_format)) {
+			ThrowTypeError(context, exception, "unknown strip index format " + name);
+			return false;
+		}
+		if (!ReadBoolProperty(
+				context, primitive_object, "unclippedDepth", false, &descriptor->unclipped_depth,
+				exception)) {
 			return false;
 		}
 	}
 	JSValueRef depth = nullptr;
 	if (!GetProperty(context, object, "depthStencil", &depth, exception)) return false;
 	if (!IsUndefinedOrNull(context, depth)) {
-		ThrowTypeError(
-			context, exception, "depth stencil state is not supported in this WebGPU slice");
-		return false;
+		JSObjectRef depth_object = ToObject(context, depth, "depth stencil", exception);
+		if (depth_object == nullptr) return false;
+		descriptor->has_depth_stencil = true;
+		descriptor->depth_stencil = DepthStencilDesc{};
+		DepthStencilDesc& state = descriptor->depth_stencil;
+		std::string format_name;
+		if (!ReadPropertyString(context, depth_object, "format", &format_name, exception)) {
+			return false;
+		}
+		if (!TextureFormatFromString(format_name, &state.format)) {
+			ThrowTypeError(context, exception, "unknown depth stencil format " + format_name);
+			return false;
+		}
+		bool write_enabled = false;
+		if (!ReadBoolProperty(
+				context, depth_object, "depthWriteEnabled", false, &write_enabled, exception)) {
+			return false;
+		}
+		state.depth_write_enabled =
+			write_enabled ? WGPUOptionalBool_True : WGPUOptionalBool_False;
+		std::string compare;
+		if (!ReadPropertyString(context, depth_object, "depthCompare", &compare, exception)) {
+			return false;
+		}
+		if (!compare.empty() && !CompareFunctionFromString(compare, &state.depth_compare)) {
+			ThrowTypeError(context, exception, "unknown depth compare function " + compare);
+			return false;
+		}
+		JSValueRef number = nullptr;
+		if (!GetProperty(context, depth_object, "depthBias", &number, exception)) return false;
+		if (!IsUndefinedOrNull(context, number)) {
+			double value = 0;
+			if (!ReadNumber(context, number, &value, exception)) return false;
+			state.depth_bias = static_cast<int32_t>(value);
+		}
+		if (!GetProperty(
+				context, depth_object, "depthBiasSlopeScale", &number, exception)) {
+			return false;
+		}
+		if (!IsUndefinedOrNull(context, number)) {
+			double value = 0;
+			if (!ReadNumber(context, number, &value, exception)) return false;
+			state.depth_bias_slope_scale = static_cast<float>(value);
+		}
+		if (!GetProperty(context, depth_object, "depthBiasClamp", &number, exception)) {
+			return false;
+		}
+		if (!IsUndefinedOrNull(context, number)) {
+			double value = 0;
+			if (!ReadNumber(context, number, &value, exception)) return false;
+			state.depth_bias_clamp = static_cast<float>(value);
+		}
+		JSValueRef face = nullptr;
+		if (!GetProperty(context, depth_object, "stencilFront", &face, exception)) return false;
+		if (!ParseStencilFace(context, face, &state.stencil_front, exception)) return false;
+		if (!GetProperty(context, depth_object, "stencilBack", &face, exception)) return false;
+		if (!ParseStencilFace(context, face, &state.stencil_back, exception)) return false;
+		if (!ReadOptionalUint32Property(
+				context, depth_object, "stencilReadMask", &state.stencil_read_mask, exception) ||
+			!ReadOptionalUint32Property(
+				context, depth_object, "stencilWriteMask", &state.stencil_write_mask, exception)) {
+			return false;
+		}
 	}
 	JSValueRef multisample = nullptr;
 	if (!GetProperty(context, object, "multisample", &multisample, exception)) return false;
 	if (!IsUndefinedOrNull(context, multisample)) {
 		JSObjectRef sample_object = ToObject(context, multisample, "multisample", exception);
 		if (sample_object == nullptr) return false;
-		JSValueRef count = nullptr;
-		if (!GetProperty(context, sample_object, "count", &count, exception)) return false;
-		if (!IsUndefinedOrNull(context, count) &&
-			!ReadUint32(context, count, "sample count", &descriptor->sample_count, exception)) {
+		if (!ReadOptionalUint32Property(
+				context, sample_object, "count", &descriptor->sample_count, exception) ||
+			!ReadOptionalUint32Property(
+				context, sample_object, "mask", &descriptor->sample_mask, exception) ||
+			!ReadBoolProperty(
+				context, sample_object, "alphaToCoverageEnabled", false,
+				&descriptor->alpha_to_coverage, exception)) {
 			return false;
-		}
-		JSValueRef mask = nullptr;
-		if (!GetProperty(context, sample_object, "mask", &mask, exception)) return false;
-		if (!IsUndefinedOrNull(context, mask) &&
-			!ReadUint32(context, mask, "sample mask", &descriptor->sample_mask, exception)) {
-			return false;
-		}
-		JSValueRef alpha = nullptr;
-		if (!GetProperty(
-				context, sample_object, "alphaToCoverageEnabled", &alpha, exception)) {
-			return false;
-		}
-		if (!IsUndefinedOrNull(context, alpha)) {
-			descriptor->alpha_to_coverage = JSValueToBoolean(context, alpha);
 		}
 	}
+	return true;
+}
+
+bool ParseComputePipelineDescriptor(
+	EventLoop& loop, JSContextRef context, JSValueRef value, ComputePipelineDesc* descriptor,
+	JSValueRef* exception) {
+	*descriptor = ComputePipelineDesc{};
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "compute pipeline creation needs a descriptor");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!ReadPropertyString(context, object, "label", &descriptor->label, exception)) return false;
+	JSValueRef layout = nullptr;
+	if (!GetProperty(context, object, "layout", &layout, exception)) return false;
+	if (!ParsePipelineLayoutChoice(
+			context, layout, &descriptor->layout, &descriptor->auto_layout, exception)) {
+		return false;
+	}
+	JSValueRef compute = nullptr;
+	if (!GetProperty(context, object, "compute", &compute, exception)) return false;
+	if (IsUndefinedOrNull(context, compute)) {
+		ThrowTypeError(context, exception, "a compute pipeline needs a compute state");
+		return false;
+	}
+	JSObjectRef compute_object = ToObject(context, compute, "compute", exception);
+	if (compute_object == nullptr) return false;
+	JSValueRef module = nullptr;
+	if (!GetProperty(context, compute_object, "module", &module, exception)) return false;
+	if (!ParseShaderModule(context, module, &descriptor->module, exception)) return false;
+	if (!ReadPropertyString(
+			context, compute_object, "entryPoint", &descriptor->entry_point, exception)) {
+		return false;
+	}
+	JSValueRef constants = nullptr;
+	if (!GetProperty(context, compute_object, "constants", &constants, exception)) return false;
+	if (!ParseConstants(loop, context, constants, &descriptor->constants, exception)) return false;
+	return true;
+}
+
+bool ParseShaderModule(
+	JSContextRef context, JSValueRef value, std::shared_ptr<ShaderModule>* module,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a shader module");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<ShaderModuleHolder> holder;
+	if (!GetHolder(context, object, HolderKind::ShaderModule, &holder, exception)) return false;
+	if (!holder->module) {
+		ThrowError(context, exception, "the shader module is not active");
+		return false;
+	}
+	*module = holder->module;
 	return true;
 }
 
@@ -1592,6 +2817,193 @@ JSObjectRef MakeRenderPipelineObject(
 	return object;
 }
 
+JSObjectRef MakeBindGroupLayoutObject(
+	EventLoop& loop, const std::shared_ptr<BindGroupLayout>& layout, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	JSObjectRef object = MakeObject(
+		context, BindGroupLayoutClass(),
+		new ObjectHolder<std::shared_ptr<BindGroupLayout>>(HolderKind::BindGroupLayout, layout));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", layout->label(), exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakePipelineLayoutObject(
+	EventLoop& loop, const std::shared_ptr<PipelineLayout>& layout, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	JSObjectRef object = MakeObject(
+		context, PipelineLayoutClass(),
+		new ObjectHolder<std::shared_ptr<PipelineLayout>>(HolderKind::PipelineLayout, layout));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", layout->label(), exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeSamplerObject(
+	EventLoop& loop, const std::shared_ptr<Sampler>& sampler, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	JSObjectRef object = MakeObject(
+		context, SamplerClass(),
+		new ObjectHolder<std::shared_ptr<Sampler>>(HolderKind::Sampler, sampler));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", sampler->label(), exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeBindGroupObject(
+	EventLoop& loop, const std::shared_ptr<BindGroup>& group, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	JSObjectRef object = MakeObject(
+		context, BindGroupClass(),
+		new ObjectHolder<std::shared_ptr<BindGroup>>(HolderKind::BindGroup, group));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", group->label(), exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeComputePipelineObject(
+	EventLoop& loop, const std::shared_ptr<ComputePipeline>& pipeline, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	auto holder = std::make_shared<ComputePipelineHolder>();
+	holder->loop = &loop;
+	holder->pipeline = pipeline;
+	JSObjectRef object = MakeObject(
+		context, ComputePipelineClass(),
+		new ObjectHolder<std::shared_ptr<ComputePipelineHolder>>(
+			HolderKind::ComputePipeline, holder));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", pipeline->label(), exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeCommandEncoderObject(
+	EventLoop& loop, const std::shared_ptr<CommandEncoder>& encoder, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	auto holder = std::make_shared<CommandEncoderHolder>();
+	holder->loop = &loop;
+	holder->encoder = encoder;
+	JSObjectRef object = MakeObject(
+		context, CommandEncoderClass(),
+		new ObjectHolder<std::shared_ptr<CommandEncoderHolder>>(
+			HolderKind::CommandEncoder, holder));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", encoder->label(), exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeCommandBufferObject(
+	EventLoop& loop, const std::shared_ptr<CommandBuffer>& buffer, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	JSObjectRef object = MakeObject(
+		context, CommandBufferClass(),
+		new ObjectHolder<std::shared_ptr<CommandBuffer>>(HolderKind::CommandBuffer, buffer));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", "", exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeRenderPassEncoderObject(
+	EventLoop& loop, const std::shared_ptr<RenderPassEncoder>& pass, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	auto holder = std::make_shared<RenderPassEncoderHolder>();
+	holder->loop = &loop;
+	holder->pass = pass;
+	JSObjectRef object = MakeObject(
+		context, RenderPassEncoderClass(),
+		new ObjectHolder<std::shared_ptr<RenderPassEncoderHolder>>(
+			HolderKind::RenderPassEncoder, holder));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", "", exception)) return nullptr;
+	return object;
+}
+
+JSObjectRef MakeComputePassEncoderObject(
+	EventLoop& loop, const std::shared_ptr<ComputePassEncoder>& pass, JSValueRef* exception) {
+	JSContextRef context = loop.context();
+	auto holder = std::make_shared<ComputePassEncoderHolder>();
+	holder->loop = &loop;
+	holder->pass = pass;
+	JSObjectRef object = MakeObject(
+		context, ComputePassEncoderClass(),
+		new ObjectHolder<std::shared_ptr<ComputePassEncoderHolder>>(
+			HolderKind::ComputePassEncoder, holder));
+	if (object == nullptr) return nullptr;
+	if (!SetStringProperty(context, object, "label", "", exception)) return nullptr;
+	return object;
+}
+
+bool ReadRenderPipelineObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<RenderPipeline>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPURenderPipeline");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<RenderPipelineHolder> holder;
+	if (!GetHolder(context, object, HolderKind::RenderPipeline, &holder, exception)) return false;
+	if (!holder->pipeline) {
+		ThrowError(context, exception, "the render pipeline is not active");
+		return false;
+	}
+	*out = holder->pipeline;
+	return true;
+}
+
+bool ReadComputePipelineObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<ComputePipeline>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUComputePipeline");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	std::shared_ptr<ComputePipelineHolder> holder;
+	if (!GetHolder(context, object, HolderKind::ComputePipeline, &holder, exception)) return false;
+	if (!holder->pipeline) {
+		ThrowError(context, exception, "the compute pipeline is not active");
+		return false;
+	}
+	*out = holder->pipeline;
+	return true;
+}
+
+bool ReadBindGroupObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<BindGroup>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUBindGroup");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!GetHolder(context, object, HolderKind::BindGroup, out, exception)) return false;
+	if (!*out) {
+		ThrowError(context, exception, "the bind group is not active");
+		return false;
+	}
+	return true;
+}
+
+bool ReadCommandBufferObject(
+	JSContextRef context, JSValueRef value, std::shared_ptr<CommandBuffer>* out,
+	JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUCommandBuffer");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	if (!GetHolder(context, object, HolderKind::CommandBuffer, out, exception)) return false;
+	if (!*out) {
+		ThrowError(context, exception, "the command buffer is not active");
+		return false;
+	}
+	return true;
+}
+
 JSValueRef GpuRequestAdapter(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1864,9 +3276,13 @@ JSValueRef DeviceCreateRenderPipeline(
 	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
 	RenderPipelineDesc descriptor;
 	if (!ParseRenderPipelineDescriptor(
-			context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+			*holder->loop, context, Arg(context, argc, argv, 0), &descriptor, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	std::string error;
@@ -1896,7 +3312,7 @@ JSValueRef DeviceCreateRenderPipelineAsync(
 	RenderPipelineDesc descriptor;
 	JSValueRef failure = nullptr;
 	if (!ParseRenderPipelineDescriptor(
-			context, Arg(context, argc, argv, 0), &descriptor, &failure)) {
+			loop, context, Arg(context, argc, argv, 0), &descriptor, &failure)) {
 		RejectPromiseType(
 			loop, promise,
 			failure != nullptr ? JsExceptionText(context, failure)
@@ -2395,6 +3811,1349 @@ JSValueRef CanvasResize(
 			error.empty() ? std::string("cannot resize the canvas") : error);
 		return JSValueMakeUndefined(context);
 	}
+	return JSValueMakeUndefined(context);
+}
+
+bool ReadOptionalUint32Arg(
+	JSContextRef context, size_t argc, const JSValueRef argv[], size_t index,
+	uint32_t fallback, const char* label, uint32_t* out, JSValueRef* exception) {
+	JSValueRef value = Arg(context, argc, argv, index);
+	if (IsUndefinedOrNull(context, value)) {
+		*out = fallback;
+		return true;
+	}
+	return ReadUint32(context, value, label, out, exception);
+}
+
+bool ReadOptionalNumberArg(
+	JSContextRef context, size_t argc, const JSValueRef argv[], size_t index,
+	double fallback, double* out, JSValueRef* exception) {
+	JSValueRef value = Arg(context, argc, argv, index);
+	if (IsUndefinedOrNull(context, value)) {
+		*out = fallback;
+		return true;
+	}
+	return ReadNumber(context, value, out, exception);
+}
+
+bool ReadOptionalUint64Arg(
+	JSContextRef context, size_t argc, const JSValueRef argv[], size_t index,
+	const char* label, std::optional<uint64_t>* out, JSValueRef* exception) {
+	out->reset();
+	JSValueRef value = Arg(context, argc, argv, index);
+	if (IsUndefinedOrNull(context, value)) return true;
+	uint64_t number = 0;
+	if (!ReadUnsigned(context, value, label, &number, exception)) return false;
+	*out = number;
+	return true;
+}
+
+bool ReadDynamicOffsets(
+	JSContextRef context, JSValueRef value, std::vector<uint32_t>* out, JSValueRef* exception) {
+	out->clear();
+	if (IsUndefinedOrNull(context, value)) return true;
+	std::vector<JSValueRef> items;
+	if (!ReadArrayItems(context, value, "dynamic offsets", &items, exception)) return false;
+	for (JSValueRef item : items) {
+		uint32_t offset = 0;
+		if (!ReadUint32(context, item, "dynamic offset", &offset, exception)) return false;
+		out->push_back(offset);
+	}
+	return true;
+}
+
+bool ParseErrorScopeFilter(
+	JSContextRef context, JSValueRef value, WGPUErrorFilter* filter, JSValueRef* exception) {
+	std::string name;
+	if (!ReadString(context, value, &name, exception)) return false;
+	if (name == "validation") {
+		*filter = WGPUErrorFilter_Validation;
+		return true;
+	}
+	if (name == "out-of-memory") {
+		*filter = WGPUErrorFilter_OutOfMemory;
+		return true;
+	}
+	if (name == "internal") {
+		*filter = WGPUErrorFilter_Internal;
+		return true;
+	}
+	ThrowTypeError(context, exception, "unknown error filter " + name);
+	return false;
+}
+
+bool ReadOptionalLoadOp(
+	JSContextRef context, JSObjectRef object, const char* name, WGPULoadOp* out,
+	JSValueRef* exception) {
+	std::string text;
+	if (!ReadPropertyString(context, object, name, &text, exception)) return false;
+	if (text.empty()) return true;
+	if (!LoadOpFromString(text, out)) {
+		ThrowTypeError(context, exception, std::string("unknown load operation ") + text);
+		return false;
+	}
+	return true;
+}
+
+bool ReadOptionalStoreOp(
+	JSContextRef context, JSObjectRef object, const char* name, WGPUStoreOp* out,
+	JSValueRef* exception) {
+	std::string text;
+	if (!ReadPropertyString(context, object, name, &text, exception)) return false;
+	if (text.empty()) return true;
+	if (!StoreOpFromString(text, out)) {
+		ThrowTypeError(context, exception, std::string("unknown store operation ") + text);
+		return false;
+	}
+	return true;
+}
+
+bool ParseRenderPassDesc(
+	JSContextRef context, JSValueRef value, RenderPassDesc* out, JSValueRef* exception) {
+	*out = RenderPassDesc{};
+	JSObjectRef object = ToObject(context, value, "render pass", exception);
+	if (object == nullptr) return false;
+	if (!ReadPropertyString(context, object, "label", &out->label, exception)) return false;
+	JSValueRef attachments = nullptr;
+	if (!GetProperty(context, object, "colorAttachments", &attachments, exception)) return false;
+	if (IsUndefinedOrNull(context, attachments)) {
+		ThrowTypeError(context, exception, "a render pass needs colorAttachments");
+		return false;
+	}
+	std::vector<JSValueRef> items;
+	if (!ReadArrayItems(context, attachments, "colorAttachments", &items, exception)) {
+		return false;
+	}
+	for (JSValueRef item : items) {
+		JSObjectRef attachment_object = ToObject(context, item, "color attachment", exception);
+		if (attachment_object == nullptr) return false;
+		RenderPassColorAttachmentDesc attachment;
+		JSValueRef view = nullptr;
+		if (!GetProperty(context, attachment_object, "view", &view, exception)) return false;
+		if (view == nullptr || !JSValueIsObject(context, view)) {
+			ThrowTypeError(context, exception, "a color attachment needs a view");
+			return false;
+		}
+		if (!ReadTextureViewObject(context, view, &attachment.view, exception)) return false;
+		JSValueRef resolve = nullptr;
+		if (!GetProperty(context, attachment_object, "resolveTarget", &resolve, exception)) {
+			return false;
+		}
+		if (!IsUndefinedOrNull(context, resolve) &&
+			!ReadTextureViewObject(context, resolve, &attachment.resolve_target, exception)) {
+			return false;
+		}
+		std::string load_name;
+		if (!ReadPropertyString(context, attachment_object, "loadOp", &load_name, exception)) {
+			return false;
+		}
+		if (load_name.empty() || !LoadOpFromString(load_name, &attachment.load_op)) {
+			ThrowTypeError(context, exception, "unknown color load operation " + load_name);
+			return false;
+		}
+		std::string store_name;
+		if (!ReadPropertyString(context, attachment_object, "storeOp", &store_name, exception)) {
+			return false;
+		}
+		if (store_name.empty() || !StoreOpFromString(store_name, &attachment.store_op)) {
+			ThrowTypeError(context, exception, "unknown color store operation " + store_name);
+			return false;
+		}
+		JSValueRef clear = nullptr;
+		if (!GetProperty(context, attachment_object, "clearValue", &clear, exception)) return false;
+		if (!ReadColor(
+				context, clear, &attachment.clear_r, &attachment.clear_g, &attachment.clear_b,
+				&attachment.clear_a, exception)) {
+			return false;
+		}
+		uint32_t depth_slice = WGPU_DEPTH_SLICE_UNDEFINED;
+		if (!ReadOptionalUint32Property(
+				context, attachment_object, "depthSlice", &depth_slice, exception)) {
+			return false;
+		}
+		attachment.depth_slice = depth_slice;
+		out->color_attachments.push_back(std::move(attachment));
+	}
+	JSValueRef depth = nullptr;
+	if (!GetProperty(context, object, "depthStencilAttachment", &depth, exception)) return false;
+	if (!IsUndefinedOrNull(context, depth)) {
+		JSObjectRef depth_object = ToObject(context, depth, "depth stencil attachment", exception);
+		if (depth_object == nullptr) return false;
+		RenderPassDepthStencilAttachmentDesc attachment;
+		JSValueRef view = nullptr;
+		if (!GetProperty(context, depth_object, "view", &view, exception)) return false;
+		if (view == nullptr || !JSValueIsObject(context, view)) {
+			ThrowTypeError(context, exception, "a depth stencil attachment needs a view");
+			return false;
+		}
+		if (!ReadTextureViewObject(context, view, &attachment.view, exception)) return false;
+		if (!ReadOptionalLoadOp(
+				context, depth_object, "depthLoadOp", &attachment.depth_load_op, exception) ||
+			!ReadOptionalStoreOp(
+				context, depth_object, "depthStoreOp", &attachment.depth_store_op, exception) ||
+			!ReadOptionalLoadOp(
+				context, depth_object, "stencilLoadOp", &attachment.stencil_load_op, exception) ||
+			!ReadOptionalStoreOp(
+				context, depth_object, "stencilStoreOp", &attachment.stencil_store_op, exception)) {
+			return false;
+		}
+		double depth_clear = 1.0;
+		JSValueRef depth_clear_ref = nullptr;
+		if (!GetProperty(context, depth_object, "depthClearValue", &depth_clear_ref, exception)) {
+			return false;
+		}
+		if (!IsUndefinedOrNull(context, depth_clear_ref)) {
+			if (!ReadNumber(context, depth_clear_ref, &depth_clear, exception)) return false;
+		}
+		attachment.depth_clear_value = static_cast<float>(depth_clear);
+		uint32_t stencil_clear = 0;
+		if (!ReadOptionalUint32Property(
+				context, depth_object, "stencilClearValue", &stencil_clear, exception)) {
+			return false;
+		}
+		attachment.stencil_clear_value = stencil_clear;
+		if (!ReadBoolProperty(
+				context, depth_object, "depthReadOnly", false, &attachment.depth_read_only,
+				exception) ||
+			!ReadBoolProperty(
+				context, depth_object, "stencilReadOnly", false, &attachment.stencil_read_only,
+				exception)) {
+			return false;
+		}
+		out->depth_stencil = attachment;
+	}
+	return true;
+}
+
+JSValueRef DeviceCreateBindGroupLayout(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	BindGroupLayoutDesc descriptor;
+	if (!ParseBindGroupLayoutDesc(
+			context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto layout = holder->device->CreateBindGroupLayout(descriptor, &error);
+	if (!layout) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the bind group layout") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeBindGroupLayoutObject(*holder->loop, layout, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef DeviceCreatePipelineLayout(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	PipelineLayoutDesc descriptor;
+	if (!ParsePipelineLayoutDesc(
+			context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto layout = holder->device->CreatePipelineLayout(descriptor, &error);
+	if (!layout) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the pipeline layout") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakePipelineLayoutObject(*holder->loop, layout, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef DeviceCreateSampler(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	SamplerDesc descriptor;
+	if (!ParseSamplerDesc(context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto sampler = holder->device->CreateSampler(descriptor, &error);
+	if (!sampler) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the sampler") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeSamplerObject(*holder->loop, sampler, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef DeviceCreateBindGroup(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	BindGroupDesc descriptor;
+	if (!ParseBindGroupDesc(context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto group = holder->device->CreateBindGroup(descriptor, &error);
+	if (!group) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the bind group") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeBindGroupObject(*holder->loop, group, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef DeviceCreateComputePipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	ComputePipelineDesc descriptor;
+	if (!ParseComputePipelineDescriptor(
+			*holder->loop, context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto pipeline = holder->device->CreateComputePipeline(descriptor, &error);
+	if (!pipeline) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the compute pipeline") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeComputePipelineObject(*holder->loop, pipeline, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef DeviceCreateComputePipelineAsync(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	EventLoop& loop = *holder->loop;
+	auto promise = MakePromise(loop, exception);
+	if (!promise) return JSValueMakeUndefined(context);
+	ComputePipelineDesc descriptor;
+	JSValueRef failure = nullptr;
+	if (!ParseComputePipelineDescriptor(
+			loop, context, Arg(context, argc, argv, 0), &descriptor, &failure)) {
+		RejectPromiseType(
+			loop, promise,
+			failure != nullptr ? JsExceptionText(context, failure)
+							   : std::string("invalid compute pipeline descriptor"));
+		return promise->promise;
+	}
+	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	holder->device->CreateComputePipelineAsync(
+		descriptor,
+		[weak_loop, promise](
+			std::shared_ptr<ComputePipeline> pipeline, WGPUCreatePipelineAsyncStatus status,
+			std::string error) {
+			std::shared_ptr<EventLoop> target = weak_loop.lock();
+			if (!target) return;
+			target->Post([target, promise, pipeline, status, error] {
+				if (pipeline) {
+					JSValueRef failure = nullptr;
+					JSObjectRef object =
+						MakeComputePipelineObject(*target, pipeline, &failure);
+					if (object == nullptr) {
+						RejectPromiseType(
+							*target, promise,
+							failure != nullptr
+								? JsExceptionText(target->context(), failure)
+								: std::string("cannot make a compute pipeline object"));
+						return;
+					}
+					SettlePromise(*target, promise, true, object);
+				} else if (status == WGPUCreatePipelineAsyncStatus_ValidationError ||
+						   status == WGPUCreatePipelineAsyncStatus_InternalError) {
+					JSObjectRef failure = MakePipelineError(
+						target->context(), status,
+						error.empty() ? std::string("the compute pipeline failed") : error);
+					JSValueRef value = failure != nullptr
+						? failure
+						: ErrorValue(
+							  target->context(),
+							  error.empty() ? std::string("the compute pipeline failed") : error);
+					SettlePromise(*target, promise, false, value);
+				} else {
+					RejectPromise(
+						*target, promise,
+						error.empty() ? std::string("the compute pipeline failed") : error);
+				}
+			});
+		});
+	return promise->promise;
+}
+
+JSValueRef DeviceCreateCommandEncoder(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::string label;
+	JSValueRef value = Arg(context, argc, argv, 0);
+	if (!IsUndefinedOrNull(context, value)) {
+		JSObjectRef descriptor = ToObject(context, value, "command encoder", exception);
+		if (descriptor == nullptr) return JSValueMakeUndefined(context);
+		if (!ReadPropertyString(context, descriptor, "label", &label, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+	}
+	std::string error;
+	auto encoder = holder->device->CreateCommandEncoder(label, &error);
+	if (!encoder) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot create the command encoder") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeCommandEncoderObject(*holder->loop, encoder, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef DevicePushErrorScope(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	WGPUErrorFilter filter = WGPUErrorFilter_Validation;
+	if (!ParseErrorScopeFilter(context, Arg(context, argc, argv, 0), &filter, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	holder->device->PushErrorScope(filter, &error);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef DevicePopErrorScope(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<DeviceHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Device, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	EventLoop& loop = *holder->loop;
+	auto promise = MakePromise(loop, exception);
+	if (!promise) return JSValueMakeUndefined(context);
+	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	std::string error;
+	holder->device->PopErrorScope(
+		[weak_loop, promise](
+			WGPUPopErrorScopeStatus status, WGPUErrorType type, std::string message) {
+			std::shared_ptr<EventLoop> target = weak_loop.lock();
+			if (!target) return;
+			target->Post([target, promise, status, type, message] {
+				if (status != WGPUPopErrorScopeStatus_Success) {
+					RejectPromise(
+						*target, promise,
+						message.empty() ? std::string("the error scope was cancelled") : message);
+					return;
+				}
+				if (type == WGPUErrorType_NoError) {
+					SettlePromise(*target, promise, true, JSValueMakeNull(target->context()));
+					return;
+				}
+				JSContextRef ctx = target->context();
+				JSObjectRef gpu_error = MakeGpuError(ctx, type, message);
+				JSValueRef value = gpu_error != nullptr
+					? gpu_error
+					: ErrorValue(ctx, message.empty() ? std::string("WebGPU error") : message);
+				SettlePromise(*target, promise, true, value);
+			});
+		},
+		&error);
+	if (!error.empty()) {
+		RejectPromiseType(loop, promise, error);
+	}
+	return promise->promise;
+}
+
+JSValueRef GetRenderPipelineBindGroupLayout(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPipelineHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::RenderPipeline, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->pipeline || !holder->loop) {
+		ThrowError(context, exception, "the render pipeline is not active");
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t index = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "bind group index", &index, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto layout = holder->pipeline->GetBindGroupLayout(index, &error);
+	if (!layout) {
+		ThrowError(context, exception, error.empty() ? std::string("the render pipeline has no bind group layout") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeBindGroupLayoutObject(*holder->loop, layout, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef GetComputePipelineBindGroupLayout(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ComputePipelineHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::ComputePipeline, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->pipeline || !holder->loop) {
+		ThrowError(context, exception, "the compute pipeline is not active");
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t index = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "bind group index", &index, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto layout = holder->pipeline->GetBindGroupLayout(index, &error);
+	if (!layout) {
+		ThrowError(context, exception, error.empty() ? std::string("the compute pipeline has no bind group layout") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeBindGroupLayoutObject(*holder->loop, layout, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef QueueWriteTexture(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<QueueHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Queue, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the queue is not active");
+		return JSValueMakeUndefined(context);
+	}
+	if (argc < 4) {
+		ThrowTypeError(context, exception, "writeTexture needs a destination, data, layout and size");
+		return JSValueMakeUndefined(context);
+	}
+	TexelCopyTextureInfoDesc destination;
+	if (!ParseTexelCopyTextureInfo(context, argv[0], &destination, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint8_t> bytes;
+	if (!ReadByteData(*holder->loop, argv[1], &bytes, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef layout_object = ToObject(context, argv[2], "data layout", exception);
+	if (layout_object == nullptr) return JSValueMakeUndefined(context);
+	TexelCopyBufferLayoutDesc layout;
+	if (!ReadTexelCopyBufferLayout(context, layout_object, &layout, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	Extent3DDesc write_size;
+	if (!ReadExtent3D(context, argv[3], &write_size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	holder->device->WriteTexture(
+		destination.texture, destination, bytes.data(), bytes.size(), layout, write_size, &error);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef QueueSubmit(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<QueueHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Queue, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the queue is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<std::shared_ptr<CommandBuffer>> commands;
+	if (argc > 0 && !IsUndefinedOrNull(context, argv[0])) {
+		std::vector<JSValueRef> items;
+		if (!ReadArrayItems(context, argv[0], "command buffers", &items, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		for (JSValueRef item : items) {
+			std::shared_ptr<CommandBuffer> command;
+			if (!ReadCommandBufferObject(context, item, &command, exception)) {
+				return JSValueMakeUndefined(context);
+			}
+			commands.push_back(std::move(command));
+		}
+	}
+	std::string error;
+	holder->device->Submit(commands, &error);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderBeginRenderPass(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder || !holder->loop) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	RenderPassDesc descriptor;
+	if (!ParseRenderPassDesc(context, Arg(context, argc, argv, 0), &descriptor, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto pass = holder->encoder->BeginRenderPass(descriptor, &error);
+	if (!pass) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot begin the render pass") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeRenderPassEncoderObject(*holder->loop, pass, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderBeginComputePass(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder || !holder->loop) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::string label;
+	JSValueRef value = Arg(context, argc, argv, 0);
+	if (!IsUndefinedOrNull(context, value)) {
+		JSObjectRef descriptor = ToObject(context, value, "compute pass", exception);
+		if (descriptor == nullptr) return JSValueMakeUndefined(context);
+		if (!ReadPropertyString(context, descriptor, "label", &label, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+	}
+	std::string error;
+	auto pass = holder->encoder->BeginComputePass(label, &error);
+	if (!pass) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot begin the compute pass") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeComputePassEncoderObject(*holder->loop, pass, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderCopyBufferToBuffer(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> source;
+	std::shared_ptr<Buffer> destination;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 0), &source, exception) ||
+		!ReadBufferObject(context, Arg(context, argc, argv, 2), &destination, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t source_offset = 0;
+	uint64_t destination_offset = 0;
+	uint64_t size = 0;
+	if (!ReadUnsigned(context, Arg(context, argc, argv, 1), "source offset", &source_offset, exception) ||
+		!ReadUnsigned(context, Arg(context, argc, argv, 3), "destination offset", &destination_offset, exception) ||
+		!ReadUnsigned(context, Arg(context, argc, argv, 4), "copy size", &size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->encoder->CopyBufferToBuffer(
+			source, source_offset, destination, destination_offset, size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderCopyBufferToTexture(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	TexelCopyBufferInfoDesc source;
+	TexelCopyTextureInfoDesc destination;
+	Extent3DDesc copy_size;
+	if (!ParseTexelCopyBufferInfo(context, Arg(context, argc, argv, 0), &source, exception) ||
+		!ParseTexelCopyTextureInfo(context, Arg(context, argc, argv, 1), &destination, exception) ||
+		!ReadExtent3D(context, Arg(context, argc, argv, 2), &copy_size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->encoder->CopyBufferToTexture(source, destination, copy_size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderCopyTextureToBuffer(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	TexelCopyTextureInfoDesc source;
+	TexelCopyBufferInfoDesc destination;
+	Extent3DDesc copy_size;
+	if (!ParseTexelCopyTextureInfo(context, Arg(context, argc, argv, 0), &source, exception) ||
+		!ParseTexelCopyBufferInfo(context, Arg(context, argc, argv, 1), &destination, exception) ||
+		!ReadExtent3D(context, Arg(context, argc, argv, 2), &copy_size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->encoder->CopyTextureToBuffer(source, destination, copy_size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderCopyTextureToTexture(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	TexelCopyTextureInfoDesc source;
+	TexelCopyTextureInfoDesc destination;
+	Extent3DDesc copy_size;
+	if (!ParseTexelCopyTextureInfo(context, Arg(context, argc, argv, 0), &source, exception) ||
+		!ParseTexelCopyTextureInfo(context, Arg(context, argc, argv, 1), &destination, exception) ||
+		!ReadExtent3D(context, Arg(context, argc, argv, 2), &copy_size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->encoder->CopyTextureToTexture(source, destination, copy_size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderClearBuffer(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> buffer;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 0), &buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t offset = 0;
+	if (!ReadUnsigned(context, Arg(context, argc, argv, 1), "clear offset", &offset, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::optional<uint64_t> size;
+	if (!ReadOptionalUint64Arg(context, argc, argv, 2, "clear size", &size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!size.has_value()) {
+		ThrowTypeError(context, exception, "clearBuffer needs a size");
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->encoder->ClearBuffer(buffer, offset, *size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef EncoderFinish(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<CommandEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CommandEncoder, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->encoder || !holder->loop) {
+		ThrowError(context, exception, "the command encoder is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto command = holder->encoder->Finish(&error);
+	if (!command) {
+		ThrowError(context, exception, error.empty() ? std::string("cannot finish the command encoder") : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeCommandBufferObject(*holder->loop, command, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+bool GetRenderPass(
+	JSContextRef context, JSObjectRef this_object, std::shared_ptr<RenderPassEncoder>* out,
+	JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoderHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::RenderPassEncoder, &holder, exception)) {
+		return false;
+	}
+	if (!holder->pass) {
+		ThrowError(context, exception, "the render pass is not active");
+		return false;
+	}
+	*out = holder->pass;
+	return true;
+}
+
+bool GetComputePass(
+	JSContextRef context, JSObjectRef this_object, std::shared_ptr<ComputePassEncoder>* out,
+	JSValueRef* exception) {
+	std::shared_ptr<ComputePassEncoderHolder> holder;
+	if (!GetHolder(
+			context, this_object, HolderKind::ComputePassEncoder, &holder, exception)) {
+		return false;
+	}
+	if (!holder->pass) {
+		ThrowError(context, exception, "the compute pass is not active");
+		return false;
+	}
+	*out = holder->pass;
+	return true;
+}
+
+JSValueRef RenderPassSetPipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<RenderPipeline> pipeline;
+	if (!ReadRenderPipelineObject(context, Arg(context, argc, argv, 0), &pipeline, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetPipeline(pipeline, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetBindGroup(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t index = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "bind group index", &index, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<BindGroup> group;
+	JSValueRef group_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, group_value) &&
+		!ReadBindGroupObject(context, group_value, &group, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint32_t> offsets;
+	if (!ReadDynamicOffsets(context, Arg(context, argc, argv, 2), &offsets, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetBindGroup(index, group, offsets, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetVertexBuffer(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t slot = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "vertex buffer slot", &slot, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> buffer;
+	JSValueRef buffer_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, buffer_value) &&
+		!ReadBufferObject(context, buffer_value, &buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t offset = 0;
+	JSValueRef offset_value = Arg(context, argc, argv, 2);
+	if (!IsUndefinedOrNull(context, offset_value) &&
+		!ReadUnsigned(context, offset_value, "vertex buffer offset", &offset, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::optional<uint64_t> size;
+	if (!ReadOptionalUint64Arg(context, argc, argv, 3, "vertex buffer size", &size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetVertexBuffer(slot, buffer, offset, size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetIndexBuffer(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> buffer;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 0), &buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string format_name;
+	if (!ReadString(context, Arg(context, argc, argv, 1), &format_name, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	WGPUIndexFormat format = WGPUIndexFormat_Undefined;
+	if (!IndexFormatFromString(format_name, &format)) {
+		ThrowTypeError(context, exception, "unknown index format " + format_name);
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t offset = 0;
+	JSValueRef offset_value = Arg(context, argc, argv, 2);
+	if (!IsUndefinedOrNull(context, offset_value) &&
+		!ReadUnsigned(context, offset_value, "index buffer offset", &offset, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::optional<uint64_t> size;
+	if (!ReadOptionalUint64Arg(context, argc, argv, 3, "index buffer size", &size, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetIndexBuffer(buffer, format, offset, size, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassDraw(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t vertex_count = 0;
+	uint32_t instance_count = 1;
+	uint32_t first_vertex = 0;
+	uint32_t first_instance = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "vertex count", &vertex_count, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 1, 1, "instance count", &instance_count, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 2, 0, "first vertex", &first_vertex, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 3, 0, "first instance", &first_instance, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->Draw(
+			vertex_count, instance_count, first_vertex, first_instance, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassDrawIndexed(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t index_count = 0;
+	uint32_t instance_count = 1;
+	uint32_t first_index = 0;
+	int32_t base_vertex = 0;
+	uint32_t first_instance = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "index count", &index_count, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 1, 1, "instance count", &instance_count, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 2, 0, "first index", &first_index, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	double base = 0;
+	if (!ReadOptionalNumberArg(context, argc, argv, 3, 0, &base, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!std::isfinite(base) || base != std::floor(base) || base < -2147483648.0 ||
+		base > 2147483647.0) {
+		ThrowTypeError(context, exception, "base vertex must be a 32-bit integer");
+		return JSValueMakeUndefined(context);
+	}
+	base_vertex = static_cast<int32_t>(base);
+	if (!ReadOptionalUint32Arg(context, argc, argv, 4, 0, "first instance", &first_instance, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->DrawIndexed(
+			index_count, instance_count, first_index, base_vertex, first_instance, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassDrawIndirect(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> buffer;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 0), &buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t offset = 0;
+	JSValueRef offset_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, offset_value) &&
+		!ReadUnsigned(context, offset_value, "indirect offset", &offset, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->DrawIndirect(buffer, offset, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassDrawIndexedIndirect(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> buffer;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 0), &buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t offset = 0;
+	JSValueRef offset_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, offset_value) &&
+		!ReadUnsigned(context, offset_value, "indirect offset", &offset, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->DrawIndexedIndirect(buffer, offset, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetViewport(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	double x = 0, y = 0, width = 0, height = 0, min_depth = 0, max_depth = 1;
+	if (!ReadNumber(context, Arg(context, argc, argv, 0), &x, exception) ||
+		!ReadNumber(context, Arg(context, argc, argv, 1), &y, exception) ||
+		!ReadNumber(context, Arg(context, argc, argv, 2), &width, exception) ||
+		!ReadNumber(context, Arg(context, argc, argv, 3), &height, exception) ||
+		!ReadOptionalNumberArg(context, argc, argv, 4, 0, &min_depth, exception) ||
+		!ReadOptionalNumberArg(context, argc, argv, 5, 1, &max_depth, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetViewport(
+			static_cast<float>(x), static_cast<float>(y), static_cast<float>(width),
+			static_cast<float>(height), static_cast<float>(min_depth),
+			static_cast<float>(max_depth), &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetScissorRect(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t x = 0, y = 0, width = 0, height = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "scissor x", &x, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 1), "scissor y", &y, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 2), "scissor width", &width, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 3), "scissor height", &height, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetScissorRect(x, y, width, height, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetBlendConstant(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef value = Arg(context, argc, argv, 0);
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "setBlendConstant needs a color");
+		return JSValueMakeUndefined(context);
+	}
+	double r = 0, g = 0, b = 0, a = 1;
+	if (!ReadColor(context, value, &r, &g, &b, &a, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetBlendConstant(r, g, b, a, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassSetStencilReference(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t reference = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "stencil reference", &reference, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetStencilReference(reference, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef RenderPassEnd(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<RenderPassEncoder> pass;
+	if (!GetRenderPass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	pass->End();
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ComputePassSetPipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ComputePassEncoder> pass;
+	if (!GetComputePass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<ComputePipeline> pipeline;
+	if (!ReadComputePipelineObject(context, Arg(context, argc, argv, 0), &pipeline, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetPipeline(pipeline, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ComputePassSetBindGroup(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ComputePassEncoder> pass;
+	if (!GetComputePass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t index = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "bind group index", &index, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<BindGroup> group;
+	JSValueRef group_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, group_value) &&
+		!ReadBindGroupObject(context, group_value, &group, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint32_t> offsets;
+	if (!ReadDynamicOffsets(context, Arg(context, argc, argv, 2), &offsets, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->SetBindGroup(index, group, offsets, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ComputePassDispatchWorkgroups(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ComputePassEncoder> pass;
+	if (!GetComputePass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t x = 0, y = 1, z = 1;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "workgroup count x", &x, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 1, 1, "workgroup count y", &y, exception) ||
+		!ReadOptionalUint32Arg(context, argc, argv, 2, 1, "workgroup count z", &z, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->DispatchWorkgroups(x, y, z, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ComputePassDispatchWorkgroupsIndirect(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ComputePassEncoder> pass;
+	if (!GetComputePass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<Buffer> buffer;
+	if (!ReadBufferObject(context, Arg(context, argc, argv, 0), &buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t offset = 0;
+	JSValueRef offset_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, offset_value) &&
+		!ReadUnsigned(context, offset_value, "indirect offset", &offset, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!pass->DispatchWorkgroupsIndirect(buffer, offset, &error)) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ComputePassEnd(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<ComputePassEncoder> pass;
+	if (!GetComputePass(context, this_object, &pass, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	pass->End();
 	return JSValueMakeUndefined(context);
 }
 

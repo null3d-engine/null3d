@@ -344,8 +344,8 @@ both source and errors. It reads assets as whole files and byte ranges, rejects 
 negative ranges, configures transparent and opaque surfaces, and releases the surface directly and
 through pause. It also checks the Java input event and the paused surface and frame clock. The start
 script requests a WebGPU adapter and device through the platform's native window surface, writes a
-buffer and reads it back. It checks the frame clock, helper thread, input queue and stubs, then
-destroys the engine.
+buffer and reads it back, clears a canvas frame and presents it, and reads back an offscreen render
+target. It checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
 
 The Android platform provides:
 
@@ -366,7 +366,7 @@ These parts are stubs or open in this slice:
 - image decode calls its callback with an error, and audio start returns an error; stop audio does
   nothing.
 - the TypeScript host layer does not use the host's frame clock or input queue yet.
-- the WebGPU binding supplies the first slice of objects and methods; the rest of the engine's
+- the WebGPU binding supplies the frame path's objects and methods; the rest of the engine's
   WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
 - the native decoder library is linked into the host, and no JavaScript host hook calls it yet.
 - the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
@@ -469,13 +469,16 @@ the contract.
 ### The WebGPU binding
 
 The shared host supplies WebGPU objects over Dawn. `native/host/webgpu/webgpu_bridge.{h,cpp}`
-holds the Dawn instance, the platform surface, the event pump and reference-counted wrappers for
-adapters, devices, buffers, textures, texture views, shader modules and render pipelines. It holds
-no JavaScriptCore call. `native/host/webgpu/webgpu_js.{h,cpp}` maps those wrappers to
-JavaScriptCore classes, parses descriptors, creates deferred promises and posts asynchronous
-completions back to the host event loop. `Platform::CreateDawnSurface` is the surface seam:
-`AndroidPlatform` builds a Dawn surface from its `ANativeWindow`, and the headless macOS platform
-returns null, so the host requests an offscreen Metal adapter and device with no window.
+holds the Dawn instance, the platform surface and reference-counted wrappers for adapters, devices,
+buffers, textures, texture views, shader modules, bind group layouts, pipeline layouts, samplers,
+bind groups, render pipelines, compute pipelines, command encoders, command buffers and render and
+compute pass encoders. It holds no JavaScriptCore call. `native/host/webgpu/webgpu_js.{h,cpp}`
+maps those wrappers to JavaScriptCore classes, parses descriptors, creates deferred promises and
+posts asynchronous completions back to the host event loop. `Platform::CreateDawnSurface` is the
+surface seam: `AndroidPlatform` builds a Dawn surface from its `ANativeWindow`, and the headless
+macOS platform returns null, so the host requests an offscreen Metal adapter and device with no
+window. The host event loop polls `wgpuInstanceProcessEvents` every 4 ms, so all Dawn calls run on
+the JavaScript thread and no separate pump thread runs.
 
 The engine's WebGPU calls are:
 
@@ -505,49 +508,68 @@ sets and command encoders; write and copy buffers and textures; record render an
 with pipelines, bind groups, vertex and index buffers, draws, dispatches and indirect draws; resolve
 and write timestamps; submit; wait for queue work; and map readback.
 
-This first slice installs `globalThis.__null3dHost.gpu` and sets `navigator.gpu` on an existing
+The binding installs `globalThis.__null3dHost.gpu` and sets `navigator.gpu` on an existing
 navigator object, or creates a minimal navigator with `gpu` when none exists. It implements:
 
 - `requestAdapter` and `getPreferredCanvasFormat` (which returns `rgba8unorm` for the platform's
   RGBA8 surface).
 - Adapter `features`, `limits`, `info` and `requestDevice`; device `features`, `limits`, `queue`,
   `lost`, `onuncapturederror`, `createBuffer`, `createTexture`, `createShaderModule`,
-  `createRenderPipeline`, `createRenderPipelineAsync` and `destroy`.
-- `queue.writeBuffer`; buffer `mapAsync`, `getMappedRange`, `unmap` and `destroy`; texture
-  `createView` and `destroy`.
-- Render pipelines with automatic layout, a vertex module and entry point, fragment targets with
-  format and write mask, primitive topology, front face and cull mode, and multisample count, mask
-  and alpha-to-coverage.
-- Asynchronous adapter, device, mapping and pipeline results as promises on the host event loop;
-  `device.lost` and `uncaptured error` events.
+  `createBindGroupLayout`, `createPipelineLayout`, `createSampler`, `createBindGroup`,
+  `createRenderPipeline`, `createRenderPipelineAsync`, `createComputePipeline`,
+  `createComputePipelineAsync`, `createCommandEncoder`, `pushErrorScope`, `popErrorScope` and
+  `destroy`.
+- `queue.writeBuffer`, `queue.writeTexture` and `queue.submit`; buffer `mapAsync`,
+  `getMappedRange`, `unmap` and `destroy`; texture `createView` and `destroy`.
+- Bind group layouts with buffer, sampler, texture and storage texture entries; pipeline layouts
+  from layout objects; samplers; bind groups with buffer ranges, samplers, texture views and
+  dynamic offsets.
+- Render pipelines with automatic or object layout, pipeline constants, vertex buffer layouts and
+  attributes, blend state per target, depth stencil state, primitive topology, strip index format,
+  unclipped depth, front face, cull mode, depth bias, stencil faces and masks, and multisample
+  count, mask and alpha-to-coverage. Compute pipelines with automatic or object layout, entry point
+  and constants. `getBindGroupLayout` on render and compute pipelines.
+- Command encoders with render passes (color and depth stencil attachments, load and store
+  operations, clear values, resolve targets and depth slices) and compute passes. Render passes set
+  pipelines, bind groups, vertex and index buffers, viewport, scissor, blend constant and stencil
+  reference, and record draws, indexed draws and indirect draws. Compute passes set pipelines and
+  bind groups and record dispatches, including indirect dispatches. Encoders copy buffers and
+  textures, clear buffers and finish command buffers for queue submission.
+- Error scopes for validation, out-of-memory and internal errors. `popErrorScope` resolves with
+  null when the scope is clean and with the matching GPU error object otherwise.
+- Asynchronous adapter, device, mapping, pipeline and error-scope results as promises on the host
+  event loop; `device.lost` and `uncaptured error` events.
 - `__null3dHost.createCanvasContext()` returns one canvas context object per platform surface;
   repeated calls return the same object. It exposes `resize(width, height)`, `configure`,
   `unconfigure` and `getCurrentTexture`. The context starts at 300 x 150; the TypeScript canvas
   wrapper calls `resize` when its width or height changes, and C++ does not install global canvas
   classes. On Android it configures the Dawn surface over the native window; on the windowless
-  macOS host it owns an offscreen texture of the configured size and format.
+  macOS host it owns an offscreen texture of the configured size and format. Queue submission
+  presents an acquired surface texture through `wgpuSurfacePresent`; the windowless host has no
+  surface to present and leaves the offscreen texture in place.
 
-The rest of the list above is open. In particular there is no command encoder or pass encoder,
-compute pipeline, bind group, sampler, error scope, WGSL language feature report, texture upload,
-external image copy, worker-context WebGPU, or pipeline state for vertex buffer layouts, blend,
-depth stencil, pipeline layout objects, strip index formats or unclipped depth. The canvas texture
-is not presented yet: queue submission and surface presentation follow in a later slice.
-`queue.writeBuffer` copies typed-array and buffer data into the host before writing; it applies the
-WebGPU element units for typed-array offsets, but later work should avoid the copy on the upload
-path. A mapped write range is an external `ArrayBuffer` over Dawn's memory that is not detached on
-`unmap`. The adapter reports one device only, as Dawn consumes an adapter after device creation, so
-a second `requestDevice` calls `requestAdapter` again. The surface is created once for the current
-native window and is not recreated when Android replaces its surface. The event pump calls
-`wgpuInstanceProcessEvents` every 4 ms until the host stops; a future slice can use Dawn futures to
-wait instead. The JavaScript binding installs WebGPU in the main context only, so worker GPU use
-needs another slice.
+The rest of the list above is open: there are no WGSL language feature entries, query sets or
+timestamp writes, `queue.copyExternalImageToTexture`, `queue.onSubmittedWorkDone`, render bundles,
+external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
+into the host before writing; it applies the WebGPU element units for typed-array offsets, but later
+work should avoid the copy on the upload path. A mapped write range is an external `ArrayBuffer`
+over Dawn's memory that is not detached on `unmap`. The adapter reports one device only, as Dawn
+consumes an adapter after device creation, so a second `requestDevice` calls `requestAdapter`
+again. The surface is created once for the current native window and is not recreated when Android
+replaces its surface. The event loop poller calls `wgpuInstanceProcessEvents` every 4 ms; a future
+slice can use Dawn futures to wait instead, and the JavaScript binding installs WebGPU in the main
+context only.
 
 Tests in `tests/native/host.js` cover the adapter, device, buffer readback, typed-array offsets,
-partial mapped ranges, mapped-at-creation staging, texture and view creation, render pipelines,
-pipeline rejection, uncaptured errors, device loss and the canvas context on the macOS headless
-host. The Android smoke test covers adapter and device creation over the Vulkan surface, a buffer
-readback and a configured canvas texture. Running the host tests needs a Mac with a Metal adapter;
-the Android smoke test needs a Vulkan device or emulator.
+partial mapped ranges, mapped-at-creation staging, texture and view creation, bind group layouts,
+pipeline layouts, samplers, bind groups, render and compute pipelines with constants and full
+pipeline state, pipeline rejection, command encoding for render and compute passes, draws and
+dispatches, texture upload copies, canvas submission and clear readback, error scopes, uncaptured
+errors, device loss and the canvas context on the macOS headless host. The Android smoke test
+covers adapter and device creation over the Vulkan surface, a buffer readback, a configured canvas
+texture presented through queue submission, and an offscreen render pass read back with a texture
+copy. Running the host tests needs a Mac with a Metal adapter; the Android smoke test needs a
+Vulkan device or emulator.
 
 
 ## 8. Tests and devices

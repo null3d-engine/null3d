@@ -1483,6 +1483,430 @@ async function runWebGpuTests() {
 	canvasContext.unconfigure();
 	expectThrow(() => canvasContext.resize(0, 10), Error, 'positive');
 
+	// Bind group layouts, pipeline layouts, samplers and bind groups.
+	const frameBgl = device.createBindGroupLayout({
+		label: 'frame layout',
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.VERTEX,
+				buffer: { type: 'uniform', hasDynamicOffset: false, minBindingSize: 16 },
+			},
+		],
+	});
+	check(frameBgl.label === 'frame layout', 'bind group layout label differs');
+	const frameLayout = device.createPipelineLayout({
+		label: 'frame pipeline layout',
+		bindGroupLayouts: [frameBgl],
+	});
+	check(frameLayout.label === 'frame pipeline layout', 'pipeline layout label differs');
+	const sampler = device.createSampler({
+		label: 'frame sampler',
+		addressModeU: 'repeat',
+		addressModeV: 'clamp-to-edge',
+		addressModeW: 'mirror-repeat',
+		magFilter: 'linear',
+		minFilter: 'linear',
+		mipmapFilter: 'linear',
+		lodMinClamp: 0,
+		lodMaxClamp: 8,
+		maxAnisotropy: 4,
+	});
+	check(sampler.label === 'frame sampler', 'sampler label differs');
+	const textureBgl = device.createBindGroupLayout({
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.FRAGMENT,
+				sampler: { type: 'filtering' },
+			},
+			{
+				binding: 1,
+				visibility: GPUShaderStage.FRAGMENT,
+				texture: { sampleType: 'float', viewDimension: '2d', multisampled: false },
+			},
+		],
+	});
+	const boundTexture = device.createTexture({
+		size: [2, 2, 1],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+	});
+	const boundView = boundTexture.createView();
+	const textureBindGroup = device.createBindGroup({
+		label: 'texture bind group',
+		layout: textureBgl,
+		entries: [
+			{ binding: 0, resource: sampler },
+			{ binding: 1, resource: boundView },
+		],
+	});
+	check(textureBindGroup.label === 'texture bind group', 'bind group label differs');
+	expectThrow(
+		() => device.createBindGroup({ label: 'missing layout', entries: [] }),
+		TypeError,
+		'layout',
+	);
+	expectThrow(
+		() =>
+			device.createBindGroupLayout({
+				entries: [{ binding: 0, visibility: 1, buffer: { type: 'bogus' } }],
+			}),
+		TypeError,
+		'type',
+	);
+	expectThrow(() => device.createSampler({ magFilter: 'bogus' }), TypeError, 'filter');
+
+	// Render pipeline with vertex buffers, blend state, depth stencil and an explicit layout.
+	const frameShader = device.createShaderModule({
+		code: `struct Uniforms { offset: vec2f, pad: vec2f };
+		@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+		@vertex fn vs(@location(0) position: vec2f) -> @builtin(position) vec4f {
+			return vec4f(position + uniforms.offset, 0.0, 1.0);
+		}
+		@fragment fn fs() -> @location(0) vec4f {
+			return vec4f(0.2, 0.4, 0.6, 1.0);
+		}`,
+	});
+	const renderPipelineFields = {
+		label: 'frame pipeline',
+		layout: frameLayout,
+		vertex: {
+			module: frameShader,
+			entryPoint: 'vs',
+			constants: {},
+			buffers: [
+				{
+					arrayStride: 8,
+					stepMode: 'vertex',
+					attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }],
+				},
+			],
+		},
+		fragment: {
+			module: frameShader,
+			entryPoint: 'fs',
+			constants: {},
+			targets: [
+				{
+					format: 'rgba8unorm',
+					blend: {
+						color: {
+							srcFactor: 'src-alpha',
+							dstFactor: 'one-minus-src-alpha',
+							operation: 'add',
+						},
+						alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+					},
+					writeMask: 0xf,
+				},
+			],
+		},
+		primitive: {
+			topology: 'triangle-list',
+			frontFace: 'ccw',
+			cullMode: 'none',
+			unclippedDepth: false,
+		},
+		depthStencil: {
+			format: 'depth24plus',
+			depthWriteEnabled: true,
+			depthCompare: 'less-equal',
+			depthBias: 0,
+			depthBiasSlopeScale: 0,
+			depthBiasClamp: 0,
+			stencilFront: { compare: 'always', failOp: 'keep', depthFailOp: 'keep', passOp: 'keep' },
+			stencilBack: { compare: 'always', failOp: 'keep', depthFailOp: 'keep', passOp: 'keep' },
+			stencilReadMask: 0xffffffff,
+			stencilWriteMask: 0xffffffff,
+		},
+		multisample: { count: 1, mask: 0xffffffff, alphaToCoverageEnabled: false },
+	};
+	const framePipeline = device.createRenderPipeline(renderPipelineFields);
+	check(framePipeline.label === 'frame pipeline', 'frame pipeline label differs');
+	expectThrow(
+		() =>
+			device.createRenderPipeline({
+				layout: 'auto',
+				vertex: {
+					module: frameShader,
+					entryPoint: 'vs',
+					buffers: [
+						{
+							arrayStride: 8,
+							attributes: [{ shaderLocation: 0, offset: 0, format: 'bogus' }],
+						},
+					],
+				},
+			}),
+		TypeError,
+		'format',
+	);
+
+	const uniformBuffer = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(uniformBuffer, 0, new Float32Array([0, 0, 0, 0]));
+	const frameBindGroup = device.createBindGroup({
+		label: 'frame bind group',
+		layout: frameBgl,
+		entries: [{ binding: 0, resource: { buffer: uniformBuffer, offset: 0, size: 16 } }],
+	});
+	const vertexBuffer = device.createBuffer({
+		size: 24,
+		usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(vertexBuffer, 0, new Float32Array([-1, -1, 3, -1, -1, 3]));
+	const indexBuffer = device.createBuffer({
+		size: 8,
+		usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(indexBuffer, 0, new Uint16Array([0, 1, 2]));
+	const drawIndirectBuffer = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(drawIndirectBuffer, 0, new Uint32Array([3, 1, 0, 0]));
+	const drawIndexedIndirectBuffer = device.createBuffer({
+		size: 20,
+		usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(drawIndexedIndirectBuffer, 0, new Uint32Array([3, 1, 0, 0, 0]));
+	const renderTarget = device.createTexture({
+		size: [8, 8, 1],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+	});
+	const depthTarget = device.createTexture({
+		size: [8, 8, 1],
+		format: 'depth24plus',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT,
+	});
+	const renderReadback = device.createBuffer({
+		size: 8 * 256,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+
+	device.pushErrorScope('validation');
+	const frameEncoder = device.createCommandEncoder({ label: 'frame encoder' });
+	const framePass = frameEncoder.beginRenderPass({
+		label: 'frame render pass',
+		colorAttachments: [
+			{
+				view: renderTarget.createView(),
+				clearValue: { r: 0.1, g: 0.2, b: 0.3, a: 1 },
+				loadOp: 'clear',
+				storeOp: 'store',
+			},
+		],
+		depthStencilAttachment: {
+			view: depthTarget.createView(),
+			depthClearValue: 1,
+			depthLoadOp: 'clear',
+			depthStoreOp: 'store',
+		},
+	});
+	framePass.setPipeline(framePipeline);
+	framePass.setBindGroup(0, frameBindGroup);
+	framePass.setVertexBuffer(0, vertexBuffer);
+	framePass.setIndexBuffer(indexBuffer, 'uint16');
+	framePass.setViewport(0, 0, 8, 8, 0, 1);
+	framePass.setScissorRect(0, 0, 8, 8);
+	framePass.setBlendConstant({ r: 0, g: 0, b: 0, a: 1 });
+	framePass.setStencilReference(0);
+	framePass.draw(3);
+	framePass.drawIndexed(3);
+	framePass.drawIndirect(drawIndirectBuffer, 0);
+	framePass.drawIndexedIndirect(drawIndexedIndirectBuffer, 0);
+	framePass.end();
+	frameEncoder.copyTextureToBuffer(
+		{ texture: renderTarget, origin: { x: 0, y: 0, z: 0 } },
+		{ buffer: renderReadback, offset: 0, bytesPerRow: 256, rowsPerImage: 8 },
+		{ width: 8, height: 8, depthOrArrayLayers: 1 },
+	);
+	device.queue.submit([frameEncoder.finish()]);
+	const frameError = await device.popErrorScope();
+	check(
+		frameError === null,
+		`the render frame reported a validation error: ${frameError?.message}`,
+	);
+	await renderReadback.mapAsync(GPUMapMode.READ);
+	const renderPixels = new Uint8Array(renderReadback.getMappedRange());
+	const centerPixel = 4 * 256 + 4 * 4;
+	check(
+		renderPixels[centerPixel] === 51 &&
+			renderPixels[centerPixel + 1] === 102 &&
+			renderPixels[centerPixel + 2] === 153 &&
+			renderPixels[centerPixel + 3] === 255,
+		'the rendered pixel differs from the fragment color',
+	);
+	renderReadback.unmap();
+	renderReadback.destroy();
+
+	// Texture uploads and texture copies.
+	const uploadTexture = device.createTexture({
+		size: [4, 2, 1],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+	});
+	const uploadData = new Uint8Array(32);
+	uploadData.set([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255], 0);
+	uploadData.set([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160], 16);
+	device.queue.writeTexture(
+		{ texture: uploadTexture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
+		uploadData,
+		{ offset: 0, bytesPerRow: 16, rowsPerImage: 2 },
+		{ width: 4, height: 2, depthOrArrayLayers: 1 },
+	);
+	const uploadReadback = device.createBuffer({
+		size: 512,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const uploadEncoder = device.createCommandEncoder();
+	uploadEncoder.copyTextureToBuffer(
+		{ texture: uploadTexture },
+		{ buffer: uploadReadback, bytesPerRow: 256, rowsPerImage: 2 },
+		[4, 2],
+	);
+	device.queue.submit([uploadEncoder.finish()]);
+	await uploadReadback.mapAsync(GPUMapMode.READ);
+	const uploadBytes = new Uint8Array(uploadReadback.getMappedRange());
+	check(
+		uploadBytes[0] === 255 &&
+			uploadBytes[1] === 0 &&
+			uploadBytes[4] === 0 &&
+			uploadBytes[5] === 255 &&
+			uploadBytes[256] === 10 &&
+			uploadBytes[260] === 50,
+		'the writeTexture bytes were not copied back correctly',
+	);
+	uploadReadback.unmap();
+	uploadReadback.destroy();
+	uploadTexture.destroy();
+
+	// A cleared canvas texture can be submitted and copied back on the windowless host.
+	canvasContext.resize(8, 8);
+	canvasContext.configure({
+		device,
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+	});
+	const submittedCanvasTexture = canvasContext.getCurrentTexture();
+	const canvasReadback = device.createBuffer({
+		size: 8 * 256,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const canvasEncoder = device.createCommandEncoder();
+	const canvasPass = canvasEncoder.beginRenderPass({
+		colorAttachments: [
+			{
+				view: submittedCanvasTexture.createView(),
+				clearValue: [1, 0, 0, 1],
+				loadOp: 'clear',
+				storeOp: 'store',
+			},
+		],
+	});
+	canvasPass.end();
+	canvasEncoder.copyTextureToBuffer(
+		{ texture: submittedCanvasTexture },
+		{ buffer: canvasReadback, bytesPerRow: 256, rowsPerImage: 8 },
+		[8, 8],
+	);
+	device.queue.submit([canvasEncoder.finish()]);
+	await canvasReadback.mapAsync(GPUMapMode.READ);
+	const canvasBytes = new Uint8Array(canvasReadback.getMappedRange());
+	check(
+		canvasBytes[1040] === 255 &&
+			canvasBytes[1041] === 0 &&
+			canvasBytes[1042] === 0 &&
+			canvasBytes[1043] === 255,
+		'the canvas clear colour was not copied back',
+	);
+	canvasReadback.unmap();
+	canvasReadback.destroy();
+	canvasContext.unconfigure();
+
+	// Compute pipelines, bind group layout lookup and dispatches.
+	const computeShader = device.createShaderModule({
+		code: `@group(0) @binding(0) var<storage, read_write> values: array<u32>;
+		override offset: u32 = 10u;
+		@compute @workgroup_size(4) fn main(@builtin(global_invocation_id) id: vec3u) {
+			values[id.x] = id.x + offset;
+		}`,
+	});
+	const computePipeline = await device.createComputePipelineAsync({
+		label: 'compute pipeline',
+		layout: 'auto',
+		compute: { module: computeShader, entryPoint: 'main', constants: { offset: 20 } },
+	});
+	check(computePipeline.label === 'compute pipeline', 'compute pipeline label differs');
+	const syncComputePipeline = device.createComputePipeline({
+		layout: 'auto',
+		compute: { module: computeShader, entryPoint: 'main', constants: { offset: 20 } },
+	});
+	check(syncComputePipeline.label === '', 'the sync compute pipeline label should be empty');
+	const autoComputeLayout = computePipeline.getBindGroupLayout(0);
+	check(autoComputeLayout !== null && typeof autoComputeLayout === 'object', 'no compute layout');
+	const storageBuffer = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+	});
+	const computeReadback = device.createBuffer({
+		size: 16,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const computeBindGroup = device.createBindGroup({
+		label: 'compute bind group',
+		layout: autoComputeLayout,
+		entries: [{ binding: 0, resource: { buffer: storageBuffer } }],
+	});
+	const computeEncoder = device.createCommandEncoder();
+	const computePass = computeEncoder.beginComputePass({ label: 'compute pass' });
+	computePass.setPipeline(computePipeline);
+	computePass.setBindGroup(0, computeBindGroup);
+	computePass.dispatchWorkgroups(1);
+	computePass.end();
+	computeEncoder.copyBufferToBuffer(storageBuffer, 0, computeReadback, 0, 16);
+	device.queue.submit([computeEncoder.finish()]);
+	await computeReadback.mapAsync(GPUMapMode.READ);
+	const computeWords = new Uint32Array(computeReadback.getMappedRange());
+	check(
+		computeWords[0] === 20 &&
+			computeWords[1] === 21 &&
+			computeWords[2] === 22 &&
+			computeWords[3] === 23,
+		'the compute dispatch output or pipeline constant differs',
+	);
+	computeReadback.unmap();
+	computeReadback.destroy();
+
+	// Error scopes capture validation errors and resolve with null when clean.
+	device.pushErrorScope('validation');
+	const tinySource = device.createBuffer({
+		size: 4,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+	});
+	const tinyDestination = device.createBuffer({
+		size: 4,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+	});
+	const badEncoder = device.createCommandEncoder();
+	badEncoder.copyBufferToBuffer(tinySource, 0, tinyDestination, 0, 8);
+	device.queue.submit([badEncoder.finish()]);
+	const captured = await device.popErrorScope();
+	check(
+		captured instanceof Error && captured.name === 'GPUValidationError',
+		`an error scope did not capture a validation error: ${captured}`,
+	);
+	tinySource.destroy();
+	tinyDestination.destroy();
+	device.pushErrorScope('validation');
+	const noError = await device.popErrorScope();
+	check(noError === null, 'a clean error scope did not resolve with null');
+	expectThrow(() => device.pushErrorScope('bogus'), TypeError, 'filter');
+
 	const adapter2 = await gpu.requestAdapter({ featureLevel: 'compatibility' });
 	const device2 = await adapter2.requestDevice();
 	const lostInfo = device2.lost.then((info) => info);

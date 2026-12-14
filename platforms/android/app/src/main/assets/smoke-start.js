@@ -191,7 +191,63 @@ globalThis.__smokeGpuReady = false;
 		) {
 			throw new Error('the Android canvas texture differs');
 		}
+		device.pushErrorScope('validation');
+		const canvasEncoder = device.createCommandEncoder();
+		const canvasPass = canvasEncoder.beginRenderPass({
+			colorAttachments: [
+				{
+					view: canvasTexture.createView(),
+					clearValue: { r: 0.1, g: 0.2, b: 0.3, a: 1 },
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+		});
+		canvasPass.end();
+		device.queue.submit([canvasEncoder.finish()]);
+		const canvasError = await device.popErrorScope();
+		if (canvasError) throw new Error(`the Android canvas frame failed: ${canvasError.message}`);
 		canvas.unconfigure();
+		const offscreen = device.createTexture({
+			size: [4, 4, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+		});
+		const pixels = device.createBuffer({
+			size: 4 * 256,
+			usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+		});
+		const frameEncoder = device.createCommandEncoder();
+		const framePass = frameEncoder.beginRenderPass({
+			colorAttachments: [
+				{
+					view: offscreen.createView(),
+					clearValue: [0, 1, 0, 1],
+					loadOp: 'clear',
+					storeOp: 'store',
+				},
+			],
+		});
+		framePass.end();
+		frameEncoder.copyTextureToBuffer(
+			{ texture: offscreen },
+			{ buffer: pixels, bytesPerRow: 256, rowsPerImage: 4 },
+			[4, 4],
+		);
+		device.queue.submit([frameEncoder.finish()]);
+		await pixels.mapAsync(GPUMapMode.READ);
+		const pixelBytes = new Uint8Array(pixels.getMappedRange());
+		if (
+			pixelBytes[0] !== 0 ||
+			pixelBytes[1] !== 255 ||
+			pixelBytes[2] !== 0 ||
+			pixelBytes[3] !== 255
+		) {
+			throw new Error('the Android rendered pixel differs');
+		}
+		pixels.unmap();
+		pixels.destroy();
+		offscreen.destroy();
 		device.destroy();
 		globalThis.__smokeGpuReady = true;
 	} catch (error) {
