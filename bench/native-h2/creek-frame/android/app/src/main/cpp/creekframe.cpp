@@ -154,6 +154,17 @@ std::string Escape(const std::string& message) {
   return out;
 }
 
+/** The engine build object of a record, or an error when the record does not name one. */
+std::string EngineJson(const Json& root) {
+  const Json* engine = root.Find("engine");
+  if (!engine) throw std::runtime_error("a missing field: engine");
+  const Json* commit = engine->Find("commit");
+  const Json* core = engine->Find("coreSha256");
+  if (!commit || !core) throw std::runtime_error("a missing field: engine build");
+  return "{\"commit\":\"" + Escape(commit->Text()) + "\",\"coreSha256\":\"" +
+         Escape(core->Text()) + "\"}";
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_replay(
@@ -177,7 +188,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
         Open(assets, folder + (passes ? "/trace-passes.jsonl" : "/trace.jsonl"), open);
     const std::string_view meta = Open(assets, folder + "/meta.json", open);
     const Json root = Json::Parse(meta);
-    diagnostic = root.Find("diagnostic") != nullptr;
+    const Json* flag = root.Find("diagnostic");
+    diagnostic = flag && flag->Bool();
     const Record record = {trace, reinterpret_cast<const uint8_t*>(blobs.data()), blobs.size(), meta};
 
     const wgpu::Instance instance = wgpu::CreateInstance();
@@ -224,10 +236,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_null3d_creekframe_MainActivity_
     std::string repairs;
     for (const std::string& shader : result.repairs)
       repairs += (repairs.empty() ? "\"" : ",\"") + Escape(shader) + "\"";
-    const Json& engine = *root.Find("engine");
-    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"engine\":{\"commit\":\"" + engine.Find("commit")->Text() +
-        "\",\"coreSha256\":\"" + engine.Find("coreSha256")->Text() + "\"},\"diagnostic\":" +
-        (diagnostic ? "true" : "false") +
+    Log("CREEK_RESULT: {\"record\":\"" + name + "\",\"engine\":" + EngineJson(root) +
+        ",\"diagnostic\":" + (diagnostic ? "true" : "false") +
         ",\"shaderChanges\":" + std::to_string(result.repairs.size()) +
         ",\"changedShaders\":[" + repairs +
         "],\"validationErrors\":" + std::to_string(result.errors) + ",\"firstError\":\"" +
