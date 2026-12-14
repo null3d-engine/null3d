@@ -141,7 +141,8 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 		const added = request[4];
 		let stage: TaskStage = 'load';
 		try {
-			if (added) for (const [key, module] of added) modules.set(key, resolveWorkerModule(module));
+			if (added)
+				for (const [key, module] of added) modules.set(key, await resolveWorkerModule(module));
 			const task = await load(request[1], script);
 			stage = 'run';
 			const started = performance.now();

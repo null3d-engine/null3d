@@ -18,8 +18,10 @@ export function moduleForWorker(module: WebAssembly.Module): TaskWasmModule {
 }
 
 /** A worker request's module or bytes as a module that the worker's task code can use. */
-export function resolveWorkerModule(module: WebAssembly.Module | ArrayBuffer): WebAssembly.Module {
+export async function resolveWorkerModule(
+	module: WebAssembly.Module | ArrayBuffer,
+): Promise<WebAssembly.Module> {
 	return module instanceof ArrayBuffer && module.byteLength > 0
-		? new WebAssembly.Module(module)
+		? WebAssembly.compile(module)
 		: (module as WebAssembly.Module);
 }

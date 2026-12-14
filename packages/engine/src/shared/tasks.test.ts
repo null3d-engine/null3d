@@ -795,13 +795,13 @@ describe('the public task hook', () => {
 			const sent = moduleForWorker(EMPTY_MODULE);
 			expect(sent).toBeInstanceOf(ArrayBuffer);
 			expect([...new Uint8Array(sent as ArrayBuffer)]).toEqual([...EMPTY_BYTES]);
-			const compiled = resolveWorkerModule(sent);
+			const compiled = await resolveWorkerModule(sent);
 			expect(compiled).toBeInstanceOf(WebAssembly.Module);
 			expect(compiled).not.toBe(EMPTY_MODULE);
 			const placeholder = new ArrayBuffer(0);
 			expect(moduleForWorker(placeholder as unknown as WebAssembly.Module)).toBe(placeholder);
-			expect(resolveWorkerModule(placeholder)).toBe(placeholder);
-			expect(resolveWorkerModule(EMPTY_MODULE)).toBe(EMPTY_MODULE);
+			expect(await resolveWorkerModule(placeholder)).toBe(placeholder);
+			expect(await resolveWorkerModule(EMPTY_MODULE)).toBe(EMPTY_MODULE);
 		} finally {
 			if (previous === undefined) delete globals[sourceKey];
 			else globals[sourceKey] = previous;
