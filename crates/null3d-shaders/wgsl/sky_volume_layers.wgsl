@@ -91,6 +91,11 @@ const TOWER_COVER: f32 = 0.6;
 /// How far the coverage field slides along its vertical axis in one tower lifetime.
 const WEATHER_AGE: f32 = 8.0;
 
+/// The share of the sky's clock that the towers' own lives turn at. The fine detail churns with
+/// the whole clock, as a time-lapse shows, while a mass swells over a longer share of the clip;
+/// at the full clock a tower's birth, stand and fray all fall inside a few seconds of it.
+const TOWER_CLOCK: f32 = 0.5;
+
 
 
 /// The two lobes of scattering, toward the light and away from it, and the forward lobe's weight.
@@ -226,7 +231,8 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
         join,
     );
     let turns =
-        values.cloud_layers[i].weather.w * rate + select(to_unit(more.z), to_unit(cluster.y), join);
+        values.cloud_layers[i].weather.w * TOWER_CLOCK * rate +
+        select(to_unit(more.z), to_unit(cluster.y), join);
     let life = fract(turns);
     let cycle = u32(floor(turns));
     // Each life brings a different tower to the cell: its place, width and height come from the

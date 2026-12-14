@@ -99,7 +99,8 @@ second field read for the medium heaps and the coverage age, detail drift and bl
 the difference. The wall and sea figures predate the latest changes.
 Re-measure them with `cloud-cost.spec.ts` before a release quotes them again.
 
-The towers now grow in connected clusters. A block of nine cells shares one clock, so its towers
+The towers turn at half the sky's clock, so a mass swells over a longer share of a clip while
+the fine detail keeps the whole clock's pace. The towers grow in connected clusters. A block of nine cells shares one clock, so its towers
 rise and stand as one mass: the middle tower leads and its neighbours climb to a share of its
 height. A cell joins its block at a chance that the `variety` value sets, and the value also spreads
 the towers' widths and heights, so some masses rise together and others stand alone. The footprint's

@@ -111,7 +111,7 @@
 		"test": "demo-sea-of-cloud",
 		"tier": "compat",
 		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
+		"reason": "the gentler tower clock's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/compat/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -308,8 +308,8 @@
 	"chromium-swiftshader/webgl2/clouds-layers-sea.png": {
 		"test": "clouds-layers-sea",
 		"tier": "webgl2",
-		"date": "2026-12-13",
-		"reason": "The medium heaps moved the volumetric clouds; this local software drawing holds the images until the CI run for this commit supplies its own."
+		"date": "2026-12-14",
+		"reason": "the gentler tower clock's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgl2/clouds-layers.png": {
 		"test": "clouds-layers",
@@ -339,7 +339,7 @@
 		"test": "demo-sea-of-cloud",
 		"tier": "webgl2",
 		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
+		"reason": "the gentler tower clock's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgl2/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -560,8 +560,8 @@
 	"chromium-swiftshader/webgpu/clouds-layers-sea.png": {
 		"test": "clouds-layers-sea",
 		"tier": "webgpu",
-		"date": "2026-12-13",
-		"reason": "The medium heaps moved the volumetric clouds; this local software drawing holds the images until the CI run for this commit supplies its own."
+		"date": "2026-12-14",
+		"reason": "the gentler tower clock's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgpu/clouds-layers.png": {
 		"test": "clouds-layers",
@@ -591,7 +591,7 @@
 		"test": "demo-sea-of-cloud",
 		"tier": "webgpu",
 		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
+		"reason": "the gentler tower clock's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgpu/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
