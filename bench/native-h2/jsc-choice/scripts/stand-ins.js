@@ -44,7 +44,8 @@
 			unregister() {}
 		},
 	);
-	define(Object, 'hasOwn', (object, key) => Object.hasOwn(object, key));
+	// biome-ignore lint/suspicious/noPrototypeBuiltins: this defines the function that the engine lacks.
+	define(Object, 'hasOwn', (object, key) => Object.prototype.hasOwnProperty.call(object, key));
 	const at = {
 		at(index) {
 			return this[index < 0 ? this.length + index : index];
