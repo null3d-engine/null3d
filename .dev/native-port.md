@@ -362,7 +362,9 @@ surface. The native sketch entry imports the shared TypeScript native page boots
 worker over the host hooks before the sketch runs. The app passes the surface size in
 `__null3dSurface`, loads `sketch.js` to register the built sketch, and runs `boot.js` to create the
 canvas, start `createEngine`, await the first frame and then `engine.settled` for the garden and
-plant loads. It forwards surface changes and pause and resume to the native host. The generated
+plant loads. It forwards surface changes and pause and resume to the native host, remembers a
+pause or destroy that arrives before the host starts, refuses to restore a cleared surface, logs
+surface configuration failures, and closes the host off the UI thread on destroy. The generated
 sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
 `target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
 `:live:assembleDebug` Gradle task with the library properties above. It logs

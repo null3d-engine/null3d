@@ -33,8 +33,11 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private Surface surface;
     private int surfaceWidth;
     private int surfaceHeight;
+    private boolean activityPaused;
+    private boolean destroyed;
     private boolean hostPaused;
     private boolean surfaceAttached;
+    private volatile boolean stopping;
     private final Runnable startLive = this::startPendingLive;
 
     @Override
@@ -51,6 +54,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     @Override
     protected void onPause() {
         synchronized (hostLock) {
+            activityPaused = true;
+            handler.removeCallbacks(startLive);
             final NativeHost current = host;
             if (current != null && !hostPaused) {
                 current.pause();
@@ -65,36 +70,56 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     protected void onResume() {
         super.onResume();
         synchronized (hostLock) {
+            activityPaused = false;
+            if (destroyed) return;
             final NativeHost current = host;
-            if (current != null) {
+            if (current == null) {
+                if (surface != null && surface.isValid()) {
+                    handler.removeCallbacks(startLive);
+                    handler.post(startLive);
+                }
+                return;
+            }
+            if (surface != null && surface.isValid()) {
                 if (hostPaused) {
                     current.resume();
                     hostPaused = false;
                 }
-                if (!surfaceAttached && surface != null && surface.isValid()) {
+                if (!surfaceAttached) {
                     surfaceAttached =
                             attachAndConfigureLocked(current, surface, surfaceWidth, surfaceHeight);
                 }
+            } else if (!hostPaused) {
+                current.pause();
+                hostPaused = true;
+                surfaceAttached = false;
             }
         }
     }
 
     @Override
     protected void onDestroy() {
-        handler.removeCallbacks(startLive);
+        final NativeHost closing;
         synchronized (hostLock) {
-            final NativeHost current = host;
+            destroyed = true;
+            stopping = true;
+            handler.removeCallbacks(startLive);
+            closing = host;
             host = null;
             surface = null;
-            if (current != null) {
+            hostPaused = true;
+            surfaceAttached = false;
+        }
+        super.onDestroy();
+        if (closing != null) {
+            new Thread(() -> {
                 try {
-                    current.close();
+                    closing.close();
                 } catch (Throwable failure) {
                     Log.w(TAG, "NULL3D_CREEK_CLOSE_FAIL: " + Log.getStackTraceString(failure));
                 }
-            }
+            }, "null3d-live-close").start();
         }
-        super.onDestroy();
     }
 
     @Override
@@ -106,13 +131,24 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         final Surface changed = holder.getSurface();
         if (changed == null) return;
         synchronized (hostLock) {
+            if (destroyed) return;
             surface = changed;
             surfaceWidth = width;
             surfaceHeight = height;
             final NativeHost current = host;
             if (current == null) {
-                handler.removeCallbacks(startLive);
-                handler.postDelayed(startLive, 400);
+                if (!activityPaused) {
+                    handler.removeCallbacks(startLive);
+                    handler.postDelayed(startLive, 400);
+                }
+                return;
+            }
+            if (activityPaused) {
+                if (!hostPaused) {
+                    current.pause();
+                    hostPaused = true;
+                }
+                surfaceAttached = false;
                 return;
             }
             if (hostPaused) {
@@ -120,7 +156,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 hostPaused = false;
             }
             if (surfaceAttached) {
-                current.configureSurface(width, height, false);
+                if (!current.configureSurface(width, height, false)) {
+                    Log.w(TAG, "NULL3D_CREEK_CONFIGURE_FAIL width=" + width + " height=" + height);
+                    surfaceAttached = attachAndConfigureLocked(current, changed, width, height);
+                }
             } else {
                 surfaceAttached = attachAndConfigureLocked(current, changed, width, height);
             }
@@ -131,12 +170,13 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     public void surfaceDestroyed(SurfaceHolder holder) {
         synchronized (hostLock) {
             surface = null;
+            handler.removeCallbacks(startLive);
             final NativeHost current = host;
             if (current != null && !hostPaused) {
                 current.pause();
                 hostPaused = true;
-                surfaceAttached = false;
             }
+            surfaceAttached = false;
         }
     }
 
@@ -160,36 +200,52 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     }
 
     private void startPendingLive() {
-        final Surface target;
-        final int width;
-        final int height;
         synchronized (hostLock) {
-            target = surface;
-            width = surfaceWidth;
-            height = surfaceHeight;
+            if (destroyed || activityPaused || surface == null || !surface.isValid()
+                    || surfaceWidth <= 0 || surfaceHeight <= 0) {
+                return;
+            }
+            if (!STARTED.compareAndSet(false, true)) return;
         }
-        if (target == null || width <= 0 || height <= 0 || !target.isValid()) return;
-        if (!STARTED.compareAndSet(false, true)) return;
-        new Thread(() -> runLive(target, width, height), "null3d-live").start();
+        new Thread(this::runLive, "null3d-live").start();
     }
 
-    private void runLive(Surface target, int width, int height) {
+    private void runLive() {
         NativeHost created = null;
+        boolean assigned = false;
         boolean succeeded = false;
         try {
-            created = new NativeHost(getApplicationContext().getAssets());
             synchronized (hostLock) {
+                if (destroyed || activityPaused || surface == null || !surface.isValid()
+                        || surfaceWidth <= 0 || surfaceHeight <= 0) {
+                    if (!destroyed) STARTED.compareAndSet(true, false);
+                    return;
+                }
+            }
+            created = new NativeHost(getApplicationContext().getAssets());
+            int width;
+            int height;
+            synchronized (hostLock) {
+                if (destroyed) return;
                 host = created;
-                if (surface == null) surface = target;
-                if (surfaceWidth <= 0) surfaceWidth = width;
-                if (surfaceHeight <= 0) surfaceHeight = height;
-                if (!attachAndConfigureLocked(created, surface, surfaceWidth, surfaceHeight)) {
-                    throw new IllegalStateException("cannot attach or configure the surface");
+                assigned = true;
+                width = surfaceWidth;
+                height = surfaceHeight;
+                if (activityPaused || surface == null || !surface.isValid()) {
+                    created.pause();
+                    hostPaused = true;
+                    surfaceAttached = false;
+                } else {
+                    if (!attachAndConfigureLocked(created, surface, width, height)) {
+                        throw new IllegalStateException("cannot attach or configure the surface");
+                    }
+                    hostPaused = false;
+                    surfaceAttached = true;
                 }
             }
             String error = created.runScript(
-                    "globalThis.__null3dSurface = { width: " + surfaceWidth + ", height: "
-                            + surfaceHeight + " };",
+                    "globalThis.__null3dSurface = { width: " + width + ", height: "
+                            + height + " };",
                     "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 
@@ -207,6 +263,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                             + "if (globalThis.__creekFirstFrame !== true) throw new Error('PENDING');",
                     FIRST_FRAME_TIMEOUT_MS,
                     "Creek drew no first frame");
+            synchronized (hostLock) {
+                width = surfaceWidth;
+                height = surfaceHeight;
+            }
             Log.i(TAG, "NULL3D_CREEK_FRAME_OK width=" + width + " height=" + height);
 
             waitForFlag(
@@ -218,13 +278,21 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             Log.i(TAG, "NULL3D_CREEK_SCENE_OK");
             succeeded = true;
         } catch (Throwable failure) {
-            Log.e(TAG, "NULL3D_CREEK_FAIL: " + Log.getStackTraceString(failure));
+            if (!stopping) Log.e(TAG, "NULL3D_CREEK_FAIL: " + Log.getStackTraceString(failure));
         } finally {
-            if (!succeeded) {
+            if (!succeeded && created != null) {
+                boolean closeHere = false;
                 synchronized (hostLock) {
-                    if (host == created) host = null;
+                    if (assigned) {
+                        if (host == created) {
+                            host = null;
+                            closeHere = true;
+                        }
+                    } else {
+                        closeHere = true;
+                    }
                 }
-                if (created != null) {
+                if (closeHere) {
                     try {
                         created.close();
                     } catch (Throwable failure) {
@@ -235,12 +303,13 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         }
     }
 
-    private static void waitForFlag(
+    private void waitForFlag(
             NativeHost host, String script, long timeoutMs, String timeoutMessage)
             throws InterruptedException {
         final long deadline = System.currentTimeMillis() + timeoutMs;
         String error = "pending";
         while (System.currentTimeMillis() < deadline) {
+            if (stopping) throw new InterruptedException("the activity is stopping");
             error = host.runScript(script, "creek-wait.js");
             if (error == null) return;
             if (error.contains("CREEKERR:")) {
