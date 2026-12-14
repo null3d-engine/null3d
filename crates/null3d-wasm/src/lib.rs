@@ -6045,6 +6045,7 @@ fn cloud_layers_of(values: &[f32]) -> CloudLayers {
         boil: value(at::CLOUD_BOIL),
         growth: value(at::CLOUD_GROWTH),
         variety: value(at::CLOUD_VARIETY),
+        definition: value(at::CLOUD_DEFINITION),
         seed: value(at::CLOUD_SEED) as u32,
         layers,
     }

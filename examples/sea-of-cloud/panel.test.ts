@@ -63,8 +63,13 @@ describe('the sea of cloud panel', () => {
 	it('toggles play, switches the hour between Auto and Manual, and ignores other messages', () => {
 		expect(applyCloudControl(START, 'play', 'toggle').playing).toBe(!START.playing);
 		expect(applyCloudControl(START, 'hour', 'Manual')).toEqual({ ...START, auto: false });
-		expect(applyCloudControl({ ...START, auto: false }, 'hour', 'auto')).toEqual(START);
+		expect(applyCloudControl({ ...START, auto: false }, 'hour', 'auto')).toEqual({
+			...START,
+			auto: true,
+		});
 		expect(applyCloudControl(START, 'camera', 'Auto')).toBe(START);
+		expect(applyCloudControl(START, 'movement', '2').movement).toBe(1);
+		expect(applyCloudControl(START, 'move', 'toggle').moving).toBe(!START.moving);
 		expect(applyCloudControl(START, 'wind', 'fast')).toBe(START);
 	});
 
@@ -85,7 +90,7 @@ describe('the sea of cloud panel', () => {
 describe('the timelapse clock', () => {
 	it('loops the evening and the night, and holds the hour in Manual', () => {
 		const clock: CloudClock = { hour: LOOP[1] - 0.01, cloud: 0 };
-		tick(clock, START, 1);
+		tick(clock, { ...START, auto: true }, 1);
 		expect(clock.hour).toBeGreaterThanOrEqual(LOOP[0]);
 		expect(clock.hour).toBeLessThan(LOOP[0] + 0.1);
 		clock.hour = 18.5;
@@ -95,13 +100,13 @@ describe('the timelapse clock', () => {
 
 	it('runs on from an hour set past the loop, through midnight, into the loop', () => {
 		const clock: CloudClock = { hour: 22, cloud: 0 };
-		tick(clock, START, 1);
+		tick(clock, { ...START, auto: true }, 1);
 		expect(clock.hour).toBeGreaterThan(22);
 		clock.hour = 23.99;
-		tick(clock, START, 1);
+		tick(clock, { ...START, auto: true }, 1);
 		expect(clock.hour).toBeLessThan(0.1);
 		clock.hour = LOOP[0] - 0.01;
-		tick(clock, START, 1);
+		tick(clock, { ...START, auto: true }, 1);
 		expect(clock.hour).toBeGreaterThan(LOOP[0]);
 	});
 
@@ -111,22 +116,22 @@ describe('the timelapse clock', () => {
 		expect(manual.hour).toBe(18.5);
 		expect(manual.cloud).toBeGreaterThan(0);
 		const paused: CloudClock = { hour: 18.5, cloud: 40 };
-		tick(paused, { ...START, playing: false }, 1);
+		tick(paused, { ...START, auto: true, playing: false }, 1);
 		expect(paused.hour).toBeGreaterThan(18.5);
 		expect(paused.cloud).toBe(40);
 	});
 
-	it('carries the cloud clock by the wind alone, and a change of speed never jumps it', () => {
+	it('carries the cloud clock by the timelapse, and the wind by the movement', () => {
 		const clock: CloudClock = { hour: 17, cloud: 0 };
-		tick(clock, { ...START, wind: 0 }, 1);
-		expect(clock.cloud).toBe(0);
-		tick(clock, { ...START, wind: 2 }, 1);
+		tick(clock, { ...START, movement: 0 }, 1);
 		expect(clock.cloud).toBeGreaterThan(0);
 		const out = skyOut();
 		cloudSettings(clock, START, out);
 		const time = out.time;
 		expect(time).toBe(clock.cloud);
-		cloudSettings(clock, { ...START, wind: 3 }, out);
+		expect(out.clouds.wind).toBeGreaterThan(0);
+		cloudSettings(clock, { ...START, moving: false }, out);
+		expect(out.clouds.wind).toBe(0);
 		expect(out.time).toBe(time);
 	});
 
@@ -138,6 +143,6 @@ describe('the timelapse clock', () => {
 		for (const [index, before] of afternoon.entries())
 			expect(out.clouds.layers[index]?.coverage).toBeLessThan(before);
 		cloudSettings({ hour: 19.4, cloud: 0 }, { ...START, growth: 0 }, out);
-		expect(out.clouds.layers[0].coverage).toBe(START.cover * 0.06);
+		expect(out.clouds.layers[0].coverage).toBe(START.cover * 1.1);
 	});
 });

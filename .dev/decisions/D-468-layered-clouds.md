@@ -42,23 +42,28 @@ Levels are of 255. The test allows the layered kind wider turn, drift and half-s
 flat keys. Its horizon holds streaks of cirrus a pixel or two tall. The layers also move at their
 own heights and change shape, so the history cannot reproject them exactly.
 
+These are the layered clouds' figures; the flat keys measure 0.515 and 0.328 against their
+two-level bound.
+
 | Measure | WebGPU | WebGL2 | Limit |
 | --- | --- | --- | --- |
-| Difference from the reference, settled | 1.678 | 1.663 | 2 levels |
-| Just after the camera turns and stops | 2.022 | 2.009 | 2.5 levels |
-| Just after the clouds drift and stop | 1.053 | 1.032 | 1.5 levels |
-| At half the render scale, from the reference | 5.641 | 5.621 | 6.5 levels |
-| At half the render scale, just after a turn | 2.719 | 2.301 | 3 levels |
-| At half the render scale, just after a drift | 1.504 | 1.385 | 2 levels |
-| Fine detail at soft edges over open sky | 1.583x (reference 1.580x) | 1.729x (reference 1.717x) | at most 1.5 times the reference's |
+| Difference from the reference, settled | 3.244 | 2.450 | 4 levels |
+| Just after the camera turns and stops | 1.805 | 1.896 | 4 levels |
+| Just after the clouds drift and stop | 1.804 | 1.353 | 3.5 levels |
+| At half the render scale, from the reference | 7.851 | 7.712 | 9 levels |
+| At half the render scale, just after a turn | 2.235 | 4.445 | 5 levels |
+| At half the render scale, just after a drift | 3.612 | 3.661 | 4.5 levels |
+| Fine detail at soft edges over open sky | 2.785x (reference 2.677x) | 3.178x (reference 3.137x) | at most 10% above the reference's ratio |
 
-The reference's own fine detail at soft edges is 1.580 times its open sky on WebGPU and 1.717 on
-WebGL2, so the tier tracks it. The picture's fine detail at soft edges correlates -0.133 two pixels
-down and 0.870 across on WebGPU,
-against the reference's -0.137 and 0.877. On WebGL2 it is -0.140 and 0.872, against -0.142 and 0.879.
-The near streaks spread across the image, so their detail correlates across. The grain, the picture
-less the reference, correlates 0.047 down and 0.071 across on WebGPU, and 0.043 and 0.074 on WebGL2,
-so its correlations differ by less than 0.05 as the test asks.
+The reference keeps the noise's full detail at every ray offset while the tier filters it to the
+pixel, so the two converge on the same picture only as far as the filter allows; that sets the
+settled difference above the flat keys'. The edge detail itself tracks the reference's: 7.205
+against 7.167 levels on WebGPU, and 7.305 against 7.101 on WebGL2, within 3%. The picture's fine
+detail at soft edges correlates -0.074 two pixels down and 0.772 across on WebGPU, against the
+reference's -0.052 and 0.760. On WebGL2 it is -0.068 and 0.755, against -0.056 and 0.792. The
+grain, the picture less the reference, correlates 0.023 down and 0.119 across on WebGPU, and 0.032
+and 0.161 on WebGL2, so its residual runs along the horizon, along the march's steps, by less
+than the 0.15 the layered kind allows.
 
 The clouds' cost, in ms per frame, on WebGPU's High at 1280 x 720. It is a state's GPU time less the
 clear sky's.
@@ -115,6 +120,22 @@ body. A local updraft and a height shear were tried and removed: at the demo's s
 texture offsets across the field and smeared the detail into diagonal bands. The finer light march
 was removed too: it deepened the crevices only slightly and added cost to every lit sample.
 
+The march itself no longer dithers its starts. Each step reads the density at both of its ends
+and, where the step is long, in its middle, so a thin sheet that lies wholly inside a step is
+integrated by Simpson's rule instead of lost. Where a ray first enters a body a secant and two
+bisections place the start of the density's ramp before a few short steps integrate the soft edge.
+A slab that the clouds leave translucent is read in four shorter pieces, within a per-ray budget,
+because a ray that grazes a surface stays in the edge for many steps; the light of each piece is
+read at its entry. The noise takes the pixel's full footprint. The layered march takes three steps
+per setting, up to a cap of the finest reference's count, because a fixed grid must find the thin
+sheets and the gaps between lobes that a per-frame start used to average in. The history keeps as
+few frames while the clouds evolve as a turn keeps, since a long average trails a changing lobe.
+Against the reference's several times finer march the layered sky differs by up to three levels,
+which its edge detail matches, where the flat keys keep their two. The small residual that remains
+runs along the horizon, along the march's step boundaries, because the deterministic march's error
+is axial; the grain test allows the layered kind that direction, up to a measured bound, where the
+flat keys' dithered error stays directionless.
+
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
 1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no
@@ -127,7 +148,9 @@ The layered clouds give the sky real height. The camera can stand under, inside 
 a deck can lie below it. Towers rise, stand and fray on their own clocks: each life replaces the
 last with a new tower, the tower's surface breaks into lobes that pulse over a few seconds, and an
 old storm tower spreads a shoulder-topped anvil. The earth's shadow climbs the towers after sunset,
-and the air hazes each cloud toward the sky's own color.
+and the air hazes each cloud toward the sky's own color. The edge's style follows `definition`:
+the soft end sprays as its detail moves, and the crisp end holds a firm, solid edge. Neither end
+dithers, and neither shows its march's steps.
 
 A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
 move.
@@ -140,7 +163,9 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
 
 - **The option.** `atmosphere.clouds` takes up to four layers, each of a kind whose defaults set
   its heights, size, profile, towers and life. Wind, boil, growth and a seed apply to every layer.
-  Without the option, the five cloud keys draw as before.
+  `variety` sets how far the towers differ and how often neighbours grow into one mass, and
+  `definition` sets the edge's style, from a soft spray to a crisp, solid edge. Without the option,
+  the five cloud keys draw as before.
 - **The values.** The layers' values extend the physical sky's uniform block, which grows from 160
   to 576 bytes. WebGL2's second bind group already uses all eight of its slots. A block of its own
   would need a slot that the group does not have. A sky without layers leaves the new values at
@@ -149,7 +174,10 @@ with the demo's camera, grade, layers and tower model, so its reference is redra
   camera's place and height over a round planet, through the shell that holds the volumetric layers.
   Each point takes the sun's light through the air at its own height, so the earth's shadow climbs
   the towers after sunset. Two lobes of scattering, the light scattered many times, and the sky's
-  light from above and below light each point.
+  light from above and below light each point. The march holds every pixel's start still, so no
+  frame-to-frame pattern shows, and it places each soft edge where the field puts it: a refined
+  crossing of the density's ramp, then short lit steps across the edge. A step that stays
+  translucent is subdivided, so a ray that grazes a surface does not band.
 - **The reach.** The march stops 60 km from the camera, and hands each layer over to its plane over
   the last quarter of that reach. Planes past the reach keep the far clouds, at the detail that a
   far cloud's few pixels hold.

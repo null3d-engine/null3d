@@ -34,13 +34,19 @@ import {
 } from './panel';
 
 // The address may start the demo at an hour and hold it, for a fixed-light recording:
-// ?hour=21.5&auto=off. Without it the clock runs from the afternoon as before.
+// ?hour=21.5&auto=off. It may also start the cloud style at a definition, from soft to crisp:
+// ?definition=0.8. Without them the demo opens on its own sunset.
 const params = new URL(import.meta.url).searchParams;
 const askedHour = Number(params.get('hour'));
-const START_STATE: CloudControls =
-	params.has('hour') && Number.isFinite(askedHour)
-		? { ...START, hour: askedHour, auto: params.get('auto') !== 'off' }
-		: START;
+const askedDefinition = Number(params.get('definition'));
+const START_STATE: CloudControls = { ...START };
+if (params.has('hour') && Number.isFinite(askedHour)) {
+	START_STATE.hour = askedHour;
+	START_STATE.auto = params.get('auto') !== 'off';
+}
+if (params.has('definition') && Number.isFinite(askedDefinition)) {
+	START_STATE.definition = Math.min(Math.max(askedDefinition, 0), 1);
+}
 
 export default defineSketch(async (ctx) => {
 	const { scene, post, page, quality } = ctx;
@@ -71,6 +77,7 @@ export default defineSketch(async (ctx) => {
 		boil: START_STATE.growth * 2,
 		growth: START_STATE.growth * 2,
 		variety: START_STATE.variety,
+		definition: START_STATE.definition,
 		seed: 5,
 	};
 	const day = emptyTimeOfDay();

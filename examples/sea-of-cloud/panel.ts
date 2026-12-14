@@ -17,8 +17,10 @@ export interface CloudControls {
 	timelapse: number;
 	/** The camera's height above the ground, in meters. */
 	altitude: number;
-	/** The wind's speed, which also sets how fast the cloud clock runs. */
-	wind: number;
+	/** How fast the wind carries the clouds from the view's right to its left, from 0 to 1. */
+	movement: number;
+	/** True while the wind carries the clouds; false holds them in place as they still grow. */
+	moving: boolean;
 	/** The share of the sky that the sea covers. */
 	cover: number;
 	/** How fast the towers grow and the fine detail reshapes, from 0 to 1. */
@@ -28,23 +30,27 @@ export interface CloudControls {
 	 * how often neighbouring towers grow together into one mass.
 	 */
 	variety: number;
+	/** How solid the clouds look: 0 keeps a soft, spraying edge, 1 a crisp cauliflower one. */
+	definition: number;
 	/** The size of the clouds, as a factor of large, low heaps. */
 	size: number;
 	/** The haze in the air, which reddens the low sun and glows around it. */
 	haze: number;
 }
 
-/** The demo's opening state: late afternoon, flowing at 120 times real speed. */
+/** The demo's opening state: a held sunset, flowing at 60 times real speed with a gentle wind. */
 export const START: CloudControls = {
-	hour: 17,
-	auto: true,
+	hour: 17.8,
+	auto: false,
 	playing: true,
-	timelapse: 120,
-	altitude: 2000,
-	wind: 1,
+	timelapse: 60,
+	altitude: 2800,
+	movement: 0.4,
+	moving: true,
 	cover: 0.8,
-	growth: 0.6,
+	growth: 0.5,
 	variety: 0.6,
+	definition: 0.8,
 	size: 1,
 	haze: 1,
 };
@@ -56,6 +62,9 @@ export const START: CloudControls = {
  */
 export const LOOP = [16.5, 21.5] as const;
 
+/** The engine's wind at full movement, in metres a second. */
+const WIND_SPEED = 0.5;
+
 /** The sea's pattern width at size 1, in meters: a few lumps to the view's width. */
 const SEA_SIZE = 1800;
 /** The cumulus towers' pattern width at size 1, in meters. */
@@ -66,7 +75,8 @@ export interface CloudClock {
 	hour: number;
 	/**
 	 * The sky's cloud time: the drift, the boil and the towers' growth all read it. It runs at the
-	 * timelapse's speed times the wind's, so a change of either never makes the clouds jump.
+	 * timelapse's speed, so a change of speed never makes the clouds jump. The drift is the wind's
+	 * own speed times this clock.
 	 */
 	cloud: number;
 }
@@ -86,7 +96,7 @@ export function tick(clock: CloudClock, state: CloudControls, dt: number): void 
 				? from + ((hour - from) % (to - from))
 				: math.euclideanModulo(hour, 24);
 	}
-	if (state.playing) clock.cloud += seconds * state.wind;
+	if (state.playing) clock.cloud += seconds;
 }
 
 /** The layer values that the controls set, in layer order: the sea and the towers. */
@@ -104,6 +114,8 @@ export interface CloudSkyOut {
 		boil?: number;
 		growth?: number;
 		variety?: number;
+		definition?: number;
+		wind?: number;
 		layers: readonly CloudLayerOut[];
 	};
 }
@@ -121,7 +133,9 @@ export function cloudSettings(clock: CloudClock, state: CloudControls, out: Clou
 	out.clouds.boil = state.growth * 2;
 	out.clouds.growth = state.growth * 2;
 	out.clouds.variety = state.variety;
-	sea.coverage = math.clamp(state.cover * 0.06 * thin, 0.02, 1);
+	out.clouds.definition = state.definition;
+	out.clouds.wind = state.moving ? WIND_SPEED * state.movement : 0;
+	sea.coverage = math.clamp(state.cover * 1.1 * thin, 0.02, 1);
 	sea.size = SEA_SIZE * state.size;
 	towers.coverage = math.clamp((0.15 + state.cover * 0.5) * thin, 0, 1);
 	towers.size = TOWER_SIZE * state.size;
@@ -137,6 +151,7 @@ export function applyCloudControl(
 	value: unknown,
 ): CloudControls {
 	if (name === 'play') return { ...state, playing: !state.playing };
+	if (name === 'move') return { ...state, moving: !state.moving };
 	if (name === 'hour') {
 		const mode = String(value).toLowerCase();
 		if (mode === 'auto') return { ...state, auto: true };
@@ -151,14 +166,16 @@ export function applyCloudControl(
 			return { ...state, timelapse: math.clamp(number, 10, 600) };
 		case 'altitude':
 			return { ...state, altitude: math.clamp(number, 1500, 6000) };
-		case 'wind':
-			return { ...state, wind: math.clamp(number, 0, 3) };
+		case 'movement':
+			return { ...state, movement: math.clamp(number, 0, 1) };
 		case 'cover':
 			return { ...state, cover: math.clamp(number, 0.05, 0.95) };
 		case 'growth':
 			return { ...state, growth: math.clamp(number, 0, 1) };
 		case 'variety':
 			return { ...state, variety: math.clamp(number, 0, 1) };
+		case 'definition':
+			return { ...state, definition: math.clamp(number, 0, 1) };
 		case 'size':
 			return { ...state, size: math.clamp(number, 0.4, 2.5) };
 		case 'haze':
@@ -249,18 +266,33 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 			],
 			tip: 'The height of the camera above the ground. Higher sees more of the sea below; at night the view rises on its own, to look down on the tops that the moon lights.',
 		}),
-		sliderGroup('wind', 'Cloud speed', {
-			min: 0,
-			max: 3,
-			step: 0.05,
-			value: state.wind,
-			marks: [
-				{ at: 0, label: 'still' },
-				{ at: 1, label: 'breeze' },
-				{ at: 3, label: 'gale' },
+		{
+			name: 'movement',
+			title: 'Movement',
+			radio: false,
+			buttons: [
+				{
+					id: 'toggle',
+					name: 'move',
+					label: state.moving ? 'Pause' : 'Move',
+					tip: 'Hold the clouds in place while they still grow, or let the wind carry them again.',
+					active: state.moving,
+				},
 			],
-			tip: 'How fast the wind carries the clouds, and the towers grow and fade.',
-		}),
+			slider: {
+				min: 0,
+				max: 1,
+				step: 0.05,
+				value: state.movement,
+				live: false,
+				marks: [
+					{ at: 0, label: 'still' },
+					{ at: 0.5, label: 'gentle' },
+					{ at: 1, label: 'brisk' },
+				],
+				tip: 'How fast the wind carries the clouds from the view’s right to its left. The towers grow and fade on their own clock.',
+			},
+		},
 		sliderGroup('cover', 'Cover', {
 			min: 0.05,
 			max: 0.95,
@@ -293,6 +325,17 @@ export function cloudPanel(state: CloudControls): HudGroup[] {
 				{ at: 1, label: 'wild' },
 			],
 			tip: 'How far the towers differ in size, height and timing, and how often neighbours grow together into one heaped mass. At lower values the towers stand alone and alike; higher values bring clusters that rise and merge.',
+		}),
+		sliderGroup('definition', 'Definition', {
+			min: 0,
+			max: 1,
+			step: 0.05,
+			value: state.definition,
+			marks: [
+				{ at: 0, label: 'soft' },
+				{ at: 1, label: 'crisp' },
+			],
+			tip: 'How solid the clouds look. Soft keeps a blurry edge that sprays as the detail moves; crisp draws the solid, defined cauliflower heads.',
 		}),
 		sliderGroup('size', 'Cloud size', {
 			min: 0.4,

@@ -56,14 +56,14 @@
 	"chromium-swiftshader/compat/clouds-layers-sea.png": {
 		"test": "clouds-layers-sea",
 		"tier": "compat",
-		"date": "2026-12-13",
-		"reason": "The medium heaps moved the volumetric clouds; this local software drawing holds the images until the CI run for this commit supplies its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/compat/clouds-layers.png": {
 		"test": "clouds-layers",
 		"tier": "compat",
-		"date": "2026-12-13",
-		"reason": "The medium heaps moved the volumetric clouds; this local software drawing holds the images until the CI run for this commit supplies its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/compat/cluster-shadows.png": {
 		"test": "cluster-shadows",
@@ -110,8 +110,8 @@
 	"chromium-swiftshader/compat/demo-sea-of-cloud.png": {
 		"test": "demo-sea-of-cloud",
 		"tier": "compat",
-		"date": "2026-12-13",
-		"reason": "The brighter day grade moved the demo's held frame; this local software drawing holds the image until CI's run for this commit draws its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/compat/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -314,8 +314,8 @@
 	"chromium-swiftshader/webgl2/clouds-layers.png": {
 		"test": "clouds-layers",
 		"tier": "webgl2",
-		"date": "2026-12-13",
-		"reason": "The medium heaps moved the volumetric clouds; this local software drawing holds the images until the CI run for this commit supplies its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgl2/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
@@ -338,8 +338,8 @@
 	"chromium-swiftshader/webgl2/demo-sea-of-cloud.png": {
 		"test": "demo-sea-of-cloud",
 		"tier": "webgl2",
-		"date": "2026-12-13",
-		"reason": "The brighter day grade moved the demo's held frame; this local software drawing holds the image until CI's run for this commit draws its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgl2/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -566,8 +566,8 @@
 	"chromium-swiftshader/webgpu/clouds-layers.png": {
 		"test": "clouds-layers",
 		"tier": "webgpu",
-		"date": "2026-12-13",
-		"reason": "The medium heaps moved the volumetric clouds; this local software drawing holds the images until the CI run for this commit supplies its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgpu/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
@@ -590,8 +590,8 @@
 	"chromium-swiftshader/webgpu/demo-sea-of-cloud.png": {
 		"test": "demo-sea-of-cloud",
 		"tier": "webgpu",
-		"date": "2026-12-13",
-		"reason": "The brighter day grade moved the demo's held frame; this local software drawing holds the image until CI's run for this commit draws its own."
+		"date": "2026-12-14",
+		"reason": "the new cloud march's software drawing, taken on this Mac while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgpu/demo-shared-textures.png": {
 		"test": "demo-shared-textures",

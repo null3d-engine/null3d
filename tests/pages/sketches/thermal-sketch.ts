@@ -11,6 +11,7 @@ const altitude = Number(params.get('altitude') ?? '2600');
 const look = Number(params.get('look') ?? '0.18');
 const cover = Number(params.get('cover') ?? '0.6');
 const variety = Number(params.get('variety') ?? '0.6');
+const definition = Number(params.get('definition') ?? '0.5');
 const day = timeOfDay(hour, { heading: -0.55, model: 'physical' });
 
 /** A cumulus layer whose towers stand near the camera, and the clock that grows and frays them. */
@@ -32,6 +33,7 @@ const clouds = {
 	boil: 1.2,
 	growth: 1.2,
 	variety,
+	definition,
 	seed: 5,
 };
 

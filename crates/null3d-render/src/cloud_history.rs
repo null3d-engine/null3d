@@ -2,13 +2,14 @@
 //! the frames.
 //!
 //! One march of a pixel samples the cloud field at a few dozen points along its ray, and where the
-//! march starts within its first step decides which points. A start that differs from pixel to
-//! pixel turns the steps' bands into fine noise, and that noise shows as grain at the clouds' soft
-//! edges. Each frame therefore starts each pixel's march at a different share of a step, and a
-//! full-screen step before the camera's opaque pass blends the frame's march into a history of the
-//! frames before. A still view's history converges on the average of many starts, which is the
-//! march of many times the steps. The camera's opaque pass then draws the clouds from the history,
-//! one read per pixel, where it drew the march before.
+//! march starts within its first step decides which points. The cloud field's own march spreads
+//! each pixel's start across a step and across the frames, because its coarse steps would
+//! otherwise show as bands; the physical sky's layered march holds every start still and places
+//! its soft edges where the field puts them instead. Both blend each frame's march into a history
+//! of the frames before, in one full-screen step before the camera's opaque pass. A still view's
+//! history converges on the average of many starts, which is the march of many times the steps.
+//! The camera's opaque pass then draws the clouds from the history, one read per pixel, where it
+//! drew the march before.
 //!
 //! The clouds stand at the sky's distance, so the history needs no depth and no motion: the step
 //! finds where the last frame saw a pixel's direction through the last frame's view and

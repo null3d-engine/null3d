@@ -254,11 +254,12 @@ These settings apply to every layer:
 | `boil` | 0 to 4 | 1 | How fast the fine detail churns, apart from the drift |
 | `growth` | 0 to 4 | 1 | The factor of the towers' clock. 0 holds every tower as it is |
 | `variety` | 0 to 1 | 0.6 | How far the towers differ, and how often neighbours grow together into one mass. 0 makes every tower alike, and none joins |
+| `definition` | 0 to 1 | 0.5 | How solid the clouds look: 0 keeps a soft edge that sprays as the detail moves, 1 a crisp, solid edge |
 | `seed` | 0 to 4,095, a whole number | 0 | Places the pattern and the towers. Another seed gives another sky |
 
 The sky's `time` moves the layers, as it moves the five keys' clouds. A timelapse sets `time` faster than the sketch's clock.
 
-Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes half again as many steps as the volumetric clouds take, and more for a long path through the layers. It reaches 60 km from the camera.
+Where the preset's `cloudSteps` is above 0, the layers are ray marched. The march takes three times as many steps as the volumetric clouds take, up to a cap, and more for a long path through the layers. It reaches 60 km from the camera.
 
 Past that reach, each layer draws as a flat plane at the middle of its body. A far cloud spans too few pixels to tell the two apart.
 
@@ -266,7 +267,7 @@ Each point of a cloud takes the sun's light through the air at its own height. T
 
 A deck seen far along a grazing view holds more of the view than its coverage alone gives, because a ray through its gaps passes more cloud behind. The far sea therefore stands solid toward the horizon, where isolated cells would otherwise show the sky through it.
 
-The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure.
+The march builds up over frames as the volumetric clouds' march does. It settles while the camera, the time and the settings hold still. Clouds that drift or grow, or a camera that moves, keep it marching. The march then runs in every frame, which costs about the turning figure. Each pixel's march starts at the same place in its first step in every frame, so a crisp edge holds still instead of shimmering, and the march places a soft edge where the field puts it rather than where a step ends.
 
 Where `cloudSteps` is 0, each layer draws as a flat plane at the middle of its body, seen from below or from above. Low and Medium set it to 0, and so do WebGL2 and compatibility mode unless the page raises it. The sky's environment map draws the layers as planes on every preset.
 

@@ -17,6 +17,7 @@ import {
 	BACKGROUND_VALUE_BLUR,
 	BACKGROUND_VALUE_CLOUD_BOIL,
 	BACKGROUND_VALUE_CLOUD_COVERAGE,
+	BACKGROUND_VALUE_CLOUD_DEFINITION,
 	BACKGROUND_VALUE_CLOUD_DENSITY,
 	BACKGROUND_VALUE_CLOUD_ELEVATION,
 	BACKGROUND_VALUE_CLOUD_GROWTH,
@@ -260,6 +261,11 @@ export interface CloudLayers {
 	 * spread, with three quarters of the cells joining their cluster. The default is 0.6.
 	 */
 	variety?: number;
+	/**
+	 * How solid the clouds look, from 0 to 1: 0 draws a soft edge that sprays as the detail moves,
+	 * and 1 a crisp, solid edge. The default is 0.5.
+	 */
+	definition?: number;
 	/** A whole number from 0 to 4,095 that places the pattern and the towers. The default is 0. */
 	seed?: number;
 }
@@ -456,6 +462,7 @@ const CLOUD_DEFAULTS = {
 	boil: 1,
 	growth: 1,
 	variety: 0.6,
+	definition: 0.5,
 	seed: 0,
 } as const;
 
@@ -486,6 +493,7 @@ const CLOUD_RANGES: Readonly<
 	boil: [0, 4],
 	growth: [0, 4],
 	variety: [0, 1],
+	definition: [0, 1],
 	seed: [0, 4095],
 };
 
@@ -924,6 +932,7 @@ function writeCloudLayers(values: Float32Array, clouds: CloudLayers | undefined)
 	values[BACKGROUND_VALUE_CLOUD_BOIL] = clouds.boil ?? c.boil;
 	values[BACKGROUND_VALUE_CLOUD_GROWTH] = clouds.growth ?? c.growth;
 	values[BACKGROUND_VALUE_CLOUD_VARIETY] = clouds.variety ?? c.variety;
+	values[BACKGROUND_VALUE_CLOUD_DEFINITION] = clouds.definition ?? c.definition;
 	values[BACKGROUND_VALUE_CLOUD_SEED] = clouds.seed ?? c.seed;
 	const layers = clouds.layers ?? DEFAULT_LAYERS;
 	const count = Math.min(layers.length, CLOUD_LAYER_VALUE_MOST);

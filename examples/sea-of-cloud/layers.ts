@@ -14,12 +14,12 @@ export const EYE = [0, 0, 0] as const;
  * A point a metre ahead and a little above the horizon, so a drag turns the view in place, the
  * cumulus fills the frame and the sea sits along its base.
  */
-export const TARGET = [-0.98, 0.22, 0] as const;
+export const TARGET = [-0.98, -0.04, 0] as const;
 /**
- * The clouds' march steps on each preset. The sky is the whole scene, so each preset takes the next
- * preset's steps: 32 on Medium and 48 on High, and 64 on Ultra, above the engine's highest.
+ * The clouds' march steps on each preset, of the engine's highest, which Ultra takes. The sky is
+ * the whole scene, and the engines of weaker devices scale the count down.
  */
-export const CLOUD_STEPS = { low: 16, medium: 32, high: 48, ultra: 64 } as const;
+export const CLOUD_STEPS = { low: 24, medium: 32, high: 32, ultra: 64 } as const;
 /**
  * The layered clouds' GPU time in each frame on a desktop at High, in ms, which the clouds' budget
  * reports. The engine does not measure the clouds; it scales this figure into the budget that the
@@ -27,7 +27,7 @@ export const CLOUD_STEPS = { low: 16, medium: 32, high: 48, ultra: 64 } as const
  */
 export const CLOUD_MS = 7.5;
 /** The lowest share of a preset's steps that the frame-budget governor cuts the clouds to. */
-export const CLOUD_FLOOR = 0.5;
+export const CLOUD_FLOOR = 0.75;
 /**
  * The stops that the exposure opens by at dusk, as a timelapse camera's does, so the blue hour shows
  * its colours. The sky past sunset is about a hundred times darker than at sunset, more than the

@@ -154,6 +154,8 @@ pub struct CloudLayers {
     /// How far the grid's towers differ from each other, from 0 for alike to 1 for the widest
     /// spread, and how often neighbouring towers grow together into one mass.
     pub variety: f32,
+    /// How solid the clouds look, from 0 for a soft, spraying edge to 1 for a crisp one.
+    pub definition: f32,
     /// Places the pattern and the towers.
     pub seed: u32,
     pub layers: [CloudLayer; MOST_LAYERS],
@@ -186,6 +188,7 @@ impl CloudLayers {
             && within(self.boil, other.boil)
             && within(self.growth, other.growth)
             && within(self.variety, other.variety)
+            && within(self.definition, other.definition)
             && ours.iter().zip(theirs).all(|(a, b)| {
                 a.kind == b.kind
                     && a.numbers()
@@ -391,6 +394,7 @@ mod tests {
             boil: 1.0,
             growth: 1.0,
             variety: 0.6,
+            definition: 0.5,
             seed: 0,
             layers: [CloudLayer::default(); MOST_LAYERS],
         }
