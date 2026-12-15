@@ -4,6 +4,13 @@
 (async () => {
 	const hooks = globalThis.__null3dHost;
 	const log = (level, message) => hooks.log(level, message);
+	const startToken = globalThis.__null3dStartToken;
+	const reportStart = (ok, error) => {
+		if (typeof startToken !== 'number' || typeof hooks.reportStart !== 'function') return;
+		try {
+			hooks.reportStart(startToken, ok, error == null ? null : String(error));
+		} catch (_) {}
+	};
 	let loadProbe = null;
 	let readyAtMs = null;
 	function withTimeout(promise, ms, message) {
@@ -302,6 +309,7 @@
 				}),
 		);
 		globalThis.__creekFirstFrame = true;
+		reportStart(true, null);
 		if (hold !== undefined) {
 			const held = globalThis.__null3dHold;
 			if (!held || held.ok !== true) {
@@ -670,6 +678,7 @@
 	} catch (error) {
 		const message = error && error.stack ? String(error) + '\n' + error.stack : String(error);
 		if (loadProbe) loadProbe.stop('error', { error: message });
+		reportStart(false, message);
 		log('error', 'NULL3D_CREEK_BOOT_FAIL ' + message);
 		globalThis.__creekError = message;
 	}

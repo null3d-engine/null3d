@@ -218,6 +218,11 @@ std::string FromJava(JNIEnv* env, jstring value) {
 	return out;
 }
 
+bool FromJavaChecked(JNIEnv* env, jstring value, std::string* out) {
+	*out = FromJava(env, value);
+	return !env->ExceptionCheck();
+}
+
 jstring ToJava(JNIEnv* env, const std::string& text) {
 	// Invalid UTF-8 never reaches a Java string; callers surface an error result instead.
 
@@ -233,6 +238,12 @@ jstring ToJava(JNIEnv* env, const std::string& text) {
 	return env->NewString(
 		reinterpret_cast<const jchar*>(units.empty() ? &empty : units.data()),
 		static_cast<jsize>(units.size()));
+}
+
+jstring ErrorToJava(JNIEnv* env, const std::string& error) {
+	jstring message = ToJava(env, error);
+	if (message != nullptr) return message;
+	return ToJava(env, "the native error text is not valid UTF-8");
 }
 
 void ThrowJava(JNIEnv* env, const char* class_name, const std::string& message) {
@@ -486,8 +497,11 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 		return 0;
 	}
 	null3d::host::DeviceFacts facts;
-	facts.user_agent = FromJava(env, user_agent_text);
-	if (facts.user_agent.empty()) facts.user_agent = "null3D Android";
+	std::string user_agent;
+	std::string color_scheme;
+	if (!FromJavaChecked(env, user_agent_text, &user_agent)) return 0;
+	if (!FromJavaChecked(env, color_scheme_text, &color_scheme)) return 0;
+	facts.user_agent = user_agent.empty() ? "null3D Android" : user_agent;
 	facts.hardware_concurrency = hardware_concurrency > 0 ? static_cast<uint32_t>(hardware_concurrency) : 1;
 	facts.has_device_memory = false;
 	facts.device_pixel_ratio = device_pixel_ratio > 0 ? device_pixel_ratio : 1.0;
@@ -495,8 +509,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	facts.screen_height = screen_height > 0 ? static_cast<uint32_t>(screen_height) : 0;
 	facts.pointer_coarse = pointer_coarse == JNI_TRUE;
 	facts.prefers_reduced_motion = prefers_reduced_motion == JNI_TRUE;
-	facts.color_scheme = FromJava(env, color_scheme_text);
-	if (facts.color_scheme != "dark") facts.color_scheme = "light";
+	facts.color_scheme = color_scheme == "dark" ? "dark" : "light";
 	JavaVM* vm = nullptr;
 	if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) {
 		ThrowIllegalState(env, "cannot get the Java VM");
@@ -582,10 +595,12 @@ Java_dev_null3d_nativehost_NativeHost_nativeRunScript(
 	JNIEnv* env, jclass, jlong handle, jstring source_text, jstring name_text) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return ToJava(env, "the native host is closed");
-	const std::string source = FromJava(env, source_text);
-	const std::string name = FromJava(env, name_text);
+	std::string source;
+	std::string name;
+	if (!FromJavaChecked(env, source_text, &source)) return nullptr;
+	if (!FromJavaChecked(env, name_text, &name)) return nullptr;
 	std::string error;
-	if (!host->host.RunScript(source, name, &error)) return ToJava(env, error);
+	if (!host->host.RunScript(source, name, &error)) return ErrorToJava(env, error);
 	return nullptr;
 }
 
@@ -594,12 +609,13 @@ Java_dev_null3d_nativehost_NativeHost_nativeRunAssetScript(
 	JNIEnv* env, jclass, jlong handle, jstring path_text) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return ToJava(env, "the native host is closed");
-	const std::string path = FromJava(env, path_text);
+	std::string path;
+	if (!FromJavaChecked(env, path_text, &path)) return nullptr;
 	std::vector<uint8_t> bytes;
 	std::string error;
-	if (!host->platform.ReadAsset(path, &bytes, &error)) return ToJava(env, error);
+	if (!host->platform.ReadAsset(path, &bytes, &error)) return ErrorToJava(env, error);
 	const std::string source(bytes.begin(), bytes.end());
-	if (!host->host.RunScript(source, path, &error)) return ToJava(env, error);
+	if (!host->host.RunScript(source, path, &error)) return ErrorToJava(env, error);
 	return nullptr;
 }
 
@@ -611,9 +627,11 @@ Java_dev_null3d_nativehost_NativeHost_nativeReadAsset(
 		ThrowIOException(env, "the native host is closed");
 		return nullptr;
 	}
+	std::string path;
+	if (!FromJavaChecked(env, path_text, &path)) return nullptr;
 	std::vector<uint8_t> bytes;
 	std::string error;
-	if (!host->platform.ReadAsset(FromJava(env, path_text), &bytes, &error)) {
+	if (!host->platform.ReadAsset(path, &bytes, &error)) {
 		ThrowIOException(env, error);
 		return nullptr;
 	}
@@ -636,11 +654,12 @@ Java_dev_null3d_nativehost_NativeHost_nativeReadAssetRange(
 		ThrowIOException(env, "asset range offset and length must not be negative");
 		return nullptr;
 	}
+	std::string path;
+	if (!FromJavaChecked(env, path_text, &path)) return nullptr;
 	std::vector<uint8_t> bytes;
 	std::string error;
 	if (!host->platform.ReadAssetRange(
-			FromJava(env, path_text), static_cast<uint64_t>(offset),
-			static_cast<uint64_t>(length), &bytes, &error)) {
+			path, static_cast<uint64_t>(offset), static_cast<uint64_t>(length), &bytes, &error)) {
 		ThrowIOException(env, error);
 		return nullptr;
 	}
@@ -700,7 +719,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeSendInputEvent(
 	event.pointer.kind = static_cast<null3d::host::PointerKind>(static_cast<uint8_t>(pointer_kind));
 	event.pointer.primary = primary == JNI_TRUE;
 	event.locked = locked == JNI_TRUE;
-	event.key = FromJava(env, key_text);
+	if (!FromJavaChecked(env, key_text, &event.key)) return;
 	event.key_repeat = repeat == JNI_TRUE;
 	event.wheel_x = wheel_x;
 	event.wheel_y = wheel_y;
@@ -845,9 +864,10 @@ Java_dev_null3d_nativehost_NativeHost_nativeFinishPointerLock(
 	JNIEnv* env, jclass, jlong handle, jlong request_id, jboolean ok, jstring reason) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return;
+	std::string reason_text;
+	if (!FromJavaChecked(env, reason, &reason_text)) return;
 	host->platform.FinishPointerLock(
-		static_cast<uint64_t>(request_id < 0 ? 0 : request_id), ok == JNI_TRUE,
-		FromJava(env, reason));
+		static_cast<uint64_t>(request_id < 0 ? 0 : request_id), ok == JNI_TRUE, reason_text);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -951,7 +971,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeEmitLabelBinding(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeStartSketch(
 	JNIEnv* env, jclass, jlong handle, jint token, jstring entry_text,
-	jstring options_text, jstring preset_text, jboolean input) {
+	jstring options_text, jstring preset_text, jboolean input, jstring start_script_text) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr || token < 0) return JNI_FALSE;
 	const std::string entry = FromJava(env, entry_text);
@@ -960,9 +980,12 @@ Java_dev_null3d_nativehost_NativeHost_nativeStartSketch(
 	if (env->ExceptionCheck()) return JNI_FALSE;
 	const std::string preset = FromJava(env, preset_text);
 	if (env->ExceptionCheck()) return JNI_FALSE;
+	const std::string start_script = FromJava(env, start_script_text);
+	if (env->ExceptionCheck()) return JNI_FALSE;
 	std::string error;
 	const bool posted = host->host.StartSketchAsync(
-		static_cast<uint32_t>(token), entry, options, preset, input == JNI_TRUE, &error);
+		static_cast<uint32_t>(token), entry, options, preset, input == JNI_TRUE,
+		start_script, &error);
 	return posted ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -988,6 +1011,14 @@ Java_dev_null3d_nativehost_NativeHost_nativeRecordLabelSnapshotsDropped(
 	AndroidHost* host = FromHandle(handle);
 	if (host != nullptr && count > 0)
 		host->host.RecordLabelSnapshotsDropped(static_cast<uint64_t>(count));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordLabelBindingCapacityDropped(
+	JNIEnv*, jclass, jlong handle, jint count) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr && count > 0)
+		host->host.RecordLabelBindingCapacityDropped(static_cast<uint64_t>(count));
 }
 
 extern "C" JNIEXPORT void JNICALL

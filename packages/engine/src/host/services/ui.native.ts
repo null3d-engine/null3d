@@ -13,6 +13,7 @@ function emptyStats() {
 		messageDroppedPreStart: 0,
 		labelBindingsStale: 0,
 		labelBindingsEarlyDropped: 0,
+		labelBindingsCapacityDropped: 0,
 		labelSnapshotsDropped: 0,
 		labelSnapshotsStale: 0,
 		labelMalformed: 0,
@@ -146,6 +147,8 @@ export function createNativeUiService(): NativeUiService {
 				labelBindingsStale: own.labelBindingsStale + finiteCounter(remote?.labelBindingsStale),
 				labelBindingsEarlyDropped:
 					own.labelBindingsEarlyDropped + finiteCounter(remote?.labelBindingsEarlyDropped),
+				labelBindingsCapacityDropped:
+					own.labelBindingsCapacityDropped + finiteCounter(remote?.labelBindingsCapacityDropped),
 				labelSnapshotsDropped:
 					own.labelSnapshotsDropped + finiteCounter(remote?.labelSnapshotsDropped),
 				labelSnapshotsStale: own.labelSnapshotsStale + finiteCounter(remote?.labelSnapshotsStale),

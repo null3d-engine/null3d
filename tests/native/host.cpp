@@ -2223,6 +2223,124 @@ globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('ob
 		}
 	}
 	{
+		std::atomic<bool> block_started{false};
+		platform.SetLogLineHandler([&](const std::string& line) {
+			if (line == "[info] ordering-block-start") {
+				block_started.store(true, std::memory_order_release);
+			}
+		});
+		if (!host.RunScript(
+				R"JS(__null3dHost.setTimeout(() => {
+  __null3dHost.log('info', 'ordering-block-start');
+  const deadline = Date.now() + 250;
+  while (Date.now() < deadline) {}
+}, 0);
+)JS",
+				"ordering-block-setup.js", &error)) {
+			std::fprintf(stderr, "ordering block setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitUntil([&] { return block_started.load(std::memory_order_acquire); }, 2000)) {
+			std::fprintf(stderr, "the ordering block timer did not start\n");
+			return 1;
+		}
+		null3d::host::ViewInfo next = platform.View();
+		next.serial += 1;
+		next.view_token = 8;
+		platform.SetViewInfo(next);
+		null3d::host::LabelBindCommand queued_bind;
+		queued_bind.view_token = 8;
+		queued_bind.handle = 40;
+		queued_bind.binding_epoch = 2;
+		queued_bind.op = null3d::host::LabelBindCommand::Op::Bind;
+		queued_bind.id = "orderBind";
+		if (!platform.EmitLabelBind(queued_bind)) {
+			std::fprintf(stderr, "a bind for the newly set view token was rejected\n");
+			return 1;
+		}
+		platform.EmitUiMessage(8, "orderMessage", "1");
+		if (!host.RunScript(
+				R"JS(globalThis.__orderBinds = [];
+globalThis.__orderMessages = [];
+globalThis.__orderBindOff = __null3dHost.ui.observeLabelBindings((change) => {
+  __orderBinds.push(change);
+});
+globalThis.__orderMsgOff = __null3dHost.ui.onMessage((name, json) => {
+  __orderMessages.push([name, json]);
+});
+)JS",
+				"ordering-observer-setup.js", &error)) {
+			std::fprintf(stderr, "ordering observer setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__orderBinds.length !== 1 || globalThis.__orderMessages.length !== 1) "
+				"throw new Error('pending');\n"
+				"if (__orderBinds[0].id !== 'orderBind' || __orderBinds[0].viewToken !== 8) "
+				"throw new Error('view change dropped the queued label bind: ' + JSON.stringify(__orderBinds));\n"
+				"if (__orderMessages[0][0] !== 'orderMessage' || __orderMessages[0][1] !== '1') "
+				"throw new Error('view change dropped the queued UI message: ' + JSON.stringify(__orderMessages));",
+				2000, &error)) {
+			std::fprintf(stderr, "ordering queue test failed: %s\n", error.c_str());
+			return 1;
+		}
+		block_started.store(false, std::memory_order_release);
+		if (!host.RunScript(
+				R"JS(__orderBinds = [];
+__null3dHost.setTimeout(() => {
+  __null3dHost.log('info', 'ordering-block-start');
+  const deadline = Date.now() + 250;
+  while (Date.now() < deadline) {}
+}, 0);
+)JS",
+				"detach-block-setup.js", &error)) {
+			std::fprintf(stderr, "detach block setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitUntil([&] { return block_started.load(std::memory_order_acquire); }, 2000)) {
+			std::fprintf(stderr, "the detach block timer did not start\n");
+			return 1;
+		}
+		null3d::host::LabelBindCommand detach_now;
+		detach_now.view_token = 8;
+		detach_now.handle = 0;
+		detach_now.binding_epoch = 3;
+		detach_now.op = null3d::host::LabelBindCommand::Op::Detach;
+		detach_now.id = "";
+		if (!platform.EmitLabelBind(detach_now)) {
+			std::fprintf(stderr, "an active-view detach for the ordering test was rejected\n");
+			return 1;
+		}
+		null3d::host::ViewInfo detached_view = next;
+		detached_view.serial += 1;
+		detached_view.view_token = 0;
+		platform.SetViewInfo(detached_view);
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__orderBinds.length !== 1) throw new Error('pending');\n"
+				"if (__orderBinds[0].op !== 'detach' || __orderBinds[0].viewToken !== 8) "
+				"throw new Error('detach after view metrics clear was dropped: ' + JSON.stringify(__orderBinds));",
+				2000, &error)) {
+			std::fprintf(stderr, "detach acceptance test failed: %s\n", error.c_str());
+			return 1;
+		}
+		null3d::host::ViewInfo restored_view = next;
+		restored_view.serial = detached_view.serial + 1;
+		restored_view.view_token = 6;
+		platform.SetViewInfo(restored_view);
+		platform.SetLogLineHandler({});
+		if (!WaitForScript(
+				host,
+				"if (__null3dHost.view.info().viewToken !== 6) throw new Error('pending');\n"
+				"__orderBindOff(); __orderMsgOff();\n"
+				"if (__orderBinds.length !== 1) throw new Error('detach count changed');",
+				2000, &error)) {
+			std::fprintf(stderr, "ordering cleanup failed: %s\n", error.c_str());
+			return 1;
+		}
+	}
+	{
 		null3d::host::UiCounters counters;
 		counters.label_crossing_hidden = 4;
 		counters.label_stale_dropped = 2;
@@ -2452,7 +2570,7 @@ if (stats.labelSnapshotsDropped !== 1) throw new Error('labelSnapshotsDropped di
 		}
 		std::string start_error;
 		if (!host.StartSketchAsync(
-				31, "fixtures/native-start-entry.js", "?mood=Night", "low", true,
+				31, "fixtures/native-start-entry.js", "?mood=Night", "low", true, "",
 				&start_error)) {
 			std::fprintf(stderr, "asynchronous sketch start was not posted: %s\n", start_error.c_str());
 			return 1;
@@ -2477,7 +2595,8 @@ if (stats.labelSnapshotsDropped !== 1) throw new Error('labelSnapshotsDropped di
 			std::fprintf(stderr, "asynchronous sketch start result differs\n");
 			return 1;
 		}
-		if (!host.StartSketchAsync(32, "fixtures/missing-entry.js", "", "", false, &start_error)) {
+		if (!host.StartSketchAsync(
+				32, "fixtures/missing-entry.js", "", "", false, "", &start_error)) {
 			std::fprintf(stderr, "missing entry start was not posted: %s\n", start_error.c_str());
 			return 1;
 		}
@@ -2524,8 +2643,8 @@ if (hooks.ui.stats().labelBindingsStale !== 2)
   throw new Error('stale label binds were not counted: ' + hooks.ui.stats().labelBindingsStale);
 globalThis.__restartUi = [];
 globalThis.__restartBinds = [];
-hooks.ui.onMessage((name, json) => { globalThis.__restartUi.push([name, json]); });
-hooks.ui.observeLabelBindings((change) => { globalThis.__restartBinds.push(change); });
+globalThis.__restartUiOff = hooks.ui.onMessage((name, json) => { globalThis.__restartUi.push([name, json]); });
+globalThis.__restartBindOff = hooks.ui.observeLabelBindings((change) => { globalThis.__restartBinds.push(change); });
 globalThis.__restartView = [];
 hooks.view.observe(2, (event) => { globalThis.__restartView.push(event); });
 if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !== 710)
@@ -2537,10 +2656,80 @@ if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !
 	}
 	if (!host.RunScript(
 			"if (globalThis.__restartUi.length !== 0) throw new Error('a detached view message replayed: ' + JSON.stringify(__restartUi));\n"
-			"if (globalThis.__restartBinds.length !== 0) throw new Error('a detached view label bind replayed: ' + JSON.stringify(__restartBinds));",
+			"if (globalThis.__restartBinds.length !== 0) throw new Error('a detached view label bind replayed: ' + JSON.stringify(__restartBinds));\n"
+			"globalThis.__restartUiOff(); globalThis.__restartBindOff();\n"
+			"globalThis.__stopStats = __null3dHost.ui.stats();",
 			"post-restart-ui-check.js", &error)) {
 		std::fprintf(stderr, "post-restart UI check failed: %s\n", error.c_str());
 		return 1;
+	}
+	{
+		null3d::host::LabelBindCommand pending_bind;
+		pending_bind.view_token = 6;
+		pending_bind.handle = 77;
+		pending_bind.binding_epoch = 5;
+		pending_bind.op = null3d::host::LabelBindCommand::Op::Bind;
+		pending_bind.id = "stopBind";
+		if (!platform.EmitLabelBind(pending_bind)) {
+			std::fprintf(stderr, "the stop hook early bind was rejected\n");
+			return 1;
+		}
+		platform.EmitUiMessage(6, "beforeStop", "1");
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		const size_t frames_before = platform.PostedLabelFrames().size();
+		if (!host.RunScript(
+				R"JS(const bytes = new Uint8Array(96);
+bytes.set([78, 51, 76, 66], 0);
+const view = new DataView(bytes.buffer);
+view.setUint16(4, 1, true);
+view.setUint32(8, 6, true);
+view.setUint32(12, 7, true);
+view.setUint32(16, 1, true);
+view.setUint32(20, 1, true);
+view.setUint32(24, 64, true);
+view.setUint32(32, 77, true);
+__null3dHost.ui.sendLabelFrame(bytes.buffer);
+__null3dHost.reportSketchStopped();
+)JS",
+				"stop-hook-script.js", &error)) {
+			std::fprintf(stderr, "stop hook script failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (platform.SketchStoppedCount() != 1) {
+			std::fprintf(stderr, "reportSketchStopped did not reach the platform\n");
+			return 1;
+		}
+		if (platform.PostedLabelFrames().size() != frames_before) {
+			std::fprintf(stderr, "a label frame survived the stop hook\n");
+			return 1;
+		}
+		if (!host.RunScript(
+				R"JS(globalThis.__stopMessages = [];
+globalThis.__stopMessageOff = __null3dHost.ui.onMessage((name) => {
+  __stopMessages.push(name);
+});
+const before = globalThis.__stopStats;
+const after = __null3dHost.ui.stats();
+if (after.messageDroppedPreStart !== before.messageDroppedPreStart + 1)
+  throw new Error('stop hook did not drop the pending UI message: ' + after.messageDroppedPreStart);
+if (after.labelBindingsEarlyDropped !== before.labelBindingsEarlyDropped + 1)
+  throw new Error('stop hook did not drop the early label bind: ' + after.labelBindingsEarlyDropped);
+if (after.labelSnapshotsDropped !== before.labelSnapshotsDropped + 1)
+  throw new Error('stop hook did not drop the pending label frame: ' + after.labelSnapshotsDropped);
+)JS",
+				"stop-hook-check.js", &error)) {
+			std::fprintf(stderr, "stop hook check failed: %s\n", error.c_str());
+			return 1;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		if (!host.RunScript(
+				"if (globalThis.__stopMessages.length !== 0) "
+				"throw new Error('a pending UI message replayed after stop');\n"
+				"__null3dHost.ui.onMessage((name) => { globalThis.__stopMessages.push(name); });",
+				"stop-hook-message-check.js", &error)) {
+			std::fprintf(stderr, "stop hook message check failed: %s\n", error.c_str());
+			return 1;
+		}
 	}
 	if (!host.CheckMemoryBridge(&error)) {
 		std::fprintf(stderr, "restarted memory bridge failed: %s\n", error.c_str());

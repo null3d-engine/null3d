@@ -71,6 +71,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         public String preset = "low";
         /** True to forward scene input to the engine. */
         public boolean input = true;
+        /** An optional asset script to run instead of the built-in start call. */
+        public String startScript = "";
     }
 
     /** Options for one bound label view. */
@@ -280,9 +282,9 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         final NativeHost current = host;
         if (current == null) return;
         uiDetached = true;
-        sceneView.unbindHost();
         clearUiState(current, true);
         cancelStart("the scene view detached");
+        sceneView.unbindHost();
         host = null;
     }
 
@@ -443,7 +445,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                     options.entry,
                     options.urlOptions,
                     options.preset,
-                    options.input);
+                    options.input,
+                    options.startScript);
         } catch (RuntimeException error) {
             sketchState = SKETCH_ERROR;
             currentStartToken = 0;
@@ -558,6 +561,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             logOnce(
                     "label:capacity",
                     "dropped a label bind: " + MAX_LABEL_BINDINGS + " bindings are active");
+            recordLabelBindingCapacityDropped(1);
             return null;
         }
         final ViewGroup.LayoutParams existingParams = view.getLayoutParams();
@@ -661,10 +665,17 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             for (ActiveLabelBinding binding : all) binding.detach();
             bindingEpoch++;
         }
+        if (labelFrameCallbackScheduled) {
+            Choreographer.getInstance().removeFrameCallback(labelFrameCallback);
+            labelFrameCallbackScheduled = false;
+        }
+        boolean hadPendingFrame;
         synchronized (labelFrameLock) {
+            hadPendingFrame = pendingLabelBytes != null;
             labelApplyScheduled = false;
             pendingLabelBytes = null;
         }
+        if (hadPendingFrame) recordLabelSnapshotsDropped(1);
         recordsByHandle.clear();
         lastAppliedEpoch = 0;
         hasAppliedFrame = false;
@@ -825,7 +836,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         return lastLabelSnapshot;
     }
 
-    SceneSurfaceView sceneSurfaceView() {
+    /** The scene surface beneath the label and overlay layers. */
+    public SceneSurfaceView surfaceView() {
         return sceneView;
     }
 
@@ -1096,6 +1108,15 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (current == null) return;
         try {
             current.recordLabelSnapshotsDropped(count);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void recordLabelBindingCapacityDropped(int count) {
+        final NativeHost current = host != null ? host : lastHost;
+        if (current == null) return;
+        try {
+            current.recordLabelBindingCapacityDropped(count);
         } catch (RuntimeException ignored) {
         }
     }

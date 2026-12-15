@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
+import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.SceneSurfaceView;
 
 import java.io.File;
@@ -52,6 +53,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Object hostLock = new Object();
     private NativeHost host;
+    private Null3dSceneView sceneView;
     private SceneSurfaceView view;
     private Surface surface;
     private int surfaceWidth;
@@ -79,11 +81,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
         tsReplay = getIntent().getBooleanExtra("ts_replay", false);
         steadyProbe = getIntent().getBooleanExtra("steady_probe", false);
-        view = new SceneSurfaceView(this);
+        sceneView = new Null3dSceneView(this);
+        view = sceneView.surfaceView();
         view.getHolder().addCallback(this);
         if (captureMode) {
             clearCaptureFiles();
-            setContentView(view, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
+            setContentView(sceneView, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
             Log.i(
                     TAG,
                     "NULL3D_CREEK_CAPTURE hold="
@@ -94,14 +97,14 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                             + CAPTURE_HEIGHT
                             + (invalidCallControl ? " invalid_call=invalid-gpu-call" : ""));
         } else {
-            setContentView(view);
+            setContentView(sceneView);
         }
         Log.i(TAG, "NULL3D_CREEK_START");
     }
 
     @Override
     protected void onPause() {
-        if (view != null) view.onActivityPaused();
+        if (sceneView != null) sceneView.onActivityPaused();
         synchronized (hostLock) {
             activityPaused = true;
             handler.removeCallbacks(startLive);
@@ -154,8 +157,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                             pausedHere);
         }
         if (view != null) {
-            if (action == SceneSurfaceView.ResumeAction.SHOW) view.onActivityResumed();
-            else if (action == SceneSurfaceView.ResumeAction.PAUSE) view.onActivityPaused();
+            if (action == SceneSurfaceView.ResumeAction.SHOW) sceneView.onActivityResumed();
+            else if (action == SceneSurfaceView.ResumeAction.PAUSE) sceneView.onActivityPaused();
         }
     }
 
@@ -173,7 +176,25 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             surfaceAttached = false;
         }
         super.onDestroy();
-        if (view != null) view.unbindHost();
+        if (sceneView != null && closing != null) {
+            sceneView.stopSketch(new Null3dSceneView.StopCallback() {
+                @Override
+                public void onStopped() {
+                    finishDestroy(closing);
+                }
+
+                @Override
+                public void onError(String message) {
+                    finishDestroy(closing);
+                }
+            });
+        } else {
+            finishDestroy(closing);
+        }
+    }
+
+    private void finishDestroy(NativeHost closing) {
+        if (sceneView != null) sceneView.unbindHost();
         if (closing != null) {
             new Thread(() -> {
                 try {
@@ -349,19 +370,44 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             String error = created.runScript(setup, "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 
-            error = created.runAssetScript("sketch.js");
-            check(error == null, "the sketch script failed: " + error);
-            Log.i(TAG, "NULL3D_CREEK_SKETCH_SCRIPT_OK");
+            final NativeHost targetHost = created;
+            final CountDownLatch startDone = new CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicReference<String> startError =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            handler.post(() -> {
+                if (destroyed || host != targetHost || sceneView == null) {
+                    startDone.countDown();
+                    return;
+                }
+                final Null3dSceneView.StartOptions options = new Null3dSceneView.StartOptions();
+                options.entry = "sketch.js";
+                options.preset = "low";
+                options.input = false;
+                options.startScript = "boot.js";
+                sceneView.start(options, new Null3dSceneView.StartCallback() {
+                    @Override
+                    public void onReady() {
+                        startDone.countDown();
+                    }
 
-            error = created.runAssetScript("boot.js");
-            check(error == null, "the boot script failed: " + error);
+                    @Override
+                    public void onError(String message) {
+                        startError.set(message);
+                        startDone.countDown();
+                    }
+                });
+            });
+            check(startDone.await(FIRST_FRAME_TIMEOUT_MS, TimeUnit.MILLISECONDS),
+                    "Creek did not start");
+            if (startError.get() != null) throw new IllegalStateException(startError.get());
+            Log.i(TAG, "NULL3D_CREEK_SKETCH_SCRIPT_OK");
             Log.i(TAG, "NULL3D_CREEK_BOOT_SCRIPT_OK");
 
             waitForFlag(
                     created,
                     "if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
                             + "if (globalThis.__creekFirstFrame !== true) throw new Error('PENDING');",
-                    FIRST_FRAME_TIMEOUT_MS,
+                    5000,
                     "Creek drew no first frame");
             synchronized (hostLock) {
                 width = surfaceWidth;
@@ -409,8 +455,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         final CountDownLatch bound = new CountDownLatch(1);
         handler.post(() -> {
             if (!destroyed && host == target && view != null) {
-                view.bindHost(target);
-                if (activityPaused) view.onActivityPaused();
+                sceneView.bindHost(target);
+                if (activityPaused) sceneView.onActivityPaused();
             }
             bound.countDown();
         });

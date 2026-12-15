@@ -296,6 +296,32 @@ describe('NativeLabelPresenter', () => {
 			);
 	});
 
+	test('treats a late detach after view token 0 as redundant without counting stale', () => {
+		const { presenter } = setup();
+		presenter.setView({ viewToken: 4, width: WIDTH, height: HEIGHT });
+		expect(
+			presenter.applyBinding({
+				viewToken: 4,
+				handle: 1,
+				bindingEpoch: 1,
+				op: 'bind',
+				id: 'a',
+			}),
+		).toBe(true);
+		presenter.setView({ viewToken: 0, width: WIDTH, height: HEIGHT });
+		expect(
+			presenter.applyBinding({
+				viewToken: 4,
+				handle: 0,
+				bindingEpoch: 2,
+				op: 'detach',
+				id: '',
+			}),
+		).toBe(true);
+		expect(presenter.bindingCount).toBe(0);
+		expect(presenter.stats().labelBindingsStale).toBe(0);
+	});
+
 	test('hides an invalid 3D plane and a label whose state or generation is hidden', () => {
 		const { region, slots, sent, presenter } = setup();
 		presenter.setView({ viewToken: 3, width: WIDTH, height: HEIGHT });

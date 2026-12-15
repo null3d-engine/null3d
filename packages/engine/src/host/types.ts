@@ -729,6 +729,7 @@ export interface HostUiStats {
 	readonly messageDroppedPreStart: number;
 	readonly labelBindingsStale: number;
 	readonly labelBindingsEarlyDropped: number;
+	readonly labelBindingsCapacityDropped: number;
 	readonly labelSnapshotsDropped: number;
 	readonly labelSnapshotsStale: number;
 	readonly labelMalformed: number;

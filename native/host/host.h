@@ -175,23 +175,27 @@ public:
 		uint32_t view_token, const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();
 	void ClearPendingUiMessages();
+	void DropPendingUiMessagesExcept(uint32_t view_token);
 	bool EnqueueLabelBinding(
 		const std::shared_ptr<EventLoop>& loop, const LabelBindCommand& command);
 	void FlushPendingLabelBindings();
 	void ClearPendingLabelBindings();
+	void DropPendingLabelBindingsExcept(uint32_t view_token);
 	void NotifyLabelBindingOnMain(const LabelBindCommand& command);
 	void FlushPendingLabelFrame(uint32_t view_token);
 	void ClearPendingLabelFrames();
+	void DropPendingLabelFramesExcept(uint32_t view_token);
 	void NotifyUiMessageObservers(const std::string& name, const std::string& json);
 	void NotifyLabelBindingObservers(const LabelBindCommand& command);
 	void StartSketchOnMain(
 		uint32_t token, const std::string& entry, const std::string& start_options,
-		const std::string& preset, bool input);
+		const std::string& preset, bool input, const std::string& start_script);
 	void RecordUiMessageError(uint64_t count = 1);
 	void RecordMessageDroppedPreStart(uint64_t count = 1);
 	void RecordLabelMalformed(uint64_t count = 1);
 	void RecordLabelBindingStale(uint64_t count = 1);
 	void RecordLabelBindingEarlyDropped(uint64_t count = 1);
+	void RecordLabelBindingCapacityDropped(uint64_t count = 1);
 	void RecordLabelSnapshotsDropped(uint64_t count = 1);
 	void RecordLabelSnapshotsStale(uint64_t count = 1);
 
@@ -206,7 +210,8 @@ public:
 	// later through the reportStart hook and Platform::ReportStartResult.
 	bool StartSketchAsync(
 		uint32_t token, const std::string& entry, const std::string& start_options,
-		const std::string& preset, bool input, std::string* error);
+		const std::string& preset, bool input, const std::string& start_script,
+		std::string* error);
 #ifdef NULL3D_HOST_TEST_FAILURE
 	// Test builds can make the next main-loop start fail to exercise restart recovery.
 	void FailNextScriptStartForTest(std::string reason) {
@@ -343,7 +348,8 @@ private:
 	bool label_binding_flush_scheduled_ = false;
 	std::map<uint32_t, LabelFrame> pending_label_frames_;
 	std::atomic<uint32_t> label_binding_observers_count_{0};
-	std::atomic<uint32_t> active_view_token_{0};
+	std::atomic<uint32_t> configured_surface_width_{0};
+	std::atomic<uint32_t> configured_surface_height_{0};
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> input_unsubscribe_ids_;
@@ -356,6 +362,7 @@ private:
 	std::atomic<uint64_t> ui_message_dropped_prestart_{0};
 	std::atomic<uint64_t> ui_label_bindings_stale_{0};
 	std::atomic<uint64_t> ui_label_bindings_early_dropped_{0};
+	std::atomic<uint64_t> ui_label_bindings_capacity_dropped_{0};
 	std::atomic<uint64_t> ui_label_snapshots_dropped_{0};
 	std::atomic<uint64_t> ui_label_snapshots_stale_{0};
 	std::atomic<uint64_t> ui_label_malformed_{0};

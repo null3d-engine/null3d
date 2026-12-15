@@ -12,6 +12,14 @@
 		if (!globalThis.__null3dCiError) globalThis.__null3dCiError = text;
 		console.error(label + ' ' + text);
 	};
+	const startToken = globalThis.__null3dStartToken;
+	const reportStart = (ok, error) => {
+		const hooks = globalThis.__null3dHost;
+		if (typeof startToken !== 'number' || !hooks || typeof hooks.reportStart !== 'function') return;
+		try {
+			hooks.reportStart(startToken, ok, error == null ? null : String(error));
+		} catch (_) {}
+	};
 	const originalWarn = console.warn;
 	console.warn = (...args) => {
 		originalWarn.apply(console, args);
@@ -54,8 +62,10 @@
 			throw new Error('the shader list lacks permutation words: ' + missing.join(', '));
 		if (globalThis.__null3dCiError) throw new Error(String(globalThis.__null3dCiError));
 		globalThis.__null3dCiFrame = { width, height, tier };
+		reportStart(true, null);
 	} catch (error) {
 		if (!globalThis.__null3dCiError) globalThis.__null3dCiError = format(error);
+		reportStart(false, globalThis.__null3dCiError);
 		console.error('NULL3D_CI_BOOT_FAIL ' + format(error));
 	}
 })();

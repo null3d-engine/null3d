@@ -11,6 +11,7 @@ function emptyStats(): HostUiStats {
 		messageDroppedPreStart: 0,
 		labelBindingsStale: 0,
 		labelBindingsEarlyDropped: 0,
+		labelBindingsCapacityDropped: 0,
 		labelSnapshotsDropped: 0,
 		labelSnapshotsStale: 0,
 		labelMalformed: 0,
