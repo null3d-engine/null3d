@@ -173,3 +173,14 @@ because 100 pixels differ slightly (max 11 levels, mean 0.000156 of 255; RGBA ha
 `bench/native-h2/creek-frame/results/live-native-replay-timer.json`,
 `live-native-replay-timer-emulator-steady-log.txt`, `live-native-replay-timer-mac-steady-log.txt`
 and `live-native-replay-timer-capture-log.txt`.
+
+
+A fixed-frame parity rerun at the same hold 1 s and frame 61 checked native replay against the
+TypeScript replay on the host-GPU emulator. One native capture matched the TypeScript capture byte
+for byte (PNG `99170865…`, RGBA `5f5c4819…`). Another native capture differed on 2,708 pixels
+(0.522%, mean 0.0048 of 255, max 20) while passing the judge with 0.000% past the threshold and no
+failing tiles. Both logs record frame 61 at time 1, so the difference is not a capture time or
+frame change: it is the recorded normal replay variance below the calls, where the GPU culling
+order picks between equal-depth surfaces. The comparison and logs are
+`live-native-replay-timer-fixed-frame-compare.txt` and
+`live-native-replay-timer-fixed-frame-{native,ts,native-variant}-log.txt`.
