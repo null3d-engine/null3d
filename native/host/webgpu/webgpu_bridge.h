@@ -4,6 +4,7 @@
 
 #include <webgpu/webgpu.h>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace null3d::host::webgpu {
@@ -287,9 +289,30 @@ struct PassTimestampWritesDesc {
 	std::optional<uint32_t> ending_index;
 };
 
+constexpr size_t kMaxRenderPassColorAttachments = 8;
+
+/** Fixed storage for a pass's color attachments, bounded by WebGPU's limit of eight. */
+class RenderPassColorAttachments {
+public:
+	bool push_back(RenderPassColorAttachmentDesc value) {
+		if (count_ >= items_.size()) return false;
+		items_[count_++] = std::move(value);
+		return true;
+	}
+	bool empty() const { return count_ == 0; }
+	size_t size() const { return count_; }
+	const RenderPassColorAttachmentDesc* data() const { return items_.data(); }
+	const RenderPassColorAttachmentDesc* begin() const { return items_.data(); }
+	const RenderPassColorAttachmentDesc* end() const { return items_.data() + count_; }
+
+private:
+	std::array<RenderPassColorAttachmentDesc, kMaxRenderPassColorAttachments> items_{};
+	size_t count_ = 0;
+};
+
 struct RenderPassDesc {
 	std::string label;
-	std::vector<RenderPassColorAttachmentDesc> color_attachments;
+	RenderPassColorAttachments color_attachments;
 	std::optional<RenderPassDepthStencilAttachmentDesc> depth_stencil;
 	std::optional<PassTimestampWritesDesc> timestamp_writes;
 };
@@ -370,7 +393,7 @@ public:
 	WGPUSurface surface() const { return surface_; }
 	WGPUSurface EnsureSurface();
 	void KeepAlive(std::shared_ptr<void> box);
-	void SetDefer(std::function<bool(std::function<void()>)> defer);
+	void SetDefer(std::function<bool(const std::function<void()>&)> defer);
 	void MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas);
 	void ScheduleCanvasPresent();
 	void FlushCanvasPresent();
@@ -408,7 +431,8 @@ private:
 	std::vector<std::shared_ptr<void>> boxes_;
 	mutable std::mutex present_mutex_;
 	std::weak_ptr<CanvasContext> pending_present_;
-	std::function<bool(std::function<void()>)> defer_;
+	std::function<bool(const std::function<void()>&)> defer_;
+	std::function<void()> present_task_;
 	bool present_scheduled_ = false;
 	uint64_t present_frames_ = 0;
 	uint64_t surface_present_calls_ = 0;
@@ -449,6 +473,18 @@ private:
 	WGPULimits limits_{};
 	CompatibilityLimits compatibility_limits_{};
 	WGPUFeatureLevel feature_level_ = WGPUFeatureLevel_Core;
+};
+
+/** Persistent listener for one queue's work completions, kept alive by the bridge. */
+class QueueWorkDoneChannel {
+public:
+	void SetHandler(std::function<void()> handler);
+	bool HasHandler() const;
+	void Notify();
+
+private:
+	mutable std::mutex mutex_;
+	std::shared_ptr<std::function<void()>> handler_;
 };
 
 class Device : public std::enable_shared_from_this<Device> {
@@ -515,6 +551,7 @@ public:
 		const uint8_t* data, size_t size, const TexelCopyBufferLayoutDesc& data_layout,
 		const Extent3DDesc& write_size, std::string* error);
 	void Submit(const std::vector<std::shared_ptr<CommandBuffer>>& commands, std::string* error);
+	void Submit(const std::shared_ptr<CommandBuffer>& command, std::string* error);
 	void PushErrorScope(WGPUErrorFilter filter, std::string* error);
 	void PopErrorScope(
 		std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done,
@@ -522,8 +559,12 @@ public:
 	void OnSubmittedWorkDone(
 		std::function<void(WGPUQueueWorkDoneStatus, std::string)> done,
 		std::string* error);
+	void SetWorkDoneHandler(std::function<void()> handler);
+	void RequestWorkDoneNotification(std::string* error);
 
 private:
+	void SubmitHandles(const WGPUCommandBuffer* handles, size_t count, bool any_commands);
+
 	std::shared_ptr<Bridge> bridge_;
 	std::shared_ptr<Adapter> adapter_;
 	WGPUDevice handle_ = nullptr;
@@ -532,6 +573,7 @@ private:
 	WGPULimits limits_{};
 	CompatibilityLimits compatibility_limits_{};
 	std::shared_ptr<void> box_;
+	std::shared_ptr<QueueWorkDoneChannel> work_done_;
 	mutable std::mutex handler_mutex_;
 	LostHandler lost_handler_;
 	ErrorHandler error_handler_;
@@ -866,7 +908,7 @@ public:
 		const std::shared_ptr<RenderPipeline>& pipeline, std::string* error);
 	bool SetBindGroup(
 		uint32_t index, const std::shared_ptr<BindGroup>& group,
-		const std::vector<uint32_t>& dynamic_offsets, std::string* error);
+		const uint32_t* dynamic_offsets, uint32_t dynamic_offset_count, std::string* error);
 	bool SetVertexBuffer(
 		uint32_t slot, const std::shared_ptr<Buffer>& buffer, uint64_t offset,
 		std::optional<uint64_t> size, std::string* error);
@@ -915,7 +957,7 @@ public:
 		const std::shared_ptr<ComputePipeline>& pipeline, std::string* error);
 	bool SetBindGroup(
 		uint32_t index, const std::shared_ptr<BindGroup>& group,
-		const std::vector<uint32_t>& dynamic_offsets, std::string* error);
+		const uint32_t* dynamic_offsets, uint32_t dynamic_offset_count, std::string* error);
 	bool DispatchWorkgroups(
 		uint32_t x, uint32_t y, uint32_t z, std::string* error);
 	bool DispatchWorkgroupsIndirect(

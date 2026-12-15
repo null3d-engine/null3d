@@ -142,10 +142,17 @@
 				},
 			};
 		}
+		const probePreset =
+			steadyConfig &&
+			(steadyConfig.preset === 'medium' ||
+				steadyConfig.preset === 'high' ||
+				steadyConfig.preset === 'ultra')
+				? steadyConfig.preset
+				: 'low';
 		const engine = await globalThis.Null3dSketch.createEngine({
 			canvas,
 			sketch: 'https://appassets.androidplatform.net/sketch.js',
-			preset: 'low',
+			preset: probePreset,
 			input: globalThis.__null3dCreekInput === true,
 			...(hold !== undefined ? { hold, maxPixelRatio: 1 } : {}),
 			onProgress: (stage, progress) => {
@@ -624,11 +631,13 @@
 				};
 			};
 			const waitForProbeFlag = (name) =>
-				new Promise((resolve) => {
-					const deadline = hooks.now() + 2000;
+				new Promise((resolve, reject) => {
+					const deadline = hooks.now() + 30000;
 					const check = () => {
-						if (globalThis[name] === true || hooks.now() >= deadline) resolve();
-						else hooks.setTimeout(check, 5);
+						if (globalThis[name] === true) resolve();
+						else if (hooks.now() >= deadline) {
+							reject(new Error('the memory probe handshake timed out: ' + name));
+						} else hooks.setTimeout(check, 5);
 					};
 					check();
 				});
@@ -645,6 +654,7 @@
 				visibilityChanges++;
 			};
 			let inputProbe = null;
+			let inputProbeError = null;
 			let stopInputProbe = () => {};
 			let jsProfile = null;
 			let profileError = null;
@@ -769,11 +779,11 @@
 					};
 				} catch (error) {
 					inputProbe = null;
-					profileError = formatValue(error);
+					inputProbeError = formatValue(error);
 				}
 			}
-			await waitForProbeFlag('__creekSteadyStartCaptured');
 			try {
+				await waitForProbeFlag('__creekSteadyStartCaptured');
 				const result = await engine.measure(seconds, { slowMs: 50 });
 				stopInputProbe();
 				stopInputProbe = () => {};
@@ -841,6 +851,7 @@
 								hiddenAtEnd: doc ? doc.hidden === true : null,
 							},
 							inputProbeStats: inputProbe ? summarize(inputProbe.delays) : null,
+							inputProbeError,
 							mainThread: result.mainThread ?? null,
 							mode: engine.mode,
 						}),

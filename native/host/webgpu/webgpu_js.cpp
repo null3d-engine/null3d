@@ -129,9 +129,24 @@ struct RenderPipelineHolder {
 	std::shared_ptr<RenderPipeline> pipeline;
 };
 
-struct QueueHolder {
+struct QueueHolder : public std::enable_shared_from_this<QueueHolder> {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<Device> device;
+	JSObjectRef work_done_callback = nullptr;
+
+	~QueueHolder() {
+		if (loop != nullptr && work_done_callback != nullptr) {
+			loop->UnprotectTracked(work_done_callback);
+		}
+		work_done_callback = nullptr;
+		if (device) device->SetWorkDoneHandler({});
+	}
+
+	void NotifyWorkDone() {
+		if (loop != nullptr && work_done_callback != nullptr) {
+			loop->InvokeCallback(work_done_callback, 0, nullptr, "queue completion");
+		}
+	}
 };
 
 struct CanvasContextHolder {
@@ -851,6 +866,57 @@ JSValueRef QuerySetDestroy(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef QueueOnSubmittedWorkDone(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueObserveWorkDone(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueRequestWorkDone(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef QueueObserveWorkDone(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<QueueHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Queue, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the queue is not active");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef callback =
+		ToCallable(context, Arg(context, argc, argv, 0), exception);
+	if (callback == nullptr) return JSValueMakeUndefined(context);
+	EventLoop& loop = *holder->loop;
+	if (holder->work_done_callback != nullptr) loop.UnprotectTracked(holder->work_done_callback);
+	holder->work_done_callback = callback;
+	loop.ProtectTracked(callback);
+	std::weak_ptr<QueueHolder> weak = holder;
+	holder->device->SetWorkDoneHandler([weak]() {
+		if (std::shared_ptr<QueueHolder> target = weak.lock()) target->NotifyWorkDone();
+	});
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef QueueRequestWorkDone(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<QueueHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Queue, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->device || !holder->loop) {
+		ThrowError(context, exception, "the queue is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	holder->device->RequestWorkDoneNotification(&error);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
 JSValueRef QueueCopyExternalImageToTexture(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef EncoderResolveQuerySet(
@@ -1016,6 +1082,8 @@ JSClassRef QueueClass() {
 		{"writeTexture", &QueueWriteTexture, kJSPropertyAttributeNone},
 		{"copyExternalImageToTexture", &QueueCopyExternalImageToTexture, kJSPropertyAttributeNone},
 		{"onSubmittedWorkDone", &QueueOnSubmittedWorkDone, kJSPropertyAttributeNone},
+		{"observeWorkDone", &QueueObserveWorkDone, kJSPropertyAttributeNone},
+		{"requestWorkDone", &QueueRequestWorkDone, kJSPropertyAttributeNone},
 		{"submit", &QueueSubmit, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
@@ -1217,6 +1285,24 @@ bool ReadByteData(
 
 // Reads an ArrayBuffer or typed-array view without copying it. Values that are not a typed array
 // or ArrayBuffer fall back to a copy in fallback so the caller still sees contiguous bytes.
+size_t TypedArrayElementSize(JSTypedArrayType type) {
+	switch (type) {
+	case kJSTypedArrayTypeInt16Array:
+	case kJSTypedArrayTypeUint16Array:
+		return 2;
+	case kJSTypedArrayTypeInt32Array:
+	case kJSTypedArrayTypeUint32Array:
+	case kJSTypedArrayTypeFloat32Array:
+		return 4;
+	case kJSTypedArrayTypeFloat64Array:
+	case kJSTypedArrayTypeBigInt64Array:
+	case kJSTypedArrayTypeBigUint64Array:
+		return 8;
+	default:
+		return 1;
+	}
+}
+
 bool ReadByteView(
 	EventLoop& loop, JSValueRef value, const uint8_t** data, size_t* length,
 	std::vector<uint8_t>* fallback, JSValueRef* exception) {
@@ -1263,13 +1349,7 @@ bool ReadByteView(
 		*length = bytes;
 		return true;
 	}
-	JSValueRef unit_value = loop.CallHelper("sourceElementSize", 1, &value, exception);
-	if (unit_value == nullptr || (exception != nullptr && *exception != nullptr)) return false;
-	uint64_t element_size = 1;
-	if (!ReadUnsigned(context, unit_value, "element size", &element_size, exception)) {
-		return false;
-	}
-	if (element_size == 0) element_size = 1;
+	const size_t element_size = TypedArrayElementSize(type);
 	void* pointer = JSObjectGetTypedArrayBytesPtr(context, object, &failure);
 	if (failure != nullptr) {
 		if (exception != nullptr && *exception == nullptr) *exception = failure;
@@ -4738,7 +4818,10 @@ bool ParseRenderPassDesc(
 			return false;
 		}
 		attachment.depth_slice = depth_slice;
-		out->color_attachments.push_back(std::move(attachment));
+		if (!out->color_attachments.push_back(std::move(attachment))) {
+			ThrowTypeError(context, exception, "a render pass has too many color attachments");
+			return false;
+		}
 	}
 	JSValueRef depth = nullptr;
 	if (!GetProperty(context, object, "depthStencilAttachment", &depth, exception)) return false;
@@ -5877,7 +5960,9 @@ JSValueRef RenderPassSetBindGroup(
 		return JSValueMakeUndefined(context);
 	}
 	std::string error;
-	if (!pass->SetBindGroup(index, group, offsets, &error)) {
+	if (!pass->SetBindGroup(
+			index, group, offsets.empty() ? nullptr : offsets.data(),
+			static_cast<uint32_t>(offsets.size()), &error)) {
 		ThrowError(context, exception, error);
 		return JSValueMakeUndefined(context);
 	}
@@ -6218,7 +6303,9 @@ JSValueRef ComputePassSetBindGroup(
 		return JSValueMakeUndefined(context);
 	}
 	std::string error;
-	if (!pass->SetBindGroup(index, group, offsets, &error)) {
+	if (!pass->SetBindGroup(
+			index, group, offsets.empty() ? nullptr : offsets.data(),
+			static_cast<uint32_t>(offsets.size()), &error)) {
 		ThrowError(context, exception, error);
 		return JSValueMakeUndefined(context);
 	}
@@ -7126,28 +7213,11 @@ JSValueRef ReplayCancelTimerFrame(
 	return JSValueMakeUndefined(context);
 }
 
-JSValueRef ReplayStats(
-	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
-	const JSValueRef[], JSValueRef* exception) {
-	std::shared_ptr<ReplayHolder> holder;
-	if (!GetReplayHolder(context, this_object, &holder, exception)) {
-		return JSValueMakeUndefined(context);
-	}
-	if (holder->busy) {
-		ThrowError(context, exception, "the replay session is executing");
-		return JSValueMakeUndefined(context);
-	}
-	if (holder->state == nullptr) {
-		ThrowError(context, exception, "the replay state is missing");
-		return JSValueMakeUndefined(context);
-	}
+bool WriteReplayStats(
+	JSContextRef context, const std::shared_ptr<ReplayHolder>& holder, JSObjectRef object,
+	JSValueRef* exception) {
 	N3dReplayStats stats{};
 	null3d_replay_state_stats(holder->state, &stats);
-	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
-	if (object == nullptr) {
-		ThrowError(context, exception, "cannot create the replay statistics object");
-		return JSValueMakeUndefined(context);
-	}
 	const struct {
 		const char* name;
 		double value;
@@ -7165,11 +7235,59 @@ JSValueRef ReplayStats(
 		{"textureBytes", static_cast<double>(holder->session->TextureBytes())},
 	};
 	for (const auto& field : fields) {
-		if (!SetNumberProperty(context, object, field.name, field.value, exception)) {
-			return JSValueMakeUndefined(context);
-		}
+		if (!SetNumberProperty(context, object, field.name, field.value, exception)) return false;
 	}
+	return true;
+}
+
+JSValueRef ReplayStats(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->busy) {
+		ThrowError(context, exception, "the replay session is executing");
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->state == nullptr) {
+		ThrowError(context, exception, "the replay state is missing");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
+	if (object == nullptr) {
+		ThrowError(context, exception, "cannot create the replay statistics object");
+		return JSValueMakeUndefined(context);
+	}
+	if (!WriteReplayStats(context, holder, object, exception)) return JSValueMakeUndefined(context);
 	return object;
+}
+
+JSValueRef ReplayStatsInto(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->busy) {
+		ThrowError(context, exception, "the replay session is executing");
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->state == nullptr) {
+		ThrowError(context, exception, "the replay state is missing");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef target_value = Arg(context, argc, argv, 0);
+	if (target_value == nullptr || !JSValueIsObject(context, target_value)) {
+		ThrowTypeError(context, exception, "expected an object for the replay statistics");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = JSValueToObject(context, target_value, exception);
+	if (object == nullptr) return JSValueMakeUndefined(context);
+	if (!WriteReplayStats(context, holder, object, exception)) return JSValueMakeUndefined(context);
+	return JSValueMakeUndefined(context);
 }
 
 JSValueRef ReplayResetStats(
@@ -7226,6 +7344,7 @@ JSClassRef ReplaySessionClass() {
 		{"clearCaptureTarget", &ReplayClearCaptureTarget, kJSPropertyAttributeNone},
 		{"execute", &ReplayExecute, kJSPropertyAttributeNone},
 		{"stats", &ReplayStats, kJSPropertyAttributeNone},
+		{"statsInto", &ReplayStatsInto, kJSPropertyAttributeNone},
 		{"resetStats", &ReplayResetStats, kJSPropertyAttributeNone},
 		{"startTimer", &ReplayStartTimer, kJSPropertyAttributeNone},
 		{"beginTimerFrame", &ReplayBeginTimerFrame, kJSPropertyAttributeNone},

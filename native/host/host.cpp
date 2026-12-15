@@ -2216,10 +2216,10 @@ bool Host::StartMainLoop(std::string* error) {
 			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
 		}
 		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
-		webgpu_->SetDefer([weak_loop](std::function<void()> task) {
+		webgpu_->SetDefer([weak_loop](const std::function<void()>& task) {
 			std::shared_ptr<EventLoop> target = weak_loop.lock();
 			if (!target) return false;
-			return target->Post(std::move(task));
+			return target->Post(task);
 		});
 		loop.SetPoller([this] {
 			if (webgpu_) webgpu_->ProcessEvents();

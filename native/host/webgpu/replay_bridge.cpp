@@ -224,8 +224,9 @@ struct ReplayRetiredTextures {
 	}
 
 	std::shared_ptr<std::vector<Entry>> TakeForSubmit() {
-		auto batch = std::make_shared<std::vector<Entry>>();
 		std::lock_guard<std::mutex> lock(mutex);
+		if (retired.empty()) return nullptr;
+		auto batch = std::make_shared<std::vector<Entry>>();
 		*batch = std::move(retired);
 		retired.clear();
 		retiring.insert(retiring.end(), batch->begin(), batch->end());
@@ -559,7 +560,7 @@ private:
 			pending_[slot] = 0;
 			return;
 		}
-		device_->Submit({command}, &error);
+		device_->Submit(command, &error);
 		if (!error.empty()) {
 			pending_[slot] = 0;
 			return;
@@ -1762,7 +1763,7 @@ int32_t ReplaySession::BeginRenderPass(
 		attachment.clear_g = FloatAt(operands, 4);
 		attachment.clear_b = FloatAt(operands, 5);
 		attachment.clear_a = FloatAt(operands, 6);
-		descriptor.color_attachments.push_back(attachment);
+		if (!descriptor.color_attachments.push_back(attachment)) return Fail("too many color attachments");
 		if (length > 11 && operands[9] != kNoTarget) {
 			std::shared_ptr<TextureView> second_view;
 			if (!TargetView(operands[9], &second_view, &local_error))
@@ -1770,7 +1771,7 @@ int32_t ReplaySession::BeginRenderPass(
 			RenderPassColorAttachmentDesc second = attachment;
 			second.view = second_view;
 			second.resolve_target.reset();
-			descriptor.color_attachments.push_back(second);
+			if (!descriptor.color_attachments.push_back(second)) return Fail("too many color attachments");
 		}
 	}
 	const uint32_t depth_id = operands[2];
@@ -1824,16 +1825,14 @@ int32_t ReplaySession::SetBindGroup(
 			"draw list names bind group " + std::to_string(group) + ", which does not exist");
 	if (count > 0 && offsets == nullptr)
 		return Fail("bind group dynamic offsets are missing");
-	std::vector<uint32_t> dynamic_offsets;
-	if (count > 0) dynamic_offsets.assign(offsets, offsets + count);
 	std::string local_error;
 	if (render_pass_) {
-		if (!render_pass_->SetBindGroup(index, found->second, dynamic_offsets, &local_error))
+		if (!render_pass_->SetBindGroup(index, found->second, offsets, count, &local_error))
 			return Fail(local_error);
 		return 0;
 	}
 	if (compute_pass_) {
-		if (!compute_pass_->SetBindGroup(index, found->second, dynamic_offsets, &local_error))
+		if (!compute_pass_->SetBindGroup(index, found->second, offsets, count, &local_error))
 			return Fail(local_error);
 		return 0;
 	}
@@ -2084,7 +2083,7 @@ int32_t ReplaySession::ClearTexture(
 		color.clear_g = 0;
 		color.clear_b = 0;
 		color.clear_a = 0;
-		pass_desc.color_attachments.push_back(color);
+		if (!pass_desc.color_attachments.push_back(color)) return Fail("too many color attachments");
 		auto pass = encoder_->BeginRenderPass(pass_desc, &local_error);
 		if (!pass) return Fail(local_error);
 		pass->End();
@@ -2138,7 +2137,7 @@ int32_t ReplaySession::Submit() {
 		auto encoder = std::move(encoder_);
 		auto command = encoder->Finish(&local_error);
 		if (!command) return Fail(local_error);
-		device_->Submit({command}, &local_error);
+		device_->Submit(command, &local_error);
 		if (!local_error.empty()) return Fail(local_error);
 	}
 	if (retired_state_) {
@@ -2155,11 +2154,9 @@ int32_t ReplaySession::Submit() {
 				&retired_error);
 		}
 	}
-	auto reads = std::move(pending_reads_);
-	pending_reads_.clear();
 	auto memory = memory_state_;
 	std::string first_error;
-	for (PendingRead& read : reads) {
+	for (const PendingRead& read : pending_reads_) {
 		auto buffer = read.buffer;
 		const uint32_t offset = read.offset;
 		const uint32_t size = read.size;
@@ -2191,6 +2188,7 @@ int32_t ReplaySession::Submit() {
 			&map_error);
 		if (!map_error.empty() && first_error.empty()) first_error = map_error;
 	}
+	pending_reads_.clear();
 	if (timer_ && timer_->started()) timer_->AfterSubmit();
 	if (!first_error.empty()) return Fail(first_error);
 	return 0;

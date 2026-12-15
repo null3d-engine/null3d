@@ -2710,11 +2710,30 @@ async function runGpuReplayTests(hooks, device) {
 			basicStats.submits === 1,
 		'the replay session stats differ',
 	);
+	const reusedStats = {};
+	basic.statsInto(reusedStats);
+	check(
+		reusedStats.uploadBytes === 4 &&
+			reusedStats.objects === 2 &&
+			reusedStats.bufferBytes === 8 &&
+			reusedStats.submits === 1,
+		'the replay session did not write its statistics into the given object',
+	);
+	expectThrow(
+		() => basic.statsInto(null),
+		TypeError,
+		'expected an object for the replay statistics',
+	);
 	basic.resetStats();
 	const resetStats = basic.stats();
 	check(
 		resetStats.uploadBytes === 0 && resetStats.objects === 0 && resetStats.bufferBytes === 8,
 		'resetting replay statistics cleared the live memory or kept the counters',
+	);
+	basic.statsInto(reusedStats);
+	check(
+		reusedStats.uploadBytes === 0 && reusedStats.bufferBytes === 8,
+		'the replay session did not update the reused statistics object',
 	);
 	const destroyed = [];
 	add(destroyed, OP_DESTROY_BUFFER, [1]);
@@ -3693,6 +3712,25 @@ async function runWebGpuTests() {
 		orderedTarget.destroy();
 		orderedSource.destroy();
 	}
+	let observedCompletions = 0;
+	device.queue.observeWorkDone(() => {
+		observedCompletions++;
+	});
+	device.queue.requestWorkDone();
+	check(observedCompletions === 0, 'the native work-done callback settled synchronously');
+	const waitObserved = async (expected, message) => {
+		const deadline = hooks.now() + 4000;
+		while (observedCompletions !== expected && hooks.now() < deadline) {
+			await new Promise((resolve) => hooks.setTimeout(resolve, 5));
+		}
+		check(observedCompletions === expected, message);
+	};
+	await waitObserved(1, 'the observed native work-done callback did not fire');
+	const observedEncoder = device.createCommandEncoder();
+	device.queue.submit([observedEncoder.finish()]);
+	device.queue.requestWorkDone();
+	device.queue.requestWorkDone();
+	await waitObserved(3, 'the native work-done callback did not fire once per request');
 	const destroyedMap = await readBuffer.mapAsync(GPUMapMode.READ).then(
 		() => null,
 		(error) => error,

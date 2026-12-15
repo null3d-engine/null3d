@@ -5,7 +5,11 @@
 import { messageOf } from '../../errors/message';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
-import type { NativeGpuReplayHooks, NativeGpuReplaySession } from '../../host/types';
+import type {
+	NativeGpuReplayHooks,
+	NativeGpuReplaySession,
+	NativeGpuReplayStats,
+} from '../../host/types';
 import { GpuLostError } from '../../render/loss';
 import type { ImageTable } from '../../shared/images';
 import { CLOUD_FIELD_WORD, CLOUD_STEPS_WORD, LIGHT_BUFFER_WORD } from '../environment-words';
@@ -49,6 +53,19 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 	private sessionBufferBytes = 0;
 	private sessionTextureBytes = 0;
 	private destroyed = false;
+	private readonly stats: NativeGpuReplayStats = {
+		uploadBytes: 0,
+		drawCalls: 0,
+		dispatches: 0,
+		pipelines: 0,
+		objects: 0,
+		skippedDraws: 0,
+		triangles: 0,
+		instances: 0,
+		submits: 0,
+		bufferBytes: 0,
+		textureBytes: 0,
+	};
 	/** Tells the session to drop a cached image when its id takes a new image. */
 	private readonly forgetImage = (id: number): void => {
 		if (!this.destroyed) this.session.clearImage(id);
@@ -190,7 +207,8 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 
 	/** Copies the session's counters and live memory totals into the backend's figures. */
 	private syncStats(): void {
-		const stats = this.session.stats();
+		const stats = this.stats;
+		this.session.statsInto(stats);
 		const counts = this.counts;
 		counts.uploadBytes = stats.uploadBytes;
 		counts.drawCalls = stats.drawCalls;

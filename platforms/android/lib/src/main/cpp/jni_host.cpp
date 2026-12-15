@@ -663,9 +663,24 @@ std::string PauseRaceCheck(AAssetManager* assets) {
 			continue;
 		}
 		platform.Resume();
-		std::this_thread::sleep_for(std::chrono::milliseconds(80));
+		const auto cleared = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+		while (platform.frame_posted() && std::chrono::steady_clock::now() < cleared) {
+			std::this_thread::sleep_for(std::chrono::microseconds(500));
+		}
+		if (platform.frame_posted()) return "the paused frame callback did not complete";
 		if (frames.load(std::memory_order_relaxed) != before) {
 			return "a frame posted before pause was delivered after resume";
+		}
+		const int normalBefore = frames.load(std::memory_order_relaxed);
+		platform.RequestFrame();
+		const auto normalDeadline =
+			std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+		while (frames.load(std::memory_order_relaxed) == normalBefore &&
+			   std::chrono::steady_clock::now() < normalDeadline) {
+			std::this_thread::sleep_for(std::chrono::microseconds(200));
+		}
+		if (frames.load(std::memory_order_relaxed) != normalBefore + 1) {
+			return "a frame requested after resume was not delivered";
 		}
 		++checked;
 	}
