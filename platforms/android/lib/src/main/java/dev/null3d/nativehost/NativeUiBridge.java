@@ -16,4 +16,7 @@ public interface NativeUiBridge {
 
     /** Delivers the result of an asynchronous sketch start to its view. */
     void onStartResult(int token, boolean ok, String error);
+
+    /** Tells the view that the running engine stopped without a stopSketch request. */
+    void onSketchStopped();
 }

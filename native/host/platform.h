@@ -397,6 +397,7 @@ public:
 		(void)ok;
 		(void)error;
 	}
+	virtual void ReportSketchStopped() {}
 
 	// Network. The platform performs the request asynchronously and calls done once on completion.
 	// The default may call done inline with an unsupported error; the host posts it to the loop.

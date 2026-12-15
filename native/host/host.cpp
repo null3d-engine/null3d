@@ -230,6 +230,7 @@ Host::~Host() {
 	platform_.SetUiMessageListener({});
 	platform_.SetLabelBindListener({});
 	pending_ui_messages_.clear();
+	pending_label_frames_.clear();
 	{
 		std::lock_guard<std::mutex> lock(label_binding_mutex_);
 		pending_label_bindings_.clear();
@@ -433,12 +434,14 @@ void Host::NotifyViewObservers(const ViewInfo& info) {
 		active_view_token_.store(0, std::memory_order_release);
 		ClearPendingUiMessages();
 		ClearPendingLabelBindings();
+		ClearPendingLabelFrames();
 	} else {
 		const uint32_t previous =
 			active_view_token_.exchange(info.view_token, std::memory_order_acq_rel);
 		if (previous != 0 && previous != info.view_token) {
 			ClearPendingUiMessages();
 			ClearPendingLabelBindings();
+			ClearPendingLabelFrames();
 		}
 	}
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
@@ -924,7 +927,19 @@ JSValueRef Host::UiSendLabelFrameHook(
 	frame.binding_epoch = header.binding_epoch;
 	frame.presented_frame = header.presented_frame;
 	frame.bytes = std::move(bytes);
-	platform_.PostLabelFrame(std::move(frame));
+	const bool schedule = pending_label_frames_.find(header.view_token) == pending_label_frames_.end();
+	if (!schedule) RecordLabelSnapshotsDropped();
+	pending_label_frames_[header.view_token] = std::move(frame);
+	if (schedule) {
+		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+		const uint32_t token = header.view_token;
+		if (!loop.Post([weak_loop, token]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().FlushPendingLabelFrame(token);
+			})) {
+			pending_label_frames_.erase(token);
+		}
+	}
 	return JSValueMakeUndefined(context);
 }
 
@@ -1017,6 +1032,11 @@ JSValueRef Host::ReportStartHook(
 		ClearPendingLabelBindings();
 	}
 	platform_.ReportStartResult(static_cast<uint32_t>(token_number), ok, error);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::ReportSketchStoppedHook(JSContextRef context) {
+	platform_.ReportSketchStopped();
 	return JSValueMakeUndefined(context);
 }
 
@@ -1181,6 +1201,20 @@ void Host::ClearPendingLabelBindings() {
 	if (pending_label_bindings_.empty()) return;
 	RecordLabelBindingEarlyDropped(pending_label_bindings_.size());
 	pending_label_bindings_.clear();
+}
+
+void Host::FlushPendingLabelFrame(uint32_t view_token) {
+	auto found = pending_label_frames_.find(view_token);
+	if (found == pending_label_frames_.end()) return;
+	LabelFrame frame = std::move(found->second);
+	pending_label_frames_.erase(found);
+	platform_.PostLabelFrame(std::move(frame));
+}
+
+void Host::ClearPendingLabelFrames() {
+	if (pending_label_frames_.empty()) return;
+	RecordLabelSnapshotsDropped(pending_label_frames_.size());
+	pending_label_frames_.clear();
 }
 
 void Host::NotifyUiMessageObservers(const std::string& name, const std::string& json) {
@@ -1761,6 +1795,7 @@ bool Host::RestartScriptContext(std::string* error) {
 		main_loop_.reset();
 		ClearPendingUiMessages();
 		ClearPendingLabelBindings();
+		ClearPendingLabelFrames();
 		webgpu_.reset();
 	}
 	platform_.OnScriptContextRestart();
@@ -1894,6 +1929,7 @@ void Host::RequestPlatformFrame() {
 void Host::CleanupMainJs() {
 	ClearPendingUiMessages();
 	ClearPendingLabelBindings();
+	ClearPendingLabelFrames();
 	platform_.SetViewListener({});
 	platform_.SetLifecycleListener({});
 	platform_.SetInputNotify({});

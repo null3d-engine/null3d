@@ -170,6 +170,7 @@ public:
 	JSValueRef UiStatsHook(JSContextRef context, JSValueRef* exception);
 	JSValueRef ReportStartHook(
 		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+	JSValueRef ReportSketchStoppedHook(JSContextRef context);
 	void DeliverUiMessage(
 		uint32_t view_token, const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();
@@ -177,6 +178,8 @@ public:
 	bool EnqueueLabelBinding(const LabelBindCommand& command);
 	void FlushPendingLabelBindings();
 	void ClearPendingLabelBindings();
+	void FlushPendingLabelFrame(uint32_t view_token);
+	void ClearPendingLabelFrames();
 	void NotifyUiMessageObservers(const std::string& name, const std::string& json);
 	void NotifyLabelBindingObservers(const LabelBindCommand& command);
 	void StartSketchOnMain(
@@ -336,6 +339,7 @@ private:
 	std::mutex label_binding_mutex_;
 	std::deque<LabelBindCommand> pending_label_bindings_;
 	bool label_binding_flush_scheduled_ = false;
+	std::map<uint32_t, LabelFrame> pending_label_frames_;
 	std::atomic<uint32_t> label_binding_observers_count_{0};
 	std::atomic<uint32_t> active_view_token_{0};
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;

@@ -2269,6 +2269,8 @@ view.setUint32(20, 1, true);
 view.setUint32(24, 64, true);
 view.setUint32(32, 5, true);
 __null3dHost.ui.sendLabelFrame(bytes.buffer);
+view.setUint32(16, 10, true);
+__null3dHost.ui.sendLabelFrame(bytes.buffer);
 let rejectedSnapshot = false;
 try { __null3dHost.ui.sendLabelFrame(new ArrayBuffer(31)); } catch (error) {
   rejectedSnapshot = String(error).includes('invalid label snapshot');
@@ -2279,6 +2281,7 @@ const stats = __null3dHost.ui.stats();
 if (stats.labelMalformed !== 1) throw new Error('labelMalformed differs: ' + stats.labelMalformed);
 if (stats.labelCrossingHidden !== 4) throw new Error('labelCrossingHidden differs');
 if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differs');
+if (stats.labelSnapshotsDropped !== 1) throw new Error('labelSnapshotsDropped differs: ' + stats.labelSnapshotsDropped);
 )JS",
 				"ui-hooks-setup.js", &error)) {
 			std::fprintf(stderr, "UI hooks setup failed: %s\n", error.c_str());
@@ -2303,9 +2306,13 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 			std::fprintf(stderr, "UI message did not reach the platform\n");
 			return 1;
 		}
+		if (!WaitUntil([&] { return platform.PostedLabelFrames().size() >= 1; }, 2000)) {
+			std::fprintf(stderr, "coalesced label frame did not reach the platform\n");
+			return 1;
+		}
 		const auto frames = platform.PostedLabelFrames();
 		if (frames.size() != 1 || frames[0].view_token != 7 || frames[0].binding_epoch != 42 ||
-			frames[0].presented_frame != 9 || frames[0].bytes.size() != 96) {
+			frames[0].presented_frame != 10 || frames[0].bytes.size() != 96) {
 			std::fprintf(stderr, "label frame did not reach the platform\n");
 			return 1;
 		}

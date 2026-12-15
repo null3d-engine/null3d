@@ -90,6 +90,7 @@ struct UiBridge {
 	jmethodID on_label_frame = nullptr;
 	jmethodID clear_labels = nullptr;
 	jmethodID on_start_result = nullptr;
+	jmethodID on_sketch_stopped = nullptr;
 
 	~UiBridge() {
 		if (bridge == nullptr || vm == nullptr) return;
@@ -169,6 +170,13 @@ void ClearUiBindingsOnJava(const std::shared_ptr<UiBridge>& bridge, uint32_t vie
 	WithJavaEnv(bridge, [&](JNIEnv* env) {
 		env->CallVoidMethod(
 			bridge->bridge, bridge->clear_labels, static_cast<jint>(view_token));
+		return true;
+	});
+}
+
+void PostSketchStoppedOnJava(const std::shared_ptr<UiBridge>& bridge) {
+	WithJavaEnv(bridge, [&](JNIEnv* env) {
+		env->CallVoidMethod(bridge->bridge, bridge->on_sketch_stopped);
 		return true;
 	});
 }
@@ -841,6 +849,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 	if (host == nullptr) return;
 	if (bridge_object == nullptr) {
 		host->platform.SetStartResultHandler({});
+		host->platform.SetSketchStoppedHandler({});
 		host->platform.SetUiBridgeCallbacks({}, {}, {});
 		return;
 	}
@@ -862,13 +871,17 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 	bridge->on_start_result = type == nullptr
 		? nullptr
 		: env->GetMethodID(type, "onStartResult", "(IZLjava/lang/String;)V");
+	bridge->on_sketch_stopped = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "onSketchStopped", "()V");
 	if (type != nullptr) env->DeleteLocalRef(type);
 	if (bridge->bridge == nullptr || bridge->on_message == nullptr ||
 		bridge->on_label_frame == nullptr || bridge->clear_labels == nullptr ||
-		bridge->on_start_result == nullptr) {
+		bridge->on_start_result == nullptr || bridge->on_sketch_stopped == nullptr) {
 		if (env->ExceptionCheck()) env->ExceptionClear();
 		bridge.reset();
 		host->platform.SetStartResultHandler({});
+		host->platform.SetSketchStoppedHandler({});
 		host->platform.SetUiBridgeCallbacks({}, {}, {});
 		return;
 	}
@@ -885,6 +898,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 		[shared](uint32_t token, bool ok, const std::string& error) {
 			PostStartResultOnJava(shared, token, ok, error);
 		});
+	host->platform.SetSketchStoppedHandler(
+		[shared]() { PostSketchStoppedOnJava(shared); });
 }
 
 extern "C" JNIEXPORT void JNICALL

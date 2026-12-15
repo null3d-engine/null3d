@@ -1042,6 +1042,18 @@ JSValueRef HostReportStart(
 	return loop->host().ReportStartHook(context, argc, argv, exception);
 }
 
+JSValueRef HostReportSketchStopped(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().ReportSketchStoppedHook(context);
+}
+
 JSValueRef HostUiSendMessage(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1173,6 +1185,7 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"broadcastClose", &HostBroadcastClose},
 		{"sceneCanvasToken", &HostSceneCanvasToken},
 		{"reportStart", &HostReportStart},
+		{"reportSketchStopped", &HostReportSketchStopped},
 		{"displayIntervalMs", &HostDisplayIntervalMs},
 		{"thermal", &HostThermal},
 	};

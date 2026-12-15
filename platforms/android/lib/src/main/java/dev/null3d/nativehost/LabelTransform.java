@@ -79,4 +79,49 @@ public final class LabelTransform {
             out0, out1, out2, out3, out4, out5, out6, out7, out8
         };
     }
+    /**
+     * Orders 3D labels so nearer labels get higher Z ranks. Orthographic projections give every
+     * label the same depth; the newer binding stays above the older one in that case.
+     */
+    public static int compareDepth(float depthA, int orderA, float depthB, int orderB) {
+        final int depth = Float.compare(depthA, depthB);
+        return depth != 0 ? depth : Integer.compare(orderB, orderA);
+    }
+
+    /**
+     * Maps one overlay-parent point through the inverse of a row-major 3x3 homography. Returns
+     * false for a singular matrix or a non-finite result.
+     */
+    public static boolean inverseHomographyPoint(
+            float[] h, float x, float y, float[] out) {
+        if (h == null || h.length != 9) throw new IllegalArgumentException("a 3x3 matrix is required");
+        if (out == null || out.length < 2) throw new IllegalArgumentException("two outputs are required");
+        final float a = h[0], b = h[1], c = h[2];
+        final float d = h[3], e = h[4], f = h[5];
+        final float g = h[6], i = h[7], j = h[8];
+        final float c00 = e * j - f * i;
+        final float c01 = -(d * j - f * g);
+        final float c02 = d * i - e * g;
+        final double det =
+            (double) a * c00 + (double) b * c01 + (double) c * c02;
+        if (!(Math.abs(det) > 1e-12)) return false;
+        final double invDet = 1.0 / det;
+        final double m0 = c00 * invDet;
+        final double m1 = -(b * j - c * i) * invDet;
+        final double m2 = (b * f - c * e) * invDet;
+        final double m3 = c01 * invDet;
+        final double m4 = (a * j - c * g) * invDet;
+        final double m5 = -(a * f - c * d) * invDet;
+        final double m6 = c02 * invDet;
+        final double m7 = -(a * i - b * g) * invDet;
+        final double m8 = (a * e - b * d) * invDet;
+        final double w = m6 * x + m7 * y + m8;
+        if (!(Math.abs(w) > 1e-12)) return false;
+        final double localX = (m0 * x + m1 * y + m2) / w;
+        final double localY = (m3 * x + m4 * y + m5) / w;
+        if (!Double.isFinite(localX) || !Double.isFinite(localY)) return false;
+        out[0] = (float) localX;
+        out[1] = (float) localY;
+        return true;
+    }
 }

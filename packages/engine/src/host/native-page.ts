@@ -19,6 +19,7 @@ export interface NativePageHost {
 }
 
 let activePageHost: NativePageHost | undefined;
+let pageEngineReady = false;
 
 /** The services of the native page wrapper, when the native build installed one. */
 export function nativePageHost(): NativePageHost | undefined {
@@ -56,8 +57,10 @@ function installNativeStart(): void {
 			} as EngineOptions;
 			if (typeof preset === 'string' && preset !== '')
 				options.preset = preset as EngineOptions['preset'];
+			pageEngineReady = false;
 			const engine = await sketch.createEngine(options);
 			await engine.firstFrame;
+			pageEngineReady = true;
 			hooks?.reportStart?.(token, true, null);
 		} catch (caught) {
 			const message = caught instanceof Error ? (caught.stack ?? caught.message) : String(caught);
@@ -110,6 +113,10 @@ export function createNativePageEngine(
 					stopView?.();
 					stopView = undefined;
 					activeToken = -1;
+					if (pageEngineReady) {
+						pageEngineReady = false;
+						nativeHostHooks()?.reportSketchStopped?.();
+					}
 				});
 			}
 			messages.attachEngine(engine);

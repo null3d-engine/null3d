@@ -66,4 +66,26 @@ public final class LabelTransformTest {
         assertFalse(LabelTransform.crossesBehind(crossingCorner, 0.4f, 0.4f));
         assertTrue(LabelTransform.crossesBehind(crossingCorner, 2f, 0.4f));
     }
+    @Test
+    public void ordersEqualDepthOrthographicLabelsByNewerBinding() {
+        assertEquals(0, LabelTransform.compareDepth(1f, 3, 1f, 3));
+        assertTrue(LabelTransform.compareDepth(0.5f, 1, 1f, 2) < 0);
+        assertTrue(LabelTransform.compareDepth(1f, 2, 1f, 3) > 0);
+        assertTrue(LabelTransform.compareDepth(1f, 3, 1f, 2) < 0);
+    }
+
+    @Test
+    public void inverseHomographyMapsParentPointsBackIntoTheLabelBox() {
+        final float[] px = LabelTransform.pixelHomography(FIXTURE_MATRIX, 80, 40, 2f);
+        final float[] local = {20f, 10f};
+        final float w = px[6] * local[0] + px[7] * local[1] + px[8];
+        final float x = (px[0] * local[0] + px[1] * local[1] + px[2]) / w;
+        final float y = (px[3] * local[0] + px[4] * local[1] + px[5]) / w;
+        final float[] back = new float[2];
+        assertTrue(LabelTransform.inverseHomographyPoint(px, x, y, back));
+        assertEquals(local[0], back[0], 0.01f);
+        assertEquals(local[1], back[1], 0.01f);
+        final float[] singular = {1, 0, 0, 0, 0, 0, 0, 0, 0};
+        assertFalse(LabelTransform.inverseHomographyPoint(singular, x, y, back));
+    }
 }

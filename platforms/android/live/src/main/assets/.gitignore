@@ -2,4 +2,5 @@
 *
 !boot.js
 !ci-boot.js
+!label-probe-entry.js
 !.gitignore

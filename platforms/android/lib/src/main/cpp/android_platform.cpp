@@ -453,6 +453,20 @@ void AndroidPlatform::ReportStartResult(
 	if (handler) handler(token, ok, error);
 }
 
+void AndroidPlatform::SetSketchStoppedHandler(SketchStoppedHandler handler) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	sketch_stopped_handler_ = std::move(handler);
+}
+
+void AndroidPlatform::ReportSketchStopped() {
+	SketchStoppedHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		handler = sketch_stopped_handler_;
+	}
+	if (handler) handler();
+}
+
 void AndroidPlatform::PostUiMessage(const std::string& name, const std::string& json) {
 	UiMessagePostHandler handler;
 	{

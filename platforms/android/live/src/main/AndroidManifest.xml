@@ -17,5 +17,10 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true">
         </activity>
+        <activity
+            android:name=".LabelProbeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
     </application>
 </manifest>
