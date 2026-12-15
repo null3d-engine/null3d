@@ -1,0 +1,13 @@
+{
+	"commit": "6e1ac5f5962feab56bf6dbaf63c7a3608f0ace40",
+	"dirty": false,
+	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+	"apkBytes": 149712348,
+	"apkSha256": "c7a18687f2baa8c46fd73f8e6dbef56b249dc9b7b1a2635d677dfb49ff7c08b1",
+	"serial": "emulator-5584",
+	"model": "sdk_gphone16k_arm64",
+	"apiLevel": 36,
+	"pageSize": 16384,
+	"result": "12-15 20:37:30.899 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE_OK {\"get\":true,\"head\":true,\"range\":true,\"redirects\":true,\"cancellation\":true,\"limits\":true,\"tls\":true,\"cleartext\":true,\"validation\":true,\"concurrency\":true}",
+	"log": "--------- beginning of main\n12-15 20:37:30.216 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check get\n12-15 20:37:30.220 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check head\n12-15 20:37:30.224 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check range\n12-15 20:37:30.291 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check redirects\n12-15 20:37:30.768 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check cancellation\n12-15 20:37:30.883 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check limits\n12-15 20:37:30.893 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check tls\n12-15 20:37:30.894 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check cleartext\n12-15 20:37:30.895 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check validation\n12-15 20:37:30.899 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE check concurrency\n12-15 20:37:30.899 18167 18190 I null3d  : [info] NULL3D_NETWORK_PROBE_OK {\"get\":true,\"head\":true,\"range\":true,\"redirects\":true,\"cancellation\":true,\"limits\":true,\"tls\":true,\"cleartext\":true,\"validation\":true,\"concurrency\":true}"
+}
