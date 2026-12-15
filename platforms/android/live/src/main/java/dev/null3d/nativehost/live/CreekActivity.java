@@ -2,7 +2,6 @@ package dev.null3d.nativehost.live;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
-import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
+import dev.null3d.nativehost.SceneSurfaceView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -52,7 +52,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Object hostLock = new Object();
     private NativeHost host;
-    private SurfaceView view;
+    private SceneSurfaceView view;
     private Surface surface;
     private int surfaceWidth;
     private int surfaceHeight;
@@ -79,8 +79,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
         tsReplay = getIntent().getBooleanExtra("ts_replay", false);
         steadyProbe = getIntent().getBooleanExtra("steady_probe", false);
-        view = new SurfaceView(this);
-        view.getHolder().setFormat(PixelFormat.RGBA_8888);
+        view = new SceneSurfaceView(this);
         view.getHolder().addCallback(this);
         if (captureMode) {
             clearCaptureFiles();
@@ -102,6 +101,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
 
     @Override
     protected void onPause() {
+        if (view != null) view.onActivityPaused();
         synchronized (hostLock) {
             activityPaused = true;
             handler.removeCallbacks(startLive);
@@ -120,30 +120,31 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         super.onResume();
         synchronized (hostLock) {
             activityPaused = false;
-            if (destroyed) return;
-            final NativeHost current = host;
-            if (current == null) {
-                if (surface != null && surface.isValid()) {
-                    handler.removeCallbacks(startLive);
-                    handler.post(startLive);
+            if (!destroyed) {
+                final NativeHost current = host;
+                if (current == null) {
+                    if (surface != null && surface.isValid()) {
+                        handler.removeCallbacks(startLive);
+                        handler.post(startLive);
+                    }
+                } else if (surface != null && surface.isValid()) {
+                    if (hostPaused) {
+                        current.resume();
+                        hostPaused = false;
+                    }
+                    if (!surfaceAttached) {
+                        surfaceAttached =
+                                attachAndConfigureLocked(
+                                        current, surface, surfaceWidth, surfaceHeight);
+                    }
+                } else if (!hostPaused) {
+                    current.pause();
+                    hostPaused = true;
+                    surfaceAttached = false;
                 }
-                return;
-            }
-            if (surface != null && surface.isValid()) {
-                if (hostPaused) {
-                    current.resume();
-                    hostPaused = false;
-                }
-                if (!surfaceAttached) {
-                    surfaceAttached =
-                            attachAndConfigureLocked(current, surface, surfaceWidth, surfaceHeight);
-                }
-            } else if (!hostPaused) {
-                current.pause();
-                hostPaused = true;
-                surfaceAttached = false;
             }
         }
+        if (view != null) view.onActivityResumed();
     }
 
     @Override
@@ -160,6 +161,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             surfaceAttached = false;
         }
         super.onDestroy();
+        if (view != null) view.unbindHost();
         if (closing != null) {
             new Thread(() -> {
                 try {
@@ -295,6 +297,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     surfaceAttached = true;
                 }
             }
+            bindSceneView(created);
             if (captureMode && (width != CAPTURE_WIDTH || height != CAPTURE_HEIGHT)) {
                 throw new IllegalStateException(
                         "the capture surface is " + width + "x" + height + ", not 960x540");
@@ -387,6 +390,22 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     }
                 }
             }
+        }
+    }
+
+    private void bindSceneView(NativeHost target) {
+        final CountDownLatch bound = new CountDownLatch(1);
+        handler.post(() -> {
+            if (!destroyed && host == target && view != null) {
+                view.bindHost(target);
+                if (activityPaused) view.onActivityPaused();
+            }
+            bound.countDown();
+        });
+        try {
+            bound.await(1, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

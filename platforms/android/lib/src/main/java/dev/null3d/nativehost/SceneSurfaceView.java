@@ -1,0 +1,672 @@
+package dev.null3d.nativehost;
+
+import android.content.Context;
+import android.graphics.PixelFormat;
+import android.hardware.input.InputManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewParent;
+import android.view.WindowInsets;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * The scene surface view on Android. It forwards scene-owned touch, hover, wheel, key, gamepad and
+ * captured pointer events to a bound native host, reports view metrics and lifecycle changes, and
+ * answers pointer capture requests on the UI thread.
+ */
+public final class SceneSurfaceView extends SurfaceView
+        implements InputManager.InputDeviceListener, View.OnCapturedPointerListener {
+    private static final AtomicInteger NEXT_VIEW_TOKEN = new AtomicInteger(1);
+    private static final int GAMEPAD_SLOTS = 4;
+    private static final int GAMEPAD_BUTTON_COUNT = 17;
+    private static final int GAMEPAD_AXIS_COUNT = 4;
+
+    private static final class GamepadState {
+        final float[] buttons = new float[GAMEPAD_BUTTON_COUNT];
+        final float[] axes = new float[GAMEPAD_AXIS_COUNT];
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final InputManager inputManager;
+    private final int viewToken = NEXT_VIEW_TOKEN.getAndIncrement();
+    private final Map<Integer, Integer> gamepadSlots = new HashMap<>();
+    private final Map<Integer, GamepadState> gamepadStates = new HashMap<>();
+
+    private NativeHost host;
+    private SceneInput input;
+    private float density = 1f;
+    private boolean deviceListenerRegistered;
+    private boolean activityPaused;
+    private boolean captured;
+    private boolean captureRequestPending;
+    private long captureRequestId = -1;
+
+    public SceneSurfaceView(Context context) {
+        super(context);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setOnCapturedPointerListener(this);
+        getHolder().setFormat(PixelFormat.RGBA_8888);
+        inputManager = (InputManager) context.getSystemService(Context.INPUT_SERVICE);
+    }
+
+    public int viewToken() {
+        return viewToken;
+    }
+
+    /** Binds the host whose input, view and lifecycle hooks this view feeds. */
+    public void bindHost(NativeHost host) {
+        requireMainThread();
+        if (this.host == host) return;
+        if (this.host != null) unbindHost();
+        this.host = host;
+        if (host == null) return;
+        density = getResources().getDisplayMetrics().density;
+        if (!(density > 0f) || !Float.isFinite(density)) density = 1f;
+        input = new SceneInput(host, density);
+        final NativeHost bound = host;
+        host.setPointerLockHandler(
+                (locked, unadjustedMovement, requestId) ->
+                        main.post(
+                                () ->
+                                        handlePointerLockRequest(
+                                                bound, locked, unadjustedMovement, requestId)));
+        registerDeviceListener();
+        if (isAttachedToWindow()) requestFocus();
+        refreshMetrics();
+        syncConnectedGamepads();
+    }
+
+    /** Detaches the current host and releases all input it still holds. */
+    public void unbindHost() {
+        requireMainThread();
+        final NativeHost current = host;
+        if (current == null) return;
+        if (input != null) input.releaseAll();
+        if (captured) {
+            captured = false;
+            releasePointerCapture();
+            sendPointerLockChange(current, false);
+        }
+        if (captureRequestPending) {
+            finishPointerLock(current, captureRequestId, false, "the scene view was detached");
+            captureRequestPending = false;
+            captureRequestId = -1;
+        }
+        unregisterDeviceListener();
+        disconnectGamepads(current);
+        try {
+            current.setPointerLockHandler(null);
+        } catch (RuntimeException ignored) {
+        }
+        host = null;
+        input = null;
+        setViewMetricsDetached(current);
+    }
+
+    public void onActivityResumed() {
+        requireMainThread();
+        activityPaused = false;
+        final NativeHost current = host;
+        if (current == null) {
+            refreshMetrics();
+            return;
+        }
+        current.emitLifecycle(NativeHost.LIFECYCLE_SHOWN);
+        refreshMetrics();
+        syncConnectedGamepads();
+    }
+
+    public void onActivityPaused() {
+        requireMainThread();
+        activityPaused = true;
+        final NativeHost current = host;
+        if (current == null) return;
+        if (input != null) input.releaseAll();
+        releaseCapture(current);
+        current.emitLifecycle(NativeHost.LIFECYCLE_HIDDEN);
+        refreshMetrics();
+    }
+
+    public void onActivityConfigurationChanged() {
+        refreshMetrics();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refreshMetrics();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        final NativeHost current = host;
+        if (current != null) {
+            if (input != null) input.releaseAll();
+            releaseCapture(current);
+        }
+        super.onDetachedFromWindow();
+        refreshMetrics();
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        refreshMetrics();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (changed) refreshMetrics();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE) {
+            final NativeHost current = host;
+            if (current != null) {
+                if (input != null) input.releaseAll();
+                releaseCapture(current);
+            }
+        }
+        refreshMetrics();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        final NativeHost current = host;
+        if (current != null) {
+            if (!hasFocus) {
+                if (input != null) input.releaseAll();
+                releaseCapture(current);
+                current.emitLifecycle(NativeHost.LIFECYCLE_FOCUS_LOST);
+            } else {
+                current.emitLifecycle(NativeHost.LIFECYCLE_FOCUS_GAINED);
+            }
+        }
+        refreshMetrics();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        final SceneInput current = input;
+        if (current == null) return super.onTouchEvent(event);
+        final boolean handled = current.onTouchEvent(event);
+        if (handled) {
+            final boolean ownsPointers = current.hasPointers();
+            final ViewParent parent = getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(ownsPointers);
+            return true;
+        }
+        return super.onTouchEvent(event);
+    }
+
+    @Override
+    public boolean onHoverEvent(MotionEvent event) {
+        final SceneInput current = input;
+        if (current != null && current.onHoverEvent(event)) return true;
+        return super.onHoverEvent(event);
+    }
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent event) {
+        final SceneInput current = input;
+        if (current == null) return super.onGenericMotionEvent(event);
+        final int source = event.getSource();
+        if (isGamepadSource(source)) {
+            handleGamepadMotion(event);
+            return true;
+        }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_SCROLL && current.onGenericMotionEvent(event)) {
+            return true;
+        }
+        if ((action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_EXIT)
+                && current.onHoverEvent(event)) {
+            return true;
+        }
+        return super.onGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (handleGamepadKey(event, true)) return true;
+        final SceneInput current = input;
+        if (current != null && current.onKeyEvent(event)) return true;
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (handleGamepadKey(event, false)) return true;
+        final SceneInput current = input;
+        if (current != null && current.onKeyEvent(event)) return true;
+        return super.onKeyUp(keyCode, event);
+    }
+
+    @Override
+    public boolean onCapturedPointer(View view, MotionEvent event) {
+        final SceneInput current = input;
+        return current != null && current.onCapturedPointerEvent(event);
+    }
+
+    @Override
+    public void onPointerCaptureChange(boolean hasCapture) {
+        super.onPointerCaptureChange(hasCapture);
+        final boolean wasCaptured = captured;
+        captured = hasCapture;
+        final NativeHost current = host;
+        if (current == null) return;
+        if (hasCapture) {
+            if (captureRequestPending) {
+                finishPointerLock(current, captureRequestId, true, "");
+                captureRequestPending = false;
+                captureRequestId = -1;
+            }
+            return;
+        }
+        if (captureRequestPending) {
+            finishPointerLock(current, captureRequestId, false, "the view refused pointer capture");
+            captureRequestPending = false;
+            captureRequestId = -1;
+        }
+        if (wasCaptured) sendPointerLockChange(current, false);
+    }
+
+    private void handlePointerLockRequest(
+            NativeHost requestedBy, boolean locked, boolean unadjustedMovement, long requestId) {
+        if (host != requestedBy) {
+            finishPointerLock(
+                    requestedBy, requestId, false, "the scene view is no longer attached");
+            return;
+        }
+        if (!locked) {
+            if (captureRequestPending) {
+                finishPointerLock(
+                        requestedBy,
+                        captureRequestId,
+                        false,
+                        "the pointer lock request was cancelled");
+                captureRequestPending = false;
+                captureRequestId = -1;
+            }
+            if (captured) {
+                releasePointerCapture();
+            }
+            finishPointerLock(requestedBy, requestId, true, "");
+            return;
+        }
+        if (unadjustedMovement) {
+            finishPointerLock(
+                    requestedBy, requestId, false, "unadjusted movement is not supported");
+            return;
+        }
+        if (!isAttachedToWindow()) {
+            finishPointerLock(requestedBy, requestId, false, "the scene view is not attached");
+            return;
+        }
+        if (captured) {
+            finishPointerLock(requestedBy, requestId, true, "");
+            return;
+        }
+        if (captureRequestPending) {
+            finishPointerLock(
+                    requestedBy, requestId, false, "a pointer capture request is already pending");
+            return;
+        }
+        if (!requestFocus()) {
+            finishPointerLock(requestedBy, requestId, false, "the scene view cannot take focus");
+            return;
+        }
+        captureRequestPending = true;
+        captureRequestId = requestId;
+        try {
+            requestPointerCapture();
+        } catch (RuntimeException failure) {
+            captureRequestPending = false;
+            captureRequestId = -1;
+            finishPointerLock(requestedBy, requestId, false, "the view cannot capture the pointer");
+            return;
+        }
+        main.postDelayed(
+                () -> {
+                    if (host == requestedBy
+                            && captureRequestPending
+                            && captureRequestId == requestId) {
+                        captureRequestPending = false;
+                        captureRequestId = -1;
+                        finishPointerLock(
+                                requestedBy,
+                                requestId,
+                                false,
+                                "the view did not grant pointer capture");
+                    }
+                },
+                1000);
+    }
+
+    private void releaseCapture(NativeHost current) {
+        if (captureRequestPending) {
+            finishPointerLock(
+                    current, captureRequestId, false, "the pointer lock request was cancelled");
+            captureRequestPending = false;
+            captureRequestId = -1;
+        }
+        if (captured) {
+            captured = false;
+            releasePointerCapture();
+            sendPointerLockChange(current, false);
+        }
+    }
+
+    private static void sendPointerLockChange(NativeHost current, boolean locked) {
+        try {
+            current.sendPointerLockChange(locked);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static void finishPointerLock(
+            NativeHost target, long requestId, boolean ok, String reason) {
+        try {
+            target.finishPointerLock(requestId, ok, reason);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void refreshMetrics() {
+        final NativeHost current = host;
+        if (current == null) return;
+        final boolean attached = isAttachedToWindow();
+        if (!attached) {
+            setViewMetricsDetached(current);
+            return;
+        }
+        final int widthPixels = getWidth();
+        final int heightPixels = getHeight();
+        final float left = insetsPixels(true, true);
+        final float top = insetsPixels(false, true);
+        final float right = insetsPixels(true, false);
+        final float bottom = insetsPixels(false, false);
+        final boolean visible =
+                !activityPaused
+                        && isShown()
+                        && getWindowVisibility() == VISIBLE
+                        && getVisibility() == VISIBLE;
+        final boolean landscape = widthPixels >= heightPixels;
+        try {
+            current.setViewMetrics(
+                    viewToken,
+                    widthPixels / density,
+                    heightPixels / density,
+                    density,
+                    top / density,
+                    right / density,
+                    bottom / density,
+                    left / density,
+                    landscape,
+                    visible,
+                    hasWindowFocus());
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void setViewMetricsDetached(NativeHost current) {
+        try {
+            current.setViewMetrics(0, 0, 0, density, 0, 0, 0, 0, false, false, false);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private float insetsPixels(boolean horizontal, boolean leading) {
+        final WindowInsets insets = getRootWindowInsets();
+        if (insets == null) return 0f;
+        if (horizontal) {
+            return leading ? insets.getSystemWindowInsetLeft() : insets.getSystemWindowInsetRight();
+        }
+        return leading ? insets.getSystemWindowInsetTop() : insets.getSystemWindowInsetBottom();
+    }
+
+    private void registerDeviceListener() {
+        if (deviceListenerRegistered || inputManager == null) return;
+        inputManager.registerInputDeviceListener(this, main);
+        deviceListenerRegistered = true;
+    }
+
+    private void unregisterDeviceListener() {
+        if (!deviceListenerRegistered || inputManager == null) return;
+        inputManager.unregisterInputDeviceListener(this);
+        deviceListenerRegistered = false;
+    }
+
+    private void syncConnectedGamepads() {
+        if (host == null || inputManager == null) return;
+        for (int deviceId : inputManager.getInputDeviceIds()) {
+            if (deviceId < 0) continue;
+            final InputDevice device = inputManager.getInputDevice(deviceId);
+            if (isGamepadDevice(device)) attachGamepad(deviceId);
+        }
+    }
+
+    private void disconnectGamepads(NativeHost current) {
+        if (!gamepadSlots.isEmpty()) {
+            final float[] zerosButtons = new float[GAMEPAD_BUTTON_COUNT];
+            final float[] zerosAxes = new float[GAMEPAD_AXIS_COUNT];
+            for (int slot : gamepadSlots.values()) {
+                try {
+                    current.setGamepad(slot, false, zerosButtons, zerosAxes);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            try {
+                current.emitGamepadChange();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        gamepadSlots.clear();
+        gamepadStates.clear();
+    }
+
+    private static boolean isGamepadSource(int source) {
+        return (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+    }
+
+    private static boolean isGamepadDevice(InputDevice device) {
+        return device != null && isGamepadSource(device.getSources());
+    }
+
+    private void attachGamepad(int deviceId) {
+        final NativeHost current = host;
+        if (current == null || gamepadSlots.containsKey(deviceId)) return;
+        final int slot = freeGamepadSlot();
+        if (slot < 0) return;
+        gamepadSlots.put(deviceId, slot);
+        final GamepadState state = new GamepadState();
+        gamepadStates.put(deviceId, state);
+        try {
+            current.setGamepad(
+                    slot,
+                    true,
+                    state.buttons,
+                    state.axes);
+            current.emitGamepadChange();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private int freeGamepadSlot() {
+        for (int slot = 0; slot < GAMEPAD_SLOTS; slot++) {
+            if (!gamepadSlots.containsValue(slot)) return slot;
+        }
+        return -1;
+    }
+
+    @Override
+    public void onInputDeviceAdded(int deviceId) {
+        if (isGamepadDevice(inputManager == null ? null : inputManager.getInputDevice(deviceId))) {
+            attachGamepad(deviceId);
+        }
+    }
+
+    @Override
+    public void onInputDeviceRemoved(int deviceId) {
+        final Integer slot = gamepadSlots.remove(deviceId);
+        if (slot == null) return;
+        gamepadStates.remove(deviceId);
+        final NativeHost current = host;
+        if (current != null) {
+            try {
+                current.setGamepad(
+                        slot,
+                        false,
+                        new float[GAMEPAD_BUTTON_COUNT],
+                        new float[GAMEPAD_AXIS_COUNT]);
+                current.emitGamepadChange();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onInputDeviceChanged(int deviceId) {
+        final NativeHost current = host;
+        if (current == null) return;
+        if (!gamepadSlots.containsKey(deviceId)
+                && isGamepadDevice(inputManager == null ? null : inputManager.getInputDevice(deviceId))) {
+            attachGamepad(deviceId);
+        }
+    }
+
+    private boolean handleGamepadMotion(MotionEvent event) {
+        final NativeHost current = host;
+        if (current == null) return false;
+        final int deviceId = event.getDeviceId();
+        Integer slot = gamepadSlots.get(deviceId);
+        GamepadState state = gamepadStates.get(deviceId);
+        if (slot == null || state == null) {
+            attachGamepad(deviceId);
+            slot = gamepadSlots.get(deviceId);
+            state = gamepadStates.get(deviceId);
+            if (slot == null || state == null) return true;
+        }
+        state.axes[0] = clampAxis(event.getAxisValue(MotionEvent.AXIS_X));
+        state.axes[1] = clampAxis(event.getAxisValue(MotionEvent.AXIS_Y));
+        state.axes[2] = clampAxis(event.getAxisValue(MotionEvent.AXIS_RX));
+        state.axes[3] = clampAxis(event.getAxisValue(MotionEvent.AXIS_RY));
+        final float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+        final float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        state.buttons[12] = hatY < -0.5f ? 1f : 0f;
+        state.buttons[13] = hatY > 0.5f ? 1f : 0f;
+        state.buttons[14] = hatX < -0.5f ? 1f : 0f;
+        state.buttons[15] = hatX > 0.5f ? 1f : 0f;
+        state.buttons[6] =
+                clampTrigger(
+                        Math.max(
+                                event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                                event.getAxisValue(MotionEvent.AXIS_BRAKE)));
+        state.buttons[7] =
+                clampTrigger(
+                        Math.max(
+                                event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                                event.getAxisValue(MotionEvent.AXIS_GAS)));
+        try {
+            current.setGamepad(slot, true, state.buttons, state.axes);
+        } catch (RuntimeException ignored) {
+        }
+        return true;
+    }
+
+    private boolean handleGamepadKey(KeyEvent event, boolean down) {
+        if (!isGamepadSource(event.getSource())) return false;
+        final NativeHost current = host;
+        if (current == null) return true;
+        final int button = gamepadButton(event.getKeyCode());
+        if (button < 0) return true;
+        final int deviceId = event.getDeviceId();
+        Integer slot = gamepadSlots.get(deviceId);
+        GamepadState state = gamepadStates.get(deviceId);
+        if (slot == null || state == null) {
+            attachGamepad(deviceId);
+            slot = gamepadSlots.get(deviceId);
+            state = gamepadStates.get(deviceId);
+            if (slot == null || state == null) return true;
+        }
+        state.buttons[button] = down ? 1f : 0f;
+        try {
+            current.setGamepad(slot, true, state.buttons, state.axes);
+        } catch (RuntimeException ignored) {
+        }
+        return true;
+    }
+
+    private static int gamepadButton(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BUTTON_A:
+                return 0;
+            case KeyEvent.KEYCODE_BUTTON_B:
+                return 1;
+            case KeyEvent.KEYCODE_BUTTON_X:
+                return 2;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+                return 3;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+                return 4;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+                return 5;
+            case KeyEvent.KEYCODE_BUTTON_L2:
+                return 6;
+            case KeyEvent.KEYCODE_BUTTON_R2:
+                return 7;
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+                return 8;
+            case KeyEvent.KEYCODE_BUTTON_START:
+                return 9;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL:
+                return 10;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR:
+                return 11;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                return 12;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                return 13;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                return 14;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return 15;
+            case KeyEvent.KEYCODE_BUTTON_MODE:
+                return 16;
+            default:
+                return -1;
+        }
+    }
+
+    private static float clampAxis(float value) {
+        if (!Float.isFinite(value)) return 0f;
+        return Math.max(-1f, Math.min(1f, value));
+    }
+
+    private static float clampTrigger(float value) {
+        if (!Float.isFinite(value)) return 0f;
+        return Math.max(0f, Math.min(1f, value));
+    }
+
+    private static void requireMainThread() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            throw new IllegalStateException("scene view host calls must run on the UI thread");
+        }
+    }
+}

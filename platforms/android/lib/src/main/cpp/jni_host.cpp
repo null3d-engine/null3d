@@ -29,6 +29,50 @@ struct AndroidHost {
 	AndroidHost(AAssetManager* assets, JavaVM* vm) : platform(assets, vm), host(platform) {}
 };
 
+struct PointerLockBridge {
+	JavaVM* vm = nullptr;
+	jobject handler = nullptr;
+	jmethodID method = nullptr;
+
+	~PointerLockBridge() {
+		if (handler == nullptr || vm == nullptr) return;
+		JNIEnv* env = nullptr;
+		bool attached = false;
+		if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+			if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+			attached = true;
+		}
+		if (env != nullptr) {
+			env->DeleteGlobalRef(handler);
+			if (env->ExceptionCheck()) env->ExceptionClear();
+		}
+		if (attached) vm->DetachCurrentThread();
+	}
+};
+
+void RequestPointerLockOnJava(
+	const std::shared_ptr<PointerLockBridge>& bridge, bool locked, bool unadjusted_movement,
+	uint64_t request_id) {
+	if (!bridge || bridge->vm == nullptr || bridge->handler == nullptr ||
+		bridge->method == nullptr) {
+		return;
+	}
+	JNIEnv* env = nullptr;
+	bool attached = false;
+	if (bridge->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+		if (bridge->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+		attached = true;
+	}
+	if (env != nullptr) {
+		env->CallVoidMethod(
+			bridge->handler, bridge->method, locked ? JNI_TRUE : JNI_FALSE,
+			unadjusted_movement ? JNI_TRUE : JNI_FALSE,
+			static_cast<jlong>(request_id));
+		if (env->ExceptionCheck()) env->ExceptionClear();
+	}
+	if (attached) bridge->vm->DetachCurrentThread();
+}
+
 AndroidHost* FromHandle(jlong handle) {
 	if (handle == 0) return nullptr;
 	return reinterpret_cast<AndroidHost*>(static_cast<intptr_t>(handle));
@@ -482,7 +526,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeSendInputEvent(
 	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint pointer_id,
 	jint button, jint buttons, jint modifiers, jint pointer_kind, jboolean primary,
-	jboolean locked, jstring key_text, jboolean repeat, jfloat wheel_x, jfloat wheel_y) {
+	jboolean locked, jstring key_text, jboolean repeat, jfloat wheel_x, jfloat wheel_y,
+	jfloat movement_x, jfloat movement_y) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return;
 	if (type < 1 || type > 10) {
@@ -494,14 +539,18 @@ Java_dev_null3d_nativehost_NativeHost_nativeSendInputEvent(
 		return;
 	}
 	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(wheel_x) ||
-		!std::isfinite(wheel_y)) {
-		ThrowIllegalArgument(env, "the input coordinates and wheel deltas must be finite");
+		!std::isfinite(wheel_y) || !std::isfinite(movement_x) ||
+		!std::isfinite(movement_y)) {
+		ThrowIllegalArgument(
+			env, "the input coordinates, movement and wheel deltas must be finite");
 		return;
 	}
 	null3d::host::InputEvent event;
 	event.type = static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
 	event.x = x;
 	event.y = y;
+	event.pointer.movement_x = movement_x;
+	event.pointer.movement_y = movement_y;
 	event.pointer_id = static_cast<uint32_t>(pointer_id < 0 ? 0 : pointer_id);
 	event.pointer.button = static_cast<uint32_t>(button < 0 ? 0 : button);
 	event.pointer.buttons = static_cast<uint32_t>(buttons < 0 ? 0 : buttons);
@@ -611,6 +660,48 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeEmitGamepadChange(JNIEnv*, jclass, jlong handle) {
 	AndroidHost* host = FromHandle(handle);
 	if (host != nullptr) host->platform.EmitGamepadsChanged();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetPointerLockHandler(
+	JNIEnv* env, jclass, jlong handle, jobject handler) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (handler == nullptr) {
+		host->platform.SetPointerLockHandler({});
+		return;
+	}
+	JavaVM* vm = nullptr;
+	if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) return;
+	std::shared_ptr<PointerLockBridge> bridge = std::make_shared<PointerLockBridge>();
+	bridge->vm = vm;
+	bridge->handler = env->NewGlobalRef(handler);
+	jclass type = env->GetObjectClass(handler);
+	bridge->method = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "onPointerLockRequest", "(ZZJ)V");
+	if (type != nullptr) env->DeleteLocalRef(type);
+	if (bridge->handler == nullptr || bridge->method == nullptr) {
+		if (env->ExceptionCheck()) env->ExceptionClear();
+		bridge.reset();
+		host->platform.SetPointerLockHandler({});
+		return;
+	}
+	host->platform.SetPointerLockHandler(
+		[bridge = std::move(bridge)](
+			bool locked, bool unadjusted_movement, uint64_t request_id) {
+			RequestPointerLockOnJava(bridge, locked, unadjusted_movement, request_id);
+		});
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeFinishPointerLock(
+	JNIEnv* env, jclass, jlong handle, jlong request_id, jboolean ok, jstring reason) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	host->platform.FinishPointerLock(
+		static_cast<uint64_t>(request_id < 0 ? 0 : request_id), ok == JNI_TRUE,
+		FromJava(env, reason));
 }
 
 extern "C" JNIEXPORT void JNICALL

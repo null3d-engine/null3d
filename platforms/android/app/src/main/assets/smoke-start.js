@@ -373,9 +373,11 @@ globalThis.__smokeGpuReady = false;
 			throw new Error('the canvas context hook is missing');
 		}
 		const canvas = hooks.createCanvasContext();
-		if (hooks.createCanvasContext() !== canvas) {
-			throw new Error('createCanvasContext returned a second context');
+		const otherCanvas = hooks.createCanvasContext();
+		if (otherCanvas === canvas) {
+			throw new Error('createCanvasContext returned a cached context');
 		}
+		otherCanvas.resize(16, 8);
 		canvas.resize(64, 32);
 		canvas.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
 		const canvasTexture = canvas.getCurrentTexture();
