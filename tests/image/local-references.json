@@ -524,8 +524,8 @@
 	"chromium-swiftshader/webgpu/clouds-layers.png": {
 		"test": "clouds-layers",
 		"tier": "webgpu",
-		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on macOS while CI's own drawing waits"
+		"date": "2026-12-15",
+		"reason": "the cloud march's layered towers draw slowly on SwiftShader; drawn locally in the repository's SwiftShader environment while CI's own drawing is too slow under its timeout"
 	},
 	"chromium-swiftshader/webgpu/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
@@ -544,12 +544,6 @@
 		"tier": "webgpu",
 		"date": "2026-11-17",
 		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
-	},
-	"chromium-swiftshader/webgpu/demo-sea-of-cloud.png": {
-		"test": "demo-sea-of-cloud",
-		"tier": "webgpu",
-		"date": "2026-12-14",
-		"reason": "the gentler tower clock's software drawing, taken on macOS while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgpu/demo-shared-textures.png": {
 		"test": "demo-shared-textures",

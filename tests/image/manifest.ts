@@ -1533,7 +1533,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=layers',
 		hold: 0,
 		switches: ['cloudSteps=32'],
-		timeoutSeconds: 180,
+		timeoutSeconds: 600,
 	},
 	{
 		name: 'clouds-layers-sea',
