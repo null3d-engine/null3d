@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -98,9 +99,11 @@ public final class NativeNetworkTest {
 
     private static final class OutcomeQueue implements NativeNetwork.OutcomeSink {
         private final BlockingQueue<NativeNetwork.Outcome> outcomes = new LinkedBlockingQueue<>();
+        private final Map<Long, String> threads = new ConcurrentHashMap<>();
 
         @Override
         public void complete(NativeNetwork.Outcome outcome) {
+            threads.put(outcome.id, Thread.currentThread().getName());
             outcomes.add(outcome);
         }
 
@@ -112,6 +115,10 @@ public final class NativeNetworkTest {
 
         NativeNetwork.Outcome poll(long millis) throws InterruptedException {
             return outcomes.poll(millis, TimeUnit.MILLISECONDS);
+        }
+
+        String threadFor(long id) {
+            return threads.get(id);
         }
     }
 
@@ -534,17 +541,23 @@ public final class NativeNetworkTest {
             try {
                 network.fetch(4, "GET", server.url("/slow"), null);
                 assertTrue(slowSeen.await(3, TimeUnit.SECONDS));
-                final long started = System.nanoTime();
+                final long callStarted = System.nanoTime();
                 network.cancel(4);
+                final long callMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - callStarted);
+                assertTrue("cancel blocked the caller for " + callMs + " ms", callMs < 1000);
+                final long started = System.nanoTime();
                 final NativeNetwork.Outcome cancelled = sink.next();
                 final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
                 assertFalse(cancelled.ok);
                 assertTrue(cancelled.cancelled);
                 assertFalse(cancelled.error.isEmpty());
                 assertTrue("cancellation took " + elapsedMs + " ms", elapsedMs < 2000);
+                final String cancelThread = sink.threadFor(4);
+                assertTrue("cancel completed on " + cancelThread, cancelThread.startsWith("null3d-network-cancel-"));
                 network.cancel(4);
                 assertEquals(null, sink.poll(100));
             } finally {
+                server.close();
                 network.close();
             }
         }
@@ -587,9 +600,59 @@ public final class NativeNetworkTest {
                 assertFalse(cancelled.ok);
                 assertTrue(cancelled.cancelled);
                 assertEquals(10, cancelled.id);
+                final String cancelThread = sink.threadFor(10);
+                assertTrue("queued cancel completed on " + cancelThread, cancelThread.startsWith("null3d-network-cancel-"));
                 assertEquals(null, sink.poll(100));
                 assertFalse(queuedSeen.get());
             } finally {
+                server.close();
+                network.close();
+            }
+        }
+    }
+
+    @Test
+    public void deliversCompletionsOutsideTheRequestLock() throws Exception {
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicBoolean first = new AtomicBoolean(true);
+        final BlockingQueue<NativeNetwork.Outcome> outcomes = new LinkedBlockingQueue<>();
+        final Map<Long, String> threads = new ConcurrentHashMap<>();
+        final NativeNetwork.OutcomeSink sink =
+                outcome -> {
+                    threads.put(outcome.id, Thread.currentThread().getName());
+                    if (first.compareAndSet(true, false)) {
+                        entered.countDown();
+                        try {
+                            release.await(3, TimeUnit.SECONDS);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    outcomes.add(outcome);
+                };
+        try (TestHttpServer server =
+                new TestHttpServer(
+                        (request, socket) -> respond(socket, "200 OK", "", "ok"))) {
+            final NativeNetwork network = new NativeNetwork(sink);
+            try {
+                network.fetch(1, "GET", server.url("/data"), null);
+                assertTrue(entered.await(3, TimeUnit.SECONDS));
+                final long started = System.nanoTime();
+                network.fetch(2, "GET", server.url("/data"), null);
+                final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                assertTrue(
+                        "fetch held the request lock for " + elapsedMs + " ms while a completion ran",
+                        elapsedMs < 1000);
+                final NativeNetwork.Outcome second = outcomes.poll(3, TimeUnit.SECONDS);
+                assertNotNull("the second request did not complete while the sink blocked", second);
+                assertEquals(2, second.id);
+                assertTrue(second.ok);
+                final String firstThread = threads.get(1L);
+                assertNotNull(firstThread);
+                assertTrue(firstThread, firstThread.startsWith("null3d-network-"));
+            } finally {
+                release.countDown();
                 network.close();
             }
         }

@@ -615,8 +615,11 @@ The Android platform provides:
   the Range header sent as given and 206 or 416 replies returned as sent, cancellation, TLS through
   the platform trust store, and a 64 MiB buffered body limit checked against both the declared
   length and received bytes. Large bodies spill to a cache temporary file while they are buffered.
-  The library manifest declares `android.permission.INTERNET`. Cleartext stays disabled by default;
-  the debug live build's network security config allows it only to the loopback probe hosts.
+  Cancellation posts its teardown to a background worker, and completion callbacks run outside the
+  request lock. Closing the host waits for the network workers, so callers close it off the UI
+  thread. The library manifest declares `android.permission.INTERNET`. Cleartext stays disabled by
+  default; the debug live build's network security config allows it only to the loopback probe
+  hosts.
 - device facts from the app's display size, density, core count and Android version.
 
 These parts are stubs or open in this slice:
