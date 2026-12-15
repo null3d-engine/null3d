@@ -1356,6 +1356,135 @@ int main(int argc, char** argv) {
 		}
 	}
 
+	{
+		null3d::host::ViewInfo view;
+		view.serial = 1;
+		view.view_token = 5;
+		view.width = 640;
+		view.height = 360;
+		view.pixel_ratio = 2;
+		view.insets.top = 10;
+		view.insets.right = 20;
+		view.insets.bottom = 30;
+		view.insets.left = 40;
+		view.landscape = true;
+		view.visible = true;
+		view.focused = true;
+		platform.SetViewInfo(view);
+		if (!host.RunScript(
+				R"JS(const hooks = __null3dHost;
+if (typeof hooks.displayIntervalMs !== 'function' || typeof hooks.thermal !== 'function')
+  throw new Error('display hooks are missing');
+if (!(hooks.displayIntervalMs() > 0)) throw new Error('displayIntervalMs is invalid');
+if (hooks.thermal() !== 'nominal') throw new Error('thermal hook is not nominal: ' + hooks.thermal());
+const info = hooks.view.info();
+if (info.serial !== 1 || info.viewToken !== 5 || info.width !== 640 || info.height !== 360 ||
+    info.pixelRatio !== 2 || info.insets.top !== 10 || info.insets.right !== 20 ||
+    info.insets.bottom !== 30 || info.insets.left !== 40 || info.orientation !== 'landscape' ||
+    info.visible !== true || info.focused !== true)
+  throw new Error('view.info fields differ: ' + JSON.stringify(info));
+if (hooks.view.viewToken() !== 5) throw new Error('view.viewToken differs');
+globalThis.__viewEvents = [];
+globalThis.__viewOff = hooks.view.observe(1, (event) => { __viewEvents.push(event); });
+if (__viewEvents.length !== 1) throw new Error('view observer lacks the immediate snapshot');
+if (__viewEvents[0].width !== 640 || __viewEvents[0].insets.left !== 40)
+  throw new Error('immediate view snapshot fields differ');
+globalThis.__lifeEvents = [];
+globalThis.__lifeOff = hooks.lifecycle.observe((event) => { __lifeEvents.push(event); });
+if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts true');
+)JS",
+				"view-hooks-test.js", &error)) {
+			std::fprintf(stderr, "view hook setup script failed: %s\n", error.c_str());
+			return 1;
+		}
+		view.serial = 2;
+		view.view_token = 6;
+		view.width = 800;
+		view.height = 400;
+		view.landscape = false;
+		view.visible = false;
+		platform.SetViewInfo(view);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__viewEvents || globalThis.__viewEvents.length !== 2) "
+				"throw new Error('pending');\n"
+				"const last = globalThis.__viewEvents[1];\n"
+				"if (last.serial !== 2 || last.viewToken !== 6 || last.width !== 800 || "
+				"last.height !== 400 || last.orientation !== 'portrait' || last.visible !== false) "
+				"throw new Error('view change fields differ: ' + JSON.stringify(last));",
+				2000, &error)) {
+			std::fprintf(stderr, "view change hook failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!host.RunScript(
+				"globalThis.__viewOff(); globalThis.__viewOff();",
+				"view-unsubscribe-test.js", &error)) {
+			std::fprintf(stderr, "view unsubscribe script failed: %s\n", error.c_str());
+			return 1;
+		}
+		view.serial = 3;
+		platform.SetViewInfo(view);
+		std::this_thread::sleep_for(std::chrono::milliseconds(40));
+		if (!host.RunScript(
+				"if (globalThis.__viewEvents.length !== 2) "
+				"throw new Error('view observer ran after unsubscribe');",
+				"view-unsubscribe-check.js", &error)) {
+			std::fprintf(stderr, "view unsubscribe check failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.EmitLifecycle(null3d::host::LifecycleEvent::Hidden);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__lifeEvents || globalThis.__lifeEvents.length !== 1 || "
+				"globalThis.__lifeEvents[0] !== 'hidden') throw new Error('pending');\n"
+				"if (globalThis.__null3dHost.lifecycle.hidden() !== true) "
+				"throw new Error('lifecycle.hidden did not become true');",
+				2000, &error)) {
+			std::fprintf(stderr, "lifecycle hidden hook failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.EmitLifecycle(null3d::host::LifecycleEvent::SurfaceLost);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__lifeEvents || globalThis.__lifeEvents.length !== 2 || "
+				"globalThis.__lifeEvents[1] !== 'surface-lost') throw new Error('pending');",
+				2000, &error)) {
+			std::fprintf(stderr, "lifecycle surface hook failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.EmitLifecycle(null3d::host::LifecycleEvent::Shown);
+		platform.EmitLifecycle(null3d::host::LifecycleEvent::MemoryWarning);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__lifeEvents || globalThis.__lifeEvents.length !== 4) "
+				"throw new Error('pending');\n"
+				"if (globalThis.__lifeEvents[2] !== 'shown' || globalThis.__lifeEvents[3] !== 'memory-warning') "
+				"throw new Error('lifecycle event names differ');\n"
+				"if (globalThis.__null3dHost.lifecycle.hidden() !== false) "
+				"throw new Error('lifecycle.hidden did not become false');",
+				2000, &error)) {
+			std::fprintf(stderr, "lifecycle shown hook failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!host.RunScript(
+				"globalThis.__lifeOff();",
+				"lifecycle-unsubscribe-test.js", &error)) {
+			std::fprintf(stderr, "lifecycle unsubscribe script failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.EmitLifecycle(null3d::host::LifecycleEvent::FocusLost);
+		std::this_thread::sleep_for(std::chrono::milliseconds(40));
+		if (!host.RunScript(
+				"if (globalThis.__lifeEvents.length !== 4) "
+				"throw new Error('lifecycle observer ran after unsubscribe');\n"
+				"if (globalThis.__null3dHost.lifecycle.hidden() !== true) "
+				"throw new Error('lifecycle.hidden did not update without observers');",
+				"lifecycle-unsubscribe-check.js", &error)) {
+			std::fprintf(stderr, "lifecycle unsubscribe check failed: %s\n", error.c_str());
+			return 1;
+		}
+	}
+
 	std::printf(
 		"host ok: %zu core calls, %zu memory wraps, %u peak job workers, "
 		"%u worker threads started and stopped, %u yields, %u worker calls\n",

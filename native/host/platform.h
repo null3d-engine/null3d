@@ -7,6 +7,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace null3d::host {
@@ -92,6 +93,97 @@ struct InputEvent {
 	uint32_t buttons = 0;
 	uint32_t flags = 0;
 };
+
+enum class PointerKind : uint8_t { Mouse, Pen, Touch };
+
+struct PointerFields {
+	float movement_x = 0;
+	float movement_y = 0;
+	uint32_t button = 0;
+	uint32_t buttons = 0;
+	PointerKind kind = PointerKind::Mouse;
+	bool primary = false;
+	uint32_t modifiers = 0;
+};
+
+struct GamepadReading {
+	uint32_t slot = 0;
+	bool connected = false;
+	float buttons[17] = {};
+	float axes[4] = {};
+};
+
+struct ViewInfo {
+	uint32_t serial = 0;
+	uint32_t view_token = 0;
+	double width = 0;
+	double height = 0;
+	double pixel_ratio = 1;
+	struct {
+		double top = 0;
+		double right = 0;
+		double bottom = 0;
+		double left = 0;
+	} insets{};
+	bool landscape = false;
+	bool visible = false;
+	bool focused = false;
+};
+
+enum class LifecycleEvent : uint8_t {
+	Hidden,
+	Shown,
+	SurfaceLost,
+	SurfaceRestored,
+	MemoryWarning,
+	FocusLost,
+	FocusGained,
+};
+
+struct UiCounters {
+	uint64_t label_crossing_hidden = 0;
+	uint64_t label_stale_dropped = 0;
+};
+
+struct LabelBindCommand {
+	uint32_t view_token = 0;
+	uint32_t handle = 0;
+	uint32_t binding_epoch = 0;
+	enum class Op : uint8_t { Bind, Unbind, Detach } op = Op::Bind;
+	std::string id;
+};
+
+struct LabelFrame {
+	uint32_t view_token = 0;
+	uint32_t binding_epoch = 0;
+	uint32_t presented_frame = 0;
+	std::vector<uint8_t> bytes;
+};
+
+using PointerLockCallback = std::function<void(bool ok, const std::string& error)>;
+
+struct NetworkRequest {
+	uint64_t id = 0;
+	std::string method;
+	std::string url;
+	std::vector<std::pair<std::string, std::string>> headers;
+};
+
+inline constexpr uint64_t kMaxNetworkBodyBytes = 64ull * 1024ull * 1024ull;
+
+struct NetworkResult {
+	bool ok = false;
+	bool cancelled = false;
+	bool redirected = false;
+	uint32_t status = 0;
+	std::string status_text;
+	std::string final_url;
+	std::vector<std::pair<std::string, std::string>> headers;
+	std::vector<uint8_t> body;
+	std::string error;
+};
+
+using NetworkCallback = std::function<void(NetworkResult)>;
 
 // Facts about the device that the JavaScript host reports to the page code.
 struct DeviceFacts {
@@ -238,6 +330,61 @@ public:
 
 	// Device facts for the JavaScript host, such as the user agent, screen size and app address.
 	virtual DeviceFacts DeviceInfo() const = 0;
+
+	// Input inbox wake and gamepad changes. Any thread may call the registered listener.
+	virtual void SetInputNotify(std::function<void()> notify) { (void)notify; }
+	virtual void SetGamepadChangeListener(std::function<void()> listener) { (void)listener; }
+
+	// Pointer lock is asynchronous; the platform posts the result when the UI side settles it.
+	virtual void RequestPointerLock(
+		bool locked, bool unadjusted_movement, PointerLockCallback done) {
+		(void)locked;
+		(void)unadjusted_movement;
+		if (done) done(false, "pointer lock is not supported");
+	}
+
+	// Gamepad snapshot for slots 0..3.
+	virtual void ReadGamepads(std::vector<GamepadReading>* out) {
+		if (out != nullptr) out->clear();
+	}
+
+	// View and lifecycle facts. The neutral view has zero size, view_token 0 and is not visible.
+	virtual ViewInfo View() const { return {}; }
+	virtual void SetViewListener(std::function<void(const ViewInfo&)> listener) {
+		(void)listener;
+	}
+	virtual void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
+		(void)listener;
+	}
+
+	// Counters from the UI sink, readable from any thread for host ui.stats() and tests.
+	virtual UiCounters UiStats() const { return {}; }
+
+	// Host UI bridge. All calls are non-blocking and safe from any host thread.
+	virtual void PostUiMessage(const std::string& name, const std::string& json) {
+		(void)name;
+		(void)json;
+	}
+	virtual void SetUiMessageListener(
+		std::function<void(const std::string& name, const std::string& json)> listener) {
+		(void)listener;
+	}
+	virtual void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) {
+		(void)listener;
+	}
+	virtual void PostLabelFrame(LabelFrame frame) { (void)frame; }
+	virtual void ClearUiBindings(uint32_t view_token) { (void)view_token; }
+
+	// Network. The platform performs the request asynchronously and calls done once on completion.
+	virtual void Fetch(NetworkRequest request, NetworkCallback done) {
+		(void)request;
+		if (done) {
+			NetworkResult result;
+			result.error = "network is not supported";
+			done(std::move(result));
+		}
+	}
+	virtual void CancelNetwork(uint64_t id) { (void)id; }
 };
 
 } // namespace null3d::host

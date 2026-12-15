@@ -908,6 +908,93 @@ JSValueRef HostBroadcastClose(
 	return loop->host().BroadcastCloseHook(*loop, context, argc, argv, exception);
 }
 
+JSValueRef HostViewInfo(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().ViewInfoHook(context, exception);
+}
+
+JSValueRef HostViewToken(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().ViewTokenHook(context, exception);
+}
+
+JSValueRef HostViewObserve(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().ViewObserveHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostLifecycleHidden(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().LifecycleHiddenHook(context);
+}
+
+JSValueRef HostLifecycleObserve(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().LifecycleObserveHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostDisplayIntervalMs(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return JSValueMakeNumber(context, loop->host().platform().DisplayIntervalMs());
+}
+
+JSValueRef HostThermal(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	const char* label = "nominal";
+	switch (loop->host().platform().Thermal()) {
+	case ThermalState::Nominal: label = "nominal"; break;
+	case ThermalState::Fair: label = "fair"; break;
+	case ThermalState::Serious: label = "serious"; break;
+	case ThermalState::Critical: label = "critical"; break;
+	}
+	return MakeJsStringValue(context, label, std::char_traits<char>::length(label));
+}
+
 bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exception) {
 	JSContextRef context = loop.context();
 	const struct {
@@ -932,11 +1019,34 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"broadcastOpen", &HostBroadcastOpen},
 		{"broadcastPost", &HostBroadcastPost},
 		{"broadcastClose", &HostBroadcastClose},
+		{"displayIntervalMs", &HostDisplayIntervalMs},
+		{"thermal", &HostThermal},
 	};
 	for (const auto& entry : entries) {
 		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {
 			return false;
 		}
+	}
+	JSObjectRef view = JSObjectMake(context, nullptr, nullptr);
+	if (view == nullptr) {
+		ThrowError(context, exception, "cannot make the view hooks object");
+		return false;
+	}
+	if (!InstallJsFunction(context, view, "info", &HostViewInfo, exception) ||
+		!InstallJsFunction(context, view, "viewToken", &HostViewToken, exception) ||
+		!InstallJsFunction(context, view, "observe", &HostViewObserve, exception) ||
+		!SetJsProperty(context, controls, "view", view, exception)) {
+		return false;
+	}
+	JSObjectRef lifecycle = JSObjectMake(context, nullptr, nullptr);
+	if (lifecycle == nullptr) {
+		ThrowError(context, exception, "cannot make the lifecycle hooks object");
+		return false;
+	}
+	if (!InstallJsFunction(context, lifecycle, "hidden", &HostLifecycleHidden, exception) ||
+		!InstallJsFunction(context, lifecycle, "observe", &HostLifecycleObserve, exception) ||
+		!SetJsProperty(context, controls, "lifecycle", lifecycle, exception)) {
+		return false;
 	}
 	return InstallDecoderHooks(loop, controls, exception);
 }
