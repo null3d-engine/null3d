@@ -1,7 +1,15 @@
 // The web side of the host interface. Every call goes to the browser's own global at the time it
 // runs, so the browser's behaviour stays the same and a test that replaces a global is seen.
 
+import { createWebAudioService } from './services/audio.ts';
+import { createWebDebugService } from './services/debug.ts';
+import { createWebInputService } from './services/input.ts';
+import { createWebLifecycleService } from './services/lifecycle.ts';
 import { log } from './services/log.ts';
+import { createWebMediaService } from './services/media.ts';
+import { createWebNetworkService } from './services/network.ts';
+import { createWebStorageService } from './services/storage.ts';
+import { createWebStreamsService } from './services/streams.ts';
 import { utf8Decode, utf8Encode } from './services/text.ts';
 import {
 	clearInterval,
@@ -11,7 +19,9 @@ import {
 	setInterval,
 	setTimeout,
 } from './services/timers.ts';
+import { createWebUiService } from './services/ui.ts';
 import { locationHref, url } from './services/url.ts';
+import { createWebViewService } from './services/view.ts';
 import type {
 	Host,
 	HostAbortControllerLike,
@@ -365,6 +375,16 @@ export function createWebHost(): Host {
 				? target.__null3dStartOptions
 				: undefined;
 		},
+		view: createWebViewService(),
+		input: createWebInputService(),
+		lifecycle: createWebLifecycleService(),
+		ui: createWebUiService(),
+		network: createWebNetworkService(),
+		streams: createWebStreamsService(),
+		storage: createWebStorageService(),
+		media: createWebMediaService(),
+		audio: createWebAudioService(),
+		debug: createWebDebugService(),
 		unsupported,
 	};
 	return host;

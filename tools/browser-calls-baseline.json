@@ -1,4 +1,229 @@
 {
+	"examples/addons/screens/index.ts": {
+		"OffscreenCanvas": 1
+	},
+	"examples/baked-light/room.ts": {
+		"ImageData": 1,
+		"OffscreenCanvas": 1,
+		"URL": 1
+	},
+	"examples/baked-light/sketch.ts": {
+		"URL": 1
+	},
+	"examples/compare-page.ts": {
+		"AbortController": 1,
+		"addEventListener": 2,
+		"clearTimeout": 1,
+		"document": 5,
+		"history": 2,
+		"location": 3,
+		"navigator.userAgent": 1,
+		"sessionStorage": 2,
+		"setTimeout": 2,
+		"URLSearchParams": 2
+	},
+	"examples/compare/battle/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/compare/comparisons.ts": {
+		"import.meta.url": 6,
+		"URL": 6,
+		"Worker": 3
+	},
+	"examples/compare/factory/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/compare/night-town/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/demos.ts": {
+		"import.meta.url": 69,
+		"URL": 69
+	},
+	"examples/environment/sketch.ts": {
+		"console": 1
+	},
+	"examples/forest/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/hero-shadow/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/index.ts": {
+		"document": 14,
+		"HTMLElement": 1,
+		"location": 1,
+		"matchMedia": 2,
+		"sessionStorage": 2,
+		"URL": 1,
+		"URLSearchParams": 1
+	},
+	"examples/lib/compare.ts": {
+		"clearInterval": 1,
+		"devicePixelRatio": 1,
+		"location": 1,
+		"matchMedia": 1,
+		"navigator.gpu": 1,
+		"performance": 2,
+		"queueMicrotask": 1,
+		"requestAnimationFrame": 2,
+		"ResizeObserver": 1,
+		"screen": 2,
+		"setInterval": 1,
+		"setTimeout": 1,
+		"URL": 1,
+		"URLSearchParams": 1
+	},
+	"examples/lib/drive-pad.ts": {
+		"AbortController": 1,
+		"document": 1,
+		"matchMedia": 1
+	},
+	"examples/lib/failure-text.ts": {
+		"URL": 1
+	},
+	"examples/lib/glb.ts": {
+		"Blob": 1,
+		"TextEncoder": 1
+	},
+	"examples/lib/hud.ts": {
+		"AbortController": 1,
+		"clearTimeout": 5,
+		"document": 10,
+		"Element": 1,
+		"HTMLElement": 1,
+		"performance": 2,
+		"setTimeout": 2
+	},
+	"examples/lib/progress.ts": {
+		"performance": 12
+	},
+	"examples/lib/ramp.ts": {
+		"performance": 1,
+		"setTimeout": 1
+	},
+	"examples/lib/run.ts": {
+		"AbortController": 1,
+		"cancelAnimationFrame": 2,
+		"clearTimeout": 2,
+		"console": 2,
+		"document": 33,
+		"getComputedStyle": 1,
+		"location": 3,
+		"matchMedia": 1,
+		"performance": 2,
+		"requestAnimationFrame": 2,
+		"setTimeout": 2,
+		"URLSearchParams": 2
+	},
+	"examples/lib/sound-button.ts": {
+		"document": 3,
+		"localStorage": 2
+	},
+	"examples/lib/stage.ts": {
+		"structuredClone": 1
+	},
+	"examples/lib/three-worker.ts": {
+		"clearInterval": 3,
+		"clearTimeout": 1,
+		"console": 2,
+		"navigator.gpu": 1,
+		"performance": 9,
+		"self": 1,
+		"setInterval": 2,
+		"setTimeout": 3
+	},
+	"examples/lib/toast.ts": {
+		"clearTimeout": 2,
+		"document": 1,
+		"setTimeout": 1
+	},
+	"examples/lib/walkthrough.ts": {
+		"sessionStorage": 3
+	},
+	"examples/objects/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/ocean/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/replay/page.ts": {
+		"addEventListener": 3,
+		"document": 5,
+		"performance": 1,
+		"requestAnimationFrame": 2
+	},
+	"examples/replay/sketch.ts": {
+		"console": 1
+	},
+	"examples/shared-textures/files.ts": {
+		"ImageData": 1,
+		"OffscreenCanvas": 1
+	},
+	"examples/shared-textures/sketch.ts": {
+		"URL": 4
+	},
+	"examples/showcase/creek/clouds.ts": {
+		"createImageBitmap": 1,
+		"ImageData": 1
+	},
+	"examples/showcase/creek/sketch.ts": {
+		"console": 2,
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/showcase/island/models.ts": {
+		"fetch": 1
+	},
+	"examples/showcase/island/sketch.ts": {
+		"console": 4,
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/showcase/island/town.ts": {
+		"console": 7
+	},
+	"examples/showcase/island/write-layout.ts": {
+		"console": 3,
+		"import.meta.url": 2,
+		"URL": 2
+	},
+	"examples/showcase/skyway/city.ts": {
+		"OffscreenCanvas": 1
+	},
+	"examples/showcase/skyway/sketch.ts": {
+		"import.meta.url": 4,
+		"URL": 4
+	},
+	"examples/showroom/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/splats/sketch.ts": {
+		"clearInterval": 1,
+		"import.meta.url": 1,
+		"setInterval": 1,
+		"URL": 1
+	},
+	"examples/terrain/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/water/sketch.ts": {
+		"import.meta.url": 1,
+		"URL": 1
+	},
+	"examples/wet-street/street.ts": {
+		"createImageBitmap": 3,
+		"OffscreenCanvas": 3
+	},
 	"packages/engine/src/debug/draw.ts": {
 		"console": 1
 	},

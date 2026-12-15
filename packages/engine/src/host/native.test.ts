@@ -383,6 +383,51 @@ describe('native assets and fetch', () => {
 			);
 		});
 	});
+
+	it('routes network fetches through the network hook group and keeps assets local', async () => {
+		const requests: unknown[] = [];
+		await withMock(
+			async (_mock, api) => {
+				expect(api.network.available()).toBe(true);
+				expect(api.fetch).toBeFunction();
+				const response = await api.fetch('https://example.com/data.json', {
+					headers: { Range: 'bytes=1-2' },
+				});
+				expect(requests).toEqual([
+					{
+						id: 1,
+						method: 'GET',
+						url: 'https://example.com/data.json',
+						headers: [['range', 'bytes=1-2']],
+					},
+				]);
+				expect(response.status).toBe(206);
+				expect(response.url).toBe('https://example.com/final.json');
+				expect(response.redirected).toBe(true);
+				expect(await response.text()).toBe('{"ok":true}');
+				expect(api.createResponse('x').redirected).toBe(false);
+				await expect(api.readAsset('https://example.com/data.json')).rejects.toThrow(
+					/use fetch for network URLs/,
+				);
+			},
+			{
+				network: {
+					async networkFetch(request) {
+						requests.push(request);
+						return {
+							status: 206,
+							statusText: 'Partial Content',
+							finalUrl: 'https://example.com/final.json',
+							redirected: true,
+							headers: [['content-type', 'application/json']],
+							body: new TextEncoder().encode('{"ok":true}').buffer as ArrayBuffer,
+						};
+					},
+					networkCancel() {},
+				},
+			},
+		);
+	});
 });
 
 describe('native text, copies and web-like helpers', () => {
