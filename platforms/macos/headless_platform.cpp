@@ -869,4 +869,40 @@ void HeadlessPlatform::EmitLifecycle(LifecycleEvent event) {
 	if (listener) listener(event);
 }
 
+void HeadlessPlatform::SetNetworkFetchHandler(NetworkFetchHandler handler) {
+	std::lock_guard<std::mutex> lock(network_mutex_);
+	network_fetch_handler_ = std::move(handler);
+}
+
+void HeadlessPlatform::SetNetworkCancelHandler(NetworkCancelHandler handler) {
+	std::lock_guard<std::mutex> lock(network_mutex_);
+	network_cancel_handler_ = std::move(handler);
+}
+
+void HeadlessPlatform::Fetch(NetworkRequest request, NetworkCallback done) {
+	NetworkFetchHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		handler = network_fetch_handler_;
+	}
+	if (handler) {
+		handler(std::move(request), std::move(done));
+		return;
+	}
+	if (done) {
+		NetworkResult result;
+		result.error = "network is not supported";
+		done(std::move(result));
+	}
+}
+
+void HeadlessPlatform::CancelNetwork(uint64_t id) {
+	NetworkCancelHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		handler = network_cancel_handler_;
+	}
+	if (handler) handler(id);
+}
+
 } // namespace null3d::host

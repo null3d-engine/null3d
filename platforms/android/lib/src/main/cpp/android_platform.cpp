@@ -94,6 +94,12 @@ AndroidPlatform::~AndroidPlatform() {
 		start_result_handler_ = {};
 		sketch_stopped_handler_ = {};
 	}
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		network_start_handler_ = {};
+		network_cancel_handler_ = {};
+		network_callbacks_.clear();
+	}
 	decode_pool_.Shutdown();
 	stopping_.store(true, std::memory_order_release);
 	WakeFrameThread();
@@ -418,6 +424,97 @@ void AndroidPlatform::SetViewMetrics(
 	if (listener) listener(next);
 }
 
+
+void AndroidPlatform::SetNetworkBridge(
+	NetworkStartHandler start, NetworkCancelHandler cancel) {
+	std::lock_guard<std::mutex> lock(network_mutex_);
+	network_start_handler_ = std::move(start);
+	network_cancel_handler_ = std::move(cancel);
+}
+
+void AndroidPlatform::Fetch(NetworkRequest request, NetworkCallback done) {
+	if (!done) return;
+	NetworkStartHandler start;
+	bool duplicate = false;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		if (network_callbacks_.find(request.id) != network_callbacks_.end()) {
+			duplicate = true;
+		} else {
+			start = network_start_handler_;
+			if (start) network_callbacks_[request.id] = std::move(done);
+		}
+	}
+	if (duplicate) {
+		NetworkResult result;
+		result.error = "a network request with this id is already active";
+		done(std::move(result));
+		return;
+	}
+	if (!start) {
+		NetworkResult result;
+		result.error = "network is not supported";
+		done(std::move(result));
+		return;
+	}
+	bool accepted = false;
+	std::string error;
+	try {
+		accepted = start(request);
+	} catch (const std::exception& failure) {
+		error = std::string("the Android network bridge failed: ") + failure.what();
+	} catch (...) {
+		error = "the Android network bridge failed";
+	}
+	if (!accepted) {
+		NetworkCallback failed;
+		{
+			std::lock_guard<std::mutex> lock(network_mutex_);
+			auto found = network_callbacks_.find(request.id);
+			if (found != network_callbacks_.end()) {
+				failed = std::move(found->second);
+				network_callbacks_.erase(found);
+			}
+		}
+		if (failed) {
+			NetworkResult result;
+			result.error = error.empty() ? "the Android network bridge is not available" : error;
+			failed(std::move(result));
+		}
+	}
+}
+
+void AndroidPlatform::CancelNetwork(uint64_t id) {
+	NetworkCancelHandler cancel;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		cancel = network_cancel_handler_;
+	}
+	if (cancel) {
+		try {
+			cancel(id);
+		} catch (...) {
+		}
+	}
+}
+
+void AndroidPlatform::CompleteNetwork(uint64_t id, NetworkResult result) {
+	NetworkCallback done;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		auto found = network_callbacks_.find(id);
+		if (found != network_callbacks_.end()) {
+			done = std::move(found->second);
+			network_callbacks_.erase(found);
+		}
+	}
+	if (done) {
+		try {
+			done(std::move(result));
+		} catch (...) {
+		}
+	}
+}
 
 UiCounters AndroidPlatform::UiStats() const {
 	UiCounters counters;

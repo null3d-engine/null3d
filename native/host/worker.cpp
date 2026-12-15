@@ -142,7 +142,10 @@ public:
 			}
 			loop.SetUncaughtHandler(
 				[this](const std::string& message) { NotifyError(message); });
-			loop.SetCleanup([this] { host_.CloseBroadcastEndpointsForLoop(*loop_); });
+			loop.SetCleanup([this] {
+				host_.CloseBroadcastEndpointsForLoop(*loop_);
+				host_.ClearNetworkRequestsForLoop(*loop_);
+			});
 			return true;
 		};
 		if (inline_mode) {

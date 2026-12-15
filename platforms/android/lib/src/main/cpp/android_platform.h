@@ -106,6 +106,14 @@ public:
 	bool LifecycleHidden() const override { return lifecycle_hidden_.load(std::memory_order_acquire); }
 	void ReadGamepads(std::vector<GamepadReading>* out) override;
 	void SetGamepadChangeListener(std::function<void()> listener) override;
+	// Network requests run through the Java network worker. The start handler returns false when it
+	// could not hand the request to Java.
+	using NetworkStartHandler = std::function<bool(const NetworkRequest&)>;
+	using NetworkCancelHandler = std::function<void(uint64_t)>;
+	void SetNetworkBridge(NetworkStartHandler start, NetworkCancelHandler cancel);
+	void CompleteNetwork(uint64_t id, NetworkResult result);
+	void Fetch(NetworkRequest request, NetworkCallback done) override;
+	void CancelNetwork(uint64_t id) override;
 	UiCounters UiStats() const override;
 	void PostUiMessage(const std::string& name, const std::string& json) override;
 	void SetUiMessageListener(
@@ -199,6 +207,10 @@ private:
 	ClearLabelsHandler clear_labels_handler_;
 	StartResultHandler start_result_handler_;
 	SketchStoppedHandler sketch_stopped_handler_;
+	mutable std::mutex network_mutex_;
+	NetworkStartHandler network_start_handler_;
+	NetworkCancelHandler network_cancel_handler_;
+	std::unordered_map<uint64_t, NetworkCallback> network_callbacks_;
 	std::atomic<uint64_t> label_crossing_hidden_{0};
 	std::atomic<uint64_t> label_stale_dropped_{0};
 };
