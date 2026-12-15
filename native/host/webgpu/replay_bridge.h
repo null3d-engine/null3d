@@ -68,6 +68,7 @@ public:
 	bool StartTimer(std::string* error);
 	bool BeginTimerFrame(uint32_t frame, std::string* error);
 	bool TimerReady() const;
+	uint32_t TimerReadyCount() const;
 	uint32_t TimerResultFrame() const;
 	uint32_t TimerResultSlot() const;
 	void TimerConsume();

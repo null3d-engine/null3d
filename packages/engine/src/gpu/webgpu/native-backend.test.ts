@@ -235,6 +235,20 @@ class FakeSession implements NativeGpuReplaySession {
 		this.resets++;
 		this.statsValue = { ...this.statsValue };
 	}
+	startTimer(): void {}
+	beginTimerFrame(_frame: number): boolean {
+		return false;
+	}
+	timerReady(): boolean {
+		return false;
+	}
+	timerReadyCount(): number {
+		return 0;
+	}
+	timerResult(): null {
+		return null;
+	}
+	consumeTimer(): void {}
 	destroy(): void {
 		this.destroyed = true;
 	}

@@ -52,7 +52,9 @@ pub enum ReplayErrorKind {
     MissingEndBundle,
     /// A bundle holds another bundle.
     NestedBundle,
-    /// A bundle holds a command that only a render pass can run.
+    /// A bundle holds a command that only a render pass can run. A stored bundle replayed by a
+    /// later list reports that list's ExecuteBundles word and the stored inner command; the
+    /// inner word offset is not exposed.
     BundleCommand(Op),
     /// `ExecuteBundles` names a bundle that was never recorded.
     MissingBundle(u32),
@@ -71,7 +73,9 @@ pub enum ReplayErrorKind {
 /// A draw-list error with the command's word index and opcode, when known.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayError {
-    /// Index of the failing command's header word in the replayed words slice.
+    /// Index of the failing command's header word in the replayed words slice. For a failure
+    /// inside a stored bundle replayed by another list, this is the ExecuteBundles word in the
+    /// current list; the inner word offset is not exposed.
     pub word: usize,
     /// The failing command, when its opcode is known.
     pub op: Option<Op>,
