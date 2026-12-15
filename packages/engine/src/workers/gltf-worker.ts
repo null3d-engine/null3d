@@ -11,6 +11,7 @@
 
 import { createBlob } from '../host/services/blob';
 import { createImageBitmap } from '../host/services/images';
+import { setWorkerMessageHandler } from '../host/services/messaging';
 import { fileLimitsWithCap } from '../scene/file-limits';
 import type { DracoDecoder } from '../scene/gltf-draco';
 import {
@@ -163,15 +164,17 @@ const handle = (event: MessageEvent<GltfRequest>) => {
 	}
 };
 
-self.onmessage = (event: MessageEvent<GltfRequest | { type: 'gltf-port'; port: MessagePort }>) => {
-	const data = event.data;
-	if ('type' in data && data.type === 'gltf-port') {
-		port = data.port;
-		port.onmessage = handle as (event: MessageEvent<unknown>) => void;
-		return;
-	}
-	handle(event as MessageEvent<GltfRequest>);
-};
+setWorkerMessageHandler(
+	(event: MessageEvent<GltfRequest | { type: 'gltf-port'; port: MessagePort }>) => {
+		const data = event.data;
+		if ('type' in data && data.type === 'gltf-port') {
+			port = data.port;
+			port.onmessage = handle as (event: MessageEvent<unknown>) => void;
+			return;
+		}
+		handle(event as MessageEvent<GltfRequest>);
+	},
+);
 
 /**
  * Parses a file whose buffers are all here, with the decoders of the compressed data that it holds,

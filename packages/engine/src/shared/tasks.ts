@@ -27,6 +27,7 @@
 // never end.
 
 import { nativeDecoderModule } from '../host/services/decoders';
+import { workerPostMessage } from '../host/services/messaging';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import { moduleForWorker } from '../host/services/worker-wasm';
 import { taskWorker } from '../host/services/workers';
@@ -652,7 +653,7 @@ class Runners {
 			// The page starts and ends the task worker, so it is no child of this thread. Ask for the
 			// port to it, and send this thread's tasks through that.
 			this.error = error;
-			self.postMessage({ type: 'task-worker' } satisfies WorkerReply);
+			workerPostMessage({ type: 'task-worker' } satisfies WorkerReply);
 			return [this.taskWorkerRunner()];
 		}
 		const worker = spawnWorker(() => taskWorker(), error);

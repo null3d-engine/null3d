@@ -41,6 +41,23 @@ export function renderWorker(): Worker {
 	});
 }
 
+/** The worker constructor that the current thread holds. */
+export function workerConstructor(): typeof Worker {
+	return (globalThis as unknown as { Worker: typeof Worker }).Worker;
+}
+
+/** Runs `action` with `worker` as the thread's worker constructor, then restores the previous one. */
+export function withWorkerConstructor<T>(worker: typeof Worker, action: () => T): T {
+	const scope = globalThis as unknown as { Worker: typeof Worker };
+	const previous = scope.Worker;
+	scope.Worker = worker;
+	try {
+		return action();
+	} finally {
+		scope.Worker = previous;
+	}
+}
+
 /** Constructs the device probe worker. */
 export function probeWorker(): Worker {
 	return new Worker(new URL('../../workers/probe-worker.ts', import.meta.url), {

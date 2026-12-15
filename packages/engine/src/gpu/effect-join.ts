@@ -11,6 +11,7 @@
 
 import type { GlslTexture, GlslUniformBlock } from '../generated/shaders';
 import { logWarn } from '../host/services/log';
+import { openBroadcastChannel } from '../host/services/messaging';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
 import type { DeviceShaderSet } from './device-shaders';
@@ -46,9 +47,10 @@ let toldKeptApart = false;
 
 /** Answers requests for the joined builds' times on the broadcast channel, from the first on. */
 function answer(): void {
-	if (answering || typeof BroadcastChannel !== 'function') return;
+	if (answering) return;
+	const channel = openBroadcastChannel(JOIN_TIMING_CHANNEL);
+	if (!channel) return;
 	answering = true;
-	const channel = new BroadcastChannel(JOIN_TIMING_CHANNEL);
 	channel.onmessage = (event: MessageEvent<unknown>) => {
 		if (event.data !== JOIN_TIMING_REQUEST) return;
 		channel.postMessage({ type: 'join-timing', ...timing } satisfies JoinTimingReport);

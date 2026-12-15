@@ -3,6 +3,7 @@
 // The loader starts it with its first task, or the page starts it and hands the thread a port. It
 // loads no engine core.
 
+import { setWorkerMessageHandler, workerPostMessage } from '../host/services/messaging';
 import { serveTasks, type TaskSource } from './tasks';
 
 /** The port that the page's thread sends its requests through, once the page delivers it. */
@@ -35,13 +36,14 @@ const source: TaskSource = {
 			return;
 		}
 		// The global also receives the message that delivers the page's port, which is no task.
-		self.onmessage = ((event: MessageEvent<unknown>) => {
+		setWorkerMessageHandler((event: MessageEvent<unknown>) => {
 			if (!deliverPort(event.data))
 				(next as ((event: MessageEvent<unknown>) => unknown) | null)?.(event);
-		}) as (event: MessageEvent<unknown>) => void;
+		});
 	},
 	postMessage(message, transfer) {
-		(port ?? (self as unknown as Worker)).postMessage(message, transfer);
+		if (port) port.postMessage(message, transfer);
+		else workerPostMessage(message, transfer);
 	},
 };
 serveTasks(source);

@@ -11,6 +11,7 @@ import { probeTransientAttachments } from '../gpu/webgpu/transient';
 import { createOffscreenCanvas } from '../host/services/canvas2d';
 import { userAgent as hostUserAgent } from '../host/services/device';
 import { preferredCanvasFormat, webgpu } from '../host/services/gpu';
+import { setWorkerMessageHandler, workerPostMessage } from '../host/services/messaging';
 import { frameClockAvailable } from '../host/services/timers';
 import type { PowerPreference } from '../page/capabilities';
 
@@ -56,7 +57,7 @@ export interface ProbeRequest {
 	powerPreference?: PowerPreference;
 }
 
-const post = (message: ProbeMessage) => postMessage(message);
+const post = (message: ProbeMessage) => workerPostMessage(message);
 
 /**
  * Tests the worker's GPU paths on the GPU that `powerPreference` picks, the one that the engine will
@@ -117,7 +118,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 }
 
 post('loaded');
-self.onmessage = ({ data }: MessageEvent<ProbeRequest>) => {
-	self.onmessage = null;
+setWorkerMessageHandler(({ data }: MessageEvent<ProbeRequest>) => {
+	setWorkerMessageHandler(null);
 	probe(data.powerPreference).then(post);
-};
+});

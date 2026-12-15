@@ -9,6 +9,7 @@
 // The thread that draws counts calls only while the page measures. It answers requests for the
 // counts on a broadcast channel, so a benchmark page reads them without a message to the worker.
 
+import { openBroadcastChannel } from '../../host/services/messaging';
 import { now as hostNow } from '../../host/services/timers';
 import type { GlTimingMode } from '../../page/switches';
 import { FrameRecorder, Role } from '../../shared/metrics';
@@ -162,7 +163,8 @@ export function timeGlCalls(
 		return extensions.get(key);
 	};
 
-	const channel = new BroadcastChannel(GL_TIMING_CHANNEL);
+	const channel = openBroadcastChannel(GL_TIMING_CHANNEL);
+	if (!channel) return stand as unknown as WebGL2RenderingContext;
 	channel.onmessage = (event: MessageEvent<unknown>) => {
 		if (event.data !== GL_TIMING_REQUEST) return;
 		const calls = [...times.values()].filter((call) => call.calls > 0).sort((a, b) => b.ms - a.ms);
