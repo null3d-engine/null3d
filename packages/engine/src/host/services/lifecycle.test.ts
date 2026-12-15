@@ -20,16 +20,13 @@ afterEach(() => {
 describe('web lifecycle service', () => {
 	test('reports visibility from document and emits only changes', () => {
 		let listener: (() => void) | undefined;
-		let removed = false;
 		const doc = {
 			hidden: false,
 			visibilityState: 'visible',
 			addEventListener(type: string, callback: () => void) {
 				if (type === 'visibilitychange') listener = callback;
 			},
-			removeEventListener(type: string, callback: () => void) {
-				if (type === 'visibilitychange' && listener === callback) removed = true;
-			},
+			removeEventListener() {},
 		};
 		Object.defineProperty(GLOBALS, 'document', {
 			value: doc,
@@ -51,7 +48,11 @@ describe('web lifecycle service', () => {
 		listener?.();
 		expect(seen).toEqual([true, false]);
 		off();
-		expect(removed).toBe(true);
+		doc.hidden = true;
+		doc.visibilityState = 'hidden';
+		listener?.();
+		expect(seen).toEqual([true, false]);
+		expect(lifecycle.hidden()).toBe(true);
 		lifecycle.onMemoryWarning(() => {})();
 		lifecycle.onSurfaceLost(() => {})();
 		lifecycle.onSurfaceRestored(() => {})();
@@ -177,5 +178,69 @@ describe('web lifecycle page and focus events', () => {
 		expect(lifecycle.hidden()).toBe(false);
 		expect(seen).toEqual([true, false, true, false, true, false]);
 		off();
+	});
+});
+
+describe('web lifecycle state lifetime', () => {
+	test('reports focus and hidden state before subscribing and across resubscribes', () => {
+		const docListeners = new Map<string, Set<() => void>>();
+		const winListeners = new Map<string, Set<() => void>>();
+		const focusedNow = false;
+		const doc = {
+			hidden: false,
+			visibilityState: 'visible',
+			hasFocus: () => focusedNow,
+			addEventListener(type: string, listener: () => void) {
+				let set = docListeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					docListeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener() {},
+		};
+		const win = {
+			addEventListener(type: string, listener: () => void) {
+				let set = winListeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					winListeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener() {},
+		};
+		Object.defineProperty(GLOBALS, 'document', { value: doc, writable: true, configurable: true });
+		Object.defineProperty(GLOBALS, 'window', { value: win, writable: true, configurable: true });
+		const emit = (target: Map<string, Set<() => void>>, type: string): void => {
+			for (const listener of [...(target.get(type) ?? [])]) listener();
+		};
+		const lifecycle = createWebLifecycleService();
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'focus');
+		expect(lifecycle.hidden()).toBe(false);
+		emit(winListeners, 'blur');
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'focus');
+		const seen: boolean[] = [];
+		const off = lifecycle.onVisibility((hidden) => seen.push(hidden));
+		emit(winListeners, 'blur');
+		expect(seen).toEqual([true]);
+		off();
+		emit(winListeners, 'pagehide');
+		emit(winListeners, 'pageshow');
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'focus');
+		expect(lifecycle.hidden()).toBe(false);
+		const seenAgain: boolean[] = [];
+		const offAgain = lifecycle.onVisibility((hidden) => seenAgain.push(hidden));
+		emit(docListeners, 'visibilitychange');
+		expect(seenAgain).toEqual([]);
+		doc.hidden = true;
+		doc.visibilityState = 'hidden';
+		emit(docListeners, 'visibilitychange');
+		expect(seenAgain).toEqual([true]);
+		offAgain();
 	});
 });

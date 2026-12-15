@@ -288,9 +288,11 @@ describe('native page bootstrap', () => {
 		expect(canvas.style.height).toBe('180px');
 		expect(canvas.getBoundingClientRect().width).toBe(320);
 		expect(canvas.getBoundingClientRect().height).toBe(180);
-		expect((canvas as unknown as { hostToken?: number }).hostToken).toBe(1);
+		const firstToken = (canvas as unknown as { hostToken?: number }).hostToken;
+		expect(firstToken).toBeGreaterThan(1);
 		const extraCanvas = document.createElement('canvas') as unknown as { hostToken?: number };
 		expect(extraCanvas.hostToken).toBeGreaterThan(1);
+		expect(extraCanvas.hostToken).not.toBe(firstToken);
 		expect(canvas.getContext('webgl2')).toBeNull();
 		const context = canvas.getContext('webgpu') as {
 			configure(configuration: unknown): void;

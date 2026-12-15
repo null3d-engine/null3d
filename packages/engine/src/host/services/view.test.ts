@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { adoptNativeSceneCanvas, NativeCanvas } from '../canvas.ts';
 import type { HostCanvasLike, NativeHostHooks, NativeViewInfo } from '../types.ts';
 import { createNativeViewService } from './view.native.ts';
 import { createWebViewService } from './view.ts';
@@ -10,6 +11,15 @@ afterEach(() => {
 	if (PREVIOUS_HOST === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
 	else GLOBALS.__null3dHost = PREVIOUS_HOST;
 });
+
+let nextSceneToken = 1;
+
+function nativeSceneCanvas(token?: number): HostCanvasLike {
+	if (token !== undefined && token >= nextSceneToken) nextSceneToken = token + 1;
+	const canvas = new NativeCanvas(() => ({}) as NativeHostHooks);
+	adoptNativeSceneCanvas(canvas, token ?? nextSceneToken++);
+	return canvas;
+}
 
 function fakeCanvas(width = 320, height = 180, hostToken?: number): HostCanvasLike {
 	return {
@@ -183,7 +193,7 @@ describe('native view service', () => {
 		} as unknown as NativeHostHooks;
 		GLOBALS.__null3dHost = hooks;
 		const view = createNativeViewService();
-		const canvas = fakeCanvas(400, 200, 1);
+		const canvas = nativeSceneCanvas(2);
 		expect(view.info(canvas)).toMatchObject({
 			serial: 7,
 			viewToken: 11,
@@ -208,7 +218,7 @@ describe('native view service', () => {
 	test('reports the neutral view when the hook group is absent', () => {
 		GLOBALS.__null3dHost = {} as unknown as NativeHostHooks;
 		const view = createNativeViewService();
-		expect(view.info(fakeCanvas(10, 10, 1))).toMatchObject({
+		expect(view.info(nativeSceneCanvas())).toMatchObject({
 			width: 0,
 			height: 0,
 			viewToken: 0,
@@ -216,7 +226,7 @@ describe('native view service', () => {
 		});
 		expect(view.viewToken()).toBe(0);
 		const seen: unknown[] = [];
-		const off = view.observe(fakeCanvas(10, 10, 1), (next) => seen.push(next));
+		const off = view.observe(nativeSceneCanvas(), (next) => seen.push(next));
 		expect(seen).toHaveLength(1);
 		expect(seen[0]).toMatchObject({ viewToken: 0, visible: false });
 		off();
@@ -241,7 +251,8 @@ describe('view service edge cases', () => {
 			addEventListener() {},
 			removeEventListener() {},
 		};
-		const matchMedia = (query: string) => {
+		const matchMedia = function (this: unknown, query: string) {
+			expect(this).toBe(globalThis);
 			queries.push(query);
 			return {
 				addEventListener(type: string, listener: () => void) {
@@ -274,6 +285,12 @@ describe('view service edge cases', () => {
 				expect(queries.at(-1)).toBe('(resolution: 3dppx)');
 				off();
 				expect(ratioEvent).toBeUndefined();
+				GLOBALS.devicePixelRatio = 0;
+				const invalid: ReturnType<typeof view.info>[] = [];
+				const offInvalid = view.observe(canvas, (info) => invalid.push(info));
+				expect(invalid[0]?.pixelRatio).toBe(1);
+				expect(queries.at(-1)).toBe('(resolution: 1dppx)');
+				offInvalid();
 			},
 		);
 	});
@@ -298,9 +315,13 @@ describe('view service edge cases', () => {
 			},
 		} as unknown as NativeHostHooks;
 		const view = createNativeViewService();
-		expect(view.info(fakeCanvas(10, 10, 1)).pixelRatio).toBe(1);
+		const scene = nativeSceneCanvas();
+		expect(view.info(scene).pixelRatio).toBe(1);
 		expect(view.info().pixelRatio).toBe(1);
-		expect(view.viewToken(fakeCanvas(10, 10, 1))).toBe(sample.viewToken);
+		expect(view.viewToken(scene)).toBe(sample.viewToken);
+		expect(() => view.info(new NativeCanvas(() => ({}) as NativeHostHooks))).toThrow(
+			/scene canvas/,
+		);
 		expect(() => view.info(fakeCanvas(10, 10, 2))).toThrow(/scene canvas/);
 		expect(() => view.info(fakeCanvas(10, 10))).toThrow(/scene canvas/);
 		expect(() => view.viewToken(fakeCanvas(10, 10, 2))).toThrow(/scene canvas/);

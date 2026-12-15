@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { FLAG_ALT, FLAG_PRIMARY, FLAG_SHIFT } from '../../shared/control.ts';
+import { adoptNativeSceneCanvas, NativeCanvas } from '../canvas.ts';
 import type {
 	HostCanvasLike,
 	HostGamepad,
@@ -85,6 +86,15 @@ function fakeCanvas(hostToken?: number) {
 			for (const listener of [...(listeners.get(type) ?? [])]) listener(event);
 		},
 	};
+}
+
+let nextSceneToken = 1;
+
+function nativeSceneCanvas(token?: number): HostCanvasLike {
+	if (token !== undefined && token >= nextSceneToken) nextSceneToken = token + 1;
+	const canvas = new NativeCanvas(() => ({}) as NativeHostHooks);
+	adoptNativeSceneCanvas(canvas, token ?? nextSceneToken++);
+	return canvas;
 }
 
 describe('web input service', () => {
@@ -241,7 +251,7 @@ describe('native input service', () => {
 		const hooks: NativeHostHooks = {
 			input: {
 				observeScene(token: number, handler: (event: HostInputEvent) => void) {
-					expect(token).toBe(1);
+					expect(token).toBe(2);
 					scene.push({
 						kind: 'pointerdown',
 						pointerId: 1,
@@ -272,7 +282,7 @@ describe('native input service', () => {
 					resolve: () => void,
 					reject: (error: string) => void,
 				) {
-					expect(token).toBe(1);
+					expect(token).toBe(2);
 					if (options?.unadjustedMovement === true) reject('not supported');
 					else resolve();
 				},
@@ -301,7 +311,7 @@ describe('native input service', () => {
 		} as unknown as NativeHostHooks;
 		GLOBALS.__null3dHost = hooks;
 		const input = createNativeInputService();
-		const canvas = fakeCanvas(1).canvas;
+		const canvas = nativeSceneCanvas(2);
 		const seen: HostInputEvent[] = [];
 		const off = input.observeScene(canvas, (event) => seen.push(event));
 		expect(seen).toEqual(scene);
@@ -314,7 +324,7 @@ describe('native input service', () => {
 		);
 		expect(input.pointerLocked(canvas)).toBe(true);
 		input.exitPointerLock(canvas);
-		expect(exited).toBe(1);
+		expect(exited).toBe(2);
 		const locks: boolean[] = [];
 		const offLock = input.observePointerLock(canvas, (locked) => locks.push(locked));
 		lockHandler?.(true);
@@ -342,7 +352,7 @@ describe('native input service', () => {
 	test('uses neutral defaults without the input hooks', async () => {
 		GLOBALS.__null3dHost = {} as unknown as NativeHostHooks;
 		const input = createNativeInputService();
-		const canvas = fakeCanvas(1).canvas;
+		const canvas = nativeSceneCanvas();
 		const events: HostInputEvent[] = [];
 		const off = input.observeScene(canvas, (event) => events.push(event));
 		off();
@@ -505,5 +515,7 @@ describe('native input edge cases', () => {
 		expect(() => input.observePointerLock(canvas, () => {})).toThrow(/scene canvas/);
 		expect(() => input.observeGamepads(canvas, () => {})).toThrow(/scene canvas/);
 		await expect(input.requestPointerLock(canvas)).rejects.toThrow(/scene canvas/);
+		const unadopted = new NativeCanvas(() => ({}) as NativeHostHooks);
+		expect(() => input.observeScene(unadopted, () => {})).toThrow(/scene canvas/);
 	});
 });

@@ -1,11 +1,13 @@
-// The lifecycle host service, web side. Visibility comes from the document; the browser has no
-// memory-pressure or GPU-surface-loss notification, so those sources have no events to deliver.
+// The lifecycle host service, web side. Page visibility, pagehide/pageshow and window focus are
+// tracked for the service lifetime so hidden() reports the current state before any subscription
+// and across unsubscribe/resubscribe. The browser has no memory-pressure or surface-loss event.
 
 import type { HostLifecycle } from '../types.ts';
 
 interface BrowserDocument {
 	readonly hidden?: boolean;
 	readonly visibilityState?: string;
+	hasFocus?(): boolean;
 	addEventListener?(type: string, listener: () => void): void;
 	removeEventListener?(type: string, listener: () => void): void;
 }
@@ -23,73 +25,92 @@ function browserWindow(): BrowserWindow | undefined {
 	return (globalThis as { window?: BrowserWindow }).window;
 }
 
+function readInitialFocus(): boolean {
+	const doc = browserDocument();
+	if (typeof doc?.hasFocus !== 'function') return true;
+	try {
+		return doc.hasFocus();
+	} catch {
+		return true;
+	}
+}
+
 /** Makes the web lifecycle service. */
 export function createWebLifecycleService(): HostLifecycle {
+	const listeners = new Set<(hidden: boolean) => void>();
 	let pageHidden = false;
-	let focused = true;
+	let focused = readInitialFocus();
+	let focusedInitialized = false;
+	let docTracked = false;
+	let winTracked = false;
+	let current: boolean | undefined;
+
 	const isHidden = (): boolean => {
 		const doc = browserDocument();
 		const documentHidden =
 			doc !== undefined && (doc.hidden === true || doc.visibilityState === 'hidden');
 		return documentHidden || pageHidden || !focused;
 	};
+
+	const update = (): void => {
+		const next = isHidden();
+		if (current === next) return;
+		current = next;
+		for (const listener of [...listeners]) listener(next);
+	};
+
+	const attach = (): void => {
+		const doc = browserDocument();
+		const win = browserWindow();
+		if (!docTracked && typeof doc?.addEventListener === 'function') {
+			docTracked = true;
+			doc.addEventListener('visibilitychange', update);
+		}
+		if (!winTracked && typeof win?.addEventListener === 'function') {
+			winTracked = true;
+			if (!focusedInitialized) {
+				focusedInitialized = true;
+				focused = readInitialFocus();
+			}
+			win.addEventListener('pagehide', () => {
+				pageHidden = true;
+				update();
+			});
+			win.addEventListener('pageshow', () => {
+				pageHidden = false;
+				update();
+			});
+			win.addEventListener('blur', () => {
+				focused = false;
+				update();
+			});
+			win.addEventListener('focus', () => {
+				focused = true;
+				update();
+			});
+		}
+		if (focusedInitialized === false && (docTracked || winTracked)) {
+			focusedInitialized = true;
+			focused = readInitialFocus();
+		}
+		current ??= isHidden();
+	};
+
+	attach();
+
 	return {
-		hidden: isHidden,
+		hidden(): boolean {
+			attach();
+			return isHidden();
+		},
 		onVisibility(listener: (hidden: boolean) => void): () => void {
 			if (typeof listener !== 'function')
 				throw new TypeError('a visibility listener must be a function.');
-			const doc = browserDocument();
-			const win = browserWindow();
-			let last = isHidden();
-			const onChange = (): void => {
-				const next = isHidden();
-				if (next === last) return;
-				last = next;
-				listener(next);
-			};
-			const disposers: (() => void)[] = [];
-			const add = (
-				target:
-					| {
-							addEventListener?(type: string, listener: () => void): void;
-							removeEventListener?(type: string, listener: () => void): void;
-					  }
-					| undefined,
-				type: string,
-				handler: () => void,
-			): void => {
-				if (
-					typeof target?.addEventListener !== 'function' ||
-					typeof target?.removeEventListener !== 'function'
-				)
-					return;
-				target.addEventListener(type, handler);
-				disposers.push(() => target.removeEventListener?.(type, handler));
-			};
-			const visibility = (): void => onChange();
-			const onPageHide = (): void => {
-				pageHidden = true;
-				onChange();
-			};
-			const onPageShow = (): void => {
-				pageHidden = false;
-				onChange();
-			};
-			const onBlur = (): void => {
-				focused = false;
-				onChange();
-			};
-			const onFocus = (): void => {
-				focused = true;
-				onChange();
-			};
-			add(doc, 'visibilitychange', visibility);
-			add(win, 'pagehide', onPageHide);
-			add(win, 'pageshow', onPageShow);
-			add(win, 'blur', onBlur);
-			add(win, 'focus', onFocus);
+			attach();
+			current ??= isHidden();
+			listeners.add(listener);
 			return () => {
-				for (const dispose of disposers.splice(0)) dispose();
+				listeners.delete(listener);
 			};
 		},
 		onMemoryWarning(): () => void {
