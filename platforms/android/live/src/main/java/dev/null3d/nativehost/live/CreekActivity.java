@@ -281,6 +281,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         if (width <= 0 || height <= 0) return;
         final Surface changed = holder.getSurface();
         if (changed == null) return;
+        boolean showView = false;
         synchronized (hostLock) {
             if (destroyed) return;
             surface = changed;
@@ -306,7 +307,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 current.resume();
                 hostPaused = false;
             }
-            if (surfaceAttached) {
+            final boolean wasAttached = surfaceAttached;
+            if (wasAttached) {
                 if (!current.configureSurface(width, height, false)) {
                     Log.w(TAG, "NULL3D_CREEK_CONFIGURE_FAIL width=" + width + " height=" + height);
                     surfaceAttached = attachAndConfigureLocked(current, changed, width, height);
@@ -314,7 +316,9 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             } else {
                 surfaceAttached = attachAndConfigureLocked(current, changed, width, height);
             }
+            showView = !wasAttached && surfaceAttached;
         }
+        if (showView && sceneView != null) sceneView.onActivityResumed();
     }
 
     @Override
@@ -634,8 +638,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private void runSteadyProbe(NativeHost host) throws InterruptedException {
         waitForFlag(
                 host,
-                "if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
-                        + "if (globalThis.__creekSteadyStarted !== true) throw new Error('PENDING');",
+                steadyPendingScript("globalThis.__creekSteadyStarted !== true"),
                 60_000,
                 "the steady probe did not start");
         final long pssBefore = ProcessMetrics.pssKb();
@@ -646,15 +649,16 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         final long allocatedBefore = ProcessMetrics.runtimeStatLong("art.gc.bytes-allocated");
         final long freedBefore = ProcessMetrics.runtimeStatLong("art.gc.bytes-freed");
         final long startedAt = System.currentTimeMillis();
+        setProbeFlag(
+                host,
+                "globalThis.__creekSteadyStartCaptured = true;",
+                "creek-steady-start-captured.js");
         Thread.sleep(steadySeconds * 1000L);
         waitForFlag(
                 host,
-                "if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
-                        + "if (globalThis.__creekSteadyError) throw new Error('CREEKERR: ' + globalThis.__creekSteadyError);\n"
-                        + "if (globalThis.__creekSteadyDone !== true) throw new Error('PENDING');",
+                steadyPendingScript("globalThis.__creekSteadyMeasured !== true"),
                 (steadySeconds + 60) * 1000L,
-                "the steady probe did not finish");
-        final long elapsedMs = System.currentTimeMillis() - startedAt;
+                "the steady probe measurement did not finish");
         final long pssAfter = ProcessMetrics.pssKb();
         final long rssAfter = ProcessMetrics.rssKb();
         final long nativeHeapAfter = ProcessMetrics.nativeHeapAllocatedBytes();
@@ -662,6 +666,16 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         final long gcTimeAfter = ProcessMetrics.runtimeStatLong("art.gc.gc-time");
         final long allocatedAfter = ProcessMetrics.runtimeStatLong("art.gc.bytes-allocated");
         final long freedAfter = ProcessMetrics.runtimeStatLong("art.gc.bytes-freed");
+        final long elapsedMs = System.currentTimeMillis() - startedAt;
+        setProbeFlag(
+                host,
+                "globalThis.__creekSteadyEndCaptured = true;",
+                "creek-steady-end-captured.js");
+        waitForFlag(
+                host,
+                steadyPendingScript("globalThis.__creekSteadyDone !== true"),
+                60_000,
+                "the steady probe did not finish");
         Log.i(
                 TAG,
                 "NULL3D_CREEK_PROBE_MEMORY {"
@@ -693,6 +707,21 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                         + ProcessMetrics.delta(freedBefore, freedAfter)
                         + "}");
         Log.i(TAG, "NULL3D_CREEK_STEADY_PROBE_OK");
+    }
+
+    private static String steadyPendingScript(String pendingCheck) {
+        return "if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
+                + "if (globalThis.__creekSteadyError) throw new Error('CREEKERR: ' + globalThis.__creekSteadyError);\n"
+                + "if ("
+                + pendingCheck
+                + ") throw new Error('PENDING');";
+    }
+
+    private static void setProbeFlag(NativeHost host, String script, String name) {
+        final String error = host.runScript(script, name);
+        if (error != null) {
+            throw new IllegalStateException("the steady probe flag failed: " + error);
+        }
     }
 
     private void clearCaptureFiles() {

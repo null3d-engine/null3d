@@ -368,6 +368,76 @@ describe('native page bootstrap', () => {
 		expect(calls.filter((call) => call === 'context')).toHaveLength(0);
 	});
 
+	it('delivers an initial resize callback for every observation even without a view change', () => {
+		const queued: (() => void)[] = [];
+		let emitView: ((info: NativeViewInfo) => void) | undefined;
+		let view: NativeViewInfo = {
+			serial: 1,
+			viewToken: 88,
+			width: 400,
+			height: 300,
+			pixelRatio: 2,
+			insets: { top: 0, right: 0, bottom: 0, left: 0 },
+			orientation: 'landscape',
+			visible: true,
+			focused: true,
+		};
+		const { target } = install({}, {}, false, {
+			sceneCanvasToken: () => 88,
+			queueMicrotask: (callback: () => void) => {
+				queued.push(callback);
+			},
+			view: {
+				info: () => view,
+				viewToken: () => view.viewToken,
+				observe(_token: number, handler: (info: NativeViewInfo) => void) {
+					emitView = handler;
+					return () => {};
+				},
+			},
+		});
+		const document = target.document as {
+			createElement(tag: string): HostCanvasLike;
+		};
+		const canvas = document.createElement('canvas');
+		adoptSceneCanvas(canvas);
+		const Observer = target.ResizeObserver as new (
+			callback: (entries: readonly unknown[]) => void,
+		) => {
+			observe(target: Element, options?: unknown): void;
+			disconnect(): void;
+		};
+		const first: number[] = [];
+		const second: number[] = [];
+		const skipped: number[] = [];
+		const observer = new Observer((entries) => {
+			first.push((entries[0] as { contentRect: { width: number } }).contentRect.width);
+		});
+		observer.observe(canvas as unknown as Element);
+		expect(first).toEqual([]);
+		const other = new Observer((entries) => {
+			second.push((entries[0] as { contentRect: { width: number } }).contentRect.width);
+		});
+		other.observe(canvas as unknown as Element);
+		const dropped = new Observer((entries) => {
+			skipped.push((entries[0] as { contentRect: { width: number } }).contentRect.width);
+		});
+		dropped.observe(canvas as unknown as Element);
+		dropped.disconnect();
+		expect(first).toEqual([]);
+		expect(second).toEqual([]);
+		while (queued.length > 0) queued.shift()?.();
+		expect(first).toEqual([400]);
+		expect(second).toEqual([400]);
+		expect(skipped).toEqual([]);
+		view = { ...view, width: 200, height: 150, serial: 2 };
+		emitView?.(view);
+		expect(first).toEqual([400, 200]);
+		expect(second).toEqual([400, 200]);
+		observer.disconnect();
+		other.disconnect();
+	});
+
 	it('sizes the document canvas from the surface global in device pixels', () => {
 		const target: Record<string, unknown> = {};
 		const GLOBALS = globalThis as unknown as Record<string, unknown>;

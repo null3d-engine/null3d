@@ -404,8 +404,9 @@ plant loads. `CreekActivity` and `CiActivity` host their scene in `Null3dSceneVi
 starts the built sketch asynchronously with its boot asset as the start script, owns the label and
 overlay layers above the surface, forwards surface changes and pause and resume to the native host,
 remembers a pause or destroy that arrives before the host starts, refuses to restore a cleared
-surface, logs surface configuration failures, stops the sketch before closing the host off the UI
-thread on destroy, and reports start and stop results through the host bridge. The smoke app keeps
+surface, shows the view again when a surface returns after a resume without one, logs surface
+configuration failures, stops the sketch before closing the host off the UI thread on destroy, and
+reports start and stop results through the host bridge. The smoke app keeps
 `SceneSurfaceView` for its platform self-check. The generated
 sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
 `target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
@@ -575,8 +576,9 @@ metrics, document visibility changes, and observed input latency when the `input
 extra is on. It also logs `NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and
 work-done times from the page and native submit, present and event-processing timings from
 test-only host hooks, and `NULL3D_CREEK_PROBE_MEMORY` with PSS, RSS, native heap, GC count and
-time, and Java allocation and free deltas across the window. `CreekActivity` logs
-`NULL3D_CREEK_STEADY_PROBE_OK` when the probe finishes. The extras default off; shipped behavior,
+time, and Java allocation and free deltas across the window. The memory snapshots bracket only
+`engine.measure`, and the input probe drains events still pending when the measurement ends.
+`CreekActivity` logs `NULL3D_CREEK_STEADY_PROBE_OK` when the probe finishes. The extras default off; shipped behavior,
 the web build and its sizes do not change. `bun tools/native/build-host.ts` builds the host test binary, and
 `target/native-host/null3d-host --live platforms/android/live/src/main/assets` runs the built live
 sketch and boot scripts headlessly on the macOS headless Dawn Metal platform.
@@ -592,7 +594,7 @@ The Android platform provides:
   normalization and rejection of parent segments. Range reads need uncompressed assets; the smoke
   app marks its scripts `noCompress`.
 - an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
-  surface and stops frame callbacks while the core memory stays.
+  surface, stops frame callbacks and discards a posted frame callback while the core memory stays.
 - device facts from the app's display size, density, core count and Android version.
 
 These parts are stubs or open in this slice:
@@ -700,9 +702,9 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
 - View and lifecycle: `view` reports the scene canvas token's metrics through `info`, `viewToken`
   and `observe`. `lifecycle` reports visibility through `hidden` and `observe`. The native page
   bootstrap exposes these as document and canvas sizes, visibility and `devicePixelRatio`, and
-  `ResizeObserver` entries with CSS and device-pixel boxes. Host pause and resume send a `shown`
-  event before the first resumed frame. The sketch counts no time for the first frame after a
-  resume.
+  `ResizeObserver` entries with CSS and device-pixel boxes. Each observation receives an initial
+  callback asynchronously. Host pause and resume send a `shown` event before the first resumed
+  frame, and the first resumed frame counts no elapsed time.
 - App files: `readAsset` and `readAssetRange`. A path whose first segment is a URL scheme, such as
   `https:`, `data:`, `file:` or `javascript:`, throws an `Error` that names the URL before the
   platform is asked. A path with parent segments is rejected by the platform. Range reads need
@@ -1104,7 +1106,8 @@ The script installs the live APK unless `--no-install` is given. It runs the nat
 steady probes in alternating order. Each pair records the commit, APK hash, device, probe fields,
 memory deltas and replay profile.
 
-The run fails when the two canvases have different pixel or CSS sizes. The report gives the median
+The run fails when the two canvases have different pixel or CSS sizes or their size fields are
+missing. The report gives the median
 and mean native-to-web frame-time ratios and their standard deviation. It applies the 1.05 median
 rule as a development check only.
 

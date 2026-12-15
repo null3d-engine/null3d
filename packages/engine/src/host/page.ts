@@ -670,8 +670,30 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 			for (const observer of [...state.observers]) observer.deliver(canvas, entry);
 		};
 
+		const sizeFromCanvas = (canvas: HostCanvasLike): ViewSize | undefined => {
+			const cssWidth = canvas.clientWidth;
+			const cssHeight = canvas.clientHeight;
+			if (
+				!Number.isFinite(cssWidth) ||
+				!Number.isFinite(cssHeight) ||
+				cssWidth <= 0 ||
+				cssHeight <= 0
+			)
+				return undefined;
+			const ratio = viewportRatio > 0 ? viewportRatio : 1;
+			return {
+				cssWidth,
+				cssHeight,
+				pixelWidth: Math.max(1, Math.round(cssWidth * ratio)),
+				pixelHeight: Math.max(1, Math.round(cssHeight * ratio)),
+				ratio,
+			};
+		};
+
 		class NativeResizeObserver {
 			private readonly targets = new Set<HostCanvasLike>();
+			/** The initial observation queued for each target, invalidated by a newer observe or callback. */
+			private readonly initialPending = new Map<HostCanvasLike, symbol>();
 
 			constructor(private readonly callback: (entries: readonly NativeResizeEntry[]) => void) {
 				if (typeof callback !== 'function')
@@ -689,12 +711,20 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 					state = { observers: new Set(), started: false };
 					viewStates.set(canvas, state);
 				}
+				if (!state.started) {
+					state.started = true;
+					state.stop = host.view.observe(canvas, (info) => applyCanvasView(canvas, info));
+				}
 				state.observers.add(this);
-				if (state.started) return;
-				state.started = true;
-				const stop = host.view.observe(canvas, (info) => applyCanvasView(canvas, info));
-				if (state.observers.size === 0) stop();
-				else state.stop = stop;
+				const token = Symbol();
+				this.initialPending.set(canvas, token);
+				host.queueMicrotask(() => {
+					if (!this.targets.has(canvas)) return;
+					if (this.initialPending.get(canvas) !== token) return;
+					this.initialPending.delete(canvas);
+					const size = viewStates.get(canvas)?.last ?? sizeFromCanvas(canvas);
+					if (size !== undefined) this.callback([makeEntry(canvas, size)]);
+				});
 			}
 
 			unobserve(target: unknown): void {
@@ -707,9 +737,11 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 			disconnect(): void {
 				for (const canvas of this.targets) this.remove(canvas);
 				this.targets.clear();
+				this.initialPending.clear();
 			}
 
 			private remove(canvas: HostCanvasLike): void {
+				this.initialPending.delete(canvas);
 				if (!isNativeSceneCanvas(canvas)) return;
 				const state = viewStates.get(canvas);
 				if (state === undefined) return;
@@ -724,6 +756,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 
 			deliver(canvas: HostCanvasLike, entry: NativeResizeEntry): void {
 				if (!this.targets.has(canvas)) return;
+				this.initialPending.delete(canvas);
 				this.callback([entry]);
 			}
 		}

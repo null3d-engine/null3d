@@ -225,6 +225,7 @@ function checkComparable(nativeRun: NativeRun, webRun: WebRun): void {
 				cssWidth?: unknown;
 				cssHeight?: unknown;
 		  }
+		| null
 		| undefined;
 	const webCanvas = webRun.record.canvas as
 		| {
@@ -233,14 +234,32 @@ function checkComparable(nativeRun: NativeRun, webRun: WebRun): void {
 				cssWidth?: unknown;
 				cssHeight?: unknown;
 		  }
+		| null
 		| undefined;
-	if (view === undefined || webCanvas === undefined) return;
+	if (view === undefined || view === null || webCanvas === undefined || webCanvas === null) {
+		throw new Error(
+			'the size check needs the native view and web canvas fields; update the live app and web steady record',
+		);
+	}
 	const pairs: Array<[string, unknown, unknown]> = [
 		['canvas width', view.canvasWidth, webCanvas.width],
 		['canvas height', view.canvasHeight, webCanvas.height],
 		['CSS width', view.cssWidth, webCanvas.cssWidth],
 		['CSS height', view.cssHeight, webCanvas.cssHeight],
 	];
+	const unreadable = pairs.filter(
+		([, native, web]) =>
+			typeof native !== 'number' ||
+			!Number.isFinite(native) ||
+			typeof web !== 'number' ||
+			!Number.isFinite(web),
+	);
+	if (unreadable.length > 0) {
+		const detail = unreadable
+			.map(([name, native, web]) => `${name}: native ${String(native)} web ${String(web)}`)
+			.join(', ');
+		throw new Error(`the canvas size fields are missing or not numeric (${detail})`);
+	}
 	const mismatched = pairs.filter(([, native, web]) => native !== web);
 	if (mismatched.length > 0) {
 		const detail = mismatched

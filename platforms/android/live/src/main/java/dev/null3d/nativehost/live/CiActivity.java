@@ -180,6 +180,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
         if (width <= 0 || height <= 0) return;
         final Surface changed = holder.getSurface();
         if (changed == null) return;
+        boolean showView = false;
         synchronized (hostLock) {
             if (destroyed) return;
             surface = changed;
@@ -203,7 +204,8 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                 current.resume();
                 hostPaused = false;
             }
-            if (surfaceAttached) {
+            final boolean wasAttached = surfaceAttached;
+            if (wasAttached) {
                 if (!current.configureSurface(WIDTH, HEIGHT, false)) {
                     Log.w(TAG, "NULL3D_CI_CONFIGURE_FAIL width=" + WIDTH + " height=" + HEIGHT);
                     surfaceAttached = attachAndConfigureLocked(current, changed);
@@ -211,7 +213,9 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             } else {
                 surfaceAttached = attachAndConfigureLocked(current, changed);
             }
+            showView = !wasAttached && surfaceAttached;
         }
+        if (showView && sceneView != null) sceneView.onActivityResumed();
     }
 
     @Override

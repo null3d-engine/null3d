@@ -201,8 +201,7 @@
 				let count = 0;
 				for (let p = 0; p < pixelCount; p += stride) {
 					const i = p * 4;
-					luminance[count++] =
-						pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+					luminance[count++] = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
 				}
 				return {
 					width: frame.width,
@@ -256,7 +255,12 @@
 					const frame = await engine.captureFrame();
 					const sample = sampleFrame(frame);
 					probeFrames.set(String(name), sample);
-					return { frame: sample.frame, width: sample.width, height: sample.height, samples: sample.count };
+					return {
+						frame: sample.frame,
+						width: sample.width,
+						height: sample.height,
+						samples: sample.count,
+					};
 				},
 				compareFrames: (first, second) => {
 					const a = probeFrames.get(String(first));
@@ -619,7 +623,19 @@
 					maxMs: round(sorted[sorted.length - 1]),
 				};
 			};
+			const waitForProbeFlag = (name) =>
+				new Promise((resolve) => {
+					const deadline = hooks.now() + 2000;
+					const check = () => {
+						if (globalThis[name] === true || hooks.now() >= deadline) resolve();
+						else hooks.setTimeout(check, 5);
+					};
+					check();
+				});
 			globalThis.__creekSteadyStarted = false;
+			globalThis.__creekSteadyStartCaptured = false;
+			globalThis.__creekSteadyMeasured = false;
+			globalThis.__creekSteadyEndCaptured = false;
 			globalThis.__creekSteadyDone = false;
 			globalThis.__creekSteadyError = null;
 			const doc = typeof document === 'object' && document !== null ? document : null;
@@ -727,16 +743,19 @@
 					const delays = [];
 					let running = true;
 					let tickFrame = 0;
-					const unsubscribe = hooks.input.observeScene(token, () => {
-						if (running && pending.length < 4096) pending.push(hooks.now());
-					});
-					const tick = () => {
-						if (!running) return;
+					const flushPending = () => {
 						const now = hooks.now();
 						while (pending.length > 0) {
 							const at = pending.shift();
 							if (delays.length < 4096) delays.push(now - at);
 						}
+					};
+					const unsubscribe = hooks.input.observeScene(token, () => {
+						if (running && pending.length < 4096) pending.push(hooks.now());
+					});
+					const tick = () => {
+						if (!running) return;
+						flushPending();
 						tickFrame = hooks.requestFrame(tick);
 					};
 					tickFrame = hooks.requestFrame(tick);
@@ -745,6 +764,7 @@
 						running = false;
 						if (tickFrame) hooks.cancelFrame(tickFrame);
 						tickFrame = 0;
+						flushPending();
 						if (typeof unsubscribe === 'function') unsubscribe();
 					};
 				} catch (error) {
@@ -752,10 +772,13 @@
 					profileError = formatValue(error);
 				}
 			}
+			await waitForProbeFlag('__creekSteadyStartCaptured');
 			try {
 				const result = await engine.measure(seconds, { slowMs: 50 });
 				stopInputProbe();
 				stopInputProbe = () => {};
+				globalThis.__creekSteadyMeasured = true;
+				await waitForProbeFlag('__creekSteadyEndCaptured');
 				const nativeProfile =
 					hooks.gpu && typeof hooks.gpu.replayProfile === 'function'
 						? hooks.gpu.replayProfile()
@@ -764,6 +787,14 @@
 					typeof canvas.getBoundingClientRect === 'function'
 						? canvas.getBoundingClientRect()
 						: null;
+				let hostView = null;
+				if (hooks.view && typeof hooks.view.info === 'function') {
+					try {
+						hostView = hooks.view.info();
+					} catch (error) {
+						hostView = null;
+					}
+				}
 				const view = {
 					canvasWidth: canvas.width,
 					canvasHeight: canvas.height,
@@ -775,6 +806,8 @@
 					innerWidth: globalThis.innerWidth,
 					innerHeight: globalThis.innerHeight,
 					hidden: doc ? doc.hidden === true : null,
+					hostVisible: hostView ? hostView.visible === true : null,
+					hostFocused: hostView ? hostView.focused === true : null,
 				};
 				log(
 					'info',

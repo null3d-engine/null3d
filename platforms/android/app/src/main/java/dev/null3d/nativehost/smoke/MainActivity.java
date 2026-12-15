@@ -720,6 +720,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
             error = host.runPlatformSelfCheck();
             check(error == null, "the platform self check failed: " + error);
+            error = host.runPlatformPauseRaceCheck();
+            check(error == null, "the platform pause race check failed: " + error);
 
             host.pause();
             error = host.runScript(

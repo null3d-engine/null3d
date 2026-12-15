@@ -283,6 +283,11 @@ bool AndroidPlatform::frame_clock_paused() const {
 	return paused_.load(std::memory_order_acquire);
 }
 
+bool AndroidPlatform::frame_posted() const {
+	std::lock_guard<std::mutex> lock(frame_mutex_);
+	return frame_posted_;
+}
+
 void AndroidPlatform::WakeFrameThread() {
 	if (wake_fd_ < 0) return;
 	const uint64_t one = 1;
@@ -342,7 +347,9 @@ void AndroidPlatform::OnFrame(int64_t frame_time_nanos) {
 	{
 		std::lock_guard<std::mutex> lock(frame_mutex_);
 		frame_posted_ = false;
-		if (!paused_.load(std::memory_order_acquire)) callback = frame_callback_;
+		const bool stale = frame_posted_stale_;
+		frame_posted_stale_ = false;
+		if (!stale && !paused_.load(std::memory_order_acquire)) callback = frame_callback_;
 	}
 	if (callback) {
 		const int64_t delta = frame_time_nanos - last_frame_nanos_;
@@ -1217,6 +1224,7 @@ void AndroidPlatform::Pause() {
 	{
 		std::lock_guard<std::mutex> lock(frame_mutex_);
 		frame_requested_ = false;
+		if (frame_posted_) frame_posted_stale_ = true;
 	}
 	WakeFrameThread();
 }
