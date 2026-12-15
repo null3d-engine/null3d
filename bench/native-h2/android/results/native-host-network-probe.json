@@ -1,13 +1,13 @@
 {
-	"commit": "4d468b0c3b507d5e644e4fbc4c25a9905fd118e2",
+	"commit": "e84a3d45b5cde79f791d96b9c4fba7599595d59c",
 	"dirty": false,
 	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
 	"apkBytes": 149712348,
-	"apkSha256": "e4185e9dad641ab04c9efb7433e1ff46794a7411ca828c5cf61e7e9eda3f01a0",
+	"apkSha256": "dd5b8d03b75fda5f8913e03f139dd17a0f319820f8a91b91de73b4c8b1587fff",
 	"serial": "emulator-5584",
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 20:54:07.066 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE_OK {\"get\":true,\"head\":true,\"range\":true,\"redirects\":true,\"cancellation\":true,\"limits\":true,\"tls\":true,\"cleartext\":true,\"validation\":true,\"concurrency\":true}",
-	"log": "--------- beginning of main\n12-15 20:54:06.350 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check get\n12-15 20:54:06.355 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check head\n12-15 20:54:06.360 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check range\n12-15 20:54:06.425 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check redirects\n12-15 20:54:06.903 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check cancellation\n12-15 20:54:07.037 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check limits\n12-15 20:54:07.054 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check tls\n12-15 20:54:07.055 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check cleartext\n12-15 20:54:07.060 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check validation\n12-15 20:54:07.066 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE check concurrency\n12-15 20:54:07.066 18549 18574 I null3d  : [info] NULL3D_NETWORK_PROBE_OK {\"get\":true,\"head\":true,\"range\":true,\"redirects\":true,\"cancellation\":true,\"limits\":true,\"tls\":true,\"cleartext\":true,\"validation\":true,\"concurrency\":true}"
+	"result": "12-15 20:55:41.662 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE_OK {\"get\":true,\"head\":true,\"range\":true,\"redirects\":true,\"cancellation\":true,\"limits\":true,\"tls\":true,\"cleartext\":true,\"validation\":true,\"concurrency\":true}",
+	"log": "--------- beginning of main\n12-15 20:55:40.978 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check get\n12-15 20:55:40.982 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check head\n12-15 20:55:40.989 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check range\n12-15 20:55:41.050 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check redirects\n12-15 20:55:41.529 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check cancellation\n12-15 20:55:41.647 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check limits\n12-15 20:55:41.657 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check tls\n12-15 20:55:41.657 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check cleartext\n12-15 20:55:41.658 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check validation\n12-15 20:55:41.662 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE check concurrency\n12-15 20:55:41.662 18654 18678 I null3d  : [info] NULL3D_NETWORK_PROBE_OK {\"get\":true,\"head\":true,\"range\":true,\"redirects\":true,\"cancellation\":true,\"limits\":true,\"tls\":true,\"cleartext\":true,\"validation\":true,\"concurrency\":true}"
 }
