@@ -10,6 +10,7 @@
 // bytes after them. Smooth tables predict well, so the differences are small and compress to less
 // than half.
 
+import { areaLightTablesUrl } from '../host/services/assets';
 import type { CoreMemory } from './memory';
 
 /** Entries along each side of each table. */
@@ -20,7 +21,7 @@ export const AREA_TABLE_CHANNELS = 6;
 export const AREA_TABLE_HALVES = 2 * 4 * AREA_TABLE_SIZE * AREA_TABLE_SIZE;
 
 /** The file, which bundlers ship beside the engine's code. */
-const TABLES_URL = new URL('../../vendor/ltc/area-light-tables.bin', import.meta.url);
+const TABLES_URL = areaLightTablesUrl;
 
 /**
  * Decodes the unpacked file `bytes` into the texels of the core's two layers, four half floats

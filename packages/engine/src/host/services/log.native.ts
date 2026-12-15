@@ -1,6 +1,7 @@
 // The log host service, native side. Calls format their arguments as text, map stack locations
 // through the build's source maps and pass them to the JavaScriptCore host's log hook.
 
+import { emitLog } from '../log-sink.ts';
 import { requireNativeHostHooks } from '../native-hooks.ts';
 import { mapHookLogs, remapperFor } from '../source-map-hooks.ts';
 import type { HostLogLevel } from '../types.ts';
@@ -21,6 +22,7 @@ function formatLogArg(value: unknown): string {
 }
 
 export function log(level: HostLogLevel, ...args: unknown[]): void {
+	if (emitLog(level, args)) return;
 	const hooks = requireNativeHostHooks();
 	const message = args.map(formatLogArg).join(' ');
 	if (mapHookLogs(hooks)) hooks.log(level, message);

@@ -33,6 +33,14 @@ import {
 	setTimeout,
 } from '../host/services/timers';
 import { url as hostUrl, locationHref } from '../host/services/url';
+import {
+	renderWorker as createRenderWorker,
+	sketchWorker as createSketchWorker,
+	gltfWorker,
+	jobWorker,
+	panoramaWorker,
+	taskWorker,
+} from '../host/services/workers';
 import type { HostCanvasLike } from '../host/types';
 import {
 	maxTargetFps,
@@ -2210,36 +2218,9 @@ export function startJobWorker(
 	}
 }
 
-/** Constructs job worker `index`, in the form that bundlers read. */
+/** Constructs job worker `index`. */
 function newJobWorker(index: number): Worker {
-	return new Worker(new URL('../workers/job-worker.ts', import.meta.url), {
-		type: 'module',
-		name: `null3d-job-${index}`,
-	});
-}
-
-/** Constructs the page's glTF worker, in the form that bundlers read. */
-function newGltfWorker(): Worker {
-	return new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-gltf',
-	});
-}
-
-/** Constructs the page's panorama worker, in the form that bundlers read. */
-function newPanoramaWorker(): Worker {
-	return new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-panorama',
-	});
-}
-
-/** Constructs the page's task worker, in the form that bundlers read. */
-function newTaskWorker(): Worker {
-	return new Worker(new URL('../workers/task-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-tasks',
-	});
+	return jobWorker(`null3d-job-${index}`);
 }
 
 /**
@@ -2292,24 +2273,10 @@ function startWorkers(
 			: undefined;
 	try {
 		const sketchStart = sketchWorker
-			? (keptBefore('sketch') ??
-				kept(
-					() =>
-						new Worker(new URL('../workers/sketch-worker.ts', import.meta.url), {
-							type: 'module',
-							name: 'null3d-sketch',
-						}),
-				))
+			? (keptBefore('sketch') ?? kept(() => createSketchWorker()))
 			: undefined;
 		const renderStart = renderWorker
-			? (keptBefore('render') ??
-				kept(
-					() =>
-						new Worker(new URL('../workers/render-worker.ts', import.meta.url), {
-							type: 'module',
-							name: 'null3d-render',
-						}),
-				))
+			? (keptBefore('render') ?? kept(() => createRenderWorker()))
 			: undefined;
 		const sketch = sketchStart
 			? new EngineWorker(
@@ -3021,7 +2988,7 @@ async function startEngine(
 			gltfHelper?.terminate();
 			gltfHelper = undefined;
 			startSharedWorker(
-				newGltfWorker,
+				gltfWorker,
 				'gltf-port',
 				(message) => ({ type: 'gltf-failed', message }),
 				(worker) => {
@@ -3036,7 +3003,7 @@ async function startEngine(
 			panoramaHelper?.terminate();
 			panoramaHelper = undefined;
 			startSharedWorker(
-				newPanoramaWorker,
+				panoramaWorker,
 				'panorama-port',
 				(message) => ({ type: 'panorama-failed', message }),
 				(worker) => {
@@ -3051,7 +3018,7 @@ async function startEngine(
 			taskHelper?.terminate();
 			taskHelper = undefined;
 			startSharedWorker(
-				newTaskWorker,
+				taskWorker,
 				'task-port',
 				(message) => ({ type: 'task-failed', message }),
 				(worker) => {

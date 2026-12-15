@@ -1,9 +1,11 @@
 // The log host service, web side. Each call reaches the matching browser console method at call
 // time, so a test or tool that replaces console is seen.
 
+import { emitLog } from '../log-sink.ts';
 import type { HostLogLevel } from '../types.ts';
 
 export function log(level: HostLogLevel, ...args: unknown[]): void {
+	if (emitLog(level, args)) return;
 	const method = globalThis.console[level] ?? globalThis.console.log;
 	(method as (...values: unknown[]) => void).apply(globalThis.console, args);
 }

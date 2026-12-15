@@ -12,6 +12,7 @@
 // class.
 
 import type { EngineError } from '../errors/engine-error';
+import { panoramaWorker } from '../host/services/workers';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
 import type { PanoramaAnswer, PanoramaRequest } from '../workers/panorama-worker';
@@ -90,14 +91,7 @@ class Reader {
 			self.postMessage({ type: 'panorama-worker' } satisfies WorkerReply);
 			return;
 		}
-		const worker = spawnWorker(
-			() =>
-				new Worker(new URL('../workers/panorama-worker.ts', import.meta.url), {
-					type: 'module',
-					name: 'null3d-panorama',
-				}),
-			error,
-		);
+		const worker = spawnWorker(() => panoramaWorker(), error);
 		this.worker = worker;
 		watchWorkerError(worker, (message) => this.fail(message || 'its script did not load'));
 		const channel = new MessageChannel();
