@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -135,6 +136,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         boolean shown;
         int kind;
         float[] pixelMatrix;
+        final float[] pixelMatrixBuffer = new float[9];
+        final Matrix animationMatrix = new Matrix();
         float depth;
         int depthRank;
 
@@ -196,7 +199,17 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private final Map<String, ActiveLabelBinding> bindingsById = new HashMap<>();
     private final IdentityHashMap<View, ActiveLabelBinding> bindingsByView =
             new IdentityHashMap<>();
-    private final Map<Integer, LabelSnapshot.Record> recordsByHandle = new HashMap<>();
+    private final ArrayList<ActiveLabelBinding> bindingList = new ArrayList<>();
+    private static final int RECORD_TABLE_SIZE = 2048;
+    private static final int RECORD_TABLE_MASK = RECORD_TABLE_SIZE - 1;
+    private final int[] recordTableStamps = new int[RECORD_TABLE_SIZE];
+    private final int[] recordTableKeys = new int[RECORD_TABLE_SIZE];
+    private final int[] recordTableValues = new int[RECORD_TABLE_SIZE];
+    private int recordTableGeneration;
+    private final LabelSnapshot.Reader labelFrameReader = new LabelSnapshot.Reader();
+    private final ActiveLabelBinding[] visible3dBindings =
+            new ActiveLabelBinding[MAX_LABEL_BINDINGS];
+    private final float[] translationScratch = new float[2];
     private final Object labelFrameLock = new Object();
 
     private NativeHost host;
@@ -208,8 +221,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private int bindingOrder;
     private int lastAppliedEpoch;
     private boolean hasAppliedFrame;
-    private int lastAppliedFrame;
-    private LabelSnapshot.Snapshot lastLabelSnapshot;
+    int lastAppliedFrame;
+    private boolean lastLabelValid;
     private boolean labelApplyScheduled;
     private int pendingLabelViewToken;
     private int pendingLabelBindingEpoch;
@@ -221,6 +234,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         labelFrameCallbackScheduled = false;
         applyPendingLabelFrame();
     };
+    private final Runnable scheduleLabelFrameApplyRunnable = this::scheduleLabelFrameApply;
     private int sketchState = SKETCH_IDLE;
     private boolean scriptContextFresh = true;
     private int currentStartToken;
@@ -571,6 +585,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (replacing != null) {
             if (bindingsById.get(id) == replacing) bindingsById.remove(id);
             bindingsByHandle.remove(replacing.handle);
+            bindingList.remove(replacing);
             final View oldView = replacing.view();
             if (oldView != null && bindingsByView.get(oldView) == replacing) {
                 bindingsByView.remove(oldView);
@@ -584,6 +599,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         bindingsByHandle.put(handle, binding);
         bindingsById.put(id, binding);
         bindingsByView.put(view, binding);
+        bindingList.add(binding);
         labelLayer.addLabel(view, existingParams, binding);
         binding.hide();
         boolean accepted;
@@ -597,6 +613,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             bindingsByHandle.remove(handle);
             if (bindingsById.get(id) == binding) bindingsById.remove(id);
             if (bindingsByView.get(view) == binding) bindingsByView.remove(view);
+            bindingList.remove(binding);
             binding.detach();
             logOnce(
                     "label:bind:" + id,
@@ -610,6 +627,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         final ActiveLabelBinding binding = bindingsByHandle.remove(handle);
         if (binding == null) return;
         if (bindingsById.get(binding.id) == binding) bindingsById.remove(binding.id);
+        bindingList.remove(binding);
         final View view = binding.view();
         if (view != null && bindingsByView.get(view) == binding) bindingsByView.remove(view);
         binding.detach();
@@ -636,11 +654,13 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         final boolean hadBindings = !bindingsByHandle.isEmpty();
         final int token = viewToken();
         if (hadBindings) {
-            final List<ActiveLabelBinding> all = new ArrayList<>(bindingsByHandle.values());
+            for (int index = 0; index < bindingList.size(); index++) {
+                bindingList.get(index).detach();
+            }
             bindingsByHandle.clear();
             bindingsById.clear();
             bindingsByView.clear();
-            for (ActiveLabelBinding binding : all) binding.detach();
+            bindingList.clear();
             bindingEpoch++;
             if (notifyJs && current != null && token > 0) {
                 try {
@@ -649,20 +669,21 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                 }
             }
         }
-        recordsByHandle.clear();
         lastAppliedEpoch = 0;
         hasAppliedFrame = false;
         lastAppliedFrame = 0;
-        lastLabelSnapshot = null;
+        lastLabelValid = false;
     }
 
     private void clearLabelsLocally() {
         if (!bindingsByHandle.isEmpty()) {
-            final List<ActiveLabelBinding> all = new ArrayList<>(bindingsByHandle.values());
+            for (int index = 0; index < bindingList.size(); index++) {
+                bindingList.get(index).detach();
+            }
             bindingsByHandle.clear();
             bindingsById.clear();
             bindingsByView.clear();
-            for (ActiveLabelBinding binding : all) binding.detach();
+            bindingList.clear();
             bindingEpoch++;
         }
         if (labelFrameCallbackScheduled) {
@@ -676,11 +697,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             pendingLabelBytes = null;
         }
         if (hadPendingFrame) recordLabelSnapshotsDropped(1);
-        recordsByHandle.clear();
         lastAppliedEpoch = 0;
         hasAppliedFrame = false;
         lastAppliedFrame = 0;
-        lastLabelSnapshot = null;
+        lastLabelValid = false;
     }
 
     /**
@@ -763,7 +783,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             }
         }
         if (replaced) recordLabelSnapshotsDropped(1);
-        if (schedule) main.post(this::scheduleLabelFrameApply);
+        if (schedule) main.post(scheduleLabelFrameApplyRunnable);
     }
 
     @Override
@@ -831,9 +851,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         });
     }
 
-    /** The last parsed label snapshot, for label-sink tests and the next presentation step. */
+    /** A copy of the last parsed label snapshot, for label-sink tests. */
     LabelSnapshot.Snapshot lastLabelSnapshot() {
-        return lastLabelSnapshot;
+        if (!lastLabelValid) return null;
+        return LabelSnapshot.fromReader(labelFrameReader);
     }
 
     /** The scene surface beneath the label and overlay layers. */
@@ -963,15 +984,15 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             recordLabelStaleDropped(1);
             return;
         }
-        final LabelSnapshot.Snapshot snapshot;
         try {
-            snapshot = LabelSnapshot.parse(bytes);
-            if (snapshot.header.viewToken != token
-                    || snapshot.header.presentedFrame != presentedFrame
-                    || snapshot.header.bindingEpoch != bindingEpoch) {
+            labelFrameReader.parse(bytes);
+            if (labelFrameReader.viewToken != token
+                    || labelFrameReader.presentedFrame != presentedFrame
+                    || labelFrameReader.bindingEpoch != bindingEpoch) {
                 throw new IllegalArgumentException("label frame header does not match its arguments");
             }
         } catch (IllegalArgumentException error) {
+            lastLabelValid = false;
             final NativeHost current = host;
             if (current != null) {
                 try {
@@ -985,103 +1006,186 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             return;
         }
         if (token != viewToken() || viewToken() == 0) {
+            lastLabelValid = false;
             recordLabelStaleDropped(1);
             return;
         }
-        lastLabelSnapshot = snapshot;
-        applyLabelSnapshot(snapshot);
+        lastLabelValid = true;
+        applyParsedLabelSnapshot(labelFrameReader);
     }
 
-    private void applyLabelSnapshot(LabelSnapshot.Snapshot snapshot) {
-        if (snapshot.header.bindingEpoch < lastAppliedEpoch) {
+    void applyParsedLabelSnapshot(LabelSnapshot.Reader snapshot) {
+        if (snapshot.bindingEpoch < lastAppliedEpoch) {
             recordLabelStaleDropped(1);
             return;
         }
         if (hasAppliedFrame
-                && !LabelTransform.frameAfter(
-                        snapshot.header.presentedFrame, lastAppliedFrame)) {
+                && !LabelTransform.frameAfter(snapshot.presentedFrame, lastAppliedFrame)) {
             recordLabelStaleDropped(1);
             return;
         }
-        lastAppliedEpoch = snapshot.header.bindingEpoch;
-        lastAppliedFrame = snapshot.header.presentedFrame;
+        lastAppliedEpoch = snapshot.bindingEpoch;
+        lastAppliedFrame = snapshot.presentedFrame;
         hasAppliedFrame = true;
-        recordsByHandle.clear();
-        for (LabelSnapshot.Record record : snapshot.records) {
-            recordsByHandle.put(record.handle, record);
-        }
+        indexRecords(snapshot);
+        int visible3dCount = 0;
         final NativeHost current = host;
         final float density = current == null ? 1f : current.devicePixelRatio();
-        final float safeDensity =
-                density > 0f && Float.isFinite(density) ? density : 1f;
-        List<ActiveLabelBinding> visible3d = null;
-        for (ActiveLabelBinding binding : bindingsByHandle.values()) {
+        final float safeDensity = density > 0f && Float.isFinite(density) ? density : 1f;
+        for (int bindingIndex = 0; bindingIndex < bindingList.size(); bindingIndex++) {
+            final ActiveLabelBinding binding = bindingList.get(bindingIndex);
             final View view = binding.view();
             if (view == null) continue;
-            if (binding.epoch > snapshot.header.bindingEpoch) continue;
-            final LabelSnapshot.Record record = recordsByHandle.get(binding.handle);
-            if (record == null || !record.shown()) {
+            if (binding.epoch > snapshot.bindingEpoch) continue;
+            final int recordIndex = recordIndex(snapshot, binding.handle);
+            if (recordIndex < 0) {
                 binding.hide();
                 continue;
             }
-            if (record.kind == LabelSnapshot.KIND_SCREEN) {
-                final float[] translation = LabelTransform.screenTranslation(
-                        record.x, record.y, safeDensity, view.getWidth(), view.getHeight());
+            final int kind = snapshot.kinds[recordIndex] & 0xff;
+            final int flags = snapshot.flags[recordIndex] & 0xff;
+            final boolean shown = kind != LabelSnapshot.KIND_HIDDEN
+                    && (flags & LabelSnapshot.FLAG_SHOWN) != 0;
+            if (!shown) {
+                binding.hide();
+                continue;
+            }
+            if (kind == LabelSnapshot.KIND_SCREEN) {
+                LabelTransform.screenTranslation(
+                        snapshot.xs[recordIndex],
+                        snapshot.ys[recordIndex],
+                        safeDensity,
+                        view.getWidth(),
+                        view.getHeight(),
+                        translationScratch);
                 view.setAnimationMatrix(null);
-                view.setTranslationX(translation[0] - view.getLeft());
-                view.setTranslationY(translation[1] - view.getTop());
+                view.setTranslationX(translationScratch[0] - view.getLeft());
+                view.setTranslationY(translationScratch[1] - view.getTop());
                 view.setTranslationZ(0f);
                 view.setVisibility(VISIBLE);
                 binding.shown = true;
-                binding.kind = record.kind;
+                binding.kind = kind;
                 binding.pixelMatrix = null;
                 binding.depth = 0f;
                 binding.depthRank = 0;
                 continue;
             }
-            if (record.kind == LabelSnapshot.KIND_3D) {
+            if (kind == LabelSnapshot.KIND_3D) {
+                final int matrixOffset = recordIndex * 9;
                 final float widthCss = view.getWidth() / safeDensity;
                 final float heightCss = view.getHeight() / safeDensity;
-                if (LabelTransform.crossesBehind(record.matrix, widthCss, heightCss)) {
+                if (LabelTransform.crossesBehind(
+                        snapshot.matrices, matrixOffset, widthCss, heightCss)) {
                     binding.hide();
                     recordLabelCrossingHidden(1);
                     continue;
                 }
-                final float[] pixelMatrix = LabelTransform.pixelHomography(
-                        record.matrix, view.getWidth(), view.getHeight(), safeDensity);
-                if (pixelMatrix == null) {
+                if (!LabelTransform.pixelHomography(
+                        snapshot.matrices,
+                        matrixOffset,
+                        view.getWidth(),
+                        view.getHeight(),
+                        safeDensity,
+                        binding.pixelMatrixBuffer)) {
                     binding.hide();
                     continue;
                 }
-                final Matrix matrix = new Matrix();
-                matrix.setValues(pixelMatrix);
+                binding.animationMatrix.setValues(binding.pixelMatrixBuffer);
                 view.setVisibility(VISIBLE);
                 view.setTranslationX(0f);
                 view.setTranslationY(0f);
-                view.setAnimationMatrix(matrix);
+                view.setAnimationMatrix(binding.animationMatrix);
                 binding.shown = true;
-                binding.kind = record.kind;
-                binding.pixelMatrix = pixelMatrix;
-                binding.depth = record.matrix[8];
+                binding.kind = kind;
+                binding.pixelMatrix = binding.pixelMatrixBuffer;
+                binding.depth = snapshot.matrices[matrixOffset + 8];
                 binding.depthRank = 0;
-                if (visible3d == null) visible3d = new ArrayList<>();
-                visible3d.add(binding);
+                visible3dBindings[visible3dCount++] = binding;
                 continue;
             }
             binding.hide();
         }
-        if (visible3d != null) {
-            visible3d.sort((left, right) ->
-                    LabelTransform.compareDepth(left.depth, left.order, right.depth, right.order));
-            final int count = visible3d.size();
-            for (int index = 0; index < count; index++) {
-                final ActiveLabelBinding binding = visible3d.get(index);
-                final int rank = count - index;
+        if (visible3dCount > 0) {
+            sortVisible3dBindings(visible3dBindings, visible3dCount);
+            for (int index = 0; index < visible3dCount; index++) {
+                final ActiveLabelBinding binding = visible3dBindings[index];
+                final int rank = visible3dCount - index;
                 if (binding.depthRank == rank) continue;
                 binding.depthRank = rank;
                 final View view = binding.view();
                 if (view != null) view.setTranslationZ((float) rank);
             }
+        }
+    }
+
+    private void indexRecords(LabelSnapshot.Reader snapshot) {
+        int generation = recordTableGeneration + 1;
+        if (generation == 0) {
+            Arrays.fill(recordTableStamps, 0);
+            generation = 1;
+        }
+        recordTableGeneration = generation;
+        for (int index = 0; index < snapshot.recordCount; index++) {
+            final int handle = snapshot.handles[index];
+            int slot = mixRecordHandle(handle) & RECORD_TABLE_MASK;
+            while (recordTableStamps[slot] == generation
+                    && recordTableKeys[slot] != handle) {
+                slot = (slot + 1) & RECORD_TABLE_MASK;
+            }
+            recordTableStamps[slot] = generation;
+            recordTableKeys[slot] = handle;
+            recordTableValues[slot] = index;
+        }
+    }
+
+    private int recordIndex(LabelSnapshot.Reader snapshot, int handle) {
+        final int generation = recordTableGeneration;
+        int slot = mixRecordHandle(handle) & RECORD_TABLE_MASK;
+        while (recordTableStamps[slot] == generation) {
+            if (recordTableKeys[slot] == handle) return recordTableValues[slot];
+            slot = (slot + 1) & RECORD_TABLE_MASK;
+        }
+        return -1;
+    }
+
+    private static int mixRecordHandle(int value) {
+        value ^= value >>> 16;
+        value *= 0x7feb352d;
+        value ^= value >>> 15;
+        return value;
+    }
+
+    private static int compareVisible3d(ActiveLabelBinding left, ActiveLabelBinding right) {
+        return LabelTransform.compareDepth(left.depth, left.order, right.depth, right.order);
+    }
+
+    private static void sortVisible3dBindings(ActiveLabelBinding[] items, int count) {
+        for (int index = (count >>> 1) - 1; index >= 0; index--) {
+            siftDown(items, index, count);
+        }
+        for (int end = count - 1; end > 0; end--) {
+            final ActiveLabelBinding swap = items[0];
+            items[0] = items[end];
+            items[end] = swap;
+            siftDown(items, 0, end);
+        }
+    }
+
+    private static void siftDown(ActiveLabelBinding[] items, int root, int count) {
+        for (;;) {
+            final int left = (root << 1) + 1;
+            if (left >= count) return;
+            int largest = root;
+            if (compareVisible3d(items[largest], items[left]) < 0) largest = left;
+            final int right = left + 1;
+            if (right < count && compareVisible3d(items[largest], items[right]) < 0) {
+                largest = right;
+            }
+            if (largest == root) return;
+            final ActiveLabelBinding swap = items[root];
+            items[root] = items[largest];
+            items[largest] = swap;
+            root = largest;
         }
     }
 

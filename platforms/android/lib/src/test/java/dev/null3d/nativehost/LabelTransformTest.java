@@ -35,6 +35,23 @@ public final class LabelTransformTest {
     }
 
     @Test
+    public void offsetOverloadsMatchTheDirectTransforms() {
+        final float[] flat = new float[11];
+        System.arraycopy(FIXTURE_MATRIX, 0, flat, 2, 9);
+        final float[] direct = LabelTransform.pixelHomography(FIXTURE_MATRIX, 80, 40, 2f);
+        final float[] written = new float[9];
+        assertTrue(LabelTransform.pixelHomography(flat, 2, 80, 40, 2f, written));
+        for (int i = 0; i < 9; i++) assertEquals(direct[i], written[i], 0f);
+        assertEquals(
+                LabelTransform.crossesBehind(FIXTURE_MATRIX, 100f, 40f),
+                LabelTransform.crossesBehind(flat, 2, 100f, 40f));
+        final float[] translation = new float[2];
+        LabelTransform.screenTranslation(10f, 20f, 0f, 0, 0, translation);
+        assertEquals(10f, translation[0], 0f);
+        assertEquals(20f, translation[1], 0f);
+    }
+
+    @Test
     public void convertsTheFixtureHomographyToPixelSpace() {
         final float[] px = LabelTransform.pixelHomography(FIXTURE_MATRIX, 80, 40, 2f);
         final float[] points = {0f, 0f, 80f, 0f, 0f, 40f, 80f, 40f, 40f, 20f};
