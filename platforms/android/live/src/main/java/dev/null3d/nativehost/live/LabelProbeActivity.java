@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Drives Null3dSceneView on a device through the production host UI bridge: label binding,
  * coalesced full-state snapshots, crossing hiding, depth order, touchable labels including two
- * simultaneous label pointers, stale frames,
+ * simultaneous label pointers and a label hidden mid-gesture, stale frames,
  * clearing, binding capacity, the internal stop hook and the asynchronous start/stop state machine.
  * Logs NULL3D_LABEL_PROBE_OK or NULL3D_LABEL_PROBE_FAIL.
  */
@@ -57,6 +57,7 @@ public final class LabelProbeActivity extends Activity {
     private final AtomicBoolean threeDMoved = new AtomicBoolean();
     private final AtomicBoolean touchSawForeignPointer = new AtomicBoolean();
     private final AtomicBoolean threeDSawForeignPointer = new AtomicBoolean();
+    private final AtomicBoolean touchCancelled = new AtomicBoolean();
     private boolean finished;
 
     @Override
@@ -218,6 +219,9 @@ public final class LabelProbeActivity extends Activity {
                         }
                         if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
                             touchMoved.set(true);
+                        }
+                        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                            touchCancelled.set(true);
                         }
                         for (int index = 0; index < event.getPointerCount(); index++) {
                             if (event.getPointerId(index) == 1) {
@@ -521,6 +525,43 @@ public final class LabelProbeActivity extends Activity {
                     "two label pointers did not move both touchable labels");
             check(!touchSawForeignPointer.get() && !threeDSawForeignPointer.get(),
                     "a touchable label received another label's pointer");
+            touched.set(false);
+            touchCancelled.set(false);
+            final long hideDownTime = android.os.SystemClock.uptimeMillis();
+            final MotionEvent hideDown =
+                    MotionEvent.obtain(
+                            hideDownTime,
+                            hideDownTime,
+                            MotionEvent.ACTION_DOWN,
+                            touchX,
+                            touchY,
+                            0);
+            scene.dispatchTouchEvent(hideDown);
+            hideDown.recycle();
+            check(touched.get(), "the hidden-target test did not press the label");
+            touchView.setVisibility(View.INVISIBLE);
+            final MotionEvent hideMove =
+                    MotionEvent.obtain(
+                            hideDownTime,
+                            hideDownTime + 5,
+                            MotionEvent.ACTION_MOVE,
+                            touchX + 3f,
+                            touchY + 2f,
+                            0);
+            scene.dispatchTouchEvent(hideMove);
+            hideMove.recycle();
+            check(touchCancelled.get(), "a label hidden mid-gesture did not receive cancel");
+            final MotionEvent hideUp =
+                    MotionEvent.obtain(
+                            hideDownTime,
+                            hideDownTime + 10,
+                            MotionEvent.ACTION_UP,
+                            touchX + 3f,
+                            touchY + 2f,
+                            0);
+            scene.dispatchTouchEvent(hideUp);
+            hideUp.recycle();
+            touchView.setVisibility(View.VISIBLE);
             final String statsError =
                     host.runScript(
                             "if ((__null3dHost.ui.stats().labelSnapshotsDropped "

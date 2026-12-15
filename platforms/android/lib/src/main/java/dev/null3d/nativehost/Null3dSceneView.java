@@ -1426,7 +1426,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         }
 
         void removeLabel(View view) {
-            pointerOwners.releaseTarget(view);
+            final List<Integer> owned = pointerOwners.releaseTarget(view);
+            cancelTarget(view, owned);
             owners.remove(view);
             removeView(view);
         }
@@ -1478,6 +1479,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             if (downAction) {
                 downTarget = findLabelAt(event.getX(actionIndex), event.getY(actionIndex));
             }
+            final LinkedHashMap<View, ArrayList<Integer>> cancelled = new LinkedHashMap<>();
             for (int index = 0; index < pointerCount; index++) {
                 final int pointerId = event.getPointerId(index);
                 final View target;
@@ -1490,6 +1492,12 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                 if (!ownsUsableTarget(target)) {
                     // A label that left the gesture is cancelled, never reassigned to the scene.
                     pointerOwners.release(pointerId);
+                    ArrayList<Integer> ids = cancelled.get(target);
+                    if (ids == null) {
+                        ids = new ArrayList<>();
+                        cancelled.put(target, ids);
+                    }
+                    ids.add(pointerId);
                     continue;
                 }
                 ArrayList<Integer> indices = groups.get(target);
@@ -1498,6 +1506,9 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                     groups.put(target, indices);
                 }
                 indices.add(index);
+            }
+            for (Map.Entry<View, ArrayList<Integer>> entry : cancelled.entrySet()) {
+                cancelTarget(entry.getKey(), entry.getValue());
             }
             if (action == MotionEvent.ACTION_CANCEL) {
                 for (Map.Entry<View, ArrayList<Integer>> group : groups.entrySet()) {
@@ -1561,6 +1572,33 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             pointerOwners.clear();
         }
 
+        private void cancelTarget(View target, List<Integer> pointerIds) {
+            if (target == null || pointerIds == null || pointerIds.isEmpty()) return;
+            final ActiveLabelBinding binding = owners.get(target);
+            if (binding == null) return;
+            final MotionEvent cancel = TouchSubset.cancel(pointerIds);
+            if (cancel == null) return;
+            try {
+                transformForLabel(cancel, binding, target);
+                target.dispatchTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
+        }
+
+        private void transformForLabel(
+                MotionEvent copy, ActiveLabelBinding binding, View target) {
+            copy.offsetLocation(getScrollX() - target.getLeft(), getScrollY() - target.getTop());
+            if (binding.kind == LabelSnapshot.KIND_3D && binding.pixelMatrix != null) {
+                final Matrix matrix = new Matrix();
+                matrix.setValues(binding.pixelMatrix);
+                final Matrix inverse = new Matrix();
+                if (matrix.invert(inverse)) copy.transform(inverse);
+            } else {
+                copy.offsetLocation(-target.getTranslationX(), -target.getTranslationY());
+            }
+        }
+
         private boolean dispatchSubset(
                 MotionEvent event,
                 View target,
@@ -1581,15 +1619,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                                 event.getActionMasked(),
                                 ownedBefore);
             }
-            copy.offsetLocation(getScrollX() - target.getLeft(), getScrollY() - target.getTop());
-            if (binding.kind == LabelSnapshot.KIND_3D && binding.pixelMatrix != null) {
-                final Matrix matrix = new Matrix();
-                matrix.setValues(binding.pixelMatrix);
-                final Matrix inverse = new Matrix();
-                if (matrix.invert(inverse)) copy.transform(inverse);
-            } else {
-                copy.offsetLocation(-target.getTranslationX(), -target.getTranslationY());
-            }
+            transformForLabel(copy, binding, target);
             try {
                 return target.dispatchTouchEvent(copy);
             } finally {
@@ -1681,6 +1711,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                 downTarget =
                         findTouchableChild(event.getX(actionIndex), event.getY(actionIndex));
             }
+            final LinkedHashMap<View, ArrayList<Integer>> cancelled = new LinkedHashMap<>();
             for (int index = 0; index < pointerCount; index++) {
                 final int pointerId = event.getPointerId(index);
                 final View target;
@@ -1693,6 +1724,12 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                 if (!ownsUsableTarget(target)) {
                     // An overlay view that left the gesture is cancelled, never reassigned.
                     pointerOwners.release(pointerId);
+                    ArrayList<Integer> ids = cancelled.get(target);
+                    if (ids == null) {
+                        ids = new ArrayList<>();
+                        cancelled.put(target, ids);
+                    }
+                    ids.add(pointerId);
                     continue;
                 }
                 ArrayList<Integer> indices = groups.get(target);
@@ -1701,6 +1738,9 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                     groups.put(target, indices);
                 }
                 indices.add(index);
+            }
+            for (Map.Entry<View, ArrayList<Integer>> entry : cancelled.entrySet()) {
+                cancelTarget(entry.getKey(), entry.getValue());
             }
             if (action == MotionEvent.ACTION_CANCEL) {
                 for (Map.Entry<View, ArrayList<Integer>> group : groups.entrySet()) {
@@ -1764,6 +1804,28 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             pointerOwners.clear();
         }
 
+        private void cancelTarget(View target, List<Integer> pointerIds) {
+            if (target == null || pointerIds == null || pointerIds.isEmpty()) return;
+            final MotionEvent cancel = TouchSubset.cancel(pointerIds);
+            if (cancel == null) return;
+            try {
+                transformForTarget(cancel, target);
+                target.dispatchTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
+        }
+
+        private void transformForTarget(MotionEvent copy, View child) {
+            final Matrix matrix = child.getMatrix();
+            copy.offsetLocation(
+                    getScrollX() - child.getLeft(), getScrollY() - child.getTop());
+            if (!matrix.isIdentity()) {
+                final Matrix inverse = new Matrix();
+                if (matrix.invert(inverse)) copy.transform(inverse);
+            }
+        }
+
         private boolean dispatchSubset(
                 MotionEvent event,
                 View child,
@@ -1777,13 +1839,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             } else {
                 copy = TouchSubset.create(event, indices, actionIndex, action, ownedBefore);
             }
-            final Matrix matrix = child.getMatrix();
-            copy.offsetLocation(
-                    getScrollX() - child.getLeft(), getScrollY() - child.getTop());
-            if (!matrix.isIdentity()) {
-                final Matrix inverse = new Matrix();
-                if (matrix.invert(inverse)) copy.transform(inverse);
-            }
+            transformForTarget(copy, child);
             try {
                 return child.dispatchTouchEvent(copy);
             } finally {
