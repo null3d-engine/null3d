@@ -369,6 +369,8 @@ public:
 	virtual void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
 		(void)listener;
 	}
+	// True when the platform already knows the view is hidden, so a late listener starts current.
+	virtual bool LifecycleHidden() const { return false; }
 
 	// Counters from the UI sink, readable from any thread for host ui.stats() and tests.
 	virtual UiCounters UiStats() const { return {}; }

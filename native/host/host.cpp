@@ -163,6 +163,18 @@ public:
 		platform->RequestFrame();
 	}
 
+	void RemoveLoop(const EventLoop* loop) {
+		std::lock_guard<std::mutex> lock(mutex_);
+		std::vector<std::weak_ptr<EventLoop>> kept;
+		kept.reserve(loops_.size());
+		for (const std::weak_ptr<EventLoop>& weak : loops_) {
+			std::shared_ptr<EventLoop> target = weak.lock();
+			if (!target || target.get() == loop) continue;
+			kept.push_back(weak);
+		}
+		loops_.swap(kept);
+	}
+
 	void Close() {
 		std::lock_guard<std::mutex> lock(mutex_);
 		closed_ = true;
@@ -1041,6 +1053,17 @@ bool Host::Initialize(std::string* error) {
 	frame_hub_ = std::make_shared<FrameHub>(&platform_);
 	platform_.SetFrameCallback(
 		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
+	if (!StartMainLoop(error)) {
+		frame_hub_->Close();
+		platform_.SetFrameCallback(nullptr);
+		frame_hub_.reset();
+		ClearHostPointer(this);
+		return false;
+	}
+	return true;
+}
+
+bool Host::StartMainLoop(std::string* error) {
 	main_loop_ = std::make_shared<EventLoop>(*this, "main");
 	std::weak_ptr<EventLoop> weak_loop = main_loop_;
 	auto setup = [this](std::string* setup_error) -> bool {
@@ -1122,12 +1145,8 @@ bool Host::Initialize(std::string* error) {
 		platform_.SetLifecycleListener({});
 		platform_.SetInputNotify({});
 		platform_.SetGamepadChangeListener({});
-		frame_hub_->Close();
-		platform_.SetFrameCallback(nullptr);
 		webgpu_.reset();
 		main_loop_.reset();
-		frame_hub_.reset();
-		ClearHostPointer(this);
 		if (error != nullptr) *error = start_error;
 		return false;
 	}
@@ -1149,6 +1168,7 @@ bool Host::Initialize(std::string* error) {
 			});
 		}
 	});
+	lifecycle_hidden_.store(platform_.LifecycleHidden(), std::memory_order_release);
 	platform_.SetGamepadChangeListener([weak_loop]() {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->Post([weak_loop]() {
@@ -1175,6 +1195,36 @@ bool Host::Initialize(std::string* error) {
 	platform_.SetInputNotify(input_notify);
 	// Drain input that arrived before the host started; the queue keeps it until now.
 	input_notify();
+	return true;
+}
+
+bool Host::RestartScriptContext(std::string* error) {
+	if (!main_loop_) {
+		if (error != nullptr) *error = "the host is not initialized";
+		return false;
+	}
+	if (main_loop_->OnThread()) {
+		if (error != nullptr) *error = "the script context cannot restart from its own thread";
+		return false;
+	}
+	if (frame_hub_) frame_hub_->RemoveLoop(main_loop_.get());
+	platform_.SetFrameCallback(nullptr);
+	std::shared_ptr<EventLoop> old_loop = main_loop_;
+	old_loop->Stop();
+	old_loop.reset();
+	main_loop_.reset();
+	webgpu_.reset();
+	if (scene_canvas_token_ == 0xffffffffu) scene_canvas_token_ = 1;
+	else ++scene_canvas_token_;
+	std::string start_error;
+	if (!StartMainLoop(&start_error)) {
+		if (error != nullptr) *error = start_error;
+		return false;
+	}
+	if (frame_hub_) {
+		platform_.SetFrameCallback(
+			[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
+	}
 	return true;
 }
 
