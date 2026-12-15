@@ -3,13 +3,25 @@
 
 import { moduleAddress } from '../module-address.ts';
 import { NATIVE_ASSET_BASE, requireNativeHostHooks } from '../native-hooks.ts';
-import { HostURL } from '../url.ts';
+import { HostURL, HostURLSearchParams } from '../url.ts';
 
 export function url(input: string | URL, base?: string | URL): URL {
 	return new HostURL(
 		String(input),
 		base === undefined ? undefined : String(base),
 	) as unknown as URL;
+}
+
+type SearchParamsInit =
+	| string
+	| URLSearchParams
+	| ReadonlyArray<readonly [string, string]>
+	| Readonly<Record<string, string>>;
+
+export function urlSearchParams(init?: SearchParamsInit): URLSearchParams {
+	return new HostURLSearchParams(
+		init as ConstructorParameters<typeof HostURLSearchParams>[0],
+	) as unknown as URLSearchParams;
 }
 
 export function locationHref(): string {

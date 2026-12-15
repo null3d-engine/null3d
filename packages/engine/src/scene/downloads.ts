@@ -14,6 +14,9 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
+import { logError } from '../host/services/log';
+import { setTimeout } from '../host/services/timers';
+import { url as hostUrl } from '../host/services/url';
 import type { ProgressHandler } from './assets';
 import { SerialLoads } from './serial-loads';
 
@@ -55,7 +58,7 @@ interface WaitingLater {
  * the same file serves a moment later, and a short wait lets it answer again.
  */
 function waitBeforeRetry(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+	return new Promise((resolve) => setTimeout(() => resolve(undefined), RETRY_DELAY_MS));
 }
 
 /** @internal The downloads of one engine's loading calls, and the bytes they counted. */
@@ -455,7 +458,7 @@ export class Downloads {
 			if (!response) {
 				// Fetch gives no reason for a blocked response, so another origin's refusal and a
 				// network failure look alike. Another origin's file usually fails for its headers.
-				if (address.origin !== new URL(this.base).origin)
+				if (address.origin !== hostUrl(this.base).origin)
 					throw new EngineError(
 						'E1413',
 						`${call}() could not read ${address}: its server did not allow this page to read it, or could not be reached (${reasonOf(failure)}).`,
@@ -556,7 +559,7 @@ export class Downloads {
 			try {
 				handler(this.loadedBytes, this.totalBytes, url);
 			} catch (error) {
-				console.error(error);
+				logError(error);
 			}
 		}
 	}

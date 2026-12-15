@@ -7,6 +7,7 @@
 // from another start of the sketch only builds pipelines that no command takes.
 
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 
 /**
  * The operands that follow a create command's id: a render pipeline's template, permutation,

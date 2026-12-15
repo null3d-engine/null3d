@@ -4,9 +4,19 @@
 import { moduleAddress } from '../module-address.ts';
 
 export function url(input: string | URL, base?: string | URL): URL {
-	return (base === undefined
-		? new URL(String(input))
-		: new URL(String(input), String(base))) as unknown as URL;
+	return new URL(input, base);
+}
+
+type SearchParamsInit =
+	| string
+	| URLSearchParams
+	| ReadonlyArray<readonly [string, string]>
+	| Readonly<Record<string, string>>;
+
+export function urlSearchParams(init?: SearchParamsInit): URLSearchParams {
+	return new globalThis.URLSearchParams(
+		init as unknown as ConstructorParameters<typeof URLSearchParams>[0],
+	);
 }
 
 export function locationHref(): string {

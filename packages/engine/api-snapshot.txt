@@ -3602,6 +3602,10 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 // Entry point @null3d/engine/host/services/log
 
 export declare function log(level: HostLogLevel, ...args: unknown[]): void;
+export declare function logDebug(...args: unknown[]): void;
+export declare function logError(...args: unknown[]): void;
+export declare function logInfo(...args: unknown[]): void;
+export declare function logWarn(...args: unknown[]): void;
 
 // Entry point @null3d/engine/host/services/text
 
@@ -3616,12 +3620,14 @@ export declare function now(): number;
 export declare function queueMicrotask(callback: () => void): void;
 export declare function setInterval(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
 export declare function setTimeout(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+export declare function timeOrigin(): number;
 
 // Entry point @null3d/engine/host/services/url
 
 export declare function importMetaUrl(): string;
 export declare function locationHref(): string;
 export declare function url(input: URL | string, base?: URL | string): URL;
+export declare function urlSearchParams(init?: SearchParamsInit): URLSearchParams;
 
 // Entry point @null3d/engine/levels-planner
 
@@ -4501,6 +4507,7 @@ declare const SHADER_FEATURES: readonly [
 	"weighted"
 ];
 
+type SearchParamsInit = Readonly<Record<string, string>> | ReadonlyArray<readonly [string, string]> | URLSearchParams | string;
 type Space = ' ' | '\n' | '\r' | '\t';
 
 interface Spellings {

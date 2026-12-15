@@ -7,6 +7,7 @@
 // governor and the warm-up benchmark read the records during play. Each frame costs one browser
 // object: the queue's promise on WebGPU, or the fence on WebGL2.
 
+import { now as hostNow } from '../host/services/timers';
 import { FrameRecorder, Role } from '../shared/metrics';
 
 /**
@@ -78,7 +79,7 @@ class InFlight {
 		this.submitCount++;
 		if (this.head - this.tail >= SLOTS) return false;
 		const slot = this.head % SLOTS;
-		this.submitted[slot] = performance.now();
+		this.submitted[slot] = hostNow();
 		this.frames[slot] = frame;
 		this.submits[slot] = this.submitCount;
 		this.head++;
@@ -118,7 +119,7 @@ class InFlight {
 		const slowest = STALLED_FRAME_TIMES * (times[SLOWEST] as number);
 		const doublings = this.sinceDone < MAX_DOUBLINGS ? this.sinceDone : MAX_DOUBLINGS;
 		const limit = (slowest > STALLED_MS ? slowest : STALLED_MS) * (1 << doublings);
-		const now = performance.now();
+		const now = hostNow();
 		const submitted = this.submitted[this.givenUp % SLOTS] as number;
 		const lastDone = times[LAST_DONE] as number;
 		const lastGivenUp = times[GIVEN_UP] as number;
@@ -139,7 +140,7 @@ class InFlight {
 	finish(count: number): void {
 		const done = Math.min(count, this.head - this.tail);
 		if (done === 0) return;
-		const now = performance.now();
+		const now = hostNow();
 		const { times } = this;
 		const lastDone = times[LAST_DONE] as number;
 		const submitted = this.submitted[this.tail % SLOTS] as number;

@@ -7,6 +7,13 @@ export function now(): number {
 	return requireNativeHostHooks().now();
 }
 
+let origin: number | undefined;
+
+export function timeOrigin(): number {
+	if (origin === undefined) origin = Date.now() - requireNativeHostHooks().now();
+	return origin;
+}
+
 export function setTimeout(
 	callback: (...args: unknown[]) => void,
 	timeout?: number,

@@ -118,6 +118,7 @@ import {
 	MOTION_VIEW_SHADER,
 	type ShaderVariants,
 } from '../../generated/shaders';
+import { setTimeout } from '../../host/services/timers';
 import type { CustomShader } from '../../shared/images';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
@@ -806,7 +807,7 @@ export function programHost(
 		async programLater(template) {
 			const p = createProgram(gl, template, 0);
 			while (parallel && !gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR))
-				await new Promise((resolve) => setTimeout(resolve, COMPILE_POLL_MS));
+				await new Promise((resolve) => setTimeout(() => resolve(undefined), COMPILE_POLL_MS));
 			const inUse = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
 			prepareProgram(gl, p, depth);
 			gl.useProgram(inUse);

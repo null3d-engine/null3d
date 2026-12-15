@@ -12,6 +12,8 @@ import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
 import { createWebGpuBackend } from '../host/services/gpu-replay';
+import { logWarn } from '../host/services/log';
+import { now as hostNow } from '../host/services/timers';
 import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
@@ -127,11 +129,11 @@ class WebGPURenderer implements Renderer {
 	readonly firstFramePipelines = 0;
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
-		const start = performance.now();
+		const start = hostNow();
 		this.timer?.beginFrame(input.frame);
 		this.clear(this.context.getCurrentTexture().createView(), input.background);
 		this.completions?.afterSubmit(input.frame);
-		record.addPhase(Phase.Replay, performance.now() - start);
+		record.addPhase(Phase.Replay, hostNow() - start);
 	}
 
 	async capture(input: FrameInput): Promise<{
@@ -269,7 +271,7 @@ class WebGPUSceneRenderer implements Renderer {
 	 * the pipelines that started to build for it.
 	 */
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
-		const start = performance.now();
+		const start = hostNow();
 		const { backend } = this;
 		backend.timer?.beginFrame(input.frame);
 		const figures = record.figures;
@@ -283,7 +285,7 @@ class WebGPUSceneRenderer implements Renderer {
 		this.firstPass.draw();
 		this.frames.replay(input.frame, !frameLoadsOnly(this.slots, input.frame));
 		this.completions?.afterSubmit(input.frame);
-		record.addPhase(Phase.Replay, performance.now() - start);
+		record.addPhase(Phase.Replay, hostNow() - start);
 		const culled = backend.culled;
 		// A frame that culls on the CPU draws each group of objects directly, with the count that it
 		// found, so it knows its figures at once. Only a frame whose draws the GPU culls leaves them
@@ -299,10 +301,13 @@ class WebGPUSceneRenderer implements Renderer {
 
 	private loadCulledCounts(): void {
 		this.culledLoading = true;
-		import('../gpu/webgpu/culled-counts').then(({ CulledCounts }) => {
-			if (!this.destroyed)
-				this.backend.culled = new CulledCounts(this.device, this.backend.gpuMemory);
-		}, console.warn);
+		import('../gpu/webgpu/culled-counts').then(
+			({ CulledCounts }) => {
+				if (!this.destroyed)
+					this.backend.culled = new CulledCounts(this.device, this.backend.gpuMemory);
+			},
+			(reason) => logWarn(reason),
+		);
 	}
 
 	/**

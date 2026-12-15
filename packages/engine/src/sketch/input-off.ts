@@ -4,6 +4,8 @@
 // nothing else says why. The sketch's thread then says so in the console, once for each kind, and
 // names the option. Every call into this module sits behind DEV, so a production build leaves it out.
 
+import { logWarn } from '../host/services/log';
+
 /** The kinds of reliance on input that a note names. */
 export type InputOffKind = 'read' | 'events' | 'controls';
 
@@ -20,7 +22,7 @@ export const INPUT_OFF_NOTES: Readonly<Record<InputOffKind, string>> = {
 export class InputOffNotes {
 	private readonly said = new Set<InputOffKind>();
 
-	constructor(private readonly say: (note: string) => void = console.warn) {}
+	constructor(private readonly say: (note: string) => void = (note: string) => logWarn(note)) {}
 
 	/** Says the note of `kind`, unless it was said before. */
 	note(kind: InputOffKind): void {

@@ -5,6 +5,10 @@ export function now(): number {
 	return globalThis.performance.now();
 }
 
+export function timeOrigin(): number {
+	return globalThis.performance?.timeOrigin ?? 0;
+}
+
 export function setTimeout(
 	callback: (...args: unknown[]) => void,
 	timeout?: number,

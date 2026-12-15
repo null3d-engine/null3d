@@ -156,6 +156,8 @@ import {
 	VERTEX_CARDS,
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
+import { logWarn } from '../host/services/log';
+import { now as hostNow, setTimeout } from '../host/services/timers';
 import { linearToSrgb } from '../math/color';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
@@ -761,7 +763,7 @@ export class MeshGeometry {
 	private planQuietly(cards: boolean, automatic: boolean, call: string): void {
 		this.plan(cards, automatic, call).catch((error: unknown) => {
 			if (DEV)
-				console.warn(
+				logWarn(
 					`${call}() left a mesh that draws its full shape at every distance: its levels of detail did not plan. ${error instanceof Error ? error.message : String(error)}`,
 				);
 		});
@@ -953,9 +955,9 @@ export class MeshGeometry {
 		const pace = this.maker?.users?.pace;
 		if (!pace || pace.held) return;
 		const frame = pace.frame;
-		const until = performance.now() + LEVEL_FRAME_WAIT_MS;
-		while (pace.frame === frame && performance.now() < until)
-			await new Promise((resolve) => setTimeout(resolve, LEVEL_FRAME_POLL_MS));
+		const until = hostNow() + LEVEL_FRAME_WAIT_MS;
+		while (pace.frame === frame && hostNow() < until)
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), LEVEL_FRAME_POLL_MS));
 	}
 
 	/**
@@ -1071,7 +1073,7 @@ export class MeshGeometry {
 	private planPiecesQuietly(space: boolean, call: string): void {
 		this.plan(false, false, call, true, space).catch((error: unknown) => {
 			if (DEV)
-				console.warn(
+				logWarn(
 					`${call}() left a mesh without pieces: they did not plan. ${error instanceof Error ? error.message : String(error)}`,
 				);
 		});
@@ -3960,7 +3962,7 @@ function warnLightMapStrength(strength: number, id: number, call: string): void 
 		strength < HALF_SMALLEST
 			? 'Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.'
 			: 'Above 65504, some WebGL2 drivers read the strength as 65504. Lower lightMapIntensity, or bake the map with a smaller scale.';
-	console.warn(
+	logWarn(
 		`${call}() gave a light map a strength of ${strength}: its lightMapIntensity times the bake's scale. ${fault}`,
 	);
 }

@@ -21,15 +21,18 @@ import {
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
+import { logError, logWarn } from '../host/services/log';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
 import {
 	clearInterval,
 	clearTimeout,
 	now as hostNow,
+	timeOrigin as hostTimeOrigin,
 	queueMicrotask,
 	setInterval,
 	setTimeout,
 } from '../host/services/timers';
+import { url as hostUrl, locationHref } from '../host/services/url';
 import type { HostCanvasLike } from '../host/types';
 import {
 	maxTargetFps,
@@ -885,7 +888,7 @@ function publishMissingWord(pipeline: string, word: number): void {
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [...missingWords].sort(
 		(a, b) => a - b,
 	);
-	console.warn(
+	logWarn(
 		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`,
 	);
 }
@@ -901,7 +904,7 @@ function publishUnavailableShader(pipeline: string, reason: string): void {
 	const key = `${pipeline}\n${reason}`;
 	if (unavailableShaders.has(key)) return;
 	unavailableShaders.add(key);
-	console.warn(
+	logWarn(
 		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
 }
@@ -2084,7 +2087,7 @@ function sayTwoStep(slots: Int32Array): void {
 	const parallel = Atomics.load(slots, Slot.WebglParallel) !== 0;
 	const line = twoStepText(answers, compiling, parallel);
 	(globalThis as { __null3dTwoStep?: string }).__null3dTwoStep = line;
-	console.warn(line);
+	logWarn(line);
 }
 
 /**
@@ -2339,7 +2342,7 @@ function startWorkers(
 /** The path of an address, which names a sketch across the machines that serve it. */
 function pathOf(address: string): string {
 	try {
-		return new URL(address, globalThis.location?.href).pathname;
+		return hostUrl(address, locationHref() || undefined).pathname;
 	} catch {
 		return address;
 	}
@@ -2353,7 +2356,7 @@ function pathOf(address: string): string {
 async function readReplay(address: string, sketchUrl: string): Promise<ReplayProgram> {
 	let url: URL;
 	try {
-		url = new URL(address, globalThis.location?.href);
+		url = hostUrl(address, locationHref() || undefined);
 	} catch {
 		throw new EngineError(
 			'E1435',
@@ -2423,7 +2426,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 	);
 	if (warning && !warnedSwitches) {
 		warnedSwitches = true;
-		console.warn(warning);
+		logWarn(warning);
 	}
 	resetMissingWords();
 	const holding =
@@ -2433,7 +2436,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 		const warning = lostIsolationWarning(pageIsolation());
 		if (warning) {
 			warnedIsolation = true;
-			console.warn(warning);
+			logWarn(warning);
 		}
 	}
 	adoptSceneCanvas(options.canvas as unknown as HostCanvasLike);
@@ -2616,12 +2619,12 @@ async function startEngine(
 		try {
 			options.onProgress?.(stage, progress);
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 	};
 	signal?.throwIfAborted();
-	const pageUrl = globalThis.location?.href;
-	const sketchUrl = new URL(options.sketch, pageUrl).href;
+	const pageUrl = locationHref() || undefined;
+	const sketchUrl = hostUrl(options.sketch, pageUrl).href;
 	const replay = modes.replay === undefined ? undefined : await readReplay(modes.replay, sketchUrl);
 	// A replay records nothing of its own: it runs a file that already holds the frames and input.
 	const record = modes.record && replay === undefined;
@@ -2818,7 +2821,7 @@ async function startEngine(
 		try {
 			handler();
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 	};
 	/**
@@ -2883,7 +2886,7 @@ async function startEngine(
 			if (failureHandlers.size === 0) {
 				if (!hold) {
 					earlyFailures.push(error);
-					console.error(error);
+					logError(error);
 				}
 			} else for (const handler of failureHandlers) handler(error);
 		} finally {
@@ -2984,7 +2987,7 @@ async function startEngine(
 			sceneSettled.reached();
 		},
 		textureStall: (error) => {
-			console.error(error);
+			logError(error);
 			texturesResident.stalled(error);
 			sceneSettled.stalled(error);
 			residentGroups.stalled(error);
@@ -3074,7 +3077,7 @@ async function startEngine(
 		// A recovered worker is not a failure, so the page hears it here and in the console, never
 		// through onFailure.
 		workerRestart: (role, script) => {
-			console.warn(
+			logWarn(
 				`null3D: the ${role} worker did not load its script at ${script}, so the engine started a second copy.`,
 			);
 			options.onWorkerRetry?.(role, script);
@@ -3493,7 +3496,7 @@ async function startEngine(
 				canvasHold.dead = `its ${role} worker did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s`;
 				// Nothing else reports this: the engine has stopped, and its failure handlers have
 				// heard nothing, since the worker only stopped answering.
-				console.warn(
+				logWarn(
 					`null3D: destroy() ended the ${role} worker, which did not answer the stop within ${DRAWING_STOP_LIMIT_MS / 1000} s, as on a GPU that hangs. No engine can draw on this canvas again: put a new canvas element in its place.`,
 				);
 			}
@@ -3524,12 +3527,12 @@ async function startEngine(
 			renderFallback = 'failure' in report.worker ? report.worker.failure : 'no-surface';
 			if (DEV && !warnedFallback) {
 				warnedFallback = true;
-				console.warn(
+				logWarn(
 					`null3D: the page draws instead of a worker, because ${fallbackText(report)}. The page's thread then shares its time with the drawing until the page reloads. engine.mode.renderFallback and engine.report.worker give the reason.`,
 				);
 			}
 			if (DEV && latency === 'low')
-				console.warn(
+				logWarn(
 					'null3D: low latency needs a worker that draws, and this browser cannot draw in a worker. The engine runs in pipelined mode, and the page draws.',
 				);
 			latency = 'pipelined';
@@ -3583,7 +3586,7 @@ async function startEngine(
 			!report.webgpu.compatibilityAdapter
 		) {
 			warnedCappedPreset = true;
-			console.warn(
+			logWarn(
 				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
 			);
 		}
@@ -4270,7 +4273,7 @@ async function startEngine(
 				);
 			if (drawingEnded)
 				throw new EngineError('E1420', 'a call reached the engine after it stopped.');
-			const url = new URL(swap.sketch, pageUrl).href;
+			const url = hostUrl(swap.sketch, pageUrl).href;
 			const data = sketchDataText(swap.sketchData);
 			const { signal } = swap;
 			signal?.throwIfAborted();
@@ -4278,7 +4281,7 @@ async function startEngine(
 				try {
 					swap.onProgress?.(stage, progress);
 				} catch (error) {
-					console.error(error);
+					logError(error);
 				}
 			};
 			// The texture counts of the new setup reach this swap, and keep reaching it after the
@@ -4440,7 +4443,7 @@ async function startEngine(
 				const heap = new HeapSampler();
 				heap.start();
 				const drain = setInterval(() => reader.drain(), DRAIN_INTERVAL_MS);
-				await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+				await new Promise((resolve) => setTimeout(() => resolve(undefined), seconds * 1000));
 				clearInterval(drain);
 				reader.end();
 				const firstFrame = reader.firstFrameTime;
@@ -4452,11 +4455,9 @@ async function startEngine(
 						engineStartMs,
 						probeMs,
 						coreMs,
-						firstFrameMs: firstFrame > 0 ? firstFrame - performance.timeOrigin : null,
+						firstFrameMs: firstFrame > 0 ? firstFrame - hostTimeOrigin() : null,
 						firstFrameDoneMs:
-							reader.firstFrameDoneTime > 0
-								? reader.firstFrameDoneTime - performance.timeOrigin
-								: null,
+							reader.firstFrameDoneTime > 0 ? reader.firstFrameDoneTime - hostTimeOrigin() : null,
 						warmUpMs: reader.warmUpMs,
 						firstDrawMs: reader.firstDrawMs,
 						firstFramePipelines: reader.firstFramePipelines,
@@ -4534,7 +4535,7 @@ async function startEngine(
 		if (record && hold === undefined)
 			void import('./record-button')
 				.then(({ showRecordButton }) => showRecordButton(engine))
-				.catch((error) => console.warn('null3D could not show the save-recording button:', error));
+				.catch((error) => logWarn('null3D could not show the save-recording button:', error));
 		if (hold === undefined && replay === undefined) {
 			if (switches.bench) (globalThis as Record<string, unknown>)[BENCH_GLOBAL] = engine;
 			if (DEV && inspectCall !== undefined) {
@@ -4568,7 +4569,7 @@ async function startEngine(
 							canvas: options.canvas,
 						});
 						engine.onStop(() => inspector.remove());
-					})().catch((error) => console.warn('null3D could not show the inspector:', error));
+					})().catch((error) => logWarn('null3D could not show the inspector:', error));
 			}
 			// The switch's start state goes on top of the option's corner.
 			if (switches.stats !== false) {

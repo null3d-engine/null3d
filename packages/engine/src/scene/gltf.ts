@@ -34,6 +34,9 @@ import {
 	MAP_SLOT_BASE_COLOR,
 	MAP_SLOT_EMISSIVE,
 } from '../generated/core';
+import { logWarn } from '../host/services/log';
+import { setTimeout } from '../host/services/timers';
+import { url as hostUrl } from '../host/services/url';
 import { moduleForWorker } from '../host/services/worker-wasm';
 import { DEV } from '../shared/dev';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
@@ -399,7 +402,7 @@ function parse(
 					Promise.all([
 						Promise.all(
 							answer.needs.map(async ([k, url]) => {
-								const blob = await context.download(new URL(url), call);
+								const blob = await context.download(hostUrl(url), call);
 								return [k, await blob.arrayBuffer()] as [number, ArrayBuffer];
 							}),
 						),
@@ -485,7 +488,7 @@ export function reportLightMapUvs(
 	const triangles = faults.total === 1 ? 'triangle' : 'triangles';
 	const message = `${call}() found ${faults.total} ${triangles} with no area in the light map coordinates of ${address}: ${nodes}. Those triangles sample one texel of the map. Re-bake or re-pack the model's light map coordinates.`;
 	if (check === 'error') throw context.error('E1416', message);
-	if (DEV) console.warn(message);
+	if (DEV) logWarn(message);
 }
 
 /**
@@ -913,7 +916,7 @@ function startStages(
 	const maxLevels = given >= 1 ? Math.floor(given) : 1;
 	const failed = (error: unknown) => {
 		if (DEV)
-			console.warn(
+			logWarn(
 				`${call}() could not finish the levels of ${address}: ${error instanceof Error ? error.message : String(error)}`,
 			);
 	};
@@ -991,7 +994,7 @@ async function stagePicked(
 				drawn = Math.max(drawn, glue.stageFrames(id));
 			}
 			if (drawn >= frames) return false;
-			await new Promise((resolve) => setTimeout(resolve, STAGE_POLL_MS));
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), STAGE_POLL_MS));
 		}
 	} finally {
 		for (const id of ids) glue.unwatchStageLevels(id);
@@ -1014,7 +1017,7 @@ async function stageWanted(
 	if (await stagePicked(context, prefab, meshes, STAGE_WARMUP_FRAMES, band)) return true;
 	for (;;) {
 		if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
-		await new Promise((resolve) => setTimeout(resolve, STAGE_RETRY_PAUSE_MS));
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), STAGE_RETRY_PAUSE_MS));
 		if (!prefab.live || !meshes.some((mesh) => mesh.live)) return false;
 		if (await stagePicked(context, prefab, meshes, STAGE_RETRY_FRAMES, band)) return true;
 	}
@@ -1049,13 +1052,13 @@ async function loadStages(
 		// does. Each finer stage waits for the level loaded now to be picked, and a stage that the
 		// camera ignores waits again rather than dropping out of the chain.
 		if (index > 0 && !(await stageWanted(context, prefab, node.meshes, null))) return;
-		const blob = await context.download(new URL(stage.url, address), call);
+		const blob = await context.download(hostUrl(stage.url, address), call);
 		const bytes = await blob.arrayBuffer();
 		if (!prefab.live) return;
 		const lists = readStage(bytes, node.meshes.length);
 		if (!lists) {
 			if (DEV)
-				console.warn(
+				logWarn(
 					`${call}() left out a level of ${address}: the file at ${stage.url} does not hold the triangles of ${node.meshes.length} primitives.`,
 				);
 			return;
@@ -1077,7 +1080,7 @@ async function loadStages(
 				mesh.setLevels(levels[k] ?? []);
 			} catch (error) {
 				if (DEV)
-					console.warn(
+					logWarn(
 						`${call}() left out a level of ${address}: ${error instanceof Error ? error.message : String(error)}`,
 					);
 				return;
@@ -1112,7 +1115,7 @@ async function loadBands(
 	const mesh = node.meshes[primitive];
 	if (!mesh?.live) {
 		if (DEV)
-			console.warn(
+			logWarn(
 				`${call}() left out a tree of ${address}: primitive ${primitive} of its mesh draws no triangles.`,
 			);
 		return;
@@ -1124,20 +1127,20 @@ async function loadBands(
 		// Each finer band waits for a view to draw the band that the tree holds now. A band that
 		// the camera ignores waits again rather than dropping out of the chain.
 		if (index > 0 && !(await stageWanted(context, prefab, [mesh], index))) return;
-		const blob = await context.download(new URL(band.url, address), call);
+		const blob = await context.download(hostUrl(band.url, address), call);
 		const bytes = await blob.arrayBuffer();
 		if (!prefab.live || !mesh.live) return;
 		const parsed = readStageBand(bytes);
 		if (!parsed) {
 			if (DEV)
-				console.warn(
+				logWarn(
 					`${call}() left out a band of ${address}: the file at ${band.url} does not hold a band of cluster patches.`,
 				);
 			return;
 		}
 		if (!appendBandPatches(context.core, mesh.id, parsed, call)) {
 			if (DEV)
-				console.warn(
+				logWarn(
 					`${call}() left out a band of ${address}: primitive ${primitive} of its mesh cannot take the patches of ${band.url}.`,
 				);
 			return;
@@ -1154,7 +1157,7 @@ async function loadBands(
 export function warnUnreadExtensions(data: GltfData, address: URL, call: string): void {
 	if (!DEV) return;
 	for (const { name, addon } of data.unread ?? [])
-		console.warn(
+		logWarn(
 			addon
 				? `${call}() loaded ${address}, which uses ${name}, an extension that the engine does not read. Import ${addon}, which reads it.`
 				: `${call}() loaded ${address}, which uses ${name}, an extension that the engine does not read, so its data does not draw.`,
@@ -1355,10 +1358,10 @@ async function buildPrefab(
 	const properties = propertyAnimation(data, materials, placed, lightNode, rig, data.notes);
 	const { parts, bounds } = partsOf(template, data, meshes, instancing);
 	if (DEV && data.notes.length > 0)
-		console.warn(`${call}() left out parts of ${address}: ${data.notes.join('; ')}.`);
+		logWarn(`${call}() left out parts of ${address}: ${data.notes.join('; ')}.`);
 	warnUnreadExtensions(data, address, call);
 	if (DEV && data.draco)
-		console.warn(
+		logWarn(
 			`${call}() loaded ${address}, whose meshes use Draco compression. Draco's decoder adds about 60 KB to the page's download, and decodes slower than meshopt. Convert the file to meshopt with \`bunx @null3d/cli assets optimize\`.`,
 		);
 	return new Prefab(
@@ -1488,7 +1491,7 @@ export async function makeTextures(
 		let bytes = image?.bytes;
 		let source = address;
 		if (!bytes && image?.url) {
-			source = new URL(image.url);
+			source = hostUrl(image.url);
 			let file = files.get(image.url);
 			if (!file) {
 				file = context.download(source, call);
@@ -1524,7 +1527,7 @@ export async function makeTextures(
 		const url = bitmaps[k] ? undefined : data.images[use.image]?.url;
 		if (url === undefined) return undefined;
 		try {
-			return context.rewrite(new URL(url), call).href;
+			return context.rewrite(hostUrl(url), call).href;
 		} catch {
 			// The download refuses the address too, and its failure fails the load.
 			return undefined;
@@ -1542,7 +1545,7 @@ export async function makeTextures(
 		if (key !== undefined && first === undefined) firstUses.set(key, k);
 		// A first view's load that waits for a texture that another load makes asks for its file
 		// at the first view's priority, since that load may be a later group's that waits its turn.
-		if (claim?.made && firstView && url !== undefined) context.hurry?.(new URL(url));
+		if (claim?.made && firstView && url !== undefined) context.hurry?.(hostUrl(url));
 	}
 	/** Where one use's texture comes from. */
 	const useSource = async (use: TextureUse, k: number): Promise<UseSource> => {
@@ -1562,7 +1565,7 @@ export async function makeTextures(
 	/** The stable label of a use: its image file's address, or the image's place in the model. */
 	const labelOf = (use: TextureUse): string => {
 		const image = data.images[use.image];
-		return image?.url ? new URL(image.url, address).href : `<gltf> image ${use.image}`;
+		return image?.url ? hostUrl(image.url, address).href : `<gltf> image ${use.image}`;
 	};
 	const uses = data.textures.length;
 	const labels = data.textures.map((use) => labelOf(use));
@@ -1701,8 +1704,8 @@ export async function makeTextures(
 			// read again: an image file, or an image inside a buffer of a file.
 			const image = data.images[use.image];
 			const file: FileSource | undefined = image?.url
-				? { url: new URL(image.url) }
-				: image?.source && { ...image.source, url: new URL(image.source.url) };
+				? { url: hostUrl(image.url) }
+				: image?.source && { ...image.source, url: hostUrl(image.source.url) };
 			if (texture && file) context.reloadsFrom(texture, file, use.colorSpace, call);
 		}
 	} catch (error) {
@@ -1838,7 +1841,7 @@ function makeMeshes(
 		}
 		out.push(made);
 		if (p.bvh && !storeTree(context.core, made.id, p.bvh, call) && DEV)
-			console.warn(
+			logWarn(
 				`${call}() found a stored tree in ${address} that does not fit primitive ${k} of mesh "${mesh.name}", so raycasts build their own. Optimize the file again.`,
 			);
 		if (typeof p.occluder === 'object') storeBlocker(context.core, made.id, p.occluder, call);
@@ -1849,7 +1852,7 @@ function makeMeshes(
 			(!p.patches.current || storePatches(context.core, made.id, p.patches, call) !== 1) &&
 			DEV
 		)
-			console.warn(
+			logWarn(
 				`${call}() found a tree of patches in ${address} that does not fit primitive ${k} of mesh "${mesh.name}", so the mesh draws whole. Optimize the file again.`,
 			);
 		return made;

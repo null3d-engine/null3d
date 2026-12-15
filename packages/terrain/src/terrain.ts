@@ -8,7 +8,7 @@
 // The selection that picks the blocks and the build that writes their vertices run in the add-on's
 // WebAssembly module on the engine's job workers, so a frame only asks for the work.
 import type { Mesh, MeshGeometry, SketchContext, Texture, Vec3Like } from '@null3d/engine';
-import { log } from '@null3d/engine/host/services/log';
+import { logError } from '@null3d/engine/host/services/log';
 import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
 import { createHeightfield, type Heightfield } from './heightfield';
@@ -671,7 +671,7 @@ export class Terrain {
 		if (!this.reportedFailure) {
 			const failure = error instanceof Error ? error : new Error(String(error));
 			this.reportedFailure = failure;
-			log('error', `terrain: the ground could not build. ${failure.message}`);
+			logError(`terrain: the ground could not build. ${failure.message}`);
 		}
 		if (this.hasQueued) this.pump();
 		else this.settle();

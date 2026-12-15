@@ -7,6 +7,7 @@
 // finds no free buffer goes unread, and the sums keep their last values. While nobody samples, the
 // sums are 0, so a frame counts only the draws that the CPU issued.
 
+import { logWarn } from '../../host/services/log';
 import { DROP_COUNTED_LABEL, SAMPLED_EVERY } from '../../shared/metrics';
 import { GpuMemory } from '../memory';
 
@@ -228,7 +229,7 @@ export class CulledCounts {
 		readback.unmap();
 		if (dropped > 0 && !this.warned) {
 			this.warned = true;
-			console.warn(
+			logWarn(
 				`null3D: the culling shader dropped ${dropped} copies, because a level's slice had no room for them, so some objects are missing. This is a fault in the engine's count of a level's copies: report it with the scene, and draw with ?direct=on until it is fixed.`,
 			);
 		}

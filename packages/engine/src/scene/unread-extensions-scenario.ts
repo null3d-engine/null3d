@@ -2,6 +2,7 @@
 // release build. It hands the loader's warning the extensions of a file that nothing reads: one
 // that a foundation add-on reads, and one that nothing does.
 
+import { url as hostUrl } from '../host/services/url';
 import { warnUnreadExtensions } from './gltf';
 import type { GltfData } from './gltf-parse';
 
@@ -26,7 +27,7 @@ export function unreadNotes(): UnreadResult {
 		notes.push(values.map(String).join(' '));
 	};
 	try {
-		warnUnreadExtensions(DATA, new URL('https://example.com/models/ship.glb'), 'assets.loadGltf');
+		warnUnreadExtensions(DATA, hostUrl('https://example.com/models/ship.glb'), 'assets.loadGltf');
 	} finally {
 		console.warn = warn;
 	}

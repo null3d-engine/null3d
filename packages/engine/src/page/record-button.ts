@@ -2,6 +2,7 @@
 // input from the session's first frame as a file, so a bug that a phone showed can be replayed on a
 // computer. The module loads only for a page that records, so no other page downloads it.
 
+import { setTimeout } from '../host/services/timers';
 import type { Engine } from './engine';
 
 /** The global that holds the last recording a page saved, for a tool that reads it. */

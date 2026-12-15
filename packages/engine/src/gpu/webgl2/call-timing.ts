@@ -9,6 +9,7 @@
 // The thread that draws counts calls only while the page measures. It answers requests for the
 // counts on a broadcast channel, so a benchmark page reads them without a message to the worker.
 
+import { now as hostNow } from '../../host/services/timers';
 import type { GlTimingMode } from '../../page/switches';
 import { FrameRecorder, Role } from '../../shared/metrics';
 
@@ -113,12 +114,12 @@ export function timeGlCalls(
 			watch(name, args);
 			if (recorder && !recorder.measuring) return method.apply(target, args);
 			if (name === 'fenceSync') frames++;
-			const start = performance.now();
+			const start = hostNow();
 			try {
 				return method.apply(target, args);
 			} finally {
 				if (sync) gl.getError();
-				record(callName(name), performance.now() - start);
+				record(callName(name), hostNow() - start);
 				if (name === 'fenceSync') endFrame();
 			}
 		};

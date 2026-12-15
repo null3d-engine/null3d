@@ -11,6 +11,9 @@
  * The values that each conversion gives for the write below: a color a quarter of a step above a
  * representable value, with 6 mantissa bits in red and green and 5 in blue.
  */
+import { logWarn } from '../../host/services/log';
+import { setTimeout } from '../../host/services/timers';
+
 const TRUNCATED = [1, 1, 1.3125] as const;
 const ROUNDED = [1.015625, 1.015625, 1.34375] as const;
 
@@ -68,7 +71,7 @@ export async function probeSceneColorRounding(
 	device: GPUDevice,
 ): Promise<'toward-zero' | 'nearest' | null> {
 	if (!device.features.has('rg11b10ufloat-renderable')) {
-		console.warn('the scene color rounding probe has no packed render target');
+		logWarn('the scene color rounding probe has no packed render target');
 		return null;
 	}
 	const small = device.createTexture({
@@ -147,7 +150,7 @@ export async function probeSceneColorRounding(
 		device.queue.submit([encoder.finish()]);
 		const invalid = await device.popErrorScope();
 		if (invalid) {
-			console.warn(`the scene color rounding probe drew nothing: ${invalid.message}`);
+			logWarn(`the scene color rounding probe drew nothing: ${invalid.message}`);
 			return null;
 		}
 		// A copy that a validation dropped leaves the map pending for good, so the probe gives up.
@@ -161,10 +164,10 @@ export async function probeSceneColorRounding(
 		buffer.unmap();
 		if (matches(pixel, TRUNCATED)) return 'toward-zero';
 		if (matches(pixel, ROUNDED)) return 'nearest';
-		console.warn(`the scene color rounding probe read ${pixel.join(', ')}`);
+		logWarn(`the scene color rounding probe read ${pixel.join(', ')}`);
 		return null;
 	} catch (error) {
-		console.warn(`the scene color rounding probe failed: ${String(error)}`);
+		logWarn(`the scene color rounding probe failed: ${String(error)}`);
 		await device.popErrorScope().catch(() => undefined);
 		return null;
 	} finally {

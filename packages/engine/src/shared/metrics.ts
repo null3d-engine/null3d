@@ -8,6 +8,7 @@
 // its sequence word holds the expected value before and after the fields are copied, so a record
 // the writer overwrote meanwhile is counted as lost instead of read half-written.
 
+import { now as hostNow, timeOrigin as hostTimeOrigin } from '../host/services/timers';
 import * as Counter from './counter';
 import { gcd } from './gpu-clock';
 import * as GpuCounter from './gpu-counter';
@@ -312,7 +313,7 @@ export class DrawingSteps {
 	mark(step: DrawingStep): void {
 		const k = DRAWING_STEPS.indexOf(step);
 		if (this.times[k] !== 0) return;
-		const now = performance.timeOrigin + performance.now();
+		const now = hostTimeOrigin() + hostNow();
 		this.times[k] = now;
 		if (this.header) this.header[DRAWING_START + k] = now;
 	}
@@ -474,8 +475,7 @@ export class FrameRecorder {
 	/** Records when the GPU finished the first frame, as epoch milliseconds, once per engine. */
 	markFirstFrameDone(): void {
 		const { times } = this.views;
-		if (times[FIRST_FRAME_DONE] === 0)
-			times[FIRST_FRAME_DONE] = performance.timeOrigin + performance.now();
+		if (times[FIRST_FRAME_DONE] === 0) times[FIRST_FRAME_DONE] = hostTimeOrigin() + hostNow();
 	}
 
 	/** Records the display's refresh rate, which the thread that draws measures. */
@@ -523,7 +523,7 @@ export class FrameRecorder {
 	markFirstFrame(drawMs: number, pipelines: number): void {
 		const { times } = this.views;
 		if (times[FIRST_FRAME] !== 0) return;
-		times[FIRST_FRAME] = performance.timeOrigin + performance.now();
+		times[FIRST_FRAME] = hostTimeOrigin() + hostNow();
 		times[FIRST_FRAME_PIPELINES] = pipelines;
 		times[FIRST_DRAW] = drawMs;
 	}
@@ -542,7 +542,7 @@ export class FrameRecorder {
 	 */
 	markSetupStart(): void {
 		const { times } = this.views;
-		if (times[SETUP_START] === 0) times[SETUP_START] = performance.timeOrigin + performance.now();
+		if (times[SETUP_START] === 0) times[SETUP_START] = hostTimeOrigin() + hostNow();
 	}
 
 	/**
@@ -562,37 +562,37 @@ export class FrameRecorder {
 	 */
 	markWarmUp(building: boolean): void {
 		const { times } = this.views;
-		const now = performance.timeOrigin + performance.now();
+		const now = hostTimeOrigin() + hostNow();
 		if (times[WARM_UP_START] === 0) times[WARM_UP_START] = now;
 		if (!building && times[WARM_UP_END] === 0) times[WARM_UP_END] = now;
 	}
 
 	/**
 	 * Records, once per engine, when every texture load of the first view's residency group that the
-	 * setup started had decoded or failed. `at` is that moment on this thread's `performance.now()`
+	 * setup started had decoded or failed. `at` is that moment on this thread's `hostNow()`
 	 * clock; the header keeps it as epoch milliseconds, as it keeps its other times.
 	 */
 	markTexturesDecoded(at: number): void {
 		const { times } = this.views;
-		if (times[TEXTURES_DECODED] === 0) times[TEXTURES_DECODED] = performance.timeOrigin + at;
+		if (times[TEXTURES_DECODED] === 0) times[TEXTURES_DECODED] = hostTimeOrigin() + at;
 	}
 
 	/**
 	 * Records, once per engine, when the GPU held every texture that the first frame waits for: the
-	 * first view's residency group. `at` is that moment on this thread's `performance.now()` clock.
+	 * first view's residency group. `at` is that moment on this thread's `hostNow()` clock.
 	 */
 	markUploadDone(at: number): void {
 		const { times } = this.views;
-		if (times[UPLOAD_DONE] === 0) times[UPLOAD_DONE] = performance.timeOrigin + at;
+		if (times[UPLOAD_DONE] === 0) times[UPLOAD_DONE] = hostTimeOrigin() + at;
 	}
 
 	/**
 	 * Records, once per engine, when every texture of the scene held its texels on the GPU. `at` is
-	 * that moment on this thread's `performance.now()` clock.
+	 * that moment on this thread's `hostNow()` clock.
 	 */
 	markTexturesResident(at: number): void {
 		const { times } = this.views;
-		if (times[TEXTURES_RESIDENT] === 0) times[TEXTURES_RESIDENT] = performance.timeOrigin + at;
+		if (times[TEXTURES_RESIDENT] === 0) times[TEXTURES_RESIDENT] = hostTimeOrigin() + at;
 	}
 }
 

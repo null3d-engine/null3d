@@ -5,6 +5,8 @@
 // scope, are heard here too.
 
 import { LOST_EVENTS, RESTORED_EVENTS } from '../gpu/webgl2/context';
+import { logError, logWarn } from '../host/services/log';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import { DEV } from '../shared/dev';
 
 /** How long a lost WebGL2 context may take to come back before the engine gives up on it. */
@@ -64,7 +66,7 @@ export class DeviceLossState {
 		if (this.settled || !deviceLossText(error)) return undefined;
 		await Promise.resolve();
 		if (this.reason !== undefined) return this.reason;
-		await new Promise((resolve) => setTimeout(resolve, 250));
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), 250));
 		return this.reason;
 	}
 }
@@ -146,7 +148,7 @@ export function refusalText(pipeline: string, reason: string): string {
 
 /** Says a GPU failure when no report was asked for, so that it never goes unheard. */
 function logGpuError(kind: GpuErrorKind, message: string): void {
-	console.error(`null3D: ${KIND_TEXT[kind]}: ${message}`);
+	logError(`null3D: ${KIND_TEXT[kind]}: ${message}`);
 }
 
 /**
@@ -171,7 +173,7 @@ export class GpuReports {
 		this.repeated++;
 		if (DEV && !this.warned) {
 			this.warned = true;
-			console.warn(`null3D: the GPU reported more failures after the first: ${message}`);
+			logWarn(`null3D: the GPU reported more failures after the first: ${message}`);
 		}
 	}
 }

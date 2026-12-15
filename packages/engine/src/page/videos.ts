@@ -8,6 +8,8 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
+import { logWarn } from '../host/services/log';
+import { now as hostNow } from '../host/services/timers';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 
 /**
@@ -258,7 +260,7 @@ export class PageVideos {
 	private send(item: Item, compare: boolean): void {
 		const { video } = item;
 		if (!item.followed || item.decoding) return;
-		const now = performance.now();
+		const now = hostNow();
 		if (item.leastMs > 0 && now - item.lastSent < item.leastMs) return;
 		// A video without metadata or data has no frame to give yet.
 		const width = video.videoWidth;
@@ -291,7 +293,7 @@ export class PageVideos {
 				// without its CORS headers, leaves the texture with the frame before it.
 				if (DEV && !item.warned) {
 					item.warned = true;
-					console.warn(
+					logWarn(
 						`null3D could not copy a frame of the video "${item.name}", so its texture keeps the frame before it: ${messageOf(error)} A video from another origin needs video.crossOrigin = 'anonymous' and the server's CORS headers.`,
 					);
 				}

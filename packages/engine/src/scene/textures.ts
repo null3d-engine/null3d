@@ -56,6 +56,8 @@ import {
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
 } from '../generated/core';
+import { logWarn } from '../host/services/log';
+import { queueMicrotask } from '../host/services/timers';
 import type { QualitySettingName, QualitySettings } from '../quality/presets';
 import type { GeneratorSource, ImageSender } from '../shared/images';
 import { VIDEO_FOLLOW, type VideoFollowMessage, type VideoFrameMessage } from '../shared/videos';
@@ -2030,7 +2032,7 @@ export class Textures {
 						this.reloaders.delete(handle);
 						this.core.glue.failTextureReload(handle);
 						if (DEV)
-							console.warn(
+							logWarn(
 								`The engine could not load a texture's file again, so the texture keeps the mip levels it holds: ${error instanceof Error ? error.message : String(error)}`,
 							);
 					}

@@ -92,7 +92,7 @@ export function slotChangeOrRecheck(
 	slot: number,
 	value: number,
 ): Promise<unknown> | undefined {
-	const recheck = () => new Promise((resolve) => setTimeout(resolve, RECHECK_MS));
+	const recheck = () => new Promise((resolve) => setTimeout(() => resolve(undefined), RECHECK_MS));
 	// No browser watches memory that no other thread shares, as in the single-threaded build. Only
 	// this thread can change such a slot, on a later turn of its event loop, which a recheck sees.
 	const shared =

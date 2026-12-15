@@ -14,6 +14,7 @@
 
 import type { Described } from '../errors/checks';
 import * as C from '../generated/core';
+import { logWarn } from '../host/services/log';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import type { QuatLike, Vec3Like } from '../math/types';
 import { DEV } from '../shared/dev';
@@ -569,7 +570,7 @@ export class SceneAnimations implements ViewHolder, SlotSource {
 		const count = this.totals[0] as number;
 		if (DEV && !this.warnedDropped && (this.totals[1] as number) > 0) {
 			this.warnedDropped = true;
-			console.warn(
+			logWarn(
 				`null3D: animated objects passed more than ${C.ANIMATION_EVENT_CAPACITY} clip events in one frame; the animator dropped the rest.`,
 			);
 		}
@@ -1557,7 +1558,8 @@ async function finishLoad(start: RigStart, data: RigData): Promise<AnimationRig>
 					failure = error;
 				}
 		}
-		if (left > 0) await new Promise((resolve) => setTimeout(resolve, CLIP_WAIT_MS));
+		if (left > 0)
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), CLIP_WAIT_MS));
 	}
 	if (failure !== undefined) throw failure;
 	return finishRig(start, data, ids);

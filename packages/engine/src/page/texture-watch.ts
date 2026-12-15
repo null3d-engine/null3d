@@ -5,6 +5,7 @@
 // timers worth judging. Residency disarms it, and a swap arms it again, while a destroy stops it
 // for good.
 
+import { logWarn } from '../host/services/log';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import { TEXTURE_STALL_SECONDS, type TextureProgressCurrent } from '../shared/texture-progress';
 
@@ -38,7 +39,7 @@ export class TextureLoadWatch {
 	private readonly onVisibility = () => this.arm();
 
 	constructor(options: TextureLoadWatchOptions = {}) {
-		this.warn = options.warn ?? ((message) => console.warn(message));
+		this.warn = options.warn ?? ((message) => logWarn(message));
 		const readsDocument = options.hidden === undefined;
 		this.listens = readsDocument && typeof document !== 'undefined';
 		this.hidden =
