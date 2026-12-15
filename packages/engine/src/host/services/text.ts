@@ -5,7 +5,7 @@ export function utf8Encode(text?: string): Uint8Array<ArrayBuffer> {
 }
 
 export function utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string {
-	return new TextDecoder('utf-8', { fatal: !!fatal }).decode(
+	return new TextDecoder('utf-8', { fatal }).decode(
 		bytes as unknown as Parameters<TextDecoder['decode']>[0],
 	);
 }

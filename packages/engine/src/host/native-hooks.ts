@@ -11,7 +11,7 @@ export function nativeHostHooks(): NativeHostHooks | undefined {
 
 /** True when this JavaScript context runs inside the native host. */
 export function isNativeHost(): boolean {
-	return nativeHostHooks() !== undefined;
+	return Boolean(nativeHostHooks());
 }
 
 /** The native host hooks, as an error when the context is not the native host. */
@@ -26,6 +26,5 @@ export function nativeHostMemory(): WebAssembly.Memory | undefined {
 	const memory = (globalThis as { memory?: unknown }).memory;
 	if (memory === null || typeof memory !== 'object') return undefined;
 	const buffer = (memory as { buffer?: unknown }).buffer;
-	if (buffer === null || typeof buffer !== 'object') return undefined;
-	return memory as WebAssembly.Memory;
+	return buffer && typeof buffer === 'object' ? (memory as WebAssembly.Memory) : undefined;
 }
