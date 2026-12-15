@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { setLogSink } from '../log-sink.ts';
 import { logDebug, logError, logInfo, logWarn } from './log.ts';
 
 const spies = [
@@ -22,5 +23,17 @@ describe('log host service helpers', () => {
 		expect(spies[1]).toHaveBeenCalledWith('b', 2);
 		expect(spies[2]).toHaveBeenCalledWith('c', 3);
 		expect(spies[3]).toHaveBeenCalledWith('d', 4);
+	});
+
+	test('gives calls to a sink instead of the console while one is set', () => {
+		const logs: [string, readonly unknown[]][] = [];
+		const previous = setLogSink((level, args) => logs.push([level, args]));
+		try {
+			logWarn('captured', 1);
+		} finally {
+			setLogSink(previous);
+		}
+		expect(logs).toEqual([['warn', ['captured', 1]]]);
+		expect(spies[0]).not.toHaveBeenCalled();
 	});
 });

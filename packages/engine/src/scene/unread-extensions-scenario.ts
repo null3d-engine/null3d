@@ -2,6 +2,7 @@
 // release build. It hands the loader's warning the extensions of a file that nothing reads: one
 // that a foundation add-on reads, and one that nothing does.
 
+import { setLogSink } from '../host/log-sink';
 import { url as hostUrl } from '../host/services/url';
 import { warnUnreadExtensions } from './gltf';
 import type { GltfData } from './gltf-parse';
@@ -22,14 +23,13 @@ const DATA = {
 /** Runs the warning for that file and returns what it printed. */
 export function unreadNotes(): UnreadResult {
 	const notes: string[] = [];
-	const warn = console.warn;
-	console.warn = (...values: unknown[]) => {
-		notes.push(values.map(String).join(' '));
-	};
+	const previous = setLogSink((level, args) => {
+		if (level === 'warn') notes.push(args.map(String).join(' '));
+	});
 	try {
 		warnUnreadExtensions(DATA, hostUrl('https://example.com/models/ship.glb'), 'assets.loadGltf');
 	} finally {
-		console.warn = warn;
+		setLogSink(previous);
 	}
 	return { notes };
 }

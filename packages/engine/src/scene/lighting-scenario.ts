@@ -8,6 +8,7 @@
 import type { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { SIZE_MATERIAL_BYTES, VERTEX_UV0, VERTEX_UV1 } from '../generated/gpu';
+import { setLogSink } from '../host/log-sink';
 import type { CoreGlue } from '../shared/core';
 import { Environment } from './environment';
 import { withCallValues } from './fake-call-values';
@@ -226,15 +227,16 @@ export async function lightingRun(): Promise<LightingRun> {
 	scene.createMesh({ name: 'Floor', mesh: mesh(1), material: plaster });
 	const warned: Record<LightingCheck, string[]> = { warn: [], error: [], off: [] };
 	const errors: Record<LightingCheck, string | null> = { warn: null, error: null, off: null };
-	const print = console.warn;
 	for (const mode of ['warn', 'error', 'off'] as const) {
-		console.warn = (text: string) => warned[mode].push(text);
+		const previous = setLogSink((level, args) => {
+			if (level === 'warn') warned[mode].push(args.map(String).join(' '));
+		});
 		try {
 			scene.setLightingCheck(mode);
 			await scene.prepareLighting();
 			errors[mode] = (scene.checkLighting() as EngineError | undefined)?.code ?? null;
 		} finally {
-			console.warn = print;
+			setLogSink(previous);
 		}
 	}
 	return { report: await scene.lightingReport(), errors, warned };

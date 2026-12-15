@@ -34,10 +34,12 @@ import {
 	MAP_SLOT_BASE_COLOR,
 	MAP_SLOT_EMISSIVE,
 } from '../generated/core';
+import { dracoDecoderUrl, meshoptDecoderUrl } from '../host/services/assets';
 import { logWarn } from '../host/services/log';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
 import { moduleForWorker } from '../host/services/worker-wasm';
+import { gltfWorker } from '../host/services/workers';
 import { DEV } from '../shared/dev';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { importOnce } from '../shared/import-once';
@@ -197,12 +199,12 @@ export interface GltfContext {
 const DECODERS: Readonly<Record<GltfDecoder, WasmFile>> = {
 	meshopt: {
 		name: 'meshopt',
-		url: new URL('../../vendor/meshopt/meshopt_decoder.wasm', import.meta.url),
+		url: meshoptDecoderUrl,
 		what: 'the meshopt decoder',
 	},
 	draco: {
 		name: 'draco',
-		url: new URL('../../vendor/draco/draco_decoder_gltf.wasm', import.meta.url),
+		url: dracoDecoderUrl,
 		what: 'the Draco decoder',
 	},
 };
@@ -257,14 +259,7 @@ class Parser {
 			self.postMessage(ask);
 			return;
 		}
-		const worker = spawnWorker(
-			() =>
-				new Worker(new URL('../workers/gltf-worker.ts', import.meta.url), {
-					type: 'module',
-					name: 'null3d-gltf',
-				}),
-			error,
-		);
+		const worker = spawnWorker(() => gltfWorker(), error);
 		this.worker = worker;
 		watchWorkerError(worker, (message) => this.stop(message || 'its script did not load'));
 		const channel = new MessageChannel();

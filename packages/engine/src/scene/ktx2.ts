@@ -28,6 +28,7 @@ import {
 	CAPABILITY_TEXTURE_BC,
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
+import { basisTranscoderUrl } from '../host/services/assets';
 import { logWarn } from '../host/services/log';
 import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';
@@ -59,7 +60,7 @@ const TRANSCODER: Task = {
 	wasm: [
 		{
 			name: 'basis',
-			url: new URL('../../vendor/basis/basis_transcoder.wasm', import.meta.url),
+			url: basisTranscoderUrl,
 			what: 'the KTX2 transcoder',
 		},
 	],

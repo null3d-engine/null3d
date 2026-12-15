@@ -8,6 +8,7 @@ import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
 import { clearTimeout, setTimeout } from '../host/services/timers';
+import { probeWorker as createProbeWorker } from '../host/services/workers';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
@@ -634,11 +635,7 @@ function probeWorkerOnce(
 		let worker: Worker;
 		try {
 			worker = spawnWorker(
-				() =>
-					new Worker(new URL('../workers/probe-worker.ts', import.meta.url), {
-						type: 'module',
-						name: 'null3d-probe',
-					}),
+				() => createProbeWorker(),
 				(code, message) => new EngineError(code, message),
 			);
 		} catch (e) {

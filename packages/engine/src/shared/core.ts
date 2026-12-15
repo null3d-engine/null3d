@@ -7,6 +7,7 @@ import { DEV } from '../errors/checks';
 import type { CoreErrors } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
+import { coreFiles } from '../host/services/assets';
 import { CORE_SOURCES } from './core-sources';
 
 export type Build = 'threaded' | 'single';
@@ -1878,15 +1879,7 @@ export interface CoreFiles {
  * import or the download of one.
  */
 export function coreUrls(build: Build): CoreFiles {
-	return build === 'threaded'
-		? {
-				glue: new URL('../../dist/wasm/threaded/null3d.js', import.meta.url),
-				wasm: new URL('../../dist/wasm/threaded/null3d_bg.wasm', import.meta.url),
-			}
-		: {
-				glue: new URL('../../dist/wasm/single/null3d.js', import.meta.url),
-				wasm: new URL('../../dist/wasm/single/null3d_bg.wasm', import.meta.url),
-			};
+	return coreFiles[build];
 }
 
 /** A generated module as it loads, before the checks: the build writes in its sources' stamp. */

@@ -139,12 +139,9 @@
 		"devicePixelRatio": 1,
 		"document": 1,
 		"HTMLCanvasElement": 2,
-		"import.meta.url": 1,
 		"navigator.gpu": 1,
 		"navigator.hardwareConcurrency": 1,
-		"OffscreenCanvas": 3,
-		"URL": 1,
-		"Worker": 1
+		"OffscreenCanvas": 3
 	},
 	"packages/engine/src/page/check-store.ts": {
 		"crypto": 1
@@ -170,15 +167,14 @@
 		"document": 2,
 		"fetch": 2,
 		"FileReader": 1,
-		"import.meta.url": 8,
+		"import.meta.url": 2,
 		"location": 1,
 		"MessageChannel": 2,
 		"navigator.hardwareConcurrency": 1,
 		"navigator.userAgent": 1,
 		"removeEventListener": 4,
 		"requestAnimationFrame": 5,
-		"URL": 9,
-		"Worker": 6
+		"URL": 3
 	},
 	"packages/engine/src/page/frame-stats.ts": {
 		"performance": 4
@@ -265,9 +261,7 @@
 	"packages/engine/src/scene/area-light-tables.ts": {
 		"DecompressionStream": 1,
 		"fetch": 1,
-		"import.meta.url": 1,
-		"Response": 1,
-		"URL": 1
+		"Response": 1
 	},
 	"packages/engine/src/scene/assets.ts": {
 		"createImageBitmap": 1,
@@ -291,16 +285,9 @@
 	"packages/engine/src/scene/gltf-meshopt.ts": {
 		"WebAssembly": 1
 	},
-	"packages/engine/src/scene/gltf-parse.ts": {
-		"atob": 1,
-		"URL": 1
-	},
 	"packages/engine/src/scene/gltf.ts": {
-		"import.meta.url": 3,
 		"MessageChannel": 1,
-		"postMessage": 1,
-		"URL": 3,
-		"Worker": 1
+		"postMessage": 1
 	},
 	"packages/engine/src/scene/indexed-db-cache.ts": {
 		"indexedDB": 1,
@@ -312,31 +299,19 @@
 	"packages/engine/src/scene/ktx2-transcode.ts": {
 		"WebAssembly": 1
 	},
-	"packages/engine/src/scene/ktx2.ts": {
-		"import.meta.url": 1,
-		"URL": 1
-	},
 	"packages/engine/src/scene/level-meshopt.ts": {
 		"WebAssembly": 1
 	},
 	"packages/engine/src/scene/lighting-scenario.ts": {
-		"console": 3,
 		"WebAssembly": 1
-	},
-	"packages/engine/src/scene/mesh-levels.ts": {
-		"import.meta.url": 3,
-		"URL": 3
 	},
 	"packages/engine/src/scene/panorama-files.ts": {
 		"Blob": 1,
 		"DecompressionStream": 1
 	},
 	"packages/engine/src/scene/panorama.ts": {
-		"import.meta.url": 1,
 		"MessageChannel": 1,
-		"postMessage": 1,
-		"URL": 1,
-		"Worker": 1
+		"postMessage": 1
 	},
 	"packages/engine/src/scene/stale-calls-scenario.ts": {
 		"WebAssembly": 1
@@ -348,13 +323,6 @@
 		"createImageBitmap": 1,
 		"ImageData": 1
 	},
-	"packages/engine/src/scene/unread-extensions-scenario.ts": {
-		"console": 3
-	},
-	"packages/engine/src/shared/core.ts": {
-		"import.meta.url": 4,
-		"URL": 4
-	},
 	"packages/engine/src/shared/frame-image.ts": {
 		"ImageData": 1,
 		"OffscreenCanvas": 1
@@ -364,10 +332,7 @@
 		"origin": 1
 	},
 	"packages/engine/src/shared/tasks.ts": {
-		"import.meta.url": 1,
-		"postMessage": 1,
-		"URL": 1,
-		"Worker": 1
+		"postMessage": 1
 	},
 	"packages/engine/src/shared/wasm.ts": {
 		"AbortController": 1,

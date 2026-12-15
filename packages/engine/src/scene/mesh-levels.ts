@@ -7,6 +7,11 @@
 // The module imports no engine module but constants, types and the on-demand loader, as the KTX2
 // loader does, so the caller hands it the engine's error class.
 
+import {
+	meshoptClusterizerUrl,
+	meshoptEncoderUrl,
+	meshoptSimplifierUrl,
+} from '../host/services/assets';
 import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
@@ -22,17 +27,17 @@ const PLANNER: Task = {
 	wasm: [
 		{
 			name: SIMPLIFIER_MODULE,
-			url: new URL('../../vendor/meshopt/meshopt_simplifier.wasm', import.meta.url),
+			url: meshoptSimplifierUrl,
 			what: "meshoptimizer's simplifier",
 		},
 		{
 			name: ENCODER_MODULE,
-			url: new URL('../../vendor/meshopt/meshopt_encoder.wasm', import.meta.url),
+			url: meshoptEncoderUrl,
 			what: "meshoptimizer's vertex cache order",
 		},
 		{
 			name: CLUSTERIZER_MODULE,
-			url: new URL('../../vendor/meshopt/meshopt_clusterizer.wasm', import.meta.url),
+			url: meshoptClusterizerUrl,
 			what: "meshoptimizer's clusterizer",
 		},
 	],

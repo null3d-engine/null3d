@@ -29,6 +29,7 @@
 import { nativeDecoderModule } from '../host/services/decoders';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import { moduleForWorker } from '../host/services/worker-wasm';
+import { taskWorker } from '../host/services/workers';
 import type { WorkerReply } from '../workers/protocol';
 import type { TaskAnswer, TaskRequest, TaskWasmModule } from '../workers/tasks';
 import { helpersAreHosted, onEngineStop } from './helper-workers';
@@ -654,14 +655,7 @@ class Runners {
 			self.postMessage({ type: 'task-worker' } satisfies WorkerReply);
 			return [this.taskWorkerRunner()];
 		}
-		const worker = spawnWorker(
-			() =>
-				new Worker(new URL('../workers/task-worker.ts', import.meta.url), {
-					type: 'module',
-					name: 'null3d-tasks',
-				}),
-			error,
-		);
+		const worker = spawnWorker(() => taskWorker(), error);
 		this.error = error;
 		this.worker = worker;
 		worker.onmessage = this.answers;
