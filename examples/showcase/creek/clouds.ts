@@ -14,6 +14,7 @@
 // reflection draws the dome alone. Both take the air's color and the main light from the stage each
 // frame, greyed and cast lilac, with the light's own warmth on the tops that face it.
 import type { QualityPreset, SketchContext, Texture } from '@null3d/engine';
+import { createImageBitmap, createImageData } from '@null3d/engine/host/services/images';
 import { EFFECT_LAYER } from '../../lib/layers';
 import { random } from '../../lib/procedural';
 import type { Stage } from '../../lib/stage';
@@ -988,7 +989,7 @@ export async function createClouds(
 			// A texture of another size takes its texels from an image, which comes a little later;
 			// the cloud reads the map by its new size once the image is there.
 			const data = billowsAt(wanted);
-			const image = new ImageData(new Uint8ClampedArray(data.buffer), wanted, wanted);
+			const image = createImageData(new Uint8ClampedArray(data.buffer), wanted, wanted);
 			void createImageBitmap(image, {
 				premultiplyAlpha: 'none',
 				colorSpaceConversion: 'none',

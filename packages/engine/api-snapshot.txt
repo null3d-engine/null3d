@@ -13,7 +13,9 @@
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
 //   @null3d/engine/host/services/blob
+//   @null3d/engine/host/services/canvas2d
 //   @null3d/engine/host/services/device
+//   @null3d/engine/host/services/images
 //   @null3d/engine/host/services/log
 //   @null3d/engine/host/services/network
 //   @null3d/engine/host/services/streams
@@ -3673,6 +3675,23 @@ export declare function createObjectUrl(blob: HostBlobLike): string;
 export declare function isBlob(value: unknown): value is HostBlobLike;
 export declare function revokeObjectUrl(url: string): void;
 
+// Entry point @null3d/engine/host/services/canvas2d
+
+export interface Canvas2d {
+	readonly canvas: OffscreenCanvas;
+	readonly context: OffscreenCanvasRenderingContext2D;
+}
+
+export interface Canvas2dOptions {
+	willReadFrequently?: boolean;
+}
+
+export declare function create2dCanvas(width: number, height: number, options?: Canvas2dOptions): Canvas2d;
+export declare function createOffscreenCanvas(width: number, height: number): OffscreenCanvas;
+export declare function createProbeCanvas(): HTMLCanvasElement | OffscreenCanvas;
+export declare function offscreenCanvasAvailable(): boolean;
+export declare function transferControlToOffscreenAvailable(): boolean;
+
 // Entry point @null3d/engine/host/services/device
 
 export declare function crossOriginIsolated(): boolean;
@@ -3682,6 +3701,11 @@ export declare function hardwareConcurrency(): number;
 export declare function mediaQuery(query: string): HostMediaQueryListLike;
 export declare function screenMinEdge(): number;
 export declare function userAgent(): string;
+
+// Entry point @null3d/engine/host/services/images
+
+export declare function createImageBitmap(source: unknown, options?: HostImageBitmapOptions): Promise<HostImageBitmapLike>;
+export declare function createImageData(dataOrWidth: Uint8ClampedArray | number, widthOrHeight: number, height?: number): HostImageDataLike;
 
 // Entry point @null3d/engine/host/services/log
 
@@ -4615,6 +4639,30 @@ interface HostHeadersLike {
 	keys(): IterableIterator<string>;
 	set(name: string, value: string): void;
 	values(): IterableIterator<string>;
+}
+
+interface HostImageBitmapLike {
+	close(): void;
+	readonly data?: Uint8ClampedArray;
+	readonly format?: string;
+	readonly height: number;
+	readonly width: number;
+}
+
+interface HostImageBitmapOptions {
+	colorSpaceConversion?: 'default' | 'none';
+	imageOrientation?: 'flipY' | 'from-image' | 'none';
+	premultiplyAlpha?: 'default' | 'none' | 'premultiply';
+	resizeHeight?: number;
+	resizeQuality?: 'high' | 'low' | 'medium' | 'pixelated';
+	resizeWidth?: number;
+}
+
+interface HostImageDataLike {
+	readonly colorSpace: 'display-p3' | 'srgb';
+	readonly data: Uint8ClampedArray<ArrayBuffer>;
+	readonly height: number;
+	readonly width: number;
 }
 
 type HostLogLevel = 'debug' | 'error' | 'info' | 'warn';

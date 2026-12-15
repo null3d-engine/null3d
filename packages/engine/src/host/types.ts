@@ -577,8 +577,8 @@ export interface HostImageBitmapLike {
 export interface HostImageDataLike {
 	readonly width: number;
 	readonly height: number;
-	readonly data: Uint8ClampedArray;
-	readonly colorSpace: string;
+	readonly data: Uint8ClampedArray<ArrayBuffer>;
+	readonly colorSpace: 'srgb' | 'display-p3';
 }
 
 export interface HostMediaQueryListLike {

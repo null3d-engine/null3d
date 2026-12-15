@@ -1,28 +1,6 @@
 {
-	"examples/addons/screens/index.ts": {
-		"OffscreenCanvas": 1
-	},
-	"examples/baked-light/room.ts": {
-		"ImageData": 1,
-		"OffscreenCanvas": 1
-	},
 	"examples/lib/stage.ts": {
 		"structuredClone": 1
-	},
-	"examples/shared-textures/files.ts": {
-		"ImageData": 1,
-		"OffscreenCanvas": 1
-	},
-	"examples/showcase/creek/clouds.ts": {
-		"createImageBitmap": 1,
-		"ImageData": 1
-	},
-	"examples/showcase/skyway/city.ts": {
-		"OffscreenCanvas": 1
-	},
-	"examples/wet-street/street.ts": {
-		"createImageBitmap": 3,
-		"OffscreenCanvas": 3
 	},
 	"packages/engine/src/gpu/effect-join.ts": {
 		"BroadcastChannel": 2
@@ -87,10 +65,7 @@
 		"ResizeObserver": 1
 	},
 	"packages/engine/src/page/capabilities.ts": {
-		"document": 1,
-		"HTMLCanvasElement": 2,
-		"navigator.gpu": 1,
-		"OffscreenCanvas": 3
+		"navigator.gpu": 1
 	},
 	"packages/engine/src/page/engine.ts": {
 		"addEventListener": 4,
@@ -126,9 +101,6 @@
 	"packages/engine/src/page/texture-watch.ts": {
 		"document": 5
 	},
-	"packages/engine/src/page/videos.ts": {
-		"createImageBitmap": 1
-	},
 	"packages/engine/src/render/loop.ts": {
 		"document": 1
 	},
@@ -140,9 +112,6 @@
 	},
 	"packages/engine/src/render/webgpu-renderers.ts": {
 		"navigator.gpu": 2
-	},
-	"packages/engine/src/scene/assets.ts": {
-		"createImageBitmap": 1
 	},
 	"packages/engine/src/scene/derived-cache.ts": {
 		"caches": 1,
@@ -157,14 +126,6 @@
 		"MessageChannel": 1,
 		"postMessage": 1
 	},
-	"packages/engine/src/scene/textures.ts": {
-		"createImageBitmap": 1,
-		"ImageData": 1
-	},
-	"packages/engine/src/shared/frame-image.ts": {
-		"ImageData": 1,
-		"OffscreenCanvas": 1
-	},
 	"packages/engine/src/shared/policy.ts": {
 		"addEventListener": 2,
 		"origin": 1
@@ -177,7 +138,6 @@
 		"Worker": 6
 	},
 	"packages/engine/src/workers/gltf-worker.ts": {
-		"createImageBitmap": 1,
 		"onmessage": 1
 	},
 	"packages/engine/src/workers/panorama-worker.ts": {
@@ -186,7 +146,6 @@
 	"packages/engine/src/workers/probe-worker.ts": {
 		"navigator.gpu": 2,
 		"navigator.userAgent": 1,
-		"OffscreenCanvas": 2,
 		"onmessage": 2,
 		"postMessage": 1,
 		"requestAnimationFrame": 1

@@ -8,6 +8,7 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
+import { createImageBitmap } from '../host/services/images';
 import { logWarn } from '../host/services/log';
 import {
 	cancelFrame,

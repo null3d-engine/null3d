@@ -12,6 +12,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import type { EngineWarning } from '../errors/warnings';
+import { createImageBitmap } from '../host/services/images';
 import { logWarn } from '../host/services/log';
 import { fetch as hostFetch } from '../host/services/network';
 import { utf8Encode } from '../host/services/text';
