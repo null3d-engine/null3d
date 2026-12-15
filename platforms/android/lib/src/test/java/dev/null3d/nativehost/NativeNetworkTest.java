@@ -659,6 +659,63 @@ public final class NativeNetworkTest {
     }
 
     @Test
+    public void deliversTransientCompletionsOutsideTheRequestLock() throws Exception {
+        final CountDownLatch serverSeen = new CountDownLatch(1);
+        final CountDownLatch releaseServer = new CountDownLatch(1);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicBoolean first = new AtomicBoolean(true);
+        final BlockingQueue<NativeNetwork.Outcome> outcomes = new LinkedBlockingQueue<>();
+        final Map<Long, String> threads = new ConcurrentHashMap<>();
+        final NativeNetwork.OutcomeSink sink =
+                outcome -> {
+                    threads.put(outcome.id, Thread.currentThread().getName());
+                    if (first.compareAndSet(true, false)) {
+                        entered.countDown();
+                        try {
+                            release.await(3, TimeUnit.SECONDS);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    outcomes.add(outcome);
+                };
+        try (TestHttpServer server =
+                new TestHttpServer(
+                        (request, socket) -> {
+                            serverSeen.countDown();
+                            releaseServer.await(3, TimeUnit.SECONDS);
+                            respond(socket, "200 OK", "", "ok");
+                        })) {
+            final NativeNetwork network = new NativeNetwork(sink);
+            try {
+                network.fetch(1, "GET", server.url("/slow"), null);
+                assertTrue(serverSeen.await(3, TimeUnit.SECONDS));
+                network.fetch(1, "GET", server.url("/slow"), null);
+                assertTrue(entered.await(3, TimeUnit.SECONDS));
+                final long started = System.nanoTime();
+                network.fetch(2, "GET", server.url("/slow"), null);
+                final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                assertTrue(
+                        "fetch held the request lock for " + elapsedMs + " ms while a transient sink ran",
+                        elapsedMs < 1000);
+                release.countDown();
+                final NativeNetwork.Outcome duplicate = outcomes.poll(3, TimeUnit.SECONDS);
+                assertNotNull("the duplicate request did not complete", duplicate);
+                assertEquals(1, duplicate.id);
+                assertFalse(duplicate.ok);
+                assertTrue(duplicate.error.contains("already active"));
+                final String thread = threads.get(1L);
+                assertTrue("transient completion ran on " + thread, thread.startsWith("null3d-network-cancel-"));
+            } finally {
+                release.countDown();
+                releaseServer.countDown();
+                network.close();
+            }
+        }
+    }
+
+    @Test
     public void servesBodiesLargerThanTheMemoryThreshold() throws Exception {
         final int size = 5 * 1024 * 1024;
         final byte[] body = new byte[size];
