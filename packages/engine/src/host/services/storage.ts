@@ -102,3 +102,43 @@ export function storageEstimate(): Promise<{ quota?: number; usage?: number }> |
 	if (typeof storage?.estimate !== 'function') return undefined;
 	return storage.estimate.call(storage);
 }
+
+/** The origin private file system and storage estimate that the browser's storage manager gives. */
+export interface HostStorageManagerLike {
+	getDirectory(): Promise<FileSystemDirectoryHandle>;
+	estimate(): Promise<{ quota?: number; usage?: number }>;
+}
+
+/** The browser's storage manager, when it gives access to the origin private file system. */
+export function storageManager(): HostStorageManagerLike | undefined {
+	const storage = (
+		globalThis as {
+			navigator?: {
+				storage?: {
+					getDirectory?: () => Promise<FileSystemDirectoryHandle>;
+					estimate?: () => Promise<{ quota?: number; usage?: number }>;
+				};
+			};
+		}
+	).navigator?.storage;
+	if (typeof storage?.getDirectory !== 'function' || typeof storage.estimate !== 'function')
+		return undefined;
+	const getDirectory = storage.getDirectory;
+	const estimate = storage.estimate;
+	return {
+		getDirectory: () => getDirectory.call(storage),
+		estimate: () => estimate.call(storage),
+	};
+}
+
+/** The browser's Cache Storage, when the context provides it. */
+export function cachesStore(): CacheStorage | undefined {
+	return (globalThis as { caches?: CacheStorage }).caches;
+}
+
+/** True when files have sync access handles: in a dedicated worker. */
+export function fileSystemFileHandleSyncAvailable(): boolean {
+	const file = (globalThis as { FileSystemFileHandle?: { readonly prototype: object } })
+		.FileSystemFileHandle;
+	return !!file && 'createSyncAccessHandle' in file.prototype;
+}

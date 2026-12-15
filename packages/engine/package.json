@@ -81,6 +81,11 @@
 			"types": "./lib/host/services/blob.d.ts",
 			"default": "./lib/host/services/blob.js"
 		},
+		"./host/services/clone": {
+			"null3d-source": "./src/host/services/clone.ts",
+			"types": "./lib/host/services/clone.d.ts",
+			"default": "./lib/host/services/clone.js"
+		},
 		"./host/services/canvas2d": {
 			"null3d-source": "./src/host/services/canvas2d.ts",
 			"types": "./lib/host/services/canvas2d.d.ts",

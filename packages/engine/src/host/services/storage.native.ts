@@ -59,3 +59,24 @@ export function indexedDb(): undefined {
 export function storageEstimate(): undefined {
 	return undefined;
 }
+
+/** The origin private file system and storage estimate; unavailable on the native host. */
+export interface HostStorageManagerLike {
+	getDirectory(): Promise<never>;
+	estimate(): Promise<{ quota?: number; usage?: number }>;
+}
+
+/** The native host's storage manager; it has none in A2. */
+export function storageManager(): undefined {
+	return undefined;
+}
+
+/** The native host's Cache Storage; it has none in A2. */
+export function cachesStore(): undefined {
+	return undefined;
+}
+
+/** The native host has no file system sync handles in A2. */
+export function fileSystemFileHandleSyncAvailable(): boolean {
+	return false;
+}

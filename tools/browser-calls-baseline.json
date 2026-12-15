@@ -1,7 +1,4 @@
 {
-	"examples/lib/stage.ts": {
-		"structuredClone": 1
-	},
 	"packages/engine/src/page/canvas-watch.ts": {
 		"document": 3,
 		"getComputedStyle": 1,
@@ -43,18 +40,8 @@
 	"packages/engine/src/render/loop.ts": {
 		"document": 1
 	},
-	"packages/engine/src/scene/derived-cache.ts": {
-		"caches": 1,
-		"FileSystemFileHandle": 1,
-		"navigator.storage": 1
-	},
 	"packages/engine/src/shared/policy.ts": {
 		"addEventListener": 2,
 		"origin": 1
-	},
-	"packages/splats/src/spz-write.ts": {
-		"Blob": 1,
-		"CompressionStream": 1,
-		"Response": 1
 	}
 }
