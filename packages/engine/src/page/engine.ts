@@ -31,6 +31,7 @@ import {
 	now as hostNow,
 	timeOrigin as hostTimeOrigin,
 	queueMicrotask,
+	requestFrame,
 	setInterval,
 	setTimeout,
 } from '../host/services/timers';
@@ -2133,16 +2134,16 @@ function logTwoStep(slots: Int32Array, held: boolean): void {
 			// A second of frames after the pass is wanted covers a pipeline that builds in the
 			// background, which the frame that wanted it may have missed.
 			if (now - wantedAt < 1000) {
-				requestAnimationFrame(check);
+				requestFrame(check);
 				return;
 			}
 		} else if (now < end) {
-			requestAnimationFrame(check);
+			requestFrame(check);
 			return;
 		}
 		sayTwoStep(slots);
 	};
-	requestAnimationFrame(check);
+	requestFrame(check);
 }
 
 /** Every worker of a set, in the order the page stops them. */
@@ -4122,9 +4123,9 @@ async function startEngine(
 				if (hold !== undefined) events.settled?.();
 				return;
 			}
-			requestAnimationFrame(check);
+			requestFrame(check);
 		};
-		requestAnimationFrame(check);
+		requestFrame(check);
 		// The note covers the preset check as well as the first seconds of play, so a start whose
 		// check ends in a crash counts as one.
 		marker?.endAfter(Promise.all([firstFrame.promise, presetChecked]).then(() => undefined));

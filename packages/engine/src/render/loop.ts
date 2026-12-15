@@ -8,7 +8,7 @@
 // draw nothing while the frames run slower than the display, so the interval between them measures
 // the display.
 
-import { clearTimeout, now as hostNow, setTimeout } from '../host/services/timers';
+import { clearTimeout, now as hostNow, requestFrame, setTimeout } from '../host/services/timers';
 import { controlLabels, controlViews, frameAfter, frameLoadsOnly, Slot } from '../shared/control';
 import { type LabelRegion, presentLabels } from '../shared/labels';
 import { Counter, FrameRecorder, Role } from '../shared/metrics';
@@ -198,7 +198,7 @@ export function nextFrameTaken(slots: Int32Array, clockMs = CAPTURE_CLOCK_MS): P
 			) {
 				clearTimeout(clock);
 				resolve();
-			} else requestAnimationFrame(check);
+			} else requestFrame(check);
 		};
 		check();
 	});
@@ -581,14 +581,14 @@ export class HoldLoop implements RenderLoop {
 						// device is skipped, and the work that only it records is lost with it.
 						const stale = this.presenter.deviceStale(frame);
 						if (!this.presenter.ready(frame, stale)) {
-							requestAnimationFrame(attempt);
+							requestFrame(attempt);
 							return;
 						}
 						this.presenter.applyResize();
 						Atomics.store(this.slots, Slot.FramesTaken, frame);
 						this.presenter.draw(frame, timestamp, stale);
 						drawn = frame;
-						if (frame < published) requestAnimationFrame(attempt);
+						if (frame < published) requestFrame(attempt);
 						else {
 							clearTimeout(clock);
 							resolve();
@@ -601,7 +601,7 @@ export class HoldLoop implements RenderLoop {
 						);
 					}
 			};
-			requestAnimationFrame(attempt);
+			requestFrame(attempt);
 		});
 		return this.drawn;
 	}
@@ -646,12 +646,12 @@ export function runRenderLoop(
 					presenter.draw(taken, timestamp, stale);
 				}
 			}
-			requestAnimationFrame(frame);
+			requestFrame(frame);
 		},
 		fault,
 		(error) => presenter.confirmLoss(error),
 	);
-	requestAnimationFrame(frame);
+	requestFrame(frame);
 
 	return {
 		stop: () => {

@@ -11,6 +11,7 @@
 // scene: it sits in a container of its own, which holds the camera's perspective and turn, and its
 // transform is the element's world matrix. The browser then turns it as it turns the scene.
 
+import { requestFrame } from '../host/services/timers';
 import { type ControlViews, controlLabels, Slot } from '../shared/control';
 import { cameraTransform, LABEL_MIN_MOVE, matrixTransform } from '../shared/label-math';
 import { CAMERA_FLOATS, type LabelRegion, labelSequence, TABLE_3D } from '../shared/labels';
@@ -72,7 +73,7 @@ export class LabelLoop {
 			return;
 		}
 		this.update();
-		requestAnimationFrame(this.loop);
+		requestFrame(this.loop);
 	};
 
 	/**
@@ -110,10 +111,10 @@ export class LabelLoop {
 		this.changed = true;
 		// Where the page draws, each frame it presents updates the elements. One update now places
 		// the new element while no frame comes, as in a pause.
-		if (this.drawsHere) requestAnimationFrame(this.once);
+		if (this.drawsHere) requestFrame(this.once);
 		else if (!this.looping) {
 			this.looping = true;
-			requestAnimationFrame(this.loop);
+			requestFrame(this.loop);
 		}
 	}
 

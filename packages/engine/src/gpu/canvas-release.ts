@@ -7,7 +7,12 @@
 // and shows a blank frame before its context gives it up.
 
 /** What the release needs of a renderer: its canvas, a blank frame and a way to free the GPU. */
-import { clearTimeout, setTimeout } from '../host/services/timers';
+import {
+	clearTimeout,
+	frameClockAvailable,
+	requestFrame,
+	setTimeout,
+} from '../host/services/timers';
 
 export interface CanvasHolder {
 	readonly canvas: { width: number; height: number };
@@ -24,9 +29,9 @@ const SHOW_TIMEOUT_MS = 100;
 function shown(): Promise<void> {
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => resolve(undefined), SHOW_TIMEOUT_MS);
-		if (typeof requestAnimationFrame !== 'function') return;
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => {
+		if (!frameClockAvailable()) return;
+		requestFrame(() =>
+			requestFrame(() => {
 				clearTimeout(timer);
 				resolve();
 			}),
