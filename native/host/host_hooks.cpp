@@ -913,11 +913,9 @@ JSValueRef HostViewInfo(
 	const JSValueRef argv[], JSValueRef* exception) {
 	(void)function;
 	(void)this_object;
-	(void)argc;
-	(void)argv;
 	EventLoop* loop = CurrentLoop(context, exception);
 	if (loop == nullptr) return JSValueMakeUndefined(context);
-	return loop->host().ViewInfoHook(context, exception);
+	return loop->host().ViewInfoHook(context, argc, argv, exception);
 }
 
 JSValueRef HostViewToken(
@@ -925,11 +923,9 @@ JSValueRef HostViewToken(
 	const JSValueRef argv[], JSValueRef* exception) {
 	(void)function;
 	(void)this_object;
-	(void)argc;
-	(void)argv;
 	EventLoop* loop = CurrentLoop(context, exception);
 	if (loop == nullptr) return JSValueMakeUndefined(context);
-	return loop->host().ViewTokenHook(context, exception);
+	return loop->host().ViewTokenHook(context, argc, argv, exception);
 }
 
 JSValueRef HostViewObserve(
@@ -962,6 +958,78 @@ JSValueRef HostLifecycleObserve(
 	EventLoop* loop = CurrentLoop(context, exception);
 	if (loop == nullptr) return JSValueMakeUndefined(context);
 	return loop->host().LifecycleObserveHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostInputObserveScene(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputObserveSceneHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostInputRequestPointerLock(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputRequestPointerLockHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostInputExitPointerLock(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputExitPointerLockHook(context, argc, argv, exception);
+}
+
+JSValueRef HostInputPointerLocked(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputPointerLockedHook(context, argc, argv, exception);
+}
+
+JSValueRef HostInputObservePointerLock(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputObservePointerLockHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostInputGamepads(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputGamepadsHook(context, exception);
+}
+
+JSValueRef HostInputObserveGamepads(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().InputObserveGamepadsHook(*loop, context, argc, argv, exception);
 }
 
 JSValueRef HostDisplayIntervalMs(
@@ -1046,6 +1114,25 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 	if (!InstallJsFunction(context, lifecycle, "hidden", &HostLifecycleHidden, exception) ||
 		!InstallJsFunction(context, lifecycle, "observe", &HostLifecycleObserve, exception) ||
 		!SetJsProperty(context, controls, "lifecycle", lifecycle, exception)) {
+		return false;
+	}
+	JSObjectRef input = JSObjectMake(context, nullptr, nullptr);
+	if (input == nullptr) {
+		ThrowError(context, exception, "cannot make the input hooks object");
+		return false;
+	}
+	if (!InstallJsFunction(context, input, "observeScene", &HostInputObserveScene, exception) ||
+		!InstallJsFunction(
+			context, input, "requestPointerLock", &HostInputRequestPointerLock, exception) ||
+		!InstallJsFunction(
+			context, input, "exitPointerLock", &HostInputExitPointerLock, exception) ||
+		!InstallJsFunction(context, input, "pointerLocked", &HostInputPointerLocked, exception) ||
+		!InstallJsFunction(
+			context, input, "observePointerLock", &HostInputObservePointerLock, exception) ||
+		!InstallJsFunction(context, input, "gamepads", &HostInputGamepads, exception) ||
+		!InstallJsFunction(
+			context, input, "observeGamepads", &HostInputObserveGamepads, exception) ||
+		!SetJsProperty(context, controls, "input", input, exception)) {
 		return false;
 	}
 	return InstallDecoderHooks(loop, controls, exception);

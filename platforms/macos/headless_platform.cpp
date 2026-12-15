@@ -217,6 +217,53 @@ void HeadlessPlatform::SetInputNotify(std::function<void()> notify) {
 	input_queue_.SetNotify(std::move(notify));
 }
 
+void HeadlessPlatform::SetPointerLockAllowed(bool allowed) {
+	std::lock_guard<std::mutex> lock(input_control_mutex_);
+	pointer_lock_allowed_ = allowed;
+}
+
+void HeadlessPlatform::RequestPointerLock(
+	bool locked, bool unadjusted_movement, PointerLockCallback done) {
+	(void)locked;
+	(void)unadjusted_movement;
+	bool allowed = false;
+	{
+		std::lock_guard<std::mutex> lock(input_control_mutex_);
+		allowed = pointer_lock_allowed_;
+	}
+	if (!done) return;
+	if (!allowed) {
+		done(false, "pointer lock is not supported");
+		return;
+	}
+	done(true, "");
+}
+
+void HeadlessPlatform::ReadGamepads(std::vector<GamepadReading>* out) {
+	if (out == nullptr) return;
+	std::lock_guard<std::mutex> lock(input_control_mutex_);
+	*out = gamepads_;
+}
+
+void HeadlessPlatform::SetGamepadChangeListener(std::function<void()> listener) {
+	std::lock_guard<std::mutex> lock(input_control_mutex_);
+	gamepad_listener_ = std::move(listener);
+}
+
+void HeadlessPlatform::SetGamepads(std::vector<GamepadReading> pads) {
+	std::lock_guard<std::mutex> lock(input_control_mutex_);
+	gamepads_ = std::move(pads);
+}
+
+void HeadlessPlatform::EmitGamepadsChanged() {
+	std::function<void()> listener;
+	{
+		std::lock_guard<std::mutex> lock(input_control_mutex_);
+		listener = gamepad_listener_;
+	}
+	if (listener) listener();
+}
+
 bool HeadlessPlatform::ReadAsset(
 	const std::string& path, std::vector<uint8_t>* bytes, std::string* error) {
 	if (error != nullptr) error->clear();

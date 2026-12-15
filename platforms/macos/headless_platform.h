@@ -117,6 +117,16 @@ public:
 	// Test helper: queues an input event and wakes the input notify listener.
 	void PushInput(const InputEvent& event) { input_queue_.Push(event); }
 	InputQueue::Stats InputStats() const { return input_queue_.stats(); }
+	// Test helper: allows or refuses pointer lock requests.
+	void SetPointerLockAllowed(bool allowed);
+	// Test helpers: stores gamepad readings and wakes the gamepad change listener.
+	void SetGamepads(std::vector<GamepadReading> pads);
+	void EmitGamepadsChanged();
+
+	void RequestPointerLock(
+		bool locked, bool unadjusted_movement, PointerLockCallback done) override;
+	void ReadGamepads(std::vector<GamepadReading>* out) override;
+	void SetGamepadChangeListener(std::function<void()> listener) override;
 
 	uint32_t surface_configure_count() const {
 		return surface_configure_count_.load(std::memory_order_relaxed);
@@ -152,6 +162,10 @@ private:
 	std::function<void(const ViewInfo&)> view_listener_;
 	std::function<void(LifecycleEvent)> lifecycle_listener_;
 	InputQueue input_queue_;
+	mutable std::mutex input_control_mutex_;
+	bool pointer_lock_allowed_ = false;
+	std::vector<GamepadReading> gamepads_;
+	std::function<void()> gamepad_listener_;
 };
 
 } // namespace null3d::host
