@@ -399,6 +399,7 @@ export class NativeReplayTimer implements FrameTimer {
 	private readonly recorder: FrameRecorder;
 	private drawn = 0;
 	private destroyed = false;
+	private memoryReleased = false;
 
 	private constructor(
 		private readonly session: NativeGpuReplaySession,
@@ -440,34 +441,49 @@ export class NativeReplayTimer implements FrameTimer {
 	endFrame(): void {}
 
 	afterSubmit(): void {
-		this.session.cancelTimerFrame();
+		try {
+			this.session.cancelTimerFrame();
+		} catch {
+			return;
+		}
 		this.collect();
 	}
 
 	/** Records and consumes each finished timed frame that the session holds. */
 	collect(): void {
 		if (this.destroyed) return;
-		while (this.session.timerReady()) {
-			const result = this.session.timerResult();
-			if (result === null) break;
-			this.session.consumeTimer();
-			recordGpuResult(
-				this.recorder,
-				result.frame,
-				result.passCount,
-				result.renderMask,
-				result.times,
-				result.passLabels,
-				result.passScopes,
-				0,
-			);
+		try {
+			while (this.session.timerReady()) {
+				const result = this.session.timerResult();
+				if (result === null) break;
+				this.session.consumeTimer();
+				recordGpuResult(
+					this.recorder,
+					result.frame,
+					result.passCount,
+					result.renderMask,
+					result.times,
+					result.passLabels,
+					result.passScopes,
+					0,
+				);
+			}
+		} catch {
+			// A callback may have destroyed the session; no timer work remains then.
 		}
 	}
 
+	/** Stops recording; the session's timer resources live until the session is destroyed. */
 	destroy(): void {
 		if (this.destroyed) return;
 		this.collect();
 		this.destroyed = true;
+	}
+
+	/** Releases the timer's share of the GPU memory once the session has freed its resources. */
+	releaseMemory(): void {
+		if (this.memoryReleased) return;
+		this.memoryReleased = true;
 		this.memory.addBuffers(-TIMER_BYTES);
 	}
 }

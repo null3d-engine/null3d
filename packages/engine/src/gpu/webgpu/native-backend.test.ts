@@ -155,6 +155,7 @@ class FakeSession implements NativeGpuReplaySession {
 	textureTokens = new Map<number, number>();
 	clearedImages: number[] = [];
 	timerCancelled = 0;
+	timerThrows = false;
 	textures = new Map<number, GPUTexture>();
 	buffers = new Map<number, GPUBuffer>();
 	executeCalls: {
@@ -265,6 +266,7 @@ class FakeSession implements NativeGpuReplaySession {
 		return true;
 	}
 	timerReady(): boolean {
+		if (this.timerThrows) throw new Error('the replay session is destroyed');
 		return this.timerResults.length > 0;
 	}
 	timerReadyCount(): number {
@@ -278,6 +280,7 @@ class FakeSession implements NativeGpuReplaySession {
 		this.timerResults.shift();
 	}
 	cancelTimerFrame(): void {
+		if (this.timerThrows) throw new Error('the replay session is destroyed');
 		this.timerCancelled++;
 	}
 	destroy(): void {
@@ -505,6 +508,7 @@ describe('NativeWebGPUBackend', () => {
 		reader.begin();
 		const memoryBefore = backend.gpuMemory.bytes[1] as number;
 		const timer = backend.createTimer(metrics);
+		backend.timer = timer;
 		expect(timer).toBeDefined();
 		expect(session.timerStarted).toBe(1);
 		expect(backend.gpuMemory.bytes[1] as number).toBeGreaterThan(memoryBefore);
@@ -543,12 +547,27 @@ describe('NativeWebGPUBackend', () => {
 		});
 		timer?.destroy();
 		expect(session.timerConsumed).toBe(2);
+		expect(backend.gpuMemory.bytes[1] as number).toBeGreaterThan(memoryBefore);
+		backend.destroy();
 		expect(backend.gpuMemory.bytes[1] as number).toBeCloseTo(memoryBefore, 5);
 		reader.end();
 		setSampleEvery(11);
 		const records = reader.records[Role.Gpu];
 		expect(records?.frames).toEqual([10, 20]);
 		expect(records?.busy[0]).toBeCloseTo(5, 5);
+	});
+
+	it('ignores timer calls after a callback destroys the session', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		const timer = backend.createTimer(createMetricsBuffer(false, 0));
+		backend.timer = timer;
+		session.timerThrows = true;
+		const words = Uint32Array.from([(2 << 8) | G.OP_SUBMIT, 0, 0]);
+		expect(() =>
+			backend.replay(words, new Float32Array(words.buffer), 0, words.length, new ArrayBuffer(0)),
+		).not.toThrow();
+		expect(() => backend.destroy()).not.toThrow();
 	});
 
 	it('syncs counters when a replay fails', () => {
