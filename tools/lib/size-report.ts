@@ -1234,7 +1234,7 @@ export function downloadSizes(
  * input services raise the pipelined WebGL2 start to 468,907 bytes after gzip once the new input
  * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.1 KB of room
  * for another machine's build under the owner's standing ruling (D-460). The stage 4 host services
- * raise the pipelined WebGL2 start to 473,815 bytes after gzip. The figure rises to 465 KB
+ * raise the pipelined WebGL2 start to 473,846 bytes after gzip. The figure rises to 465 KB
  * (476,160), which leaves about 2.3 KB for another machine's build; the D-14 trims remain owed.
  */
 export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 465 * 1024, brotli: 256 * 1024 };
