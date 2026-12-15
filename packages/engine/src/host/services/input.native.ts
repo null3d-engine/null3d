@@ -1,6 +1,7 @@
 // The input host service, native side. Events and readings come from the native input hook group;
 // without it the neutral defaults apply (no events, no pads, pointer lock refused).
 
+import { SCENE_CANVAS_TOKEN } from '../canvas.ts';
 import { nativeHostHooks } from '../native-hooks.ts';
 import type {
 	HostCanvasLike,
@@ -10,8 +11,19 @@ import type {
 	HostPointerLockOptions,
 } from '../types.ts';
 
-function canvasToken(canvas: HostCanvasLike): number {
-	return typeof canvas.hostToken === 'number' && canvas.hostToken > 0 ? canvas.hostToken : 1;
+function sceneToken(canvas: HostCanvasLike): number {
+	if (canvas.hostToken !== SCENE_CANVAS_TOKEN)
+		throw new Error('null3D: only the native scene canvas has host input services in A2.');
+	return SCENE_CANVAS_TOKEN;
+}
+
+function emptyGamepad(slot: number): HostGamepad {
+	return {
+		slot,
+		connected: false,
+		buttons: new Array<number>(17).fill(0),
+		axes: new Array<number>(4).fill(0),
+	};
 }
 
 function sanitizeGamepad(raw: HostGamepad, index: number): HostGamepad {
@@ -38,12 +50,17 @@ export function createNativeInputService(): HostInput {
 		observeScene(canvas: HostCanvasLike, listener: (event: HostInputEvent) => void): () => void {
 			if (typeof listener !== 'function')
 				throw new TypeError('an input listener must be a function.');
+			const token = sceneToken(canvas);
 			const hooks = nativeHostHooks()?.input;
 			if (hooks === undefined) return () => {};
-			const unsubscribe = hooks.observeScene(canvasToken(canvas), listener);
+			const unsubscribe = hooks.observeScene(token, listener);
 			return typeof unsubscribe === 'function' ? unsubscribe : () => {};
 		},
-		requestPointerLock(canvas: HostCanvasLike, options?: HostPointerLockOptions): Promise<void> {
+		async requestPointerLock(
+			canvas: HostCanvasLike,
+			options?: HostPointerLockOptions,
+		): Promise<void> {
+			const token = sceneToken(canvas);
 			const hooks = nativeHostHooks()?.input;
 			if (hooks === undefined)
 				return Promise.reject(
@@ -52,7 +69,7 @@ export function createNativeInputService(): HostInput {
 			return new Promise<void>((resolve, reject) => {
 				try {
 					hooks.requestPointerLock(
-						canvasToken(canvas),
+						token,
 						options === undefined ? undefined : { ...options },
 						() => resolve(),
 						(error) => reject(new Error(String(error))),
@@ -63,32 +80,58 @@ export function createNativeInputService(): HostInput {
 			});
 		},
 		exitPointerLock(canvas: HostCanvasLike): void {
-			nativeHostHooks()?.input?.exitPointerLock(canvasToken(canvas));
+			const token = sceneToken(canvas);
+			nativeHostHooks()?.input?.exitPointerLock(token);
 		},
 		pointerLocked(canvas: HostCanvasLike): boolean {
-			return nativeHostHooks()?.input?.pointerLocked(canvasToken(canvas)) === true;
+			const token = sceneToken(canvas);
+			return nativeHostHooks()?.input?.pointerLocked(token) === true;
 		},
 		observePointerLock(canvas: HostCanvasLike, listener: (locked: boolean) => void): () => void {
 			if (typeof listener !== 'function')
 				throw new TypeError('a pointer lock listener must be a function.');
+			const token = sceneToken(canvas);
 			const hooks = nativeHostHooks()?.input;
-			if (hooks === undefined) return () => {};
-			const unsubscribe = hooks.observePointerLock(canvasToken(canvas), listener);
+			if (hooks === undefined) {
+				listener(false);
+				return () => {};
+			}
+			let last = hooks.pointerLocked(token) === true;
+			listener(last);
+			const unsubscribe = hooks.observePointerLock(token, (locked) => {
+				const next = locked === true;
+				if (next === last) return;
+				last = next;
+				listener(next);
+			});
 			return typeof unsubscribe === 'function' ? unsubscribe : () => {};
 		},
 		gamepads(): readonly HostGamepad[] {
+			const result: HostGamepad[] = [
+				emptyGamepad(0),
+				emptyGamepad(1),
+				emptyGamepad(2),
+				emptyGamepad(3),
+			];
 			const hooks = nativeHostHooks()?.input;
-			if (hooks === undefined) return [];
+			if (hooks === undefined) return result;
 			const pads = hooks.gamepads();
-			if (!Array.isArray(pads)) return [];
-			return pads.slice(0, 4).map((pad, index) => sanitizeGamepad(pad, index));
+			if (!Array.isArray(pads)) return result;
+			for (let index = 0; index < pads.length && index < 4; index++) {
+				const pad = pads[index];
+				if (pad === null || pad === undefined) continue;
+				const sanitized = sanitizeGamepad(pad, index);
+				if (sanitized.slot >= 0 && sanitized.slot < 4) result[sanitized.slot] = sanitized;
+			}
+			return result;
 		},
 		observeGamepads(canvas: HostCanvasLike, listener: () => void): () => void {
 			if (typeof listener !== 'function')
 				throw new TypeError('a gamepad listener must be a function.');
+			const token = sceneToken(canvas);
 			const hooks = nativeHostHooks()?.input;
 			if (hooks === undefined) return () => {};
-			const unsubscribe = hooks.observeGamepads(canvasToken(canvas), listener);
+			const unsubscribe = hooks.observeGamepads(token, listener);
 			return typeof unsubscribe === 'function' ? unsubscribe : () => {};
 		},
 	};

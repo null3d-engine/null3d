@@ -222,3 +222,88 @@ describe('native view service', () => {
 		off();
 	});
 });
+
+describe('view service edge cases', () => {
+	test('notices a device pixel ratio change without a resize', () => {
+		const canvas = fakeCanvas(200, 100);
+		let ratioEvent: (() => void) | undefined;
+		const queries: string[] = [];
+		const doc = {
+			hidden: false,
+			visibilityState: 'visible',
+			hasFocus: () => true,
+			addEventListener() {},
+			removeEventListener() {},
+		};
+		const win = {
+			innerWidth: 200,
+			innerHeight: 100,
+			addEventListener() {},
+			removeEventListener() {},
+		};
+		const matchMedia = (query: string) => {
+			queries.push(query);
+			return {
+				addEventListener(type: string, listener: () => void) {
+					if (type === 'change') ratioEvent = listener;
+				},
+				removeEventListener(type: string, listener: () => void) {
+					if (type === 'change' && ratioEvent === listener) ratioEvent = undefined;
+				},
+			};
+		};
+		withGlobals(
+			{
+				devicePixelRatio: 2,
+				document: doc,
+				window: win,
+				ResizeObserver: undefined,
+				matchMedia,
+			},
+			() => {
+				const view = createWebViewService();
+				const seen: ReturnType<typeof view.info>[] = [];
+				const off = view.observe(canvas, (info) => seen.push(info));
+				expect(seen).toHaveLength(1);
+				expect(seen[0]?.pixelRatio).toBe(2);
+				GLOBALS.devicePixelRatio = 3;
+				ratioEvent?.();
+				expect(seen).toHaveLength(2);
+				expect(seen[1]?.pixelRatio).toBe(3);
+				expect(queries[0]).toBe('(resolution: 2dppx)');
+				expect(queries.at(-1)).toBe('(resolution: 3dppx)');
+				off();
+				expect(ratioEvent).toBeUndefined();
+			},
+		);
+	});
+
+	test('rejects non-scene native canvases and clamps the pixel ratio', () => {
+		const sample: NativeViewInfo = {
+			serial: 7,
+			viewToken: 11,
+			width: 400,
+			height: 200,
+			pixelRatio: 0,
+			insets: { top: 10, right: 0, bottom: 20, left: 0 },
+			orientation: 'landscape',
+			visible: true,
+			focused: true,
+		};
+		GLOBALS.__null3dHost = {
+			view: {
+				info: () => sample,
+				viewToken: () => sample.viewToken,
+				observe: () => () => {},
+			},
+		} as unknown as NativeHostHooks;
+		const view = createNativeViewService();
+		expect(view.info(fakeCanvas(10, 10, 1)).pixelRatio).toBe(1);
+		expect(view.info().pixelRatio).toBe(1);
+		expect(view.viewToken(fakeCanvas(10, 10, 1))).toBe(sample.viewToken);
+		expect(() => view.info(fakeCanvas(10, 10, 2))).toThrow(/scene canvas/);
+		expect(() => view.info(fakeCanvas(10, 10))).toThrow(/scene canvas/);
+		expect(() => view.viewToken(fakeCanvas(10, 10, 2))).toThrow(/scene canvas/);
+		expect(() => view.observe(fakeCanvas(10, 10, 2), () => {})).toThrow(/scene canvas/);
+	});
+});

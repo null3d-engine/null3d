@@ -10,29 +10,36 @@ interface BrowserDocument {
 	removeEventListener?(type: string, listener: () => void): void;
 }
 
+interface BrowserWindow {
+	addEventListener?(type: string, listener: () => void): void;
+	removeEventListener?(type: string, listener: () => void): void;
+}
+
 function browserDocument(): BrowserDocument | undefined {
 	return (globalThis as { document?: BrowserDocument }).document;
 }
 
-function isHidden(): boolean {
-	const doc = browserDocument();
-	if (doc === undefined) return false;
-	return doc.hidden === true || doc.visibilityState === 'hidden';
+function browserWindow(): BrowserWindow | undefined {
+	return (globalThis as { window?: BrowserWindow }).window;
 }
 
 /** Makes the web lifecycle service. */
 export function createWebLifecycleService(): HostLifecycle {
+	let pageHidden = false;
+	let focused = true;
+	const isHidden = (): boolean => {
+		const doc = browserDocument();
+		const documentHidden =
+			doc !== undefined && (doc.hidden === true || doc.visibilityState === 'hidden');
+		return documentHidden || pageHidden || !focused;
+	};
 	return {
 		hidden: isHidden,
 		onVisibility(listener: (hidden: boolean) => void): () => void {
 			if (typeof listener !== 'function')
 				throw new TypeError('a visibility listener must be a function.');
 			const doc = browserDocument();
-			if (
-				typeof doc?.addEventListener !== 'function' ||
-				typeof doc?.removeEventListener !== 'function'
-			)
-				return () => {};
+			const win = browserWindow();
 			let last = isHidden();
 			const onChange = (): void => {
 				const next = isHidden();
@@ -40,8 +47,50 @@ export function createWebLifecycleService(): HostLifecycle {
 				last = next;
 				listener(next);
 			};
-			doc.addEventListener('visibilitychange', onChange);
-			return () => doc.removeEventListener?.('visibilitychange', onChange);
+			const disposers: (() => void)[] = [];
+			const add = (
+				target:
+					| {
+							addEventListener?(type: string, listener: () => void): void;
+							removeEventListener?(type: string, listener: () => void): void;
+					  }
+					| undefined,
+				type: string,
+				handler: () => void,
+			): void => {
+				if (
+					typeof target?.addEventListener !== 'function' ||
+					typeof target?.removeEventListener !== 'function'
+				)
+					return;
+				target.addEventListener(type, handler);
+				disposers.push(() => target.removeEventListener?.(type, handler));
+			};
+			const visibility = (): void => onChange();
+			const onPageHide = (): void => {
+				pageHidden = true;
+				onChange();
+			};
+			const onPageShow = (): void => {
+				pageHidden = false;
+				onChange();
+			};
+			const onBlur = (): void => {
+				focused = false;
+				onChange();
+			};
+			const onFocus = (): void => {
+				focused = true;
+				onChange();
+			};
+			add(doc, 'visibilitychange', visibility);
+			add(win, 'pagehide', onPageHide);
+			add(win, 'pageshow', onPageShow);
+			add(win, 'blur', onBlur);
+			add(win, 'focus', onFocus);
+			return () => {
+				for (const dispose of disposers.splice(0)) dispose();
+			};
 		},
 		onMemoryWarning(): () => void {
 			return () => {};

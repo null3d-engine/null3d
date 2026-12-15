@@ -6,12 +6,15 @@ import { createWebLifecycleService } from './lifecycle.ts';
 const GLOBALS = globalThis as unknown as Record<string, unknown>;
 const PREVIOUS_HOST = GLOBALS.__null3dHost;
 const PREVIOUS_DOCUMENT = Object.getOwnPropertyDescriptor(GLOBALS, 'document');
+const PREVIOUS_WINDOW = Object.getOwnPropertyDescriptor(GLOBALS, 'window');
 
 afterEach(() => {
 	if (PREVIOUS_HOST === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
 	else GLOBALS.__null3dHost = PREVIOUS_HOST;
 	if (PREVIOUS_DOCUMENT === undefined) Reflect.deleteProperty(GLOBALS, 'document');
 	else Object.defineProperty(GLOBALS, 'document', PREVIOUS_DOCUMENT);
+	if (PREVIOUS_WINDOW === undefined) Reflect.deleteProperty(GLOBALS, 'window');
+	else Object.defineProperty(GLOBALS, 'window', PREVIOUS_WINDOW);
 });
 
 describe('web lifecycle service', () => {
@@ -108,5 +111,71 @@ describe('native lifecycle service', () => {
 		const off = lifecycle.onVisibility((hidden) => seen.push(hidden));
 		off();
 		expect(seen).toEqual([]);
+	});
+});
+
+describe('web lifecycle page and focus events', () => {
+	test('maps pagehide/pageshow and window blur/focus into hidden changes', () => {
+		const docListeners = new Map<string, Set<() => void>>();
+		const winListeners = new Map<string, Set<() => void>>();
+		const doc = {
+			hidden: false,
+			visibilityState: 'visible',
+			addEventListener(type: string, listener: () => void) {
+				let set = docListeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					docListeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener(type: string, listener: () => void) {
+				docListeners.get(type)?.delete(listener);
+			},
+		};
+		const win = {
+			addEventListener(type: string, listener: () => void) {
+				let set = winListeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					winListeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener(type: string, listener: () => void) {
+				winListeners.get(type)?.delete(listener);
+			},
+		};
+		Object.defineProperty(GLOBALS, 'document', { value: doc, writable: true, configurable: true });
+		Object.defineProperty(GLOBALS, 'window', { value: win, writable: true, configurable: true });
+		const emit = (target: Map<string, Set<() => void>>, type: string): void => {
+			for (const listener of [...(target.get(type) ?? [])]) listener();
+		};
+		const lifecycle = createWebLifecycleService();
+		const seen: boolean[] = [];
+		const off = lifecycle.onVisibility((hidden) => seen.push(hidden));
+		expect(lifecycle.hidden()).toBe(false);
+		emit(winListeners, 'blur');
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'focus');
+		expect(lifecycle.hidden()).toBe(false);
+		emit(winListeners, 'pagehide');
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'pageshow');
+		expect(lifecycle.hidden()).toBe(false);
+		doc.hidden = true;
+		doc.visibilityState = 'hidden';
+		emit(docListeners, 'visibilitychange');
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'blur');
+		expect(lifecycle.hidden()).toBe(true);
+		doc.hidden = false;
+		doc.visibilityState = 'visible';
+		emit(docListeners, 'visibilitychange');
+		expect(lifecycle.hidden()).toBe(true);
+		emit(winListeners, 'focus');
+		expect(lifecycle.hidden()).toBe(false);
+		expect(seen).toEqual([true, false, true, false, true, false]);
+		off();
 	});
 });

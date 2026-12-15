@@ -65,6 +65,8 @@ export interface HostCanvasOptions {
 	width?: number;
 	height?: number;
 	style?: Readonly<Record<string, string>>;
+	/** The native scene canvas token; extra native canvases receive unique tokens. */
+	readonly hostToken?: number;
 }
 
 /** A canvas that a host makes: the browser's canvas on the web, or the native surface wrapper. */
@@ -666,6 +668,7 @@ export interface HostInputEvent {
 	readonly wheelDeltaY: number;
 	readonly key: string;
 	readonly repeat: boolean;
+	/** True while the pointer is locked for pointer events; the new lock state for pointerlock. */
 	readonly locked: boolean;
 }
 
@@ -673,6 +676,7 @@ export interface HostPointerLockOptions {
 	readonly unadjustedMovement?: boolean;
 }
 
+/** A gamepad; the gamepads() array is ordered by slot 0..3 on every platform. */
 export interface HostGamepad {
 	readonly slot: number;
 	readonly connected: boolean;
@@ -685,7 +689,9 @@ export interface HostInput {
 	requestPointerLock(canvas: HostCanvasLike, options?: HostPointerLockOptions): Promise<void>;
 	exitPointerLock(canvas: HostCanvasLike): void;
 	pointerLocked(canvas: HostCanvasLike): boolean;
+	/** Emits the current lock state on subscribe, then each change. */
 	observePointerLock(canvas: HostCanvasLike, listener: (locked: boolean) => void): () => void;
+	/** Four entries ordered by slot 0..3, with connected false for absent pads. */
 	gamepads(): readonly HostGamepad[];
 	observeGamepads(canvas: HostCanvasLike, listener: () => void): () => void;
 }

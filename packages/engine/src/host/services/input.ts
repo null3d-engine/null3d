@@ -109,6 +109,7 @@ export function createWebInputService(): HostInput {
 			(raw: Event): void => {
 				const event = raw as PointerEvent;
 				const locked = pointerLockedNow(canvas);
+				if (kind === 'pointerleave' && locked) return;
 				let x = Number(event.clientX ?? 0);
 				let y = Number(event.clientY ?? 0);
 				if (locked) {
@@ -142,6 +143,7 @@ export function createWebInputService(): HostInput {
 						button: Number(event.button ?? 0),
 						buttons: Number(event.buttons ?? 0),
 						modifiers: modifiersOf(event),
+						locked,
 					}),
 				);
 				if (
@@ -232,6 +234,7 @@ export function createWebInputService(): HostInput {
 	return {
 		observeScene: sceneListener,
 		requestPointerLock(canvas: HostCanvasLike, options?: HostPointerLockOptions): Promise<void> {
+			// Rejects with the platform reason; page/pointer-lock.ts turns a refusal into EngineError E1425.
 			const doc = browserDocument();
 			const element = canvas as unknown as HTMLCanvasElement;
 			if (doc?.pointerLockElement === (canvas as unknown as Element)) return Promise.resolve();
@@ -250,7 +253,10 @@ export function createWebInputService(): HostInput {
 				const onChange = (): void => {
 					if (doc?.pointerLockElement === (canvas as unknown as Element)) finish();
 				};
-				const onError = (): void => finish('the browser gave no reason');
+				let promised = false;
+				const onError = (): void => {
+					if (!promised) finish('the browser gave no reason');
+				};
 				doc?.addEventListener?.('pointerlockchange', onChange);
 				doc?.addEventListener?.('pointerlockerror', onError);
 				try {
@@ -259,6 +265,7 @@ export function createWebInputService(): HostInput {
 							? element.requestPointerLock({ unadjustedMovement: true } as never)
 							: element.requestPointerLock();
 					if (request instanceof Promise) {
+						promised = true;
 						request.then(
 							() => finish(),
 							(error: unknown) =>
@@ -288,9 +295,18 @@ export function createWebInputService(): HostInput {
 			if (
 				typeof doc?.addEventListener !== 'function' ||
 				typeof doc?.removeEventListener !== 'function'
-			)
+			) {
+				listener(false);
 				return () => {};
-			const onChange = (): void => listener(pointerLockedNow(canvas));
+			}
+			let last = pointerLockedNow(canvas);
+			listener(last);
+			const onChange = (): void => {
+				const next = pointerLockedNow(canvas);
+				if (next === last) return;
+				last = next;
+				listener(next);
+			};
 			doc.addEventListener('pointerlockchange', onChange);
 			return () => doc.removeEventListener?.('pointerlockchange', onChange);
 		},

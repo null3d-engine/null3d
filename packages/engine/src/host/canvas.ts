@@ -83,10 +83,28 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 	}
 }
 
+/** The token of the single scene canvas that the native bootstrap adopts for the attached view. */
+export const SCENE_CANVAS_TOKEN = 1;
+
+let nextExtraCanvasToken = 2;
+
+function allocateHostToken(): number {
+	const token = nextExtraCanvasToken;
+	nextExtraCanvasToken = nextExtraCanvasToken >= 0xffff_ffff ? 2 : nextExtraCanvasToken + 1;
+	return token;
+}
+
+function normalizeHostToken(value: unknown): number {
+	const token = Number(value);
+	if (!Number.isInteger(token) || token < 1 || token > 0xffff_ffff)
+		throw new RangeError('The canvas host token must be a positive 32-bit integer.');
+	return token;
+}
+
 /** A canvas in TypeScript over the native host's platform surface and WebGPU context hook. */
 export class NativeCanvas implements HostCanvasLike {
-	/** The single native scene canvas keeps the stable token 1 within its script context. */
-	readonly hostToken = 1;
+	/** The scene canvas keeps the stable token 1; extra canvases get unique tokens from 2 up. */
+	readonly hostToken: number;
 	private widthValue: number;
 	private heightValue: number;
 	private context: NativeCanvasContext | undefined;
@@ -103,6 +121,8 @@ export class NativeCanvas implements HostCanvasLike {
 			options.width === undefined ? DEFAULT_WIDTH : normalizeSize(options.width, 'width');
 		this.heightValue =
 			options.height === undefined ? DEFAULT_HEIGHT : normalizeSize(options.height, 'height');
+		this.hostToken =
+			options.hostToken === undefined ? allocateHostToken() : normalizeHostToken(options.hostToken);
 		this.style = { ...(options.style ?? {}) };
 	}
 

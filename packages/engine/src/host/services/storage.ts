@@ -26,12 +26,12 @@ export function createWebStorageService(): HostStorage {
 		subtle(): unknown | undefined {
 			return (globalThis as { crypto?: { subtle?: unknown } }).crypto?.subtle;
 		},
-		cache(name: string): Promise<HostCacheLike> {
+		async cache(name: string): Promise<HostCacheLike> {
 			const caches = (globalThis as { caches?: { open?: (name: string) => Promise<unknown> } })
 				.caches;
 			if (typeof caches?.open !== 'function')
-				return Promise.reject(new Error('null3D: the Cache API is not available in this context.'));
-			return caches.open(String(name)) as Promise<HostCacheLike>;
+				throw new Error('null3D: the Cache API is not available in this context.');
+			return (await caches.open(String(name))) as HostCacheLike;
 		},
 		indexedDb(): unknown | undefined {
 			return (globalThis as { indexedDB?: unknown }).indexedDB;

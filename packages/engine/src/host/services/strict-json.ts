@@ -2,6 +2,10 @@
 // and JSON.stringify cannot reject duplicate object keys, lone UTF-16 surrogates or values that are
 // not JSON-compatible, so both sides of the bridge use these small validators instead.
 
+import { FEATURE_STATS_MESSAGE } from '../../shared/feature-stats.ts';
+import { RESIDENT_WAIT } from '../../shared/texture-progress.ts';
+import { VIDEO_FOLLOW, VIDEO_FRAME } from '../../shared/videos.ts';
+
 /** The deepest nesting a message value may have. */
 export const MAX_MESSAGE_DEPTH = 32;
 /** The largest message payload, in UTF-8 bytes. */
@@ -11,10 +15,10 @@ export const MAX_MESSAGE_NAME_BYTES = 128;
 
 /** Names that the engine reserves for itself and the native host rejects in both directions. */
 export const RESERVED_MESSAGE_NAMES: ReadonlySet<string> = new Set([
-	'null3d:feature-stats',
-	'null3d:video-frame',
-	'null3d:video-follow',
-	'null3d:resident-wait',
+	FEATURE_STATS_MESSAGE,
+	VIDEO_FRAME,
+	VIDEO_FOLLOW,
+	RESIDENT_WAIT,
 ]);
 
 /** An invalid JSON value or message name, with where the validation failed. */

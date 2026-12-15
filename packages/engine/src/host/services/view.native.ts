@@ -1,6 +1,7 @@
 // The scene-view host service, native side. Metrics and the per-attachment view token come from
 // the native view hook group; without that hook group the neutral detached view is reported.
 
+import { SCENE_CANVAS_TOKEN } from '../canvas.ts';
 import { nativeHostHooks } from '../native-hooks.ts';
 import type { HostCanvasLike, HostView, HostViewInfo, NativeViewInfo } from '../types.ts';
 
@@ -31,7 +32,10 @@ function mapInfo(raw: NativeViewInfo): HostViewInfo {
 		viewToken: Math.max(0, Math.trunc(finiteNumber(raw.viewToken, 0))),
 		width: Math.max(0, finiteNumber(raw.width, 0)),
 		height: Math.max(0, finiteNumber(raw.height, 0)),
-		pixelRatio: Math.max(0, finiteNumber(raw.pixelRatio, 1)),
+		pixelRatio: (() => {
+			const ratio = finiteNumber(raw.pixelRatio, 1);
+			return ratio > 0 ? ratio : 1;
+		})(),
 		insets: {
 			top: Math.max(0, finiteNumber(insets.top, 0)),
 			right: Math.max(0, finiteNumber(insets.right, 0)),
@@ -44,8 +48,10 @@ function mapInfo(raw: NativeViewInfo): HostViewInfo {
 	};
 }
 
-function canvasToken(canvas: HostCanvasLike | undefined): number {
-	return typeof canvas?.hostToken === 'number' && canvas.hostToken > 0 ? canvas.hostToken : 1;
+function requireSceneToken(canvas: HostCanvasLike): number {
+	if (canvas.hostToken !== SCENE_CANVAS_TOKEN)
+		throw new Error('null3D: only the native scene canvas has host view services in A2.');
+	return SCENE_CANVAS_TOKEN;
 }
 
 function sameInfo(a: HostViewInfo, b: HostViewInfo): boolean {
@@ -69,29 +75,26 @@ function sameInfo(a: HostViewInfo, b: HostViewInfo): boolean {
 export function createNativeViewService(): HostView {
 	return {
 		info(canvas?: HostCanvasLike): HostViewInfo {
+			const token = canvas === undefined ? undefined : requireSceneToken(canvas);
 			const hooks = nativeHostHooks()?.view;
 			if (hooks === undefined) return neutralInfo();
-			return mapInfo(hooks.info(canvas === undefined ? undefined : canvasToken(canvas)));
+			return mapInfo(hooks.info(token));
 		},
 		viewToken(canvas?: HostCanvasLike): number {
+			const token = canvas === undefined ? undefined : requireSceneToken(canvas);
 			const hooks = nativeHostHooks()?.view;
 			if (hooks === undefined) return 0;
-			return Math.max(
-				0,
-				Math.trunc(
-					finiteNumber(hooks.viewToken(canvas === undefined ? undefined : canvasToken(canvas)), 0),
-				),
-			);
+			return Math.max(0, Math.trunc(finiteNumber(hooks.viewToken(token), 0)));
 		},
 		observe(canvas: HostCanvasLike, listener: (info: HostViewInfo) => void): () => void {
 			if (typeof listener !== 'function')
 				throw new TypeError('a view listener must be a function.');
+			const token = requireSceneToken(canvas);
 			const hooks = nativeHostHooks()?.view;
 			if (hooks === undefined) {
 				listener(neutralInfo());
 				return () => {};
 			}
-			const token = canvasToken(canvas);
 			let last = mapInfo(hooks.info(token));
 			listener(last);
 			const unsubscribe = hooks.observe(token, (info) => {

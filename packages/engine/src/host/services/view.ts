@@ -28,6 +28,13 @@ function browserWindow(): BrowserWindow | undefined {
 	return (globalThis as { window?: BrowserWindow; addEventListener?: unknown }).window;
 }
 
+interface BrowserMediaQuery {
+	addEventListener?(type: 'change', listener: () => void): void;
+	removeEventListener?(type: 'change', listener: () => void): void;
+	addListener?(listener: () => void): void;
+	removeListener?(listener: () => void): void;
+}
+
 function neutralInfo(serial: number): HostViewInfo {
 	return {
 		serial,
@@ -161,6 +168,39 @@ export function createWebViewService(): HostView {
 			}
 			const doc = browserDocument();
 			const win = browserWindow();
+			const matchMedia = (globalThis as { matchMedia?: (query: string) => BrowserMediaQuery })
+				.matchMedia;
+			let ratioQuery: BrowserMediaQuery | undefined;
+			let ratioListener: (() => void) | undefined;
+			const stopRatio = (): void => {
+				if (ratioQuery === undefined || ratioListener === undefined) return;
+				if (typeof ratioQuery.removeEventListener === 'function')
+					ratioQuery.removeEventListener('change', ratioListener);
+				else ratioQuery.removeListener?.(ratioListener);
+				ratioQuery = undefined;
+				ratioListener = undefined;
+			};
+			const watchRatio = (): void => {
+				stopRatio();
+				if (typeof matchMedia !== 'function') return;
+				const ratio = (globalThis as { devicePixelRatio?: number }).devicePixelRatio ?? 1;
+				let query: BrowserMediaQuery;
+				try {
+					query = matchMedia(`(resolution: ${ratio}dppx)`);
+				} catch {
+					return;
+				}
+				ratioQuery = query;
+				ratioListener = () => {
+					watchRatio();
+					emit();
+				};
+				if (typeof query.addEventListener === 'function')
+					query.addEventListener('change', ratioListener);
+				else query.addListener?.(ratioListener);
+			};
+			disposers.push(stopRatio);
+			watchRatio();
 			const add = (
 				target:
 					| {
