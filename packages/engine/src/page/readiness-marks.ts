@@ -7,6 +7,7 @@
 // textures are resident. A scene swap therefore leaves the start's marks, and a new engine on the
 // same canvas removes the marks of the engine before it.
 
+import { performanceMark } from '../host/services/performance';
 import { now as hostNow, timeOrigin as hostTimeOrigin } from '../host/services/timers';
 import type { MetricsReader } from '../shared/metrics';
 
@@ -74,11 +75,7 @@ export class ReadinessMarks {
 		if (this.written.has(name)) return;
 		this.written.add(name);
 		this.canvas.setAttribute(ATTRIBUTES[name], at.toFixed(1));
-		try {
-			performance.mark(ENTRIES[name], { startTime: Math.max(0, at) });
-		} catch {
-			// A browser without the user timing marks still has the attribute.
-		}
+		performanceMark(ENTRIES[name], Math.max(0, at));
 	}
 
 	/**
