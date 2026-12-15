@@ -416,6 +416,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		onFirstCall: true,
 	},
 	{
+		name: 'wasm-service.js',
+		module: 'host/services/wasm.ts',
+		loadedBy: 'gltf-worker.js',
+	},
+	{
 		name: 'page-record-button.js',
 		module: 'host/services/debug-record-button.ts',
 		loadedBy: 'page.js',
@@ -1213,9 +1218,9 @@ export function downloadSizes(
  * The gzip figure holds the probe grid's sampling, which every lit build carries, the scene
  * colour's dither, and the shadow lookups' move off a receiver's own face. The stage 2 host
  * input services raise the pipelined WebGL2 start to 468,907 bytes after gzip once the new input
- * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.0 KB of room
+ * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.1 KB of room
  * for another machine's build under the owner's standing ruling (D-460). The stage 4 host services
- * raise the pipelined WebGL2 start to 472,030 bytes after gzip. The figure rises to 463 KB
+ * raise the pipelined WebGL2 start to 472,089 bytes after gzip. The figure rises to 463 KB
  * (474,112), which leaves about 2.0 KB for another machine's build; the D-14 trims remain owed.
  */
 export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 463 * 1024, brotli: 256 * 1024 };

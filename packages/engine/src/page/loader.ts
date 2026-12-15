@@ -6,6 +6,7 @@ import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
 import { setTimeout } from '../host/services/timers';
+import { createMemory } from '../host/services/wasm';
 import { QUALITY_SETTINGS } from '../quality/presets';
 import { type Build, coreUrls } from '../shared/core';
 import { compileWasm, type MemoryLimits, readMemoryLimits, type WasmError } from '../shared/wasm';
@@ -131,8 +132,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(() => res
  */
 export async function createSharedMemory(
 	descriptor: WebAssembly.MemoryDescriptor,
-	create: (descriptor: WebAssembly.MemoryDescriptor) => WebAssembly.Memory = (d) =>
-		new WebAssembly.Memory(d),
+	create: (descriptor: WebAssembly.MemoryDescriptor) => WebAssembly.Memory = (d) => createMemory(d),
 	pause: (ms: number) => Promise<void> = wait,
 	freeRoom: () => void = () => {
 		releaseMemories();

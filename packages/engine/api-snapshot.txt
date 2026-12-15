@@ -20,6 +20,7 @@
 //   @null3d/engine/host/services/text
 //   @null3d/engine/host/services/timers
 //   @null3d/engine/host/services/url
+//   @null3d/engine/host/services/wasm
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -3745,6 +3746,19 @@ export declare function isUrl(value: unknown): value is URL;
 export declare function locationHref(): string;
 export declare function url(input: URL | string, base?: URL | string): URL;
 export declare function urlSearchParams(init?: SearchParamsInit): URLSearchParams;
+
+// Entry point @null3d/engine/host/services/wasm
+
+export type WasmBytes = ArrayBuffer | ArrayBufferView;
+export type WasmImports = Record<string, Record<string, unknown>>;
+export declare function compile(bytes: WasmBytes): Promise<WebAssembly.Module>;
+export declare function compileStreaming(source: unknown): Promise<WebAssembly.Module>;
+export declare function createInstance(module: WebAssembly.Module, imports?: WasmImports): WebAssembly.Instance;
+export declare function createMemory(descriptor: WebAssembly.MemoryDescriptor): WebAssembly.Memory;
+export declare function createModule(bytes: WasmBytes): WebAssembly.Module;
+export declare function instantiate(module: WebAssembly.Module, imports?: WasmImports): Promise<WebAssembly.Instance>;
+export declare function isCompileError(error: unknown): boolean;
+export declare function validate(bytes: WasmBytes): boolean;
 
 // Entry point @null3d/engine/levels-planner
 

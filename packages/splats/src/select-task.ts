@@ -5,10 +5,11 @@
 // over chunks runs in TypeScript in a frame.
 //
 // The worker keeps the chunk table and the scratch between calls, so a call copies only the few
-// numbers that changed and the counts. The module imports nothing, so a worker loads it alone.
+// numbers that changed and the counts. The module imports only the engine's WebAssembly helper.
 //
 // The buffer holds a header of `HEADER` floats, then `STRIDE` floats for each chunk, then one float
 // for each chunk's chosen count.
+import { createInstance } from '@null3d/engine/host/services/wasm';
 
 /** The floats before the chunks: the count, the budget, the camera, and the answer's total. */
 export const HEADER = 8;
@@ -195,7 +196,7 @@ function loadError(message: string): Error {
 /** Starts the module on its first task in this worker, or fails the task at the load stage. */
 function start(module: WebAssembly.Module): SplatWasm {
 	try {
-		wasm = new WebAssembly.Instance(module).exports as unknown as SplatWasm;
+		wasm = createInstance(module).exports as unknown as SplatWasm;
 	} catch (e) {
 		throw loadError(`the splat selector could not start: ${(e as Error).message}`);
 	}

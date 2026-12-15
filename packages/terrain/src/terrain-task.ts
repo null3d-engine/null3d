@@ -3,8 +3,9 @@
 // memory, calls its exports, and copies the result back. The worker keeps each terrain's static
 // arrays between calls, so only the changing numbers and the result cross a call.
 //
-// The module holds no engine import, so a worker loads the builder alone. An input holds only a
-// string, typed arrays and arrays, so it crosses to the worker as it is.
+// The module imports only the engine's WebAssembly helper. An input holds only a string, typed
+// arrays and arrays, so it crosses to the worker as it is.
+import { createInstance } from '@null3d/engine/host/services/wasm';
 
 /** The module's exports, as the build writes them. */
 interface TerrainWasm {
@@ -226,7 +227,7 @@ function loadError(message: string): Error {
 /** Starts the module on its first task in this worker, or fails the task at the load stage. */
 function start(module: WebAssembly.Module): TerrainWasm {
 	try {
-		wasm = new WebAssembly.Instance(module).exports as unknown as TerrainWasm;
+		wasm = createInstance(module).exports as unknown as TerrainWasm;
 	} catch (e) {
 		throw loadError(`the terrain builder could not start: ${(e as Error).message}`);
 	}

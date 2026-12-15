@@ -81,9 +81,6 @@
 	"packages/engine/src/gpu/webgpu/transient.ts": {
 		"GPUTextureUsage": 1
 	},
-	"packages/engine/src/page/browser-check.ts": {
-		"WebAssembly": 1
-	},
 	"packages/engine/src/page/canvas-watch.ts": {
 		"document": 3,
 		"getComputedStyle": 1,
@@ -112,9 +109,6 @@
 	},
 	"packages/engine/src/page/label-loop.ts": {
 		"document": 2
-	},
-	"packages/engine/src/page/loader.ts": {
-		"WebAssembly": 1
 	},
 	"packages/engine/src/page/memory-pool.ts": {
 		"addEventListener": 1
@@ -155,34 +149,13 @@
 		"FileSystemFileHandle": 1,
 		"navigator.storage": 1
 	},
-	"packages/engine/src/scene/gltf-draco.ts": {
-		"WebAssembly": 1
-	},
-	"packages/engine/src/scene/gltf-meshopt.ts": {
-		"WebAssembly": 1
-	},
 	"packages/engine/src/scene/gltf.ts": {
 		"MessageChannel": 1,
 		"postMessage": 1
 	},
-	"packages/engine/src/scene/ktx2-transcode.ts": {
-		"WebAssembly": 1
-	},
-	"packages/engine/src/scene/level-meshopt.ts": {
-		"WebAssembly": 1
-	},
-	"packages/engine/src/scene/lighting-scenario.ts": {
-		"WebAssembly": 1
-	},
 	"packages/engine/src/scene/panorama.ts": {
 		"MessageChannel": 1,
 		"postMessage": 1
-	},
-	"packages/engine/src/scene/stale-calls-scenario.ts": {
-		"WebAssembly": 1
-	},
-	"packages/engine/src/scene/texel-copy-scenario.ts": {
-		"WebAssembly": 1
 	},
 	"packages/engine/src/scene/textures.ts": {
 		"createImageBitmap": 1,
@@ -198,9 +171,6 @@
 	},
 	"packages/engine/src/shared/tasks.ts": {
 		"postMessage": 1
-	},
-	"packages/engine/src/shared/wasm.ts": {
-		"WebAssembly": 3
 	},
 	"packages/engine/src/shared/worker-start.ts": {
 		"ErrorEvent": 1,
@@ -229,18 +199,9 @@
 		"onmessage": 1,
 		"self": 1
 	},
-	"packages/splats/src/select-task.ts": {
-		"WebAssembly": 1
-	},
 	"packages/splats/src/spz-write.ts": {
 		"Blob": 1,
 		"CompressionStream": 1,
 		"Response": 1
-	},
-	"packages/terrain/src/terrain-task.ts": {
-		"WebAssembly": 1
-	},
-	"packages/wind/src/field-task.ts": {
-		"WebAssembly": 1
 	}
 }
