@@ -1,5 +1,5 @@
 {
-	"commit": "652f692f757d227434a17464d4debbcca94d524c",
+	"commit": "94bc4c99caae527469fbbd9864b9372c83c981d8",
 	"dirty": false,
 	"apk": "platforms/android/app/build/outputs/apk/debug/app-debug.apk",
 	"apkBytes": 63766685,
@@ -8,6 +8,6 @@
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 16:45:02.510 14959 14981 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400",
-	"log": "--------- beginning of main\n12-15 16:45:01.003 14959 14959 I Null3DSmoke: NULL3D_ANDROID_SMOKE_START\n12-15 16:45:01.886 14959 14981 I null3d  : configureSurface: no Android native window is attached\n12-15 16:45:01.886 14959 14981 I null3d  : configureSurface: surface width and height must be positive\n12-15 16:45:01.886 14959 14981 I null3d  : configureSurface: no Android native window is attached\n12-15 16:45:01.913 14959 14985 I null3d  : [info] Android smoke hooks ok\n12-15 16:45:02.313 14959 14981 I null3d  : configureSurface: the Android surface cannot be configured while paused\n12-15 16:45:02.367 14959 14981 I null3d  : configureSurface: no Android native window is attached\n12-15 16:45:02.510 14959 14981 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400"
+	"result": "12-15 17:04:12.359 16026 16047 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400",
+	"log": "--------- beginning of main\n12-15 17:04:11.216 16026 16026 I Null3DSmoke: NULL3D_ANDROID_SMOKE_START\n12-15 17:04:11.752 16026 16047 I null3d  : configureSurface: no Android native window is attached\n12-15 17:04:11.752 16026 16047 I null3d  : configureSurface: surface width and height must be positive\n12-15 17:04:11.752 16026 16047 I null3d  : configureSurface: no Android native window is attached\n12-15 17:04:11.765 16026 16051 I null3d  : [info] Android smoke hooks ok\n12-15 17:04:12.164 16026 16047 I null3d  : configureSurface: the Android surface cannot be configured while paused\n12-15 17:04:12.216 16026 16047 I null3d  : configureSurface: no Android native window is attached\n12-15 17:04:12.359 16026 16047 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400"
 }
