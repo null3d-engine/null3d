@@ -8,6 +8,7 @@
 // draw nothing while the frames run slower than the display, so the interval between them measures
 // the display.
 
+import { hasDocument } from '../host/services/dom';
 import { clearTimeout, now as hostNow, requestFrame, setTimeout } from '../host/services/timers';
 import { controlLabels, controlViews, frameAfter, frameLoadsOnly, Slot } from '../shared/control';
 import { type LabelRegion, presentLabels } from '../shared/labels';
@@ -237,7 +238,7 @@ export class Presenter {
 	/** The wake-up's delay at the refresh rate that the meter measured last. */
 	private wakeDelay = wakeDelayMs(ASSUMED_DISPLAY_HZ);
 	/** A worker's frame callbacks can run from a timer; a page's always follow the display. */
-	private readonly inWorker = typeof document === 'undefined';
+	private readonly inWorker = !hasDocument();
 	/** The display's refresh period in microseconds that the pacer holds to, or 0 for none. */
 	private displayInterval = 0;
 	/**

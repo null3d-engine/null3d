@@ -53,3 +53,8 @@ export function mediaQuery(query: string): HostMediaQueryListLike {
 		removeListener() {},
 	};
 }
+
+/** The native host has no service worker controller. */
+export function serviceWorkerControlled(): boolean {
+	return false;
+}

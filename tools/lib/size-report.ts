@@ -433,6 +433,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		alsoInStart: true,
 	},
 	{
+		name: 'page-dom.js',
+		module: 'host/services/dom.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{
 		name: 'page-record-button.js',
 		module: 'host/services/debug-record-button.ts',
 		loadedBy: 'page.js',
@@ -1000,6 +1006,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-gpu.js',
 			'gpu-service.js',
 			'page-messaging.js',
+			'page-dom.js',
 			'page-check.js',
 			'page-core.js',
 			'page-shader-features.js',
@@ -1234,10 +1241,10 @@ export function downloadSizes(
  * input services raise the pipelined WebGL2 start to 468,907 bytes after gzip once the new input
  * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.1 KB of room
  * for another machine's build under the owner's standing ruling (D-460). The stage 4 host services
- * raise the pipelined WebGL2 start to 473,991 bytes after gzip. The figure rises to 465 KB
- * (476,160), which leaves about 2.1 KB for another machine's build; the D-14 trims remain owed.
+ * raise the pipelined WebGL2 start to 474,704 bytes after gzip. The figure rises to 466 KB
+ * (477,184), which leaves about 2.4 KB for another machine's build; the D-14 trims remain owed.
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 465 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 466 * 1024, brotli: 256 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file

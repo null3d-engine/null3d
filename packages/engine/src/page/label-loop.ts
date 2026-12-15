@@ -11,6 +11,7 @@
 // scene: it sits in a container of its own, which holds the camera's perspective and turn, and its
 // transform is the element's world matrix. The browser then turns it as it turns the scene.
 
+import { createElement } from '../host/services/dom';
 import { requestFrame } from '../host/services/timers';
 import { type ControlViews, controlLabels, Slot } from '../shared/control';
 import { cameraTransform, LABEL_MIN_MOVE, matrixTransform } from '../shared/label-math';
@@ -251,11 +252,11 @@ export class LabelLoop {
 	private container(parent: HTMLElement): HTMLElement {
 		const existing = this.containers.get(parent);
 		if (existing !== undefined) return existing;
-		const wrapper = document.createElement('div');
+		const wrapper = createElement('div');
 		fill(wrapper.style);
 		wrapper.style.overflow = 'hidden';
 		wrapper.style.pointerEvents = 'none';
-		const container = document.createElement('div');
+		const container = createElement('div');
 		fill(container.style);
 		container.style.transformStyle = 'preserve-3d';
 		container.style.transform = this.containerTransform || 'none';

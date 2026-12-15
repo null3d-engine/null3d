@@ -3,7 +3,7 @@
 // page's isolation headers, the page loses cross-origin isolation, and the engine starts its
 // single-threaded build with no error. The check names that cause, so the developer need not find
 // it from the slower frames.
-import { crossOriginIsolated } from '../host/services/device';
+import { crossOriginIsolated, serviceWorkerControlled } from '../host/services/device';
 
 /** The facts about the page that the check reads. */
 export interface PageIsolation {
@@ -17,7 +17,7 @@ export interface PageIsolation {
 export function pageIsolation(): PageIsolation {
 	return {
 		isolated: crossOriginIsolated(),
-		controlled: Boolean(globalThis.navigator?.serviceWorker?.controller),
+		controlled: serviceWorkerControlled(),
 	};
 }
 

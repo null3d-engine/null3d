@@ -50,3 +50,23 @@ export function importMetaUrl(): string {
 	const suffix = options.startsWith('?') ? options : `?${options}`;
 	return `${href}${href.includes('?') ? `&${suffix.slice(1)}` : suffix}`;
 }
+
+/** The native page address's search text, including the leading question mark, or empty. */
+export function locationSearch(): string {
+	const search = (globalThis as { location?: { search?: unknown } }).location?.search;
+	if (typeof search === 'string') return search;
+	const href = locationHref();
+	const start = href.indexOf('?');
+	if (start < 0) return '';
+	const hash = href.indexOf('#', start);
+	return href.slice(start, hash < 0 ? undefined : hash);
+}
+
+/** The native page origin as the context reports it, or from the app address. */
+export function pageOrigin(): string | undefined {
+	const origin = (globalThis as { origin?: unknown }).origin;
+	if (typeof origin === 'string') return origin;
+	const href = locationHref();
+	if (href === '') return undefined;
+	return new HostURL(href).origin;
+}

@@ -5,6 +5,11 @@
 // timers worth judging. Residency disarms it, and a swap arms it again, while a destroy stops it
 // for good.
 
+import {
+	documentVisibilityHidden,
+	hasDocument,
+	observeDocumentVisibility,
+} from '../host/services/dom';
 import { logWarn } from '../host/services/log';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import { TEXTURE_STALL_SECONDS, type TextureProgressCurrent } from '../shared/texture-progress';
@@ -34,18 +39,17 @@ export class TextureLoadWatch {
 	private current: TextureProgressCurrent | undefined;
 	private readonly warn: (message: string) => void;
 	private readonly hidden: () => boolean;
-	/** True when the default `document` visibility drives the watch. */
-	private readonly listens: boolean;
+	/** Stops the document visibility listener, when the default visibility drives the watch. */
+	private readonly stopVisibility: (() => void) | undefined;
 	private readonly onVisibility = () => this.arm();
 
 	constructor(options: TextureLoadWatchOptions = {}) {
 		this.warn = options.warn ?? ((message) => logWarn(message));
-		const readsDocument = options.hidden === undefined;
-		this.listens = readsDocument && typeof document !== 'undefined';
-		this.hidden =
-			options.hidden ??
-			(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
-		if (this.listens) document.addEventListener('visibilitychange', this.onVisibility);
+		this.hidden = options.hidden ?? (() => hasDocument() && documentVisibilityHidden());
+		this.stopVisibility =
+			options.hidden === undefined && hasDocument()
+				? observeDocumentVisibility(this.onVisibility)
+				: undefined;
 	}
 
 	/** Arms the watch as a start or a swap begins, with no texture named yet. */
@@ -77,7 +81,7 @@ export class TextureLoadWatch {
 		this.destroyed = true;
 		this.armed = false;
 		this.clear();
-		if (this.listens) document.removeEventListener('visibilitychange', this.onVisibility);
+		this.stopVisibility?.();
 	}
 
 	/** Starts the silence timer while the watch is armed and the document is visible. */

@@ -27,6 +27,14 @@ import {
 	hardwareConcurrency as hostHardwareConcurrency,
 	userAgent as hostUserAgent,
 } from '../host/services/device';
+import {
+	addPageListener,
+	dispatchPageEvent,
+	documentVisibilityHidden,
+	readBlobDataUrl,
+	removePageListener,
+} from '../host/services/dom';
+import { loadInspector } from '../host/services/inspector-loader';
 import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
 import { logError, logWarn } from '../host/services/log';
 import { createMessageChannel } from '../host/services/messaging';
@@ -43,7 +51,7 @@ import {
 	setInterval,
 	setTimeout,
 } from '../host/services/timers';
-import { url as hostUrl, locationHref } from '../host/services/url';
+import { url as hostUrl, isUrl, locationHref, locationSearch } from '../host/services/url';
 import {
 	renderWorker as createRenderWorker,
 	gltfWorker,
@@ -1382,7 +1390,7 @@ type Pending = { resolve: (reply: WorkerReply) => void; reject: (error: Error) =
  * page shows.
  */
 function pageHidden(): boolean {
-	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+	return documentVisibilityHidden();
 }
 
 /**
@@ -2395,11 +2403,7 @@ function prefetch(url: string): void {
  * @category api/engine
  */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
-	const { switches, warning } = startSwitches(
-		globalThis.location?.search ?? '',
-		URL_SWITCHES_OPTION,
-		DEV,
-	);
+	const { switches, warning } = startSwitches(locationSearch(), URL_SWITCHES_OPTION, DEV);
 	if (warning && !warnedSwitches) {
 		warnedSwitches = true;
 		logWarn(warning);
@@ -2517,13 +2521,13 @@ export function placement(options: EngineOptions, switches: Switches): Placement
 
 /** Fires the event that hands a permutation word that the page draws with to the dev server. */
 function announcePermutationWord(word: number): void {
-	globalThis.dispatchEvent?.(new CustomEvent(PERMUTATION_WORD_EVENT, { detail: word }));
+	dispatchPageEvent(PERMUTATION_WORD_EVENT, word);
 }
 
 /** In a development build, tells the dev server the GPU path that this engine draws with. */
 function announceGpuPath(tier: Tier): void {
 	if (!DEV) return;
-	globalThis.dispatchEvent?.(new CustomEvent(GPU_PATH_EVENT, { detail: pathOfTier(tier) }));
+	dispatchPageEvent(GPU_PATH_EVENT, pathOfTier(tier));
 }
 
 /** How a start runs: a live page, a hold at a sketch time, or a replay of a recording. */
@@ -3326,8 +3330,8 @@ async function startEngine(
 	 * visit of the same page meets the cached one's GPU memory (D-390). The engine listens only where
 	 * it keeps texture copies, which bring every map back on the new device.
 	 */
-	const pageCached = (event: PageTransitionEvent) => {
-		if (!event.persisted) return;
+	const pageCached = (event: Event) => {
+		if (!(event as PageTransitionEvent).persisted) return;
 		const cached = event.type === 'pagehide';
 		if (!localDrawing) rendererHost?.send({ type: 'page-cache', cached });
 		else if (cached) localDrawing.enterPageCache();
@@ -3356,10 +3360,10 @@ async function startEngine(
 			Atomics.store(slots, Slot.Paused, 2);
 			stopJobs();
 			removeMeasurementRelease();
-			globalThis.removeEventListener?.('pagehide', stopJobsAsPageLeaves);
-			globalThis.removeEventListener?.('pagehide', pageCached);
-			globalThis.removeEventListener?.('pageshow', pageCached);
-			globalThis.removeEventListener?.(WGSL_UPDATE_EVENT, updateShaders);
+			removePageListener('pagehide', stopJobsAsPageLeaves);
+			removePageListener('pagehide', pageCached);
+			removePageListener('pageshow', pageCached);
+			removePageListener(WGSL_UPDATE_EVENT, updateShaders);
 			statsSwitch.show(false);
 			for (const slot of [
 				Slot.Running,
@@ -3859,12 +3863,12 @@ async function startEngine(
 			});
 		};
 
-		if (threads && jobWorkers > 0) globalThis.addEventListener?.('pagehide', stopJobsAsPageLeaves);
+		if (threads && jobWorkers > 0) addPageListener('pagehide', stopJobsAsPageLeaves);
 		if (keepTextureCopies && hold === undefined) {
-			globalThis.addEventListener?.('pagehide', pageCached);
-			globalThis.addEventListener?.('pageshow', pageCached);
+			addPageListener('pagehide', pageCached);
+			addPageListener('pageshow', pageCached);
 		}
-		if (DEV) globalThis.addEventListener?.(WGSL_UPDATE_EVENT, updateShaders);
+		if (DEV) addPageListener(WGSL_UPDATE_EVENT, updateShaders);
 
 		/**
 		 * Makes a port for each job worker that the engine may start, for the on-demand loader's
@@ -4223,12 +4227,7 @@ async function startEngine(
 			? async (call: string, args?: unknown): Promise<unknown> => {
 					if (call === 'capture') {
 						const blob = await captureImage();
-						const url = await new Promise<string>((resolve, reject) => {
-							const reader = new FileReader();
-							reader.onload = () => resolve(reader.result as string);
-							reader.onerror = () => reject(reader.error);
-							reader.readAsDataURL(blob);
-						});
+						const url = await readBlobDataUrl(blob);
 						return { png: url.slice(url.indexOf(',') + 1), bytes: blob.size };
 					}
 					if (localRunner?.inspect !== undefined) return await localRunner.inspect(call, args);
@@ -4250,7 +4249,7 @@ async function startEngine(
 			if (
 				swap === null ||
 				typeof swap !== 'object' ||
-				!(swap.sketch instanceof URL || typeof swap.sketch === 'string')
+				!(isUrl(swap.sketch) || typeof swap.sketch === 'string')
 			)
 				throw new EngineError(
 					'E1213',
@@ -4536,16 +4535,7 @@ async function startEngine(
 				});
 				if (switches.inspect)
 					void (async () => {
-						// The panel's file loads from its source address. A development build runs the source,
-						// whose file is TypeScript; the published package holds the compiled JavaScript. A
-						// production build removes this branch, and emits no file for it.
-						const extension = new URL(import.meta.url).pathname.endsWith('.ts') ? 'ts' : 'js';
-						const source = `../debug/inspector.${extension}`;
-						const url = new URL(source, import.meta.url).href;
-						const module = (await import(
-							/* @vite-ignore */ url
-						)) as typeof import('../debug/inspector');
-						const inspector = module.openInspector({
+						const inspector = await loadInspector({
 							inspect: inspectCall,
 							canvas: options.canvas,
 						});
