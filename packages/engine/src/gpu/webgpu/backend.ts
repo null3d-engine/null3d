@@ -164,7 +164,7 @@ function passScope(a: number, length: number, words: Uint32Array): number {
 }
 
 /** The views, bind groups and pass descriptors that make the mip levels of one layer of a texture. */
-interface MipChain {
+export interface MipChain {
 	readonly layer: number;
 	readonly pipeline: GPURenderPipeline;
 	/** Each level's group, which reads the level before it, from level 1. */
@@ -174,7 +174,7 @@ interface MipChain {
 }
 
 /** A render pipeline whose build the GPU's driver refused once, with what builds it again. */
-interface RefusedBuild {
+export interface RefusedBuild {
 	readonly id: number;
 	readonly template: number;
 	readonly permutation: number;
@@ -207,38 +207,38 @@ export class WebGPUBackend {
 	private readonly targetViews: (GPUTextureView | undefined)[] = [];
 	private readonly samplers: (GPUSampler | undefined)[] = [];
 	/** Images for uploads, by id, which outlive the backend when the drawing thread owns them. */
-	private readonly images: ImageTable;
+	protected readonly images: ImageTable;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	private readonly ownsImages: boolean;
 	/** The sampler that mip levels read the level before them with. */
-	private mipSampler: GPUSampler | undefined;
+	protected mipSampler: GPUSampler | undefined;
 	/** True once the loaded set showed that it lacks the shader that makes mip levels. */
-	private mipMissing = false;
+	protected mipMissing = false;
 	/** True once the loaded set showed that it lacks the shader that scales a texture into another. */
-	private scaleMissing = false;
+	protected scaleMissing = false;
 	/** What making each texture's mip levels draws with, by texture id, once it made them. */
-	private readonly mipChains: (MipChain | undefined)[] = [];
+	protected readonly mipChains: (MipChain | undefined)[] = [];
 	/**
 	 * Pipelines by id: null while one builds or after the GPU's driver refused it, and undefined for
 	 * an id that names none. A null pipeline's draws draw nothing.
 	 */
-	private readonly renderPipelines: (GPURenderPipeline | null | undefined)[] = [];
+	protected readonly renderPipelines: (GPURenderPipeline | null | undefined)[] = [];
 	/** True for each render pipeline, by id, that draws lines rather than triangles. */
-	private readonly lineLists: boolean[] = [];
+	protected readonly lineLists: boolean[] = [];
 	/** True while the render pass's pipeline draws lines. */
 	private lines = false;
-	private readonly computePipelines: (GPUComputePipeline | null | undefined)[] = [];
+	protected readonly computePipelines: (GPUComputePipeline | null | undefined)[] = [];
 	/** Pipelines that are building, or that wait for their custom material's shader or a retry. */
-	private builds = 0;
+	protected builds = 0;
 	/** The builds that the browser runs now. */
-	private running = 0;
+	protected running = 0;
 	/**
 	 * The render pipelines of the scene's objects whose build the GPU's driver refused once. Each
 	 * builds once more, alone, once no other build runs: a driver can run short of memory while it
 	 * compiles many shaders at once.
 	 */
-	private readonly retries: RefusedBuild[] = [];
+	protected readonly retries: RefusedBuild[] = [];
 	/**
 	 * Hears each render pipeline that the GPU's driver refused twice, by its name and the driver's
 	 * reason. Its draws draw nothing from then on, and the frames go on without them.
@@ -248,30 +248,30 @@ export class WebGPUBackend {
 	 * The operands of each `CreateRenderPipeline` whose custom material's shader has not reached
 	 * this thread yet. Each builds once its shader arrives.
 	 */
-	private readonly parked: Uint32Array[] = [];
+	protected readonly parked: Uint32Array[] = [];
 	/**
 	 * In development builds, the operands of each render pipeline of a custom material, by
 	 * pipeline id, which a hot update of the material's shader builds again.
 	 */
-	private readonly customOperands = new Map<number, Uint32Array>();
+	protected readonly customOperands = new Map<number, Uint32Array>();
 	/** The newest hot rebuild of each pipeline, by pipeline id, and the count of rebuilds so far. */
-	private readonly swaps = new Map<number, number>();
-	private swapCount = 0;
+	protected readonly swaps = new Map<number, number>();
+	protected swapCount = 0;
 	/**
 	 * The operands of each `CreateComputePipeline` whose shader file has not arrived yet: the
 	 * skinning pass's, which loads with the first skinned mesh. Each builds once its file arrives.
 	 */
-	private readonly parkedCompute: Uint32Array[] = [];
+	protected readonly parkedCompute: Uint32Array[] = [];
 	/** The create commands of the pipelines that the lists before the first frame create. */
-	private readonly listing = new PipelineListing();
+	protected readonly listing = new PipelineListing();
 	/** The builds of the pipelines that the last start's first frame built, until this first frame. */
-	private early: EarlyBuilds<GPURenderPipeline | GPUComputePipeline> | undefined;
+	protected early: EarlyBuilds<GPURenderPipeline | GPUComputePipeline> | undefined;
 	/**
 	 * The builds of the pipelines that a list before the first frame creates after other commands,
 	 * by the id that the command creates, with the command's key. They start when the list is
 	 * prepared, and the frame waits for them.
 	 */
-	private readonly ahead = new Map<
+	protected readonly ahead = new Map<
 		number,
 		{ key: string; build: EarlyBuild<GPURenderPipeline | GPUComputePipeline> }
 	>();
@@ -281,7 +281,7 @@ export class WebGPUBackend {
 	 * browser's cache of equal pipelines answers each after the first; started at once, each would
 	 * compile the shader again.
 	 */
-	private readonly aheadByKey = new Map<
+	protected readonly aheadByKey = new Map<
 		string,
 		EarlyBuild<GPURenderPipeline | GPUComputePipeline>
 	>();
@@ -291,7 +291,7 @@ export class WebGPUBackend {
 	 */
 	skinsInVertexShaders = false;
 	/** Why a pipeline failed to build, which the next replay reports. */
-	private buildFailure: string | undefined;
+	protected buildFailure: string | undefined;
 	/** The opcode and word of the command that the replay is carrying out. */
 	private replayOp = -1;
 	private replayWord = -1;
@@ -319,7 +319,7 @@ export class WebGPUBackend {
 	private readonly indirect: IndirectArguments;
 	/** `commandEncoder` as a function made once, for helpers that record commands outside a pass. */
 	private readonly openEncoder = () => this.commandEncoder();
-	private readonly pipelines: Pipelines;
+	protected readonly pipelines: Pipelines;
 	/** Staging buffers for the uploads that writeBuffer copies slowly. */
 	private readonly staging: StagingRing;
 	private readonly canvasFormat: GPUTextureFormat;
@@ -384,7 +384,7 @@ export class WebGPUBackend {
 	 * draws keeps across GPU devices; by default the backend has its own.
 	 */
 	/** What the device's loss promise says, read when a GPU call fails. */
-	private readonly lossState: DeviceLossState;
+	protected readonly lossState: DeviceLossState;
 	/** True once a failed command's values were logged, so one report suffices. */
 	private failedCommandLogged = false;
 
@@ -617,7 +617,7 @@ export class WebGPUBackend {
 	}
 
 	/** Destroys a texture, or releases a view. */
-	private releaseTexture(id: number): void {
+	protected releaseTexture(id: number): void {
 		this.canvasResolved.delete(id);
 		const texture = this.textures[id];
 		if (texture) {
@@ -683,7 +683,7 @@ export class WebGPUBackend {
 	 * The pipeline that makes mip levels of textures of `format`, or undefined when its shader is
 	 * absent, which leaves the levels as they are. The engine reports the cause once.
 	 */
-	private mipPipeline(format: GPUTextureFormat): GPURenderPipeline | undefined {
+	protected mipPipeline(format: GPUTextureFormat): GPURenderPipeline | undefined {
 		if (this.mipMissing) return undefined;
 		try {
 			return this.pipelines.mipmaps(format);
@@ -698,7 +698,7 @@ export class WebGPUBackend {
 	 * The pipeline that draws a texture into the corner of another, or undefined when its shader is
 	 * absent, which leaves the image as it is. The engine reports the cause once.
 	 */
-	private scalePipeline(format: GPUTextureFormat): GPURenderPipeline | undefined {
+	protected scalePipeline(format: GPUTextureFormat): GPURenderPipeline | undefined {
 		if (this.scaleMissing) return undefined;
 		try {
 			return this.pipelines.mipScale(format);
@@ -717,14 +717,27 @@ export class WebGPUBackend {
 	 * frame makes none of them again. `levels` holds how many levels the image needs, or 0 for the
 	 * texture's own count.
 	 */
-	private generateMipmaps(id: number, layer: number, levels = 0): void {
+	protected generateMipmaps(id: number, layer: number, levels = 0): void {
 		const texture = this.need(this.textures, id, 'texture');
+		this.generateMipmapsOn(this.commandEncoder(), id, texture, layer, levels);
+	}
+
+	/**
+	 * Makes the mip levels of one layer of a texture on an encoder, for a texture that the caller
+	 * looked up. The views and bind groups stay cached with the texture id.
+	 */
+	protected generateMipmapsOn(
+		encoder: GPUCommandEncoder,
+		id: number,
+		texture: GPUTexture,
+		layer: number,
+		levels = 0,
+	): void {
 		const pipeline = this.mipPipeline(texture.format);
 		if (!pipeline) return;
 		let chain = this.mipChains[id];
 		if (!chain || chain.layer !== layer || chain.pipeline !== pipeline)
 			chain = this.mipChains[id] = this.mipChain(texture, pipeline, layer);
-		const encoder = this.commandEncoder();
 		const count = levels === 0 ? texture.mipLevelCount : Math.min(levels, texture.mipLevelCount);
 		for (let level = 1; level < count; level++) {
 			const pass = encoder.beginRenderPass(chain.passes[level - 1] as GPURenderPassDescriptor);
@@ -742,7 +755,7 @@ export class WebGPUBackend {
 	 * layer, which the light tables' shaders read, so a source larger than the corner is reduced.
 	 * The scale pipeline takes the image's size and the source's layer in its first instance.
 	 */
-	private copyIntoImage(words: Uint32Array, a: number): void {
+	protected copyIntoImage(words: Uint32Array, a: number): void {
 		const sourceId = words[a] as number;
 		const sourceLayer = words[a + 1] as number;
 		const destId = words[a + 2] as number;
@@ -751,6 +764,29 @@ export class WebGPUBackend {
 		const levels = words[a + 5] as number;
 		const source = this.need(this.textures, sourceId, 'texture');
 		const dest = this.need(this.textures, destId, 'texture');
+		this.copyIntoImageOn(
+			this.commandEncoder(),
+			source,
+			destId,
+			dest,
+			sourceLayer,
+			destLayer,
+			size,
+			levels,
+		);
+	}
+
+	/** Draws one layer of a source texture into one layer of a light's image on an encoder. */
+	protected copyIntoImageOn(
+		encoder: GPUCommandEncoder,
+		source: GPUTexture,
+		destId: number,
+		dest: GPUTexture,
+		sourceLayer: number,
+		destLayer: number,
+		size: number,
+		levels: number,
+	): void {
 		const pipeline = this.scalePipeline(dest.format);
 		if (!pipeline) return;
 		this.mipSampler ??= this.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
@@ -775,7 +811,7 @@ export class WebGPUBackend {
 			arrayLayerCount: 1,
 			usage: G.TEXTURE_USAGE_RENDER_ATTACHMENT,
 		});
-		const pass = this.commandEncoder().beginRenderPass({
+		const pass = encoder.beginRenderPass({
 			colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }],
 		});
 		pass.setPipeline(pipeline);
@@ -783,11 +819,11 @@ export class WebGPUBackend {
 		pass.setScissorRect(0, 0, size, size);
 		pass.draw(3, 1, 0, size | (sourceLayer << SCALE_SIZE_BITS));
 		pass.end();
-		this.generateMipmaps(destId, destLayer, levels);
+		this.generateMipmapsOn(encoder, destId, dest, destLayer, levels);
 	}
 
 	/** What making the levels of one layer of a texture with `pipeline` draws with, level by level. */
-	private mipChain(texture: GPUTexture, pipeline: GPURenderPipeline, layer: number): MipChain {
+	protected mipChain(texture: GPUTexture, pipeline: GPURenderPipeline, layer: number): MipChain {
 		this.mipSampler ??= this.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 		const chain: MipChain = { layer, pipeline, groups: [], passes: [] };
 		for (let level = 1; level < texture.mipLevelCount; level++) {
@@ -822,7 +858,7 @@ export class WebGPUBackend {
 	}
 
 	/** The generators' code once a generator ran, which frees a sky map with its texture. */
-	private generators: CubeGenerator | undefined;
+	protected generators: CubeGenerator | undefined;
 
 	/**
 	 * Runs a generator that the table holds on a cube texture: the whole map in one submit, ahead
@@ -830,20 +866,60 @@ export class WebGPUBackend {
 	 * frame's commands, ahead of its passes. A sky map's stages before the last write only what the
 	 * generator keeps, so frames draw with the map as it was until the last copies the new levels in.
 	 */
-	private generateTexture(op: number, words: Uint32Array, floats: Float32Array, a: number): void {
+	protected generateTexture(op: number, words: Uint32Array, floats: Float32Array, a: number): void {
 		const texture = this.need(this.textures, words[a] as number, 'texture');
-		const id = words[a + 1] as number;
-		const code = this.images.generatorCodeFor<Generators>(id).environment;
-		this.generators = code;
+		let source: GPUTexture | undefined;
+		let noise: GPUTexture | undefined;
+		let readback: GPUBuffer | undefined;
 		if (op === G.OP_SKY_MAP_STEP) {
 			const panorama = words[a + 3] as number;
-			const source = panorama === 0 ? undefined : this.need(this.textures, panorama, 'texture');
+			source = panorama === 0 ? undefined : this.need(this.textures, panorama, 'texture');
 			// The cloud tier's noise field exists once the tier's first frame made it, and the
 			// generator reads it only while the tier draws.
 			const cloudSteps = words[a + CLOUD_STEPS_WORD] as number;
 			const field = words[a + CLOUD_FIELD_WORD] as number;
-			const noise =
+			noise =
 				cloudSteps > 0 && field !== 0 ? this.need(this.textures, field, 'texture') : undefined;
+			const capture = words[a + LIGHT_BUFFER_WORD] as number;
+			// A capture draws the frame again to read it back, and the light capture already ran in
+			// the frame that it draws again: a second draw would write a buffer whose read is still
+			// mapping it, which the device refuses.
+			readback =
+				capture === 0 || this.canvasTarget ? undefined : this.need(this.buffers, capture, 'buffer');
+		}
+		this.generateTextureOn(
+			op,
+			words,
+			floats,
+			a,
+			this.commandEncoder(),
+			texture,
+			source,
+			noise,
+			readback,
+			this.gpuMemory,
+			this.canvasTarget !== undefined,
+		);
+	}
+
+	/** Runs a generator on a cube texture or records one sky map stage on an encoder. */
+	protected generateTextureOn(
+		op: number,
+		words: Uint32Array,
+		floats: Float32Array,
+		a: number,
+		encoder: GPUCommandEncoder,
+		texture: GPUTexture,
+		panorama: GPUTexture | undefined,
+		noise: GPUTexture | undefined,
+		readback: GPUBuffer | undefined,
+		memory: GpuMemory,
+		replay: boolean,
+	): void {
+		const id = words[a + 1] as number;
+		const code = this.images.generatorCodeFor<Generators>(id).environment;
+		this.generators = code;
+		if (op === G.OP_SKY_MAP_STEP) {
 			// The page's sky layer, once its shader is here: the map's texels then hold the layer
 			// that the background shows, and so do the reflections and the light taken from them.
 			const template = words[a + LAYER_WORD] as number;
@@ -851,13 +927,6 @@ export class WebGPUBackend {
 				template === 0
 					? undefined
 					: variantFor(this.images.shaders.get(template)?.variants ?? {}, 0, 'wgsl');
-			const capture = words[a + LIGHT_BUFFER_WORD] as number;
-			// A capture draws the frame again to read it back, and the light capture already ran in
-			// the frame that it draws again: a second draw would write a buffer whose read is still
-			// mapping it, which the device refuses.
-			const readback =
-				capture === 0 || this.canvasTarget ? undefined : this.need(this.buffers, capture, 'buffer');
-			const encoder = this.commandEncoder();
 			code.skyStage(
 				this.device,
 				encoder,
@@ -865,39 +934,51 @@ export class WebGPUBackend {
 				words,
 				floats,
 				a,
-				this.gpuMemory,
-				source,
+				memory,
+				panorama,
 				layer,
 				readback,
 				noise,
-				this.canvasTarget !== undefined,
+				replay,
 			);
 		} else code.run(this.device, texture, this.images.generator(id)[0]);
 	}
 
 	/** The six capture views' images of the probe that a filter makes, kept so it allocates none. */
-	private readonly probeFaces: GPUTexture[] = [];
+	protected readonly probeFaces: GPUTexture[] = [];
 
 	/**
 	 * Makes a reflection probe's map from its six capture views' images, in the frame's commands,
 	 * ahead of its passes, with the filter of the generators' code under the command's image id.
 	 */
-	private filterProbe(words: Uint32Array, a: number): void {
+	protected filterProbe(words: Uint32Array, a: number): void {
 		const probes = this.need(this.textures, words[a] as number, 'texture');
 		const chain = this.need(this.textures, words[a + 1] as number, 'texture');
-		const code = this.images.generatorCodeFor<Generators>(words[a + 3] as number).probes;
 		for (let face = 0; face < 6; face++)
 			this.probeFaces[face] = this.need(this.textures, words[a + 4 + face] as number, 'texture');
-		const layer = words[a + 2] as number;
-		code.run(
-			this.device,
+		this.filterProbeOn(
+			words,
+			a,
 			this.commandEncoder(),
 			probes,
 			chain,
-			layer,
 			this.probeFaces,
 			this.gpuMemory,
 		);
+	}
+
+	/** Records a reflection probe's filter on an encoder for the textures that the caller looked up. */
+	protected filterProbeOn(
+		words: Uint32Array,
+		a: number,
+		encoder: GPUCommandEncoder,
+		probes: GPUTexture,
+		chain: GPUTexture,
+		faces: readonly GPUTexture[],
+		memory: GpuMemory,
+	): void {
+		const code = this.images.generatorCodeFor<Generators>(words[a + 3] as number).probes;
+		code.run(this.device, encoder, probes, chain, words[a + 2] as number, faces, memory);
 	}
 
 	private createSampler(words: Uint32Array, floats: Float32Array, a: number): void {
@@ -925,7 +1006,7 @@ export class WebGPUBackend {
 	 * The frame's encoder, with the staged uploads recorded ahead of the command about to go in. A
 	 * new encoder opens with the GPU timer's start mark when the timer times the frame.
 	 */
-	private commandEncoder(): GPUCommandEncoder {
+	protected commandEncoder(): GPUCommandEncoder {
 		if (!this.encoder) {
 			this.encoder = this.device.createCommandEncoder();
 			this.timer?.markStart(this.encoder);
@@ -1037,7 +1118,7 @@ export class WebGPUBackend {
 	 * this, its replay would build each at once, and the GPU would compile them one after another
 	 * inside the first frame.
 	 */
-	private buildAhead(words: Uint32Array, start: number, end: number): void {
+	protected buildAhead(words: Uint32Array, start: number, end: number): void {
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const length = header >>> 8;
@@ -1192,7 +1273,10 @@ export class WebGPUBackend {
 					})
 					.then((pipeline) => {
 						// A pipeline destroyed meanwhile stays gone, and a later swap wins.
-						if (this.swaps.get(id) === swap) this.renderPipelines[id] = pipeline;
+						if (this.swaps.get(id) === swap) {
+							this.renderPipelines[id] = pipeline;
+							this.pipelineSlotChanged(true, id, pipeline);
+						}
 					}, keep)
 					.finally(() => {
 						this.builds--;
@@ -1381,7 +1465,7 @@ export class WebGPUBackend {
 	 * Creates the pipeline of a `CreateRenderPipeline` or `CreateComputePipeline` command with its
 	 * operands at `a`: in the background when `background` is set, else at once.
 	 */
-	private createPipeline(op: number, words: Uint32Array, a: number, background: boolean): void {
+	protected createPipeline(op: number, words: Uint32Array, a: number, background: boolean): void {
 		this.counts.pipelines++;
 		const id = words[a] as number;
 		const device = this.device;
@@ -1525,7 +1609,7 @@ export class WebGPUBackend {
 	 * that the loaded set lacks goes to the page's report, and a file that did not load goes to its
 	 * warning. Any other error returns false, and the caller rethrows it as the engine fault it is.
 	 */
-	private reportUnavailable(error: unknown, name: string): boolean {
+	protected reportUnavailable(error: unknown, name: string): boolean {
 		if (error instanceof MissingShaderError) {
 			reportMissingVariant(`the ${error.shader} shader`, error.word);
 			return true;
@@ -1615,16 +1699,33 @@ export class WebGPUBackend {
 
 	private built<T>(table: (T | null | undefined)[], id: number, pipeline: T): void {
 		// A pipeline destroyed while it built stays gone.
-		if (table[id] === null) table[id] = pipeline;
+		if (table[id] === null) {
+			table[id] = pipeline;
+			this.pipelineSlotChanged(
+				table === this.renderPipelines,
+				id,
+				pipeline as GPURenderPipeline | GPUComputePipeline,
+			);
+		}
 		this.builds--;
 	}
+
+	/**
+	 * Hears a pipeline that `id` of the render or compute table has just built or swapped to. The
+	 * native replay session uses it to keep the slots that it resolves draws against in step.
+	 */
+	protected pipelineSlotChanged(
+		_render: boolean,
+		_id: number,
+		_pipeline: GPURenderPipeline | GPUComputePipeline,
+	): void {}
 
 	/**
 	 * Forgets a render pipeline, which the browser frees once nothing holds it. One that waits for
 	 * its custom material's shader stops waiting. A pipeline that is gone already, as when a
 	 * capture replays a list again, changes nothing.
 	 */
-	private destroyPipeline(id: number): void {
+	protected destroyPipeline(id: number): void {
 		const parked = this.parked.findIndex((operands) => operands[0] === id);
 		if (parked >= 0) {
 			this.parked.splice(parked, 1);
