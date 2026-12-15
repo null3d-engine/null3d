@@ -448,6 +448,7 @@ export class HostResponse implements HostResponseLike {
 	readonly status: number;
 	readonly statusText: string;
 	readonly url: string;
+	readonly redirected: boolean;
 	readonly headers: HostHeaders;
 	readonly body: unknown;
 	private readonly blobBody: HostBlob | undefined;
@@ -466,6 +467,7 @@ export class HostResponse implements HostResponseLike {
 			throw new RangeError(`Invalid response status: ${this.status}`);
 		this.statusText = init.statusText ?? '';
 		this.url = url;
+		this.redirected = init.redirected === true;
 		this.ok = this.status >= 200 && this.status < 300;
 		const type = this.headers.get('content-type') ?? (body instanceof HostBlob ? body.type : '');
 		this.blobBody =
@@ -492,7 +494,12 @@ export class HostResponse implements HostResponseLike {
 	clone(): HostResponse {
 		return new HostResponse(
 			this.blobBody,
-			{ status: this.status, statusText: this.statusText, headers: this.headers },
+			{
+				status: this.status,
+				statusText: this.statusText,
+				headers: this.headers,
+				redirected: this.redirected,
+			},
 			this.codec,
 			this.url,
 		);

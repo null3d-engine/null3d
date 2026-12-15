@@ -85,6 +85,8 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 
 /** A canvas in TypeScript over the native host's platform surface and WebGPU context hook. */
 export class NativeCanvas implements HostCanvasLike {
+	/** The single native scene canvas keeps the stable token 1 within its script context. */
+	readonly hostToken = 1;
 	private widthValue: number;
 	private heightValue: number;
 	private context: NativeCanvasContext | undefined;

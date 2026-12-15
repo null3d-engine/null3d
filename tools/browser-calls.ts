@@ -119,15 +119,20 @@ const WEBGPU_TYPES = Bun.resolveSync(
 	join(root, 'packages/engine'),
 );
 
-/** The engine's, the add-ons' and the examples' source, without tests and generated files. */
+/** The engine's, the add-ons', the templates' and the examples' source, without tests and generated files. */
 function sourceFiles(): string[] {
 	const files: string[] = [];
-	for (const pattern of ['packages/*/src/**/*.ts', 'examples/**/*.ts'])
+	for (const pattern of [
+		'packages/*/src/**/*.ts',
+		'packages/cli/templates/*/src/**/*.ts',
+		'examples/**/*.ts',
+	])
 		for (const file of new Glob(pattern).scanSync({ cwd: root })) {
 			const path = file.split(sep).join('/');
 			if (/node_modules|\.test\.ts$|\.d\.ts$|vite\.|\/generated\//.test(path)) continue;
-			// These two run on the developer's computer, never in an app.
-			if (/^packages\/(cli|vite-plugin)\//.test(path)) continue;
+			// The command-line tool and Vite plugin run on the developer's computer, never in an app;
+			// their project templates are scanned by the pattern above.
+			if (/^packages\/(?:cli\/(?!templates\/)|vite-plugin\/)/.test(path)) continue;
 			files.push(join(root, file));
 		}
 	return files;
@@ -259,10 +264,31 @@ function area(file: string): string {
 
 /** The engine host directory, where browser calls belong. */
 const HOST_DIR = 'packages/engine/src/host/';
-/** The named web-side files that may call browser globals directly. */
-const WEB_SIDE_FILES = new Set([
-	'packages/sound/src/page.ts',
-	'packages/sound/src/mixer-worklet.ts',
+/**
+ * The named web-only files that may call browser globals directly, each with its reason. Entries
+ * are exact repository paths: no directories or patterns, so a shared source cannot be hidden.
+ */
+const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
+	[
+		'packages/sound/src/page.ts',
+		'the sound add-on web page entry until the native audio service lands in A3',
+	],
+	[
+		'packages/sound/src/mixer-worklet.ts',
+		'the sound add-on web audio worklet until the native mixer lands in A3',
+	],
+	[
+		'packages/cli/templates/empty/src/page.ts',
+		'template web page entry: canvas lookup and engine start only',
+	],
+	[
+		'packages/cli/templates/game/src/page.ts',
+		'template web page entry: canvas and score DOM binding to the shared message contract',
+	],
+	[
+		'packages/cli/templates/product/src/page.ts',
+		'template web page entry: canvas lookup and engine start only',
+	],
 ]);
 /** The path of the baseline of direct browser calls that the migration has yet to remove. */
 const BASELINE_PATH = join(root, 'tools/browser-calls-baseline.json');
@@ -279,7 +305,21 @@ function readBaseline(): Baseline {
 }
 
 function isDirectOutsideHost(file: string): boolean {
-	return file.startsWith('packages/') && !file.startsWith(HOST_DIR) && !WEB_SIDE_FILES.has(file);
+	return !file.startsWith(HOST_DIR) && !WEB_ONLY_FILES.has(file);
+}
+
+/** Problems with the web-only list: an entry with no remaining direct browser call is stale. */
+function webOnlyProblems(calls: Map<string, Map<string, number>>): string[] {
+	const problems: string[] = [];
+	for (const [file, reason] of WEB_ONLY_FILES) {
+		let uses = 0;
+		for (const files of calls.values()) uses += files.get(file) ?? 0;
+		if (uses === 0)
+			problems.push(
+				`the web-only allowlist lists ${file} (${reason}), and the file has no direct browser call; remove the entry`,
+			);
+	}
+	return problems;
 }
 
 /** The rule-2 problems: new direct browser calls outside the host, or stale baseline entries. */
@@ -369,6 +409,7 @@ if (!process.argv.includes('--check')) {
 }
 
 problems.push(...ruleTwoProblems(calls, readBaseline()));
+problems.push(...webOnlyProblems(calls));
 
 if (problems.length > 0) {
 	console.error(

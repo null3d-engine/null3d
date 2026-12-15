@@ -69,6 +69,8 @@ export interface HostCanvasOptions {
 
 /** A canvas that a host makes: the browser's canvas on the web, or the native surface wrapper. */
 export interface HostCanvasLike {
+	/** The stable native scene-canvas token, when the host assigns one. */
+	readonly hostToken?: number;
 	width: number;
 	height: number;
 	readonly style: HostCanvasStyle;
@@ -311,6 +313,92 @@ export interface NativeHostHooks {
 	setJobWorkersYielded?(yielded: boolean): boolean;
 	stopJobWorkersThroughControlBlock?(): boolean;
 	wakeJobWorkers?(): void;
+	/** New A2 service hook groups; platforms without them use the documented defaults. */
+	view?: NativeViewHooks;
+	input?: NativeInputHooks;
+	lifecycle?: NativeLifecycleHooks;
+	ui?: NativeUiHooks;
+	network?: NativeNetworkHooks;
+	reportStart?(token: number, ok: boolean, error: string | null): void;
+	displayIntervalMs?(): number;
+	thermal?(): string;
+}
+
+/** The native view metrics hook shape. */
+export interface NativeViewInfo {
+	readonly serial: number;
+	readonly viewToken: number;
+	readonly width: number;
+	readonly height: number;
+	readonly pixelRatio: number;
+	readonly insets: HostViewInsets;
+	readonly orientation: 'portrait' | 'landscape';
+	readonly visible: boolean;
+	readonly focused: boolean;
+}
+
+export interface NativeViewHooks {
+	info(canvasToken?: number): NativeViewInfo;
+	viewToken(canvasToken?: number): number;
+	observe(canvasToken: number, handler: (info: NativeViewInfo) => void): () => void;
+}
+
+export interface NativeInputHooks {
+	observeScene(canvasToken: number, handler: (event: HostInputEvent) => void): () => void;
+	requestPointerLock(
+		canvasToken: number,
+		options: HostPointerLockOptions | undefined,
+		resolve: () => void,
+		reject: (error: string) => void,
+	): void;
+	exitPointerLock(canvasToken: number): void;
+	pointerLocked(canvasToken: number): boolean;
+	observePointerLock(canvasToken: number, handler: (locked: boolean) => void): () => void;
+	gamepads(): readonly HostGamepad[];
+	observeGamepads(canvasToken: number, handler: () => void): () => void;
+}
+
+export type HostLifecycleEvent =
+	| 'hidden'
+	| 'shown'
+	| 'surface-lost'
+	| 'surface-restored'
+	| 'memory-warning';
+
+export interface NativeLifecycleHooks {
+	hidden(): boolean;
+	observe(handler: (event: HostLifecycleEvent) => void): () => void;
+}
+
+export interface NativeUiHooks {
+	sendMessage(name: string, json: string): void;
+	onMessage(handler: (name: string, json: string) => void): () => void;
+	observeLabelBindings(handler: (change: HostLabelBindingChange) => void): () => void;
+	sendLabelFrame(snapshot: ArrayBuffer): void;
+	clearLabels(viewToken: number): void;
+	stats?(): Partial<HostUiStats>;
+}
+
+export interface NativeNetworkRequest {
+	readonly id: number;
+	readonly method: string;
+	readonly url: string;
+	readonly headers: readonly (readonly [string, string])[];
+}
+
+export interface NativeNetworkResponse {
+	readonly status: number;
+	readonly statusText: string;
+	readonly finalUrl: string;
+	readonly redirected: boolean;
+	readonly headers: readonly (readonly [string, string])[];
+	readonly body: ArrayBuffer;
+	readonly cancelled?: boolean;
+}
+
+export interface NativeNetworkHooks {
+	networkFetch(request: NativeNetworkRequest): Promise<NativeNetworkResponse>;
+	networkCancel(id: number): void;
 }
 
 /** A header list, as the host's Headers helper holds it. */
@@ -350,6 +438,7 @@ export interface HostResponseLike {
 	readonly status: number;
 	readonly statusText: string;
 	readonly url: string;
+	readonly redirected: boolean;
 	readonly headers: HostHeadersLike;
 	readonly body: unknown;
 	arrayBuffer(): Promise<ArrayBuffer>;
@@ -377,6 +466,7 @@ export interface HostResponseInit {
 	status?: number;
 	statusText?: string;
 	headers?: HostHeadersInit;
+	redirected?: boolean;
 }
 
 /** An abort signal, matching the parts the engine reads. */
@@ -519,6 +609,196 @@ export type HostImageSource =
 	| HostImageBitmapLike
 	| HostImageDataLike;
 
+/** The view insets in CSS pixels. */
+export interface HostViewInsets {
+	readonly top: number;
+	readonly right: number;
+	readonly bottom: number;
+	readonly left: number;
+}
+
+/** The scene view's layout metrics. */
+export interface HostViewInfo {
+	readonly serial: number;
+	/** The per-attachment native view token; 0 when detached or on the web. */
+	readonly viewToken: number;
+	readonly width: number;
+	readonly height: number;
+	readonly pixelRatio: number;
+	readonly insets: HostViewInsets;
+	readonly orientation: 'portrait' | 'landscape';
+	readonly visible: boolean;
+	readonly focused: boolean;
+}
+
+export interface HostView {
+	info(canvas?: HostCanvasLike): HostViewInfo;
+	viewToken(canvas?: HostCanvasLike): number;
+	observe(canvas: HostCanvasLike, listener: (info: HostViewInfo) => void): () => void;
+}
+
+export type HostPointerKind = 'mouse' | 'pen' | 'touch';
+
+export type HostInputEventKind =
+	| 'pointerdown'
+	| 'pointermove'
+	| 'pointerup'
+	| 'pointercancel'
+	| 'pointerleave'
+	| 'wheel'
+	| 'keydown'
+	| 'keyup'
+	| 'pointerlock';
+
+export interface HostInputEvent {
+	readonly kind: HostInputEventKind;
+	readonly pointerId: number;
+	readonly pointerType: HostPointerKind;
+	readonly primary: boolean;
+	readonly x: number;
+	readonly y: number;
+	readonly movementX: number;
+	readonly movementY: number;
+	readonly button: number;
+	readonly buttons: number;
+	readonly modifiers: number;
+	readonly wheelDeltaX: number;
+	readonly wheelDeltaY: number;
+	readonly key: string;
+	readonly repeat: boolean;
+	readonly locked: boolean;
+}
+
+export interface HostPointerLockOptions {
+	readonly unadjustedMovement?: boolean;
+}
+
+export interface HostGamepad {
+	readonly slot: number;
+	readonly connected: boolean;
+	readonly buttons: readonly number[];
+	readonly axes: readonly number[];
+}
+
+export interface HostInput {
+	observeScene(canvas: HostCanvasLike, listener: (event: HostInputEvent) => void): () => void;
+	requestPointerLock(canvas: HostCanvasLike, options?: HostPointerLockOptions): Promise<void>;
+	exitPointerLock(canvas: HostCanvasLike): void;
+	pointerLocked(canvas: HostCanvasLike): boolean;
+	observePointerLock(canvas: HostCanvasLike, listener: (locked: boolean) => void): () => void;
+	gamepads(): readonly HostGamepad[];
+	observeGamepads(canvas: HostCanvasLike, listener: () => void): () => void;
+}
+
+export interface HostLabelBindingChange {
+	readonly viewToken: number;
+	readonly handle: number;
+	readonly bindingEpoch: number;
+	readonly op: 'bind' | 'unbind' | 'detach';
+	readonly id: string;
+}
+
+export interface HostUiStats {
+	readonly messageErrors: number;
+	readonly messageDroppedPreStart: number;
+	readonly labelBindingsStale: number;
+	readonly labelBindingsEarlyDropped: number;
+	readonly labelSnapshotsDropped: number;
+	readonly labelSnapshotsStale: number;
+	readonly labelMalformed: number;
+	readonly labelCrossingHidden: number;
+}
+
+export interface HostUi {
+	sendMessage(name: string, json: string): void;
+	onMessage(handler: (name: string, json: string) => void): () => void;
+	observeLabelBindings(handler: (change: HostLabelBindingChange) => void): () => void;
+	sendLabelFrame(snapshot: ArrayBuffer): void;
+	clearLabels(viewToken: number): void;
+	stats(): HostUiStats;
+}
+
+export interface HostLifecycle {
+	hidden(): boolean;
+	onVisibility(listener: (hidden: boolean) => void): () => void;
+	onMemoryWarning(listener: () => void): () => void;
+	onSurfaceLost(listener: () => void): () => void;
+	onSurfaceRestored(listener: () => void): () => void;
+}
+
+export interface HostNetwork {
+	available(): boolean;
+	fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike>;
+}
+
+export interface HostTransformStreamLike {
+	readonly readable: unknown;
+	readonly writable: unknown;
+}
+
+export interface HostWritableLike {
+	write(chunk: ArrayBuffer | ArrayBufferView | string): Promise<void>;
+	close(): Promise<void>;
+	abort?(reason?: unknown): Promise<void>;
+}
+
+export interface HostStreams {
+	available(): boolean;
+	decompression(format: string): HostTransformStreamLike | undefined;
+	compression(format: string): HostTransformStreamLike | undefined;
+	createWritableSink(
+		write: (chunk: ArrayBuffer) => void | Promise<void>,
+	): HostWritableLike | undefined;
+}
+
+export interface HostWebStorageLike {
+	readonly length: number;
+	getItem(key: string): string | null;
+	setItem(key: string, value: string): void;
+	removeItem(key: string): void;
+	clear(): void;
+	key(index: number): string | null;
+}
+
+export interface HostCacheLike {
+	match(request: string): Promise<unknown | undefined>;
+	put(request: string, response: unknown): Promise<void>;
+	delete(request: string): Promise<boolean>;
+}
+
+export interface HostStorage {
+	available(): boolean;
+	subtle(): unknown | undefined;
+	cache(name: string): Promise<HostCacheLike>;
+	indexedDb(): unknown | undefined;
+	webStorage(kind: 'local' | 'session'): HostWebStorageLike | undefined;
+	fileHandles(): unknown | undefined;
+	serviceWorker(): unknown;
+}
+
+export interface HostVideoSourceLike {
+	readonly element: unknown;
+	play(): Promise<void>;
+	pause(): void;
+	close(): void;
+}
+
+export interface HostMedia {
+	available(): boolean;
+	createVideoSource(url: string, options?: Record<string, unknown>): HostVideoSourceLike;
+}
+
+export interface HostAudio {
+	available(): boolean;
+}
+
+export interface HostDebug {
+	stats(options?: unknown): unknown | undefined;
+	inspector(): unknown | undefined;
+	recordButton(): unknown | undefined;
+	pageMeters(): unknown | undefined;
+}
+
 /** The interface that both host implementations provide. */
 export interface Host {
 	readonly kind: 'web' | 'native';
@@ -575,5 +855,15 @@ export interface Host {
 	workerSetMessageHandler(handler: ((data: unknown) => void) | null): void;
 	workerName(): string | undefined;
 	workerStartOptions(): string | undefined;
+	readonly view: HostView;
+	readonly input: HostInput;
+	readonly lifecycle: HostLifecycle;
+	readonly ui: HostUi;
+	readonly network: HostNetwork;
+	readonly streams: HostStreams;
+	readonly storage: HostStorage;
+	readonly media: HostMedia;
+	readonly audio: HostAudio;
+	readonly debug: HostDebug;
 	unsupported(api: string): never;
 }

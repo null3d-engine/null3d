@@ -28,7 +28,15 @@ import {
 	normalizeTransfer,
 } from './messages.ts';
 import { requireNativeHostHooks } from './native-hooks.ts';
+import { createNativeAudioService } from './services/audio.native.ts';
+import { createNativeDebugService } from './services/debug.native.ts';
+import { createNativeInputService } from './services/input.native.ts';
+import { createNativeLifecycleService } from './services/lifecycle.native.ts';
 import { log } from './services/log.native.ts';
+import { createNativeMediaService } from './services/media.native.ts';
+import { createNativeNetworkService } from './services/network.native.ts';
+import { createNativeStorageService } from './services/storage.native.ts';
+import { createNativeStreamsService } from './services/streams.native.ts';
 import { utf8Decode, utf8Encode } from './services/text.native.ts';
 import {
 	clearInterval,
@@ -38,7 +46,9 @@ import {
 	setInterval,
 	setTimeout,
 } from './services/timers.native.ts';
+import { createNativeUiService } from './services/ui.native.ts';
 import { url } from './services/url.native.ts';
+import { createNativeViewService } from './services/view.native.ts';
 import type {
 	Host,
 	HostBlobPart,
@@ -130,7 +140,11 @@ interface AssetAddress {
 	readonly path: string;
 }
 
-function resolveAssetAddress(hooks: NativeHostHooks, address: string | URL): AssetAddress {
+interface ResolvedAddress extends AssetAddress {
+	readonly asset: boolean;
+}
+
+function resolveUrlAddress(hooks: NativeHostHooks, address: string | URL): ResolvedAddress {
 	const facts = deviceFactsFrom(hooks);
 	const baseHref = facts.locationHref || DEFAULT_ASSET_BASE;
 	let resolved: URL;
@@ -142,17 +156,23 @@ function resolveAssetAddress(hooks: NativeHostHooks, address: string | URL): Ass
 	if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
 		throw new Error(`null3D: cannot read ${resolved.href} as a native app asset.`);
 	const base = url(baseHref);
-	if (resolved.origin !== base.origin)
-		throw new Error(
-			`null3D: readAsset, readAssetRange and fetch cannot load the network URL ${resolved.href} in the native app yet.`,
-		);
+	if (resolved.origin !== base.origin) return { href: resolved.href, path: '', asset: false };
 	let path = resolved.pathname.replace(/^\/+/, '');
 	try {
 		path = decodeURIComponent(path);
 	} catch {
 		// Keep the encoded path when it holds a percent sequence that is not text.
 	}
-	return { href: resolved.href, path };
+	return { href: resolved.href, path, asset: true };
+}
+
+function resolveAssetAddress(hooks: NativeHostHooks, address: string | URL): AssetAddress {
+	const resolved = resolveUrlAddress(hooks, address);
+	if (!resolved.asset)
+		throw new Error(
+			`null3D: readAsset and readAssetRange cannot load the network URL ${resolved.href}; use fetch for network URLs.`,
+		);
+	return { href: resolved.href, path: resolved.path };
 }
 
 function validateRange(offset: number, length: number): void {
@@ -288,6 +308,7 @@ export function createNativeHost(): Host {
 	const unsupported = (api: string): never => {
 		throw new Error(`null3D: ${api} is not supported by the native host yet.`);
 	};
+	const network = createNativeNetworkService();
 	const facts = (): HostDeviceFacts => deviceFactsFrom(requireNativeHostHooks());
 	const locationLike = (): HostLocationLike => {
 		const locationUrl = url(facts().locationHref || DEFAULT_ASSET_BASE);
@@ -376,7 +397,9 @@ export function createNativeHost(): Host {
 		},
 		async fetch(input: string | URL, init?: HostRequestInit) {
 			const hooks = requireNativeHostHooks();
-			const { href, path } = resolveAssetAddress(hooks, input);
+			const resolved = resolveUrlAddress(hooks, input);
+			if (!resolved.asset) return network.fetch(resolved.href, init);
+			const { href, path } = resolved;
 			const signal = init?.signal;
 			if (signal?.aborted) throw signal.reason;
 			const method = (init?.method ?? 'GET').toUpperCase();
@@ -549,6 +572,16 @@ export function createNativeHost(): Host {
 			const options = (globalThis as { __null3dStartOptions?: unknown }).__null3dStartOptions;
 			return typeof options === 'string' ? options : undefined;
 		},
+		view: createNativeViewService(),
+		input: createNativeInputService(),
+		lifecycle: createNativeLifecycleService(),
+		ui: createNativeUiService(),
+		network,
+		streams: createNativeStreamsService(),
+		storage: createNativeStorageService(),
+		media: createNativeMediaService(),
+		audio: createNativeAudioService(),
+		debug: createNativeDebugService(),
 		unsupported,
 	};
 	return host;
