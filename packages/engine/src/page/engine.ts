@@ -4518,7 +4518,7 @@ async function startEngine(
 				.catch((error) => logWarn('null3D could not show the save-recording button:', error));
 		if (hold === undefined && replay === undefined) {
 			if (switches.bench) (globalThis as Record<string, unknown>)[BENCH_GLOBAL] = engine;
-			if (DEV && inspectCall !== undefined) {
+			if (DEV && inspectCall !== undefined && !isNativeHost()) {
 				// The page publishes the bridge so the MCP server and a developer's console can call
 				// it. The switch opens the panel, whose code loads on first use. A stopped engine
 				// takes the bridge away, so the page keeps none of its memory.
