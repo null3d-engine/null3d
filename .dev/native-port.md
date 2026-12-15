@@ -206,8 +206,8 @@ Three rules keep the base ready for the next platform, and each has its own chec
 2. Engine and add-on code reaches the browser only through `packages/engine/src/host/`. A check in CI
    refuses a new use of a browser global outside it, in the add-ons, the template shared sources and
    the shared example sources as well. The sound add-on's page file and its `AudioWorklet` script,
-   the templates' `src/page.ts` entries and the example page, harness and Bun-only tool files are
-   its web side, and the check lists them by name, reporting their calls apart from the migration
+   the templates' `src/page.ts` entries, the early core script and the example page, harness and
+   Bun-only tool files are its web side, and the check lists them by name, reporting their calls apart from the migration
    baseline. Until the call sites move, `tools/browser-calls-baseline.json` lists the direct uses
    that remain in packages, templates and examples, and the check fails when a file adds a use
    beyond its entry.

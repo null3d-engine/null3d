@@ -71,6 +71,11 @@
 			"null3d-source": "./src/page/early-core.ts",
 			"default": "./lib/page/early-core.js"
 		},
+		"./host/services/blob": {
+			"null3d-source": "./src/host/services/blob.ts",
+			"types": "./lib/host/services/blob.d.ts",
+			"default": "./lib/host/services/blob.js"
+		},
 		"./host/services/log": {
 			"null3d-source": "./src/host/services/log.ts",
 			"types": "./lib/host/services/log.d.ts",

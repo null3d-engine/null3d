@@ -10,6 +10,7 @@
 // room's materials take `environmentDiffuse: false`, so the probe gives them its gloss but not its
 // diffuse light, which their light map already holds.
 import { defineSketch, type Texture } from '@null3d/engine';
+import { createObjectUrl } from '@null3d/engine/host/services/blob';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { bake, type Daylight } from './bake';
@@ -56,7 +57,7 @@ export default defineSketch<{ light?: string }>(async (ctx) => {
 	scene.createAmbientLight({ color: '#c8d4e6', intensity: 0.1 });
 	page.post('loading', 'Building the room');
 	const { faces: all, height } = faces();
-	const room = await assets.loadGltf(URL.createObjectURL(await roomFile(all, height)));
+	const room = await assets.loadGltf(createObjectUrl(await roomFile(all, height)));
 	const copy = scene.instantiate(room);
 	for (const file of room.materialValues)
 		for (const material of file.materials) material.set({ environmentDiffuse: false });

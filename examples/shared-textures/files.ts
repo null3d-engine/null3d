@@ -61,7 +61,7 @@ export interface Level {
 export const triangles = ({ segments, rows }: Level): number => segments * rows * 2;
 
 /** A GLB file of one level of the pot, whose material names the picture at `image`. */
-export function levelFile({ segments, rows }: Level, image: string): Blob {
+export function levelFile({ segments, rows }: Level, image: string): ReturnType<typeof glb> {
 	const count = (segments + 1) * (rows + 1);
 	const positions = new Float32Array(count * 3);
 	const normals = new Float32Array(count * 3);

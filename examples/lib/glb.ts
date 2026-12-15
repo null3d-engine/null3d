@@ -1,6 +1,9 @@
 // GLB files made in code, for demos that load a model from an address in memory: typed arrays
 // packed into one binary chunk, and the chunk written beside the glTF JSON.
 
+import { createBlob } from '@null3d/engine/host/services/blob';
+import { utf8Encode } from '@null3d/engine/host/services/text';
+
 /** A length rounded up to a whole number of 4-byte words, as GLB chunks and buffer views need. */
 const pad = (length: number) => Math.ceil(length / 4) * 4;
 
@@ -34,8 +37,8 @@ export function packArrays(arrays: readonly ArrayBufferView[]): {
 }
 
 /** A GLB file of the glTF JSON and its binary chunk. */
-export function glb(json: object, bin: Uint8Array): Blob {
-	const text = new TextEncoder().encode(JSON.stringify(json));
+export function glb(json: object, bin: Uint8Array): ReturnType<typeof createBlob> {
+	const text = utf8Encode(JSON.stringify(json));
 	const jsonLength = pad(text.length);
 	const out = new Uint8Array(12 + 8 + jsonLength + 8 + bin.length);
 	const view = new DataView(out.buffer);
@@ -49,5 +52,5 @@ export function glb(json: object, bin: Uint8Array): Blob {
 	view.setUint32(20 + jsonLength, bin.length, true);
 	view.setUint32(24 + jsonLength, 0x004e4942, true);
 	out.set(bin, 28 + jsonLength);
-	return new Blob([out], { type: 'model/gltf-binary' });
+	return createBlob([out], { type: 'model/gltf-binary' });
 }
