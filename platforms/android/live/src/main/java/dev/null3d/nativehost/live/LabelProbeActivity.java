@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Drives Null3dSceneView on a device through the production host UI bridge: label binding,
- * coalesced full-state snapshots, crossing hiding, depth order, touchable labels, stale frames,
+ * coalesced full-state snapshots, crossing hiding, depth order, touchable labels including two
+ * simultaneous label pointers, stale frames,
  * clearing, binding capacity, the internal stop hook and the asynchronous start/stop state machine.
  * Logs NULL3D_LABEL_PROBE_OK or NULL3D_LABEL_PROBE_FAIL.
  */
@@ -52,6 +53,10 @@ public final class LabelProbeActivity extends Activity {
     private final AtomicBoolean touched3D = new AtomicBoolean();
     private final AtomicBoolean touchedOrthoOld = new AtomicBoolean();
     private final AtomicBoolean touchedOrthoNew = new AtomicBoolean();
+    private final AtomicBoolean touchMoved = new AtomicBoolean();
+    private final AtomicBoolean threeDMoved = new AtomicBoolean();
+    private final AtomicBoolean touchSawForeignPointer = new AtomicBoolean();
+    private final AtomicBoolean threeDSawForeignPointer = new AtomicBoolean();
     private boolean finished;
 
     @Override
@@ -176,6 +181,14 @@ public final class LabelProbeActivity extends Activity {
                         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                             touched3D.set(true);
                         }
+                        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                            threeDMoved.set(true);
+                        }
+                        for (int index = 0; index < event.getPointerCount(); index++) {
+                            if (event.getPointerId(index) == 0) {
+                                threeDSawForeignPointer.set(true);
+                            }
+                        }
                         return true;
                     });
             crossingView = makeView(80, 40, false);
@@ -198,6 +211,21 @@ public final class LabelProbeActivity extends Activity {
                         return true;
                     });
             touchView = makeView(60, 30, true);
+            touchView.setOnTouchListener(
+                    (v, event) -> {
+                        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                            touched.set(true);
+                        }
+                        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                            touchMoved.set(true);
+                        }
+                        for (int index = 0; index < event.getPointerCount(); index++) {
+                            if (event.getPointerId(index) == 1) {
+                                touchSawForeignPointer.set(true);
+                            }
+                        }
+                        return true;
+                    });
             clipView = makeView(60, 30, false);
             clipView.setBackgroundColor(Color.MAGENTA);
             screenBinding = scene.bindLabel("screen", screenView);
@@ -428,6 +456,71 @@ public final class LabelProbeActivity extends Activity {
             down.recycle();
             up.recycle();
             check(touched.get(), "touchable label did not receive the touch");
+            touched.set(false);
+            touched3D.set(false);
+            touchMoved.set(false);
+            threeDMoved.set(false);
+            touchSawForeignPointer.set(false);
+            threeDSawForeignPointer.set(false);
+            final long multiDownTime = android.os.SystemClock.uptimeMillis();
+            final MotionEvent firstDown =
+                    MotionEvent.obtain(
+                            multiDownTime,
+                            multiDownTime,
+                            MotionEvent.ACTION_DOWN,
+                            touchX,
+                            touchY,
+                            0);
+            scene.dispatchTouchEvent(firstDown);
+            firstDown.recycle();
+            final MotionEvent secondDown =
+                    multiTouch(
+                            multiDownTime,
+                            multiDownTime + 5,
+                            MotionEvent.ACTION_POINTER_DOWN
+                                    | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                            new int[] {0, 1},
+                            new float[] {touchX, touch3D[0]},
+                            new float[] {touchY, touch3D[1]});
+            scene.dispatchTouchEvent(secondDown);
+            secondDown.recycle();
+            final MotionEvent bothMove =
+                    multiTouch(
+                            multiDownTime,
+                            multiDownTime + 10,
+                            MotionEvent.ACTION_MOVE,
+                            new int[] {0, 1},
+                            new float[] {touchX + 4f, touch3D[0] + 5f},
+                            new float[] {touchY + 2f, touch3D[1] - 3f});
+            scene.dispatchTouchEvent(bothMove);
+            bothMove.recycle();
+            final MotionEvent secondUp =
+                    multiTouch(
+                            multiDownTime,
+                            multiDownTime + 15,
+                            MotionEvent.ACTION_POINTER_UP
+                                    | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                            new int[] {0, 1},
+                            new float[] {touchX + 4f, touch3D[0] + 5f},
+                            new float[] {touchY + 2f, touch3D[1] - 3f});
+            scene.dispatchTouchEvent(secondUp);
+            secondUp.recycle();
+            final MotionEvent firstUp =
+                    MotionEvent.obtain(
+                            multiDownTime,
+                            multiDownTime + 20,
+                            MotionEvent.ACTION_UP,
+                            touchX + 4f,
+                            touchY + 2f,
+                            0);
+            scene.dispatchTouchEvent(firstUp);
+            firstUp.recycle();
+            check(touched.get() && touched3D.get(),
+                    "two label pointers did not reach both touchable labels");
+            check(touchMoved.get() && threeDMoved.get(),
+                    "two label pointers did not move both touchable labels");
+            check(!touchSawForeignPointer.get() && !threeDSawForeignPointer.get(),
+                    "a touchable label received another label's pointer");
             final String statsError =
                     host.runScript(
                             "if ((__null3dHost.ui.stats().labelSnapshotsDropped "
@@ -577,6 +670,42 @@ public final class LabelProbeActivity extends Activity {
                         SCENE_HEIGHT / 2f);
         check(!isNear(clipOutside, 255, 0, 255),
                 "edge label drew outside the scene box: " + hex(clipOutside));
+    }
+
+    private static MotionEvent multiTouch(
+            long downTime,
+            long eventTime,
+            int action,
+            int[] ids,
+            float[] xs,
+            float[] ys) {
+        final MotionEvent.PointerProperties[] properties =
+                new MotionEvent.PointerProperties[ids.length];
+        final MotionEvent.PointerCoords[] coords =
+                new MotionEvent.PointerCoords[ids.length];
+        for (int index = 0; index < ids.length; index++) {
+            properties[index] = new MotionEvent.PointerProperties();
+            properties[index].id = ids[index];
+            properties[index].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[index] = new MotionEvent.PointerCoords();
+            coords[index].x = xs[index];
+            coords[index].y = ys[index];
+        }
+        return MotionEvent.obtain(
+                downTime,
+                eventTime,
+                action,
+                ids.length,
+                properties,
+                coords,
+                0,
+                0,
+                1f,
+                1f,
+                0,
+                0,
+                0,
+                0);
     }
 
     private static float[] matrixValues(Matrix matrix) {

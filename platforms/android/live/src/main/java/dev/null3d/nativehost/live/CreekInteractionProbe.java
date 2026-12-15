@@ -197,6 +197,8 @@ final class CreekInteractionProbe {
                             + "\"rotation\":true,"
                             + "\"pauseResume\":true,"
                             + "\"focusLoss\":true,"
+                            + "\"heldTouchPause\":true,"
+                            + "\"heldTouchFocus\":true,"
                             + "\"pauseCount\":"
                             + pauseCount.get()
                             + ",\"resumeCount\":"
@@ -386,11 +388,20 @@ final class CreekInteractionProbe {
 
     private void exerciseHomeResume() throws Exception {
         measureBaseline();
+        clickTab("camera");
         setPanelOpen(true);
+        sleep(150);
         focusScene();
         dispatchKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_W);
         sleep(180);
         checkMovement("before-home-key");
+        final View reset = controlButton("camera", "Reset", false);
+        final float[] resetCenter = centerInScene(reset);
+        final long touchDownTime = SystemClock.uptimeMillis();
+        dispatchTouch(
+                MotionEvent.ACTION_DOWN, 0, resetCenter[0], resetCenter[1], touchDownTime);
+        sleep(250);
+        check(ui(reset::isPressed), "the held control did not press before Home");
         final int pauseBefore = pauseCount.get();
         final int resumeBefore = resumeCount.get();
         logStage("home-ready");
@@ -398,10 +409,15 @@ final class CreekInteractionProbe {
         logStage("home-paused");
         waitForCounter(resumeCount, resumeBefore, 30_000, "the activity did not resume");
         logStage("home-resumed");
+        check(!ui(reset::isPressed), "the held control stayed pressed across pause");
         settleStillAfterResume("after-home-resume");
+        dispatchTouch(
+                MotionEvent.ACTION_UP, 0, resetCenter[0], resetCenter[1], touchDownTime);
+        sleep(100);
         dispatchKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_W);
         checkButtonStill("camera", "Manual", false, true, "the camera mode did not survive Home");
         checkPanelStillOpen("Home resume");
+        check("held-touch-pause", true);
         check("home-resume", true);
     }
 
@@ -412,13 +428,22 @@ final class CreekInteractionProbe {
         dispatchKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_W);
         sleep(180);
         checkMovement("before-focus-key");
+        final View reset = controlButton("camera", "Reset", false);
+        final float[] resetCenter = centerInScene(reset);
+        final long touchDownTime = SystemClock.uptimeMillis();
+        dispatchTouch(
+                MotionEvent.ACTION_DOWN, 0, resetCenter[0], resetCenter[1], touchDownTime);
+        sleep(250);
+        check(ui(reset::isPressed), "the held control did not press before focus loss");
         final int lossBefore = focusLossCount.get();
         final int gainBefore = focusGainCount.get();
         final int pauseBefore = pauseCount.get();
         final Dialog dialog = ui(this::showFocusDialog);
         try {
             waitForCounter(focusLossCount, lossBefore, 5000, "the window did not lose focus");
-            sleep(250);
+            sleep(120);
+            check(!ui(reset::isPressed), "the held control stayed pressed at focus loss");
+            sleep(130);
         } finally {
             ui(
                     () -> {
@@ -429,9 +454,22 @@ final class CreekInteractionProbe {
         waitForCounter(focusGainCount, gainBefore, 5000, "the window did not regain focus");
         check(pauseCount.get() == pauseBefore, "the focus dialog paused the activity");
         settleStillAfterResume("after-focus-loss");
+        dispatchTouch(
+                MotionEvent.ACTION_UP, 0, resetCenter[0], resetCenter[1], touchDownTime);
+        sleep(100);
         dispatchKey(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_W);
         checkButtonStill("camera", "Manual", false, true, "the camera mode changed at focus loss");
+        check("held-touch-focus", true);
         check("focus-loss", true);
+    }
+
+    private View controlButton(String groupName, String id, boolean extra) throws Exception {
+        return ui(
+                () -> {
+                    final View view = controls.buttonView(groupName, id, extra);
+                    check(view != null, "missing control " + groupName + "/" + id);
+                    return view;
+                });
     }
 
     private Dialog showFocusDialog() {
