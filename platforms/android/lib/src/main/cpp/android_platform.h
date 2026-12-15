@@ -129,6 +129,7 @@ private:
 	mutable std::mutex view_mutex_;
 	ViewInfo view_info_;
 	uint32_t view_serial_ = 0;
+	bool has_view_info_ = false;
 	std::function<void(const ViewInfo&)> view_listener_;
 	std::mutex lifecycle_mutex_;
 	std::function<void(LifecycleEvent)> lifecycle_listener_;

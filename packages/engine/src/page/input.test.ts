@@ -288,12 +288,27 @@ describe('captureInput on host input services', () => {
 			pointerEvent({ clientX: 999, clientY: 999, movementX: 7, movementY: -3 }),
 		);
 		canvas.dispatch('pointerleave', pointerEvent({}));
+		canvas.dispatch('wheel', {
+			deltaX: 1,
+			deltaY: 2,
+			deltaMode: 0,
+			shiftKey: true,
+			ctrlKey: false,
+			altKey: false,
+			metaKey: false,
+		});
+		const keyA = KEY_CODES.indexOf('KeyA');
+		window.dispatch('keydown', keyEvent('KeyA', { ctrlKey: true }));
+		window.dispatch('keyup', keyEvent('KeyA', { ctrlKey: true }));
 		document.pointerLockElement = null;
 		document.dispatch('pointerlockchange');
 		capture.listen(false);
 		expect(records()).toEqual([
 			`type=${EVENT_POINTER_LOCK} x=0 y=0 code=1 id=0 b=0 f=0`,
 			`type=${EVENT_POINTER_MOVE} x=7 y=-3 code=0 id=5 b=1 f=${FLAG_LOCKED | FLAG_TOUCH | FLAG_PRIMARY}`,
+			`type=${EVENT_WHEEL} x=1 y=2 code=0 id=0 b=0 f=${FLAG_SHIFT}`,
+			`type=${EVENT_KEY_DOWN} x=0 y=0 code=${keyA} id=0 b=0 f=${FLAG_CONTROL}`,
+			`type=${EVENT_KEY_UP} x=0 y=0 code=${keyA} id=0 b=0 f=${FLAG_CONTROL}`,
 			`type=${EVENT_POINTER_LOCK} x=0 y=0 code=0 id=0 b=0 f=0`,
 		]);
 	});
@@ -319,6 +334,39 @@ describe('captureInput on host input services', () => {
 			`type=${EVENT_POINTER_UP} x=20 y=20 code=0 id=3 b=0 f=${FLAG_PRIMARY}`,
 			`type=${EVENT_KEY_UP} x=0 y=0 code=${keyW} id=0 b=0 f=0`,
 		]);
+	});
+
+	it('releases held input on window blur and pagehide', () => {
+		const canvas = new FakeCanvas();
+		const { control, records } = ringSetup();
+		const capture = captureInput(canvas as unknown as HostCanvasLike, control);
+		capture.listen(true);
+		canvas.dispatch(
+			'pointerdown',
+			pointerEvent({ pointerId: 3, pointerType: 'mouse', clientX: 20, clientY: 40 }),
+		);
+		window.dispatch('keydown', keyEvent('KeyW'));
+		window.dispatch('blur', {});
+		const keyW = KEY_CODES.indexOf('KeyW');
+		expect(records()).toEqual([
+			`type=${EVENT_POINTER_DOWN} x=10 y=20 code=0 id=3 b=1 f=${FLAG_PRIMARY}`,
+			`type=${EVENT_KEY_DOWN} x=0 y=0 code=${keyW} id=0 b=0 f=0`,
+			`type=${EVENT_POINTER_UP} x=10 y=20 code=0 id=3 b=0 f=${FLAG_PRIMARY}`,
+			`type=${EVENT_KEY_UP} x=0 y=0 code=${keyW} id=0 b=0 f=0`,
+		]);
+		canvas.dispatch(
+			'pointerdown',
+			pointerEvent({ pointerId: 4, pointerType: 'mouse', clientX: 20, clientY: 40 }),
+		);
+		window.dispatch('keydown', keyEvent('KeyE'));
+		window.dispatch('pagehide', {});
+		expect(records()).toEqual([
+			`type=${EVENT_POINTER_DOWN} x=10 y=20 code=0 id=4 b=1 f=${FLAG_PRIMARY}`,
+			`type=${EVENT_KEY_DOWN} x=0 y=0 code=${KEY_CODES.indexOf('KeyE')} id=0 b=0 f=0`,
+			`type=${EVENT_POINTER_UP} x=10 y=20 code=0 id=4 b=0 f=${FLAG_PRIMARY}`,
+			`type=${EVENT_KEY_UP} x=0 y=0 code=${KEY_CODES.indexOf('KeyE')} id=0 b=0 f=0`,
+		]);
+		capture.listen(false);
 	});
 
 	it('wakes the gamepad read loop on connect and releases the pad on disconnect', () => {

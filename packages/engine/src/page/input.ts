@@ -7,7 +7,7 @@
 
 import { sceneInput } from '../host/services/input';
 import { observeVisibility } from '../host/services/lifecycle';
-import type { HostCanvasLike, HostInputEvent } from '../host/types';
+import type { HostCanvasLike, HostInput, HostInputEvent } from '../host/types';
 import {
 	EVENT_KEY_DOWN,
 	EVENT_KEY_UP,
@@ -32,14 +32,25 @@ export interface InputCapture {
 	listen(on: boolean): void;
 }
 
+export interface InputCaptureOptions {
+	readonly input?: HostInput;
+	readonly visibility?: (listener: (hidden: boolean) => void) => () => void;
+}
+
 /** Watches the scene input, gamepads and visibility, and writes their input into the control block. */
-export function captureInput(canvas: HostCanvasLike, control: ArrayBufferLike): InputCapture {
+export function captureInput(
+	canvas: HostCanvasLike,
+	control: ArrayBufferLike,
+	options: InputCaptureOptions = {},
+): InputCapture {
+	const input = options.input ?? sceneInput;
+	const visibility = options.visibility ?? observeVisibility;
 	const ring = new InputRing(control);
 	const held = new HeldInput();
 	const gamepads = new GamepadWatch(
 		ring,
-		() => sceneInput.gamepads(),
-		(listener) => sceneInput.observeGamepads(canvas, listener),
+		() => input.gamepads(),
+		(listener) => input.observeGamepads(canvas, listener),
 	);
 	const keys = new Map(KEY_CODES.map((code, key) => [code, key]));
 	const metaKeys = [keys.get('MetaLeft'), keys.get('MetaRight')];
@@ -61,25 +72,26 @@ export function captureInput(canvas: HostCanvasLike, control: ArrayBufferLike): 
 
 	const onSceneEvent = (event: HostInputEvent): void => {
 		if (!listening || event.kind === 'pointerlock') return;
-		const isLocked = locked || event.locked;
+		const pointerEvent = event.kind.startsWith('pointer');
+		const isLocked = pointerEvent && (locked || event.locked);
 		const flags =
 			event.modifiers |
-			(event.pointerType === 'touch' ? FLAG_TOUCH : event.pointerType === 'pen' ? FLAG_PEN : 0) |
-			(event.primary ? FLAG_PRIMARY : 0) |
-			(isLocked ? FLAG_LOCKED : 0);
+			(pointerEvent
+				? (event.pointerType === 'touch'
+						? FLAG_TOUCH
+						: event.pointerType === 'pen'
+							? FLAG_PEN
+							: 0) |
+					(event.primary ? FLAG_PRIMARY : 0) |
+					(isLocked ? FLAG_LOCKED : 0)
+				: 0);
+		const x = isLocked ? event.movementX : event.x;
+		const y = isLocked ? event.movementY : event.y;
 		switch (event.kind) {
 			case 'pointermove':
 				if (!isLocked) held.pointerMove(event.pointerId, event.x, event.y);
 				if (!ring.busy())
-					ring.write(
-						EVENT_POINTER_MOVE,
-						event.x,
-						event.y,
-						event.button,
-						event.pointerId,
-						event.buttons,
-						flags,
-					);
+					ring.write(EVENT_POINTER_MOVE, x, y, event.button, event.pointerId, event.buttons, flags);
 				break;
 			case 'pointerdown':
 				held.pointerDown(
@@ -89,36 +101,20 @@ export function captureInput(canvas: HostCanvasLike, control: ArrayBufferLike): 
 					event.button,
 					flags,
 				);
-				ring.write(
-					EVENT_POINTER_DOWN,
-					event.x,
-					event.y,
-					event.button,
-					event.pointerId,
-					event.buttons,
-					flags,
-				);
+				ring.write(EVENT_POINTER_DOWN, x, y, event.button, event.pointerId, event.buttons, flags);
 				break;
 			case 'pointerup':
 			case 'pointercancel':
 				// A release of a pointer the scene never saw pressed belongs to the rest of the page.
 				if (held.pointerUp(event.pointerId))
-					ring.write(
-						EVENT_POINTER_UP,
-						event.x,
-						event.y,
-						event.button,
-						event.pointerId,
-						event.buttons,
-						flags,
-					);
+					ring.write(EVENT_POINTER_UP, x, y, event.button, event.pointerId, event.buttons, flags);
 				break;
 			case 'pointerleave':
 				if (!isLocked)
 					ring.write(
 						EVENT_POINTER_LEAVE,
-						event.x,
-						event.y,
+						x,
+						y,
 						event.button,
 						event.pointerId,
 						event.buttons,
@@ -153,11 +149,11 @@ export function captureInput(canvas: HostCanvasLike, control: ArrayBufferLike): 
 			listening = on;
 			if (on) {
 				stops = [
-					sceneInput.observeScene(canvas, onSceneEvent),
-					sceneInput.observePointerLock(canvas, (next) => {
+					input.observeScene(canvas, onSceneEvent),
+					input.observePointerLock(canvas, (next) => {
 						if (listening) writeLock(next);
 					}),
-					observeVisibility((hidden) => {
+					visibility((hidden) => {
 						if (hidden && listening) releaseAll();
 					}),
 				];
