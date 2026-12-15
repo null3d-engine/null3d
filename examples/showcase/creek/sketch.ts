@@ -421,6 +421,18 @@ export default defineSketch(async (ctx) => {
 		target: WIDE_LOOK,
 	});
 	scene.setActiveCamera(camera);
+	const probe = (
+		globalThis as {
+			__null3dCreekProbe?: { enabled?: boolean; cameraPosition?: () => number[] };
+		}
+	).__null3dCreekProbe;
+	if (probe?.enabled === true) {
+		const probeEye = [0, 0, 0];
+		probe.cameraPosition = () => {
+			camera.getPosition(probeEye);
+			return [probeEye[0] as number, probeEye[1] as number, probeEye[2] as number];
+		};
+	}
 	// The garden's one wind field. The plants, the falling leaves, the water and the sound read it.
 	// A light breeze blows between long gusts. Each gust blows hard for a few seconds from a heading
 	// of its own, so the trees lean with it and swing back as it calms, and the sound swells with it.

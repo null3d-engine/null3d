@@ -445,10 +445,14 @@ receiving cancel.
 `bun tools/native/creek-interaction-android.ts --serial <device>` starts `CreekActivity` with the
 `interaction_probe` extra and checks the overlay controls, scene touch orbit and pinch, wheel,
 keyboard, gamepad, a multi-touch split between control and scene, portrait and landscape rotation,
-Home and resume, and focus loss with synthetic events and frame comparisons. A held control touch
-must cancel on pause and on focus loss without changing the hovered control's action. It waits for
-`NULL3D_CREEK_INTERACTION_OK` in logcat tag `Null3DCreekProbe`; `--evidence <path>` writes the run
-record. The API 36 host-GPU emulator run is stored in
+Home and resume, and focus loss with synthetic events. It starts from either orientation and
+rotates to the other and back. Each captured frame must match the canvas drawing buffer, whose CSS
+size follows the scene view and whose pixel size follows the preset's pixel-ratio cap. The probe
+reads the live camera position through a probe-only hook on the sketch: each input check requires
+the camera to move and the frames to advance, and each still check waits for the camera to settle.
+A held control touch must cancel on pause and on focus loss without changing the hovered control's
+action. It waits for `NULL3D_CREEK_INTERACTION_OK` in logcat tag `Null3DCreekProbe`;
+`--evidence <path>` writes the run record. The API 36 host-GPU emulator run is stored in
 `bench/native-h2/android/results/native-host-creek-interaction.json`.
 
 `bun tools/native/label-probe-android.ts --serial <device>` starts `LabelProbeActivity` in the live
