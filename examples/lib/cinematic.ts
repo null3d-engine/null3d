@@ -1143,7 +1143,7 @@ export function createCinematic(
 				if (across !== 0 || along !== 0) controls.pan(across, along);
 				const turn = pad('GamepadRightStickRight') - pad('GamepadRightStickLeft');
 				const tilt = pad('GamepadRightStickUp') - pad('GamepadRightStickDown');
-				if (turn !== 0) controls.rotateLeft(turn * GAMEPAD_TURN_SPEED * dt);
+				if (turn !== 0) controls.rotateLeft(-turn * GAMEPAD_TURN_SPEED * dt);
 				if (tilt !== 0) controls.rotateUp(tilt * GAMEPAD_TURN_SPEED * dt);
 				let rise = 0;
 				if (input.isDown(KEY.rise)) rise += riseStep;

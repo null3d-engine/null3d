@@ -29,6 +29,7 @@ public final class PointerOwnershipTest {
         assertEquals(PointerOwnership.pointerBit(0), ownership.idBitsFor("controls"));
         assertEquals(PointerOwnership.pointerBit(1), ownership.idBitsFor("scene"));
         assertEquals(2, ownership.size());
+        assertEquals(List.of(0, 1), ownership.pointerIds());
     }
 
     @Test

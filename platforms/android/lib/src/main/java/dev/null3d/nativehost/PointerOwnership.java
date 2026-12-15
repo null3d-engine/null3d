@@ -64,6 +64,11 @@ public final class PointerOwnership<T> {
         return 1 << pointerId;
     }
 
+    /** The pointer ids owned now, in the order that they were claimed. */
+    public List<Integer> pointerIds() {
+        return new ArrayList<>(owners.keySet());
+    }
+
     public boolean isEmpty() {
         return owners.isEmpty();
     }

@@ -1,10 +1,45 @@
 package dev.null3d.nativehost;
 
+import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.MotionEvent;
+
+import java.util.List;
 
 /** Builds a motion event that carries only a selected set of pointers for one touch target. */
 final class TouchSubset {
     private TouchSubset() {}
+
+    /** Builds a cancellation event that carries the given pointer ids. */
+    static MotionEvent cancel(List<Integer> pointerIds) {
+        if (pointerIds == null || pointerIds.isEmpty()) return null;
+        final int count = pointerIds.size();
+        final MotionEvent.PointerProperties[] properties =
+                new MotionEvent.PointerProperties[count];
+        final MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        for (int k = 0; k < count; k++) {
+            properties[k] = new MotionEvent.PointerProperties();
+            properties[k].id = pointerIds.get(k);
+            properties[k].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[k] = new MotionEvent.PointerCoords();
+        }
+        final long now = SystemClock.uptimeMillis();
+        return MotionEvent.obtain(
+                now,
+                now,
+                MotionEvent.ACTION_CANCEL,
+                count,
+                properties,
+                coords,
+                0,
+                0,
+                1f,
+                1f,
+                0,
+                0,
+                InputDevice.SOURCE_TOUCHSCREEN,
+                0);
+    }
 
     static MotionEvent create(
             MotionEvent event,

@@ -74,18 +74,36 @@ test('the left stick pans the Manual camera', () => {
 	expect(moved(before, still.camera.stored)).toBeLessThan(1e-3);
 });
 
-test('the right stick turns the Manual camera', () => {
+function cameraRight(camera: StandInCamera): [number, number, number] {
+	const [x, y, z, w] = camera.rotation;
+	return [
+		1 - 2 * ((y as number) ** 2 + (z as number) ** 2),
+		2 * ((x as number) * (y as number) + w * (z as number)),
+		2 * ((x as number) * (z as number) - w * (y as number)),
+	];
+}
+
+function offset(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
+	return [0, 1, 2].map((k) => (a[k] as number) - (b[k] as number));
+}
+
+function dot(a: readonly number[], b: readonly number[]): number {
+	return (
+		(a[0] as number) * (b[0] as number) +
+		(a[1] as number) * (b[1] as number) +
+		(a[2] as number) * (b[2] as number)
+	);
+}
+
+test('the right stick turns the Manual camera to the right', () => {
 	const rest = manual({});
-	const beforePosition = [...rest.camera.stored];
-	const beforeRotation = [...rest.camera.rotation];
-	const stick = manual({ GamepadRightStickRight: 1 });
-	run(stick.film, stick.time, 0.2);
-	expect(moved(beforePosition, stick.camera.stored)).toBeGreaterThan(0.01);
-	expect(
-		Math.hypot(
-			...[0, 1, 2, 3].map(
-				(k) => (stick.camera.rotation[k] as number) - (beforeRotation[k] as number),
-			),
-		),
-	).toBeGreaterThan(0.01);
+	run(rest.film, rest.time, 0.2);
+	const right = cameraRight(rest.camera);
+	const rightStick = manual({ GamepadRightStickRight: 1 });
+	run(rightStick.film, rightStick.time, 0.2);
+	const leftStick = manual({ GamepadRightStickLeft: 1 });
+	run(leftStick.film, leftStick.time, 0.2);
+	expect(dot(offset(rightStick.camera.stored, rest.camera.stored), right)).toBeGreaterThan(0.01);
+	expect(dot(offset(leftStick.camera.stored, rest.camera.stored), right)).toBeLessThan(-0.01);
+	expect(moved(rest.camera.stored, rightStick.camera.stored)).toBeGreaterThan(0.01);
 });

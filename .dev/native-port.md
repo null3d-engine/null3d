@@ -436,13 +436,15 @@ the state and returns it in the next `hud` message. The overlay covers the camer
 and hour sliders, mood, effect toggles and quality preset. Capture, hold, load-probe, steady-probe
 and TypeScript-replay runs keep input and the overlay off. The overlay and label layers route each
 pointer to the view that owns it: `Null3dSceneView` sends each target a subset of the pointer
-events, so a finger on a control and a finger on the scene act independently. JVM tests cover the
-HUD parser and action mapping and the per-pointer ownership map.
+events, so a finger on a control, a label or the scene acts independently of the others. JVM tests
+cover the HUD parser and action mapping and the per-pointer ownership map; the label probe checks
+two touchable labels receiving separate pointers.
 
 `bun tools/native/creek-interaction-android.ts --serial <device>` starts `CreekActivity` with the
 `interaction_probe` extra and checks the overlay controls, scene touch orbit and pinch, wheel,
 keyboard, gamepad, a multi-touch split between control and scene, portrait and landscape rotation,
-Home and resume, and focus loss with synthetic events and frame comparisons. It waits for
+Home and resume, and focus loss with synthetic events and frame comparisons. A held control touch
+must cancel on pause and on focus loss without changing the hovered control's action. It waits for
 `NULL3D_CREEK_INTERACTION_OK` in logcat tag `Null3DCreekProbe`; `--evidence <path>` writes the run
 record. The API 36 host-GPU emulator run is stored in
 `bench/native-h2/android/results/native-host-creek-interaction.json`.
