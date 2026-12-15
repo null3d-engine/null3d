@@ -165,9 +165,13 @@ public final class SceneSurfaceView extends SurfaceView
     }
 
     private float hostPixelRatio(NativeHost target) {
-        float ratio = target == null ? 0f : target.devicePixelRatio();
+        if (target != null && target.hasDevicePixelRatioOverride()) {
+            final float override = target.devicePixelRatio();
+            if (override > 0f && Float.isFinite(override)) return override;
+        }
+        float ratio = getResources().getDisplayMetrics().density;
         if (!(ratio > 0f) || !Float.isFinite(ratio)) {
-            ratio = getResources().getDisplayMetrics().density;
+            ratio = target == null ? 0f : target.devicePixelRatio();
         }
         return ratio > 0f && Float.isFinite(ratio) ? ratio : 1f;
     }
