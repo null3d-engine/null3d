@@ -419,12 +419,13 @@ UiCounters AndroidPlatform::UiStats() const {
 }
 
 void AndroidPlatform::SetUiMessageListener(
-	std::function<void(const std::string&, const std::string&)> listener) {
+	std::function<void(uint32_t, const std::string&, const std::string&)> listener) {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
 	ui_message_listener_ = std::move(listener);
 }
 
-void AndroidPlatform::SetLabelBindListener(std::function<void(LabelBindCommand)> listener) {
+void AndroidPlatform::SetLabelBindListener(
+	std::function<bool(const LabelBindCommand&)> listener) {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
 	label_bind_listener_ = std::move(listener);
 }
@@ -479,22 +480,23 @@ void AndroidPlatform::ClearUiBindings(uint32_t view_token) {
 	if (handler) handler(view_token);
 }
 
-void AndroidPlatform::ReceiveUiMessage(const std::string& name, const std::string& json) {
-	std::function<void(const std::string&, const std::string&)> listener;
+void AndroidPlatform::ReceiveUiMessage(
+	uint32_t view_token, const std::string& name, const std::string& json) {
+	std::function<void(uint32_t, const std::string&, const std::string&)> listener;
 	{
 		std::lock_guard<std::mutex> lock(ui_mutex_);
 		listener = ui_message_listener_;
 	}
-	if (listener) listener(name, json);
+	if (listener) listener(view_token, name, json);
 }
 
-void AndroidPlatform::ReceiveLabelBindCommand(const LabelBindCommand& command) {
-	std::function<void(LabelBindCommand)> listener;
+bool AndroidPlatform::ReceiveLabelBindCommand(const LabelBindCommand& command) {
+	std::function<bool(const LabelBindCommand&)> listener;
 	{
 		std::lock_guard<std::mutex> lock(ui_mutex_);
 		listener = label_bind_listener_;
 	}
-	if (listener) listener(command);
+	return listener ? listener(command) : false;
 }
 
 void AndroidPlatform::RecordLabelCrossingHidden(uint64_t count) {

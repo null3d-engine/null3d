@@ -383,10 +383,11 @@ public:
 		(void)json;
 	}
 	virtual void SetUiMessageListener(
-		std::function<void(const std::string& name, const std::string& json)> listener) {
+		std::function<void(uint32_t view_token, const std::string& name, const std::string& json)>
+			listener) {
 		(void)listener;
 	}
-	virtual void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) {
+	virtual void SetLabelBindListener(std::function<bool(const LabelBindCommand&)> listener) {
 		(void)listener;
 	}
 	virtual void PostLabelFrame(LabelFrame frame) { (void)frame; }
