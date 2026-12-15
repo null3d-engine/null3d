@@ -83,17 +83,27 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 	}
 }
 
-const allocatedCanvasTokens = new Set<number>();
+/** A canvas's scene token, or its unique extra-canvas token from 2 up. */
+const adoptedSceneTokens = new Set<number>();
 const sceneTokens = new WeakMap<NativeCanvas, number>();
+const tokenOwners = new Map<number, WeakRef<NativeCanvas>>();
 let nextExtraCanvasToken = 2;
 
-function allocateExtraToken(): number {
+function tokenOwner(token: number): NativeCanvas | undefined {
+	const ref = tokenOwners.get(token);
+	if (ref === undefined) return undefined;
+	const owner = ref.deref();
+	if (owner === undefined) tokenOwners.delete(token);
+	return owner;
+}
+
+function allocateExtraToken(canvas: NativeCanvas): number {
 	let token = nextExtraCanvasToken;
-	while (allocatedCanvasTokens.has(token)) {
+	while (adoptedSceneTokens.has(token) || tokenOwner(token) !== undefined) {
 		token = token >= 0xffff_ffff ? 2 : token + 1;
 	}
 	nextExtraCanvasToken = token >= 0xffff_ffff ? 2 : token + 1;
-	allocatedCanvasTokens.add(token);
+	tokenOwners.set(token, new WeakRef(canvas));
 	return token;
 }
 
@@ -123,7 +133,7 @@ export class NativeCanvas implements HostCanvasLike {
 			options.width === undefined ? DEFAULT_WIDTH : normalizeSize(options.width, 'width');
 		this.heightValue =
 			options.height === undefined ? DEFAULT_HEIGHT : normalizeSize(options.height, 'height');
-		this.extraToken = allocateExtraToken();
+		this.extraToken = allocateExtraToken(this);
 		this.style = { ...(options.style ?? {}) };
 	}
 
@@ -187,7 +197,6 @@ export class NativeCanvas implements HostCanvasLike {
 			typeof raw.getCurrentTexture !== 'function'
 		)
 			throw new Error('null3D: the native host returned an invalid canvas context.');
-		if (raw.canvasToken !== undefined) adoptNativeSceneCanvas(this, raw.canvasToken);
 		if (this.widthValue !== DEFAULT_WIDTH || this.heightValue !== DEFAULT_HEIGHT)
 			raw.resize(this.widthValue, this.heightValue);
 		this.rawContext = raw;
@@ -290,12 +299,19 @@ export function adoptNativeSceneCanvas(canvas: HostCanvasLike, token: number): v
 		if (sceneTokens.get(canvas) === normalized) return;
 		throw new Error('this native canvas already has a scene token.');
 	}
-	// A late host-reported token can equal one already allocated to an extra canvas. The host must
-	// report the scene token before creating extra canvases, or choose one that is not in use.
-	if (allocatedCanvasTokens.has(normalized))
+	// A token may equal this canvas's own preallocated extra token, as when a fresh context starts
+	// at token 2. A token owned by another canvas or already adopted by one is a collision.
+	const owner = tokenOwner(normalized);
+	if (owner !== undefined && owner !== canvas)
 		throw new RangeError(`the canvas token ${normalized} is already allocated to another canvas.`);
+	if (adoptedSceneTokens.has(normalized))
+		throw new RangeError(`the canvas token ${normalized} is already allocated to another canvas.`);
+	const previous = (canvas as unknown as { extraToken?: number }).extraToken;
+	if (previous !== undefined && previous !== normalized && tokenOwner(previous) === canvas)
+		tokenOwners.delete(previous);
+	if (owner === canvas) tokenOwners.delete(normalized);
 	sceneTokens.set(canvas, normalized);
-	allocatedCanvasTokens.add(normalized);
+	adoptedSceneTokens.add(normalized);
 }
 
 /** True when `canvas` was adopted through the internal scene-canvas path. */

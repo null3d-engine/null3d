@@ -149,6 +149,10 @@ public:
 	// Updates lifecycle hidden state from a platform callback before its posted task runs.
 	void ApplyLifecycleHidden(LifecycleEvent event);
 
+	// Replaces the JavaScript context and its host hooks for a new script context generation.
+	// Must run outside the main JavaScript thread. The core host registration and platform live on.
+	bool RestartScriptContext(std::string* error);
+
 	// Posts a frame request to the platform frame clock.
 	void RequestPlatformFrame();
 	EventLoop* main_loop() const { return main_loop_.get(); }
@@ -231,6 +235,7 @@ private:
 	bool RunScriptOnMain(
 		const std::string& source, const std::string& filename, std::string* error);
 	void CleanupMainJs();
+	bool StartMainLoop(std::string* error);
 	void ShutdownWorkersOnMainThread();
 	void WorkerLoop(uint32_t index);
 	void* JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const;

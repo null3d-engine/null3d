@@ -402,6 +402,18 @@ void AndroidPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> l
 }
 
 void AndroidPlatform::EmitLifecycle(LifecycleEvent event) {
+	switch (event) {
+	case LifecycleEvent::Hidden:
+	case LifecycleEvent::FocusLost:
+		lifecycle_hidden_.store(true, std::memory_order_release);
+		break;
+	case LifecycleEvent::Shown:
+	case LifecycleEvent::FocusGained:
+		lifecycle_hidden_.store(false, std::memory_order_release);
+		break;
+	default:
+		break;
+	}
 	std::function<void(LifecycleEvent)> listener;
 	{
 		std::lock_guard<std::mutex> lock(lifecycle_mutex_);
@@ -975,6 +987,7 @@ void AndroidPlatform::StopAudio() {}
 
 void AndroidPlatform::Pause() {
 	if (paused_.exchange(true, std::memory_order_acq_rel)) return;
+	lifecycle_hidden_.store(true, std::memory_order_release);
 	ReleaseSurface();
 	{
 		std::lock_guard<std::mutex> lock(frame_mutex_);
@@ -985,6 +998,7 @@ void AndroidPlatform::Pause() {
 
 void AndroidPlatform::Resume() {
 	if (!paused_.exchange(false, std::memory_order_acq_rel)) return;
+	lifecycle_hidden_.store(false, std::memory_order_release);
 	WakeFrameThread();
 }
 

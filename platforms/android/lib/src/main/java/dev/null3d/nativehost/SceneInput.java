@@ -44,6 +44,7 @@ public final class SceneInput {
     private final NativeHost host;
     private final float density;
     private final Map<Integer, HeldPointer> held = new HashMap<>();
+    private final Map<Integer, String> heldKeys = new HashMap<>();
     private int primaryPointerId = -1;
 
     public SceneInput(NativeHost host, float density) {
@@ -94,7 +95,7 @@ public final class SceneInput {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
-                releaseAll();
+                releasePointers();
                 return true;
             default:
                 return false;
@@ -176,9 +177,11 @@ public final class SceneInput {
     public boolean onKeyEvent(KeyEvent event) {
         final int action = event.getAction();
         if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return false;
-        final String code = keyName(event.getKeyCode());
+        final String code = keyName(event.getKeyCode(), event.getScanCode());
         if (code == null) return false;
         final boolean down = action == KeyEvent.ACTION_DOWN;
+        if (down) heldKeys.put(event.getKeyCode(), code);
+        else heldKeys.remove(event.getKeyCode());
         host.sendInputEvent(
                 down ? EVENT_KEY_DOWN : EVENT_KEY_UP,
                 0f,
@@ -197,8 +200,30 @@ public final class SceneInput {
         return true;
     }
 
-    /** Releases every pointer that the scene still owns, as on pause or focus loss. */
+    /** Releases every pointer and key that the scene still owns, as on pause or focus loss. */
     public void releaseAll() {
+        releasePointers();
+        for (String code : heldKeys.values()) {
+            host.sendInputEvent(
+                    EVENT_KEY_UP,
+                    0f,
+                    0f,
+                    0,
+                    0,
+                    0,
+                    0,
+                    POINTER_MOUSE,
+                    false,
+                    false,
+                    code,
+                    false,
+                    0f,
+                    0f);
+        }
+        heldKeys.clear();
+    }
+
+    private void releasePointers() {
         for (Map.Entry<Integer, HeldPointer> entry : held.entrySet()) {
             final HeldPointer pointer = entry.getValue();
             host.sendInputEvent(
@@ -299,8 +324,7 @@ public final class SceneInput {
         final int kind = pointerKindOf(event.getToolType(index));
         final int button = webButton(event.getActionButton());
         final int sampledButtons = event.getButtonState();
-        final int buttons =
-                sampledButtons == 0 && kind == POINTER_TOUCH ? 1 : sampledButtons;
+        final int buttons = kind == POINTER_TOUCH ? 0 : sampledButtons;
         final int modifiers = modifiersOf(event.getMetaState());
         final float x = event.getX(index) / density;
         final float y = event.getY(index) / density;
@@ -359,6 +383,17 @@ public final class SceneInput {
 
     /** Maps an Android key code to its KeyboardEvent.code name, or null when the engine ignores it. */
     static String keyName(int keyCode) {
+        return keyName(keyCode, 0);
+    }
+
+    /**
+     * Maps an Android key event to its KeyboardEvent.code name, using the Linux scan code to
+     * tell the ISO backslash key apart from the ANSI one.
+     */
+    static String keyName(int keyCode, int scanCode) {
+        if (keyCode == KeyEvent.KEYCODE_BACKSLASH && scanCode == 86) {
+            return "IntlBackslash";
+        }
         if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z) {
             return "Key" + (char) ('A' + (keyCode - KeyEvent.KEYCODE_A));
         }
@@ -424,7 +459,13 @@ public final class SceneInput {
             case KeyEvent.KEYCODE_NUMPAD_EQUALS: return "NumpadEqual";
             case KeyEvent.KEYCODE_HENKAN: return "Convert";
             case KeyEvent.KEYCODE_MUHENKAN: return "NonConvert";
-            case KeyEvent.KEYCODE_KATAKANA_HIRAGANA: return "KanaMode";
+            case KeyEvent.KEYCODE_KATAKANA_HIRAGANA:
+            case KeyEvent.KEYCODE_KANA:
+                return "KanaMode";
+            case KeyEvent.KEYCODE_YEN: return "IntlYen";
+            case KeyEvent.KEYCODE_RO: return "IntlRo";
+            case KeyEvent.KEYCODE_LANGUAGE_SWITCH: return "Lang1";
+            case KeyEvent.KEYCODE_ZENKAKU_HANKAKU: return "Lang2";
             default: return null;
         }
     }
