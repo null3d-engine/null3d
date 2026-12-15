@@ -367,6 +367,43 @@ function scriptAddress(node: ts.Node): ts.StringLiteralLike | undefined {
 	return base?.getText() === 'import.meta.url' ? address : undefined;
 }
 
+/** An import binding of the URL service's `assetUrl` in a module. */
+interface AssetUrlImport {
+	readonly local: string;
+	readonly declaration: ts.ImportDeclaration;
+	readonly removable: boolean;
+}
+
+/** The import bindings that `source` declares for the URL service's `assetUrl`. */
+function assetUrlImports(source: ts.SourceFile): AssetUrlImport[] {
+	const imports: AssetUrlImport[] = [];
+	const visit = (node: ts.Node): void => {
+		if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+			const clause = node.importClause;
+			const bindings = clause?.namedBindings;
+			if (
+				clause &&
+				!clause.isTypeOnly &&
+				/(?:^|\/)host\/services\/url(?:\.js)?$/.test(node.moduleSpecifier.text) &&
+				bindings &&
+				ts.isNamedImports(bindings)
+			) {
+				for (const element of bindings.elements) {
+					if ((element.propertyName ?? element.name).text !== 'assetUrl') continue;
+					imports.push({
+						local: element.name.text,
+						declaration: node,
+						removable: clause.name === undefined && bindings.elements.length === 1,
+					});
+				}
+			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return imports;
+}
+
 /**
  * Rewrites the relative module addresses in the built file `path`, with text `text`, to the built
  * files they mean: its imports, exports, `import()` calls and import types, and the scripts it
@@ -381,9 +418,33 @@ export function rewriteAddresses(
 	exists: (path: string) => boolean,
 ): { text: string; unresolved: string[] } {
 	const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+	const assetImports = assetUrlImports(source);
+	const assetNames = new Set(assetImports.map(({ local }) => local));
+	const replaced = new Set<ts.Node>();
 	const edits: Edit[] = [];
 	const unresolved: string[] = [];
 	const visit = (node: ts.Node): void => {
+		if (
+			assetNames.size > 0 &&
+			ts.isCallExpression(node) &&
+			ts.isIdentifier(node.expression) &&
+			assetNames.has(node.expression.text) &&
+			node.arguments.length === 1
+		) {
+			const argument = node.arguments[0];
+			if (argument && ts.isStringLiteralLike(argument)) {
+				const [file = '', query = ''] = argument.text.split(/(?=\?)/);
+				const rewritten = RELATIVE.test(file) ? builtAddress(path, file, exists) : file;
+				const address = (rewritten ?? file) + query;
+				replaced.add(node);
+				edits.push({
+					start: node.getStart(source),
+					end: node.end,
+					text: `new URL(${JSON.stringify(address)}, import.meta.url)`,
+				});
+				return;
+			}
+		}
 		const imported = importedAddress(node);
 		const script = imported ? undefined : scriptAddress(node);
 		const literal = imported ?? script;
@@ -405,6 +466,22 @@ export function rewriteAddresses(
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
+	if (assetImports.length > 0) {
+		const remaining = new Set<string>();
+		const countUses = (node: ts.Node): void => {
+			if (replaced.has(node) || ts.isImportDeclaration(node)) return;
+			if (ts.isIdentifier(node) && assetNames.has(node.text)) remaining.add(node.text);
+			ts.forEachChild(node, countUses);
+		};
+		countUses(source);
+		for (const { local, declaration, removable } of assetImports) {
+			if (!removable || remaining.has(local)) continue;
+			let end = declaration.end;
+			if (text[end] === '\n') end += 1;
+			else if (text[end] === '\r' && text[end + 1] === '\n') end += 2;
+			edits.push({ start: declaration.getStart(source), end, text: '' });
+		}
+	}
 	return { text: applyEdits(text, edits), unresolved };
 }
 

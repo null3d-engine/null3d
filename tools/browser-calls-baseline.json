@@ -341,25 +341,15 @@
 	"packages/splats/src/select-task.ts": {
 		"WebAssembly": 1
 	},
-	"packages/splats/src/select.ts": {
-		"import.meta.url": 2,
-		"URL": 2
-	},
 	"packages/splats/src/spz-write.ts": {
 		"Blob": 1,
 		"CompressionStream": 1,
 		"Response": 1
 	},
-	"packages/terrain/src/terrain-builder.ts": {
-		"import.meta.url": 2,
-		"URL": 2
-	},
 	"packages/terrain/src/terrain-task.ts": {
 		"WebAssembly": 1
 	},
 	"packages/wind/src/field-task.ts": {
-		"import.meta.url": 2,
-		"URL": 2,
 		"WebAssembly": 1
 	}
 }

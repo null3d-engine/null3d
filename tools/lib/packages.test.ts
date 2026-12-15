@@ -49,6 +49,7 @@ const COMPILE_MS = scaledBudget(90_000);
 /** The built files of a small package, by path in `lib/`. */
 const BUILT = new Set([
 	'index.js',
+	'select-task.js',
 	'index.d.ts',
 	'math/color.js',
 	'page/engine.js',
@@ -183,6 +184,24 @@ describe('rewriteAddresses', () => {
 		].join('\n');
 		const { text } = rewriteAddresses('page/engine.js', code, exists);
 		expect(text).toBe(code.replace('sketch-worker.ts', 'sketch-worker.js'));
+	});
+
+	it('rewrites assetUrl calls to literal new URL expressions and drops the import', () => {
+		const code = [
+			"import { assetUrl as fileUrl } from '@null3d/engine/host/services/url';",
+			"const task = fileUrl('./select-task.ts');",
+			"const wasm = fileUrl('../dist/terrain.wasm');",
+		].join('\n');
+		const { text } = rewriteAddresses('index.js', code, exists);
+		expect(text).toBe(
+			[
+				'const task = new URL("./select-task.js", import.meta.url);',
+				'const wasm = new URL("../dist/terrain.wasm", import.meta.url);',
+			].join('\n'),
+		);
+		const kept =
+			"import { assetUrl } from '@null3d/engine/host/services/url';\nconst x = assetUrl;";
+		expect(rewriteAddresses('index.js', kept, exists).text).toBe(kept);
 	});
 
 	it('keeps addresses in strings and comments, and reports imports that answer no file', () => {

@@ -25,6 +25,7 @@ import type {
 	ResolvedConfig,
 	Rollup,
 } from 'vite';
+import { mayCallAssetUrl, rewriteAssetUrlCalls } from './asset-url.ts';
 import {
 	ASSET_FOLDER,
 	type AssetOptions,
@@ -272,6 +273,9 @@ function readCertificate(root: string, certDir: string): { cert: Buffer; key: Bu
 	}
 	return { cert: readFileSync(cert), key: readFileSync(key) };
 }
+
+/** A call that may name the URL host service's `assetUrl` helper. */
+const ASSET_URL_CALL = /\bassetUrl\b/;
 
 /** A script that a page passes by address, such as `new URL('./sketch.ts', import.meta.url)`. */
 const SCRIPT_URL =
@@ -1175,16 +1179,18 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			filter: {
 				id: nativeEnabled ? { include: /.*/ } : { exclude: PACKAGE_MODULE },
 				code: {
-					include: nativeEnabled ? [/[\s\S]/] : [WGSL_TAG, 'import.meta.url'],
+					include: nativeEnabled ? [/[\s\S]/] : [WGSL_TAG, 'import.meta.url', ASSET_URL_CALL],
 				},
 			},
 			async handler(code, id) {
 				const file = id.split('?')[0] ?? id;
+				const rewritten = mayCallAssetUrl(code) ? rewriteAssetUrlCalls(code) : undefined;
+				const source = rewritten ?? code;
 				let out: MagicString | undefined;
-				if (!PACKAGE_MODULE.test(id) && SCRIPT_FILE.test(file) && WGSL_TAG.test(code)) {
+				if (!PACKAGE_MODULE.test(id) && SCRIPT_FILE.test(file) && WGSL_TAG.test(source)) {
 					const path = projectPath(root, file);
 					const tagged = await compileTaggedWgsl(
-						code,
+						source,
 						file,
 						path,
 						shaders,
@@ -1197,17 +1203,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					for (const [literal, { start, end, shader }] of tagged.shaders.entries()) {
 						const key = keyOf(file, path, literal);
 						if (key !== undefined) hot.remember(key, shader);
-						out ??= new MagicString(code);
+						out ??= new MagicString(source);
 						out.overwrite(start, end, builds.value(pack, shader, key));
 					}
 					if (out && !pack.empty) out.append(`${pack.unpacker()}${finishBuilds(file, builds)}`);
 					if (keyOf(file, path) !== undefined && tagged.shaders.length > 0)
 						hot.scripts.set(file, code);
 				}
-				if (!nativeState && building && code.includes('import.meta.url')) {
-					for (const match of code.matchAll(SCRIPT_URL)) {
+				if (!nativeState && building && source.includes('import.meta.url')) {
+					for (const match of source.matchAll(SCRIPT_URL)) {
 						const start = match.index;
-						if (WORKER_BEFORE.test(code.slice(Math.max(0, start - 40), start))) continue;
+						if (WORKER_BEFORE.test(source.slice(Math.max(0, start - 40), start))) continue;
 						const address = match[2] ?? '';
 						if (isGeneratedShaderFile(file, address)) continue;
 						const script = await this.resolve(address, id);
@@ -1220,7 +1226,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						});
 						workerChunks.add(ref);
 						workerModules.add(script.id);
-						out ??= new MagicString(code);
+						out ??= new MagicString(source);
 						out.overwrite(
 							start,
 							start + match[0].length,
@@ -1228,12 +1234,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						);
 					}
 				}
-				const result = out ? out.toString() : code;
+				const result = out ? out.toString() : source;
 				if (nativeState) {
 					const changed = await transformNativeModule.call(this, nativeState, result, id);
 					if (changed) return { code: changed.code, map: { mappings: '' } };
 				}
-				return out ? { code: result, map: out.generateMap({ hires: 'boundary' }) } : undefined;
+				if (out) return { code: result, map: out.generateMap({ hires: 'boundary' }) };
+				return rewritten === undefined ? undefined : { code: result, map: null };
 			},
 		},
 		async hotUpdate({ type, file, modules, read, server }) {

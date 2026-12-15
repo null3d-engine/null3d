@@ -23,6 +23,15 @@ export function locationHref(): string {
 	return (globalThis as { location?: { href?: string } }).location?.href ?? '';
 }
 
+/**
+ * The address of a file beside the calling module, with `address` written as a literal relative
+ * path. The null3D Vite plugin and the package builds rewrite the call to
+ * `new URL(address, import.meta.url)`, so bundlers ship the file beside the module.
+ */
+export function assetUrl(address: string): URL {
+	return new URL(address, import.meta.url);
+}
+
 /** The address of the current module, with the sketch loader's address taking precedence. */
 export function importMetaUrl(): string {
 	return moduleAddress() ?? import.meta.url;

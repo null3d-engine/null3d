@@ -3,9 +3,12 @@
 // the worker, copies the request into it, and gives back three numbers for each place: the air's
 // velocity across the ground and its rise, which is zero.
 //
-// The module runs on its own in the worker: it imports the layout alone, which holds no code, and
-// the engine by type alone. Its WebAssembly sits beside the package's build, and the task names it.
+// The module runs on its own in the worker: it imports the layout and the URL helper, which the
+// bundler rewrites to a literal address. Its WebAssembly sits beside the package's build, and the
+// task names it.
+
 import type { Task } from '@null3d/engine';
+import { assetUrl } from '@null3d/engine/host/services/url';
 import { COUNT, MAX_PLACES } from './field-layout';
 
 /**
@@ -14,11 +17,11 @@ import { COUNT, MAX_PLACES } from './field-layout';
  */
 export const FIELD_TASK: Task = {
 	name: 'wind-field',
-	script: new URL('./field-task.ts', import.meta.url),
+	script: assetUrl('./field-task.ts'),
 	wasm: [
 		{
 			name: 'field',
-			url: new URL('../dist/wind.wasm', import.meta.url),
+			url: assetUrl('../dist/wind.wasm'),
 			what: "the wind's field",
 		},
 	],
