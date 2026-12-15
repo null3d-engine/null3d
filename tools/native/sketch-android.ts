@@ -7,8 +7,10 @@
 // draw time in NULL3D_CI_FRAME_OK. The tool checks the measured size and tier, refuses a draw
 // slower than the limit, and fails on warnings that leave a shader or worker missing.
 
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { androidAdb } from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -38,6 +40,7 @@ const option = (name: string): string | undefined => {
 	return value;
 };
 const lifecycleProbe = args.includes('--lifecycle-probe');
+const evidenceOption = option('--evidence');
 const serial = option('--serial') ?? process.env.ANDROID_SERIAL;
 if (args.includes('--serial') && !serial) throw new Error('--serial needs a device serial');
 const apk = option('--apk') ?? DEFAULT_APK;
@@ -46,6 +49,12 @@ if (!existsSync(apk)) {
 		`missing ${apk}; stage the sketch and run bun tools/native/build-android-lib.ts --live`,
 	);
 }
+const apkBytes = readFileSync(apk);
+const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+const git = (...gitArgs: string[]) =>
+	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
+const sourceCommit = git('rev-parse', 'HEAD');
+const sourceDirty = git('status', '--porcelain', '--untracked-files=no').length > 0;
 const timeoutMs = Number(option('--timeout') ?? 120_000);
 const maxDrawMs = Number(option('--max-draw-ms') ?? 60_000);
 if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be positive');
@@ -58,6 +67,7 @@ const apiLevel = Number(device.shell('getprop ro.build.version.sdk').trim());
 const pageSize = Number(device.shell('getconf PAGESIZE').trim());
 console.log(`android: ${apiLevel}`);
 console.log(`page size: ${pageSize} bytes`);
+const model = device.shell('getprop ro.product.model').trim();
 if (!(apiLevel >= 29)) throw new Error(`the device API level ${apiLevel} is older than 29`);
 
 device.shell(`am force-stop ${PACKAGE}`, true);
@@ -81,8 +91,34 @@ if (lifecycleProbe) {
 		}
 		const ok = probeLogs.split('\n').find((line) => line.includes('NULL3D_CI_LIFECYCLE_OK'));
 		if (ok !== undefined) {
-			console.log(ok.trim());
+			const result = ok.trim();
+			console.log(result);
 			console.log('no-surface lifecycle probe ok');
+			if (evidenceOption !== undefined) {
+				const target = isAbsolute(evidenceOption) ? evidenceOption : resolve(ROOT, evidenceOption);
+				mkdirSync(dirname(target), { recursive: true });
+				writeFileSync(
+					target,
+					`${JSON.stringify(
+						{
+							commit: sourceCommit,
+							dirty: sourceDirty,
+							apk: relative(ROOT, apk),
+							apkBytes: apkBytes.length,
+							apkSha256,
+							serial: device.serial ?? null,
+							model,
+							apiLevel,
+							pageSize,
+							result,
+							log: probeLogs.trimEnd(),
+						},
+						null,
+						'\t',
+					)}\n`,
+				);
+				console.log(`evidence: ${relative(ROOT, target)}`);
+			}
 			process.exit(0);
 		}
 		if (Date.now() >= probeDeadline) {

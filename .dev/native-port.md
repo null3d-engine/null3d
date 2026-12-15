@@ -408,7 +408,9 @@ sketch files in `platforms/android/live/src/main/assets/` are ignored by git: co
 the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 integration
 harness. `bun tools/native/sketch-android.ts --lifecycle-probe` starts `CiActivity` without a
 surface, binds a host to its view, then runs the pause and resume handlers and requires the
-lifecycle to stay hidden with no shown event.
+lifecycle to stay hidden with no shown event. `--evidence <path>` writes the run record with
+commit, APK hash, device facts and logcat; the 16 KB emulator result is recorded in
+`bench/native-h2/android/results/native-host-lifecycle.json`.
 
 Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
 out a 960 x 540 SurfaceView, sets the page's canvas to the same size, starts the host with a device
