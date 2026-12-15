@@ -2960,6 +2960,162 @@ fn fs_main() -> @location(0) vec4<f32> {
 	captureTexture.destroy();
 	captureSession.destroy();
 
+	// A multisampled target that resolved into the canvas earlier draws into a stand-in during
+	// capture, so its resolve reaches the capture target on drivers that need the stand-in.
+	const canvasContext = hooks.createCanvasContext();
+	canvasContext.resize(4, 4);
+	canvasContext.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
+	const standInSession = replay.create(device, canvasContext, 'rgba8unorm');
+	standInSession.setCallbacks({});
+	const standInSessionWords = [];
+	add(standInSessionWords, OP_CREATE_TEXTURE, [60, 4, 4, 1, 2, 0x10, 4, 1, 0]);
+	add(
+		standInSessionWords,
+		OP_BEGIN_RENDER_PASS,
+		[60, 0, 0xffffffff, 0, 0, 0x3f800000, 0x3f800000, 0x3f800000, 5, 0, 0],
+	);
+	add(standInSessionWords, OP_END_RENDER_PASS, []);
+	add(standInSessionWords, OP_SUBMIT, []);
+	const standInPassWords = [];
+	add(
+		standInPassWords,
+		OP_BEGIN_RENDER_PASS,
+		[60, 0, 0xffffffff, 0, 0, 0x3f800000, 0x3f800000, 0x3f800000, 5, 0, 0],
+	);
+	add(standInPassWords, OP_END_RENDER_PASS, []);
+	add(standInPassWords, OP_SUBMIT, []);
+	standInSession.execute(
+		Uint32Array.from(standInSessionWords),
+		0,
+		standInSessionWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	const standInCapture = device.createTexture({
+		size: [4, 4],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+	});
+	standInSession.setCaptureTarget(standInCapture);
+	standInSession.execute(
+		Uint32Array.from(standInPassWords),
+		0,
+		standInPassWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	standInSession.clearCaptureTarget();
+	const standInReadback = device.createBuffer({
+		size: 4 * 256,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const standInEncoder = device.createCommandEncoder();
+	standInEncoder.copyTextureToBuffer(
+		{ texture: standInCapture },
+		{ buffer: standInReadback, bytesPerRow: 256, rowsPerImage: 4 },
+		{ width: 4, height: 4 },
+	);
+	device.queue.submit([standInEncoder.finish()]);
+	await standInReadback.mapAsync(GPUMapMode.READ);
+	const standInBytes = new Uint8Array(standInReadback.getMappedRange());
+	check(
+		standInBytes[0] === 0 &&
+			standInBytes[1] === 0 &&
+			standInBytes[2] === 255 &&
+			standInBytes[3] === 255,
+		'the resolve stand-in did not reach the capture target',
+	);
+	standInReadback.unmap();
+	standInReadback.destroy();
+	standInCapture.destroy();
+	standInSession.destroy();
+	canvasContext.unconfigure();
+
+	// Bytes of a texture replaced before its work finishes stay in the memory total until it frees.
+	const retireSession = replay.create(device, null, 'rgba8unorm');
+	retireSession.setCallbacks({ generator: () => true });
+	const retireWords = [];
+	add(retireWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(retireWords, OP_DESTROY_TEXTURE, [70]);
+	retireSession.execute(
+		Uint32Array.from(retireWords),
+		0,
+		retireWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		retireSession.stats().textureBytes > 0,
+		'retired texture bytes left the total before the submit',
+	);
+	const retireSubmit = [];
+	add(retireSubmit, OP_SUBMIT, []);
+	retireSession.execute(
+		Uint32Array.from(retireSubmit),
+		0,
+		retireSubmit.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	await waitFor(
+		() => retireSession.stats().textureBytes === 0,
+		'retired texture bytes did not leave the total after the GPU finished',
+	);
+	retireSession.destroy();
+
+	// A texture id gets a new token each time a texture takes it, so wrappers refresh on replacement.
+	const tokenSession = replay.create(device, null, 'rgba8unorm');
+	tokenSession.setCallbacks({ generator: () => true });
+	check(tokenSession.textureToken(80) === 0, 'a missing texture reported a token');
+	const makeTokenTexture = [];
+	add(makeTokenTexture, OP_CREATE_TEXTURE, [80, 1, 1, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	tokenSession.execute(
+		Uint32Array.from(makeTokenTexture),
+		0,
+		makeTokenTexture.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	const firstToken = tokenSession.textureToken(80);
+	check(firstToken > 0, 'a created texture had no token');
+	const replaceTokenTexture = [makeTokenTexture[0], ...makeTokenTexture.slice(1)];
+	tokenSession.execute(
+		Uint32Array.from(replaceTokenTexture),
+		0,
+		replaceTokenTexture.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		tokenSession.textureToken(80) > firstToken,
+		'replacing a texture id did not give it a new token',
+	);
+	const destroyTokenTexture = [];
+	add(destroyTokenTexture, OP_DESTROY_TEXTURE, [80]);
+	tokenSession.execute(
+		Uint32Array.from(destroyTokenTexture),
+		0,
+		destroyTokenTexture.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(tokenSession.textureToken(80) === 0, 'a destroyed texture kept its token');
+	tokenSession.destroy();
+
 	// Compute pipeline slots dispatch when ready and skip while pending.
 	const computeSession = replay.create(device, null, 'rgba8unorm');
 	const computeModule = device.createShaderModule({

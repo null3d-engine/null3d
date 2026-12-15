@@ -13,6 +13,7 @@
 // page measures, on one drawn frame in every SAMPLED_EVERY.
 
 import { TIMER_MARK_SHADER } from '../../generated/shaders';
+import type { NativeGpuReplaySession } from '../../host/types';
 import { commonStep } from '../../shared/gpu-clock';
 import {
 	FrameRecorder,
@@ -37,6 +38,20 @@ let sampleEvery = SAMPLED_EVERY;
 /** Sets how many drawn frames pass between two timed frames, from 1 for every frame. */
 export function setSampleEvery(every: number): void {
 	sampleEvery = Math.max(1, Math.floor(every));
+}
+
+/** The timer interface that a WebGPU backend exposes to the renderer. */
+export interface FrameTimer {
+	beginFrame(frame: number): void;
+	markStart(encoder: GPUCommandEncoder): void;
+	passWrites(
+		render: boolean,
+		label?: number,
+		scope?: number,
+	): GPURenderPassTimestampWrites | undefined;
+	endFrame(): void;
+	afterSubmit(): void;
+	destroy(): void;
 }
 /**
  * Timestamps of one frame: the start mark's two, two for each pass that the timer times alone, and
@@ -82,7 +97,7 @@ function timedPass(words: Uint32Array, q: number): boolean {
 	);
 }
 
-export class GpuTimer {
+export class GpuTimer implements FrameTimer {
 	private readonly querySet: GPUQuerySet;
 	private readonly resolveBuffer: GPUBuffer;
 	private readonly readbacks: GPUBuffer[] = [];
@@ -287,48 +302,16 @@ export class GpuTimer {
 		this.pending[slot] = 0;
 		// A frame with no timed pass goes unrecorded.
 		if (first >= timedEnd && !laterTimed) return;
-		// A start mark that a browser left unwritten, or that ends after the first pass begins, as
-		// Firefox's passes on a Mac can, leaves the frame starting at its first timed pass, with its
-		// copies untimed.
-		const markBegin = times[0] as number;
-		const markEnd = times[1] as number;
-		const marked = markBegin <= markEnd && markEnd <= 0;
-		const recorder = this.recorder;
-		recorder.begin(this.frames[slot] as number);
-		recorder.gpuPasses(passes, this.renderMasks[slot] as number);
-		recorder.gpuTick(commonStep(times, count));
-		recorder.gpuTime(0, marked ? -markEnd / NS_PER_MS : UNTIMED);
-		// The frame's time is the span of its passes: the latest pass end less the earliest pass
-		// begin. Passes may overlap on a tile GPU, so adding their own times would count the overlap
-		// again. A pass that the GPU left untimed, or timed out of order, stays out of the frame's
-		// parts and of its span, and the frame keeps the others.
-		let earliest = marked ? markBegin : 0;
-		let latest = 0;
-		for (let pass = 0; pass < timed; pass++) {
-			const at = FIRST_PASS + 2 * pass;
-			const begin = times[at] as number;
-			const end = times[at + 1] as number;
-			const ordered = begin >= 0 && end >= begin;
-			recorder.gpuTime(1 + pass, ordered ? (end - begin) / NS_PER_MS : UNTIMED);
-			recorder.gpuPassRole(pass, this.passLabels[slot * GPU_TIMED_PASSES + pass] as number);
-			recorder.gpuScope(pass, this.scopes[slot * GPU_TIMED_PASSES + pass] as number);
-			if (!ordered) continue;
-			if (begin < earliest) earliest = begin;
-			if (end > latest) latest = end;
-		}
-		// The passes after the seven share one span. It keeps their time out of the seventh pass's
-		// figure, and it keeps the frame's span whole.
-		if (later) {
-			const begin = times[LATER_PASS] as number;
-			const end = times[LATER_PASS + 1] as number;
-			const ordered = begin >= 0 && end >= begin;
-			recorder.gpuLater(ordered ? (end - begin) / NS_PER_MS : UNTIMED);
-			if (ordered) {
-				if (begin < earliest) earliest = begin;
-				if (end > latest) latest = end;
-			}
-		} else recorder.gpuLater(UNTIMED);
-		recorder.commit((latest - earliest) / NS_PER_MS);
+		recordGpuResult(
+			this.recorder,
+			this.frames[slot] as number,
+			passes,
+			this.renderMasks[slot] as number,
+			times,
+			this.passLabels,
+			this.scopes,
+			slot * GPU_TIMED_PASSES,
+		);
 	}
 
 	destroy(): void {
@@ -337,5 +320,147 @@ export class GpuTimer {
 		this.querySet.destroy();
 		this.resolveBuffer.destroy();
 		for (const buffer of this.readbacks) buffer.destroy();
+	}
+}
+
+/** A start mark that a browser left unwritten, or that ends after the first pass begins, leaves the
+ * frame starting at its first timed pass, with its copies untimed. */
+function timedAt(times: ArrayLike<number>, query: number): boolean {
+	const begin = times[query] as number;
+	const end = times[query + 1] as number;
+	return end >= begin;
+}
+
+/** Records one finished frame's GPU times from its relative timestamps. */
+function recordGpuResult(
+	recorder: FrameRecorder,
+	frame: number,
+	passes: number,
+	renderMask: number,
+	times: ArrayLike<number>,
+	labels: ArrayLike<number>,
+	scopes: ArrayLike<number>,
+	labelOffset: number,
+): void {
+	const timed = Math.min(passes, GPU_TIMED_PASSES);
+	const later = passes > GPU_TIMED_PASSES;
+	const count = FIRST_PASS + 2 * timed + (later ? 2 : 0);
+	const timedEnd = FIRST_PASS + 2 * timed;
+	let first = FIRST_PASS;
+	while (first < timedEnd && !timedAt(times, first)) first += 2;
+	const laterTimed = later && timedAt(times, LATER_PASS);
+	if (first >= timedEnd && !laterTimed) return;
+	const markBegin = times[0] as number;
+	const markEnd = times[1] as number;
+	const marked = markBegin <= markEnd && markEnd <= 0;
+	recorder.begin(frame);
+	recorder.gpuPasses(passes, renderMask);
+	recorder.gpuTick(commonStep(times, count));
+	recorder.gpuTime(0, marked ? -markEnd / NS_PER_MS : UNTIMED);
+	// The frame's time is the span of its passes: the latest pass end less the earliest pass
+	// begin. Passes may overlap on a tile GPU, so adding their own times would count the overlap
+	// again. A pass that the GPU left untimed, or timed out of order, stays out of the frame's
+	// parts and of its span, and the frame keeps the others.
+	let earliest = marked ? markBegin : 0;
+	let latest = 0;
+	for (let pass = 0; pass < timed; pass++) {
+		const at = FIRST_PASS + 2 * pass;
+		const begin = times[at] as number;
+		const end = times[at + 1] as number;
+		const ordered = begin >= 0 && end >= begin;
+		recorder.gpuTime(1 + pass, ordered ? (end - begin) / NS_PER_MS : UNTIMED);
+		recorder.gpuPassRole(pass, labels[labelOffset + pass] as number);
+		recorder.gpuScope(pass, scopes[labelOffset + pass] as number);
+		if (!ordered) continue;
+		if (begin < earliest) earliest = begin;
+		if (end > latest) latest = end;
+	}
+	// The passes after the seven share one span. It keeps their time out of the seventh pass's
+	// figure, and it keeps the frame's span whole.
+	if (later) {
+		const begin = times[LATER_PASS] as number;
+		const end = times[LATER_PASS + 1] as number;
+		const ordered = begin >= 0 && end >= begin;
+		recorder.gpuLater(ordered ? (end - begin) / NS_PER_MS : UNTIMED);
+		if (ordered) {
+			if (begin < earliest) earliest = begin;
+			if (end > latest) latest = end;
+		}
+	} else recorder.gpuLater(UNTIMED);
+	recorder.commit((latest - earliest) / NS_PER_MS);
+}
+
+/**
+ * A GPU timer driven by the native replay session's timestamp queries. The session owns the query
+ * set and readback buffers; this class mirrors the sampling choice of the JavaScript timer, starts
+ * each timed frame before replay and records each finished result once it arrives.
+ */
+export class NativeReplayTimer implements FrameTimer {
+	private readonly recorder: FrameRecorder;
+	private drawn = 0;
+	private destroyed = false;
+
+	private constructor(
+		private readonly session: NativeGpuReplaySession,
+		metrics: ArrayBufferLike,
+	) {
+		this.recorder = new FrameRecorder(metrics, Role.Gpu);
+		this.session.startTimer();
+	}
+
+	/** A timer when the device has timestamp queries, else undefined. */
+	static create(
+		device: GPUDevice,
+		session: NativeGpuReplaySession,
+		metrics: ArrayBufferLike,
+	): NativeReplayTimer | undefined {
+		if (!device.features.has('timestamp-query')) return undefined;
+		return new NativeReplayTimer(session, metrics);
+	}
+
+	beginFrame(frame: number): void {
+		this.collect();
+		if (this.destroyed || !this.recorder.measuring || this.drawn++ % sampleEvery !== 0) return;
+		this.session.beginTimerFrame(frame);
+	}
+
+	markStart(_encoder: GPUCommandEncoder): void {}
+
+	passWrites(
+		_render: boolean,
+		_label?: number,
+		_scope?: number,
+	): GPURenderPassTimestampWrites | undefined {
+		return undefined;
+	}
+
+	endFrame(): void {}
+
+	afterSubmit(): void {
+		this.collect();
+	}
+
+	/** Records and consumes each finished timed frame that the session holds. */
+	collect(): void {
+		if (this.destroyed) return;
+		while (this.session.timerReady()) {
+			const result = this.session.timerResult();
+			if (result === null) break;
+			this.session.consumeTimer();
+			recordGpuResult(
+				this.recorder,
+				result.frame,
+				result.passCount,
+				result.renderMask,
+				result.times,
+				result.passLabels,
+				result.passScopes,
+				0,
+			);
+		}
+	}
+
+	destroy(): void {
+		this.destroyed = true;
 	}
 }

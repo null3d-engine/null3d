@@ -8,8 +8,11 @@ import type {
 	NativeGpuReplayHooks,
 	NativeGpuReplaySession,
 	NativeGpuReplayStats,
+	NativeGpuReplayTimerResult,
 } from '../../host/types';
 import { ImageTable } from '../../shared/images';
+import { createMetricsBuffer, MetricsReader, Role } from '../../shared/metrics';
+import { setSampleEvery } from './gpu-timer';
 import { NativeWebGPUBackend } from './native-backend';
 
 const scope = globalThis as Record<string, unknown>;
@@ -101,6 +104,7 @@ function fakeDevice() {
 			maxTextureDimension2D: 8192,
 			maxTextureArrayLayers: 256,
 		},
+		features: { has: (name: string) => name === 'timestamp-query' },
 		createBindGroupLayout: () => ({}),
 		createPipelineLayout: () => ({}),
 		createShaderModule: () => ({}),
@@ -148,6 +152,7 @@ class FakeSession implements NativeGpuReplaySession {
 	computePipelines = new Map<number, GPUComputePipeline | null>();
 	images = new Map<number, { width: number; height: number; format: number; bytes: number }>();
 	textureLookups = new Map<number, number>();
+	textureTokens = new Map<number, number>();
 	textures = new Map<number, GPUTexture>();
 	buffers = new Map<number, GPUBuffer>();
 	executeCalls: {
@@ -165,6 +170,12 @@ class FakeSession implements NativeGpuReplaySession {
 	statsValue: NativeGpuReplayStats = { ...EMPTY_STATS };
 	resets = 0;
 	destroyed = false;
+	timerStarted = 0;
+	timerFrames: number[] = [];
+	timerResults: NativeGpuReplayTimerResult[] = [];
+	timerConsumed = 0;
+	timerAccept = true;
+	throwOnExecute = false;
 	readonly encoderValue = {
 		beginRenderPass: () => ({
 			setPipeline() {},
@@ -203,6 +214,10 @@ class FakeSession implements NativeGpuReplaySession {
 		this.textureLookups.set(id, (this.textureLookups.get(id) ?? 0) + 1);
 		return this.textures.get(id) ?? null;
 	}
+	textureToken(id: number): number {
+		if (!this.textures.has(id)) return 0;
+		return this.textureTokens.get(id) ?? 1;
+	}
 	buffer(id: number): GPUBuffer | null {
 		return this.buffers.get(id) ?? null;
 	}
@@ -227,6 +242,7 @@ class FakeSession implements NativeGpuReplaySession {
 		capture: boolean,
 	): void {
 		this.executeCalls.push({ words, start, end, memory, control, draws, capture });
+		if (this.throwOnExecute) throw new Error('execute failed');
 	}
 	stats(): NativeGpuReplayStats {
 		return this.statsValue;
@@ -235,20 +251,27 @@ class FakeSession implements NativeGpuReplaySession {
 		this.resets++;
 		this.statsValue = { ...this.statsValue };
 	}
-	startTimer(): void {}
-	beginTimerFrame(_frame: number): boolean {
-		return false;
+	startTimer(): void {
+		this.timerStarted++;
+	}
+	beginTimerFrame(frame: number): boolean {
+		if (!this.timerAccept) return false;
+		this.timerFrames.push(frame);
+		return true;
 	}
 	timerReady(): boolean {
-		return false;
+		return this.timerResults.length > 0;
 	}
 	timerReadyCount(): number {
-		return 0;
+		return this.timerResults.length;
 	}
-	timerResult(): null {
-		return null;
+	timerResult(): NativeGpuReplayTimerResult | null {
+		return this.timerResults[0] ?? null;
 	}
-	consumeTimer(): void {}
+	consumeTimer(): void {
+		this.timerConsumed++;
+		this.timerResults.shift();
+	}
 	destroy(): void {
 		this.destroyed = true;
 	}
@@ -447,10 +470,70 @@ describe('NativeWebGPUBackend', () => {
 		};
 		session.callbacks.generator?.(G.OP_GENERATE_MIPMAPS, [1, 0]);
 		expect(passes).toBe(2);
+		expect(session.textureLookups.get(1)).toBe(1);
 		session.callbacks.generator?.(60, [1]);
 		session.callbacks.generator?.(G.OP_GENERATE_MIPMAPS, [1, 0]);
 		expect(passes).toBe(4);
+		expect(session.textureLookups.get(1)).toBe(2);
+		session.textureTokens.set(1, 2);
+		session.callbacks.generator?.(G.OP_GENERATE_MIPMAPS, [1, 0]);
+		expect(session.textureLookups.get(1)).toBe(3);
 		session.callbacks.generator?.(60, [1]);
 		encoder.beginRenderPass = original;
+	});
+
+	it('drives the native GPU timer and records each finished result', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		setSampleEvery(1);
+		const metrics = createMetricsBuffer(false, 0);
+		const reader = new MetricsReader(metrics);
+		reader.begin();
+		const timer = backend.createTimer(metrics);
+		expect(timer).toBeDefined();
+		expect(session.timerStarted).toBe(1);
+		timer?.beginFrame(10);
+		expect(session.timerFrames).toEqual([10]);
+		const times = Array<number>(18).fill(Number.NaN);
+		times[0] = -1e6;
+		times[1] = 0;
+		times[2] = 0;
+		times[3] = 2e6;
+		times[4] = 2e6;
+		times[5] = 4e6;
+		session.timerResults.push({
+			frame: 10,
+			slot: 0,
+			passCount: 2,
+			renderMask: 1,
+			times,
+			passLabels: [5, 0, 0, 0, 0, 0, 0],
+			passScopes: [7, 0, 0, 0, 0, 0, 0],
+		});
+		timer?.beginFrame(11);
+		expect(session.timerConsumed).toBe(1);
+		expect(session.timerFrames).toEqual([10, 11]);
+		session.timerAccept = false;
+		timer?.beginFrame(12);
+		expect(session.timerFrames).toEqual([10, 11]);
+		timer?.destroy();
+		reader.end();
+		setSampleEvery(11);
+		const records = reader.records[Role.Gpu];
+		expect(records?.frames).toEqual([10]);
+		expect(records?.busy[0]).toBeCloseTo(5, 5);
+	});
+
+	it('syncs counters when a replay fails', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		session.statsValue = { ...EMPTY_STATS, drawCalls: 4, bufferBytes: 128 };
+		session.throwOnExecute = true;
+		const words = Uint32Array.from([(2 << 8) | G.OP_SUBMIT, 0, 0]);
+		expect(() =>
+			backend.replay(words, new Float32Array(words.buffer), 0, words.length, new ArrayBuffer(0)),
+		).toThrow('execute failed');
+		expect(backend.counts.drawCalls).toBe(4);
+		expect(backend.gpuMemory.bytes[1]).toBe(128);
 	});
 });
