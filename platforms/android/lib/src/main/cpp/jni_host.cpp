@@ -493,6 +493,11 @@ Java_dev_null3d_nativehost_NativeHost_nativeSendInputEvent(
 		ThrowIllegalArgument(env, "the pointer kind is not mouse, pen or touch");
 		return;
 	}
+	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(wheel_x) ||
+		!std::isfinite(wheel_y)) {
+		ThrowIllegalArgument(env, "the input coordinates and wheel deltas must be finite");
+		return;
+	}
 	null3d::host::InputEvent event;
 	event.type = static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
 	event.x = x;

@@ -92,6 +92,7 @@ public:
 	ViewInfo View() const override;
 	void SetViewListener(std::function<void(const ViewInfo&)> listener) override;
 	void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) override;
+	bool LifecycleHidden() const override { return lifecycle_hidden_.load(std::memory_order_acquire); }
 	void ReadGamepads(std::vector<GamepadReading>* out) override;
 	void SetGamepadChangeListener(std::function<void()> listener) override;
 
@@ -133,6 +134,7 @@ private:
 	std::function<void(const ViewInfo&)> view_listener_;
 	std::mutex lifecycle_mutex_;
 	std::function<void(LifecycleEvent)> lifecycle_listener_;
+	std::atomic<bool> lifecycle_hidden_{false};
 	mutable std::mutex gamepad_mutex_;
 	std::vector<GamepadReading> gamepads_;
 	std::function<void()> gamepad_listener_;

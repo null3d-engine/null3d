@@ -2022,11 +2022,47 @@ globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('ob
 		}
 	}
 	if (!host.RunScript(
-			"__null3dHost.view.observe(1, () => {});"
+			"globalThis.__oldContext = 7;"
+			"globalThis.__oldTimer = 0;"
+			"__null3dHost.setTimeout(() => { globalThis.__oldTimer = 1; }, 0);",
+			"pre-restart-script.js", &error)) {
+		std::fprintf(stderr, "pre-restart script failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.RestartScriptContext(&error)) {
+		std::fprintf(stderr, "script context restart failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.RunScript(
+			R"JS(const hooks = __null3dHost;
+if (hooks.sceneCanvasToken() !== 2)
+  throw new Error('restart scene token differs: ' + hooks.sceneCanvasToken());
+if (typeof globalThis.__oldContext !== 'undefined' || typeof globalThis.__oldTimer !== 'undefined')
+  throw new Error('the restarted context kept old globals');
+let rejected = false;
+try { hooks.view.info(1); } catch { rejected = true; }
+if (!rejected) throw new Error('the old scene token stayed accepted');
+if (hooks.view.info(2).viewToken !== 6)
+  throw new Error('the new scene token did not read the current view');
+globalThis.__restartView = [];
+hooks.view.observe(2, (event) => { globalThis.__restartView.push(event); });
+if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !== 710)
+  throw new Error('the restarted view observer lacked its snapshot');
+)JS",
+			"post-restart-script.js", &error)) {
+		std::fprintf(stderr, "post-restart script failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.CheckMemoryBridge(&error)) {
+		std::fprintf(stderr, "restarted memory bridge failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.RunScript(
+			"__null3dHost.view.observe(__null3dHost.sceneCanvasToken(), () => {});"
 			"__null3dHost.lifecycle.observe(() => {});"
-			"__null3dHost.input.observeScene(1, () => {});"
-			"__null3dHost.input.observePointerLock(1, () => {});"
-			"__null3dHost.input.observeGamepads(1, () => {});",
+			"__null3dHost.input.observeScene(__null3dHost.sceneCanvasToken(), () => {});"
+			"__null3dHost.input.observePointerLock(__null3dHost.sceneCanvasToken(), () => {});"
+			"__null3dHost.input.observeGamepads(__null3dHost.sceneCanvasToken(), () => {});",
 			"destruction-observers.js", &error)) {
 		std::fprintf(stderr, "destruction observer setup failed: %s\n", error.c_str());
 		return 1;
