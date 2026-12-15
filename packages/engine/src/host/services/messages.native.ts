@@ -116,41 +116,49 @@ export class NativeMessageBridge {
 		this.target = undefined;
 	}
 
-	/** Attaches the sketch target and its message observer, then delivers queued messages. */
-	attachEngine(target: SketchMessageTarget, observe: SketchMessageObserverRegistrar): void {
+	/** Registers the sketch message observer before an engine starts. */
+	observe(observe: SketchMessageObserverRegistrar): void {
 		if (this.disposed) throw new Error('the message bridge is disposed.');
 		this.unobserve?.();
-		this.target = target;
 		this.unobserve = observe((name, data) => this.fromSketch(name, data));
+		this.stopped = false;
+	}
+
+	/** Attaches the sketch target, optionally registering its observer, then delivers queued messages. */
+	attachEngine(target: SketchMessageTarget, observe?: SketchMessageObserverRegistrar): void {
+		if (this.disposed) throw new Error('the message bridge is disposed.');
+		if (observe !== undefined) this.observe(observe);
+		this.target = target;
 		this.stopped = false;
 		this.flush();
 	}
 
 	/** Receives one message from the sketch, including early sketch messages. */
 	fromSketch(name: string, data: unknown): void {
-		if (isReservedMessageName(name)) return;
 		if (this.disposed || this.stopped || !this.attached) return;
+		if (typeof name === 'string' && isReservedMessageName(name)) return;
 		try {
 			validateMessageName(name);
 			const json = serializeStrictJson(data);
 			this.ui.sendMessage(name, json);
 		} catch (error) {
-			this.fail(`sketch message "${name}": ${String(error)}`, `send:${name}`);
+			const label = typeof name === 'string' ? name : String(name);
+			this.fail(`sketch message "${label}": ${String(error)}`, `send:${label}`);
 		}
 	}
 
 	/** Receives one raw message from the native UI as strict JSON. */
 	fromHost(name: string, json: string): boolean {
+		if (this.disposed || this.stopped || !this.attached) {
+			this.recordDropped(1);
+			return false;
+		}
 		let data: unknown;
 		try {
 			validateMessageName(name);
 			data = parseStrictJson(json);
 		} catch (error) {
 			this.fail(`native message "${name}": ${String(error)}`, `receive:${name}`);
-			return false;
-		}
-		if (this.disposed || this.stopped || !this.attached) {
-			this.recordDropped(1);
 			return false;
 		}
 		if (this.ready && this.target !== undefined) {
@@ -170,11 +178,11 @@ export class NativeMessageBridge {
 		this.dropQueue();
 	}
 
-	/** Unsubscribes from the host UI and drops queued messages. */
+	/** Unsubscribes from the host UI and sketch observers and drops queued messages. */
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
-		this.detach();
+		this.stop();
 		this.unsubscribeUi?.();
 		this.unsubscribeUi = undefined;
 	}

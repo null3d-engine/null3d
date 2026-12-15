@@ -94,7 +94,7 @@ export class NativeViewSession {
 		return this.hiddenState;
 	}
 
-	/** Stops observing view, label and lifecycle events. */
+	/** Stops observing events and clears the label sink and message bridge for teardown. */
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
@@ -104,6 +104,9 @@ export class NativeViewSession {
 		this.unsubscribeBindings = undefined;
 		this.unsubscribeVisibility?.();
 		this.unsubscribeVisibility = undefined;
+		this.labels.stop();
+		this.messages.stop();
+		this.activeToken = 0;
 	}
 
 	private applyView(info: HostViewInfo): void {

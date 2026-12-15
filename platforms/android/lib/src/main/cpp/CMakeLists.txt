@@ -100,6 +100,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_bridge.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/replay_bridge.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_js.cpp"
+    "${NULL3D_ROOT}/native/host/label_snapshot.cpp"
     "${NULL3D_ROOT}/native/host/host.cpp"
     "${NULL3D_ROOT}/native/host/jsc_glue.cpp"
     android_platform.cpp

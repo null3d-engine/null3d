@@ -80,6 +80,7 @@ const command = [
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_js.cpp'),
+	join(ROOT, 'native/host/label_snapshot.cpp'),
 	join(ROOT, 'native/host/host.cpp'),
 	join(ROOT, 'native/host/jsc_glue.cpp'),
 	...decoders.objects,

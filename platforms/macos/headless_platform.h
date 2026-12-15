@@ -14,6 +14,7 @@
 #include <ostream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace null3d::host {
@@ -110,10 +111,24 @@ public:
 	ViewInfo View() const override;
 	void SetViewListener(std::function<void(const ViewInfo&)> listener) override;
 	void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) override;
+	UiCounters UiStats() const override;
+	void PostUiMessage(const std::string& name, const std::string& json) override;
+	void SetUiMessageListener(
+		std::function<void(const std::string& name, const std::string& json)> listener) override;
+	void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) override;
+	void PostLabelFrame(LabelFrame frame) override;
+	void ClearUiBindings(uint32_t view_token) override;
 
 	// Test helpers: stores a view snapshot and notifies the listener, or emits a lifecycle event.
 	void SetViewInfo(const ViewInfo& info);
 	void EmitLifecycle(LifecycleEvent event);
+	// Test helpers: the UI bridge and its recorded platform-side calls.
+	void EmitUiMessage(const std::string& name, const std::string& json);
+	void EmitLabelBind(LabelBindCommand command);
+	void SetUiCounters(UiCounters counters);
+	std::vector<std::pair<std::string, std::string>> PostedUiMessages() const;
+	std::vector<LabelFrame> PostedLabelFrames() const;
+	std::vector<uint32_t> ClearedUiBindings() const;
 	// Test helper: delivers one lifecycle event as soon as a listener is installed.
 	void SetLifecycleOnListen(LifecycleEvent event);
 	// Test helper: queues an input event and wakes the input notify listener.
@@ -173,6 +188,13 @@ private:
 	bool pointer_lock_allowed_ = false;
 	std::vector<GamepadReading> gamepads_;
 	std::function<void()> gamepad_listener_;
+	mutable std::mutex ui_mutex_;
+	std::function<void(const std::string&, const std::string&)> ui_message_listener_;
+	std::function<void(LabelBindCommand)> label_bind_listener_;
+	std::vector<std::pair<std::string, std::string>> posted_ui_messages_;
+	std::vector<LabelFrame> posted_label_frames_;
+	std::vector<uint32_t> cleared_ui_bindings_;
+	UiCounters ui_counters_;
 };
 
 } // namespace null3d::host

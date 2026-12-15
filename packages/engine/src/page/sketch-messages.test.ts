@@ -117,6 +117,18 @@ describe('SketchMessageRouter', () => {
 		}
 	});
 
+	test('a non-string message name does not throw through the router or observer', () => {
+		const seen: unknown[] = [];
+		const stop = observeSketchMessages((name) => seen.push(name));
+		const router = new SketchMessageRouter();
+		const user: unknown[] = [];
+		router.onSketchMessage((name) => user.push(name));
+		expect(() => router.deliver(7 as unknown as string, { n: 1 })).not.toThrow();
+		expect(seen).toEqual([7]);
+		expect(user).toEqual([7]);
+		stop();
+	});
+
 	test('an observer can unsubscribe and invalid observers are rejected', () => {
 		const seen: string[] = [];
 		const stop = observeSketchMessages((name) => seen.push(name));

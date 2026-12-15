@@ -4,6 +4,7 @@
 #include "host_hooks.h"
 #include "js_util.h"
 #include "jsc_glue.h"
+#include "label_snapshot.h"
 #include "null3d.h"
 #include "text.h"
 #include "webgpu/webgpu_bridge.h"
@@ -68,6 +69,20 @@ JSValueRef HostInputUnsubscribe(
 		return JSValueMakeUndefined(context);
 	}
 	return loop->host().InputUnsubscribeHook(*loop, function, context);
+}
+
+JSValueRef HostUiUnsubscribe(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = EventLoop::Current();
+	if (loop == nullptr) {
+		ThrowError(context, exception, "the JavaScript host thread is not active");
+		return JSValueMakeUndefined(context);
+	}
+	return loop->host().UiUnsubscribeHook(*loop, function, context);
 }
 
 JSValueRef HostSetJobWorkersYielded(
@@ -212,6 +227,9 @@ Host::~Host() {
 	platform_.SetLifecycleListener({});
 	platform_.SetInputNotify({});
 	platform_.SetGamepadChangeListener({});
+	platform_.SetUiMessageListener({});
+	platform_.SetLabelBindListener({});
+	pending_ui_messages_.clear();
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
 		frame_hub_->Close();
@@ -407,6 +425,7 @@ JSValueRef Host::LifecycleObserveHook(
 }
 
 void Host::NotifyViewObservers(const ViewInfo& info) {
+	if (info.view_token == 0) ClearPendingUiMessages();
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
 	JSContextRef context = main_loop_->context();
 	JSValueRef failure = nullptr;
@@ -753,6 +772,304 @@ JSValueRef Host::InputUnsubscribeHook(
 	return JSValueMakeUndefined(context);
 }
 
+JSValueRef Host::UiSendMessageHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (context == nullptr) return JSValueMakeUndefined(context);
+	const JSValueRef name_value = argc > 0 ? argv[0] : JSValueMakeUndefined(context);
+	const JSValueRef json_value = argc > 1 ? argv[1] : JSValueMakeUndefined(context);
+	if (!JSValueIsString(context, name_value) || !JSValueIsString(context, json_value)) {
+		ThrowTypeError(context, exception, "a UI message needs a string name and JSON text");
+		return JSValueMakeUndefined(context);
+	}
+	std::string name;
+	std::string json;
+	if (!JsValueToUtf8(context, name_value, name, exception) ||
+		!JsValueToUtf8(context, json_value, json, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	platform_.PostUiMessage(name, json);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::UiOnMessageHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	JSObjectRef handler = ToCallable(
+		context, argc > 0 ? argv[0] : JSValueMakeUndefined(context), exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostUiUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	ui_message_observers_[id] = ObserverEntry{handler, unsubscribe};
+	ui_message_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	if (!pending_ui_messages_.empty() && !ui_message_flush_scheduled_) {
+		ui_message_flush_scheduled_ = true;
+		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+		if (!loop.Post([weak_loop]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().FlushPendingUiMessages();
+			})) {
+			ui_message_flush_scheduled_ = false;
+		}
+	}
+	return unsubscribe;
+}
+
+JSValueRef Host::UiObserveLabelBindingsHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	JSObjectRef handler = ToCallable(
+		context, argc > 0 ? argv[0] : JSValueMakeUndefined(context), exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostUiUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	label_binding_observers_[id] = ObserverEntry{handler, unsubscribe};
+	label_binding_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	return unsubscribe;
+}
+
+JSValueRef Host::UiUnsubscribeHook(
+	EventLoop& loop, JSObjectRef function, JSContextRef context) {
+	auto remove = [&](std::map<uint32_t, ObserverEntry>& observers,
+					  std::map<JSObjectRef, uint32_t>& ids) -> bool {
+		auto found = ids.find(function);
+		if (found == ids.end()) return false;
+		const uint32_t id = found->second;
+		ids.erase(found);
+		auto entry = observers.find(id);
+		if (entry != observers.end()) {
+			loop.UnprotectTracked(entry->second.handler);
+			loop.UnprotectTracked(entry->second.unsubscribe);
+			observers.erase(entry);
+		}
+		return true;
+	};
+	if (!remove(ui_message_observers_, ui_message_unsubscribe_ids_) &&
+		!remove(label_binding_observers_, label_binding_unsubscribe_ids_)) {
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::UiSendLabelFrameHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	std::vector<uint8_t> bytes;
+	if (!CopyArrayBufferBytes(
+			loop, argc > 0 ? argv[0] : JSValueMakeUndefined(context), &bytes, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	LabelSnapshotHeader header;
+	std::string error;
+	if (!ValidateLabelSnapshotHeader(bytes.data(), bytes.size(), &header, &error)) {
+		RecordLabelMalformed();
+		ThrowError(context, exception, "invalid label snapshot: " + error);
+		return JSValueMakeUndefined(context);
+	}
+	LabelFrame frame;
+	frame.view_token = header.view_token;
+	frame.binding_epoch = header.binding_epoch;
+	frame.presented_frame = header.presented_frame;
+	frame.bytes = std::move(bytes);
+	platform_.PostLabelFrame(std::move(frame));
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::UiClearLabelsHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	const JSValueRef value = argc > 0 ? argv[0] : JSValueMakeUndefined(context);
+	JSValueRef failure = nullptr;
+	const double number = JSValueToNumber(context, value, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return JSValueMakeUndefined(context);
+	}
+	if (!std::isfinite(number) || number < 0 || number > 4294967295.0 ||
+		number != std::floor(number)) {
+		ThrowError(context, exception, "the label view token must be a non-negative integer");
+		return JSValueMakeUndefined(context);
+	}
+	platform_.ClearUiBindings(static_cast<uint32_t>(number));
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::UiStatsHook(JSContextRef context, JSValueRef* exception) {
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr)
+		return ThrowError(context, exception, "cannot make the UI stats object");
+	const UiCounters sink = platform_.UiStats();
+	const uint64_t snapshots_stale =
+		ui_label_snapshots_stale_.load(std::memory_order_relaxed) + sink.label_stale_dropped;
+	const struct {
+		const char* name;
+		uint64_t value;
+	} fields[] = {
+		{"messageErrors", ui_message_errors_.load(std::memory_order_relaxed)},
+		{"messageDroppedPreStart", ui_message_dropped_prestart_.load(std::memory_order_relaxed)},
+		{"labelBindingsStale", ui_label_bindings_stale_.load(std::memory_order_relaxed)},
+		{"labelBindingsEarlyDropped",
+		 ui_label_bindings_early_dropped_.load(std::memory_order_relaxed)},
+		{"labelSnapshotsDropped", ui_label_snapshots_dropped_.load(std::memory_order_relaxed)},
+		{"labelSnapshotsStale", snapshots_stale},
+		{"labelMalformed", ui_label_malformed_.load(std::memory_order_relaxed)},
+		{"labelCrossingHidden", sink.label_crossing_hidden},
+	};
+	for (const auto& field : fields) {
+		if (!SetJsProperty(
+				context, result, field.name,
+				JSValueMakeNumber(context, static_cast<double>(field.value)), exception)) {
+			return JSValueMakeUndefined(context);
+		}
+	}
+	return result;
+}
+
+namespace {
+constexpr size_t kMaxPendingUiMessages = 256;
+}
+
+void Host::DeliverUiMessage(const std::string& name, const std::string& json) {
+	if (!main_loop_ || main_loop_->context() == nullptr) {
+		RecordMessageDroppedPreStart();
+		return;
+	}
+	if (!ui_message_observers_.empty()) {
+		NotifyUiMessageObservers(name, json);
+		return;
+	}
+	if (pending_ui_messages_.size() >= kMaxPendingUiMessages) {
+		pending_ui_messages_.pop_front();
+		RecordMessageDroppedPreStart();
+	}
+	pending_ui_messages_.emplace_back(name, json);
+}
+
+void Host::FlushPendingUiMessages() {
+	ui_message_flush_scheduled_ = false;
+	while (!pending_ui_messages_.empty() && !ui_message_observers_.empty()) {
+		auto message = std::move(pending_ui_messages_.front());
+		pending_ui_messages_.pop_front();
+		NotifyUiMessageObservers(message.first, message.second);
+	}
+}
+
+void Host::ClearPendingUiMessages() {
+	ui_message_flush_scheduled_ = false;
+	if (pending_ui_messages_.empty()) return;
+	RecordMessageDroppedPreStart(pending_ui_messages_.size());
+	pending_ui_messages_.clear();
+}
+
+void Host::NotifyUiMessageObservers(const std::string& name, const std::string& json) {
+	if (!main_loop_ || main_loop_->context() == nullptr) return;
+	JSContextRef context = main_loop_->context();
+	JSValueRef name_value = MakeJsStringValue(context, name.data(), name.size());
+	JSValueRef json_value = MakeJsStringValue(context, json.data(), json.size());
+	if (name_value == nullptr || json_value == nullptr) {
+		ThrowError(context, nullptr, "cannot make a UI message");
+		return;
+	}
+	main_loop_->ProtectTracked(name_value);
+	main_loop_->ProtectTracked(json_value);
+	JSValueRef args[2] = {name_value, json_value};
+	std::vector<uint32_t> ids;
+	ids.reserve(ui_message_observers_.size());
+	for (const auto& entry : ui_message_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = ui_message_observers_.find(id);
+		if (found == ui_message_observers_.end()) continue;
+		main_loop_->InvokeCallback(found->second.handler, 2, args, "ui message observer");
+	}
+	main_loop_->UnprotectTracked(name_value);
+	main_loop_->UnprotectTracked(json_value);
+}
+
+void Host::NotifyLabelBindingObservers(const LabelBindCommand& command) {
+	if (!main_loop_ || main_loop_->context() == nullptr) return;
+	const char* op = "bind";
+	if (command.op == LabelBindCommand::Op::Unbind) op = "unbind";
+	else if (command.op == LabelBindCommand::Op::Detach) op = "detach";
+	JSContextRef context = main_loop_->context();
+	JSObjectRef value = JSObjectMake(context, nullptr, nullptr);
+	if (value == nullptr) {
+		ThrowError(context, nullptr, "cannot make a label binding event");
+		return;
+	}
+	JSValueRef failure = nullptr;
+	auto set = [&](const char* name, JSValueRef field) {
+		if (failure != nullptr) return;
+		if (field == nullptr || !SetJsProperty(context, value, name, field, &failure)) {
+			if (failure == nullptr) failure = ThrowError(context, &failure, "cannot set label event");
+		}
+	};
+	set("viewToken", JSValueMakeNumber(context, static_cast<double>(command.view_token)));
+	set("handle", JSValueMakeNumber(context, static_cast<double>(command.handle)));
+	set("bindingEpoch", JSValueMakeNumber(context, static_cast<double>(command.binding_epoch)));
+	set("op", MakeJsStringValue(context, op, std::strlen(op)));
+	set("id", MakeJsStringValue(context, command.id.data(), command.id.size()));
+	if (failure != nullptr) {
+		main_loop_->ReportException(context, failure, "label binding event");
+		return;
+	}
+	main_loop_->ProtectTracked(value);
+	std::vector<uint32_t> ids;
+	ids.reserve(label_binding_observers_.size());
+	for (const auto& entry : label_binding_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = label_binding_observers_.find(id);
+		if (found == label_binding_observers_.end()) continue;
+		main_loop_->InvokeCallback(found->second.handler, 1, &value, "label binding observer");
+	}
+	main_loop_->UnprotectTracked(value);
+}
+
+void Host::RecordUiMessageError(uint64_t count) {
+	ui_message_errors_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordMessageDroppedPreStart(uint64_t count) {
+	ui_message_dropped_prestart_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordLabelMalformed(uint64_t count) {
+	ui_label_malformed_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordLabelBindingStale(uint64_t count) {
+	ui_label_bindings_stale_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordLabelBindingEarlyDropped(uint64_t count) {
+	ui_label_bindings_early_dropped_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordLabelSnapshotsDropped(uint64_t count) {
+	ui_label_snapshots_dropped_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordLabelSnapshotsStale(uint64_t count) {
+	ui_label_snapshots_stale_.fetch_add(count, std::memory_order_relaxed);
+}
+
 JSValueRef Host::InputPointerLockedHook(
 	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
 	if (!ValidateSceneToken(context, argc, argv, 0, false, exception)) {
@@ -1026,6 +1343,8 @@ void Host::ClearObservers() {
 	clear(input_observers_, input_unsubscribe_ids_);
 	clear(pointer_lock_observers_, pointer_lock_unsubscribe_ids_);
 	clear(gamepad_observers_, gamepad_unsubscribe_ids_);
+	clear(ui_message_observers_, ui_message_unsubscribe_ids_);
+	clear(label_binding_observers_, label_binding_unsubscribe_ids_);
 }
 
 bool Host::Initialize(std::string* error) {
@@ -1201,6 +1520,22 @@ bool Host::StartMainLoop(std::string* error) {
 		}
 	};
 	platform_.SetInputNotify(input_notify);
+	platform_.SetUiMessageListener([weak_loop](const std::string& name, const std::string& json) {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop, name, json]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().DeliverUiMessage(name, json);
+			});
+		}
+	});
+	platform_.SetLabelBindListener([weak_loop](LabelBindCommand command) {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop, command = std::move(command)]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().NotifyLabelBindingObservers(command);
+			});
+		}
+	});
 	// Drain input that arrived before the host started; the queue keeps it until now.
 	input_notify();
 	return true;
@@ -1222,6 +1557,7 @@ bool Host::RestartScriptContext(std::string* error) {
 		old_loop->Stop();
 		old_loop.reset();
 		main_loop_.reset();
+		ClearPendingUiMessages();
 		webgpu_.reset();
 	}
 	platform_.OnScriptContextRestart();
@@ -1247,10 +1583,13 @@ void Host::RequestPlatformFrame() {
 }
 
 void Host::CleanupMainJs() {
+	ClearPendingUiMessages();
 	platform_.SetViewListener({});
 	platform_.SetLifecycleListener({});
 	platform_.SetInputNotify({});
 	platform_.SetGamepadChangeListener({});
+	platform_.SetUiMessageListener({});
+	platform_.SetLabelBindListener({});
 	pointer_locked_.store(false, std::memory_order_release);
 	ClearPointerLockWaiters();
 	ClearGamepadCache();

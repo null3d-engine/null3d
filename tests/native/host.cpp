@@ -8,6 +8,7 @@
 #include "headless_platform.h"
 #include "host.h"
 #include "image_decode.h"
+#include "label_snapshot.h"
 #include "platform.h"
 #include "webgpu/webgpu_bridge.h"
 
@@ -34,6 +35,143 @@
 #endif
 
 namespace {
+
+bool CheckLabelSnapshotFixture(const std::string& path) {
+	std::ifstream stream(path, std::ios::binary);
+	if (!stream) {
+		std::fprintf(stderr, "cannot read label snapshot fixture %s\n", path.c_str());
+		return false;
+	}
+	const std::vector<uint8_t> bytes(
+		(std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+	null3d::host::LabelSnapshotHeader header;
+	std::string error;
+	if (!null3d::host::ValidateLabelSnapshotHeader(bytes.data(), bytes.size(), &header, &error)) {
+		std::fprintf(stderr, "fixture header validation failed: %s\n", error.c_str());
+		return false;
+	}
+	if (bytes.size() != 32 + 4 * 64 || header.view_token != 7 || header.binding_epoch != 42 ||
+		header.presented_frame != 1234 || header.record_count != 4) {
+		std::fprintf(stderr, "fixture header fields differ\n");
+		return false;
+	}
+	null3d::host::LabelSnapshot snapshot;
+	if (!null3d::host::ParseLabelSnapshot(bytes.data(), bytes.size(), &snapshot, &error)) {
+		std::fprintf(stderr, "fixture parse failed: %s\n", error.c_str());
+		return false;
+	}
+	if (snapshot.header.view_token != 7 || snapshot.records.size() != 4) {
+		std::fprintf(stderr, "parsed fixture header differs\n");
+		return false;
+	}
+	const auto& r0 = snapshot.records[0];
+	const auto& r1 = snapshot.records[1];
+	const auto& r2 = snapshot.records[2];
+	const auto& r3 = snapshot.records[3];
+	if (r0.handle != 256 || r0.kind != 0 || r0.flags != 0) {
+		std::fprintf(stderr, "fixture hidden record differs\n");
+		return false;
+	}
+	if (r1.handle != 257 || r1.kind != 1 || r1.flags != 1 || r1.x != 320.5f || r1.y != -12.25f) {
+		std::fprintf(stderr, "fixture first screen record differs\n");
+		return false;
+	}
+	if (r2.handle != 258 || r2.kind != 1 || r2.flags != 1 || r2.x != 0.125f || r2.y != 599.875f) {
+		std::fprintf(stderr, "fixture second screen record differs\n");
+		return false;
+	}
+	const float matrix[9] = {0.75f, -0.25f, 12.5f, 0.125f, 1.5f, -3.75f, 0.0625f, -0.125f, 1.0f};
+	if (r3.handle != 259 || r3.kind != 2 || r3.flags != 3) {
+		std::fprintf(stderr, "fixture 3D record differs\n");
+		return false;
+	}
+	for (size_t i = 0; i < 9; ++i) {
+		if (r3.matrix[i] != matrix[i]) {
+			std::fprintf(stderr, "fixture 3D matrix entry %zu differs\n", i);
+			return false;
+		}
+	}
+	auto rejectsHeader = [&](std::vector<uint8_t> copy, const char* what) {
+		std::string failure;
+		if (null3d::host::ValidateLabelSnapshotHeader(copy.data(), copy.size(), nullptr, &failure)) {
+			std::fprintf(stderr, "fixture header change %s was accepted\n", what);
+			return false;
+		}
+		if (failure.empty()) {
+			std::fprintf(stderr, "fixture header change %s gave no reason\n", what);
+			return false;
+		}
+		return true;
+	};
+	auto bad = bytes;
+	bad[0] = 'X';
+	if (!rejectsHeader(bad, "magic")) return false;
+	bad = bytes;
+	bad[4] = 2;
+	if (!rejectsHeader(bad, "version")) return false;
+	bad = bytes;
+	bad[6] = 1;
+	if (!rejectsHeader(bad, "flags")) return false;
+	bad = bytes;
+	bad[24] = 32;
+	if (!rejectsHeader(bad, "record size")) return false;
+	bad = bytes;
+	bad[28] = 1;
+	if (!rejectsHeader(bad, "reserved")) return false;
+	bad = bytes;
+	bad[20] = 5;
+	if (!rejectsHeader(bad, "count")) return false;
+	bad = bytes;
+	bad.resize(bytes.size() - 1);
+	if (!rejectsHeader(bad, "length")) return false;
+	auto rejectsParse = [&](std::vector<uint8_t> copy, const char* what) {
+		null3d::host::LabelSnapshot parsed;
+		std::string failure;
+		if (null3d::host::ParseLabelSnapshot(copy.data(), copy.size(), &parsed, &failure)) {
+			std::fprintf(stderr, "fixture record change %s was accepted\n", what);
+			return false;
+		}
+		if (failure.empty()) {
+			std::fprintf(stderr, "fixture record change %s gave no reason\n", what);
+			return false;
+		}
+		return true;
+	};
+	bad = bytes;
+	bad[32] = 0;
+	bad[33] = 0;
+	bad[34] = 0;
+	bad[35] = 0;
+	if (!rejectsParse(bad, "handle 0")) return false;
+	bad = bytes;
+	bad[32 + 64] = 0;
+	bad[32 + 65] = 0;
+	bad[32 + 66] = 0;
+	bad[32 + 67] = 0;
+	if (!rejectsParse(bad, "duplicate handle")) return false;
+	bad = bytes;
+	bad[32 + 64 + 4] = 3;
+	if (!rejectsParse(bad, "unknown kind")) return false;
+	bad = bytes;
+	bad[32 + 64 + 5] = 3;
+	if (!rejectsParse(bad, "screen matrix flag")) return false;
+	bad = bytes;
+	bad[32 + 64 + 8] = 0;
+	bad[32 + 64 + 9] = 0;
+	bad[32 + 64 + 10] = 0xc0;
+	bad[32 + 64 + 11] = 0x7f;
+	if (!rejectsParse(bad, "screen NaN")) return false;
+	bad = bytes;
+	bad[32 + 64 + 16] = 1;
+	if (!rejectsParse(bad, "screen padding")) return false;
+	bad = bytes;
+	bad[32 + 3 * 64 + 5] = 1;
+	if (!rejectsParse(bad, "3D matrix flag")) return false;
+	bad = bytes;
+	bad[32 + 3 * 64 + 44] = 1;
+	if (!rejectsParse(bad, "3D padding")) return false;
+	return true;
+}
 
 bool WaitUntil(const std::function<bool()>& predicate, int timeout_ms) {
 	const auto deadline =
@@ -151,6 +289,7 @@ int main(int argc, char** argv) {
 		slash == std::string::npos ? std::string(".") : script_path.substr(0, slash);
 	const std::string asset_name =
 		slash == std::string::npos ? script_path : script_path.substr(slash + 1);
+	if (!CheckLabelSnapshotFixture(asset_root + "/fixtures/label-snapshot-v1.bin")) return 1;
 
 	std::ostringstream captured_log;
 	std::atomic<int> frame_count{0};
@@ -2068,6 +2207,143 @@ globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('ob
 			return 1;
 		}
 	}
+	{
+		null3d::host::UiCounters counters;
+		counters.label_crossing_hidden = 4;
+		counters.label_stale_dropped = 2;
+		platform.SetUiCounters(counters);
+		platform.EmitUiMessage("zero", "{\"pre\":true}");
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		if (!host.RunScript(
+				R"JS(globalThis.__uiMessages = [];
+globalThis.__uiBinds = [];
+globalThis.__uiMsgOff = __null3dHost.ui.onMessage((name, json) => {
+  __uiMessages.push([name, json]);
+  if (name === 'two') __uiMsgOff();
+});
+globalThis.__uiBindOff = __null3dHost.ui.observeLabelBindings((change) => {
+  __uiBinds.push(change);
+});
+let rejectedType = false;
+try { __null3dHost.ui.sendMessage('score', '3'); } catch (_) { rejectedType = true; }
+if (rejectedType) throw new Error('a string name and JSON text were rejected');
+let rejectedName = false;
+try { __null3dHost.ui.sendMessage('score', 3); } catch (error) {
+  rejectedName = String(error).includes('string name and JSON text');
+}
+if (!rejectedName) throw new Error('a non-string UI payload was accepted');
+const bytes = new Uint8Array(96);
+bytes.set([78, 51, 76, 66], 0);
+const view = new DataView(bytes.buffer);
+view.setUint16(4, 1, true);
+view.setUint32(8, 7, true);
+view.setUint32(12, 42, true);
+view.setUint32(16, 9, true);
+view.setUint32(20, 1, true);
+view.setUint32(24, 64, true);
+view.setUint32(32, 5, true);
+__null3dHost.ui.sendLabelFrame(bytes.buffer);
+let rejectedSnapshot = false;
+try { __null3dHost.ui.sendLabelFrame(new ArrayBuffer(31)); } catch (error) {
+  rejectedSnapshot = String(error).includes('invalid label snapshot');
+}
+if (!rejectedSnapshot) throw new Error('a malformed label snapshot was accepted');
+__null3dHost.ui.clearLabels(7);
+const stats = __null3dHost.ui.stats();
+if (stats.labelMalformed !== 1) throw new Error('labelMalformed differs: ' + stats.labelMalformed);
+if (stats.labelCrossingHidden !== 4) throw new Error('labelCrossingHidden differs');
+if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differs');
+)JS",
+				"ui-hooks-setup.js", &error)) {
+			std::fprintf(stderr, "UI hooks setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__uiMessages.length !== 1) throw new Error('pre-observer message pending');\n"
+				"if (__uiMessages[0][0] !== 'zero' || __uiMessages[0][1] !== '{\"pre\":true}') "
+				"throw new Error('pre-observer message differs: ' + JSON.stringify(__uiMessages));",
+				2000, &error)) {
+			std::fprintf(stderr, "UI pre-observer message failed: %s\n", error.c_str());
+			return 1;
+		}
+		const auto posted_messages = platform.PostedUiMessages();
+		if (posted_messages.size() != 1 || posted_messages[0].first != "score" ||
+			posted_messages[0].second != "3") {
+			std::fprintf(stderr, "UI message did not reach the platform\n");
+			return 1;
+		}
+		const auto frames = platform.PostedLabelFrames();
+		if (frames.size() != 1 || frames[0].view_token != 7 || frames[0].binding_epoch != 42 ||
+			frames[0].presented_frame != 9 || frames[0].bytes.size() != 96) {
+			std::fprintf(stderr, "label frame did not reach the platform\n");
+			return 1;
+		}
+		const auto cleared = platform.ClearedUiBindings();
+		if (cleared.size() != 1 || cleared[0] != 7) {
+			std::fprintf(stderr, "clearLabels did not reach the platform\n");
+			return 1;
+		}
+		platform.EmitUiMessage("one", "1");
+		platform.EmitUiMessage("two", "{\"x\":2}");
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__uiMessages.length !== 3) throw new Error('pending');\n"
+				"if (__uiMessages[1][0] !== 'one' || __uiMessages[1][1] !== '1' || "
+				"__uiMessages[2][0] !== 'two' || __uiMessages[2][1] !== '{\"x\":2}') "
+				"throw new Error('UI messages differ: ' + JSON.stringify(__uiMessages));",
+				2000, &error)) {
+			std::fprintf(stderr, "UI message observer failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.EmitUiMessage("three", "3");
+		null3d::host::LabelBindCommand bind;
+		bind.view_token = 3;
+		bind.handle = 5;
+		bind.binding_epoch = 2;
+		bind.op = null3d::host::LabelBindCommand::Op::Bind;
+		bind.id = "score";
+		platform.EmitLabelBind(bind);
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__uiBinds.length !== 1) throw new Error('pending');\n"
+				"const change = __uiBinds[0];\n"
+				"if (change.viewToken !== 3 || change.handle !== 5 || change.bindingEpoch !== 2 || "
+				"change.op !== 'bind' || change.id !== 'score') "
+				"throw new Error('label binding event differs: ' + JSON.stringify(change));\n"
+				"if (__uiMessages.length !== 3) throw new Error('UI message after unsubscribe');\n"
+				"__uiBindOff(); __uiBindOff(); __uiMsgOff();",
+				2000, &error)) {
+			std::fprintf(stderr, "UI observer events failed: %s\n", error.c_str());
+			return 1;
+		}
+		null3d::host::LabelBindCommand unbind;
+		unbind.view_token = 3;
+		unbind.handle = 5;
+		unbind.binding_epoch = 3;
+		unbind.op = null3d::host::LabelBindCommand::Op::Unbind;
+		unbind.id = "score";
+		platform.EmitLabelBind(unbind);
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		if (!host.RunScript(
+				"if (globalThis.__uiBinds.length !== 1) throw new Error('label binding after unsubscribe');",
+				"ui-unsubscribe-check.js", &error)) {
+			std::fprintf(stderr, "UI unsubscribe check failed: %s\n", error.c_str());
+			return 1;
+		}
+	}
+	{
+		const null3d::host::ViewInfo saved_view = platform.View();
+		platform.EmitUiMessage("stale", "{\"stale\":true}");
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		null3d::host::ViewInfo detached = saved_view;
+		detached.serial = saved_view.serial + 1;
+		detached.view_token = 0;
+		platform.SetViewInfo(detached);
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		platform.SetViewInfo(saved_view);
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
 	if (!host.RunScript(
 			"globalThis.__oldContext = 7;"
 			"globalThis.__oldTimer = 0;"
@@ -2084,6 +2360,8 @@ globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('ob
 			R"JS(const hooks = __null3dHost;
 if (hooks.sceneCanvasToken() !== 2)
   throw new Error('restart scene token differs: ' + hooks.sceneCanvasToken());
+if (typeof hooks.ui.sendMessage !== 'function' || typeof hooks.ui.stats !== 'function')
+  throw new Error('the restarted context lacks UI hooks');
 if (typeof globalThis.__oldContext !== 'undefined' || typeof globalThis.__oldTimer !== 'undefined')
   throw new Error('the restarted context kept old globals');
 let rejected = false;
@@ -2091,6 +2369,10 @@ try { hooks.view.info(1); } catch { rejected = true; }
 if (!rejected) throw new Error('the old scene token stayed accepted');
 if (hooks.view.info(2).viewToken !== 6)
   throw new Error('the new scene token did not read the current view');
+if (hooks.ui.stats().messageDroppedPreStart !== 2)
+  throw new Error('detached view did not drop both queued messages: ' + hooks.ui.stats().messageDroppedPreStart);
+globalThis.__restartUi = [];
+hooks.ui.onMessage((name, json) => { globalThis.__restartUi.push([name, json]); });
 globalThis.__restartView = [];
 hooks.view.observe(2, (event) => { globalThis.__restartView.push(event); });
 if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !== 710)
@@ -2098,6 +2380,12 @@ if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !
 )JS",
 			"post-restart-script.js", &error)) {
 		std::fprintf(stderr, "post-restart script failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.RunScript(
+			"if (globalThis.__restartUi.length !== 0) throw new Error('a detached view message replayed: ' + JSON.stringify(__restartUi));",
+			"post-restart-ui-check.js", &error)) {
+		std::fprintf(stderr, "post-restart UI check failed: %s\n", error.c_str());
 		return 1;
 	}
 	if (!host.CheckMemoryBridge(&error)) {

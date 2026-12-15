@@ -90,6 +90,40 @@ describe('NativeMessageBridge', () => {
 		expect(logs.filter((message) => message.includes('sketch message ""'))).toHaveLength(1);
 	});
 
+	test('registers its sketch observer before the engine exists and releases it on stop', () => {
+		const fake = fakeUi();
+		const sketch = fakeSketch();
+		let observer: ((name: string, data: unknown) => void) | undefined;
+		let unobserved = 0;
+		const bridge = new NativeMessageBridge(fake.ui);
+		bridge.attach(5);
+		bridge.observe((handler) => {
+			observer = handler;
+			return () => {
+				observer = undefined;
+				unobserved++;
+			};
+		});
+		observer?.('early', { n: 1 });
+		expect(fake.sent).toEqual([['early', '{"n":1}']]);
+		bridge.attachEngine(sketch.target);
+		bridge.fromHost('hi', '2');
+		expect(sketch.received).toEqual([['hi', 2]]);
+		bridge.stop();
+		expect(observer).toBeUndefined();
+		expect(unobserved).toBe(1);
+		// A new engine can observe again after a stop.
+		bridge.observe((handler) => {
+			observer = handler;
+			return () => {
+				observer = undefined;
+			};
+		});
+		bridge.attach(6);
+		observer?.('again', { n: 3 });
+		expect(fake.sent.at(-1)).toEqual(['again', '{"n":3}']);
+	});
+
 	test('buffers native messages before ready and delivers them once in order', () => {
 		const fake = fakeUi();
 		const sketch = fakeSketch();
@@ -193,14 +227,49 @@ describe('NativeMessageBridge', () => {
 		expect(logs).toHaveLength(2);
 	});
 
-	test('dispose unsubscribes and rejects later attachments', () => {
+	test('dispose unsubscribes the UI and sketch observers and rejects later attachments', () => {
 		const fake = fakeUi();
+		const sketch = fakeSketch();
+		let observer: ((name: string, data: unknown) => void) | undefined;
+		let unobserved = 0;
 		const bridge = new NativeMessageBridge(fake.ui);
 		bridge.attach(1);
+		bridge.attachEngine(sketch.target, (handler) => {
+			observer = handler;
+			return () => {
+				observer = undefined;
+				unobserved++;
+			};
+		});
 		bridge.dispose();
 		expect(fake.unsubscribed()).toBe(1);
 		expect(fake.handlerCount()).toBe(0);
+		expect(observer).toBeUndefined();
+		expect(unobserved).toBe(1);
+		expect(bridge.ready).toBe(false);
 		expect(() => bridge.attach(2)).toThrow(/disposed/);
 		expect(() => bridge.attachEngine(fakeSketch().target, () => () => {})).toThrow(/disposed/);
+	});
+
+	test('counts runtime non-string names as sketch errors instead of throwing', () => {
+		const fake = fakeUi();
+		const logs: string[] = [];
+		const bridge = new NativeMessageBridge(fake.ui, (message) => logs.push(message));
+		bridge.attach(1);
+		expect(() => bridge.fromSketch(42 as unknown as string, null)).not.toThrow();
+		expect(fake.sent).toEqual([]);
+		expect(bridge.stats().messageErrors).toBe(1);
+		expect(logs[0]).toContain('sketch message "42"');
+	});
+
+	test('late malformed native messages count as pre-start drops after detach', () => {
+		const fake = fakeUi();
+		const logs: string[] = [];
+		const bridge = new NativeMessageBridge(fake.ui, (message) => logs.push(message));
+		bridge.attach(2);
+		bridge.detach();
+		expect(bridge.fromHost('bad', '{"a":1,"a":2}')).toBe(false);
+		expect(bridge.stats()).toEqual({ messageErrors: 0, messageDroppedPreStart: 1, queued: 0 });
+		expect(logs).toEqual([]);
 	});
 });

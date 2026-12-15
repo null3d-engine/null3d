@@ -80,6 +80,97 @@ bool RequestPointerLockOnJava(
 	return delivered;
 }
 
+jstring ToJava(JNIEnv* env, const std::string& text);
+
+struct UiBridge {
+	JavaVM* vm = nullptr;
+	jobject bridge = nullptr;
+	jmethodID on_message = nullptr;
+	jmethodID on_label_frame = nullptr;
+	jmethodID clear_labels = nullptr;
+
+	~UiBridge() {
+		if (bridge == nullptr || vm == nullptr) return;
+		JNIEnv* env = nullptr;
+		bool attached = false;
+		if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+			if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+			attached = true;
+		}
+		if (env != nullptr) {
+			env->DeleteGlobalRef(bridge);
+			if (env->ExceptionCheck()) env->ExceptionClear();
+		}
+		if (attached) vm->DetachCurrentThread();
+	}
+};
+
+bool WithJavaEnv(const std::shared_ptr<UiBridge>& bridge, const std::function<bool(JNIEnv*)>& work) {
+	if (!bridge || bridge->vm == nullptr || bridge->bridge == nullptr) return false;
+	JNIEnv* env = nullptr;
+	bool attached = false;
+	if (bridge->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+		if (bridge->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
+		attached = true;
+	}
+	bool ok = false;
+	if (env != nullptr) {
+		ok = work(env);
+		if (env->ExceptionCheck()) {
+			env->ExceptionClear();
+			ok = false;
+		}
+	}
+	if (attached) bridge->vm->DetachCurrentThread();
+	return ok;
+}
+
+void PostUiMessageOnJava(
+	const std::shared_ptr<UiBridge>& bridge, const std::string& name,
+	const std::string& json) {
+	WithJavaEnv(bridge, [&](JNIEnv* env) {
+		jstring name_text = ToJava(env, name);
+		jstring json_text = ToJava(env, json);
+		if (name_text == nullptr || json_text == nullptr) {
+			if (name_text != nullptr) env->DeleteLocalRef(name_text);
+			if (json_text != nullptr) env->DeleteLocalRef(json_text);
+			return false;
+		}
+		env->CallVoidMethod(bridge->bridge, bridge->on_message, name_text, json_text);
+		env->DeleteLocalRef(name_text);
+		env->DeleteLocalRef(json_text);
+		return true;
+	});
+}
+
+void PostLabelFrameOnJava(
+	const std::shared_ptr<UiBridge>& bridge, null3d::host::LabelFrame frame) {
+	if (frame.bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return;
+	WithJavaEnv(bridge, [&](JNIEnv* env) {
+		const jsize length = static_cast<jsize>(frame.bytes.size());
+		jbyteArray bytes = env->NewByteArray(length);
+		if (bytes == nullptr) return false;
+		if (length > 0) {
+			env->SetByteArrayRegion(
+				bytes, 0, length, reinterpret_cast<const jbyte*>(frame.bytes.data()));
+		}
+		env->CallVoidMethod(
+			bridge->bridge, bridge->on_label_frame,
+			static_cast<jint>(frame.view_token), static_cast<jint>(frame.binding_epoch),
+			static_cast<jint>(frame.presented_frame), bytes);
+		env->DeleteLocalRef(bytes);
+		return true;
+	});
+}
+
+void ClearUiBindingsOnJava(const std::shared_ptr<UiBridge>& bridge, uint32_t view_token) {
+	WithJavaEnv(bridge, [&](JNIEnv* env) {
+		env->CallVoidMethod(
+			bridge->bridge, bridge->clear_labels, static_cast<jint>(view_token));
+		return true;
+	});
+}
+
 AndroidHost* FromHandle(jlong handle) {
 	if (handle == 0) return nullptr;
 	return reinterpret_cast<AndroidHost*>(static_cast<intptr_t>(handle));
@@ -720,6 +811,107 @@ Java_dev_null3d_nativehost_NativeHost_nativeFinishPointerLock(
 	host->platform.FinishPointerLock(
 		static_cast<uint64_t>(request_id < 0 ? 0 : request_id), ok == JNI_TRUE,
 		FromJava(env, reason));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
+	JNIEnv* env, jclass, jlong handle, jobject bridge_object) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (bridge_object == nullptr) {
+		host->platform.SetUiBridgeCallbacks({}, {}, {});
+		return;
+	}
+	JavaVM* vm = nullptr;
+	if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) return;
+	std::shared_ptr<UiBridge> bridge = std::make_shared<UiBridge>();
+	bridge->vm = vm;
+	bridge->bridge = env->NewGlobalRef(bridge_object);
+	jclass type = env->GetObjectClass(bridge_object);
+	bridge->on_message = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "onUiMessage", "(Ljava/lang/String;Ljava/lang/String;)V");
+	bridge->on_label_frame = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "onLabelFrame", "(III[B)V");
+	bridge->clear_labels = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "clearLabels", "(I)V");
+	if (type != nullptr) env->DeleteLocalRef(type);
+	if (bridge->bridge == nullptr || bridge->on_message == nullptr ||
+		bridge->on_label_frame == nullptr || bridge->clear_labels == nullptr) {
+		if (env->ExceptionCheck()) env->ExceptionClear();
+		bridge.reset();
+		host->platform.SetUiBridgeCallbacks({}, {}, {});
+		return;
+	}
+	const std::shared_ptr<UiBridge> shared = bridge;
+	host->platform.SetUiBridgeCallbacks(
+		[shared](const std::string& name, const std::string& json) {
+			PostUiMessageOnJava(shared, name, json);
+		},
+		[shared](null3d::host::LabelFrame frame) {
+			PostLabelFrameOnJava(shared, std::move(frame));
+		},
+		[shared](uint32_t view_token) { ClearUiBindingsOnJava(shared, view_token); });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSendUiMessage(
+	JNIEnv* env, jclass, jlong handle, jstring name_text, jstring json_text) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	host->platform.ReceiveUiMessage(FromJava(env, name_text), FromJava(env, json_text));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeEmitLabelBinding(
+	JNIEnv* env, jclass, jlong handle, jint view_token, jint binding_handle,
+	jint binding_epoch, jint op, jstring id_text) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (op < 0 || op > 2) {
+		ThrowIllegalArgument(env, "the label binding operation is not known");
+		return;
+	}
+	if (view_token < 0 || binding_handle < 0 || binding_epoch < 0) {
+		ThrowIllegalArgument(env, "the label binding fields must be non-negative");
+		return;
+	}
+	null3d::host::LabelBindCommand command;
+	command.view_token = static_cast<uint32_t>(view_token);
+	command.handle = static_cast<uint32_t>(binding_handle);
+	command.binding_epoch = static_cast<uint32_t>(binding_epoch);
+	command.op = op == 0 ? null3d::host::LabelBindCommand::Op::Bind
+		: op == 1 ? null3d::host::LabelBindCommand::Op::Unbind
+		: null3d::host::LabelBindCommand::Op::Detach;
+	command.id = FromJava(env, id_text);
+	host->platform.ReceiveLabelBindCommand(command);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordUiMessageError(
+	JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.RecordUiMessageError();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordMessageDroppedPreStart(
+	JNIEnv*, jclass, jlong handle, jint count) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr && count > 0) {
+		host->host.RecordMessageDroppedPreStart(static_cast<uint64_t>(count));
+	}
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordLabelMalformed(
+	JNIEnv*, jclass, jlong handle, jint count) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr && count > 0) {
+		host->host.RecordLabelMalformed(static_cast<uint64_t>(count));
+	}
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -465,6 +465,10 @@ export default {
 			'node_modules/@null3d/engine/index.js': `export { defineSketch } from './sketch.js';
 export { createEngine } from './page/engine.js';
 `,
+			'node_modules/@null3d/engine/host/native-page.js': `export function createNativePageEngine(createEngine) {
+  return async (options) => createEngine(options);
+}
+`,
 			'node_modules/@null3d/engine/sketch.js': `export function defineSketch(setup) { return { setup, options: {} }; }
 `,
 			'node_modules/@null3d/engine/page/engine.js': `import { loadGlue } from '../shared/core.js';
@@ -531,6 +535,8 @@ export default defineSketch(() => ({}));
 			},
 		});
 		expect(sketch).toContain('createEngine');
+		expect(sketch).toContain('createNativePageEngine');
+		expect(sketch).toMatch(/createNativePageEngine\(createEngine\$?\d*\)/);
 		expect(sketch).toContain('loadGlue');
 		expect(sketch).toContain('loadModel');
 		expect(sketch).toContain('__pageBootstrap = true');
