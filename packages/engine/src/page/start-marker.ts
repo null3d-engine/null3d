@@ -6,6 +6,7 @@
 // Storage that cannot be read or written counts as a normal start. Each note names the page load
 // that wrote it, so the engines of one page never count each other's starts as crashes.
 
+import { localStorage as hostLocalStorage } from '../host/services/storage';
 import {
 	clearTimeout,
 	now as hostNow,
@@ -72,11 +73,7 @@ export function historyOf(text: string | null, page: number): StartHistory {
 
 /** The page's localStorage, or undefined where the browser refuses it, as in a sandboxed frame. */
 export function pageStorage(): Storage | undefined {
-	try {
-		return globalThis.localStorage ?? undefined;
-	} catch {
-		return undefined;
-	}
+	return hostLocalStorage() as Storage | undefined;
 }
 
 /** The crash marker of one sketch, for one start of it. */

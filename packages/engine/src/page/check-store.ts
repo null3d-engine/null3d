@@ -16,6 +16,7 @@
 // counts as empty. The GPU's names only tell one GPU from another here; the engine never decides
 // anything from what they say.
 
+import { randomUuid } from '../host/services/storage';
 import {
 	CHECK_COMFORT_SHARE,
 	CHECK_GAIN_SHARE,
@@ -57,10 +58,7 @@ const CHOICE_PREFIX = 'null3d.preset:';
  * never takes a lowering that the same start wrote as the second measurement that confirms it.
  */
 function newRunId(): string {
-	return (
-		globalThis.crypto?.randomUUID?.() ??
-		`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-	);
+	return randomUuid() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 /** What the store keeps for a sketch. */

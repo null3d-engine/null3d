@@ -25,6 +25,7 @@
 //
 // This module imports only the host text service, the host types and engine types.
 
+import { cryptoDigest } from '../host/services/storage';
 import { utf8Encode } from '../host/services/text';
 import type { DerivedCache } from './derived-cache';
 import type { GltfData } from './gltf-parse';
@@ -52,8 +53,7 @@ export type Digest = (data: BufferSource) => Promise<ArrayBuffer>;
 
 /** SHA-256, where the page is a secure context that has it. */
 export function browserDigest(): Digest | undefined {
-	const subtle = globalThis.crypto?.subtle;
-	return subtle && ((data) => subtle.digest('SHA-256', data));
+	return cryptoDigest();
 }
 
 const HEX = '0123456789abcdef';

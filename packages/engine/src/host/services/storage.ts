@@ -3,7 +3,7 @@
 
 import type { HostCacheLike, HostStorage, HostWebStorageLike } from '../types.ts';
 
-function webStorage(kind: 'local' | 'session'): HostWebStorageLike | undefined {
+export function webStorage(kind: 'local' | 'session'): HostWebStorageLike | undefined {
 	const storage = (
 		globalThis as { localStorage?: HostWebStorageLike; sessionStorage?: HostWebStorageLike }
 	)[kind === 'local' ? 'localStorage' : 'sessionStorage'];
@@ -55,4 +55,50 @@ export function createWebStorageService(): HostStorage {
 			return (globalThis as { navigator?: { serviceWorker?: unknown } }).navigator?.serviceWorker;
 		},
 	};
+}
+
+/** The page's localStorage, or undefined where the browser refuses it. */
+export function localStorage(): unknown | undefined {
+	try {
+		return (globalThis as { localStorage?: unknown }).localStorage ?? undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** SHA-256 of bytes through the browser's subtle crypto, when the page offers it. */
+export function cryptoDigest(): ((data: BufferSource) => Promise<ArrayBuffer>) | undefined {
+	const subtle = (
+		globalThis as {
+			crypto?: {
+				subtle?: { digest(algorithm: string, data: BufferSource): Promise<ArrayBuffer> };
+			};
+		}
+	).crypto?.subtle;
+	return typeof subtle?.digest === 'function'
+		? (data) => subtle.digest('SHA-256', data)
+		: undefined;
+}
+
+/** A random UUID from the browser, when it offers one. */
+export function randomUuid(): string | undefined {
+	return (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID?.();
+}
+
+/** The browser's IndexedDB factory, when the context provides one. */
+export function indexedDb(): unknown | undefined {
+	return (globalThis as { indexedDB?: unknown }).indexedDB;
+}
+
+/** The browser's storage estimate for this origin, when it offers one. */
+export function storageEstimate(): Promise<{ quota?: number; usage?: number }> | undefined {
+	const storage = (
+		globalThis as {
+			navigator?: {
+				storage?: { estimate?: () => Promise<{ quota?: number; usage?: number }> };
+			};
+		}
+	).navigator?.storage;
+	if (typeof storage?.estimate !== 'function') return undefined;
+	return storage.estimate.call(storage);
 }

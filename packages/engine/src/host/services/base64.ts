@@ -2,9 +2,9 @@
 // time, so a test or polyfill that replaces them is seen.
 
 export function encodeBase64(text: string): string {
-	return globalThis.btoa(text);
+	return btoa(text);
 }
 
 export function decodeBase64(text: string): string {
-	return globalThis.atob(text);
+	return atob(text);
 }
