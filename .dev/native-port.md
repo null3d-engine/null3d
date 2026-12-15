@@ -416,9 +416,11 @@ harness. `bun tools/native/sketch-android.ts` starts `CiActivity` and waits for 
 WebGPU frame; `--lifecycle-probe` instead starts it without a surface, binds a host to its view,
 then runs the pause and resume handlers and requires the lifecycle to stay hidden with no shown
 event. `--evidence <path>` writes the run record with commit, APK hash, device facts, logcat and
-the draw-time limit (`maxDrawMs`). The default 60,000 ms limit passes on the 16 KB emulator when it
-is the only emulator running; a second Android emulator sharing the host slows SwiftShader start-up
-past that limit. The 16 KB emulator records are
+the draw-time limit (`maxDrawMs`) and, for a non-default limit, its reason (`maxDrawReason`). The
+16 KB emulator runs SwiftShader in software: the CI sketch's first-frame time ranged from about
+44 s to 70 s under load, and a default 60,000 ms run measured 60,948 ms, so the recorded emulator
+evidence uses an explicit 120,000 ms limit with that reason. The CI job keeps its one-minute
+limit. The 16 KB emulator records are
 `bench/native-h2/android/results/native-host-ci-frame.json` and
 `bench/native-h2/android/results/native-host-lifecycle.json`.
 `bun tools/native/creek-android.ts --serial <device>` starts `CreekActivity` and waits for

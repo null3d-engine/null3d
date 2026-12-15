@@ -55,11 +55,15 @@ const git = (...gitArgs: string[]) =>
 	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
 const sourceCommit = git('rev-parse', 'HEAD');
 const sourceDirty = git('status', '--porcelain', '--untracked-files=no').length > 0;
+const DEFAULT_MAX_DRAW_MS = 60_000;
 const timeoutMs = Number(option('--timeout') ?? 120_000);
-const maxDrawMs = Number(option('--max-draw-ms') ?? 60_000);
+const maxDrawMs = Number(option('--max-draw-ms') ?? DEFAULT_MAX_DRAW_MS);
+const maxDrawReason = option('--max-draw-reason');
 if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be positive');
 if (!Number.isFinite(maxDrawMs) || maxDrawMs <= 0)
 	throw new Error('--max-draw-ms must be positive');
+if (maxDrawMs !== DEFAULT_MAX_DRAW_MS && !maxDrawReason?.trim())
+	throw new Error('--max-draw-ms other than the default needs --max-draw-reason');
 
 const device = androidAdb(serial);
 console.log(`device: ${device.adb(['get-state']).trim()}`);
@@ -175,4 +179,5 @@ writeAndroidEvidence(ROOT, evidenceOption, {
 	result: frameLine.trim(),
 	log: logs.trimEnd(),
 	maxDrawMs,
+	...(maxDrawReason === undefined ? {} : { maxDrawReason }),
 });
