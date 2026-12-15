@@ -453,6 +453,24 @@ void AndroidPlatform::FinishPointerLock(
 	if (done) done(ok, error);
 }
 
+void AndroidPlatform::OnScriptContextRestart() {
+	PointerLockRequestHandler handler;
+	std::unordered_map<uint64_t, PointerLockCallback> pending;
+	{
+		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
+		pending.swap(pointer_lock_callbacks_);
+		handler = pointer_lock_handler_;
+	}
+	for (auto& entry : pending) {
+		if (entry.second) entry.second(false, "the script context restarted");
+	}
+	if (!handler) return;
+	try {
+		(void)handler(false, false, 0);
+	} catch (...) {
+	}
+}
+
 void AndroidPlatform::RequestPointerLock(
 	bool locked, bool unadjusted_movement, PointerLockCallback done) {
 	if (unadjusted_movement) {

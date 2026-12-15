@@ -39,7 +39,8 @@ public final class NativeHost implements AutoCloseable {
     public static final int LIFECYCLE_FOCUS_GAINED = 6;
 
     private final AssetManager assets;
-    private final float devicePixelRatio;
+    private final float devicePixelRatioOverride;
+    private final float initialDevicePixelRatio;
     private long handle;
 
     public NativeHost(AssetManager assets) {
@@ -55,7 +56,8 @@ public final class NativeHost implements AutoCloseable {
         this.assets = assets;
         final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
         final float ratio = DevicePixelRatio.resolve(devicePixelRatio, metrics.density);
-        this.devicePixelRatio = ratio;
+        this.devicePixelRatioOverride = devicePixelRatio;
+        this.initialDevicePixelRatio = ratio;
         final String userAgent =
                 "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ") null3D";
         final int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
@@ -80,9 +82,16 @@ public final class NativeHost implements AutoCloseable {
         if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
     }
 
-    /** The device pixel ratio the host resolved from the display or its override. */
+    /** The device pixel ratio for the current display or the fixed override. */
     public float devicePixelRatio() {
-        return devicePixelRatio;
+        if (Float.isFinite(devicePixelRatioOverride) && devicePixelRatioOverride > 0f) {
+            return devicePixelRatioOverride;
+        }
+        final float density = Resources.getSystem().getDisplayMetrics().density;
+        if (Float.isFinite(density) && density > 0f) return density;
+        return initialDevicePixelRatio > 0f && Float.isFinite(initialDevicePixelRatio)
+                ? initialDevicePixelRatio
+                : 1f;
     }
 
     /** Takes a reference to the Android surface for the native window and clears its configuration. */

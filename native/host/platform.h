@@ -371,6 +371,8 @@ public:
 	}
 	// True when the platform already knows the view is hidden, so a late listener starts current.
 	virtual bool LifecycleHidden() const { return false; }
+	// Clears platform state tied to the old script context when the host replaces it.
+	virtual void OnScriptContextRestart() {}
 
 	// Counters from the UI sink, readable from any thread for host ui.stats() and tests.
 	virtual UiCounters UiStats() const { return {}; }
