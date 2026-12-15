@@ -241,9 +241,13 @@ public final class NativeNetwork {
     private final long maxBodyBytes;
     private final int maxRedirects;
     private final Object lock = new Object();
+    private final Object sinkGuard = new Object();
     private final Map<Long, RequestState> active = new HashMap<>();
     private final ExecutorService workers;
+    private final ExecutorService cancellations;
     private boolean closed;
+    private int sinkCalls;
+    private boolean sinkClosed;
 
     /** Makes the network service that reports completions to the native host for this handle. */
     public NativeNetwork(long nativeHandle) {
@@ -276,15 +280,17 @@ public final class NativeNetwork {
         this.sink = sink;
         this.maxBodyBytes = maxBodyBytes;
         this.maxRedirects = maxRedirects;
+        this.workers = Executors.newFixedThreadPool(WORKER_COUNT, daemonFactory("null3d-network-"));
+        this.cancellations = Executors.newCachedThreadPool(daemonFactory("null3d-network-cancel-"));
+    }
+
+    private static ThreadFactory daemonFactory(String prefix) {
         final AtomicInteger threadNumber = new AtomicInteger();
-        final ThreadFactory factory =
-                runnable -> {
-                    final Thread thread =
-                            new Thread(runnable, "null3d-network-" + threadNumber.incrementAndGet());
-                    thread.setDaemon(true);
-                    return thread;
-                };
-        this.workers = Executors.newFixedThreadPool(WORKER_COUNT, factory);
+        return runnable -> {
+            final Thread thread = new Thread(runnable, prefix + threadNumber.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 
     /**
@@ -321,36 +327,46 @@ public final class NativeNetwork {
         }
     }
 
-    /** Cancels one active request and completes it once as cancelled. */
+    /** Posts cancellation of one active request to the cancellation worker. */
     public void cancel(long id) {
-        HttpURLConnection connection = null;
-        InputStream stream = null;
-        Future<?> future = null;
-        Thread worker = null;
+        try {
+            cancellations.execute(() -> cancelRequest(id));
+        } catch (RejectedExecutionException ignored) {
+        }
+    }
+
+    private void cancelRequest(long id) {
+        final RequestState state;
+        final HttpURLConnection connection;
+        final Future<?> future;
+        final Thread worker;
+        final boolean deliver;
         synchronized (lock) {
-            final RequestState state = active.get(id);
+            state = active.get(id);
             if (state == null || state.finished || state.cancelled) return;
             state.cancelled = true;
             state.finished = true;
             active.remove(id);
             connection = state.connection;
-            stream = state.stream;
             future = state.future;
             worker = state.worker;
             state.connection = null;
-            state.stream = null;
-            if (!closed) sink.complete(Outcome.cancelled(state.id));
+            state.future = null;
+            state.worker = null;
+            deliver = !closed;
         }
-        if (future != null) future.cancel(true);
-        closeQuietly(stream);
+        if (deliver) callSink(Outcome.cancelled(state.id));
         if (connection != null) connection.disconnect();
+        if (future != null) future.cancel(true);
         if (worker != null && worker != Thread.currentThread()) worker.interrupt();
     }
 
-    /** Stops the worker threads and suppresses any result that has not yet been delivered. */
+    /**
+     * Stops the worker threads and suppresses any result that has not yet been delivered. It waits
+     * briefly for the workers to stop, so call it off the UI thread when requests may be active.
+     */
     public void close() {
         final List<HttpURLConnection> connections = new ArrayList<>();
-        final List<InputStream> streams = new ArrayList<>();
         final List<Future<?>> futures = new ArrayList<>();
         final List<Thread> threads = new ArrayList<>();
         synchronized (lock) {
@@ -360,32 +376,31 @@ public final class NativeNetwork {
                 state.cancelled = true;
                 state.finished = true;
                 if (state.connection != null) connections.add(state.connection);
-                if (state.stream != null) streams.add(state.stream);
                 if (state.future != null) futures.add(state.future);
                 if (state.worker != null) threads.add(state.worker);
                 state.connection = null;
                 state.stream = null;
+                state.future = null;
+                state.worker = null;
             }
             active.clear();
         }
-        for (Future<?> future : futures) future.cancel(true);
-        for (InputStream stream : streams) closeQuietly(stream);
+        closeSink();
         for (HttpURLConnection connection : connections) connection.disconnect();
+        for (Future<?> future : futures) future.cancel(true);
         for (Thread thread : threads) {
             if (thread != Thread.currentThread()) thread.interrupt();
         }
         workers.shutdownNow();
-        try {
-            workers.awaitTermination(5, TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        }
+        cancellations.shutdownNow();
+        awaitExecutor(workers, cancellations);
     }
 
     private void completeTransient(Outcome outcome) {
         synchronized (lock) {
-            if (!closed) sink.complete(outcome);
+            if (closed) return;
         }
+        callSink(outcome);
     }
 
     private void deliver(RequestState state, Outcome outcome) {
@@ -393,8 +408,54 @@ public final class NativeNetwork {
             if (state.finished) return;
             state.finished = true;
             if (active.get(state.id) == state) active.remove(state.id);
-            if (!closed) sink.complete(outcome);
+            if (closed) return;
         }
+        callSink(outcome);
+    }
+
+    private void callSink(Outcome outcome) {
+        synchronized (sinkGuard) {
+            if (sinkClosed) return;
+            sinkCalls++;
+        }
+        try {
+            sink.complete(outcome);
+        } finally {
+            synchronized (sinkGuard) {
+                sinkCalls--;
+                if (sinkCalls == 0) sinkGuard.notifyAll();
+            }
+        }
+    }
+
+    private void closeSink() {
+        synchronized (sinkGuard) {
+            sinkClosed = true;
+            boolean interrupted = false;
+            while (sinkCalls > 0) {
+                try {
+                    sinkGuard.wait();
+                } catch (InterruptedException failure) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void awaitExecutor(ExecutorService... executors) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        boolean interrupted = false;
+        for (ExecutorService executor : executors) {
+            final long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) break;
+            try {
+                if (executor.awaitTermination(remaining, TimeUnit.NANOSECONDS)) continue;
+            } catch (InterruptedException failure) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
     }
 
     private boolean isFinished(RequestState state) {
