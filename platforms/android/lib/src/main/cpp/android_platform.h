@@ -75,6 +75,7 @@ public:
 	void SetFrameCallback(std::function<void(double time_ms)> callback) override;
 	void RequestFrame() override;
 	bool frame_clock_paused() const override;
+	bool frame_posted() const;
 
 	bool PollInput(InputEvent* event) override;
 	void SetInputNotify(std::function<void()> notify) override;
@@ -158,6 +159,8 @@ private:
 	std::function<void(double time_ms)> frame_callback_;
 	bool frame_requested_ = false;
 	bool frame_posted_ = false;
+	// Marked on pause so a callback posted before it is dropped after a later resume.
+	bool frame_posted_stale_ = false;
 	int64_t last_frame_nanos_ = 0;
 	bool has_last_frame_ = false;
 

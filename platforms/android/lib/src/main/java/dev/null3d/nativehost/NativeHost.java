@@ -496,6 +496,15 @@ public final class NativeHost implements AutoCloseable {
         return nativePausedCheck(handle);
     }
 
+    /**
+     * Checks that a frame callback posted before a pause is discarded after a quick resume.
+     * Returns null on success, or the first failure.
+     */
+    public synchronized String runPlatformPauseRaceCheck() {
+        requireOpen();
+        return nativePauseRaceCheck(handle);
+    }
+
     @Override
     public synchronized void close() {
         final long current = handle;
@@ -618,6 +627,7 @@ public final class NativeHost implements AutoCloseable {
             long handle, long requestId, boolean ok, String reason);
 
     private static native String nativePausedCheck(long handle);
+    private static native String nativePauseRaceCheck(long handle);
 
     private static native void nativeSetLabelFrameTiming(boolean enabled);
 

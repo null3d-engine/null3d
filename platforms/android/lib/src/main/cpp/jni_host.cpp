@@ -17,6 +17,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -38,10 +39,12 @@ int64_t ElapsedNanos(
 #endif
 
 struct AndroidHost {
+	AAssetManager* assets = nullptr;
 	null3d::host::AndroidPlatform platform;
 	null3d::host::Host host;
 
-	AndroidHost(AAssetManager* assets, JavaVM* vm) : platform(assets, vm), host(platform) {}
+	AndroidHost(AAssetManager* assets, JavaVM* vm)
+		: assets(assets), platform(assets, vm), host(platform) {}
 };
 
 struct PointerLockBridge {
@@ -495,6 +498,50 @@ std::string SelfCheck(
 	return {};
 }
 
+std::string PauseRaceCheck(AAssetManager* assets) {
+	using namespace null3d::host;
+	if (assets == nullptr) return "the asset manager is null";
+	std::atomic<int> frames{0};
+	AndroidPlatform platform(assets);
+	platform.SetFrameCallback([&frames](double) {
+		frames.fetch_add(1, std::memory_order_relaxed);
+	});
+	int checked = 0;
+	for (int attempt = 0; attempt < 60 && checked < 4; ++attempt) {
+		platform.RequestFrame();
+		bool posted = false;
+		const auto deadline =
+			std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+		while (std::chrono::steady_clock::now() < deadline) {
+			if (platform.frame_posted()) {
+				posted = true;
+				break;
+			}
+			std::this_thread::sleep_for(std::chrono::microseconds(200));
+		}
+		if (!posted) return "the frame clock did not post a frame";
+		platform.Pause();
+		if (!platform.frame_posted()) {
+			platform.Resume();
+			continue;
+		}
+		const int before = frames.load(std::memory_order_relaxed);
+		if (!platform.frame_posted()) {
+			platform.Resume();
+			continue;
+		}
+		platform.Resume();
+		std::this_thread::sleep_for(std::chrono::milliseconds(80));
+		if (frames.load(std::memory_order_relaxed) != before) {
+			return "a frame posted before pause was delivered after resume";
+		}
+		++checked;
+	}
+	if (checked == 0) return "could not hold a posted frame through pause";
+	platform.SetFrameCallback(nullptr);
+	return {};
+}
+
 std::string PausedCheck(null3d::host::AndroidPlatform& platform) {
 	using namespace null3d::host;
 	if (!platform.paused()) return "the platform is not paused";
@@ -804,6 +851,16 @@ Java_dev_null3d_nativehost_NativeHost_nativePausedCheck(JNIEnv* env, jclass, jlo
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return ToJava(env, "the native host is closed");
 	const std::string failure = PausedCheck(host->platform);
+	if (failure.empty()) return nullptr;
+	jstring message = ToJava(env, failure);
+	return message != nullptr ? message : ToJava(env, "the native error text is not valid UTF-8");
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativePauseRaceCheck(JNIEnv* env, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	const std::string failure = PauseRaceCheck(host->assets);
 	if (failure.empty()) return nullptr;
 	jstring message = ToJava(env, failure);
 	return message != nullptr ? message : ToJava(env, "the native error text is not valid UTF-8");
