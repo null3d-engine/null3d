@@ -466,35 +466,40 @@ JNI copy, Android parse and apply, binding and worst-case rebinding, host and Ja
 unchanged frames and a 1,024-label 3D depth-order sequence. The API 36 16 KB emulator record
 (`sdk_gphone16k_arm64`, pixel ratio 2.625, 342.9 x 304.8 CSS scene from a 900 x 800 px view) gives
 these timings in microseconds (JS means; Android parse and apply medians; allocation counts are
-Java objects per frame and include 2 reflection-invocation allocations for apply):
+Java objects per frame):
 
 | Bindings | Presenter update | Changed frame JS | JNI copy | Android parse p50 | Android apply p50 | Parse alloc | Apply alloc |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 0.11 | n/a | 1.67 | 1.46 | 1.38 | 5 | 2 |
-| 1 | 2.17 | 40.7 | 2.81 | 3.42 | 2.25 | 10 | 4 |
-| 100 | 54.7 | 139.2 | 3.83 | 69.5 | 194.5 | 386 | 564 |
-| 256 | 55.6 | 182.2 | 10.2 | 130.5 | 449.0 | 1,036 | 1,552 |
-| 1,024 | 177.5 | 350.6 | 11.3 | 341.3 | 806.7 | 4,110 | 6,163 |
-| 1,024 3D depth | n/a | 831.3 | 19.7 | 698.4 | 962.0 | 4,110 | 8,214 |
+| 0 | 0.13 | n/a | 1.75 | 1.00 | 0.67 | 0 | 0 |
+| 1 | 1.26 | 73.1 | 4.98 | 9.00 | 5.58 | 0 | 0 |
+| 100 | 58.1 | 209.5 | 5.49 | 71.8 | 179.7 | 0 | 0 |
+| 256 | 57.5 | 207.4 | 11.69 | 115.0 | 486.9 | 0 | 0 |
+| 1,024 | 179.5 | 618.1 | 17.2 | 409.9 | 801.8 | 0 | 0 |
+| 1,024 3D depth | n/a | 818.1 | 16.5 | 296.2 | 875.8 | 0 | 0 |
 
 The 0-binding row uses a crafted 32-byte empty snapshot for the host, JNI and Android stages
 because the presenter sends no frame when it holds no bindings. At 1,024 bindings, snapshot
-validation adds 47.0 us and the host copy/header check 13.8 us; the changed-frame JS column
-includes both. Binding 1,024 views takes 13.1 ms in the Java loop and 13.3 ms end to end, and
-worst-case rebinding takes 21.6 ms and 21.9 ms; the presenter's own apply time totals 0.69 ms and
-1.32 ms. Sending 32 changed frames in one JS turn drops 31 in the host pending queue and delivers
+validation adds 84.3 us and the host copy/header check 22.9 us; the changed-frame JS column
+includes both. Binding 1,024 views takes 9.9 ms in the Java loop and 10.1 ms end to end, and
+worst-case rebinding takes 25.3 ms and 25.6 ms; the presenter's own apply time totals 0.47 ms and
+1.54 ms. Sending 32 changed frames in one JS turn drops 31 in the host pending queue and delivers
 1 through JNI, and 8 direct Java `onLabelFrame` calls drop 7 and apply the last frame. Unchanged
 frames send nothing: 20,000 updates at 1,024 bindings make zero JNI deliveries and zero UI-thread
-Java allocations, with stable PSS (237,568 kB before and after), 2,864 bytes native heap growth
+Java allocations, with stable PSS (216,944 kB before and after), 2,864 bytes native heap growth
 and zero GC count increase. The depth sequence keeps all 1,024 labels visible, changes
 `translationZ` ranks across the frames and causes zero global layout passes.
 
-Changed and depth frames still allocate Java objects per frame in the parser and applier, as the
-table shows, so the section 7 depth-order wording "without per-frame allocation" is not met even
-though layout passes are zero. JSC does not expose a JS heap allocation counter through the host
-API; the unchanged path is checked by zero hook sends, zero JNI deliveries, zero Java allocations,
-stable timing, PSS and native heap rather than by a JS allocation count. These limits and the
-stage definitions are recorded in the evidence file.
+Android snapshots now decode into a reusable reader with fixed primitive arrays, and the applier
+uses a primitive handle table, a reusable binding list and visibility array, preallocated
+per-binding matrices and transform buffers, and a heap sort with no per-frame allocations. The
+benchmark calls that production applier through a direct package bridge with no reflection or
+method handles. Parsing and applying therefore allocate zero Java objects per changed or depth
+frame on the UI thread. The remaining Java allocation per changed frame is the single `byte[]`
+created by the JNI label frame copy in `PostLabelFrameOnJava`; it is the on-change snapshot copy
+and is absent on unchanged frames. JSC does not expose a JS heap allocation counter through the
+host API; the unchanged path is checked by zero hook sends, zero JNI deliveries, zero Java
+allocations, stable timing, PSS and native heap rather than by a JS allocation count. These
+limits and the stage definitions are recorded in the evidence file.
 
 Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
 out a 960 x 540 SurfaceView, sets the page's canvas to the same size, starts the host with a device
