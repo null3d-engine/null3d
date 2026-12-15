@@ -37,6 +37,7 @@ const option = (name: string): string | undefined => {
 	if (value === undefined) throw new Error(`${name} needs a value`);
 	return value;
 };
+const lifecycleProbe = args.includes('--lifecycle-probe');
 const serial = option('--serial') ?? process.env.ANDROID_SERIAL;
 if (args.includes('--serial') && !serial) throw new Error('--serial needs a device serial');
 const apk = option('--apk') ?? DEFAULT_APK;
@@ -63,8 +64,33 @@ device.shell(`am force-stop ${PACKAGE}`, true);
 console.log(device.adb(['install', '-r', apk]).trim());
 await Bun.sleep(1500);
 device.adb(['logcat', '-c']);
-const start = device.shell(`am start -W -n ${ACTIVITY}`);
+const start = device.shell(
+	`am start -W -n ${ACTIVITY}${lifecycleProbe ? ' --ez lifecycle_probe true' : ''}`,
+);
 if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
+
+if (lifecycleProbe) {
+	const probeDeadline = Date.now() + timeoutMs;
+	let probeLogs = '';
+	for (;;) {
+		await Bun.sleep(500);
+		probeLogs = device.adb(['logcat', '-d', '-s', 'Null3DCi:V', 'null3d:V', 'AndroidRuntime:E']);
+		if (probeLogs.includes('NULL3D_CI_LIFECYCLE_FAIL')) {
+			console.error(probeLogs);
+			throw new Error('the Android no-surface lifecycle probe failed');
+		}
+		const ok = probeLogs.split('\n').find((line) => line.includes('NULL3D_CI_LIFECYCLE_OK'));
+		if (ok !== undefined) {
+			console.log(ok.trim());
+			console.log('no-surface lifecycle probe ok');
+			process.exit(0);
+		}
+		if (Date.now() >= probeDeadline) {
+			console.error(probeLogs);
+			throw new Error('the Android no-surface lifecycle probe timed out');
+		}
+	}
+}
 
 let logs = '';
 let waitedFrom = Date.now();
