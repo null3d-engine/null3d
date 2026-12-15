@@ -9,6 +9,12 @@
 // pointer positions to the buffer.
 
 import { devicePixelRatio, mediaQuery } from '../host/services/device';
+import {
+	computedStyle,
+	createResizeObserver,
+	documentHidden,
+	observeDocumentVisibility,
+} from '../host/services/dom';
 import { controlViews, Slot } from '../shared/control';
 
 export interface CanvasWatch {
@@ -67,7 +73,7 @@ export function canvasPixels(
  * changes follows the buffer, and keeps the size it had. Call it before the canvas has a context.
  */
 function fixSelfSizedCanvas(canvas: HTMLCanvasElement): void {
-	const style = getComputedStyle(canvas);
+	const style = computedStyle(canvas);
 	const cssWidth = style.width;
 	const cssHeight = style.height;
 	const { width, height } = canvas;
@@ -117,7 +123,7 @@ export function watchCanvas(
 		Atomics.store(slots, Slot.CanvasHeight, pixels.height);
 		Atomics.add(slots, Slot.ResizeSerial, 1);
 	};
-	const observer = new ResizeObserver((entries) => {
+	const observer = createResizeObserver((entries) => {
 		for (const entry of entries) {
 			const device = entry.devicePixelContentBoxSize?.[0];
 			writeSize(
@@ -144,9 +150,10 @@ export function watchCanvas(
 		ratioQuery.addEventListener('change', onRatioChange);
 	};
 	const onVisibility = () => {
-		if (!document.hidden) Atomics.add(slots, Slot.Resumes, 1);
+		if (!documentHidden()) Atomics.add(slots, Slot.Resumes, 1);
 	};
 
+	let stopVisibility: (() => void) | undefined;
 	let listening = false;
 	return {
 		listen(on) {
@@ -160,12 +167,13 @@ export function watchCanvas(
 					observer.observe(canvas);
 					watchRatio();
 				}
-				document.addEventListener('visibilitychange', onVisibility);
+				stopVisibility = observeDocumentVisibility(onVisibility);
 			} else {
 				observer.disconnect();
 				ratioQuery?.removeEventListener('change', onRatioChange);
 				ratioQuery = undefined;
-				document.removeEventListener('visibilitychange', onVisibility);
+				stopVisibility?.();
+				stopVisibility = undefined;
 			}
 		},
 		setMaxPixelRatio(ratio) {

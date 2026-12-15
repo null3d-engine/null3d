@@ -7,6 +7,7 @@ import {
 	hardwareConcurrency as nativeHardwareConcurrency,
 	mediaQuery as nativeMediaQuery,
 	screenMinEdge as nativeScreenMinEdge,
+	serviceWorkerControlled as nativeServiceWorkerControlled,
 	userAgent as nativeUserAgent,
 } from './device.native.ts';
 import {
@@ -16,6 +17,7 @@ import {
 	hardwareConcurrency,
 	mediaQuery,
 	screenMinEdge,
+	serviceWorkerControlled,
 	userAgent,
 } from './device.ts';
 
@@ -50,7 +52,12 @@ describe('the device facts host service', () => {
 	test('reads the browser values on the web side', () => {
 		define('crossOriginIsolated', true);
 		define('devicePixelRatio', 2);
-		define('navigator', { userAgent: 'TestBrowser/1', hardwareConcurrency: 8, deviceMemory: 4 });
+		define('navigator', {
+			userAgent: 'TestBrowser/1',
+			hardwareConcurrency: 8,
+			deviceMemory: 4,
+			serviceWorker: { controller: {} },
+		});
 		define('screen', { width: 390, height: 844 });
 		define('matchMedia', (query: string) => ({ matches: query.includes('coarse') }));
 		expect(crossOriginIsolated()).toBe(true);
@@ -62,6 +69,9 @@ describe('the device facts host service', () => {
 		expect(mediaQuery('(pointer: coarse)').matches).toBe(true);
 		define('matchMedia', undefined);
 		expect(mediaQuery('(pointer: coarse)').matches).toBe(false);
+		expect(serviceWorkerControlled()).toBe(true);
+		define('navigator', {});
+		expect(serviceWorkerControlled()).toBe(false);
 	});
 
 	test('reads native device facts and evaluates media queries', () => {
@@ -87,6 +97,7 @@ describe('the device facts host service', () => {
 		expect(nativeDeviceMemory()).toBe(8);
 		expect(nativeScreenMinEdge()).toBe(412);
 		expect(nativeMediaQuery('(pointer: coarse)').matches).toBe(true);
+		expect(nativeServiceWorkerControlled()).toBe(false);
 		expect(nativeMediaQuery('(prefers-reduced-motion: reduce)').matches).toBe(true);
 		const list = nativeMediaQuery('(prefers-reduced-motion: reduce)');
 		expect(list.media).toBe('(prefers-reduced-motion: reduce)');

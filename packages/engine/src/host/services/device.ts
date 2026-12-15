@@ -67,3 +67,14 @@ export function mediaQuery(query: string): HostMediaQueryListLike {
 	}
 	return match.call(globalThis, query) as HostMediaQueryListLike;
 }
+
+/** True when a service worker controls this page. */
+export function serviceWorkerControlled(): boolean {
+	return Boolean(
+		(
+			globalThis as {
+				readonly navigator?: { readonly serviceWorker?: { readonly controller?: unknown } };
+			}
+		).navigator?.serviceWorker?.controller,
+	);
+}

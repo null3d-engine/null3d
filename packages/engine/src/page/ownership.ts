@@ -11,6 +11,7 @@
 // So the page also ends every parked worker when it goes away, and when the browser refuses the
 // memory of a new engine.
 
+import { addPageListener, observeMutations, removePageListener } from '../host/services/dom';
 import { setTimeout } from '../host/services/timers';
 import type { HostAbortSignalLike } from '../host/types';
 import { abortable } from './abortable';
@@ -134,7 +135,7 @@ export function canvasHold(canvas: HTMLCanvasElement): CanvasHold {
 /** The canvases whose parked workers stay while each canvas is in the document. */
 const parkedCanvases = new Set<HTMLCanvasElement>();
 /** Watches the document for parked canvases that leave it, while any is parked. */
-let removals: MutationObserver | undefined;
+let removals: (() => void) | undefined;
 
 /** Stops a parked worker for good, `when` something happened: no engine draws on its canvas again. */
 function endParked(canvas: HTMLCanvasElement, hold: CanvasHold, when: string): void {
@@ -170,9 +171,9 @@ const endParkedAsPageLeaves = () => endParkedWorkers('when the page went away');
 
 /** Stops watching for parked canvases that leave the document, and for the page leaving. */
 function stopWatching(): void {
-	removals?.disconnect();
+	removals?.();
 	removals = undefined;
-	globalThis.removeEventListener?.('pagehide', endParkedAsPageLeaves);
+	removePageListener('pagehide', endParkedAsPageLeaves);
 }
 
 /**
@@ -196,11 +197,8 @@ export function parkWorker(
 		endParked(canvas, hold, 'when the canvas left the page');
 		return;
 	}
-	if (!removals && typeof MutationObserver === 'function') {
-		removals = new MutationObserver(checkRemovals);
-		removals.observe(document, { childList: true, subtree: true });
-	}
-	globalThis.addEventListener?.('pagehide', endParkedAsPageLeaves);
+	if (!removals) removals = observeMutations(checkRemovals);
+	addPageListener('pagehide', endParkedAsPageLeaves);
 }
 
 /** Takes the parked drawing worker of a canvas for a new engine, if one waits. */

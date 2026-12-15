@@ -4,6 +4,8 @@ import {
 	importMetaUrl as nativeImportMetaUrl,
 	isUrl as nativeIsUrl,
 	locationHref as nativeLocationHref,
+	locationSearch as nativeLocationSearch,
+	pageOrigin as nativePageOrigin,
 	urlSearchParams as nativeSearchParams,
 	url as nativeUrl,
 } from './url.native.ts';
@@ -11,6 +13,8 @@ import {
 	importMetaUrl as webImportMetaUrl,
 	isUrl as webIsUrl,
 	locationHref as webLocationHref,
+	locationSearch as webLocationSearch,
+	pageOrigin as webPageOrigin,
 	urlSearchParams as webSearchParams,
 	url as webUrl,
 } from './url.ts';
@@ -44,6 +48,40 @@ afterEach(() => {
 });
 
 describe('url host service', () => {
+	test('reads location search and page origin', () => {
+		const globals = globalThis as unknown as Record<string, unknown>;
+		const savedLocation = Object.getOwnPropertyDescriptor(globals, 'location');
+		const savedOrigin = Object.getOwnPropertyDescriptor(globals, 'origin');
+		try {
+			Object.defineProperty(globals, 'location', {
+				value: { search: '?gpu=webgl2', href: 'https://example.com/app/?gpu=webgl2' },
+				writable: true,
+				configurable: true,
+			});
+			Object.defineProperty(globals, 'origin', {
+				value: 'https://example.com',
+				writable: true,
+				configurable: true,
+			});
+			expect(webLocationSearch()).toBe('?gpu=webgl2');
+			expect(nativeLocationSearch()).toBe('?gpu=webgl2');
+			expect(webPageOrigin()).toBe('https://example.com');
+			expect(nativePageOrigin()).toBe('https://example.com');
+			Reflect.deleteProperty(globals, 'origin');
+			withHooks(
+				{ deviceFacts: () => ({ locationHref: 'https://appassets.androidplatform.net/a?x=1#h' }) },
+				() => {
+					expect(nativePageOrigin()).toBe('https://appassets.androidplatform.net');
+				},
+			);
+		} finally {
+			if (savedLocation === undefined) Reflect.deleteProperty(globals, 'location');
+			else Object.defineProperty(globals, 'location', savedLocation);
+			if (savedOrigin === undefined) Reflect.deleteProperty(globals, 'origin');
+			else Object.defineProperty(globals, 'origin', savedOrigin);
+		}
+	});
+
 	test('parses with the browser URL on the web side', () => {
 		expect(webUrl('a b', 'https://example.com/dir/page').href).toBe(
 			'https://example.com/dir/a%20b',

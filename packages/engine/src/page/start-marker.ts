@@ -6,13 +6,9 @@
 // Storage that cannot be read or written counts as a normal start. Each note names the page load
 // that wrote it, so the engines of one page never count each other's starts as crashes.
 
+import { addPageListener, removePageListener } from '../host/services/dom';
 import { localStorage as hostLocalStorage } from '../host/services/storage';
-import {
-	clearTimeout,
-	now as hostNow,
-	timeOrigin as hostTimeOrigin,
-	setTimeout,
-} from '../host/services/timers';
+import { clearTimeout, timeOrigin as hostTimeOrigin, setTimeout } from '../host/services/timers';
 import type { Tier } from '../shared/tier';
 
 /** How long the engine draws after its first frame before the page removes the note. */
@@ -114,7 +110,7 @@ export class StartMarker {
 		} catch {
 			// A start without its note still runs; only a crash during it goes unnoticed.
 		}
-		globalThis.addEventListener?.('pagehide', this.onPageHide);
+		addPageListener('pagehide', this.onPageHide);
 	}
 
 	/**
@@ -135,7 +131,7 @@ export class StartMarker {
 		if (this.ended) return;
 		this.ended = true;
 		clearTimeout(this.timer);
-		globalThis.removeEventListener?.('pagehide', this.onPageHide);
+		removePageListener('pagehide', this.onPageHide);
 		try {
 			const note = parseNote(this.storage?.getItem(this.key) ?? null);
 			if (note?.page === this.page) this.storage?.removeItem(this.key);

@@ -41,3 +41,20 @@ export function isUrl(value: unknown): value is URL {
 export function importMetaUrl(): string {
 	return moduleAddress() ?? import.meta.url;
 }
+
+/** The page address's search text, including the leading question mark, or empty. */
+export function locationSearch(): string {
+	const search = (globalThis as { location?: { search?: unknown } }).location?.search;
+	if (typeof search === 'string') return search;
+	const href = locationHref();
+	const start = href.indexOf('?');
+	if (start < 0) return '';
+	const hash = href.indexOf('#', start);
+	return href.slice(start, hash < 0 ? undefined : hash);
+}
+
+/** The page origin as the context reports it, or undefined where it reports none. */
+export function pageOrigin(): string | undefined {
+	const origin = (globalThis as { origin?: unknown }).origin;
+	return typeof origin === 'string' ? origin : undefined;
+}

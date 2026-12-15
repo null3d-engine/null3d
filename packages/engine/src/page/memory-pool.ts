@@ -2,6 +2,7 @@
 // page starts. Safari gives each of the first 8 WebAssembly memories of a page a large range of
 // address space, and refuses a new memory while a dropped one still holds its range, for as long
 // as the page keeps asking. An engine that takes a kept memory asks the browser for none (D-98).
+import { addPageListener } from '../host/services/dom';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import { MemoryViews, memoryBytes } from '../shared/memory-views';
 
@@ -51,7 +52,7 @@ function drop(entry: Kept): void {
 export function keepMemory(memory: WebAssembly.Memory, key: MemoryKey, keepMs = KEEP_MS): void {
 	const kept = pool();
 	if (kept.some((entry) => entry.memory === memory)) return;
-	globalThis.addEventListener?.('pagehide', releaseMemories);
+	addPageListener('pagehide', releaseMemories);
 	const entry: Kept = { ...key, memory, timer: setTimeout(() => drop(entry), keepMs) };
 	kept.push(entry);
 	while (kept.length > POOL_SIZE) drop(kept[0] as Kept);

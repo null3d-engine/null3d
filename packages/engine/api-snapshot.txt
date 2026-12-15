@@ -3711,6 +3711,7 @@ export declare function devicePixelRatio(): number;
 export declare function hardwareConcurrency(): number;
 export declare function mediaQuery(query: string): HostMediaQueryListLike;
 export declare function screenMinEdge(): number;
+export declare function serviceWorkerControlled(): boolean;
 export declare function userAgent(): string;
 
 // Entry point @null3d/engine/host/services/images
@@ -3779,6 +3780,8 @@ export declare function assetUrl(address: string): URL;
 export declare function importMetaUrl(): string;
 export declare function isUrl(value: unknown): value is URL;
 export declare function locationHref(): string;
+export declare function locationSearch(): string;
+export declare function pageOrigin(): string | undefined;
 export declare function url(input: URL | string, base?: URL | string): URL;
 export declare function urlSearchParams(init?: SearchParamsInit): URLSearchParams;
 
