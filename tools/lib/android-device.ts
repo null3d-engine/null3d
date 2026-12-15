@@ -57,6 +57,7 @@ export interface AndroidEvidence {
 	readonly result: string;
 	readonly log: string;
 	readonly maxDrawMs?: number;
+	readonly maxDrawReason?: string;
 }
 
 /** Writes one evidence record under the repository, when an --evidence path was given. */
