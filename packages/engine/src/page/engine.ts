@@ -24,6 +24,7 @@ import { isNativeHost } from '../host/native-hooks.ts';
 import { logError, logWarn } from '../host/services/log';
 import { createAbortController, fetch as hostFetch } from '../host/services/network';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
+import { sketchWorker as createSketchWorker } from '../host/services/sketch-worker';
 import {
 	clearInterval,
 	clearTimeout,
@@ -36,7 +37,6 @@ import {
 import { url as hostUrl, locationHref } from '../host/services/url';
 import {
 	renderWorker as createRenderWorker,
-	sketchWorker as createSketchWorker,
 	gltfWorker,
 	jobWorker,
 	panoramaWorker,
