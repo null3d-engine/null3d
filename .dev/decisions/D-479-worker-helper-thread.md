@@ -119,3 +119,39 @@ native host has test-only replay-profile hooks and a `--live` headless macOS run
 test covers the profile hooks or the `--live` path; the recorded steady logs are their evidence.
 The Creek note records the test statements, results and evidence. Shipped defaults, the web build
 and its sizes do not change. A phone run of the same tests remains open.
+
+## Amendment: native Rust replay
+
+Native hosts now replay draw lists in Rust through the session in `crates/null3d-replay`, chosen by
+the native WebGPU adapter under the D-02 amendment. The TypeScript replay path stays available as a
+parity and rollback switch. On the same host-GPU emulator and macOS headless host, under the same
+Low preset at 960 x 540 with indirect draws, the native replay removes the TypeScript replay cost
+that the steady profile above found:
+
+| Run | Frames in window | Presented fps | CPU median | Replay phase median |
+| --- | ---: | ---: | ---: | ---: |
+| Emulator, TypeScript baseline (`live-steady-frames.json`) | 8 in 11.087 s | 0.642 | 1622.496 ms | 1621.014 ms |
+| Emulator, TypeScript replay on the final build | 6 in 10.909 s | 0.575 | 1986.585 ms | 1984.756 ms |
+| Emulator, native Rust replay on the final build | 591 in 10.001 s | 59.102 | 2.547 ms | 2.002 ms |
+| macOS host, TypeScript baseline (`live-steady-frames.json`) | 3 in 11.443 s | 0.265 | 3634.494 ms | 3630.954 ms |
+| macOS host, native Rust replay on the final build | 226 in 10.001 s | 22.458 | 2.074 ms | 1.392 ms |
+
+The final measurements used source commit `d76c7a736d1aeb3af1065a84d146e2ed37691740`, APK
+SHA-256 `92e27f487968b6b5d044f692d80702ab81092fada6f1ca24bc83a36453033d9b` and macOS host binary
+SHA-256 `53bcff99c038cbf74bcee0b3a32a23dd4d553bd4de3dba7ff4a9a22c52c6e2d0`. The host ran under
+varying machine load, so frame rates differ between runs more than CPU medians do. Steady draw-call
+and triangle medians differ by under one percent between the native and TypeScript runs because the
+windows sample different animation frames: 774 draws and 504,736 triangles for native against 778
+draws and 506,297 triangles for TypeScript on the emulator.
+
+For picture parity on the emulator at hold 1 s, frame 61, the native Rust replay picture is
+byte-identical to the TypeScript replay picture and to the accepted emulator picture
+`live-emulator-low.png`: PNG SHA-256
+`99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d` and RGBA SHA-256
+`5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c`. Both pass the judge against
+`reference-chrome-live.png` with 0.001% of pixels past the threshold, mean 0.441, max 62 and no tile
+past its limits; native against TypeScript differs in 0.000% of pixels. The capture and steady logs
+hold no application or validation errors. The pictures, comparison output, structured results and
+logs are in `bench/native-h2/creek-frame/results/live-native-replay.json`,
+`live-native-replay-compare.txt`, `live-native-replay-low.png`, `live-native-replay-steady-log.txt`,
+`live-ts-replay-steady-log.txt` and `live-native-replay-mac-steady-log.txt`.
