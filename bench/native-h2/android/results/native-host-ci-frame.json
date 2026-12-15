@@ -1,13 +1,15 @@
 {
-	"commit": "7af8d6c5d7e005693614ae56a861b927b1619386",
+	"commit": "0386e999866ad2841f527efb1fd0492583efdd90",
 	"dirty": false,
 	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
-	"apkBytes": 149927925,
-	"apkSha256": "bcda43f2f6222037e58e281a36f896fcfa11653ed7e5a1a8461bc68d03f9fb78",
+	"apkBytes": 149927769,
+	"apkSha256": "3c7251ee8f39cce7060924ac05a1cec9224e5b53885b1822001925ca6ea56b87",
 	"serial": "emulator-5554",
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 17:21:23.055 18841 18866 I Null3DCi: NULL3D_CI_FRAME_OK ms=70180",
-	"log": "--------- beginning of main\n12-15 17:20:12.388 18841 18841 I Null3DCi: NULL3D_CI_START width=320 height=180\n12-15 17:20:12.875 18841 18866 I Null3DCi: NULL3D_CI_RUN_START\n12-15 17:21:23.052 18841 18870 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu\n12-15 17:21:23.055 18841 18866 I Null3DCi: NULL3D_CI_FRAME_OK ms=70180"
+	"result": "12-15 17:39:11.014 22601 22624 I Null3DCi: NULL3D_CI_FRAME_OK ms=45421",
+	"log": "--------- beginning of main\n12-15 17:38:25.131 22601 22601 I Null3DCi: NULL3D_CI_START width=320 height=180\n12-15 17:38:25.593 22601 22624 I Null3DCi: NULL3D_CI_RUN_START\n12-15 17:39:11.011 22601 22631 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu\n12-15 17:39:11.014 22601 22624 I Null3DCi: NULL3D_CI_FRAME_OK ms=45421",
+	"maxDrawMs": 120000,
+	"maxDrawReason": "SwiftShader software pipeline compile on the emulator takes 44-70 s; the default 60 s limit is intermittent"
 }
