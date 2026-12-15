@@ -1,13 +1,13 @@
 {
-	"commit": "f6c03f1ef5653ecf7707c321eaf16a3fc9526925",
+	"commit": "652f692f757d227434a17464d4debbcca94d524c",
 	"dirty": false,
 	"apk": "platforms/android/app/build/outputs/apk/debug/app-debug.apk",
-	"apkBytes": 63650061,
-	"apkSha256": "815bff5cbae298d874bcf110f68727bdb9fbb1e4269695349eeada9e7ec573f3",
+	"apkBytes": 63766685,
+	"apkSha256": "88c2107f57336d0fe6fc26f486847871a7da5f99c833cb698e1e5d2f2d5a8afb",
 	"serial": "emulator-5554",
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 13:05:11.369  9135  9158 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400",
-	"log": "--------- beginning of main\n12-15 13:05:10.390  9135  9135 I Null3DSmoke: NULL3D_ANDROID_SMOKE_START\n12-15 13:05:10.860  9135  9158 I null3d  : configureSurface: no Android native window is attached\n12-15 13:05:10.860  9135  9158 I null3d  : configureSurface: surface width and height must be positive\n12-15 13:05:10.860  9135  9158 I null3d  : configureSurface: no Android native window is attached\n12-15 13:05:10.867  9135  9162 I null3d  : [info] Android smoke hooks ok\n12-15 13:05:11.214  9135  9158 I null3d  : configureSurface: the Android surface cannot be configured while paused\n12-15 13:05:11.261  9135  9158 I null3d  : configureSurface: no Android native window is attached\n12-15 13:05:11.369  9135  9158 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400"
+	"result": "12-15 16:45:02.510 14959 14981 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400",
+	"log": "--------- beginning of main\n12-15 16:45:01.003 14959 14959 I Null3DSmoke: NULL3D_ANDROID_SMOKE_START\n12-15 16:45:01.886 14959 14981 I null3d  : configureSurface: no Android native window is attached\n12-15 16:45:01.886 14959 14981 I null3d  : configureSurface: surface width and height must be positive\n12-15 16:45:01.886 14959 14981 I null3d  : configureSurface: no Android native window is attached\n12-15 16:45:01.913 14959 14985 I null3d  : [info] Android smoke hooks ok\n12-15 16:45:02.313 14959 14981 I null3d  : configureSurface: the Android surface cannot be configured while paused\n12-15 16:45:02.367 14959 14981 I null3d  : configureSurface: no Android native window is attached\n12-15 16:45:02.510 14959 14981 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400"
 }
