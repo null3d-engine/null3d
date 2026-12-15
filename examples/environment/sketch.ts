@@ -7,6 +7,7 @@
 // can change every frame. A reflection pass draws the spheres and the background mirrored across
 // the floor, and the floor's custom material lights that picture as its reflection.
 import { defineSketch, type Environment } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { sampleUrl } from '../lib/samples';
@@ -54,7 +55,8 @@ export default defineSketch(async (ctx) => {
 				studio = loaded;
 			},
 			(error: unknown) => {
-				console.warn(
+				log(
+					'warn',
 					'environment: the studio map is unavailable, so its step shows the sunset',
 					error,
 				);

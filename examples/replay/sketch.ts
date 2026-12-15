@@ -7,6 +7,7 @@
 // own scenery, and the orbs' slow pulse is drawing only.
 import type { Vec3 } from '@null3d/engine';
 import { defineSketch, EngineError, quat, vec3 } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
 import { buildCourt } from './court';
 import { ORBS, startRun } from './sim';
 import { BEFORE, BETWEEN, CAUGHT, NOW, VIEW_NUMBERS } from './view';
@@ -27,7 +28,7 @@ export default defineSketch(async (ctx) => {
 	if (ctx.engine.held) await fill();
 	else
 		fill().catch((error: unknown) => {
-			if (!(error instanceof EngineError && error.code === 'E1420')) console.error(error);
+			if (!(error instanceof EngineError && error.code === 'E1420')) log('error', error);
 		});
 	scene.setFog({ color: '#3d3242', density: 0.018, heightFalloff: 0.35, sunGlow: 1 });
 	post.set({ bloom: { intensity: 0.35, threshold: 1 }, ao: { radius: 0.5 }, vignette: {} });

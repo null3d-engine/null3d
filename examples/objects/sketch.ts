@@ -7,6 +7,7 @@
 // room environment gives the metals something to reflect. The Look button draws the whole stage
 // with one material instead, which keeps every shape and every crate's place.
 import { defineSketch, math } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { interact } from '../lib/interact';
 
 const CRATES = 6;
@@ -21,7 +22,7 @@ const SIZE = 64;
 /** The studio's dark gray, for the background and the fog that hides the stage's edge. */
 const STUDIO = '#15171c';
 /** The image tests' address, `?look=one`, starts on the one material that sets the stage. */
-const ONE_MATERIAL = new URL(import.meta.url).searchParams.get('look') === 'one';
+const ONE_MATERIAL = hostUrl(importMetaUrl()).searchParams.get('look') === 'one';
 
 export default defineSketch<{ look?: string }>(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, post, time, page } = ctx;

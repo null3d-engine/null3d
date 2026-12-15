@@ -13,6 +13,7 @@
 // HUD's Traffic buttons change how busy the lanes are, and the Quality buttons change the preset.
 // The stats overlay starts collapsed to its frame rate, as every demo's does.
 import { defineSketch, type GradingSettings, vec3 } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createLensKit } from '../../addons/lens-kit/index';
 import { createRain, createSplashes, createSteam } from '../../addons/weather/index';
 import {
@@ -35,6 +36,9 @@ import { createReflection } from './reflection';
 import { createRoamers } from './roamers';
 import { createSkywaySound } from './sound';
 import { CAR_LOOK, CARS, createTraffic } from './traffic';
+
+/** The sketch address's switches. */
+const params = hostUrl(importMetaUrl()).searchParams;
 
 /** The camera's vertical field of view in degrees. */
 const FOV = 58;
@@ -163,7 +167,7 @@ export default defineSketch(async (ctx) => {
 	const stage = createMoods(ctx, sun, skyLight, () => assets.builtinEnvironment('room'), {
 		heading: HEADING,
 		fogDensity: FOG_DENSITY,
-		backgroundFog: Number(new URL(import.meta.url).searchParams.get('background-fog')) || 0,
+		backgroundFog: Number(params.get('background-fog')) || 0,
 		cloudCoverage: 0.45,
 		backdrop: [0.01, 0.012, 0.02],
 		volumetric: FOG_LIT,
@@ -175,7 +179,6 @@ export default defineSketch(async (ctx) => {
 		// The city's glow and the rain hide all but the brightest stars.
 		starScale: 0.12,
 	});
-	const params = new URL(import.meta.url).searchParams;
 	const start = params.get('mood');
 	// A held frame has no buttons, so its address may ask for the storm as well as the hour.
 	const storm = params.has('storm');
@@ -307,9 +310,9 @@ export default defineSketch(async (ctx) => {
 			sky: true,
 			// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
 			// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
-			fog: new URL(import.meta.url).searchParams.get('fog') === 'on',
+			fog: params.get('fog') === 'on',
 			// The shafts light the fog, so they start off with it; `?shafts=on` starts them on.
-			shafts: new URL(import.meta.url).searchParams.get('shafts') === 'on',
+			shafts: params.get('shafts') === 'on',
 			rain: true,
 			storm,
 			ao: true,

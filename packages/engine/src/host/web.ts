@@ -20,7 +20,7 @@ import {
 	setTimeout,
 } from './services/timers.ts';
 import { createWebUiService } from './services/ui.ts';
-import { locationHref, url } from './services/url.ts';
+import { importMetaUrl, locationHref, url } from './services/url.ts';
 import { createWebViewService } from './services/view.ts';
 import type {
 	Host,
@@ -166,9 +166,7 @@ export function createWebHost(): Host {
 						init as unknown as ConstructorParameters<typeof URLSearchParams>[0],
 					);
 		},
-		importMetaUrl(): string {
-			return import.meta.url;
-		},
+		importMetaUrl,
 		async readAsset(address: string | URL): Promise<ArrayBuffer> {
 			const href = String(address);
 			const response = await globalThis.fetch(href);

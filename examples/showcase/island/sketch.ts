@@ -15,6 +15,8 @@
 // the trees, the town's models and the people in a later residency group, with progressive first
 // maps: the first frame does not wait for them, and their textures upload behind the first view's.
 import { defineSketch } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import type { Wind } from '@null3d/wind';
 import {
 	type CameraBounds,
@@ -324,7 +326,7 @@ function hexOf(hex: string): [number, number, number] {
 	return [((value >> 16) & 0xff) / 255, ((value >> 8) & 0xff) / 255, (value & 0xff) / 255];
 }
 
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 
 /**
  * The load options of the live page's models: a later residency group, whose textures upload after
@@ -541,7 +543,8 @@ export default defineSketch(
 		// is the same either way. A held frame waits for them, so it never catches a placeholder.
 		const life = grownFirst
 			? await loadLifeModels(ctx).catch((error) => {
-					console.warn(
+					log(
+						'warn',
 						'island: the people and vehicle models are unavailable, so the placeholders stand',
 						error,
 					);
@@ -575,14 +578,16 @@ export default defineSketch(
 						sound.setTraffic(traffic);
 						previous.destroy();
 					} catch (error) {
-						console.warn(
+						log(
+							'warn',
 							'island: the people and vehicle models could not stand, so the placeholders stay',
 							error,
 						);
 					}
 				},
 				(error: unknown) =>
-					console.warn(
+					log(
+						'warn',
 						'island: the people and vehicle models are unavailable, so the placeholders stay',
 						error,
 					),
@@ -624,7 +629,7 @@ export default defineSketch(
 						trees = grown;
 						sound.setWind(grown.wind);
 					},
-					(error: unknown) => console.error(error),
+					(error: unknown) => log('error', error),
 				)
 				.then(landed);
 			void settleTown().then(landed, landed);

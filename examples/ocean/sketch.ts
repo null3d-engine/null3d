@@ -2,12 +2,13 @@
 // by one surface material. The camera circles above the swell, so the long waves, the chop that the
 // transform adds and the sky's mirror in the slopes all move through the picture.
 import { defineSketch, timeOfDay } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createOcean } from '@null3d/water';
 import { interact } from '../lib/interact';
 
 // A cost page spells one change at a time on the sketch's address: ?still holds the camera at one
 // point of its circle, so a pair of pages can price what a moving view draws.
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 const STILL = params.has('still');
 
 export default defineSketch(async (ctx) => {

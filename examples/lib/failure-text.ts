@@ -1,6 +1,7 @@
 // The words that a failed demo shows. A device that ran out of GPU memory gets one plain sentence
 // and a retry at low quality, rather than the engine's message about whichever WebGPU call happened
 // to fail after the browser took the device away.
+import { url as hostUrl } from '@null3d/engine/host/services/url';
 
 /** The words that WebKit throws when the GPU device is already gone. */
 const GPU_LOSS_TEXT =
@@ -29,7 +30,7 @@ export function friendlyFailure(error: unknown): DemoFailure {
 
 /** The page's address with the lowest preset, for a retry after a GPU memory failure. */
 export function lowQualityHref(href: string): string {
-	const url = new URL(href);
+	const url = hostUrl(href);
 	url.searchParams.set('preset', 'low');
 	return url.toString();
 }

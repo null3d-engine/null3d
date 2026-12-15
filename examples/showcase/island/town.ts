@@ -13,6 +13,7 @@ import {
 	type SketchContext,
 	type Texture,
 } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
@@ -3711,21 +3712,23 @@ async function settleLandmarks(
 	// The two model files load together. Either may fail without losing the other's models.
 	const [models, houseModels, props] = await Promise.all([
 		loadLandmarks(ctx, load).catch((error) => {
-			console.warn(
+			log(
+				'warn',
 				'island: the landmark models are unavailable, so the code-built landmarks stand',
 				error,
 			);
 			return undefined;
 		}),
 		loadHouses(ctx, load).catch((error) => {
-			console.warn(
+			log(
+				'warn',
 				'island: the house models are unavailable, so the code-built houses stand',
 				error,
 			);
 			return undefined;
 		}),
 		loadProps(ctx, load).catch((error) => {
-			console.warn('island: the prop models are unavailable, so the code-built props stand', error);
+			log('warn', 'island: the prop models are unavailable, so the code-built props stand', error);
 			return undefined;
 		}),
 	]);
@@ -3753,10 +3756,7 @@ async function settleLandmarks(
 			return true;
 		} catch (error) {
 			for (const batch of placed.splice(before)) batch.destroy();
-			console.warn(
-				`island: the ${what} model could not stand, so its code-built form stays`,
-				error,
-			);
+			log('warn', `island: the ${what} model could not stand, so its code-built form stays`, error);
 			return false;
 		}
 	};
@@ -3819,7 +3819,8 @@ async function settleLandmarks(
 				}
 				for (const batch of kit.houses.byKind[kind] ?? []) batch.destroy();
 			} catch (error) {
-				console.warn(
+				log(
+					'warn',
 					`island: the ${model.form} house model could not stand, so its code-built form stays`,
 					error,
 				);
@@ -3833,7 +3834,7 @@ async function settleLandmarks(
 			try {
 				replaceBatch(ctx, kitBatch, standings);
 			} catch (error) {
-				console.warn('island: a prop model could not stand, so its code-built form stays', error);
+				log('warn', 'island: a prop model could not stand, so its code-built form stays', error);
 			}
 		};
 		// A stone's origin is its base; the code-built boulder's origin lay 0.9 m above it.
@@ -3847,7 +3848,7 @@ async function settleLandmarks(
 			replaceWithForms(ctx, props.rocks, kit.props.stones, { ...stone, castShadows: false });
 			replaceWithForms(ctx, props.rocks, kit.props.coast, { ...stone, castShadows: true });
 		} catch (error) {
-			console.warn('island: a stone model could not stand, so its code-built stones stay', error);
+			log('warn', 'island: a stone model could not stand, so its code-built stones stay', error);
 		}
 		const yachts: ModelStanding[] = props.yacht
 			? [{ model: props.yacht, options: { castShadows: false } }]

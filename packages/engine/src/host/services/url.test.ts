@@ -1,9 +1,21 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { locationHref as nativeLocationHref, url as nativeUrl } from './url.native.ts';
-import { locationHref as webLocationHref, url as webUrl } from './url.ts';
+import { setModuleAddress } from '../module-address.ts';
+import {
+	importMetaUrl as nativeImportMetaUrl,
+	locationHref as nativeLocationHref,
+	url as nativeUrl,
+} from './url.native.ts';
+import {
+	importMetaUrl as webImportMetaUrl,
+	locationHref as webLocationHref,
+	url as webUrl,
+} from './url.ts';
 
 const GLOBALS = globalThis as unknown as Record<string, unknown>;
 const PREVIOUS_HOST = GLOBALS.__null3dHost;
+const PREVIOUS_START_OPTIONS = GLOBALS.__null3dStartOptions;
+const PREVIOUS_IMPORT_META_URL = GLOBALS.__null3dImportMetaUrl;
+const PREVIOUS_MODULE_URL = GLOBALS.__null3dModuleUrl;
 
 function withHooks<T>(hooks: unknown, run: () => T): T {
 	GLOBALS.__null3dHost = hooks;
@@ -18,6 +30,13 @@ function withHooks<T>(hooks: unknown, run: () => T): T {
 afterEach(() => {
 	if (PREVIOUS_HOST === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
 	else GLOBALS.__null3dHost = PREVIOUS_HOST;
+	if (PREVIOUS_START_OPTIONS === undefined) Reflect.deleteProperty(GLOBALS, '__null3dStartOptions');
+	else GLOBALS.__null3dStartOptions = PREVIOUS_START_OPTIONS;
+	if (PREVIOUS_IMPORT_META_URL === undefined)
+		Reflect.deleteProperty(GLOBALS, '__null3dImportMetaUrl');
+	else GLOBALS.__null3dImportMetaUrl = PREVIOUS_IMPORT_META_URL;
+	if (PREVIOUS_MODULE_URL === undefined) Reflect.deleteProperty(GLOBALS, '__null3dModuleUrl');
+	else GLOBALS.__null3dModuleUrl = PREVIOUS_MODULE_URL;
 });
 
 describe('url host service', () => {
@@ -28,10 +47,24 @@ describe('url host service', () => {
 		expect(webUrl('https://example.com/a').hostname).toBe('example.com');
 		expect(() => webUrl('https://example.com:bad/p')).toThrow(TypeError);
 		expect(typeof webLocationHref()).toBe('string');
+		expect(typeof webImportMetaUrl()).toBe('string');
+	});
+
+	test('uses the published sketch address when one is set', () => {
+		const globals = globalThis as unknown as Record<string, unknown>;
+		try {
+			setModuleAddress('https://example.com/sketch.js?mood=Night');
+			expect(webImportMetaUrl()).toBe('https://example.com/sketch.js?mood=Night');
+			setModuleAddress('https://example.com/other.js?grown');
+			expect(nativeImportMetaUrl()).toBe('https://example.com/other.js?grown');
+		} finally {
+			delete globals.__null3dModuleUrl;
+		}
 	});
 
 	test('parses and reads the app address from native hooks', () => {
 		const facts = { locationHref: 'https://appassets.androidplatform.net/app/index.html' };
+		const globals = globalThis as unknown as Record<string, unknown>;
 		withHooks(
 			{
 				deviceFacts: () => facts,
@@ -43,6 +76,17 @@ describe('url host service', () => {
 				expect(nativeUrl('https://example.com/a').hostname).toBe('example.com');
 				expect(() => nativeUrl('https://example.com:bad/p')).toThrow(TypeError);
 				expect(nativeLocationHref()).toBe(facts.locationHref);
+				expect(nativeImportMetaUrl()).toBe(facts.locationHref);
+				globals.__null3dImportMetaUrl =
+					'https://appassets.androidplatform.net/sketch.js?mood=Night';
+				expect(nativeImportMetaUrl()).toBe(
+					'https://appassets.androidplatform.net/sketch.js?mood=Night',
+				);
+				delete globals.__null3dImportMetaUrl;
+				globals.__null3dStartOptions = '?mood=Night';
+				expect(nativeImportMetaUrl()).toBe(
+					'https://appassets.androidplatform.net/app/index.html?mood=Night',
+				);
 			},
 		);
 		Reflect.deleteProperty(GLOBALS, '__null3dHost');
