@@ -79,9 +79,9 @@ AndroidPlatform::AndroidPlatform(AAssetManager* assets, JavaVM* vm)
 }
 
 AndroidPlatform::~AndroidPlatform() {
-	SetPointerLockHandler({});
 	{
 		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
+		pointer_lock_handler_ = {};
 		pointer_lock_callbacks_.clear();
 	}
 	decode_pool_.Shutdown();
@@ -428,8 +428,16 @@ void AndroidPlatform::EmitLifecycle(LifecycleEvent event) {
 }
 
 void AndroidPlatform::SetPointerLockHandler(PointerLockRequestHandler handler) {
-	std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
-	pointer_lock_handler_ = std::move(handler);
+	std::unordered_map<uint64_t, PointerLockCallback> pending;
+	{
+		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
+		const bool replaced = static_cast<bool>(pointer_lock_handler_);
+		pointer_lock_handler_ = std::move(handler);
+		if (replaced) pending.swap(pointer_lock_callbacks_);
+	}
+	for (auto& entry : pending) {
+		if (entry.second) entry.second(false, "the pointer capture view changed");
+	}
 }
 
 void AndroidPlatform::FinishPointerLock(
@@ -453,18 +461,38 @@ void AndroidPlatform::RequestPointerLock(
 	}
 	PointerLockRequestHandler handler;
 	uint64_t request_id = 0;
+	bool has_handler = false;
 	{
 		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
 		handler = pointer_lock_handler_;
-		if (!handler) {
-			if (done) done(false, "pointer capture is not available");
-			return;
+		has_handler = static_cast<bool>(handler);
+		if (has_handler) {
+			request_id = next_pointer_lock_request_++;
+			if (request_id == 0) request_id = next_pointer_lock_request_++;
+			pointer_lock_callbacks_[request_id] = std::move(done);
 		}
-		request_id = next_pointer_lock_request_++;
-		if (request_id == 0) request_id = next_pointer_lock_request_++;
-		pointer_lock_callbacks_[request_id] = std::move(done);
 	}
-	handler(locked, unadjusted_movement, request_id);
+	if (!has_handler) {
+		if (done) done(false, "pointer capture is not available");
+		return;
+	}
+	bool delivered = false;
+	try {
+		delivered = handler(locked, unadjusted_movement, request_id);
+	} catch (...) {
+		delivered = false;
+	}
+	if (delivered) return;
+	PointerLockCallback failed;
+	{
+		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
+		auto found = pointer_lock_callbacks_.find(request_id);
+		if (found != pointer_lock_callbacks_.end()) {
+			failed = std::move(found->second);
+			pointer_lock_callbacks_.erase(found);
+		}
+	}
+	if (failed) failed(false, "pointer capture request could not be sent");
 }
 
 void AndroidPlatform::ReadGamepads(std::vector<GamepadReading>* out) {

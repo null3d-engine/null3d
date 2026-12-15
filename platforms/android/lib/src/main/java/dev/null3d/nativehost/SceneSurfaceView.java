@@ -70,8 +70,7 @@ public final class SceneSurfaceView extends SurfaceView
         if (this.host != null) unbindHost();
         this.host = host;
         if (host == null) return;
-        density = getResources().getDisplayMetrics().density;
-        if (!(density > 0f) || !Float.isFinite(density)) density = 1f;
+        density = hostPixelRatio(host);
         input = new SceneInput(host, density);
         final NativeHost bound = host;
         host.setPointerLockHandler(
@@ -157,9 +156,17 @@ public final class SceneSurfaceView extends SurfaceView
         return result;
     }
 
+    private float hostPixelRatio(NativeHost target) {
+        float ratio = target == null ? 0f : target.devicePixelRatio();
+        if (!(ratio > 0f) || !Float.isFinite(ratio)) {
+            ratio = getResources().getDisplayMetrics().density;
+        }
+        return ratio > 0f && Float.isFinite(ratio) ? ratio : 1f;
+    }
+
     private void updateDensity() {
-        final float next = getResources().getDisplayMetrics().density;
-        if (!(next > 0f) || !Float.isFinite(next) || next == density) return;
+        final float next = hostPixelRatio(host);
+        if (next == density) return;
         if (input != null) input.releaseAll();
         density = next;
         if (host != null) input = new SceneInput(host, density);
@@ -233,7 +240,10 @@ public final class SceneSurfaceView extends SurfaceView
         if (!gainFocus) {
             final NativeHost current = host;
             if (input != null) input.releaseAll();
-            if (current != null) releaseCapture(current);
+            if (current != null) {
+                releaseCapture(current);
+                releaseGamepads(current);
+            }
         }
         refreshMetrics();
     }
@@ -304,24 +314,32 @@ public final class SceneSurfaceView extends SurfaceView
     @Override
     public void onPointerCaptureChange(boolean hasCapture) {
         super.onPointerCaptureChange(hasCapture);
-        final boolean wasCaptured = captured;
-        captured = hasCapture;
         final NativeHost current = host;
-        if (current == null) return;
         if (hasCapture) {
-            if (captureRequestPending) {
-                finishPointerLock(current, captureRequestId, true, "");
-                captureRequestPending = false;
-                captureRequestId = -1;
+            if (captured) return;
+            if (!captureRequestPending || current == null) {
+                captured = false;
+                releasePointerCapture();
+                return;
             }
-            return;
-        }
-        if (captureRequestPending) {
-            finishPointerLock(current, captureRequestId, false, "the view refused pointer capture");
+            captured = true;
+            final long requestId = captureRequestId;
             captureRequestPending = false;
             captureRequestId = -1;
+            finishPointerLock(current, requestId, true, "");
+            return;
         }
-        if (wasCaptured) sendPointerLockChange(current, false);
+        final boolean wasCaptured = captured;
+        captured = false;
+        if (captureRequestPending) {
+            final long requestId = captureRequestId;
+            captureRequestPending = false;
+            captureRequestId = -1;
+            if (current != null) {
+                finishPointerLock(current, requestId, false, "the view refused pointer capture");
+            }
+        }
+        if (wasCaptured && current != null) sendPointerLockChange(current, false);
     }
 
     private void handlePointerLockRequest(
@@ -379,21 +397,28 @@ public final class SceneSurfaceView extends SurfaceView
             finishPointerLock(requestedBy, requestId, false, "the view cannot capture the pointer");
             return;
         }
-        main.postDelayed(
-                () -> {
-                    if (host == requestedBy
-                            && captureRequestPending
-                            && captureRequestId == requestId) {
-                        captureRequestPending = false;
-                        captureRequestId = -1;
-                        finishPointerLock(
-                                requestedBy,
-                                requestId,
-                                false,
-                                "the view did not grant pointer capture");
-                    }
-                },
-                1000);
+        final boolean scheduled =
+                main.postDelayed(
+                        () -> {
+                            if (host == requestedBy
+                                    && captureRequestPending
+                                    && captureRequestId == requestId) {
+                                captureRequestPending = false;
+                                captureRequestId = -1;
+                                finishPointerLock(
+                                        requestedBy,
+                                        requestId,
+                                        false,
+                                        "the view did not grant pointer capture");
+                            }
+                        },
+                        1000);
+        if (!scheduled && captureRequestPending && captureRequestId == requestId) {
+            captureRequestPending = false;
+            captureRequestId = -1;
+            finishPointerLock(
+                    requestedBy, requestId, false, "the view could not schedule the request");
+        }
     }
 
     private void releaseCapture(NativeHost current) {
@@ -492,11 +517,31 @@ public final class SceneSurfaceView extends SurfaceView
     }
 
     private void syncConnectedGamepads() {
-        if (host == null || inputManager == null) return;
+        final NativeHost current = host;
+        if (current == null || inputManager == null) return;
+        boolean republished = false;
         for (int deviceId : inputManager.getInputDeviceIds()) {
             if (deviceId < 0) continue;
             final InputDevice device = inputManager.getInputDevice(deviceId);
-            if (isGamepadDevice(device)) attachGamepad(deviceId);
+            if (!isGamepadDevice(device)) continue;
+            if (!gamepadSlots.containsKey(deviceId)) {
+                attachGamepad(deviceId);
+                continue;
+            }
+            final Integer slot = gamepadSlots.get(deviceId);
+            final GamepadState state = gamepadStates.get(deviceId);
+            if (slot == null || state == null) continue;
+            try {
+                current.setGamepad(slot, true, state.buttons, state.axes);
+                republished = true;
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (republished) {
+            try {
+                current.emitGamepadChange();
+            } catch (RuntimeException ignored) {
+            }
         }
     }
 
@@ -717,9 +762,12 @@ public final class SceneSurfaceView extends SurfaceView
 
     private static float gamepadAxis(MotionEvent event, int primary, int fallback) {
         final InputDevice device = event.getDevice();
-        if (device != null && device.getMotionRange(primary) != null) {
-            return event.getAxisValue(primary);
+        if (device != null) {
+            if (device.getMotionRange(primary) != null) return event.getAxisValue(primary);
+            if (device.getMotionRange(fallback) != null) return event.getAxisValue(fallback);
         }
+        final float primaryValue = event.getAxisValue(primary);
+        if (primaryValue != 0f) return primaryValue;
         return event.getAxisValue(fallback);
     }
 

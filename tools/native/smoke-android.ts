@@ -6,8 +6,10 @@
 // surface, pauses and resumes, and runs the platform self check. It logs
 // NULL3D_ANDROID_SMOKE_OK or NULL3D_ANDROID_SMOKE_FAIL to logcat tag Null3DSmoke.
 
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { androidAdb } from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -16,10 +18,23 @@ const PACKAGE = 'dev.null3d.nativehost.smoke';
 const ACTIVITY = `${PACKAGE}/.MainActivity`;
 
 const args = process.argv.slice(2);
-const serialFlag = args.indexOf('--serial');
-const serial = serialFlag !== -1 ? args[serialFlag + 1] : process.env.ANDROID_SERIAL || undefined;
-if (serialFlag !== -1 && !serial) throw new Error('--serial needs a device serial');
+const option = (name: string): string | undefined => {
+	const at = args.indexOf(name);
+	if (at === -1) return undefined;
+	const value = args[at + 1];
+	if (value === undefined) throw new Error(`${name} needs a value`);
+	return value;
+};
+const serial = option('--serial') ?? process.env.ANDROID_SERIAL;
+if (args.includes('--serial') && !serial) throw new Error('--serial needs a device serial');
+const evidenceOption = option('--evidence');
 if (!existsSync(APK)) throw new Error(`missing ${APK}; run bun tools/native/build-android-lib.ts`);
+const apkBytes = readFileSync(APK);
+const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+const git = (...gitArgs: string[]) =>
+	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
+const sourceCommit = git('rev-parse', 'HEAD');
+const sourceDirty = git('status', '--porcelain', '--untracked-files=no').length > 0;
 
 const device = androidAdb(serial);
 const { adb, shell } = device;
@@ -29,6 +44,7 @@ const apiLevel = Number(shell('getprop ro.build.version.sdk').trim());
 const pageSize = Number(shell('getconf PAGESIZE').trim());
 console.log(`android: ${apiLevel}`);
 console.log(`page size: ${pageSize} bytes`);
+const model = shell('getprop ro.product.model').trim();
 if (!(apiLevel >= 29)) throw new Error(`the device API level ${apiLevel} is older than 29`);
 if (pageSize !== 16384 && !args.includes('--allow-other-page-sizes')) {
 	throw new Error(
@@ -56,7 +72,27 @@ for (let waited = 0; waited <= 60000; waited += 500) {
 	}
 	const ok = logs.split('\n').find((line) => line.includes('NULL3D_ANDROID_SMOKE_OK'));
 	if (ok) {
-		console.log(ok.trim());
+		const result = ok.trim();
+		console.log(result);
+		if (evidenceOption !== undefined) {
+			const target = isAbsolute(evidenceOption) ? evidenceOption : resolve(ROOT, evidenceOption);
+			mkdirSync(dirname(target), { recursive: true });
+			const evidence = {
+				commit: sourceCommit,
+				dirty: sourceDirty,
+				apk: relative(ROOT, APK),
+				apkBytes: apkBytes.length,
+				apkSha256,
+				serial: device.serial ?? null,
+				model,
+				apiLevel,
+				pageSize,
+				result,
+				log: logs.trimEnd(),
+			};
+			writeFileSync(target, `${JSON.stringify(evidence, null, '\t')}\n`);
+			console.log(`evidence: ${relative(ROOT, target)}`);
+		}
 		process.exit(0);
 	}
 }

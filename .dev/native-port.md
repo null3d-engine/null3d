@@ -360,8 +360,9 @@ the NDK host toolchain for the default `libc++_shared.so` path. The decoder buil
 decoder tool, with its Basis definitions and arm64 floating-point contraction setting.
 
 `bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
-`NULL3D_ANDROID_SMOKE_OK` in logcat. It requires Android 10 or later and, by default, a 16 KB page
-device; `--allow-other-page-sizes` permits another page size. The app starts an engine through the
+`NULL3D_ANDROID_SMOKE_OK` in logcat. `--evidence <path>` writes a JSON record with the source commit,
+APK SHA-256 and size, device facts and filtered logcat. It requires Android 10 or later and, by
+default, a 16 KB page device; `--allow-other-page-sizes` permits another page size. The app starts an engine through the
 JNI layer and the Android platform. It checks text with BMP, supplementary and zero code units in
 both source and errors. It reads assets as whole files and byte ranges, rejects parent paths and
 negative ranges, configures transparent and opaque surfaces, and releases the surface directly and
@@ -376,12 +377,14 @@ metrics, forwards activity and window-focus lifecycle events, routes scene-owned
 wheel and key events through `SceneInput`, tracks gamepads from `InputDeviceListener` and their
 motion and key events, and settles pointer capture requests on the UI thread. It forwards
 pressed key releases and pointer releases on pause and focus loss, and refuses unadjusted
-movement. The smoke checks drive the view's touches, pointer lock and exit, view pause and
-resume, and a gamepad key, while direct `SceneInput` records cover multi-pointer splits,
-historical samples, cancel, hover, scroll, key repeat and release, and captured movement.
-The view refreshes density and insets on configuration and inset changes, the smoke test
-restarts the script context through JNI and rejects the old scene token, and host pause and
-resume keep the hidden state in step.
+movement. The smoke checks drive the view's touches, pointer lock and exit, late capture release,
+wheel and captured relative motion, view metrics with a device pixel ratio override, view pause
+and resume, gamepad keys, axes, focus release and device removal, and layout rotation metrics,
+while direct `SceneInput` records cover multi-pointer splits, historical samples, cancel, hover,
+scroll, key repeat and release, and captured movement. The view refreshes density and insets on
+configuration and inset changes, the smoke test restarts the script context through JNI and
+rejects the old scene token, and host pause and resume keep the hidden state in step. The result of
+the 16 KB emulator run is recorded in `bench/native-h2/android/results/native-host-smoke.json`.
 JVM tests in `:lib` cover key, modifier, button and wheel conversions, and
 `tools/native/android-key-codes.test.ts` checks the Android key map against the shared key
 codes except the F13 to F24 keys that Android does not have.

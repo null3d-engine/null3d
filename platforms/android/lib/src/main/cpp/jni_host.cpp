@@ -50,27 +50,34 @@ struct PointerLockBridge {
 	}
 };
 
-void RequestPointerLockOnJava(
+bool RequestPointerLockOnJava(
 	const std::shared_ptr<PointerLockBridge>& bridge, bool locked, bool unadjusted_movement,
 	uint64_t request_id) {
 	if (!bridge || bridge->vm == nullptr || bridge->handler == nullptr ||
 		bridge->method == nullptr) {
-		return;
+		return false;
 	}
 	JNIEnv* env = nullptr;
 	bool attached = false;
 	if (bridge->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-		if (bridge->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+		if (bridge->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
 		attached = true;
 	}
+	bool delivered = false;
 	if (env != nullptr) {
-		env->CallVoidMethod(
+		const jboolean result = env->CallBooleanMethod(
 			bridge->handler, bridge->method, locked ? JNI_TRUE : JNI_FALSE,
 			unadjusted_movement ? JNI_TRUE : JNI_FALSE,
 			static_cast<jlong>(request_id));
-		if (env->ExceptionCheck()) env->ExceptionClear();
+		if (env->ExceptionCheck()) {
+			env->ExceptionClear();
+			delivered = false;
+		} else {
+			delivered = result == JNI_TRUE;
+		}
 	}
 	if (attached) bridge->vm->DetachCurrentThread();
+	return delivered;
 }
 
 AndroidHost* FromHandle(jlong handle) {
@@ -689,7 +696,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetPointerLockHandler(
 	jclass type = env->GetObjectClass(handler);
 	bridge->method = type == nullptr
 		? nullptr
-		: env->GetMethodID(type, "onPointerLockRequest", "(ZZJ)V");
+		: env->GetMethodID(type, "onPointerLockRequest", "(ZZJ)Z");
 	if (type != nullptr) env->DeleteLocalRef(type);
 	if (bridge->handler == nullptr || bridge->method == nullptr) {
 		if (env->ExceptionCheck()) env->ExceptionClear();
@@ -700,7 +707,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetPointerLockHandler(
 	host->platform.SetPointerLockHandler(
 		[bridge = std::move(bridge)](
 			bool locked, bool unadjusted_movement, uint64_t request_id) {
-			RequestPointerLockOnJava(bridge, locked, unadjusted_movement, request_id);
+			return RequestPointerLockOnJava(
+				bridge, locked, unadjusted_movement, request_id);
 		});
 }
 

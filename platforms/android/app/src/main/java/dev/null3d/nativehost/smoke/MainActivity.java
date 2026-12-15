@@ -78,7 +78,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void runSmoke(Surface surface, int width, int height) {
         NativeHost host = null;
         try {
-            host = new NativeHost(getApplicationContext().getAssets());
+            host = new NativeHost(getApplicationContext().getAssets(), 1.5f);
             checkJniText(host);
             check(!host.configureSurface(width, height, false), "configure succeeded before attach");
             check(!host.attachSurface(null), "attach accepted a null surface");
@@ -138,9 +138,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "__null3dHost.input.observeScene(1, (event) => { __smokeInput.push(event); });\n"
                             + "globalThis.__smokeGamepadChanges = 0;\n"
                             + "__null3dHost.input.observeGamepads(1, () => { __smokeGamepadChanges++; });\n"
+                            + "globalThis.__smokePad0 = () => __null3dHost.input.gamepads()[0];\n"
                             + "globalThis.__smokeCheckHooks = () => {\n"
                             + "  if (__smokeViewEvents.length < 2 || __smokeLifecycle.length !== 1 || "
                             + "__smokeGamepadChanges !== 1 || __smokeInput.length !== 1) return false;\n"
+                            + "  const initialView = __smokeViewEvents[0];\n"
+                            + "  if (initialView.viewToken !== 1 || !(initialView.width > 0) || "
+                            + "!(initialView.height > 0) || Math.abs(initialView.pixelRatio - 1.5) > 0.001 || "
+                            + "initialView.visible !== true) throw new Error('REALVIEWERR ' + JSON.stringify(initialView));\n"
                             + "  const view = __smokeViewEvents[__smokeViewEvents.length - 1];\n"
                             + "  if (view.viewToken !== 7 || view.width !== 320 || view.height !== 180 || "
                             + "view.pixelRatio !== 2 || view.insets.top !== 10 || view.insets.right !== 20 || "
@@ -200,7 +205,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "__smokeLifecycle[1] === 'shown' && "
                             + "__null3dHost.lifecycle.hidden() === false",
                     3000);
-            final float density = getResources().getDisplayMetrics().density;
+            final float density = host.devicePixelRatio();
             final long now = SystemClock.uptimeMillis();
             final MotionEvent downEvent =
                     MotionEvent.obtain(
@@ -250,6 +255,82 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokePointerLock === 'refused' && "
                             + "__smokePointerLockError.includes('unadjusted')",
+                    3000);
+            onMain(() -> {
+                check(!view.hasPointerCapture(), "view unexpectedly holds pointer capture");
+                view.onPointerCaptureChange(true);
+                check(!view.hasPointerCapture(), "late pointer capture grant stayed active");
+            });
+            final long viewTime = SystemClock.uptimeMillis();
+            final MotionEvent viewScroll =
+                    axisEvent(
+                            viewTime,
+                            viewTime,
+                            MotionEvent.ACTION_SCROLL,
+                            4,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            100f,
+                            200f,
+                            new int[] {MotionEvent.AXIS_HSCROLL, MotionEvent.AXIS_VSCROLL},
+                            new float[] {1f, -1f});
+            onMain(() -> check(view.dispatchGenericMotionEvent(viewScroll), "view refused scroll"));
+            viewScroll.recycle();
+            waitFor(
+                    host,
+                    "__smokeInput.some((event) => event.kind === 'wheel' && "
+                            + "Math.abs(event.wheelDeltaX - 100) < 0.001 && "
+                            + "Math.abs(event.wheelDeltaY - 100) < 0.001)",
+                    3000);
+            final MotionEvent viewCaptured =
+                    axisEvent(
+                            viewTime,
+                            viewTime + 1,
+                            MotionEvent.ACTION_MOVE,
+                            0,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            0f,
+                            0f,
+                            new int[] {
+                                MotionEvent.AXIS_RELATIVE_X, MotionEvent.AXIS_RELATIVE_Y
+                            },
+                            new float[] {3f * density, 4f * density});
+            onMain(() -> check(view.onCapturedPointer(view, viewCaptured),
+                    "view refused captured motion"));
+            viewCaptured.recycle();
+            waitFor(
+                    host,
+                    "__smokeInput.some((event) => event.kind === 'pointermove' && event.locked === true && "
+                            + "Math.abs(event.x - 3) < 0.001 && Math.abs(event.y - 4) < 0.001 && "
+                            + "Math.abs(event.movementX - 3) < 0.001 && Math.abs(event.movementY - 4) < 0.001)",
+                    3000);
+            final MotionEvent viewGamepad =
+                    axisEvent(
+                            viewTime,
+                            viewTime + 2,
+                            MotionEvent.ACTION_MOVE,
+                            0,
+                            MotionEvent.TOOL_TYPE_UNKNOWN,
+                            0f,
+                            0f,
+                            new int[] {
+                                MotionEvent.AXIS_X,
+                                MotionEvent.AXIS_Y,
+                                MotionEvent.AXIS_RX,
+                                MotionEvent.AXIS_RY,
+                                MotionEvent.AXIS_HAT_X,
+                                MotionEvent.AXIS_LTRIGGER
+                            },
+                            new float[] {0.5f, -0.25f, 0.75f, -0.5f, 1f, 0.6f},
+                            InputDevice.SOURCE_JOYSTICK);
+            onMain(() -> check(view.dispatchGenericMotionEvent(viewGamepad),
+                    "view refused gamepad motion"));
+            viewGamepad.recycle();
+            waitFor(
+                    host,
+                    "(() => { const pad = __smokePad0(); return pad.connected === true && "
+                            + "Math.abs(pad.axes[0] - 0.5) < 0.001 && Math.abs(pad.axes[1] + 0.25) < 0.001 && "
+                            + "Math.abs(pad.axes[2] - 0.75) < 0.001 && Math.abs(pad.axes[3] + 0.5) < 0.001 && "
+                            + "pad.buttons[15] === 1 && Math.abs(pad.buttons[6] - 0.6) < 0.001; })()",
                     3000);
             Recorder recorder = new Recorder();
             SceneInput extraInput = new SceneInput(recorder, 2.0f);
@@ -407,23 +488,24 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "NaN input x was accepted");
             expectIllegalArgument(
                     () -> inputHost.sendInputEvent(
-                            6,
-                            0f,
-                            0f,
-                            0,
-                            0,
-                            0,
-                            0,
-                            0,
-                            false,
-                            false,
-                            "",
-                            false,
-                            0f,
-                            Float.POSITIVE_INFINITY,
-                            0f,
-                            0f),
+                            1, 0f, Float.POSITIVE_INFINITY, 0, 0, 0, 0, 0, false, false, "", false, 0f, 0f, 0f, 0f),
+                    "infinite input y was accepted");
+            expectIllegalArgument(
+                    () -> inputHost.sendInputEvent(
+                            6, 0f, 0f, 0, 0, 0, 0, 0, false, false, "", false, Float.NaN, 0f, 0f, 0f),
+                    "NaN input wheel x was accepted");
+            expectIllegalArgument(
+                    () -> inputHost.sendInputEvent(
+                            6, 0f, 0f, 0, 0, 0, 0, 0, false, false, "", false, 0f, Float.POSITIVE_INFINITY, 0f, 0f),
                     "infinite input wheel y was accepted");
+            expectIllegalArgument(
+                    () -> inputHost.sendInputEvent(
+                            1, 0f, 0f, 0, 0, 0, 0, 0, false, false, "", false, 0f, 0f, Float.NaN, 0f),
+                    "NaN input movement x was accepted");
+            expectIllegalArgument(
+                    () -> inputHost.sendInputEvent(
+                            1, 0f, 0f, 0, 0, 0, 0, 0, false, false, "", false, 0f, 0f, 0f, Float.POSITIVE_INFINITY),
+                    "infinite input movement y was accepted");
 
             error = host.runScript("globalThis.__smokeLifecycle.length = 0;", "smoke-view-life.js");
             check(error == null, "the view lifecycle reset failed: " + error);
@@ -446,8 +528,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                                 downTime + 12,
                                 KeyEvent.ACTION_DOWN,
                                 KeyEvent.KEYCODE_BUTTON_A,
-                                0);
-                padDown.setSource(InputDevice.SOURCE_GAMEPAD);
+                                0,
+                                0,
+                                0,
+                                0,
+                                0,
+                                InputDevice.SOURCE_GAMEPAD);
                 check(view.onKeyDown(KeyEvent.KEYCODE_BUTTON_A, padDown),
                         "the view refused the gamepad button");
             });
@@ -462,14 +548,53 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                                 downTime + 13,
                                 KeyEvent.ACTION_UP,
                                 KeyEvent.KEYCODE_BUTTON_A,
-                                0);
-                padUp.setSource(InputDevice.SOURCE_GAMEPAD);
+                                0,
+                                0,
+                                0,
+                                0,
+                                0,
+                                InputDevice.SOURCE_GAMEPAD);
                 check(view.onKeyUp(KeyEvent.KEYCODE_BUTTON_A, padUp),
                         "the view refused the gamepad release");
             });
             waitFor(
                     host,
                     "(() => { const pad = __smokePadKey(); return pad[0] === true && pad[1] === 0; })()",
+                    3000);
+            final MotionEvent focusPad =
+                    axisEvent(
+                            downTime,
+                            downTime + 14,
+                            MotionEvent.ACTION_MOVE,
+                            0,
+                            MotionEvent.TOOL_TYPE_UNKNOWN,
+                            0f,
+                            0f,
+                            new int[] {MotionEvent.AXIS_X, MotionEvent.AXIS_Y},
+                            new float[] {0.25f, -0.5f},
+                            InputDevice.SOURCE_JOYSTICK);
+            onMain(() -> check(view.dispatchGenericMotionEvent(focusPad),
+                    "view refused focus gamepad motion"));
+            focusPad.recycle();
+            waitFor(
+                    host,
+                    "(() => { const pad = __smokePad0(); return pad.connected === true && "
+                            + "Math.abs(pad.axes[0] - 0.25) < 0.001; })()",
+                    3000);
+            onMain(() -> view.onWindowFocusChanged(false));
+            waitFor(
+                    host,
+                    "(() => { const pad = __smokePad0(); return pad.connected === true && "
+                            + "pad.axes.every((value) => value === 0) && "
+                            + "pad.buttons.every((value) => value === 0); })()",
+                    3000);
+            onMain(() -> view.onWindowFocusChanged(true));
+            onMain(() -> view.onInputDeviceRemoved(0));
+            waitFor(
+                    host,
+                    "(() => { const pad = __smokePad0(); return pad.connected === false && "
+                            + "pad.axes.every((value) => value === 0) && "
+                            + "pad.buttons.every((value) => value === 0); })()",
                     3000);
 
             error = host.runPlatformSelfCheck();
@@ -516,6 +641,25 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "if (!(hooks.view.info(2).width > 0)) throw new Error('new scene token has no view');",
                     "smoke-restart-check.js");
             check(error == null, "the restarted context check failed: " + error);
+            error = host.runScript(
+                    "globalThis.__smokeRestartView = [];\n"
+                            + "__null3dHost.view.observe(2, (event) => { __smokeRestartView.push(event); });",
+                    "smoke-restart-view.js");
+            check(error == null, "the restarted view setup failed: " + error);
+            onMain(() -> view.layout(0, 0, 1200, 600));
+            waitFor(
+                    host,
+                    "(() => { const list = __smokeRestartView; if (list.length < 2) return false; "
+                            + "const view = list[list.length - 1]; return view.orientation === 'landscape' && "
+                            + "Math.abs(view.width - 800) < 0.01 && Math.abs(view.height - 400) < 0.01; })()",
+                    3000);
+            onMain(() -> view.layout(0, 0, width, height));
+            waitFor(
+                    host,
+                    "(() => { const view = __smokeRestartView[__smokeRestartView.length - 1]; "
+                            + "return view.orientation === 'portrait' && "
+                            + "Math.abs(view.width - " + (width / 1.5f) + ") < 0.01; })()",
+                    3000);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
         } catch (Throwable failure) {
@@ -719,6 +863,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             float y,
             int[] axes,
             float[] values) {
+        return axisEvent(
+                downTime,
+                eventTime,
+                action,
+                id,
+                tool,
+                x,
+                y,
+                axes,
+                values,
+                InputDevice.SOURCE_MOUSE);
+    }
+
+    private static MotionEvent axisEvent(
+            long downTime,
+            long eventTime,
+            int action,
+            int id,
+            int tool,
+            float x,
+            float y,
+            int[] axes,
+            float[] values,
+            int source) {
         final MotionEvent.PointerProperties property = new MotionEvent.PointerProperties();
         property.id = id;
         property.toolType = tool;
@@ -741,7 +909,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 1f,
                 0,
                 0,
-                InputDevice.SOURCE_MOUSE,
+                source,
                 0);
     }
 

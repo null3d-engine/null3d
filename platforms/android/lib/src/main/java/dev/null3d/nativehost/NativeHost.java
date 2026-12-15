@@ -25,7 +25,8 @@ public final class NativeHost implements AutoCloseable {
 
     /** Receives pointer capture requests from the host and settles them on the UI thread. */
     public interface PointerLockHandler {
-        void onPointerLockRequest(boolean locked, boolean unadjustedMovement, long requestId);
+        /** Returns false when the view could not post the request to its UI thread. */
+        boolean onPointerLockRequest(boolean locked, boolean unadjustedMovement, long requestId);
     }
 
     /** Lifecycle event kinds that the native host accepts from the view or activity. */
@@ -38,6 +39,7 @@ public final class NativeHost implements AutoCloseable {
     public static final int LIFECYCLE_FOCUS_GAINED = 6;
 
     private final AssetManager assets;
+    private final float devicePixelRatio;
     private long handle;
 
     public NativeHost(AssetManager assets) {
@@ -53,6 +55,7 @@ public final class NativeHost implements AutoCloseable {
         this.assets = assets;
         final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
         final float ratio = DevicePixelRatio.resolve(devicePixelRatio, metrics.density);
+        this.devicePixelRatio = ratio;
         final String userAgent =
                 "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + ") null3D";
         final int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
@@ -75,6 +78,11 @@ public final class NativeHost implements AutoCloseable {
                 prefersReducedMotion,
                 colorScheme);
         if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
+    }
+
+    /** The device pixel ratio the host resolved from the display or its override. */
+    public float devicePixelRatio() {
+        return devicePixelRatio;
     }
 
     /** Takes a reference to the Android surface for the native window and clears its configuration. */
