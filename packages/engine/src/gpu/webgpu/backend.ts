@@ -6,6 +6,7 @@ import { messageOf } from '../../errors/message';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import { GPUBufferUsage } from '../../host/services/gpu';
 import { logError } from '../../host/services/log';
 import { now as hostNow } from '../../host/services/timers';
 import { DeviceLossState, GpuLostError } from '../../render/loss';

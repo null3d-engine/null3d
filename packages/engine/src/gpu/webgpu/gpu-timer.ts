@@ -13,6 +13,7 @@
 // page measures, on one drawn frame in every SAMPLED_EVERY.
 
 import { TIMER_MARK_SHADER } from '../../generated/shaders';
+import { GPUBufferUsage, GPUMapMode } from '../../host/services/gpu';
 import type { NativeGpuReplaySession } from '../../host/types';
 import { commonStep } from '../../shared/gpu-clock';
 import {

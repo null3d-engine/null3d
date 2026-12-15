@@ -11,6 +11,7 @@ import type { WebGPUBackend } from '../gpu/webgpu/backend';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
+import { preferredCanvasFormat } from '../host/services/gpu';
 import { createWebGpuBackend } from '../host/services/gpu-replay';
 import { logWarn } from '../host/services/log';
 import { now as hostNow } from '../host/services/timers';
@@ -93,7 +94,7 @@ class WebGPURenderer implements Renderer {
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
 		this.context = context;
-		this.format = navigator.gpu.getPreferredCanvasFormat();
+		this.format = preferredCanvasFormat();
 		this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
 		this.timer = metrics && GpuTimer.create(device, metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
@@ -223,7 +224,7 @@ class WebGPUSceneRenderer implements Renderer {
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
 		this.context = context;
-		this.format = navigator.gpu.getPreferredCanvasFormat();
+		this.format = preferredCanvasFormat();
 		context.configure({
 			device,
 			format: this.format,

@@ -17,6 +17,7 @@ import {
 	devicePixelRatio,
 	hardwareConcurrency,
 } from '../host/services/device';
+import { webgpu } from '../host/services/gpu';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import { probeWorker as createProbeWorker } from '../host/services/workers';
 import type { DeviceHints } from '../quality/chooser';
@@ -271,7 +272,7 @@ async function probeWebGPU(powerPreference?: PowerPreference): Promise<WebGPURep
 		sceneColorRounding: null,
 		adapterInfo: null,
 	};
-	const gpu = globalThis.navigator?.gpu;
+	const gpu = webgpu();
 	if (!gpu) return empty;
 	try {
 		const adapter = await gpu.requestAdapter({ featureLevel: 'compatibility', powerPreference });

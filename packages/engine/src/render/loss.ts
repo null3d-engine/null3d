@@ -5,6 +5,7 @@
 // scope, are heard here too.
 
 import { LOST_EVENTS, RESTORED_EVENTS } from '../gpu/webgl2/context';
+import { isOutOfMemoryError } from '../host/services/gpu';
 import { logError, logWarn } from '../host/services/log';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { HostAbortSignalLike } from '../host/types';
@@ -195,8 +196,7 @@ export class GpuErrorWatch extends GpuReports {
 		device.onuncapturederror = (event) => {
 			const { error } = event;
 			// Older browsers, and some workers, lack the class.
-			const outOfMemory =
-				typeof GPUOutOfMemoryError === 'function' && error instanceof GPUOutOfMemoryError;
+			const outOfMemory = isOutOfMemoryError(error);
 			this.hear(outOfMemory ? 'memory' : 'rejected', error.message);
 		};
 	}
