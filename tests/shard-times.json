@@ -1568,7 +1568,7 @@
 				"demo-replay on webgpu": 15,
 				"demo-sea-of-cloud on compat": 10,
 				"demo-sea-of-cloud on webgl2": 12,
-				"demo-sea-of-cloud on webgpu": 21,
+				"demo-sea-of-cloud on webgpu": 126,
 				"demo-security-camera on compat": 8,
 				"demo-security-camera on webgl2": 8,
 				"demo-security-camera on webgpu": 13,
