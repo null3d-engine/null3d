@@ -94,5 +94,7 @@ describe('timer and clock host service', () => {
 		expect(times).toEqual([3]);
 		nativeCancelFrame(11);
 		expect(cancelled).toEqual([11]);
+		GLOBALS.__null3dHost = {};
+		expect(nativeFrameClockAvailable()).toBe(false);
 	});
 });
