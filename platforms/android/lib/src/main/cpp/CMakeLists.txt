@@ -31,6 +31,11 @@ if(NOT DEFINED NULL3D_DECODERS_LIB)
         "${NULL3D_ROOT}/target/native-decoders/build/android-${ANDROID_ABI}/libnull3d_decoders.a")
 endif()
 
+if(NOT DEFINED NULL3D_REPLAY_LIB)
+    set(NULL3D_REPLAY_LIB
+        "${NULL3D_ROOT}/target/${NULL3D_RUST_TARGET}/release/libnull3d_replay.a")
+endif()
+
 if(NOT DEFINED NULL3D_DAWN_LIB)
     set(NULL3D_DAWN_LIB
         "${NULL3D_ROOT}/target/native-dawn/android-${ANDROID_ABI}/${ANDROID_ABI}/libwebgpu_dawn.so")
@@ -55,6 +60,11 @@ endif()
 if(NOT EXISTS "${NULL3D_DECODERS_LIB}")
     message(FATAL_ERROR
         "Missing ${NULL3D_DECODERS_LIB}. Run bun tools/native/build-decoders.ts --android first, or set null3dDecodersLib.")
+endif()
+
+if(NOT EXISTS "${NULL3D_REPLAY_LIB}")
+    message(FATAL_ERROR
+        "Missing ${NULL3D_REPLAY_LIB}. Run `bun tools/native/build-android-lib.ts --prepare-only` first, or set null3dReplayLib.")
 endif()
 
 if(NOT EXISTS "${NULL3D_DAWN_LIB}")
@@ -88,6 +98,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/structured_clone.cpp"
     "${NULL3D_ROOT}/native/host/worker.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_bridge.cpp"
+    "${NULL3D_ROOT}/native/host/webgpu/replay_bridge.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_js.cpp"
     "${NULL3D_ROOT}/native/host/host.cpp"
     "${NULL3D_ROOT}/native/host/jsc_glue.cpp"
@@ -104,7 +115,7 @@ target_include_directories(native_host PRIVATE
 
 target_compile_options(native_host PRIVATE -O2 -Wall -Wextra -Werror)
 
-target_link_libraries(native_host PRIVATE null3d_native jsc webgpu_dawn android log dl)
+target_link_libraries(native_host PRIVATE null3d_native jsc webgpu_dawn "${NULL3D_REPLAY_LIB}" android log dl)
 
 target_link_options(native_host PRIVATE
     "-Wl,-z,max-page-size=16384"

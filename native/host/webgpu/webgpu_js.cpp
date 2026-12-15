@@ -3,6 +3,7 @@
 #include "event_loop.h"
 #include "js_util.h"
 #include "text.h"
+#include "replay_bridge.h"
 #include "webgpu_bridge.h"
 
 #include <JavaScriptCore/JavaScript.h>
@@ -49,6 +50,7 @@ enum class HolderKind : uint8_t {
 	CommandBuffer,
 	RenderPassEncoder,
 	ComputePassEncoder,
+	ReplaySession,
 };
 
 struct JsHolder {
@@ -6265,6 +6267,816 @@ JSValueRef ComputePassEnd(
 	return JSValueMakeUndefined(context);
 }
 
+
+struct ReplayHolder : public std::enable_shared_from_this<ReplayHolder> {
+	EventLoop* loop = nullptr;
+	std::shared_ptr<ReplaySession> session;
+	N3dReplayState* state = nullptr;
+	JSObjectRef pipeline_callback = nullptr;
+	JSObjectRef generator_callback = nullptr;
+	JSObjectRef image_resolver = nullptr;
+	JSObjectRef image_release = nullptr;
+	JSObjectRef layout_resolver = nullptr;
+	JSObjectRef control_buffer = nullptr;
+
+	~ReplayHolder() {
+		if (session) {
+			session->SetPipelineCallback({});
+			session->SetGeneratorCallback({});
+			session->SetImageResolver({});
+			session->SetImageReleaseCallback({});
+			session->SetLayoutResolver({});
+			session.reset();
+		}
+		if (state != nullptr) {
+			null3d_replay_state_destroy(state);
+			state = nullptr;
+		}
+		if (loop != nullptr) {
+			for (JSObjectRef* ref :
+				 {&pipeline_callback, &generator_callback, &image_resolver, &image_release,
+				  &layout_resolver, &control_buffer}) {
+				if (*ref != nullptr) {
+					loop->UnprotectTracked(*ref);
+					*ref = nullptr;
+				}
+			}
+		}
+	}
+};
+
+bool GetReplayHolder(
+	JSContextRef context, JSObjectRef object, std::shared_ptr<ReplayHolder>* out,
+	JSValueRef* exception) {
+	if (!GetHolder(context, object, HolderKind::ReplaySession, out, exception)) return false;
+	if (!*out || !(*out)->session) {
+		ThrowError(context, exception, "the replay session is destroyed");
+		return false;
+	}
+	return true;
+}
+
+void ReplaceProtected(ReplayHolder& holder, JSObjectRef* field, JSObjectRef next) {
+	if (field == nullptr) return;
+	if (holder.loop != nullptr) {
+		if (*field != nullptr) holder.loop->UnprotectTracked(*field);
+		if (next != nullptr) holder.loop->ProtectTracked(next);
+	}
+	*field = next;
+}
+
+bool ReadCallback(
+	JSContextRef context, JSObjectRef object, const char* name, JSObjectRef* out,
+	JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	if (IsUndefinedOrNull(context, value)) {
+		*out = nullptr;
+		return true;
+	}
+	*out = ToCallable(context, value, exception);
+	return *out != nullptr && (exception == nullptr || *exception == nullptr);
+}
+
+bool InvokeReplayCallback(
+	ReplayHolder& holder, JSObjectRef callback, uint32_t op, const uint32_t* operands,
+	uint32_t length, std::string* error) {
+	if (callback == nullptr) {
+		if (error != nullptr) *error = "no replay callback is set";
+		return false;
+	}
+	if (holder.loop == nullptr) {
+		if (error != nullptr) *error = "the replay session has no event loop";
+		return false;
+	}
+	JSContextRef context = holder.loop->context();
+	std::vector<JSValueRef> values;
+	values.reserve(length);
+	for (uint32_t index = 0; index < length; ++index) {
+		values.push_back(JSValueMakeNumber(context, static_cast<double>(operands[index])));
+	}
+	JSValueRef array_exception = nullptr;
+	JSObjectRef array = JSObjectMakeArray(
+		context, values.size(), values.empty() ? nullptr : values.data(), &array_exception);
+	if (array == nullptr || array_exception != nullptr) {
+		if (error != nullptr) {
+			*error = array_exception != nullptr
+				? JsExceptionText(context, array_exception)
+				: std::string("cannot build the replay operands");
+		}
+		return false;
+	}
+	JSValueRef arguments[2] = {JSValueMakeNumber(context, static_cast<double>(op)), array};
+	JSValueRef exception = nullptr;
+	JSValueRef result = JSObjectCallAsFunction(context, callback, nullptr, 2, arguments, &exception);
+	if (exception != nullptr) {
+		if (error != nullptr) *error = JsExceptionText(context, exception);
+		return false;
+	}
+	if (result != nullptr && JSValueIsString(context, result)) {
+		std::string message;
+		JSValueRef ignored = nullptr;
+		if (JsValueToUtf8(context, result, message, &ignored) && !message.empty()) {
+			if (error != nullptr) *error = message;
+			return false;
+		}
+	}
+	if (result != nullptr && JSValueIsBoolean(context, result) && !JSValueToBoolean(context, result)) {
+		if (error != nullptr) *error = "the replay callback refused the command";
+		return false;
+	}
+	return true;
+}
+
+bool InvokeIdResolver(
+	ReplayHolder& holder, JSObjectRef callback, uint32_t id, const char* missing,
+	const char* refused, std::string* error) {
+	if (callback == nullptr) {
+		if (error != nullptr) *error = missing + std::to_string(id);
+		return false;
+	}
+	if (holder.loop == nullptr) {
+		if (error != nullptr) *error = "the replay session has no event loop";
+		return false;
+	}
+	JSContextRef context = holder.loop->context();
+	JSValueRef argument = JSValueMakeNumber(context, static_cast<double>(id));
+	JSValueRef exception = nullptr;
+	JSValueRef result = JSObjectCallAsFunction(context, callback, nullptr, 1, &argument, &exception);
+	if (exception != nullptr) {
+		if (error != nullptr) *error = JsExceptionText(context, exception);
+		return false;
+	}
+	if (result != nullptr && JSValueIsString(context, result)) {
+		std::string message;
+		JSValueRef ignored = nullptr;
+		if (JsValueToUtf8(context, result, message, &ignored) && !message.empty()) {
+			if (error != nullptr) *error = message;
+			return false;
+		}
+	}
+	if (result != nullptr && JSValueIsBoolean(context, result) &&
+		!JSValueToBoolean(context, result)) {
+		if (error != nullptr) *error = refused + std::to_string(id);
+		return false;
+	}
+	return true;
+}
+
+bool UnderlyingArrayBuffer(
+	JSContextRef context, JSValueRef value, JSValueRef* out, JSValueRef* exception) {
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected an ArrayBuffer or a typed array");
+		return false;
+	}
+	JSValueRef type_exception = nullptr;
+	const JSTypedArrayType type = JSValueGetTypedArrayType(context, value, &type_exception);
+	if (type_exception != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = type_exception;
+		return false;
+	}
+	if (type == kJSTypedArrayTypeArrayBuffer) {
+		*out = value;
+		return true;
+	}
+	if (type == kJSTypedArrayTypeNone) {
+		ThrowTypeError(context, exception, "expected an ArrayBuffer or a typed array");
+		return false;
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return false;
+	JSValueRef buffer = JSObjectGetTypedArrayBuffer(context, object, exception);
+	if (buffer == nullptr || (exception != nullptr && *exception != nullptr)) return false;
+	*out = buffer;
+	return true;
+}
+
+JSValueRef ReplayRegisterLayout(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "layout id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef layout_value = Arg(context, argc, argv, 1);
+	if (layout_value == nullptr || !JSValueIsObject(context, layout_value)) {
+		ThrowTypeError(context, exception, "expected a GPUBindGroupLayout");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef layout_object = JSValueToObject(context, layout_value, exception);
+	if (layout_object == nullptr) return JSValueMakeUndefined(context);
+	std::shared_ptr<BindGroupLayout> layout;
+	if (!GetHolder(context, layout_object, HolderKind::BindGroupLayout, &layout, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!layout) {
+		ThrowError(context, exception, "the bind group layout is not active");
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->RegisterLayout(id, std::move(layout));
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayClearLayout(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "layout id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->ClearLayout(id);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetRenderPipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "pipeline id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef pipeline_value = Arg(context, argc, argv, 1);
+	const bool lines = argc > 2 && JSValueToBoolean(context, argv[2]);
+	if (IsUndefinedOrNull(context, pipeline_value)) {
+		holder->session->SetRenderPipelineSlot(id, nullptr, lines);
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<RenderPipeline> pipeline;
+	if (!ReadRenderPipelineObject(context, pipeline_value, &pipeline, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->SetRenderPipelineSlot(id, std::move(pipeline), lines);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayClearRenderPipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "pipeline id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->ClearRenderPipeline(id);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetComputePipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "pipeline id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef pipeline_value = Arg(context, argc, argv, 1);
+	if (IsUndefinedOrNull(context, pipeline_value)) {
+		holder->session->SetComputePipelineSlot(id, nullptr);
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<ComputePipeline> pipeline;
+	if (!ReadComputePipelineObject(context, pipeline_value, &pipeline, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->SetComputePipelineSlot(id, std::move(pipeline));
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayClearComputePipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "pipeline id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->ClearComputePipeline(id);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetImage(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	uint32_t width = 0;
+	uint32_t height = 0;
+	uint32_t format = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "image id", &id, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 1), "image width", &width, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 2), "image height", &height, exception) ||
+		!ReadUint32(context, Arg(context, argc, argv, 3), "image format", &format, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (format != 2 && format != 3) {
+		ThrowTypeError(context, exception, "the replay image format must be RGBA8 or BGRA8");
+		return JSValueMakeUndefined(context);
+	}
+	if (width == 0 || height == 0) {
+		ThrowTypeError(context, exception, "the replay image has no pixels");
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint8_t> pixels;
+	if (!ReadByteData(*holder->loop, Arg(context, argc, argv, 4), &pixels, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	const uint64_t expected = static_cast<uint64_t>(width) * height * 4;
+	if (pixels.size() != expected) {
+		ThrowTypeError(context, exception, "the replay image pixels do not match its size");
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->SetImage(id, width, height, format, std::move(pixels));
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetCallbacks(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef options = ToObject(context, Arg(context, argc, argv, 0), "callbacks", exception);
+	if (options == nullptr) return JSValueMakeUndefined(context);
+	JSObjectRef pipeline = nullptr;
+	JSObjectRef generator = nullptr;
+	JSObjectRef image_resolver = nullptr;
+	JSObjectRef image_release = nullptr;
+	JSObjectRef layout_resolver = nullptr;
+	if (!ReadCallback(context, options, "pipeline", &pipeline, exception) ||
+		!ReadCallback(context, options, "generator", &generator, exception) ||
+		!ReadCallback(context, options, "imageResolver", &image_resolver, exception) ||
+		!ReadCallback(context, options, "imageRelease", &image_release, exception) ||
+		!ReadCallback(context, options, "layoutResolver", &layout_resolver, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	ReplaceProtected(*holder, &holder->pipeline_callback, pipeline);
+	ReplaceProtected(*holder, &holder->generator_callback, generator);
+	ReplaceProtected(*holder, &holder->image_resolver, image_resolver);
+	ReplaceProtected(*holder, &holder->image_release, image_release);
+	ReplaceProtected(*holder, &holder->layout_resolver, layout_resolver);
+	std::weak_ptr<ReplayHolder> weak = holder;
+	holder->session->SetPipelineCallback(
+		[weak](uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+			auto alive = weak.lock();
+			if (!alive) {
+				if (error != nullptr) *error = "the replay session is inactive";
+				return false;
+			}
+			return InvokeReplayCallback(*alive, alive->pipeline_callback, op, operands, length, error);
+		});
+	holder->session->SetGeneratorCallback(
+		[weak](uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+			auto alive = weak.lock();
+			if (!alive) {
+				if (error != nullptr) *error = "the replay session is inactive";
+				return false;
+			}
+			return InvokeReplayCallback(*alive, alive->generator_callback, op, operands, length, error);
+		});
+	holder->session->SetImageResolver(
+		[weak](uint32_t id, std::string* error) {
+			auto alive = weak.lock();
+			if (!alive) {
+				if (error != nullptr) *error = "the replay session is inactive";
+				return false;
+			}
+			return InvokeIdResolver(
+				*alive, alive->image_resolver, id,
+				"draw list names image ", "draw list image ", error);
+		});
+	holder->session->SetImageReleaseCallback(
+		[weak](uint32_t id) {
+			auto alive = weak.lock();
+			if (!alive || alive->image_release == nullptr || alive->loop == nullptr) return;
+			JSContextRef ctx = alive->loop->context();
+			JSValueRef argument = JSValueMakeNumber(ctx, static_cast<double>(id));
+			JSValueRef failure = nullptr;
+			JSObjectCallAsFunction(ctx, alive->image_release, nullptr, 1, &argument, &failure);
+			if (failure != nullptr) alive->loop->ReportException(ctx, failure, "replay image release");
+		});
+	holder->session->SetLayoutResolver(
+		[weak](uint32_t id, std::string* error) {
+			auto alive = weak.lock();
+			if (!alive) {
+				if (error != nullptr) *error = "the replay session is inactive";
+				return false;
+			}
+			return InvokeIdResolver(
+				*alive, alive->layout_resolver, id,
+				"draw list names bind group layout ", "draw list bind group layout ", error);
+		});
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayTexture(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "texture id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	auto texture = holder->session->FindTexture(id);
+	if (!texture) return JSValueMakeNull(context);
+	JSObjectRef object = MakeTextureObject(*holder->loop, texture, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayBuffer(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "buffer id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	auto buffer = holder->session->FindBuffer(id);
+	if (!buffer) return JSValueMakeNull(context);
+	JSObjectRef object = MakeBufferObject(*holder->loop, buffer, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayEncoder(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	auto encoder = holder->session->GetEncoder(&error);
+	if (!encoder) {
+		ThrowError(context, exception, error.empty() ? "cannot open the replay encoder" : error);
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeCommandEncoderObject(*holder->loop, encoder, exception);
+	return object != nullptr ? object : JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetCaptureTarget(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef value = Arg(context, argc, argv, 0);
+	if (IsUndefinedOrNull(context, value)) {
+		holder->session->ClearCaptureTarget();
+		return JSValueMakeUndefined(context);
+	}
+	if (!JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, "expected a GPUTexture or null");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = JSValueToObject(context, value, exception);
+	if (object == nullptr) return JSValueMakeUndefined(context);
+	std::shared_ptr<TextureHolder> texture_holder;
+	if (!GetHolder(context, object, HolderKind::Texture, &texture_holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!texture_holder->texture) {
+		ThrowError(context, exception, "the capture texture is not active");
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->SetCaptureTarget(texture_holder->texture);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayClearCaptureTarget(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->ClearCaptureTarget();
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayExecute(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->state) {
+		ThrowError(context, exception, "the replay state is missing");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef words_value = Arg(context, argc, argv, 0);
+	JSValueRef memory_value = Arg(context, argc, argv, 3);
+	JSValueRef control_value = Arg(context, argc, argv, 4);
+	if (words_value == nullptr || !JSValueIsObject(context, words_value)) {
+		ThrowTypeError(context, exception, "expected a Uint32Array of draw list words");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef words_type_exception = nullptr;
+	const JSTypedArrayType words_type =
+		JSValueGetTypedArrayType(context, words_value, &words_type_exception);
+	if (words_type_exception != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = words_type_exception;
+		return JSValueMakeUndefined(context);
+	}
+	if (words_type != kJSTypedArrayTypeUint32Array) {
+		ThrowTypeError(context, exception, "expected a Uint32Array of draw list words");
+		return JSValueMakeUndefined(context);
+	}
+	const uint8_t* words_bytes = nullptr;
+	size_t words_bytes_len = 0;
+	std::vector<uint8_t> words_fallback;
+	if (!ReadByteView(*holder->loop, words_value, &words_bytes, &words_bytes_len, &words_fallback,
+			exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (words_bytes_len % 4 != 0 || (words_bytes_len > 0 && words_bytes == nullptr)) {
+		ThrowTypeError(context, exception, "the draw list words are not 32-bit aligned");
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t start = 0;
+	uint64_t end = 0;
+	if (!ReadUnsigned(context, Arg(context, argc, argv, 1), "start word", &start, exception) ||
+		!ReadUnsigned(context, Arg(context, argc, argv, 2), "end word", &end, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	const size_t words_len = words_bytes_len / 4;
+	if (start > end || end > words_len || end > 0xffffffffull || start > 0xffffffffull) {
+		ThrowTypeError(context, exception, "the replay word range is outside the draw list");
+		return JSValueMakeUndefined(context);
+	}
+	const uint8_t* memory_bytes = nullptr;
+	size_t memory_len = 0;
+	std::vector<uint8_t> memory_fallback;
+	if (!ReadByteView(*holder->loop, memory_value, &memory_bytes, &memory_len, &memory_fallback,
+			exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (memory_fallback.data() != nullptr && !memory_fallback.empty()) {
+		ThrowTypeError(context, exception, "the engine memory must be an ArrayBuffer");
+		return JSValueMakeUndefined(context);
+	}
+	const uint8_t* control_bytes = nullptr;
+	size_t control_len = 0;
+	std::vector<uint8_t> control_fallback;
+	if (!ReadByteView(*holder->loop, control_value, &control_bytes, &control_len, &control_fallback,
+			exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!control_fallback.empty() || control_len % 4 != 0 ||
+		(control_len > 0 && (control_bytes == nullptr ||
+			reinterpret_cast<uintptr_t>(control_bytes) % alignof(int32_t) != 0))) {
+		ThrowTypeError(context, exception, "the control slots are not a 32-bit buffer");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef control_buffer = nullptr;
+	if (!UnderlyingArrayBuffer(context, control_value, &control_buffer, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (holder->control_buffer != control_buffer) {
+		ReplaceProtected(*holder, &holder->control_buffer, nullptr);
+		JSObjectRef buffer_object = JSValueToObject(context, control_buffer, exception);
+		if (buffer_object == nullptr) return JSValueMakeUndefined(context);
+		ReplaceProtected(*holder, &holder->control_buffer, buffer_object);
+	}
+	const bool draws =
+		argc <= 5 || IsUndefinedOrNull(context, argv[5]) || JSValueToBoolean(context, argv[5]);
+	const bool capture = argc > 6 && JSValueToBoolean(context, argv[6]);
+	N3dReplayStats stats{};
+	const uint32_t status = null3d_replay_execute(
+		holder->state, holder->session.get(),
+		words_bytes != nullptr ? reinterpret_cast<const uint32_t*>(words_bytes) : nullptr,
+		static_cast<uint32_t>(words_len), static_cast<uint32_t>(start),
+		static_cast<uint32_t>(end), memory_bytes, static_cast<uint64_t>(memory_len),
+		control_bytes != nullptr ? reinterpret_cast<int32_t*>(const_cast<uint8_t*>(control_bytes))
+								 : nullptr,
+		static_cast<uint32_t>(control_len / 4), draws ? 1 : 0, capture ? 1 : 0, &stats);
+	if (status != 0) {
+		std::string message = holder->session->error();
+		if (message.empty()) {
+			const char* last = null3d_replay_last_error(holder->state);
+			if (last != nullptr) message = last;
+		}
+		if (message.empty()) message = "the replay failed";
+		const uint32_t op = null3d_replay_last_error_op(holder->state);
+		const uint32_t word = null3d_replay_last_error_word(holder->state);
+		if (op != 0 || word != 0) {
+			message += " (command " + std::to_string(op) + " at word " + std::to_string(word) + ")";
+		}
+		ThrowError(context, exception, message);
+		return JSValueMakeUndefined(context);
+	}
+	(void)stats;
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayStats(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	N3dReplayStats stats{};
+	null3d_replay_state_stats(holder->state, &stats);
+	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
+	if (object == nullptr) {
+		ThrowError(context, exception, "cannot create the replay statistics object");
+		return JSValueMakeUndefined(context);
+	}
+	const struct {
+		const char* name;
+		double value;
+	} fields[] = {
+		{"uploadBytes", static_cast<double>(stats.upload_bytes)},
+		{"drawCalls", static_cast<double>(stats.draw_calls)},
+		{"dispatches", static_cast<double>(stats.dispatches)},
+		{"pipelines", static_cast<double>(stats.pipelines)},
+		{"objects", static_cast<double>(stats.objects)},
+		{"skippedDraws", static_cast<double>(stats.skipped_draws)},
+		{"triangles", static_cast<double>(stats.triangles)},
+		{"instances", static_cast<double>(stats.instances)},
+		{"submits", static_cast<double>(stats.submits)},
+		{"bufferBytes", static_cast<double>(holder->session->BufferBytes())},
+		{"textureBytes", static_cast<double>(holder->session->TextureBytes())},
+	};
+	for (const auto& field : fields) {
+		if (!SetNumberProperty(context, object, field.name, field.value, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+	}
+	return object;
+}
+
+JSValueRef ReplayResetStats(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	null3d_replay_state_reset_stats(holder->state);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplayDestroy(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::ReplaySession, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder) return JSValueMakeUndefined(context);
+	if (holder->session) {
+		holder->session->SetPipelineCallback({});
+		holder->session->SetGeneratorCallback({});
+		holder->session->SetImageResolver({});
+		holder->session->SetImageReleaseCallback({});
+		holder->session->SetLayoutResolver({});
+		holder->session.reset();
+	}
+	if (holder->state != nullptr) {
+		null3d_replay_state_destroy(holder->state);
+		holder->state = nullptr;
+	}
+	for (JSObjectRef* ref :
+		 {&holder->pipeline_callback, &holder->generator_callback, &holder->image_resolver,
+		  &holder->image_release, &holder->layout_resolver, &holder->control_buffer}) {
+		ReplaceProtected(*holder, ref, nullptr);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSClassRef ReplaySessionClass() {
+	static const JSStaticFunction functions[] = {
+		{"registerLayout", &ReplayRegisterLayout, kJSPropertyAttributeNone},
+		{"clearLayout", &ReplayClearLayout, kJSPropertyAttributeNone},
+		{"setRenderPipeline", &ReplaySetRenderPipeline, kJSPropertyAttributeNone},
+		{"clearRenderPipeline", &ReplayClearRenderPipeline, kJSPropertyAttributeNone},
+		{"setComputePipeline", &ReplaySetComputePipeline, kJSPropertyAttributeNone},
+		{"clearComputePipeline", &ReplayClearComputePipeline, kJSPropertyAttributeNone},
+		{"setImage", &ReplaySetImage, kJSPropertyAttributeNone},
+		{"setCallbacks", &ReplaySetCallbacks, kJSPropertyAttributeNone},
+		{"texture", &ReplayTexture, kJSPropertyAttributeNone},
+		{"buffer", &ReplayBuffer, kJSPropertyAttributeNone},
+		{"encoder", &ReplayEncoder, kJSPropertyAttributeNone},
+		{"setCaptureTarget", &ReplaySetCaptureTarget, kJSPropertyAttributeNone},
+		{"clearCaptureTarget", &ReplayClearCaptureTarget, kJSPropertyAttributeNone},
+		{"execute", &ReplayExecute, kJSPropertyAttributeNone},
+		{"stats", &ReplayStats, kJSPropertyAttributeNone},
+		{"resetStats", &ReplayResetStats, kJSPropertyAttributeNone},
+		{"destroy", &ReplayDestroy, kJSPropertyAttributeNone},
+		{nullptr, nullptr, 0},
+	};
+	static JSClassRef cls = [] {
+		JSClassDefinition definition = kJSClassDefinitionEmpty;
+		definition.className = "Null3dReplaySession";
+		definition.finalize = &FinalizeObject;
+		definition.staticFunctions = functions;
+		return JSClassCreate(&definition);
+	}();
+	return cls;
+}
+
+JSValueRef GpuReplayCreate(
+	JSContextRef context, JSObjectRef, JSObjectRef, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	if (argc < 3) {
+		ThrowTypeError(context, exception, "gpuReplay.create needs a device, context and format");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef device_value = Arg(context, argc, argv, 0);
+	if (device_value == nullptr || !JSValueIsObject(context, device_value)) {
+		ThrowTypeError(context, exception, "gpuReplay.create needs a GPUDevice");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef device_object = JSValueToObject(context, device_value, exception);
+	if (device_object == nullptr) return JSValueMakeUndefined(context);
+	std::shared_ptr<DeviceHolder> device_holder;
+	if (!GetHolder(context, device_object, HolderKind::Device, &device_holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!device_holder->device || !device_holder->loop) {
+		ThrowError(context, exception, "the device is not active");
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<CanvasContext> canvas;
+	JSValueRef context_value = Arg(context, argc, argv, 1);
+	if (!IsUndefinedOrNull(context, context_value)) {
+		if (!JSValueIsObject(context, context_value)) {
+			ThrowTypeError(context, exception, "gpuReplay.create needs a GPUCanvasContext or null");
+			return JSValueMakeUndefined(context);
+		}
+		JSObjectRef context_object = JSValueToObject(context, context_value, exception);
+		if (context_object == nullptr) return JSValueMakeUndefined(context);
+		std::shared_ptr<CanvasContextHolder> canvas_holder;
+		if (!GetHolder(context, context_object, HolderKind::CanvasContext, &canvas_holder, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (!canvas_holder->context) {
+			ThrowError(context, exception, "the canvas context is not active");
+			return JSValueMakeUndefined(context);
+		}
+		canvas = canvas_holder->context;
+	}
+	std::string format_name;
+	if (!ReadString(context, Arg(context, argc, argv, 2), &format_name, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (format_name.empty() || !TextureFormatFromString(format_name, &format)) {
+		ThrowTypeError(context, exception, "unknown canvas format " + format_name);
+		return JSValueMakeUndefined(context);
+	}
+	auto holder = std::make_shared<ReplayHolder>();
+	holder->loop = device_holder->loop;
+	holder->session = std::make_shared<ReplaySession>(device_holder->device, canvas, format);
+	holder->state = null3d_replay_state_create();
+	if (holder->state == nullptr) {
+		ThrowError(context, exception, "cannot create the replay state");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef object = MakeObject(
+		context, ReplaySessionClass(),
+		new ObjectHolder<std::shared_ptr<ReplayHolder>>(HolderKind::ReplaySession, holder));
+	if (object == nullptr) {
+		ThrowError(context, exception, "cannot create the replay session object");
+		return JSValueMakeUndefined(context);
+	}
+	return object;
+}
+
 bool InstallConstants(JSContextRef context, JSValueRef* exception) {
 	const struct {
 		const char* name;
@@ -6354,6 +7166,16 @@ bool InstallWebGpuHooks(
 		return false;
 	}
 	if (!SetJsProperty(context, controls, "gpu", gpu, exception)) return false;
+	JSObjectRef replay = JSObjectMake(context, nullptr, nullptr);
+	if (replay == nullptr) {
+		ThrowError(context, exception, "cannot create the WebGPU replay hook");
+		return false;
+	}
+	if (!SetNumberProperty(context, replay, "abi", 1, exception) ||
+		!InstallJsFunction(context, replay, "create", &GpuReplayCreate, exception) ||
+		!SetJsProperty(context, controls, "gpuReplay", replay, exception)) {
+		return false;
+	}
 	JSObjectRef factory = MakeObject(
 		context, CanvasFactoryClass(),
 		new ObjectHolder<std::shared_ptr<GpuHolder>>(HolderKind::CanvasFactory, holder));

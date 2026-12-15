@@ -51,6 +51,13 @@ public:
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
 	void SetPipelineCallback(PipelineCallback callback);
 	void SetGeneratorCallback(GeneratorCallback callback);
+	// Resolves an image that the host owns when an upload names one that is not registered, and
+	// hears when an upload releases an image.
+	using ImageResolver = std::function<bool(uint32_t id, std::string* error)>;
+	void SetImageResolver(ImageResolver resolver);
+	void SetImageReleaseCallback(std::function<void(uint32_t id)> callback);
+	using LayoutResolver = std::function<bool(uint32_t id, std::string* error)>;
+	void SetLayoutResolver(LayoutResolver resolver);
 
 	// Capture supplies an offscreen target in place of the canvas texture at target id 0.
 	void SetCaptureTarget(std::shared_ptr<Texture> target);
@@ -72,6 +79,13 @@ public:
 
 	// Textures replaced by a later creation wait for submitted work before destruction.
 	uint32_t PendingRetiredTextureCount() const;
+
+	// Accessors for generator callbacks and the host's statistics.
+	std::shared_ptr<Texture> FindTexture(uint32_t id) const;
+	std::shared_ptr<Buffer> FindBuffer(uint32_t id) const;
+	std::shared_ptr<CommandEncoder> GetEncoder(std::string* error);
+	uint64_t BufferBytes() const { return buffer_bytes_; }
+	uint64_t TextureBytes() const { return texture_bytes_; }
 
 	const std::string& error() const { return error_; }
 
@@ -227,6 +241,11 @@ private:
 	std::vector<PendingRead> pending_reads_;
 	PipelineCallback pipeline_callback_;
 	GeneratorCallback generator_callback_;
+	ImageResolver image_resolver_;
+	std::function<void(uint32_t)> image_release_callback_;
+	LayoutResolver layout_resolver_;
+	uint64_t buffer_bytes_ = 0;
+	uint64_t texture_bytes_ = 0;
 	std::shared_ptr<ReplayTimer> timer_;
 	std::string error_;
 };

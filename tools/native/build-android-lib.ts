@@ -25,6 +25,7 @@ import {
 	writeDawnNotices,
 } from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
+import { buildNativeReplay } from '../lib/native-replay';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -95,6 +96,13 @@ const decodersLibrary = REUSE_NATIVE
 		)
 	: (await buildNativeDecoders({ target: 'android', abi: ABI })).library;
 console.log(`decoder library: ${decodersLibrary}`);
+const replayLibrary = REUSE_NATIVE
+	? reusedFile(
+			join(ROOT, `target/${ANDROID_TARGETS[ABI]}/release/libnull3d_replay.a`),
+			'--reuse-native needs the prepared replay library',
+		)
+	: (await buildNativeReplay({ target: 'android', abi: ABI })).library;
+console.log(`replay library: ${replayLibrary}`);
 const dawn = await prepareDawn('android', ABI);
 console.log(`dawn library: ${dawn.library}`);
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
@@ -108,6 +116,7 @@ if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 if (PREPARE_ONLY) {
 	console.log(`prepared core library: ${nativePath}`);
 	console.log(`prepared decoder library: ${decodersLibrary}`);
+	console.log(`prepared replay library: ${replayLibrary}`);
 	console.log(`prepared dawn library: ${dawn.library}`);
 	process.exit(0);
 }
@@ -121,6 +130,7 @@ await run([
 	`-Pnull3dJscDir=${JSC_DIR}`,
 	`-Pnull3dNativeLib=${nativePath}`,
 	`-Pnull3dDecodersLib=${decodersLibrary}`,
+	`-Pnull3dReplayLib=${replayLibrary}`,
 	`-Pnull3dDawnLib=${dawn.library}`,
 	`-Pnull3dDawnInclude=${dawn.include_dir}`,
 	`-Pnull3dDawnNoticesDir=${dawnNoticesDir}`,
