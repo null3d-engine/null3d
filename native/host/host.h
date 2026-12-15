@@ -101,6 +101,9 @@ public:
 		return worker_calls_completed_.load(std::memory_order_relaxed);
 	}
 	bool engine_active() const { return engine_active_.load(std::memory_order_acquire); }
+	// The stable scene canvas token of the current script context. The first context uses 1 and a
+	// restarted context takes the next value.
+	uint32_t scene_canvas_token() const { return scene_canvas_token_; }
 
 	// The active host for callback entries.
 	static Host* Current();
@@ -219,6 +222,7 @@ private:
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
 	uint32_t next_observer_id_ = 1;
+	uint32_t scene_canvas_token_ = 1;
 	std::atomic<bool> lifecycle_hidden_{false};
 };
 

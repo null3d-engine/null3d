@@ -2,6 +2,7 @@
 
 #include <JavaScriptCore/JavaScript.h>
 
+#include <cstdint>
 #include <memory>
 
 namespace null3d::host {
@@ -17,6 +18,6 @@ class Bridge;
 // thread owns every call; async completions are posted back to the loop.
 bool InstallWebGpuHooks(
 	EventLoop& loop, JSObjectRef controls, std::shared_ptr<webgpu::Bridge> bridge,
-	JSValueRef* exception);
+	uint32_t scene_canvas_token, JSValueRef* exception);
 
 } // namespace null3d::host
