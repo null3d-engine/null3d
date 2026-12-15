@@ -1,20 +1,20 @@
 {
-	"commit": "444f3e9547f8f8e1b1628a23efd79204b15a2eda",
+	"commit": "9ed0a7a7ce8adbb5f936c1fcd1f2c61265b7d46b",
 	"dirty": false,
 	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
 	"apkBytes": 149928774,
-	"apkSha256": "22074fe157611dd5c020c010073966df80d357116bf1d8d27f5bfc2b100878e3",
+	"apkSha256": "4336a383ccc861daa82ae68d53b26be92be1a1f8e993ae05717689fe6200989f",
 	"serial": "emulator-5554",
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 18:14:02.988 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_OK",
+	"result": "12-15 18:20:47.871 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_OK",
 	"view": {
 		"width": 342.8571472167969,
 		"height": 304.76190185546875,
 		"pixelRatio": 2.625,
 		"viewToken": 1,
-		"clockCallUs": 0.08194159999999896
+		"clockCallUs": 0.0892167000000029
 	},
 	"calibration": {
 		"allocCounterDelta": 65,
@@ -26,36 +26,47 @@
 			"js": {
 				"unchanged": {
 					"iterations": 3000,
-					"totalMs": 0.7885420000000067,
-					"perUpdateUs": 0.2628473333333356,
+					"totalMs": 0.6991669999999885,
+					"perUpdateUs": 0.23305566666666286,
 					"sentDelta": 0,
 					"droppedDelta": 0,
 					"bindingCount": 0
 				},
 				"presenter": {
-					"iterations": 1000,
-					"totalMs": 0.13134800000011637,
-					"perUpdateUs": 0.13134800000011637,
-					"maxUpdateUs": 10.833000000047832,
+					"iterations": 4000,
+					"totalMs": 0.2960819999998421,
+					"perUpdateUs": 0.07402049999996052,
+					"minUpdateUs": 0.04099999989648495,
+					"p50UpdateUs": 0.08300000001781882,
+					"p95UpdateUs": 0.08400000001529406,
+					"maxUpdateUs": 15.499999999974534,
 					"sentDelta": 0,
 					"snapshotBytes": 0,
 					"bindingCount": 0
 				},
 				"template": {
 					"bytes": 32,
-					"frame": 1001
+					"frame": 4001
 				},
 				"validate": {
-					"iterations": 1000,
-					"totalMs": 0.7520419999999604,
-					"perCallUs": 0.7520419999999604,
+					"iterations": 2000,
+					"totalMs": 0.9160059999979921,
+					"perCallUs": 0.4580029999989961,
+					"minCallUs": 0.24999999993724487,
+					"p50CallUs": 0.29200000005857873,
+					"p95CallUs": 0.6670000000212895,
+					"maxCallUs": 97.70900000000893,
 					"bytes": 32
 				},
 				"hostSend": {
-					"iterations": 500,
-					"totalMs": 0.3407080000000633,
-					"perCallUs": 0.6814160000001266,
-					"droppedDelta": 499,
+					"iterations": 2000,
+					"totalMs": 1.0381619999983513,
+					"perCallUs": 0.5190809999991757,
+					"minCallUs": 0.3749999999627107,
+					"p50CallUs": 0.41699999997035775,
+					"p95CallUs": 0.5419999999958236,
+					"maxCallUs": 100.79200000006949,
+					"droppedDelta": 1999,
 					"bytes": 32
 				}
 			},
@@ -64,41 +75,46 @@
 					"iterations": 3000,
 					"jniDeliveries": 0,
 					"threadAllocDelta": 1,
+					"threadAllocPerFrame": 0.0003,
 					"allocCounterAvailable": true,
-					"pssBeforeKb": 202080,
-					"pssAfterKb": 202592,
-					"nativeHeapBeforeBytes": 16693344,
-					"nativeHeapAfterBytes": 16696720,
+					"pssBeforeKb": 122745,
+					"pssAfterKb": 123417,
+					"rssBeforeKb": 202064,
+					"rssAfterKb": 202064,
+					"nativeHeapBeforeBytes": 16698384,
+					"nativeHeapAfterBytes": 16688240,
 					"gcCountDelta": 0
 				},
 				"hostSend": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 1.75,
-					"jniCopyMaxUs": 1.75,
-					"jniCallAvgUs": 8.291,
-					"jniCallMaxUs": 8.291
+					"jniCopyAvgUs": 1.708,
+					"jniCopyMaxUs": 1.708,
+					"jniCallAvgUs": 6.75,
+					"jniCallMaxUs": 6.75
 				},
 				"javaCoalesce": {
 					"calls": 8,
-					"totalUs": 40.375,
-					"perCallUs": 5.0469,
+					"totalUs": 58.375,
+					"perCallUs": 7.2969,
 					"droppedDelta": 7,
-					"appliedFrame": 2008
+					"appliedFrame": 5008
 				},
 				"parse": {
-					"parseIterations": 1000,
-					"parseAvgUs": 1.1048,
-					"parseP50Us": 1,
-					"parseP95Us": 1.083,
-					"parseMaxUs": 78.75,
+					"parseIterations": 2000,
+					"parseMinUs": 1.708,
+					"parseAvgUs": 1.8524,
+					"parseP50Us": 1.791,
+					"parseP95Us": 1.833,
+					"parseMaxUs": 74.583,
 					"parseAllocPerFrame": 0
 				},
 				"apply": {
-					"applyIterations": 200,
-					"applyAvgUs": 1.1146,
-					"applyP50Us": 0.667,
-					"applyP95Us": 0.834,
-					"applyMaxUs": 52.25,
+					"applyIterations": 500,
+					"applyMinUs": 1.125,
+					"applyAvgUs": 1.7994,
+					"applyP50Us": 1.208,
+					"applyP95Us": 1.375,
+					"applyMaxUs": 101.625,
 					"applyAllocPerFrame": 0
 				},
 				"apply-detail": {
@@ -114,128 +130,150 @@
 				"bind": {
 					"bindings": 1,
 					"applied": 1,
-					"applyTotalMs": 0.4262499999999818,
-					"applyAvgUs": 426.2499999999818
+					"applyTotalMs": 0.3104169999999158,
+					"applyAvgUs": 310.4169999999158
 				},
 				"rebind": {
 					"bindings": 1,
 					"applied": 1,
-					"applyTotalMs": 0.15295900000000984,
-					"applyAvgUs": 152.95900000000984
+					"applyTotalMs": 0.19554200000015953,
+					"applyAvgUs": 195.54200000015953
 				},
 				"unchanged": {
 					"iterations": 3000,
-					"totalMs": 0.8695829999999205,
-					"perUpdateUs": 0.2898609999999735,
+					"totalMs": 0.8582499999999982,
+					"perUpdateUs": 0.28608333333333275,
 					"sentDelta": 0,
 					"droppedDelta": 0,
 					"bindingCount": 1
 				},
 				"presenter": {
-					"iterations": 1000,
-					"totalMs": 1.2602869999971062,
-					"perUpdateUs": 1.2602869999971062,
-					"maxUpdateUs": 231.6249999998945,
-					"sentDelta": 1000,
+					"iterations": 4000,
+					"totalMs": 1.917410999995127,
+					"perUpdateUs": 0.47935274999878175,
+					"minUpdateUs": 0.20799999992959783,
+					"p50UpdateUs": 0.2919999999448919,
+					"p95UpdateUs": 0.6670000000212895,
+					"maxUpdateUs": 161.2079999999878,
+					"sentDelta": 4000,
 					"snapshotBytes": 96,
 					"bindingCount": 1
 				},
 				"changed": {
-					"frames": 5,
-					"totalMs": 0.3655420000002323,
-					"perFrameUs": 73.10840000004646,
-					"maxFrameUs": 129.29200000007768,
-					"sentDelta": 5,
+					"frames": 10,
+					"totalMs": 0.8511649999993551,
+					"perFrameUs": 85.11649999993551,
+					"minFrameUs": 28.334000000086235,
+					"p50FrameUs": 74.87500000024738,
+					"p95FrameUs": 190.20799999998417,
+					"maxFrameUs": 190.20799999998417,
+					"sentDelta": 10,
 					"bindingCount": 1
 				},
 				"coalesce": {
 					"frames": 32,
-					"totalMs": 0.7416239999997742,
-					"perFrameUs": 23.175749999992945,
-					"maxFrameUs": 335.0829999999405,
+					"totalMs": 0.22141500000088854,
+					"perFrameUs": 6.919218750027767,
+					"minFrameUs": 2.7079999999841675,
+					"p50FrameUs": 2.8750000001309672,
+					"p95FrameUs": 34.3750000001819,
+					"maxFrameUs": 41.99999999991633,
 					"sentDelta": 32,
 					"droppedDelta": 31
 				},
 				"template": {
 					"bytes": 96,
-					"frame": 5247
+					"frame": 12052
 				},
 				"validate": {
-					"iterations": 1000,
-					"totalMs": 1.189292000000023,
-					"perCallUs": 1.189292000000023,
+					"iterations": 2000,
+					"totalMs": 2.8616410000067845,
+					"perCallUs": 1.4308205000033922,
+					"minCallUs": 0.7080000000314612,
+					"p50CallUs": 1.0000000002037268,
+					"p95CallUs": 1.6669999999976426,
+					"maxCallUs": 93.166999999994,
 					"bytes": 96
 				},
 				"hostSend": {
-					"iterations": 500,
-					"totalMs": 0.4657919999999649,
-					"perCallUs": 0.9315839999999298,
-					"droppedDelta": 499,
+					"iterations": 2000,
+					"totalMs": 6.6149630000040816,
+					"perCallUs": 3.3074815000020408,
+					"minCallUs": 0.9159999999610591,
+					"p50CallUs": 1.0000000002037268,
+					"p95CallUs": 1.3330000001587905,
+					"maxCallUs": 4374.041999999918,
+					"droppedDelta": 1999,
 					"bytes": 96
 				}
 			},
 			"java": {
 				"bind": {
-					"javaLoopMs": 0.6636,
-					"endToEndMs": 1.3776
+					"javaLoopMs": 0.4594,
+					"endToEndMs": 0.993
 				},
 				"rebind": {
-					"javaLoopMs": 0.7177,
-					"endToEndMs": 1.3205
+					"javaLoopMs": 0.5267,
+					"endToEndMs": 1.2035
 				},
 				"unchanged": {
 					"iterations": 3000,
 					"jniDeliveries": 0,
 					"threadAllocDelta": 0,
+					"threadAllocPerFrame": 0,
 					"allocCounterAvailable": true,
-					"pssBeforeKb": 192400,
-					"pssAfterKb": 193424,
-					"nativeHeapBeforeBytes": 16766608,
-					"nativeHeapAfterBytes": 16769472,
+					"pssBeforeKb": 116618,
+					"pssAfterKb": 117018,
+					"rssBeforeKb": 195952,
+					"rssAfterKb": 195952,
+					"nativeHeapBeforeBytes": 16759136,
+					"nativeHeapAfterBytes": 16762000,
 					"gcCountDelta": 0
 				},
 				"changed": {
-					"jniDeliveries": 5,
-					"jniCopyAvgUs": 4.975,
-					"jniCopyMaxUs": 7.292,
-					"jniCallAvgUs": 54.5416,
-					"jniCallMaxUs": 72.417
+					"jniDeliveries": 10,
+					"jniCopyAvgUs": 5.4458,
+					"jniCopyMaxUs": 8.083,
+					"jniCallAvgUs": 66.6001,
+					"jniCallMaxUs": 131
 				},
 				"coalesce": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 4.125,
-					"jniCopyMaxUs": 4.125,
-					"jniCallAvgUs": 57.625,
-					"jniCallMaxUs": 57.625
+					"jniCopyAvgUs": 2.75,
+					"jniCopyMaxUs": 2.75,
+					"jniCallAvgUs": 27.75,
+					"jniCallMaxUs": 27.75
 				},
 				"hostSend": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 5.166,
-					"jniCopyMaxUs": 5.166,
-					"jniCallAvgUs": 76.625,
-					"jniCallMaxUs": 76.625
+					"jniCopyAvgUs": 18.333,
+					"jniCopyMaxUs": 18.333,
+					"jniCallAvgUs": 309.167,
+					"jniCallMaxUs": 309.167
 				},
 				"javaCoalesce": {
 					"calls": 8,
-					"totalUs": 48.708,
-					"perCallUs": 6.0885,
+					"totalUs": 34.291,
+					"perCallUs": 4.2864,
 					"droppedDelta": 7,
-					"appliedFrame": 6254
+					"appliedFrame": 13059
 				},
 				"parse": {
-					"parseIterations": 1000,
-					"parseAvgUs": 9.3526,
-					"parseP50Us": 9,
-					"parseP95Us": 11.167,
-					"parseMaxUs": 99.916,
+					"parseIterations": 2000,
+					"parseMinUs": 1.458,
+					"parseAvgUs": 3.7636,
+					"parseP50Us": 2.667,
+					"parseP95Us": 6.5,
+					"parseMaxUs": 76.292,
 					"parseAllocPerFrame": 0
 				},
 				"apply": {
-					"applyIterations": 200,
-					"applyAvgUs": 7.5264,
-					"applyP50Us": 5.583,
-					"applyP95Us": 6.5,
-					"applyMaxUs": 383.167,
+					"applyIterations": 500,
+					"applyMinUs": 1.375,
+					"applyAvgUs": 1.8878,
+					"applyP50Us": 1.417,
+					"applyP95Us": 1.5,
+					"applyMaxUs": 162.75,
 					"applyAllocPerFrame": 0
 				},
 				"apply-detail": {
@@ -251,128 +289,150 @@
 				"bind": {
 					"bindings": 100,
 					"applied": 100,
-					"applyTotalMs": 0.6649970000016765,
-					"applyAvgUs": 6.649970000016765
+					"applyTotalMs": 0.8847509999977774,
+					"applyAvgUs": 8.847509999977774
 				},
 				"rebind": {
 					"bindings": 100,
 					"applied": 100,
-					"applyTotalMs": 0.507005000000845,
-					"applyAvgUs": 5.07005000000845
+					"applyTotalMs": 0.7134099999989303,
+					"applyAvgUs": 7.134099999989303
 				},
 				"unchanged": {
 					"iterations": 3000,
-					"totalMs": 36.35070799999994,
-					"perUpdateUs": 12.116902666666647,
+					"totalMs": 36.87566599999991,
+					"perUpdateUs": 12.291888666666637,
 					"sentDelta": 0,
 					"droppedDelta": 0,
 					"bindingCount": 100
 				},
 				"presenter": {
-					"iterations": 300,
-					"totalMs": 17.41986700000143,
-					"perUpdateUs": 58.06622333333811,
-					"maxUpdateUs": 734.7500000000764,
-					"sentDelta": 300,
+					"iterations": 1500,
+					"totalMs": 37.7571210000051,
+					"perUpdateUs": 25.1714140000034,
+					"minUpdateUs": 17.875000000458385,
+					"p50UpdateUs": 21.375000000261934,
+					"p95UpdateUs": 40.04199999963021,
+					"maxUpdateUs": 435.62500000007276,
+					"sentDelta": 1500,
 					"snapshotBytes": 6432,
 					"bindingCount": 100
 				},
 				"changed": {
-					"frames": 5,
-					"totalMs": 1.0475400000009358,
-					"perFrameUs": 209.50800000018717,
-					"maxFrameUs": 348.83300000001327,
-					"sentDelta": 5,
+					"frames": 10,
+					"totalMs": 1.0048750000005384,
+					"perFrameUs": 100.48750000005384,
+					"minFrameUs": 80.70800000041345,
+					"p50FrameUs": 95.79200000007404,
+					"p95FrameUs": 129.12499999947613,
+					"maxFrameUs": 129.12499999947613,
+					"sentDelta": 10,
 					"bindingCount": 100
 				},
 				"coalesce": {
 					"frames": 32,
-					"totalMs": 3.509578999997757,
-					"perFrameUs": 109.6743437499299,
-					"maxFrameUs": 297.7080000000569,
+					"totalMs": 1.222790000000714,
+					"perFrameUs": 38.21218750002231,
+					"minFrameUs": 34.29200000027777,
+					"p50FrameUs": 35.62500000043656,
+					"p95FrameUs": 49.58299999998417,
+					"maxFrameUs": 80.95899999989342,
 					"sentDelta": 32,
 					"droppedDelta": 31
 				},
 				"template": {
 					"bytes": 6432,
-					"frame": 8793
+					"frame": 17603
 				},
 				"validate": {
-					"iterations": 1000,
-					"totalMs": 20.74383299999954,
-					"perCallUs": 20.74383299999954,
+					"iterations": 2000,
+					"totalMs": 19.144110000001092,
+					"perCallUs": 9.572055000000546,
+					"minCallUs": 3.8340000000971486,
+					"p50CallUs": 6.832999999460299,
+					"p95CallUs": 15.082999999322055,
+					"maxCallUs": 991.8750000006185,
 					"bytes": 6432
 				},
 				"hostSend": {
-					"iterations": 500,
-					"totalMs": 1.3059579999999187,
-					"perCallUs": 2.6119159999998374,
-					"droppedDelta": 499,
+					"iterations": 2000,
+					"totalMs": 3.9071230000135984,
+					"perCallUs": 1.9535615000067992,
+					"minCallUs": 0.7079999995767139,
+					"p50CallUs": 0.8749999997235136,
+					"p95CallUs": 1.8340000005991897,
+					"maxCallUs": 719.916999999441,
+					"droppedDelta": 1999,
 					"bytes": 6432
 				}
 			},
 			"java": {
 				"bind": {
-					"javaLoopMs": 3.747,
-					"endToEndMs": 3.9689
+					"javaLoopMs": 3.2849,
+					"endToEndMs": 3.5586
 				},
 				"rebind": {
-					"javaLoopMs": 2.318,
-					"endToEndMs": 2.7019
+					"javaLoopMs": 4.6265,
+					"endToEndMs": 4.8575
 				},
 				"unchanged": {
 					"iterations": 3000,
 					"jniDeliveries": 0,
 					"threadAllocDelta": 0,
+					"threadAllocPerFrame": 0,
 					"allocCounterAvailable": true,
-					"pssBeforeKb": 196496,
-					"pssAfterKb": 203152,
-					"nativeHeapBeforeBytes": 17255648,
-					"nativeHeapAfterBytes": 17258512,
+					"pssBeforeKb": 119105,
+					"pssAfterKb": 126257,
+					"rssBeforeKb": 198432,
+					"rssAfterKb": 204576,
+					"nativeHeapBeforeBytes": 17248416,
+					"nativeHeapAfterBytes": 17251280,
 					"gcCountDelta": 0
 				},
 				"changed": {
-					"jniDeliveries": 5,
-					"jniCopyAvgUs": 5.4912,
-					"jniCopyMaxUs": 8.458,
-					"jniCallAvgUs": 45.0752,
-					"jniCallMaxUs": 81.125
+					"jniDeliveries": 10,
+					"jniCopyAvgUs": 3.7168,
+					"jniCopyMaxUs": 4.541,
+					"jniCallAvgUs": 25.2374,
+					"jniCallMaxUs": 35.25
 				},
 				"coalesce": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 8.209,
-					"jniCopyMaxUs": 8.209,
-					"jniCallAvgUs": 57,
-					"jniCallMaxUs": 57
+					"jniCopyAvgUs": 3.5,
+					"jniCopyMaxUs": 3.5,
+					"jniCallAvgUs": 168.458,
+					"jniCallMaxUs": 168.458
 				},
 				"hostSend": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 3.542,
-					"jniCopyMaxUs": 3.542,
-					"jniCallAvgUs": 31.167,
-					"jniCallMaxUs": 31.167
+					"jniCopyAvgUs": 5.208,
+					"jniCopyMaxUs": 5.208,
+					"jniCallAvgUs": 108.458,
+					"jniCallMaxUs": 108.458
 				},
 				"javaCoalesce": {
 					"calls": 8,
-					"totalUs": 30.583,
-					"perCallUs": 3.8229,
+					"totalUs": 25.333,
+					"perCallUs": 3.1666,
 					"droppedDelta": 7,
-					"appliedFrame": 9800
+					"appliedFrame": 18610
 				},
 				"parse": {
-					"parseIterations": 300,
-					"parseAvgUs": 108.1964,
-					"parseP50Us": 71.833,
-					"parseP95Us": 300.5,
-					"parseMaxUs": 521.042,
+					"parseIterations": 600,
+					"parseMinUs": 25.541,
+					"parseAvgUs": 39.5954,
+					"parseP50Us": 33.25,
+					"parseP95Us": 72.833,
+					"parseMaxUs": 422.375,
 					"parseAllocPerFrame": 0
 				},
 				"apply": {
-					"applyIterations": 200,
-					"applyAvgUs": 207.4179,
-					"applyP50Us": 179.709,
-					"applyP95Us": 388.041,
-					"applyMaxUs": 669.708,
+					"applyIterations": 500,
+					"applyMinUs": 83.25,
+					"applyAvgUs": 158.3477,
+					"applyP50Us": 141.375,
+					"applyP95Us": 278.834,
+					"applyMaxUs": 1434.25,
 					"applyAllocPerFrame": 0
 				},
 				"apply-detail": {
@@ -388,128 +448,150 @@
 				"bind": {
 					"bindings": 256,
 					"applied": 256,
-					"applyTotalMs": 0.13521200000741374,
-					"applyAvgUs": 0.5281718750289599
+					"applyTotalMs": 0.2587930000026972,
+					"applyAvgUs": 1.010910156260536
 				},
 				"rebind": {
 					"bindings": 256,
 					"applied": 256,
-					"applyTotalMs": 0.2353670000038619,
-					"applyAvgUs": 0.9194023437650856
+					"applyTotalMs": 0.22307399999772315,
+					"applyAvgUs": 0.871382812491106
 				},
 				"unchanged": {
 					"iterations": 5000,
-					"totalMs": 82.75520799999958,
-					"perUpdateUs": 16.551041599999916,
+					"totalMs": 65.46545900000001,
+					"perUpdateUs": 13.093091800000002,
 					"sentDelta": 0,
 					"droppedDelta": 0,
 					"bindingCount": 256
 				},
 				"presenter": {
-					"iterations": 100,
-					"totalMs": 5.747541999997338,
-					"perUpdateUs": 57.47541999997338,
-					"maxUpdateUs": 81.0830000000351,
-					"sentDelta": 100,
+					"iterations": 500,
+					"totalMs": 34.007474999993974,
+					"perUpdateUs": 68.01494999998795,
+					"minUpdateUs": 46.20799999975134,
+					"p50UpdateUs": 60.95800000002782,
+					"p95UpdateUs": 94.333000000006,
+					"maxUpdateUs": 2110.29199999939,
+					"sentDelta": 500,
 					"snapshotBytes": 16416,
 					"bindingCount": 256
 				},
 				"changed": {
-					"frames": 5,
-					"totalMs": 1.0367919999998776,
-					"perFrameUs": 207.35839999997552,
-					"maxFrameUs": 390.54200000009587,
-					"sentDelta": 5,
+					"frames": 10,
+					"totalMs": 1.4319150000010268,
+					"perFrameUs": 143.19150000010268,
+					"minFrameUs": 122.6249999999709,
+					"p50FrameUs": 134.25000000006548,
+					"p95FrameUs": 205.3329999998823,
+					"maxFrameUs": 205.3329999998823,
+					"sentDelta": 10,
 					"bindingCount": 256
 				},
 				"coalesce": {
 					"frames": 32,
-					"totalMs": 6.8217499999964275,
-					"perFrameUs": 213.17968749988836,
-					"maxFrameUs": 478.66700000031415,
+					"totalMs": 2.508457999998427,
+					"perFrameUs": 78.38931249995085,
+					"minFrameUs": 63.95899999915855,
+					"p50FrameUs": 65.91699999989942,
+					"p95FrameUs": 119.83300000065356,
+					"maxFrameUs": 311.333999999988,
 					"sentDelta": 32,
 					"droppedDelta": 31
 				},
 				"template": {
 					"bytes": 16416,
-					"frame": 12139
+					"frame": 22154
 				},
 				"validate": {
-					"iterations": 200,
-					"totalMs": 4.400499999999738,
-					"perCallUs": 22.00249999999869,
+					"iterations": 500,
+					"totalMs": 6.717296999988321,
+					"perCallUs": 13.434593999976641,
+					"minCallUs": 9.416999999302789,
+					"p50CallUs": 10.916999999608379,
+					"p95CallUs": 13.958999999886146,
+					"maxCallUs": 939.0409999996336,
 					"bytes": 16416
 				},
 				"hostSend": {
-					"iterations": 100,
-					"totalMs": 0.6721250000000509,
-					"perCallUs": 6.721250000000509,
-					"droppedDelta": 99,
+					"iterations": 500,
+					"totalMs": 2.7130809999925987,
+					"perCallUs": 5.426161999985197,
+					"minCallUs": 1.2499999993451638,
+					"p50CallUs": 2.2499999995488906,
+					"p95CallUs": 5.124999999679858,
+					"maxCallUs": 763.4170000001177,
+					"droppedDelta": 499,
 					"bytes": 16416
 				}
 			},
 			"java": {
 				"bind": {
-					"javaLoopMs": 2.4722,
-					"endToEndMs": 2.5825
+					"javaLoopMs": 3.6743,
+					"endToEndMs": 3.9981
 				},
 				"rebind": {
-					"javaLoopMs": 4.2503,
-					"endToEndMs": 4.393
+					"javaLoopMs": 10.1081,
+					"endToEndMs": 10.5366
 				},
 				"unchanged": {
 					"iterations": 5000,
 					"jniDeliveries": 0,
 					"threadAllocDelta": 0,
+					"threadAllocPerFrame": 0,
 					"allocCounterAvailable": true,
-					"pssBeforeKb": 207376,
-					"pssAfterKb": 207376,
-					"nativeHeapBeforeBytes": 18460032,
-					"nativeHeapAfterBytes": 18462896,
+					"pssBeforeKb": 131566,
+					"pssAfterKb": 131510,
+					"rssBeforeKb": 211936,
+					"rssAfterKb": 211936,
+					"nativeHeapBeforeBytes": 18453200,
+					"nativeHeapAfterBytes": 18456064,
 					"gcCountDelta": 0
 				},
 				"changed": {
-					"jniDeliveries": 5,
-					"jniCopyAvgUs": 11.6918,
-					"jniCopyMaxUs": 22.834,
-					"jniCallAvgUs": 34.5832,
-					"jniCallMaxUs": 42.75
+					"jniDeliveries": 10,
+					"jniCopyAvgUs": 13.7626,
+					"jniCopyMaxUs": 52.042,
+					"jniCallAvgUs": 28.804,
+					"jniCallMaxUs": 48.292
 				},
 				"coalesce": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 21.625,
-					"jniCopyMaxUs": 21.625,
-					"jniCallAvgUs": 67.166,
-					"jniCallMaxUs": 67.166
+					"jniCopyAvgUs": 8.416,
+					"jniCopyMaxUs": 8.416,
+					"jniCallAvgUs": 28.542,
+					"jniCallMaxUs": 28.542
 				},
 				"hostSend": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 13.5,
-					"jniCopyMaxUs": 13.5,
-					"jniCallAvgUs": 29.584,
-					"jniCallMaxUs": 29.584
+					"jniCopyAvgUs": 8.833,
+					"jniCopyMaxUs": 8.833,
+					"jniCallAvgUs": 15.125,
+					"jniCallMaxUs": 15.125
 				},
 				"javaCoalesce": {
 					"calls": 8,
-					"totalUs": 44.583,
-					"perCallUs": 5.5729,
+					"totalUs": 25.959,
+					"perCallUs": 3.2449,
 					"droppedDelta": 7,
-					"appliedFrame": 13146
+					"appliedFrame": 23161
 				},
 				"parse": {
-					"parseIterations": 100,
-					"parseAvgUs": 124.9613,
-					"parseP50Us": 114.958,
-					"parseP95Us": 229.75,
-					"parseMaxUs": 395.5,
+					"parseIterations": 300,
+					"parseMinUs": 68.334,
+					"parseAvgUs": 82.5325,
+					"parseP50Us": 71.542,
+					"parseP95Us": 76,
+					"parseMaxUs": 2060.5,
 					"parseAllocPerFrame": 0
 				},
 				"apply": {
-					"applyIterations": 50,
-					"applyAvgUs": 538.7733,
-					"applyP50Us": 486.875,
-					"applyP95Us": 937.333,
-					"applyMaxUs": 1587.875,
+					"applyIterations": 200,
+					"applyMinUs": 186.458,
+					"applyAvgUs": 301.6365,
+					"applyP50Us": 255.375,
+					"applyP95Us": 593.042,
+					"applyMaxUs": 1766.25,
 					"applyAllocPerFrame": 0
 				},
 				"apply-detail": {
@@ -525,128 +607,150 @@
 				"bind": {
 					"bindings": 1024,
 					"applied": 1024,
-					"applyTotalMs": 0.47042699998746684,
-					"applyAvgUs": 0.4594013671752606
+					"applyTotalMs": 0.9154210000306193,
+					"applyAvgUs": 0.8939658203424017
 				},
 				"rebind": {
 					"bindings": 1024,
 					"applied": 1024,
-					"applyTotalMs": 1.5447039999862682,
-					"applyAvgUs": 1.50849999998659
+					"applyTotalMs": 0.8321719999767083,
+					"applyAvgUs": 0.8126679687272542
 				},
 				"unchanged": {
 					"iterations": 20000,
-					"totalMs": 787.4289580000004,
-					"perUpdateUs": 39.37144790000002,
+					"totalMs": 1335.1391249999997,
+					"perUpdateUs": 66.75695624999999,
 					"sentDelta": 0,
 					"droppedDelta": 0,
 					"bindingCount": 1024
 				},
 				"presenter": {
-					"iterations": 100,
-					"totalMs": 17.954543000012563,
-					"perUpdateUs": 179.54543000012563,
-					"maxUpdateUs": 324.666000000434,
-					"sentDelta": 100,
+					"iterations": 500,
+					"totalMs": 130.40965899996627,
+					"perUpdateUs": 260.81931799993254,
+					"minUpdateUs": 200.70900000064285,
+					"p50UpdateUs": 241.2080000012793,
+					"p95UpdateUs": 351.4999999988504,
+					"maxUpdateUs": 2424.834000001283,
+					"sentDelta": 500,
 					"snapshotBytes": 65568,
 					"bindingCount": 1024
 				},
 				"changed": {
-					"frames": 5,
-					"totalMs": 3.090749999999389,
-					"perFrameUs": 618.1499999998778,
-					"maxFrameUs": 1347.8749999994761,
-					"sentDelta": 5,
+					"frames": 10,
+					"totalMs": 4.789332000000286,
+					"perFrameUs": 478.9332000000286,
+					"minFrameUs": 425.91600000014296,
+					"p50FrameUs": 459.58299999983865,
+					"p95FrameUs": 624.0409999991243,
+					"maxFrameUs": 624.0409999991243,
+					"sentDelta": 10,
 					"bindingCount": 1024
 				},
 				"coalesce": {
 					"frames": 32,
-					"totalMs": 22.614748999996664,
-					"perFrameUs": 706.7109062498957,
-					"maxFrameUs": 2807.083000001512,
+					"totalMs": 12.220166000000972,
+					"perFrameUs": 381.8801875000304,
+					"minFrameUs": 326.12500000141154,
+					"p50FrameUs": 336.20800000062445,
+					"p95FrameUs": 441.5420000004815,
+					"maxFrameUs": 1437.8749999996217,
 					"sentDelta": 32,
 					"droppedDelta": 31
 				},
 				"template": {
 					"bytes": 65568,
-					"frame": 15335
+					"frame": 26105
 				},
 				"validate": {
-					"iterations": 200,
-					"totalMs": 16.85320900000079,
-					"perCallUs": 84.26604500000394,
+					"iterations": 500,
+					"totalMs": 25.797500000027867,
+					"perCallUs": 51.595000000055734,
+					"minCallUs": 38.9999999988504,
+					"p50CallUs": 43.166999999812106,
+					"p95CallUs": 52.87499999940337,
+					"maxCallUs": 1288.8750000001892,
 					"bytes": 65568
 				},
 				"hostSend": {
-					"iterations": 100,
-					"totalMs": 2.292291000001569,
-					"perCallUs": 22.92291000001569,
-					"droppedDelta": 99,
+					"iterations": 500,
+					"totalMs": 6.348788000032073,
+					"perCallUs": 12.697576000064146,
+					"minCallUs": 3.2499999997526174,
+					"p50CallUs": 3.7080000001878943,
+					"p95CallUs": 7.959000000482774,
+					"maxCallUs": 1294.583999999304,
+					"droppedDelta": 499,
 					"bytes": 65568
 				}
 			},
 			"java": {
 				"bind": {
-					"javaLoopMs": 9.8995,
-					"endToEndMs": 10.0775
+					"javaLoopMs": 11.2142,
+					"endToEndMs": 11.36
 				},
 				"rebind": {
-					"javaLoopMs": 25.3086,
-					"endToEndMs": 25.5772
+					"javaLoopMs": 18.9663,
+					"endToEndMs": 20.4937
 				},
 				"unchanged": {
 					"iterations": 20000,
 					"jniDeliveries": 0,
 					"threadAllocDelta": 0,
+					"threadAllocPerFrame": 0,
 					"allocCounterAvailable": true,
-					"pssBeforeKb": 216944,
-					"pssAfterKb": 216944,
-					"nativeHeapBeforeBytes": 23294416,
-					"nativeHeapAfterBytes": 23297280,
+					"pssBeforeKb": 135925,
+					"pssAfterKb": 135922,
+					"rssBeforeKb": 217760,
+					"rssAfterKb": 217760,
+					"nativeHeapBeforeBytes": 21647712,
+					"nativeHeapAfterBytes": 21650896,
 					"gcCountDelta": 0
 				},
 				"changed": {
-					"jniDeliveries": 5,
-					"jniCopyAvgUs": 17.1748,
-					"jniCopyMaxUs": 32.125,
-					"jniCallAvgUs": 44.6836,
-					"jniCallMaxUs": 79.084
+					"jniDeliveries": 10,
+					"jniCopyAvgUs": 14.3206,
+					"jniCopyMaxUs": 20.208,
+					"jniCallAvgUs": 93.5668,
+					"jniCallMaxUs": 684
 				},
 				"coalesce": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 30.166,
-					"jniCopyMaxUs": 30.166,
-					"jniCallAvgUs": 38.584,
-					"jniCallMaxUs": 38.584
+					"jniCopyAvgUs": 13.5,
+					"jniCopyMaxUs": 13.5,
+					"jniCallAvgUs": 251.666,
+					"jniCallMaxUs": 251.666
 				},
 				"hostSend": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 15.125,
-					"jniCopyMaxUs": 15.125,
-					"jniCallAvgUs": 28.625,
-					"jniCallMaxUs": 28.625
+					"jniCopyAvgUs": 16.792,
+					"jniCopyMaxUs": 16.792,
+					"jniCallAvgUs": 35.416,
+					"jniCallMaxUs": 35.416
 				},
 				"javaCoalesce": {
 					"calls": 8,
-					"totalUs": 54.5,
-					"perCallUs": 6.8125,
+					"totalUs": 25.708,
+					"perCallUs": 3.2135,
 					"droppedDelta": 7,
-					"appliedFrame": 16342
+					"appliedFrame": 27112
 				},
 				"parse": {
-					"parseIterations": 100,
-					"parseAvgUs": 426.1546,
-					"parseP50Us": 409.875,
-					"parseP95Us": 775.792,
-					"parseMaxUs": 850.417,
+					"parseIterations": 300,
+					"parseMinUs": 267.125,
+					"parseAvgUs": 308.1717,
+					"parseP50Us": 303.791,
+					"parseP95Us": 365.333,
+					"parseMaxUs": 593.167,
 					"parseAllocPerFrame": 0
 				},
 				"apply": {
-					"applyIterations": 50,
-					"applyAvgUs": 963.4609,
-					"applyP50Us": 801.833,
-					"applyP95Us": 2338.167,
-					"applyMaxUs": 2459.875,
+					"applyIterations": 200,
+					"applyMinUs": 910.5,
+					"applyAvgUs": 1268.1525,
+					"applyP50Us": 1150.125,
+					"applyP95Us": 1761.917,
+					"applyMaxUs": 5312.208,
 					"applyAllocPerFrame": 0
 				},
 				"apply-detail": {
@@ -660,41 +764,52 @@
 			"count": 1024,
 			"js": {
 				"depth": {
-					"frames": 5,
-					"totalMs": 4.090707999999722,
-					"perFrameUs": 818.1415999999444,
-					"maxFrameUs": 1311.4580000001297,
-					"sentDelta": 5,
+					"frames": 10,
+					"totalMs": 5.7077510000035545,
+					"perFrameUs": 570.7751000003555,
+					"minFrameUs": 495.375000002241,
+					"p50FrameUs": 560.6250000000728,
+					"p95FrameUs": 697.8339999986929,
+					"maxFrameUs": 697.8339999986929,
+					"sentDelta": 10,
 					"bindingCount": 1024
 				},
 				"template": {
 					"bytes": 65568,
-					"frame": 18399
+					"frame": 29524
 				},
 				"validate": {
-					"iterations": 200,
-					"totalMs": 6.815167000000656,
-					"perCallUs": 34.07583500000328,
+					"iterations": 500,
+					"totalMs": 15.316365999988193,
+					"perCallUs": 30.632731999976386,
+					"minCallUs": 24.750000000494765,
+					"p50CallUs": 26.75000000090222,
+					"p95CallUs": 31.08300000167219,
+					"maxCallUs": 913.6250000010477,
 					"bytes": 65568
 				},
 				"hostSend": {
-					"iterations": 100,
-					"totalMs": 1.2909579999995913,
-					"perCallUs": 12.909579999995913,
-					"droppedDelta": 99,
+					"iterations": 500,
+					"totalMs": 7.273561999976664,
+					"perCallUs": 14.547123999953328,
+					"minCallUs": 2.7079999999841675,
+					"p50CallUs": 4.249999998137355,
+					"p95CallUs": 11.708000001817709,
+					"maxCallUs": 1328.750000000582,
+					"droppedDelta": 499,
 					"bytes": 65568
 				}
 			},
 			"java": {
 				"depth": {
-					"jniDeliveries": 5,
-					"jniCopyAvgUs": 16.4582,
-					"jniCopyMaxUs": 28.833,
-					"jniCallAvgUs": 39.2418,
-					"jniCallMaxUs": 68.208
+					"jniDeliveries": 10,
+					"jniCopyAvgUs": 12.4334,
+					"jniCopyMaxUs": 13.959,
+					"jniCallAvgUs": 44.0456,
+					"jniCallMaxUs": 189.458
 				},
 				"depthOrder": {
-					"frames": 5,
+					"frames": 10,
 					"layoutChanges": 0,
 					"allVisible": true,
 					"uniqueRanks": true,
@@ -702,32 +817,34 @@
 				},
 				"hostSend": {
 					"jniDeliveries": 1,
-					"jniCopyAvgUs": 8.5,
-					"jniCopyMaxUs": 8.5,
-					"jniCallAvgUs": 14.375,
-					"jniCallMaxUs": 14.375
+					"jniCopyAvgUs": 11.042,
+					"jniCopyMaxUs": 11.042,
+					"jniCallAvgUs": 27.583,
+					"jniCallMaxUs": 27.583
 				},
 				"javaCoalesce": {
 					"calls": 8,
-					"totalUs": 13.625,
-					"perCallUs": 1.7031,
+					"totalUs": 16.417,
+					"perCallUs": 2.0521,
 					"droppedDelta": 7,
-					"appliedFrame": 19406
+					"appliedFrame": 30531
 				},
 				"parse-depth": {
-					"parseIterations": 100,
-					"parseAvgUs": 300.5146,
-					"parseP50Us": 296.208,
-					"parseP95Us": 325.333,
-					"parseMaxUs": 419.541,
+					"parseIterations": 300,
+					"parseMinUs": 371,
+					"parseAvgUs": 400.9882,
+					"parseP50Us": 387.292,
+					"parseP95Us": 479.833,
+					"parseMaxUs": 626.458,
 					"parseAllocPerFrame": 0
 				},
 				"apply-depth": {
-					"applyIterations": 50,
-					"applyAvgUs": 891.4533,
-					"applyP50Us": 875.792,
-					"applyP95Us": 1053.75,
-					"applyMaxUs": 1213.375,
+					"applyIterations": 200,
+					"applyMinUs": 880.291,
+					"applyAvgUs": 933.4291,
+					"applyP50Us": 921.792,
+					"applyP95Us": 1020.416,
+					"applyMaxUs": 1353.584,
 					"applyAllocPerFrame": 0
 				},
 				"apply-depth-detail": {
@@ -741,21 +858,21 @@
 	"methodology": {
 		"build": "Live debug APK built from the probe sketch variant (--label-probe); the benchmark script loads the built sketch bundle with label-probe-entry.js, which reports start without starting the engine or WebGPU.",
 		"scene": "900 x 800 px Null3dSceneView on the device density (CSS size and ratio in view); the synthetic control buffer has capacity for 1024 screen and 1024 3D labels.",
-		"presenter": "NativeLabelPresenter.update over changed synthetic frames with a no-op sink; per-update timing includes one host.now() call per sample (clock call overhead is logged in view.clockCallUs). 0-binding snapshots are 32-byte headers crafted for the host/JNI/Android stages because the presenter sends no empty frame.",
+		"presenter": "NativeLabelPresenter.update over changed synthetic frames with a no-op sink. Each timed sample is bracketed by two host.now() calls; the elapsed interval includes the closing clock call, and view.clockCallUs records the measured cost of one host.now() call. 0-binding snapshots are 32-byte headers crafted for the host/JNI/Android stages because the presenter sends no empty frame.",
 		"changed": "Presenter service path per frame: read/encode, validateLabelSnapshot, and __null3dHost.ui.sendLabelFrame; five changed frames are delivered one per turn with JNI timing.",
 		"validate": "validateLabelSnapshot on the captured snapshot buffer.",
 		"hostSend": "__null3dHost.ui.sendLabelFrame on a view-token-0 copy of the captured buffer; covers JS-to-C++ copy, header validation and pending-frame coalescing.",
 		"jniCopy": "NewByteArray + SetByteArrayRegion in PostLabelFrameOnJava; jniCall is CallVoidMethod into Null3dSceneView.onLabelFrame.",
-		"androidParse": "LabelSnapshot.Reader.parse into reused arrays on presenter-generated template bytes.",
-		"androidApply": "Null3dSceneView.applyParsedLabelSnapshot through the live app package bridge with a reused Reader and preallocated matrices and sort buffers; records are rotated among same-kind records before each apply. No reflection or method handles are called per frame.",
-		"unchanged": "presenter.update() on the same presented frame; sentDelta, droppedDelta and JNI deliveries must stay 0. threadAllocDelta is Debug.getThreadAllocCount on the UI thread; PSS, native heap and ART GC count are also recorded.",
+		"androidParse": "LabelSnapshot.Reader.parse into reused arrays on presenter-generated template bytes. Timing runs with allocation counting stopped; allocation counts come from a separate pass bracketed by Debug.startAllocCounting/stopAllocCounting.",
+		"androidApply": "Null3dSceneView.applyParsedLabelSnapshot through the live app package bridge with a reused Reader and preallocated matrices and sort buffers; records are rotated among same-kind records before each apply. No reflection or method handles are called per frame. Timing runs with allocation counting stopped; allocation counts come from a separate pass bracketed by Debug.startAllocCounting/stopAllocCounting.",
+		"unchanged": "presenter.update() on the same presented frame; sentDelta, droppedDelta and JNI deliveries must stay 0. Timing runs with allocation counting stopped; a separate quiet pass with Debug.startAllocCounting/stopAllocCounting measures UI-thread allocations. pssBeforeKb/pssAfterKb come from Debug.getPss(); rssBeforeKb/rssAfterKb come from VmRSS in /proc/self/status; native heap and ART GC count are recorded.",
 		"coalesce": "32 changed frames sent in one JS turn through the presenter service path; the host pending queue drops 31 and delivers 1 through JNI. Java coalescing calls onLabelFrame 8 times on the UI thread before the Choreographer apply.",
 		"depthOrder": "1024 3D labels across changed depths; layoutChanges comes from a global layout listener, and allVisible, uniqueRanks and ranksChanged come from the views after the frames.",
 		"limits": [
-			"The allocation counter is calibrated on the UI thread and reports Java heap allocations only; the ART runtime counters are process-wide.",
+			"The allocation counter is calibrated on the UI thread and reports Java heap allocations only; the ART runtime counters are process-wide. Allocation tracking is turned on only around the separate allocation passes, never during timing.",
 			"Java UI-thread parse and apply report zero allocations per frame. The JNI frame copy in PostLabelFrameOnJava still creates one byte[] per changed frame; this is the on-change snapshot copy and is absent on unchanged frames.",
 			"JSC does not expose a JS heap allocation counter through the host API. The unchanged path is checked through zero sends, zero JNI deliveries, zero Java UI-thread allocations, stable timing, PSS and native heap; JSC allocation itself is not counted."
 		]
 	},
-	"log": "--------- beginning of main\n12-15 18:13:51.638 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"setup\",\"count\":-1,\"phase\":\"calibration\",\"allocCounterDelta\":65,\"allocCountingAvailable\":true}\n12-15 18:13:52.093 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"setup\",\"width\":342.8571472167969,\"height\":304.76190185546875,\"pixelRatio\":2.625,\"viewToken\":1,\"clockCallUs\":0.08194159999999896,\"scenario\":\"setup\"}\n12-15 18:13:52.247 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"unchanged\",\"iterations\":3000,\"totalMs\":0.7885420000000067,\"perUpdateUs\":0.2628473333333356,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":0,\"scenario\":\"0\"}\n12-15 18:13:52.247 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"unchanged\",\"iterations\":3000,\"jniDeliveries\":0,\"threadAllocDelta\":1,\"allocCounterAvailable\":true,\"pssBeforeKb\":202080,\"pssAfterKb\":202592,\"nativeHeapBeforeBytes\":16693344,\"nativeHeapAfterBytes\":16696720,\"gcCountDelta\":0}\n12-15 18:13:52.304 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"presenter\",\"iterations\":1000,\"totalMs\":0.13134800000011637,\"perUpdateUs\":0.13134800000011637,\"maxUpdateUs\":10.833000000047832,\"sentDelta\":0,\"snapshotBytes\":0,\"bindingCount\":0,\"scenario\":\"0\"}\n12-15 18:13:52.304 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"template\",\"bytes\":32,\"frame\":1001,\"scenario\":\"0\"}\n12-15 18:13:52.306 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"validate\",\"iterations\":1000,\"totalMs\":0.7520419999999604,\"perCallUs\":0.7520419999999604,\"bytes\":32,\"scenario\":\"0\"}\n12-15 18:13:52.306 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"hostSend\",\"iterations\":500,\"totalMs\":0.3407080000000633,\"perCallUs\":0.6814160000001266,\"droppedDelta\":499,\"bytes\":32,\"scenario\":\"0\"}\n12-15 18:13:52.508 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":1.7500,\"jniCopyMaxUs\":1.7500,\"jniCallAvgUs\":8.2910,\"jniCallMaxUs\":8.2910}\n12-15 18:13:52.662 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":40.3750,\"perCallUs\":5.0469,\"droppedDelta\":7,\"appliedFrame\":2008}\n12-15 18:13:52.664 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"parse\",\"parseIterations\":1000,\"parseAvgUs\":1.1048,\"parseP50Us\":1.0000,\"parseP95Us\":1.0830,\"parseMaxUs\":78.7500,\"parseAllocPerFrame\":0.0000}\n12-15 18:13:52.664 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"apply\",\"applyIterations\":200,\"applyAvgUs\":1.1146,\"applyP50Us\":0.6670,\"applyP95Us\":0.8340,\"applyMaxUs\":52.2500,\"applyAllocPerFrame\":0.0000}\n12-15 18:13:52.664 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"apply-detail\",\"screenRecords\":0,\"threeDRecords\":0,\"layoutRequested\":false}\n12-15 18:13:52.768 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"bind\",\"bindings\":1,\"applied\":1,\"applyTotalMs\":0.4262499999999818,\"applyAvgUs\":426.2499999999818,\"scenario\":\"1\"}\n12-15 18:13:52.768 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"bind\",\"javaLoopMs\":0.6636,\"endToEndMs\":1.3776}\n12-15 18:13:52.922 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"rebind\",\"bindings\":1,\"applied\":1,\"applyTotalMs\":0.15295900000000984,\"applyAvgUs\":152.95900000000984,\"scenario\":\"1\"}\n12-15 18:13:52.923 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"rebind\",\"javaLoopMs\":0.7177,\"endToEndMs\":1.3205}\n12-15 18:13:53.227 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"unchanged\",\"iterations\":3000,\"totalMs\":0.8695829999999205,\"perUpdateUs\":0.2898609999999735,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":1,\"scenario\":\"1\"}\n12-15 18:13:53.227 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"unchanged\",\"iterations\":3000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"allocCounterAvailable\":true,\"pssBeforeKb\":192400,\"pssAfterKb\":193424,\"nativeHeapBeforeBytes\":16766608,\"nativeHeapAfterBytes\":16769472,\"gcCountDelta\":0}\n12-15 18:13:53.280 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"presenter\",\"iterations\":1000,\"totalMs\":1.2602869999971062,\"perUpdateUs\":1.2602869999971062,\"maxUpdateUs\":231.6249999998945,\"sentDelta\":1000,\"snapshotBytes\":96,\"bindingCount\":1,\"scenario\":\"1\"}\n12-15 18:13:54.040 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"changed\",\"frames\":5,\"totalMs\":0.3655420000002323,\"perFrameUs\":73.10840000004646,\"maxFrameUs\":129.29200000007768,\"sentDelta\":5,\"bindingCount\":1,\"scenario\":\"1\"}\n12-15 18:13:54.040 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"changed\",\"jniDeliveries\":5,\"jniCopyAvgUs\":4.9750,\"jniCopyMaxUs\":7.2920,\"jniCallAvgUs\":54.5416,\"jniCallMaxUs\":72.4170}\n12-15 18:13:54.042 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":0.7416239999997742,\"perFrameUs\":23.175749999992945,\"maxFrameUs\":335.0829999999405,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"1\"}\n12-15 18:13:54.197 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":4.1250,\"jniCopyMaxUs\":4.1250,\"jniCallAvgUs\":57.6250,\"jniCallMaxUs\":57.6250}\n12-15 18:13:54.198 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"template\",\"bytes\":96,\"frame\":5247,\"scenario\":\"1\"}\n12-15 18:13:54.200 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"validate\",\"iterations\":1000,\"totalMs\":1.189292000000023,\"perCallUs\":1.189292000000023,\"bytes\":96,\"scenario\":\"1\"}\n12-15 18:13:54.201 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"hostSend\",\"iterations\":500,\"totalMs\":0.4657919999999649,\"perCallUs\":0.9315839999999298,\"droppedDelta\":499,\"bytes\":96,\"scenario\":\"1\"}\n12-15 18:13:54.407 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":5.1660,\"jniCopyMaxUs\":5.1660,\"jniCallAvgUs\":76.6250,\"jniCallMaxUs\":76.6250}\n12-15 18:13:54.559 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":48.7080,\"perCallUs\":6.0885,\"droppedDelta\":7,\"appliedFrame\":6254}\n12-15 18:13:54.569 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"parse\",\"parseIterations\":1000,\"parseAvgUs\":9.3526,\"parseP50Us\":9.0000,\"parseP95Us\":11.1670,\"parseMaxUs\":99.9160,\"parseAllocPerFrame\":0.0000}\n12-15 18:13:54.573 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"apply\",\"applyIterations\":200,\"applyAvgUs\":7.5264,\"applyP50Us\":5.5830,\"applyP95Us\":6.5000,\"applyMaxUs\":383.1670,\"applyAllocPerFrame\":0.0000}\n12-15 18:13:54.573 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"apply-detail\",\"screenRecords\":1,\"threeDRecords\":0,\"layoutRequested\":false}\n12-15 18:13:54.680 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"bind\",\"bindings\":100,\"applied\":100,\"applyTotalMs\":0.6649970000016765,\"applyAvgUs\":6.649970000016765,\"scenario\":\"100\"}\n12-15 18:13:54.681 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"bind\",\"javaLoopMs\":3.7470,\"endToEndMs\":3.9689}\n12-15 18:13:54.835 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"rebind\",\"bindings\":100,\"applied\":100,\"applyTotalMs\":0.507005000000845,\"applyAvgUs\":5.07005000000845,\"scenario\":\"100\"}\n12-15 18:13:54.835 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"rebind\",\"javaLoopMs\":2.3180,\"endToEndMs\":2.7019}\n12-15 18:13:55.179 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"unchanged\",\"iterations\":3000,\"totalMs\":36.35070799999994,\"perUpdateUs\":12.116902666666647,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":100,\"scenario\":\"100\"}\n12-15 18:13:55.180 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"unchanged\",\"iterations\":3000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"allocCounterAvailable\":true,\"pssBeforeKb\":196496,\"pssAfterKb\":203152,\"nativeHeapBeforeBytes\":17255648,\"nativeHeapAfterBytes\":17258512,\"gcCountDelta\":0}\n12-15 18:13:55.259 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"presenter\",\"iterations\":300,\"totalMs\":17.41986700000143,\"perUpdateUs\":58.06622333333811,\"maxUpdateUs\":734.7500000000764,\"sentDelta\":300,\"snapshotBytes\":6432,\"bindingCount\":100,\"scenario\":\"100\"}\n12-15 18:13:56.022 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"changed\",\"frames\":5,\"totalMs\":1.0475400000009358,\"perFrameUs\":209.50800000018717,\"maxFrameUs\":348.83300000001327,\"sentDelta\":5,\"bindingCount\":100,\"scenario\":\"100\"}\n12-15 18:13:56.023 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"changed\",\"jniDeliveries\":5,\"jniCopyAvgUs\":5.4912,\"jniCopyMaxUs\":8.4580,\"jniCallAvgUs\":45.0752,\"jniCallMaxUs\":81.1250}\n12-15 18:13:56.027 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":3.509578999997757,\"perFrameUs\":109.6743437499299,\"maxFrameUs\":297.7080000000569,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"100\"}\n12-15 18:13:56.179 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":8.2090,\"jniCopyMaxUs\":8.2090,\"jniCallAvgUs\":57.0000,\"jniCallMaxUs\":57.0000}\n12-15 18:13:56.182 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"template\",\"bytes\":6432,\"frame\":8793,\"scenario\":\"100\"}\n12-15 18:13:56.216 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"validate\",\"iterations\":1000,\"totalMs\":20.74383299999954,\"perCallUs\":20.74383299999954,\"bytes\":6432,\"scenario\":\"100\"}\n12-15 18:13:56.218 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"hostSend\",\"iterations\":500,\"totalMs\":1.3059579999999187,\"perCallUs\":2.6119159999998374,\"droppedDelta\":499,\"bytes\":6432,\"scenario\":\"100\"}\n12-15 18:13:56.420 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":3.5420,\"jniCopyMaxUs\":3.5420,\"jniCallAvgUs\":31.1670,\"jniCallMaxUs\":31.1670}\n12-15 18:13:56.573 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":30.5830,\"perCallUs\":3.8229,\"droppedDelta\":7,\"appliedFrame\":9800}\n12-15 18:13:56.608 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"parse\",\"parseIterations\":300,\"parseAvgUs\":108.1964,\"parseP50Us\":71.8330,\"parseP95Us\":300.5000,\"parseMaxUs\":521.0420,\"parseAllocPerFrame\":0.0000}\n12-15 18:13:56.658 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"apply\",\"applyIterations\":200,\"applyAvgUs\":207.4179,\"applyP50Us\":179.7090,\"applyP95Us\":388.0410,\"applyMaxUs\":669.7080,\"applyAllocPerFrame\":0.0000}\n12-15 18:13:56.658 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"apply-detail\",\"screenRecords\":50,\"threeDRecords\":50,\"layoutRequested\":false}\n12-15 18:13:56.762 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"bind\",\"bindings\":256,\"applied\":256,\"applyTotalMs\":0.13521200000741374,\"applyAvgUs\":0.5281718750289599,\"scenario\":\"256\"}\n12-15 18:13:56.762 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"bind\",\"javaLoopMs\":2.4722,\"endToEndMs\":2.5825}\n12-15 18:13:56.919 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"rebind\",\"bindings\":256,\"applied\":256,\"applyTotalMs\":0.2353670000038619,\"applyAvgUs\":0.9194023437650856,\"scenario\":\"256\"}\n12-15 18:13:56.919 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"rebind\",\"javaLoopMs\":4.2503,\"endToEndMs\":4.3930}\n12-15 18:13:57.307 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"unchanged\",\"iterations\":5000,\"totalMs\":82.75520799999958,\"perUpdateUs\":16.551041599999916,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":256,\"scenario\":\"256\"}\n12-15 18:13:57.307 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"unchanged\",\"iterations\":5000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"allocCounterAvailable\":true,\"pssBeforeKb\":207376,\"pssAfterKb\":207376,\"nativeHeapBeforeBytes\":18460032,\"nativeHeapAfterBytes\":18462896,\"gcCountDelta\":0}\n12-15 18:13:57.365 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"presenter\",\"iterations\":100,\"totalMs\":5.747541999997338,\"perUpdateUs\":57.47541999997338,\"maxUpdateUs\":81.0830000000351,\"sentDelta\":100,\"snapshotBytes\":16416,\"bindingCount\":256,\"scenario\":\"256\"}\n12-15 18:13:58.126 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"changed\",\"frames\":5,\"totalMs\":1.0367919999998776,\"perFrameUs\":207.35839999997552,\"maxFrameUs\":390.54200000009587,\"sentDelta\":5,\"bindingCount\":256,\"scenario\":\"256\"}\n12-15 18:13:58.127 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"changed\",\"jniDeliveries\":5,\"jniCopyAvgUs\":11.6918,\"jniCopyMaxUs\":22.8340,\"jniCallAvgUs\":34.5832,\"jniCallMaxUs\":42.7500}\n12-15 18:13:58.137 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":6.8217499999964275,\"perFrameUs\":213.17968749988836,\"maxFrameUs\":478.66700000031415,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"256\"}\n12-15 18:13:58.290 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":21.6250,\"jniCopyMaxUs\":21.6250,\"jniCallAvgUs\":67.1660,\"jniCallMaxUs\":67.1660}\n12-15 18:13:58.292 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"template\",\"bytes\":16416,\"frame\":12139,\"scenario\":\"256\"}\n12-15 18:13:58.304 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"validate\",\"iterations\":200,\"totalMs\":4.400499999999738,\"perCallUs\":22.00249999999869,\"bytes\":16416,\"scenario\":\"256\"}\n12-15 18:13:58.305 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"hostSend\",\"iterations\":100,\"totalMs\":0.6721250000000509,\"perCallUs\":6.721250000000509,\"droppedDelta\":99,\"bytes\":16416,\"scenario\":\"256\"}\n12-15 18:13:58.507 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":13.5000,\"jniCopyMaxUs\":13.5000,\"jniCallAvgUs\":29.5840,\"jniCallMaxUs\":29.5840}\n12-15 18:13:58.660 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":44.5830,\"perCallUs\":5.5729,\"droppedDelta\":7,\"appliedFrame\":13146}\n12-15 18:13:58.673 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"parse\",\"parseIterations\":100,\"parseAvgUs\":124.9613,\"parseP50Us\":114.9580,\"parseP95Us\":229.7500,\"parseMaxUs\":395.5000,\"parseAllocPerFrame\":0.0000}\n12-15 18:13:58.706 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"apply\",\"applyIterations\":50,\"applyAvgUs\":538.7733,\"applyP50Us\":486.8750,\"applyP95Us\":937.3330,\"applyMaxUs\":1587.8750,\"applyAllocPerFrame\":0.0000}\n12-15 18:13:58.706 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"apply-detail\",\"screenRecords\":128,\"threeDRecords\":128,\"layoutRequested\":false}\n12-15 18:13:58.822 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"bind\",\"bindings\":1024,\"applied\":1024,\"applyTotalMs\":0.47042699998746684,\"applyAvgUs\":0.4594013671752606,\"scenario\":\"1024\"}\n12-15 18:13:58.822 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"bind\",\"javaLoopMs\":9.8995,\"endToEndMs\":10.0775}\n12-15 18:13:59.006 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"rebind\",\"bindings\":1024,\"applied\":1024,\"applyTotalMs\":1.5447039999862682,\"applyAvgUs\":1.50849999998659,\"scenario\":\"1024\"}\n12-15 18:13:59.006 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"rebind\",\"javaLoopMs\":25.3086,\"endToEndMs\":25.5772}\n12-15 18:14:00.100 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"unchanged\",\"iterations\":20000,\"totalMs\":787.4289580000004,\"perUpdateUs\":39.37144790000002,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":1024,\"scenario\":\"1024\"}\n12-15 18:14:00.100 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"unchanged\",\"iterations\":20000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"allocCounterAvailable\":true,\"pssBeforeKb\":216944,\"pssAfterKb\":216944,\"nativeHeapBeforeBytes\":23294416,\"nativeHeapAfterBytes\":23297280,\"gcCountDelta\":0}\n12-15 18:14:00.171 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"presenter\",\"iterations\":100,\"totalMs\":17.954543000012563,\"perUpdateUs\":179.54543000012563,\"maxUpdateUs\":324.666000000434,\"sentDelta\":100,\"snapshotBytes\":65568,\"bindingCount\":1024,\"scenario\":\"1024\"}\n12-15 18:14:00.934 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"changed\",\"frames\":5,\"totalMs\":3.090749999999389,\"perFrameUs\":618.1499999998778,\"maxFrameUs\":1347.8749999994761,\"sentDelta\":5,\"bindingCount\":1024,\"scenario\":\"1024\"}\n12-15 18:14:00.934 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"changed\",\"jniDeliveries\":5,\"jniCopyAvgUs\":17.1748,\"jniCopyMaxUs\":32.1250,\"jniCallAvgUs\":44.6836,\"jniCallMaxUs\":79.0840}\n12-15 18:14:00.960 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":22.614748999996664,\"perFrameUs\":706.7109062498957,\"maxFrameUs\":2807.083000001512,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"1024\"}\n12-15 18:14:01.111 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":30.1660,\"jniCopyMaxUs\":30.1660,\"jniCallAvgUs\":38.5840,\"jniCallMaxUs\":38.5840}\n12-15 18:14:01.120 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"template\",\"bytes\":65568,\"frame\":15335,\"scenario\":\"1024\"}\n12-15 18:14:01.146 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"validate\",\"iterations\":200,\"totalMs\":16.85320900000079,\"perCallUs\":84.26604500000394,\"bytes\":65568,\"scenario\":\"1024\"}\n12-15 18:14:01.148 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"hostSend\",\"iterations\":100,\"totalMs\":2.292291000001569,\"perCallUs\":22.92291000001569,\"droppedDelta\":99,\"bytes\":65568,\"scenario\":\"1024\"}\n12-15 18:14:01.351 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":15.1250,\"jniCopyMaxUs\":15.1250,\"jniCallAvgUs\":28.6250,\"jniCallMaxUs\":28.6250}\n12-15 18:14:01.504 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":54.5000,\"perCallUs\":6.8125,\"droppedDelta\":7,\"appliedFrame\":16342}\n12-15 18:14:01.551 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"parse\",\"parseIterations\":100,\"parseAvgUs\":426.1546,\"parseP50Us\":409.8750,\"parseP95Us\":775.7920,\"parseMaxUs\":850.4170,\"parseAllocPerFrame\":0.0000}\n12-15 18:14:01.613 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"apply\",\"applyIterations\":50,\"applyAvgUs\":963.4609,\"applyP50Us\":801.8330,\"applyP95Us\":2338.1670,\"applyMaxUs\":2459.8750,\"applyAllocPerFrame\":0.0000}\n12-15 18:14:01.613 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"apply-detail\",\"screenRecords\":512,\"threeDRecords\":512,\"layoutRequested\":false}\n12-15 18:14:02.525 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"depth\",\"frames\":5,\"totalMs\":4.090707999999722,\"perFrameUs\":818.1415999999444,\"maxFrameUs\":1311.4580000001297,\"sentDelta\":5,\"bindingCount\":1024,\"scenario\":\"1024-depth\"}\n12-15 18:14:02.525 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"depth\",\"jniDeliveries\":5,\"jniCopyAvgUs\":16.4582,\"jniCopyMaxUs\":28.8330,\"jniCallAvgUs\":39.2418,\"jniCallMaxUs\":68.2080}\n12-15 18:14:02.526 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"depthOrder\",\"frames\":5,\"layoutChanges\":0,\"allVisible\":true,\"uniqueRanks\":true,\"ranksChanged\":true}\n12-15 18:14:02.527 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"template\",\"bytes\":65568,\"frame\":18399,\"scenario\":\"1024-depth\"}\n12-15 18:14:02.538 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"validate\",\"iterations\":200,\"totalMs\":6.815167000000656,\"perCallUs\":34.07583500000328,\"bytes\":65568,\"scenario\":\"1024-depth\"}\n12-15 18:14:02.539 25559 25584 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"hostSend\",\"iterations\":100,\"totalMs\":1.2909579999995913,\"perCallUs\":12.909579999995913,\"droppedDelta\":99,\"bytes\":65568,\"scenario\":\"1024-depth\"}\n12-15 18:14:02.740 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":8.5000,\"jniCopyMaxUs\":8.5000,\"jniCallAvgUs\":14.3750,\"jniCallMaxUs\":14.3750}\n12-15 18:14:02.895 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":13.6250,\"perCallUs\":1.7031,\"droppedDelta\":7,\"appliedFrame\":19406}\n12-15 18:14:02.927 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"parse-depth\",\"parseIterations\":100,\"parseAvgUs\":300.5146,\"parseP50Us\":296.2080,\"parseP95Us\":325.3330,\"parseMaxUs\":419.5410,\"parseAllocPerFrame\":0.0000}\n12-15 18:14:02.988 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"apply-depth\",\"applyIterations\":50,\"applyAvgUs\":891.4533,\"applyP50Us\":875.7920,\"applyP95Us\":1053.7500,\"applyMaxUs\":1213.3750,\"applyAllocPerFrame\":0.0000}\n12-15 18:14:02.988 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"apply-depth-detail\",\"screenRecords\":0,\"threeDRecords\":1024,\"layoutRequested\":false}\n12-15 18:14:02.988 25559 25559 I Null3DLabelBench: NULL3D_LABEL_BENCH_OK"
+	"log": "--------- beginning of main\n12-15 18:20:28.936 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"setup\",\"count\":-1,\"phase\":\"calibration\",\"allocCounterDelta\":65,\"allocCountingAvailable\":true}\n12-15 18:20:29.392 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"setup\",\"width\":342.8571472167969,\"height\":304.76190185546875,\"pixelRatio\":2.625,\"viewToken\":1,\"clockCallUs\":0.0892167000000029,\"scenario\":\"setup\"}\n12-15 18:20:29.547 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"unchanged\",\"iterations\":3000,\"totalMs\":0.6991669999999885,\"perUpdateUs\":0.23305566666666286,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":0,\"scenario\":\"0\"}\n12-15 18:20:29.550 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"unchanged\",\"iterations\":3000,\"jniDeliveries\":0,\"threadAllocDelta\":1,\"threadAllocPerFrame\":0.0003,\"allocCounterAvailable\":true,\"pssBeforeKb\":122745,\"pssAfterKb\":123417,\"rssBeforeKb\":202064,\"rssAfterKb\":202064,\"nativeHeapBeforeBytes\":16698384,\"nativeHeapAfterBytes\":16688240,\"gcCountDelta\":0}\n12-15 18:20:29.603 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"presenter\",\"iterations\":4000,\"totalMs\":0.2960819999998421,\"perUpdateUs\":0.07402049999996052,\"minUpdateUs\":0.04099999989648495,\"p50UpdateUs\":0.08300000001781882,\"p95UpdateUs\":0.08400000001529406,\"maxUpdateUs\":15.499999999974534,\"sentDelta\":0,\"snapshotBytes\":0,\"bindingCount\":0,\"scenario\":\"0\"}\n12-15 18:20:29.603 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"template\",\"bytes\":32,\"frame\":4001,\"scenario\":\"0\"}\n12-15 18:20:29.605 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"validate\",\"iterations\":2000,\"totalMs\":0.9160059999979921,\"perCallUs\":0.4580029999989961,\"minCallUs\":0.24999999993724487,\"p50CallUs\":0.29200000005857873,\"p95CallUs\":0.6670000000212895,\"maxCallUs\":97.70900000000893,\"bytes\":32,\"scenario\":\"0\"}\n12-15 18:20:29.606 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":0,\"phase\":\"hostSend\",\"iterations\":2000,\"totalMs\":1.0381619999983513,\"perCallUs\":0.5190809999991757,\"minCallUs\":0.3749999999627107,\"p50CallUs\":0.41699999997035775,\"p95CallUs\":0.5419999999958236,\"maxCallUs\":100.79200000006949,\"droppedDelta\":1999,\"bytes\":32,\"scenario\":\"0\"}\n12-15 18:20:29.808 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":1.7080,\"jniCopyMaxUs\":1.7080,\"jniCallAvgUs\":6.7500,\"jniCallMaxUs\":6.7500}\n12-15 18:20:29.964 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":58.3750,\"perCallUs\":7.2969,\"droppedDelta\":7,\"appliedFrame\":5008}\n12-15 18:20:29.972 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"parse\",\"parseIterations\":2000,\"parseMinUs\":1.7080,\"parseAvgUs\":1.8524,\"parseP50Us\":1.7910,\"parseP95Us\":1.8330,\"parseMaxUs\":74.5830,\"parseAllocPerFrame\":0.0000}\n12-15 18:20:29.976 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"apply\",\"applyIterations\":500,\"applyMinUs\":1.1250,\"applyAvgUs\":1.7994,\"applyP50Us\":1.2080,\"applyP95Us\":1.3750,\"applyMaxUs\":101.6250,\"applyAllocPerFrame\":0.0000}\n12-15 18:20:29.976 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"0\",\"count\":0,\"phase\":\"apply-detail\",\"screenRecords\":0,\"threeDRecords\":0,\"layoutRequested\":false}\n12-15 18:20:30.080 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"bind\",\"bindings\":1,\"applied\":1,\"applyTotalMs\":0.3104169999999158,\"applyAvgUs\":310.4169999999158,\"scenario\":\"1\"}\n12-15 18:20:30.081 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"bind\",\"javaLoopMs\":0.4594,\"endToEndMs\":0.9930}\n12-15 18:20:30.233 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"rebind\",\"bindings\":1,\"applied\":1,\"applyTotalMs\":0.19554200000015953,\"applyAvgUs\":195.54200000015953,\"scenario\":\"1\"}\n12-15 18:20:30.233 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"rebind\",\"javaLoopMs\":0.5267,\"endToEndMs\":1.2035}\n12-15 18:20:30.540 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"unchanged\",\"iterations\":3000,\"totalMs\":0.8582499999999982,\"perUpdateUs\":0.28608333333333275,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":1,\"scenario\":\"1\"}\n12-15 18:20:30.541 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"unchanged\",\"iterations\":3000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"threadAllocPerFrame\":0.0000,\"allocCounterAvailable\":true,\"pssBeforeKb\":116618,\"pssAfterKb\":117018,\"rssBeforeKb\":195952,\"rssAfterKb\":195952,\"nativeHeapBeforeBytes\":16759136,\"nativeHeapAfterBytes\":16762000,\"gcCountDelta\":0}\n12-15 18:20:30.595 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"presenter\",\"iterations\":4000,\"totalMs\":1.917410999995127,\"perUpdateUs\":0.47935274999878175,\"minUpdateUs\":0.20799999992959783,\"p50UpdateUs\":0.2919999999448919,\"p95UpdateUs\":0.6670000000212895,\"maxUpdateUs\":161.2079999999878,\"sentDelta\":4000,\"snapshotBytes\":96,\"bindingCount\":1,\"scenario\":\"1\"}\n12-15 18:20:32.126 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"changed\",\"frames\":10,\"totalMs\":0.8511649999993551,\"perFrameUs\":85.11649999993551,\"minFrameUs\":28.334000000086235,\"p50FrameUs\":74.87500000024738,\"p95FrameUs\":190.20799999998417,\"maxFrameUs\":190.20799999998417,\"sentDelta\":10,\"bindingCount\":1,\"scenario\":\"1\"}\n12-15 18:20:32.126 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"changed\",\"jniDeliveries\":10,\"jniCopyAvgUs\":5.4458,\"jniCopyMaxUs\":8.0830,\"jniCallAvgUs\":66.6001,\"jniCallMaxUs\":131.0000}\n12-15 18:20:32.127 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":0.22141500000088854,\"perFrameUs\":6.919218750027767,\"minFrameUs\":2.7079999999841675,\"p50FrameUs\":2.8750000001309672,\"p95FrameUs\":34.3750000001819,\"maxFrameUs\":41.99999999991633,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"1\"}\n12-15 18:20:32.280 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":2.7500,\"jniCopyMaxUs\":2.7500,\"jniCallAvgUs\":27.7500,\"jniCallMaxUs\":27.7500}\n12-15 18:20:32.281 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"template\",\"bytes\":96,\"frame\":12052,\"scenario\":\"1\"}\n12-15 18:20:32.286 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"validate\",\"iterations\":2000,\"totalMs\":2.8616410000067845,\"perCallUs\":1.4308205000033922,\"minCallUs\":0.7080000000314612,\"p50CallUs\":1.0000000002037268,\"p95CallUs\":1.6669999999976426,\"maxCallUs\":93.166999999994,\"bytes\":96,\"scenario\":\"1\"}\n12-15 18:20:32.293 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1,\"phase\":\"hostSend\",\"iterations\":2000,\"totalMs\":6.6149630000040816,\"perCallUs\":3.3074815000020408,\"minCallUs\":0.9159999999610591,\"p50CallUs\":1.0000000002037268,\"p95CallUs\":1.3330000001587905,\"maxCallUs\":4374.041999999918,\"droppedDelta\":1999,\"bytes\":96,\"scenario\":\"1\"}\n12-15 18:20:32.494 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":18.3330,\"jniCopyMaxUs\":18.3330,\"jniCallAvgUs\":309.1670,\"jniCallMaxUs\":309.1670}\n12-15 18:20:32.646 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":34.2910,\"perCallUs\":4.2864,\"droppedDelta\":7,\"appliedFrame\":13059}\n12-15 18:20:32.656 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"parse\",\"parseIterations\":2000,\"parseMinUs\":1.4580,\"parseAvgUs\":3.7636,\"parseP50Us\":2.6670,\"parseP95Us\":6.5000,\"parseMaxUs\":76.2920,\"parseAllocPerFrame\":0.0000}\n12-15 18:20:32.659 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"apply\",\"applyIterations\":500,\"applyMinUs\":1.3750,\"applyAvgUs\":1.8878,\"applyP50Us\":1.4170,\"applyP95Us\":1.5000,\"applyMaxUs\":162.7500,\"applyAllocPerFrame\":0.0000}\n12-15 18:20:32.659 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1\",\"count\":1,\"phase\":\"apply-detail\",\"screenRecords\":1,\"threeDRecords\":0,\"layoutRequested\":false}\n12-15 18:20:32.766 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"bind\",\"bindings\":100,\"applied\":100,\"applyTotalMs\":0.8847509999977774,\"applyAvgUs\":8.847509999977774,\"scenario\":\"100\"}\n12-15 18:20:32.767 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"bind\",\"javaLoopMs\":3.2849,\"endToEndMs\":3.5586}\n12-15 18:20:32.924 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"rebind\",\"bindings\":100,\"applied\":100,\"applyTotalMs\":0.7134099999989303,\"applyAvgUs\":7.134099999989303,\"scenario\":\"100\"}\n12-15 18:20:32.924 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"rebind\",\"javaLoopMs\":4.6265,\"endToEndMs\":4.8575}\n12-15 18:20:33.267 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"unchanged\",\"iterations\":3000,\"totalMs\":36.87566599999991,\"perUpdateUs\":12.291888666666637,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":100,\"scenario\":\"100\"}\n12-15 18:20:33.285 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"unchanged\",\"iterations\":3000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"threadAllocPerFrame\":0.0000,\"allocCounterAvailable\":true,\"pssBeforeKb\":119105,\"pssAfterKb\":126257,\"rssBeforeKb\":198432,\"rssAfterKb\":204576,\"nativeHeapBeforeBytes\":17248416,\"nativeHeapAfterBytes\":17251280,\"gcCountDelta\":0}\n12-15 18:20:33.387 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"presenter\",\"iterations\":1500,\"totalMs\":37.7571210000051,\"perUpdateUs\":25.1714140000034,\"minUpdateUs\":17.875000000458385,\"p50UpdateUs\":21.375000000261934,\"p95UpdateUs\":40.04199999963021,\"maxUpdateUs\":435.62500000007276,\"sentDelta\":1500,\"snapshotBytes\":6432,\"bindingCount\":100,\"scenario\":\"100\"}\n12-15 18:20:34.918 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"changed\",\"frames\":10,\"totalMs\":1.0048750000005384,\"perFrameUs\":100.48750000005384,\"minFrameUs\":80.70800000041345,\"p50FrameUs\":95.79200000007404,\"p95FrameUs\":129.12499999947613,\"maxFrameUs\":129.12499999947613,\"sentDelta\":10,\"bindingCount\":100,\"scenario\":\"100\"}\n12-15 18:20:34.918 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"changed\",\"jniDeliveries\":10,\"jniCopyAvgUs\":3.7168,\"jniCopyMaxUs\":4.5410,\"jniCallAvgUs\":25.2374,\"jniCallMaxUs\":35.2500}\n12-15 18:20:34.920 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":1.222790000000714,\"perFrameUs\":38.21218750002231,\"minFrameUs\":34.29200000027777,\"p50FrameUs\":35.62500000043656,\"p95FrameUs\":49.58299999998417,\"maxFrameUs\":80.95899999989342,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"100\"}\n12-15 18:20:35.071 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":3.5000,\"jniCopyMaxUs\":3.5000,\"jniCallAvgUs\":168.4580,\"jniCallMaxUs\":168.4580}\n12-15 18:20:35.073 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"template\",\"bytes\":6432,\"frame\":17603,\"scenario\":\"100\"}\n12-15 18:20:35.099 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"validate\",\"iterations\":2000,\"totalMs\":19.144110000001092,\"perCallUs\":9.572055000000546,\"minCallUs\":3.8340000000971486,\"p50CallUs\":6.832999999460299,\"p95CallUs\":15.082999999322055,\"maxCallUs\":991.8750000006185,\"bytes\":6432,\"scenario\":\"100\"}\n12-15 18:20:35.105 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":100,\"phase\":\"hostSend\",\"iterations\":2000,\"totalMs\":3.9071230000135984,\"perCallUs\":1.9535615000067992,\"minCallUs\":0.7079999995767139,\"p50CallUs\":0.8749999997235136,\"p95CallUs\":1.8340000005991897,\"maxCallUs\":719.916999999441,\"droppedDelta\":1999,\"bytes\":6432,\"scenario\":\"100\"}\n12-15 18:20:35.309 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":5.2080,\"jniCopyMaxUs\":5.2080,\"jniCallAvgUs\":108.4580,\"jniCallMaxUs\":108.4580}\n12-15 18:20:35.459 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":25.3330,\"perCallUs\":3.1666,\"droppedDelta\":7,\"appliedFrame\":18610}\n12-15 18:20:35.501 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"parse\",\"parseIterations\":600,\"parseMinUs\":25.5410,\"parseAvgUs\":39.5954,\"parseP50Us\":33.2500,\"parseP95Us\":72.8330,\"parseMaxUs\":422.3750,\"parseAllocPerFrame\":0.0000}\n12-15 18:20:35.657 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"apply\",\"applyIterations\":500,\"applyMinUs\":83.2500,\"applyAvgUs\":158.3477,\"applyP50Us\":141.3750,\"applyP95Us\":278.8340,\"applyMaxUs\":1434.2500,\"applyAllocPerFrame\":0.0000}\n12-15 18:20:35.657 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"100\",\"count\":100,\"phase\":\"apply-detail\",\"screenRecords\":50,\"threeDRecords\":50,\"layoutRequested\":false}\n12-15 18:20:35.771 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"bind\",\"bindings\":256,\"applied\":256,\"applyTotalMs\":0.2587930000026972,\"applyAvgUs\":1.010910156260536,\"scenario\":\"256\"}\n12-15 18:20:35.771 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"bind\",\"javaLoopMs\":3.6743,\"endToEndMs\":3.9981}\n12-15 18:20:35.936 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"rebind\",\"bindings\":256,\"applied\":256,\"applyTotalMs\":0.22307399999772315,\"applyAvgUs\":0.871382812491106,\"scenario\":\"256\"}\n12-15 18:20:35.937 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"rebind\",\"javaLoopMs\":10.1081,\"endToEndMs\":10.5366}\n12-15 18:20:36.307 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"unchanged\",\"iterations\":5000,\"totalMs\":65.46545900000001,\"perUpdateUs\":13.093091800000002,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":256,\"scenario\":\"256\"}\n12-15 18:20:36.381 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"unchanged\",\"iterations\":5000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"threadAllocPerFrame\":0.0000,\"allocCounterAvailable\":true,\"pssBeforeKb\":131566,\"pssAfterKb\":131510,\"rssBeforeKb\":211936,\"rssAfterKb\":211936,\"nativeHeapBeforeBytes\":18453200,\"nativeHeapAfterBytes\":18456064,\"gcCountDelta\":0}\n12-15 18:20:36.470 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"presenter\",\"iterations\":500,\"totalMs\":34.007474999993974,\"perUpdateUs\":68.01494999998795,\"minUpdateUs\":46.20799999975134,\"p50UpdateUs\":60.95800000002782,\"p95UpdateUs\":94.333000000006,\"maxUpdateUs\":2110.29199999939,\"sentDelta\":500,\"snapshotBytes\":16416,\"bindingCount\":256,\"scenario\":\"256\"}\n12-15 18:20:37.994 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"changed\",\"frames\":10,\"totalMs\":1.4319150000010268,\"perFrameUs\":143.19150000010268,\"minFrameUs\":122.6249999999709,\"p50FrameUs\":134.25000000006548,\"p95FrameUs\":205.3329999998823,\"maxFrameUs\":205.3329999998823,\"sentDelta\":10,\"bindingCount\":256,\"scenario\":\"256\"}\n12-15 18:20:37.995 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"changed\",\"jniDeliveries\":10,\"jniCopyAvgUs\":13.7626,\"jniCopyMaxUs\":52.0420,\"jniCallAvgUs\":28.8040,\"jniCallMaxUs\":48.2920}\n12-15 18:20:37.999 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":2.508457999998427,\"perFrameUs\":78.38931249995085,\"minFrameUs\":63.95899999915855,\"p50FrameUs\":65.91699999989942,\"p95FrameUs\":119.83300000065356,\"maxFrameUs\":311.333999999988,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"256\"}\n12-15 18:20:38.150 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":8.4160,\"jniCopyMaxUs\":8.4160,\"jniCallAvgUs\":28.5420,\"jniCallMaxUs\":28.5420}\n12-15 18:20:38.151 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"template\",\"bytes\":16416,\"frame\":22154,\"scenario\":\"256\"}\n12-15 18:20:38.162 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"validate\",\"iterations\":500,\"totalMs\":6.717296999988321,\"perCallUs\":13.434593999976641,\"minCallUs\":9.416999999302789,\"p50CallUs\":10.916999999608379,\"p95CallUs\":13.958999999886146,\"maxCallUs\":939.0409999996336,\"bytes\":16416,\"scenario\":\"256\"}\n12-15 18:20:38.165 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":256,\"phase\":\"hostSend\",\"iterations\":500,\"totalMs\":2.7130809999925987,\"perCallUs\":5.426161999985197,\"minCallUs\":1.2499999993451638,\"p50CallUs\":2.2499999995488906,\"p95CallUs\":5.124999999679858,\"maxCallUs\":763.4170000001177,\"droppedDelta\":499,\"bytes\":16416,\"scenario\":\"256\"}\n12-15 18:20:38.371 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":8.8330,\"jniCopyMaxUs\":8.8330,\"jniCallAvgUs\":15.1250,\"jniCallMaxUs\":15.1250}\n12-15 18:20:38.524 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":25.9590,\"perCallUs\":3.2449,\"droppedDelta\":7,\"appliedFrame\":23161}\n12-15 18:20:38.572 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"parse\",\"parseIterations\":300,\"parseMinUs\":68.3340,\"parseAvgUs\":82.5325,\"parseP50Us\":71.5420,\"parseP95Us\":76.0000,\"parseMaxUs\":2060.5000,\"parseAllocPerFrame\":0.0000}\n12-15 18:20:38.723 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"apply\",\"applyIterations\":200,\"applyMinUs\":186.4580,\"applyAvgUs\":301.6365,\"applyP50Us\":255.3750,\"applyP95Us\":593.0420,\"applyMaxUs\":1766.2500,\"applyAllocPerFrame\":0.0000}\n12-15 18:20:38.723 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"256\",\"count\":256,\"phase\":\"apply-detail\",\"screenRecords\":128,\"threeDRecords\":128,\"layoutRequested\":false}\n12-15 18:20:38.840 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"bind\",\"bindings\":1024,\"applied\":1024,\"applyTotalMs\":0.9154210000306193,\"applyAvgUs\":0.8939658203424017,\"scenario\":\"1024\"}\n12-15 18:20:38.841 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"bind\",\"javaLoopMs\":11.2142,\"endToEndMs\":11.3600}\n12-15 18:20:39.016 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"rebind\",\"bindings\":1024,\"applied\":1024,\"applyTotalMs\":0.8321719999767083,\"applyAvgUs\":0.8126679687272542,\"scenario\":\"1024\"}\n12-15 18:20:39.019 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"rebind\",\"javaLoopMs\":18.9663,\"endToEndMs\":20.4937}\n12-15 18:20:40.661 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"unchanged\",\"iterations\":20000,\"totalMs\":1335.1391249999997,\"perUpdateUs\":66.75695624999999,\"sentDelta\":0,\"droppedDelta\":0,\"bindingCount\":1024,\"scenario\":\"1024\"}\n12-15 18:20:41.844 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"unchanged\",\"iterations\":20000,\"jniDeliveries\":0,\"threadAllocDelta\":0,\"threadAllocPerFrame\":0.0000,\"allocCounterAvailable\":true,\"pssBeforeKb\":135925,\"pssAfterKb\":135922,\"rssBeforeKb\":217760,\"rssAfterKb\":217760,\"nativeHeapBeforeBytes\":21647712,\"nativeHeapAfterBytes\":21650896,\"gcCountDelta\":0}\n12-15 18:20:42.042 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"presenter\",\"iterations\":500,\"totalMs\":130.40965899996627,\"perUpdateUs\":260.81931799993254,\"minUpdateUs\":200.70900000064285,\"p50UpdateUs\":241.2080000012793,\"p95UpdateUs\":351.4999999988504,\"maxUpdateUs\":2424.834000001283,\"sentDelta\":500,\"snapshotBytes\":65568,\"bindingCount\":1024,\"scenario\":\"1024\"}\n12-15 18:20:43.601 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"changed\",\"frames\":10,\"totalMs\":4.789332000000286,\"perFrameUs\":478.9332000000286,\"minFrameUs\":425.91600000014296,\"p50FrameUs\":459.58299999983865,\"p95FrameUs\":624.0409999991243,\"maxFrameUs\":624.0409999991243,\"sentDelta\":10,\"bindingCount\":1024,\"scenario\":\"1024\"}\n12-15 18:20:43.602 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"changed\",\"jniDeliveries\":10,\"jniCopyAvgUs\":14.3206,\"jniCopyMaxUs\":20.2080,\"jniCallAvgUs\":93.5668,\"jniCallMaxUs\":684.0000}\n12-15 18:20:43.614 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"coalesce\",\"frames\":32,\"totalMs\":12.220166000000972,\"perFrameUs\":381.8801875000304,\"minFrameUs\":326.12500000141154,\"p50FrameUs\":336.20800000062445,\"p95FrameUs\":441.5420000004815,\"maxFrameUs\":1437.8749999996217,\"sentDelta\":32,\"droppedDelta\":31,\"scenario\":\"1024\"}\n12-15 18:20:43.770 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"coalesce\",\"jniDeliveries\":1,\"jniCopyAvgUs\":13.5000,\"jniCopyMaxUs\":13.5000,\"jniCallAvgUs\":251.6660,\"jniCallMaxUs\":251.6660}\n12-15 18:20:43.772 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"template\",\"bytes\":65568,\"frame\":26105,\"scenario\":\"1024\"}\n12-15 18:20:43.805 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"validate\",\"iterations\":500,\"totalMs\":25.797500000027867,\"perCallUs\":51.595000000055734,\"minCallUs\":38.9999999988504,\"p50CallUs\":43.166999999812106,\"p95CallUs\":52.87499999940337,\"maxCallUs\":1288.8750000001892,\"bytes\":65568,\"scenario\":\"1024\"}\n12-15 18:20:43.813 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"hostSend\",\"iterations\":500,\"totalMs\":6.348788000032073,\"perCallUs\":12.697576000064146,\"minCallUs\":3.2499999997526174,\"p50CallUs\":3.7080000001878943,\"p95CallUs\":7.959000000482774,\"maxCallUs\":1294.583999999304,\"droppedDelta\":499,\"bytes\":65568,\"scenario\":\"1024\"}\n12-15 18:20:44.018 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":16.7920,\"jniCopyMaxUs\":16.7920,\"jniCallAvgUs\":35.4160,\"jniCallMaxUs\":35.4160}\n12-15 18:20:44.173 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":25.7080,\"perCallUs\":3.2135,\"droppedDelta\":7,\"appliedFrame\":27112}\n12-15 18:20:44.357 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"parse\",\"parseIterations\":300,\"parseMinUs\":267.1250,\"parseAvgUs\":308.1717,\"parseP50Us\":303.7910,\"parseP95Us\":365.3330,\"parseMaxUs\":593.1670,\"parseAllocPerFrame\":0.0000}\n12-15 18:20:44.972 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"apply\",\"applyIterations\":200,\"applyMinUs\":910.5000,\"applyAvgUs\":1268.1525,\"applyP50Us\":1150.1250,\"applyP95Us\":1761.9170,\"applyMaxUs\":5312.2080,\"applyAllocPerFrame\":0.0000}\n12-15 18:20:44.972 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024\",\"count\":1024,\"phase\":\"apply-detail\",\"screenRecords\":512,\"threeDRecords\":512,\"layoutRequested\":false}\n12-15 18:20:46.652 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"depth\",\"frames\":10,\"totalMs\":5.7077510000035545,\"perFrameUs\":570.7751000003555,\"minFrameUs\":495.375000002241,\"p50FrameUs\":560.6250000000728,\"p95FrameUs\":697.8339999986929,\"maxFrameUs\":697.8339999986929,\"sentDelta\":10,\"bindingCount\":1024,\"scenario\":\"1024-depth\"}\n12-15 18:20:46.652 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"depth\",\"jniDeliveries\":10,\"jniCopyAvgUs\":12.4334,\"jniCopyMaxUs\":13.9590,\"jniCallAvgUs\":44.0456,\"jniCallMaxUs\":189.4580}\n12-15 18:20:46.653 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"depthOrder\",\"frames\":10,\"layoutChanges\":0,\"allVisible\":true,\"uniqueRanks\":true,\"ranksChanged\":true}\n12-15 18:20:46.655 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"template\",\"bytes\":65568,\"frame\":29524,\"scenario\":\"1024-depth\"}\n12-15 18:20:46.674 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"validate\",\"iterations\":500,\"totalMs\":15.316365999988193,\"perCallUs\":30.632731999976386,\"minCallUs\":24.750000000494765,\"p50CallUs\":26.75000000090222,\"p95CallUs\":31.08300000167219,\"maxCallUs\":913.6250000010477,\"bytes\":65568,\"scenario\":\"1024-depth\"}\n12-15 18:20:46.682 26244 26268 I null3d  : [info] NULL3D_LABEL_BENCH_JSON {\"kind\":\"js\",\"count\":1024,\"phase\":\"hostSend\",\"iterations\":500,\"totalMs\":7.273561999976664,\"perCallUs\":14.547123999953328,\"minCallUs\":2.7079999999841675,\"p50CallUs\":4.249999998137355,\"p95CallUs\":11.708000001817709,\"maxCallUs\":1328.750000000582,\"droppedDelta\":499,\"bytes\":65568,\"scenario\":\"1024-depth\"}\n12-15 18:20:46.884 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"hostSend\",\"jniDeliveries\":1,\"jniCopyAvgUs\":11.0420,\"jniCopyMaxUs\":11.0420,\"jniCallAvgUs\":27.5830,\"jniCallMaxUs\":27.5830}\n12-15 18:20:47.037 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"javaCoalesce\",\"calls\":8,\"totalUs\":16.4170,\"perCallUs\":2.0521,\"droppedDelta\":7,\"appliedFrame\":30531}\n12-15 18:20:47.288 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"parse-depth\",\"parseIterations\":300,\"parseMinUs\":371.0000,\"parseAvgUs\":400.9882,\"parseP50Us\":387.2920,\"parseP95Us\":479.8330,\"parseMaxUs\":626.4580,\"parseAllocPerFrame\":0.0000}\n12-15 18:20:47.870 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"apply-depth\",\"applyIterations\":200,\"applyMinUs\":880.2910,\"applyAvgUs\":933.4291,\"applyP50Us\":921.7920,\"applyP95Us\":1020.4160,\"applyMaxUs\":1353.5840,\"applyAllocPerFrame\":0.0000}\n12-15 18:20:47.870 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_JSON {\"kind\":\"java\",\"scenario\":\"1024-depth\",\"count\":1024,\"phase\":\"apply-depth-detail\",\"screenRecords\":0,\"threeDRecords\":1024,\"layoutRequested\":false}\n12-15 18:20:47.871 26244 26244 I Null3DLabelBench: NULL3D_LABEL_BENCH_OK"
 }
