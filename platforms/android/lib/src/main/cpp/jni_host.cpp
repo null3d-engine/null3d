@@ -81,6 +81,7 @@ bool RequestPointerLockOnJava(
 }
 
 jstring ToJava(JNIEnv* env, const std::string& text);
+void ThrowIllegalArgument(JNIEnv* env, const std::string& message);
 
 struct UiBridge {
 	JavaVM* vm = nullptr;
@@ -197,16 +198,21 @@ std::string FromJava(JNIEnv* env, jstring value) {
 	if (length <= 0) return {};
 	const jchar* units = env->GetStringChars(value, nullptr);
 	if (units == nullptr) return {};
-	const std::string out = null3d::host::Utf8FromUtf16(
-		reinterpret_cast<const uint16_t*>(units), static_cast<size_t>(length));
+	std::string out;
+	const bool ok = null3d::host::EncodeUtf16ToUtf8Strict(
+		reinterpret_cast<const uint16_t*>(units), static_cast<size_t>(length), out);
 	env->ReleaseStringChars(value, units);
+	if (!ok) {
+		ThrowIllegalArgument(env, "a Java string contains an unpaired UTF-16 surrogate");
+		return {};
+	}
 	return out;
 }
 
 jstring ToJava(JNIEnv* env, const std::string& text) {
 	std::vector<JSChar> units;
 	if (!null3d::host::DecodeUtf8ToUnits(
-			reinterpret_cast<const uint8_t*>(text.data()), text.size(), false, units)) {
+			reinterpret_cast<const uint8_t*>(text.data()), text.size(), true, units)) {
 		return nullptr;
 	}
 	if (units.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
@@ -883,25 +889,27 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 
 extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeSendUiMessage(
-	JNIEnv* env, jclass, jlong handle, jstring name_text, jstring json_text) {
+	JNIEnv* env, jclass, jlong handle, jint view_token, jstring name_text, jstring json_text) {
 	AndroidHost* host = FromHandle(handle);
-	if (host == nullptr) return;
-	host->platform.ReceiveUiMessage(FromJava(env, name_text), FromJava(env, json_text));
+	if (host == nullptr || view_token < 0) return;
+	host->platform.ReceiveUiMessage(
+		static_cast<uint32_t>(view_token), FromJava(env, name_text),
+		FromJava(env, json_text));
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeEmitLabelBinding(
 	JNIEnv* env, jclass, jlong handle, jint view_token, jint binding_handle,
 	jint binding_epoch, jint op, jstring id_text) {
 	AndroidHost* host = FromHandle(handle);
-	if (host == nullptr) return;
+	if (host == nullptr) return JNI_FALSE;
 	if (op < 0 || op > 2) {
 		ThrowIllegalArgument(env, "the label binding operation is not known");
-		return;
+		return JNI_FALSE;
 	}
 	if (view_token < 0 || binding_handle < 0 || binding_epoch < 0) {
 		ThrowIllegalArgument(env, "the label binding fields must be non-negative");
-		return;
+		return JNI_FALSE;
 	}
 	null3d::host::LabelBindCommand command;
 	command.view_token = static_cast<uint32_t>(view_token);
@@ -911,7 +919,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeEmitLabelBinding(
 		: op == 1 ? null3d::host::LabelBindCommand::Op::Unbind
 		: null3d::host::LabelBindCommand::Op::Detach;
 	command.id = FromJava(env, id_text);
-	host->platform.ReceiveLabelBindCommand(command);
+	if (env->ExceptionCheck()) return JNI_FALSE;
+	return host->platform.ReceiveLabelBindCommand(command) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

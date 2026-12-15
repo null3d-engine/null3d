@@ -149,6 +149,37 @@ std::string Utf8FromUtf16(const uint16_t* units, size_t length) {
 	return out;
 }
 
+bool EncodeUtf16ToUtf8Strict(const uint16_t* units, size_t length, std::string& out) {
+	out.clear();
+	if (units == nullptr || length == 0) return true;
+	out.reserve(length);
+	for (size_t i = 0; i < length; ++i) {
+		const uint32_t unit = units[i];
+		if (unit >= 0xd800 && unit <= 0xdbff) {
+			if (i + 1 >= length) {
+				out.clear();
+				return false;
+			}
+			const uint32_t next = units[i + 1];
+			if (next < 0xdc00 || next > 0xdfff) {
+				out.clear();
+				return false;
+			}
+			const char32_t code =
+				0x10000 + ((unit - 0xd800) << 10) + (next - 0xdc00);
+			AppendUtf8(out, code);
+			++i;
+			continue;
+		}
+		if (unit >= 0xdc00 && unit <= 0xdfff) {
+			out.clear();
+			return false;
+		}
+		AppendUtf8(out, unit);
+	}
+	return true;
+}
+
 bool DecodeUtf8ToUnits(
 	const uint8_t* bytes, size_t length, bool fatal, std::vector<JSChar>& out,
 	bool strip_bom) {

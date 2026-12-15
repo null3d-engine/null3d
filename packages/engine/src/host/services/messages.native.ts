@@ -140,7 +140,10 @@ export class NativeMessageBridge {
 
 	/** Receives one message from the sketch, including early sketch messages. */
 	fromSketch(name: string, data: unknown): void {
-		if (this.disposed || this.stopped || !this.attached) return;
+		if (this.disposed || this.stopped || !this.attached) {
+			this.recordDropped(1);
+			return;
+		}
 		if (typeof name === 'string' && isReservedMessageName(name)) return;
 		try {
 			validateMessageName(name);

@@ -736,12 +736,14 @@ void HeadlessPlatform::PostUiMessage(const std::string& name, const std::string&
 }
 
 void HeadlessPlatform::SetUiMessageListener(
-	std::function<void(const std::string& name, const std::string& json)> listener) {
+	std::function<void(uint32_t view_token, const std::string& name, const std::string& json)>
+		listener) {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
 	ui_message_listener_ = std::move(listener);
 }
 
-void HeadlessPlatform::SetLabelBindListener(std::function<void(LabelBindCommand)> listener) {
+void HeadlessPlatform::SetLabelBindListener(
+	std::function<bool(const LabelBindCommand&)> listener) {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
 	label_bind_listener_ = std::move(listener);
 }
@@ -763,21 +765,31 @@ void HeadlessPlatform::ReportStartResult(
 }
 
 void HeadlessPlatform::EmitUiMessage(const std::string& name, const std::string& json) {
-	std::function<void(const std::string&, const std::string&)> listener;
+	uint32_t view_token = 0;
+	{
+		std::lock_guard<std::mutex> lock(view_mutex_);
+		view_token = view_info_.view_token;
+	}
+	EmitUiMessage(view_token, name, json);
+}
+
+void HeadlessPlatform::EmitUiMessage(
+	uint32_t view_token, const std::string& name, const std::string& json) {
+	std::function<void(uint32_t, const std::string&, const std::string&)> listener;
 	{
 		std::lock_guard<std::mutex> lock(ui_mutex_);
 		listener = ui_message_listener_;
 	}
-	if (listener) listener(name, json);
+	if (listener) listener(view_token, name, json);
 }
 
-void HeadlessPlatform::EmitLabelBind(LabelBindCommand command) {
-	std::function<void(LabelBindCommand)> listener;
+bool HeadlessPlatform::EmitLabelBind(LabelBindCommand command) {
+	std::function<bool(const LabelBindCommand&)> listener;
 	{
 		std::lock_guard<std::mutex> lock(ui_mutex_);
 		listener = label_bind_listener_;
 	}
-	if (listener) listener(std::move(command));
+	return listener ? listener(command) : false;
 }
 
 void HeadlessPlatform::SetUiCounters(UiCounters counters) {

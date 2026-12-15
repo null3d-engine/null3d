@@ -32,6 +32,12 @@ struct BroadcastEndpoint;
 // The core's MAX_WORKERS. The host starts no more threads than the core can name.
 inline constexpr uint32_t kMaxJobWorkers = 255;
 
+struct PendingUiMessage {
+	uint32_t view_token = 0;
+	std::string name;
+	std::string json;
+};
+
 // One JavaScriptCore context that runs the core's calls through the glue object and wraps the core's
 // memory as the memory object's buffer. The core takes the host's callbacks once per process
 // through `null3d_set_host`, so only the first Host in a process can Initialize; a later Host fails
@@ -164,10 +170,11 @@ public:
 	JSValueRef UiStatsHook(JSContextRef context, JSValueRef* exception);
 	JSValueRef ReportStartHook(
 		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
-	void DeliverUiMessage(const std::string& name, const std::string& json);
+	void DeliverUiMessage(
+		uint32_t view_token, const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();
 	void ClearPendingUiMessages();
-	void DeliverLabelBinding(const LabelBindCommand& command);
+	bool EnqueueLabelBinding(const LabelBindCommand& command);
 	void FlushPendingLabelBindings();
 	void ClearPendingLabelBindings();
 	void NotifyUiMessageObservers(const std::string& name, const std::string& json);
@@ -324,10 +331,13 @@ private:
 	std::map<uint32_t, ObserverEntry> gamepad_observers_;
 	std::map<uint32_t, ObserverEntry> ui_message_observers_;
 	std::map<uint32_t, ObserverEntry> label_binding_observers_;
-	std::deque<std::pair<std::string, std::string>> pending_ui_messages_;
+	std::deque<PendingUiMessage> pending_ui_messages_;
 	bool ui_message_flush_scheduled_ = false;
+	std::mutex label_binding_mutex_;
 	std::deque<LabelBindCommand> pending_label_bindings_;
 	bool label_binding_flush_scheduled_ = false;
+	std::atomic<uint32_t> label_binding_observers_count_{0};
+	std::atomic<uint32_t> active_view_token_{0};
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> input_unsubscribe_ids_;

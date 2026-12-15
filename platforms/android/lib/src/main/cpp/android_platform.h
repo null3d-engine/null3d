@@ -108,8 +108,9 @@ public:
 	UiCounters UiStats() const override;
 	void PostUiMessage(const std::string& name, const std::string& json) override;
 	void SetUiMessageListener(
-		std::function<void(const std::string& name, const std::string& json)> listener) override;
-	void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) override;
+		std::function<void(uint32_t view_token, const std::string& name, const std::string& json)>
+			listener) override;
+	void SetLabelBindListener(std::function<bool(const LabelBindCommand&)> listener) override;
 	void PostLabelFrame(LabelFrame frame) override;
 	void ClearUiBindings(uint32_t view_token) override;
 	void ReportStartResult(uint32_t token, bool ok, const std::string& error) override;
@@ -121,8 +122,9 @@ public:
 	void SetUiBridgeCallbacks(
 		UiMessagePostHandler message, LabelFramePostHandler frame, ClearLabelsHandler clear);
 	void SetStartResultHandler(StartResultHandler handler);
-	void ReceiveUiMessage(const std::string& name, const std::string& json);
-	void ReceiveLabelBindCommand(const LabelBindCommand& command);
+	void ReceiveUiMessage(
+		uint32_t view_token, const std::string& name, const std::string& json);
+	bool ReceiveLabelBindCommand(const LabelBindCommand& command);
 	void RecordLabelCrossingHidden(uint64_t count = 1);
 	void RecordLabelStaleDropped(uint64_t count = 1);
 
@@ -184,8 +186,8 @@ private:
 	DeviceFacts device_info_;
 	std::atomic<uint64_t> surface_generation_{0};
 	mutable std::mutex ui_mutex_;
-	std::function<void(const std::string&, const std::string&)> ui_message_listener_;
-	std::function<void(LabelBindCommand)> label_bind_listener_;
+	std::function<void(uint32_t, const std::string&, const std::string&)> ui_message_listener_;
+	std::function<bool(const LabelBindCommand&)> label_bind_listener_;
 	UiMessagePostHandler post_ui_message_handler_;
 	LabelFramePostHandler post_label_frame_handler_;
 	ClearLabelsHandler clear_labels_handler_;

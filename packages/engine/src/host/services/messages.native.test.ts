@@ -284,4 +284,13 @@ describe('NativeMessageBridge', () => {
 		bridge.attachEngine(sketch.target, () => () => {});
 		expect(sketch.received).toEqual([['early', 1]]);
 	});
+	test('counts sketch messages dropped while no view is attached', () => {
+		const fake = fakeUi();
+		const bridge = new NativeMessageBridge(fake.ui);
+		bridge.attach(4);
+		bridge.detach();
+		bridge.fromSketch('late', { n: 1 });
+		expect(fake.sent).toEqual([]);
+		expect(bridge.stats().messageDroppedPreStart).toBe(1);
+	});
 });

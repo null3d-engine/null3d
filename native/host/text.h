@@ -31,6 +31,10 @@ bool DecodeUtf8ToUnits(
 // Encodes UTF-16 code units as UTF-8, keeping zero code units and replacing unpaired surrogates.
 std::string Utf8FromUtf16(const uint16_t* units, size_t length);
 
+// Encodes UTF-16 code units as UTF-8, keeping zero code units and returning false on an unpaired
+// surrogate.
+bool EncodeUtf16ToUtf8Strict(const uint16_t* units, size_t length, std::string& out);
+
 // Sets an exception with a message. Leaves an existing exception in place.
 JSValueRef ThrowError(JSContextRef context, JSValueRef* exception, const std::string& message);
 

@@ -114,8 +114,9 @@ public:
 	UiCounters UiStats() const override;
 	void PostUiMessage(const std::string& name, const std::string& json) override;
 	void SetUiMessageListener(
-		std::function<void(const std::string& name, const std::string& json)> listener) override;
-	void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) override;
+		std::function<void(uint32_t view_token, const std::string& name, const std::string& json)>
+			listener) override;
+	void SetLabelBindListener(std::function<bool(const LabelBindCommand&)> listener) override;
 	void PostLabelFrame(LabelFrame frame) override;
 	void ClearUiBindings(uint32_t view_token) override;
 	void ReportStartResult(uint32_t token, bool ok, const std::string& error) override;
@@ -125,7 +126,8 @@ public:
 	void EmitLifecycle(LifecycleEvent event);
 	// Test helpers: the UI bridge and its recorded platform-side calls.
 	void EmitUiMessage(const std::string& name, const std::string& json);
-	void EmitLabelBind(LabelBindCommand command);
+	void EmitUiMessage(uint32_t view_token, const std::string& name, const std::string& json);
+	bool EmitLabelBind(LabelBindCommand command);
 	void SetUiCounters(UiCounters counters);
 	std::vector<std::pair<std::string, std::string>> PostedUiMessages() const;
 	std::vector<LabelFrame> PostedLabelFrames() const;
@@ -196,8 +198,8 @@ private:
 	std::vector<GamepadReading> gamepads_;
 	std::function<void()> gamepad_listener_;
 	mutable std::mutex ui_mutex_;
-	std::function<void(const std::string&, const std::string&)> ui_message_listener_;
-	std::function<void(LabelBindCommand)> label_bind_listener_;
+	std::function<void(uint32_t, const std::string&, const std::string&)> ui_message_listener_;
+	std::function<bool(const LabelBindCommand&)> label_bind_listener_;
 	std::vector<std::pair<std::string, std::string>> posted_ui_messages_;
 	std::vector<LabelFrame> posted_label_frames_;
 	std::vector<uint32_t> cleared_ui_bindings_;

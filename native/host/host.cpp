@@ -230,7 +230,10 @@ Host::~Host() {
 	platform_.SetUiMessageListener({});
 	platform_.SetLabelBindListener({});
 	pending_ui_messages_.clear();
-	pending_label_bindings_.clear();
+	{
+		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		pending_label_bindings_.clear();
+	}
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
 		frame_hub_->Close();
@@ -427,8 +430,16 @@ JSValueRef Host::LifecycleObserveHook(
 
 void Host::NotifyViewObservers(const ViewInfo& info) {
 	if (info.view_token == 0) {
+		active_view_token_.store(0, std::memory_order_release);
 		ClearPendingUiMessages();
 		ClearPendingLabelBindings();
+	} else {
+		const uint32_t previous =
+			active_view_token_.exchange(info.view_token, std::memory_order_acq_rel);
+		if (previous != 0 && previous != info.view_token) {
+			ClearPendingUiMessages();
+			ClearPendingLabelBindings();
+		}
 	}
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
 	JSContextRef context = main_loop_->context();
@@ -848,13 +859,22 @@ JSValueRef Host::UiObserveLabelBindingsHook(
 	label_binding_unsubscribe_ids_[unsubscribe] = id;
 	loop.ProtectTracked(handler);
 	loop.ProtectTracked(unsubscribe);
-	if (!pending_label_bindings_.empty() && !label_binding_flush_scheduled_) {
-		label_binding_flush_scheduled_ = true;
+	label_binding_observers_count_.fetch_add(1, std::memory_order_acq_rel);
+	bool schedule = false;
+	{
+		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		if (!pending_label_bindings_.empty() && !label_binding_flush_scheduled_) {
+			label_binding_flush_scheduled_ = true;
+			schedule = true;
+		}
+	}
+	if (schedule) {
 		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
 		if (!loop.Post([weak_loop]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
 					target->host().FlushPendingLabelBindings();
 			})) {
+			std::lock_guard<std::mutex> lock(label_binding_mutex_);
 			label_binding_flush_scheduled_ = false;
 		}
 	}
@@ -877,10 +897,10 @@ JSValueRef Host::UiUnsubscribeHook(
 		}
 		return true;
 	};
-	if (!remove(ui_message_observers_, ui_message_unsubscribe_ids_) &&
-		!remove(label_binding_observers_, label_binding_unsubscribe_ids_)) {
+	if (remove(ui_message_observers_, ui_message_unsubscribe_ids_))
 		return JSValueMakeUndefined(context);
-	}
+	if (remove(label_binding_observers_, label_binding_unsubscribe_ids_))
+		label_binding_observers_count_.fetch_sub(1, std::memory_order_acq_rel);
 	return JSValueMakeUndefined(context);
 }
 
@@ -1000,8 +1020,14 @@ JSValueRef Host::ReportStartHook(
 	return JSValueMakeUndefined(context);
 }
 
-void Host::DeliverUiMessage(const std::string& name, const std::string& json) {
+void Host::DeliverUiMessage(
+	uint32_t view_token, const std::string& name, const std::string& json) {
 	if (!main_loop_ || main_loop_->context() == nullptr) {
+		RecordMessageDroppedPreStart();
+		return;
+	}
+	const uint32_t active = active_view_token_.load(std::memory_order_acquire);
+	if (view_token == 0 || view_token != active) {
 		RecordMessageDroppedPreStart();
 		return;
 	}
@@ -1013,15 +1039,19 @@ void Host::DeliverUiMessage(const std::string& name, const std::string& json) {
 		pending_ui_messages_.pop_front();
 		RecordMessageDroppedPreStart();
 	}
-	pending_ui_messages_.emplace_back(name, json);
+	pending_ui_messages_.push_back(PendingUiMessage{view_token, name, json});
 }
 
 void Host::FlushPendingUiMessages() {
 	ui_message_flush_scheduled_ = false;
 	while (!pending_ui_messages_.empty() && !ui_message_observers_.empty()) {
-		auto message = std::move(pending_ui_messages_.front());
+		PendingUiMessage message = std::move(pending_ui_messages_.front());
 		pending_ui_messages_.pop_front();
-		NotifyUiMessageObservers(message.first, message.second);
+		if (message.view_token != active_view_token_.load(std::memory_order_acquire)) {
+			RecordMessageDroppedPreStart();
+			continue;
+		}
+		NotifyUiMessageObservers(message.name, message.json);
 	}
 }
 
@@ -1032,46 +1062,121 @@ void Host::ClearPendingUiMessages() {
 	pending_ui_messages_.clear();
 }
 
-void Host::DeliverLabelBinding(const LabelBindCommand& command) {
-	if (!main_loop_ || main_loop_->context() == nullptr) {
+bool Host::EnqueueLabelBinding(const LabelBindCommand& command) {
+	std::shared_ptr<EventLoop> loop = main_loop_;
+	if (!loop) {
 		RecordLabelBindingEarlyDropped();
-		return;
+		return false;
 	}
-	if (label_binding_observers_.empty() || !pending_label_bindings_.empty()) {
-		if (pending_label_bindings_.size() >= kMaxPendingLabelBindings) {
-			if (command.op == LabelBindCommand::Op::Bind) {
-				RecordLabelBindingEarlyDropped();
-				return;
-			}
-			pending_label_bindings_.pop_front();
-			RecordLabelBindingEarlyDropped();
+	const uint32_t active = active_view_token_.load(std::memory_order_acquire);
+	if (command.op == LabelBindCommand::Op::Detach) {
+		if (command.view_token != 0 && command.view_token != active) {
+			RecordLabelBindingStale();
+			return false;
 		}
-		pending_label_bindings_.push_back(command);
-		if (!label_binding_observers_.empty() && !label_binding_flush_scheduled_) {
-			label_binding_flush_scheduled_ = true;
-			std::weak_ptr<EventLoop> weak_loop = main_loop_->weak_from_this();
-			if (!main_loop_->Post([weak_loop]() {
+		size_t dropped = 0;
+		bool notify = false;
+		{
+			std::lock_guard<std::mutex> lock(label_binding_mutex_);
+			dropped = pending_label_bindings_.size();
+			pending_label_bindings_.clear();
+			label_binding_flush_scheduled_ = false;
+			notify = label_binding_observers_count_.load(std::memory_order_acquire) > 0;
+		}
+		if (dropped > 0) RecordLabelBindingEarlyDropped(dropped);
+		if (notify) {
+			std::weak_ptr<EventLoop> weak_loop = loop->weak_from_this();
+			if (!loop->Post([weak_loop, command]() {
 					if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-						target->host().FlushPendingLabelBindings();
+						target->host().NotifyLabelBindingObservers(command);
 				})) {
-				label_binding_flush_scheduled_ = false;
+				return false;
 			}
 		}
-		return;
+		return true;
 	}
-	NotifyLabelBindingObservers(command);
+	if (command.view_token == 0 || command.view_token != active) {
+		RecordLabelBindingStale();
+		return false;
+	}
+	bool schedule = false;
+	bool direct = false;
+	bool dropped = false;
+	bool rejected = false;
+	{
+		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		const bool observers =
+			label_binding_observers_count_.load(std::memory_order_acquire) > 0;
+		if (!observers || !pending_label_bindings_.empty()) {
+			if (pending_label_bindings_.size() >= kMaxPendingLabelBindings) {
+				dropped = true;
+				if (command.op == LabelBindCommand::Op::Bind) {
+					rejected = true;
+				} else {
+					pending_label_bindings_.pop_front();
+				}
+			}
+			if (!rejected) {
+				pending_label_bindings_.push_back(command);
+				if (observers && !label_binding_flush_scheduled_) {
+					label_binding_flush_scheduled_ = true;
+					schedule = true;
+				}
+			}
+		} else {
+			direct = true;
+		}
+	}
+	if (dropped) RecordLabelBindingEarlyDropped();
+	if (rejected) return false;
+	if (schedule) {
+		std::weak_ptr<EventLoop> weak_loop = loop->weak_from_this();
+		if (!loop->Post([weak_loop]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().FlushPendingLabelBindings();
+			})) {
+			std::lock_guard<std::mutex> lock(label_binding_mutex_);
+			label_binding_flush_scheduled_ = false;
+			return false;
+		}
+	} else if (direct) {
+		std::weak_ptr<EventLoop> weak_loop = loop->weak_from_this();
+		if (!loop->Post([weak_loop, command]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().NotifyLabelBindingObservers(command);
+			})) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void Host::FlushPendingLabelBindings() {
-	label_binding_flush_scheduled_ = false;
-	while (!pending_label_bindings_.empty() && !label_binding_observers_.empty()) {
-		LabelBindCommand command = std::move(pending_label_bindings_.front());
-		pending_label_bindings_.pop_front();
+	{
+		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		label_binding_flush_scheduled_ = false;
+	}
+	for (;;) {
+		LabelBindCommand command;
+		{
+			std::lock_guard<std::mutex> lock(label_binding_mutex_);
+			if (pending_label_bindings_.empty() ||
+				label_binding_observers_count_.load(std::memory_order_acquire) == 0) {
+				break;
+			}
+			command = std::move(pending_label_bindings_.front());
+			pending_label_bindings_.pop_front();
+		}
+		if (command.view_token != active_view_token_.load(std::memory_order_acquire)) {
+			RecordLabelBindingStale();
+			continue;
+		}
 		NotifyLabelBindingObservers(command);
 	}
 }
 
 void Host::ClearPendingLabelBindings() {
+	std::lock_guard<std::mutex> lock(label_binding_mutex_);
 	label_binding_flush_scheduled_ = false;
 	if (pending_label_bindings_.empty()) return;
 	RecordLabelBindingEarlyDropped(pending_label_bindings_.size());
@@ -1619,21 +1724,19 @@ bool Host::StartMainLoop(std::string* error) {
 		}
 	};
 	platform_.SetInputNotify(input_notify);
-	platform_.SetUiMessageListener([weak_loop](const std::string& name, const std::string& json) {
+	platform_.SetUiMessageListener([weak_loop](
+		uint32_t view_token, const std::string& name, const std::string& json) {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
-			loop->Post([weak_loop, name, json]() {
+			loop->Post([weak_loop, view_token, name, json]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-					target->host().DeliverUiMessage(name, json);
+					target->host().DeliverUiMessage(view_token, name, json);
 			});
 		}
 	});
-	platform_.SetLabelBindListener([weak_loop](LabelBindCommand command) {
-		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
-			loop->Post([weak_loop, command = std::move(command)]() {
-				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-					target->host().DeliverLabelBinding(command);
-			});
-		}
+	platform_.SetLabelBindListener([weak_loop](const LabelBindCommand& command) -> bool {
+		std::shared_ptr<EventLoop> loop = weak_loop.lock();
+		if (!loop) return false;
+		return loop->host().EnqueueLabelBinding(command);
 	});
 	// Drain input that arrived before the host started; the queue keeps it until now.
 	input_notify();
@@ -1801,6 +1904,7 @@ void Host::CleanupMainJs() {
 	ClearPointerLockWaiters();
 	ClearGamepadCache();
 	ClearObservers();
+	label_binding_observers_count_.store(0, std::memory_order_release);
 	if (main_loop_) CloseBroadcastEndpointsForLoop(*main_loop_);
 	ShutdownWorkersOnMainThread();
 	if (main_loop_) main_loop_->SetPoller(nullptr, std::chrono::milliseconds(0));

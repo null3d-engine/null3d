@@ -10,6 +10,7 @@
 #include "image_decode.h"
 #include "label_snapshot.h"
 #include "platform.h"
+#include "text.h"
 #include "webgpu/webgpu_bridge.h"
 
 #include <algorithm>
@@ -289,6 +290,20 @@ int main(int argc, char** argv) {
 		slash == std::string::npos ? std::string(".") : script_path.substr(0, slash);
 	const std::string asset_name =
 		slash == std::string::npos ? script_path : script_path.substr(slash + 1);
+	{
+		std::string utf8;
+		const uint16_t lone[] = {0xd800};
+		if (null3d::host::EncodeUtf16ToUtf8Strict(lone, 1, utf8)) {
+			std::fprintf(stderr, "a lone surrogate was encoded as UTF-8\n");
+			return 1;
+		}
+		const uint16_t pair[] = {0xd83d, 0xde00};
+		if (!null3d::host::EncodeUtf16ToUtf8Strict(pair, 2, utf8) ||
+			utf8 != "\xf0\x9f\x98\x80") {
+			std::fprintf(stderr, "a surrogate pair did not encode as UTF-8\n");
+			return 1;
+		}
+	}
 	if (!CheckLabelSnapshotFixture(asset_root + "/fixtures/label-snapshot-v1.bin")) return 1;
 
 	std::ostringstream captured_log;
@@ -2214,7 +2229,7 @@ globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('ob
 		platform.SetUiCounters(counters);
 		platform.EmitUiMessage("zero", "{\"pre\":true}");
 		null3d::host::LabelBindCommand earlyA;
-		earlyA.view_token = 1;
+		earlyA.view_token = 6;
 		earlyA.handle = 1;
 		earlyA.binding_epoch = 1;
 		earlyA.op = null3d::host::LabelBindCommand::Op::Bind;
@@ -2276,7 +2291,7 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 				"throw new Error('pre-observer message differs: ' + JSON.stringify(__uiMessages));\n"
 				"if (globalThis.__uiBinds.length !== 2) throw new Error('pre-observer binds pending');\n"
 				"if (__uiBinds[0].id !== 'earlyA' || __uiBinds[1].id !== 'earlyB' || "
-				"__uiBinds[0].viewToken !== 1 || __uiBinds[1].handle !== 2) "
+				"__uiBinds[0].viewToken !== 6 || __uiBinds[1].handle !== 2) "
 				"throw new Error('pre-observer binds differ: ' + JSON.stringify(__uiBinds));",
 				2000, &error)) {
 			std::fprintf(stderr, "UI pre-observer delivery failed: %s\n", error.c_str());
@@ -2313,7 +2328,7 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 		}
 		platform.EmitUiMessage("three", "3");
 		null3d::host::LabelBindCommand bind;
-		bind.view_token = 3;
+		bind.view_token = 6;
 		bind.handle = 5;
 		bind.binding_epoch = 2;
 		bind.op = null3d::host::LabelBindCommand::Op::Bind;
@@ -2323,7 +2338,7 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 				host,
 				"if (globalThis.__uiBinds.length !== 3) throw new Error('pending');\n"
 				"const change = __uiBinds[2];\n"
-				"if (change.viewToken !== 3 || change.handle !== 5 || change.bindingEpoch !== 2 || "
+				"if (change.viewToken !== 6 || change.handle !== 5 || change.bindingEpoch !== 2 || "
 				"change.op !== 'bind' || change.id !== 'score') "
 				"throw new Error('label binding event differs: ' + JSON.stringify(change));\n"
 				"if (__uiMessages.length !== 3) throw new Error('UI message after unsubscribe');\n"
@@ -2333,7 +2348,7 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 			return 1;
 		}
 		null3d::host::LabelBindCommand unbind;
-		unbind.view_token = 3;
+		unbind.view_token = 6;
 		unbind.handle = 5;
 		unbind.binding_epoch = 3;
 		unbind.op = null3d::host::LabelBindCommand::Op::Unbind;
@@ -2350,19 +2365,64 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 	{
 		const null3d::host::ViewInfo saved_view = platform.View();
 		platform.EmitUiMessage("stale", "{\"stale\":true}");
-		null3d::host::LabelBindCommand staleBind;
-		staleBind.view_token = saved_view.view_token;
-		staleBind.handle = 9;
-		staleBind.binding_epoch = 4;
-		staleBind.op = null3d::host::LabelBindCommand::Op::Bind;
-		staleBind.id = "staleLabel";
-		platform.EmitLabelBind(staleBind);
+		// The early queue holds the unbind command from the unsubscribe check. An explicit
+		// detach clears it and counts it as dropped.
+		null3d::host::LabelBindCommand detachCommand;
+		detachCommand.view_token = saved_view.view_token;
+		detachCommand.handle = 0;
+		detachCommand.binding_epoch = 4;
+		detachCommand.op = null3d::host::LabelBindCommand::Op::Detach;
+		detachCommand.id = "";
+		if (!platform.EmitLabelBind(detachCommand)) {
+			std::fprintf(stderr, "an active-view detach command was rejected\n");
+			return 1;
+		}
+		// Filling the early queue beyond 4096 commands rejects the new bind and reports it.
+		bool overflow_accepted = true;
+		for (int i = 0; i < 4097; i++) {
+			null3d::host::LabelBindCommand bulk;
+			bulk.view_token = saved_view.view_token;
+			bulk.handle = 100 + i;
+			bulk.binding_epoch = 10 + i;
+			bulk.op = null3d::host::LabelBindCommand::Op::Bind;
+			bulk.id = "bulk";
+			const bool accepted = platform.EmitLabelBind(bulk);
+			if (i < 4096 && !accepted) {
+				std::fprintf(stderr, "early label bind %d was rejected before the queue filled\n", i);
+				return 1;
+			}
+			if (i == 4096) overflow_accepted = accepted;
+		}
+		if (overflow_accepted) {
+			std::fprintf(stderr, "a bind past the 4096 early queue limit was accepted\n");
+			return 1;
+		}
+		null3d::host::LabelBindCommand staleToken;
+		staleToken.view_token = saved_view.view_token - 1;
+		staleToken.handle = 9000;
+		staleToken.binding_epoch = 5000;
+		staleToken.op = null3d::host::LabelBindCommand::Op::Bind;
+		staleToken.id = "staleToken";
+		if (platform.EmitLabelBind(staleToken)) {
+			std::fprintf(stderr, "a stale-token label bind was accepted\n");
+			return 1;
+		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
 		null3d::host::ViewInfo detached = saved_view;
 		detached.serial = saved_view.serial + 1;
 		detached.view_token = 0;
 		platform.SetViewInfo(detached);
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		platform.EmitUiMessage(saved_view.view_token, "lateAfterDetach", "1");
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		// A command arriving after detach must not requeue for the restored view.
+		null3d::host::LabelBindCommand afterDetach = staleToken;
+		afterDetach.view_token = saved_view.view_token;
+		afterDetach.id = "afterDetach";
+		if (platform.EmitLabelBind(afterDetach)) {
+			std::fprintf(stderr, "a post-detach stale-token label bind was accepted\n");
+			return 1;
+		}
 		platform.SetViewInfo(saved_view);
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
 	}
@@ -2449,10 +2509,12 @@ try { hooks.view.info(1); } catch { rejected = true; }
 if (!rejected) throw new Error('the old scene token stayed accepted');
 if (hooks.view.info(2).viewToken !== 6)
   throw new Error('the new scene token did not read the current view');
-if (hooks.ui.stats().messageDroppedPreStart !== 2)
-  throw new Error('detached view did not drop both queued messages: ' + hooks.ui.stats().messageDroppedPreStart);
-if (hooks.ui.stats().labelBindingsEarlyDropped !== 2)
+if (hooks.ui.stats().messageDroppedPreStart !== 3)
+  throw new Error('detached view did not count its dropped messages: ' + hooks.ui.stats().messageDroppedPreStart);
+if (hooks.ui.stats().labelBindingsEarlyDropped !== 4098)
   throw new Error('detached view did not drop its early label binds: ' + hooks.ui.stats().labelBindingsEarlyDropped);
+if (hooks.ui.stats().labelBindingsStale !== 2)
+  throw new Error('stale label binds were not counted: ' + hooks.ui.stats().labelBindingsStale);
 globalThis.__restartUi = [];
 globalThis.__restartBinds = [];
 hooks.ui.onMessage((name, json) => { globalThis.__restartUi.push([name, json]); });

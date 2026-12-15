@@ -304,15 +304,28 @@ public final class NativeHost implements AutoCloseable {
 
     /** Sends one validated UI message from native code to the sketch's UI bridge. */
     public synchronized void sendUiMessage(String name, String json) {
-        requireOpen();
-        nativeSendUiMessage(handle, name == null ? "" : name, json == null ? "" : json);
+        sendUiMessage(0, name, json);
     }
 
-    /** Posts one label bind command to the JavaScript label presenter. */
-    public synchronized void emitLabelBinding(
+    /** Sends one UI message tagged with the view token that queued it. */
+    public synchronized void sendUiMessage(int viewToken, String name, String json) {
+        requireOpen();
+        if (viewToken < 0) throw new IllegalArgumentException("the view token must be non-negative");
+        nativeSendUiMessage(
+                handle,
+                viewToken,
+                name == null ? "" : name,
+                json == null ? "" : json);
+    }
+
+    /**
+     * Posts one label bind command to the JavaScript label presenter. Returns false when the host
+     * rejects the command, such as a full early queue or a stale view token.
+     */
+    public synchronized boolean emitLabelBinding(
             int viewToken, int bindingHandle, int bindingEpoch, int op, String id) {
         requireOpen();
-        nativeEmitLabelBinding(
+        return nativeEmitLabelBinding(
                 handle,
                 viewToken,
                 bindingHandle,
@@ -569,9 +582,10 @@ public final class NativeHost implements AutoCloseable {
 
     private static native void nativeSetUiBridge(long handle, NativeUiBridge bridge);
 
-    private static native void nativeSendUiMessage(long handle, String name, String json);
+    private static native void nativeSendUiMessage(
+            long handle, int viewToken, String name, String json);
 
-    private static native void nativeEmitLabelBinding(
+    private static native boolean nativeEmitLabelBinding(
             long handle,
             int viewToken,
             int bindingHandle,
