@@ -39,6 +39,10 @@ export const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
 		'Bun-only island layout tool: reads and writes repository files',
 	],
 	[
+		'packages/engine/src/page/early-core.ts',
+		'import-free early core script: starts the core download before host services load, with literal WebAssembly URLs, browser isolation and search-switch reads',
+	],
+	[
 		'packages/cli/templates/empty/src/page.ts',
 		'template web page entry: canvas lookup and engine start only',
 	],
