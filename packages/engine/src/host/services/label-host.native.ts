@@ -6,6 +6,7 @@ import { NativeLabelPresenter } from '../../page/label-presenter';
 import { LabelSlots } from '../../page/labels';
 import { NativeViewSession } from '../../page/native-session';
 import { type ControlViews, controlLabels, createControlBuffer } from '../../shared/control';
+import { validateLabelSnapshot } from '../../shared/label-snapshot';
 import {
 	CAMERA_CENTER_X,
 	CAMERA_CENTER_Y,
@@ -118,6 +119,7 @@ export const labelHostFactory: NativeLabelHostFactory | undefined = createHost;
 /** Test seam for the device label probe; a script sets the global before the bundle loads. */
 interface LabelProbeKit {
 	NativeLabelPresenter: typeof NativeLabelPresenter;
+	validateLabelSnapshot: typeof validateLabelSnapshot;
 	LabelSlots: typeof LabelSlots;
 	createControlBuffer: typeof createControlBuffer;
 	controlLabels: typeof controlLabels;
@@ -155,6 +157,7 @@ if (LABEL_PROBE) {
 	if (typeof probeInstall === 'function')
 		probeInstall({
 			NativeLabelPresenter,
+			validateLabelSnapshot,
 			LabelSlots,
 			createControlBuffer,
 			controlLabels,

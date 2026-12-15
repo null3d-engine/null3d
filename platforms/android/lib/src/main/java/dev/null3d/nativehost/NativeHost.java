@@ -389,6 +389,24 @@ public final class NativeHost implements AutoCloseable {
         nativeRecordLabelBindingCapacityDropped(handle, count);
     }
 
+    /** Enables diagnostic timing of label frame copies across the JNI boundary. */
+    public static void setLabelFrameTimingEnabled(boolean enabled) {
+        nativeSetLabelFrameTiming(enabled);
+    }
+
+    /** Clears the accumulated label frame delivery timings and count. */
+    public static void resetLabelFrameTiming() {
+        nativeResetLabelFrameTiming();
+    }
+
+    /**
+     * Returns the label frame delivery timings since the last reset, as
+     * {count, copyTotalNanos, copyMaxNanos, callTotalNanos, callMaxNanos}.
+     */
+    public static long[] labelFrameTiming() {
+        return nativeLabelFrameTiming();
+    }
+
     /**
      * Exercises the native platform services on the device: surface handle and configuration,
      * input queue, Choreographer frame clock, helper thread, asset path checks, the image
@@ -600,6 +618,12 @@ public final class NativeHost implements AutoCloseable {
             long handle, long requestId, boolean ok, String reason);
 
     private static native String nativePausedCheck(long handle);
+
+    private static native void nativeSetLabelFrameTiming(boolean enabled);
+
+    private static native void nativeResetLabelFrameTiming();
+
+    private static native long[] nativeLabelFrameTiming();
 
     private static native void nativeSetUiBridge(long handle, NativeUiBridge bridge);
 
