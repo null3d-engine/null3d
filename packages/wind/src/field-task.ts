@@ -3,12 +3,13 @@
 // the worker, copies the request into it, and gives back three numbers for each place: the air's
 // velocity across the ground and its rise, which is zero.
 //
-// The module runs on its own in the worker: it imports the layout and the URL helper, which the
-// bundler rewrites to a literal address. Its WebAssembly sits beside the package's build, and the
-// task names it.
+// The module runs on its own in the worker: it imports the layout, the URL helper that the bundler
+// rewrites to a literal address, and the engine's WebAssembly helper. Its WebAssembly sits beside
+// the package's build, and the task names it.
 
 import type { Task } from '@null3d/engine';
 import { assetUrl } from '@null3d/engine/host/services/url';
+import { createInstance } from '@null3d/engine/host/services/wasm';
 import { COUNT, MAX_PLACES } from './field-layout';
 
 /**
@@ -63,7 +64,7 @@ let started: { exports: FieldExports; floats: Float32Array } | undefined;
 /** Starts the add-on's WebAssembly, or gives the one that this worker already started. */
 function start(module: WebAssembly.Module): { exports: FieldExports; floats: Float32Array } {
 	if (started) return started;
-	const instance = new WebAssembly.Instance(module, {});
+	const instance = createInstance(module, {});
 	const exports = instance.exports as unknown as FieldExports;
 	started = { exports, floats: new Float32Array(exports.memory.buffer) };
 	return started;

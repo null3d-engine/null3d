@@ -12,6 +12,7 @@ import {
 	createResponse,
 	fetch as hostFetch,
 } from '../host/services/network';
+import { compileStreaming, createModule, isCompileError } from '../host/services/wasm';
 import type { HostAbortSignalLike, HostResponseLike } from '../host/types';
 import { isCrossOrigin, violationFor, watchPolicy } from './policy';
 import { type MemoryLimits, memoryImportLimits } from './wasm-limits';
@@ -34,7 +35,7 @@ const EMPTY_MODULE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
  */
 function wasmAllowed(): boolean {
 	try {
-		new WebAssembly.Module(EMPTY_MODULE);
+		createModule(EMPTY_MODULE);
 		return true;
 	} catch {
 		return false;
@@ -178,7 +179,7 @@ export async function compileWasm<T>(
 	const head = readHead?.(copy()).catch(() => undefined);
 	let module: WebAssembly.Module;
 	try {
-		module = await WebAssembly.compileStreaming(compiled as unknown as Response);
+		module = await compileStreaming(compiled);
 	} catch (thrown) {
 		stop.abort();
 		if (!wasmAllowed())
@@ -186,7 +187,7 @@ export async function compileWasm<T>(
 				'E1418',
 				`the page's Content-Security-Policy does not let ${name} compile: ${reason(thrown)}.`,
 			);
-		if (thrown instanceof WebAssembly.CompileError)
+		if (isCompileError(thrown))
 			throw error('E1406', `${name} from ${where} is not a WebAssembly module: ${reason(thrown)}.`);
 		throw error('E1406', `${name} did not download whole from ${where}: ${reason(thrown)}.`);
 	}

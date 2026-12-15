@@ -8,6 +8,7 @@
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import { TEXTURE_STAT_MAX_SIZE } from '../generated/core';
+import { createMemory } from '../host/services/wasm';
 import type { CoreGlue } from '../shared/core';
 import { MemoryViews } from '../shared/memory-views';
 import { CoreMemory } from './memory';
@@ -34,7 +35,7 @@ const SENTINEL = 0xaa;
 
 /** Textures over a fake core whose memory grows on the texel copies that `growOnCall` names. */
 function rig(growOnCall: number[]) {
-	const memory = new WebAssembly.Memory({ initial: 1, maximum: 64 });
+	const memory = createMemory({ initial: 1, maximum: 64 });
 	const views = new MemoryViews(memory);
 	let calls = 0;
 	let address = 1024;

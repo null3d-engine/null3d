@@ -29,6 +29,7 @@ describe('importProblem', () => {
 			'@null3d/engine/host/services/log',
 			'@null3d/engine/host/services/network',
 			'@null3d/engine/host/services/streams',
+			'@null3d/engine/host/services/wasm',
 			'@null3d/engine/host/services/text',
 			'@null3d/engine/host/services/timers',
 			'@null3d/engine/host/services/url',

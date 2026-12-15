@@ -23,6 +23,7 @@ import type {
 	DracoMesh,
 	DracoModule,
 } from '../../vendor/draco/draco_wasm_wrapper_gltf.js';
+import { instantiate } from '../host/services/wasm';
 import { FILE_LIMITS } from './file-limits';
 import type { DracoDecode, DracoDecoded, DracoRequest } from './gltf-parse';
 
@@ -92,10 +93,7 @@ export async function dracoDecoder(compiled: WebAssembly.Module): Promise<DracoD
 	const draco = await Promise.race([
 		make({
 			instantiateWasm(imports, receive) {
-				WebAssembly.instantiate(compiled, imports).then(
-					(instance) => receive(instance, compiled),
-					fail,
-				);
+				instantiate(compiled, imports).then((instance) => receive(instance, compiled), fail);
 				return {};
 			},
 		}),

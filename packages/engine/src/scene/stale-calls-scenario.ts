@@ -6,6 +6,7 @@
 // destroyed object leaves once, however often the sketch calls it.
 
 import * as C from '../generated/core';
+import { createMemory } from '../host/services/wasm';
 import type { CoreGlue } from '../shared/core';
 import { MemoryViews } from '../shared/memory-views';
 import { withCallValues } from './fake-call-values';
@@ -58,7 +59,7 @@ interface LightRow {
 
 /** A core that keeps the scene's arrays, a light table and one batch's memory. */
 function fakeCore() {
-	const memory = new WebAssembly.Memory({ initial: 1 });
+	const memory = createMemory({ initial: 1 });
 	let failure = 0;
 	const fail = (code: number) => {
 		failure = code;

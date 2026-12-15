@@ -23,6 +23,9 @@ import {
 	usesMeshopt,
 } from '../scene/gltf-parse';
 
+/** The message of a failed operation, whether or not it is an `Error`. */
+const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** The decoders that a file can need, by the name of their compiled module. */
 export type GltfDecoder = 'meshopt' | 'draco';
 
@@ -117,10 +120,7 @@ async function dracoDecoder(): Promise<DracoDecoder> {
 function decoderFailed(name: string, forget: () => void): (error: unknown) => never {
 	return (error) => {
 		forget();
-		throw new GltfError(
-			'E1406',
-			`the ${name} decoder did not load: ${error instanceof Error ? error.message : String(error)}`,
-		);
+		throw new GltfError('E1406', `the ${name} decoder did not load: ${reason(error)}`);
 	};
 }
 
@@ -207,64 +207,21 @@ async function finish(
 		const bitmaps = await Promise.all(
 			data.textures.map((use) => decode(data, use.image, use.colorSpace)),
 		);
+		// Move every parsed view to the loader rather than copy it, and send decoded images as bitmaps.
 		const transfer = new Set<Transferable>();
+		const collect = (value: unknown): void => {
+			if (value instanceof ArrayBuffer) transfer.add(value);
+			else if (ArrayBuffer.isView(value)) transfer.add(value.buffer as ArrayBuffer);
+			else if (Array.isArray(value)) for (const item of value) collect(item);
+			else if (value !== null && typeof value === 'object')
+				for (const item of Object.values(value)) collect(item);
+		};
 		for (const bitmap of bitmaps) if (bitmap) transfer.add(bitmap);
-		for (const mesh of data.meshes) {
-			for (const p of mesh.extensionPrimitives ?? []) {
-				for (const array of Object.values(p.attributes)) transfer.add(array.buffer as ArrayBuffer);
-				if (p.indices) transfer.add(p.indices.buffer as ArrayBuffer);
-			}
-			for (const p of mesh.primitives) {
-				for (const array of [
-					p.positions,
-					p.normals,
-					p.uvs,
-					p.uvs1,
-					p.colors,
-					p.tangents,
-					p.joints,
-					p.weights,
-					p.cards,
-				])
-					if (array) transfer.add(array.array.buffer as ArrayBuffer);
-				if (p.indices) transfer.add(p.indices.buffer as ArrayBuffer);
-				if (p.bvh) transfer.add(p.bvh.buffer as ArrayBuffer);
-				if (p.patches)
-					for (const array of [p.patches.indices, p.patches.bounds, p.patches.words])
-						transfer.add(array.buffer as ArrayBuffer);
-				if (typeof p.occluder === 'object')
-					for (const array of [p.occluder.positions, p.occluder.indices])
-						transfer.add(array.buffer as ArrayBuffer);
-				const morph = p.morph;
-				for (const deltas of [morph?.positions, morph?.normals, morph?.tangents])
-					for (const array of deltas ?? []) transfer.add(array.buffer as ArrayBuffer);
-			}
-		}
-		// Key times and values can be views of the file's own bytes, which then go along once.
-		for (const clip of data.animation?.clips ?? []) {
-			for (const track of clip.tracks) {
-				transfer.add((track.times as Float32Array).buffer as ArrayBuffer);
-				transfer.add((track.values as Float32Array).buffer as ArrayBuffer);
-			}
-			for (const track of clip.properties ?? []) {
-				transfer.add((track.times as Float32Array).buffer as ArrayBuffer);
-				transfer.add((track.values as Float32Array).buffer as ArrayBuffer);
-			}
-		}
-		for (const node of data.nodes)
-			if (node.instancing)
-				for (const array of [
-					node.instancing.positions,
-					node.instancing.rotations,
-					node.instancing.scales,
-				])
-					transfer.add(array.buffer as ArrayBuffer);
-		// Images that the worker decoded go back as bitmaps alone.
 		data.images.forEach((image, k) => {
 			if (image.bytes && !isKtx2(image.bytes) && data.textures.some((u) => u.image === k))
 				image.bytes = undefined;
-			else if (image.bytes) transfer.add(image.bytes.buffer as ArrayBuffer);
 		});
+		collect(data);
 		answer({ id, data, bitmaps }, [...transfer]);
 	} catch (error) {
 		fail(id, error);
@@ -291,7 +248,7 @@ export async function decode(
 	} catch (error) {
 		throw new GltfError(
 			'E1412',
-			`image ${k} (${image.mimeType ?? 'no media type'}) does not decode: ${error instanceof Error ? error.message : String(error)}`,
+			`image ${k} (${image.mimeType ?? 'no media type'}) does not decode: ${reason(error)}`,
 		);
 	}
 }
@@ -303,12 +260,12 @@ function isKtx2(bytes: Uint8Array): boolean {
 function fail(id: number, error: unknown): void {
 	waiting.delete(id);
 	const code = error instanceof GltfError ? error.code : 'E1416';
-	const message = error instanceof Error ? error.message : String(error);
+	const message = reason(error);
 	answer({ id, error: { code, message } });
 }
 
-function answer(message: GltfAnswer, transfer: Transferable[] = []): void {
+function answer(message: GltfAnswer, transfer?: Transferable[]): void {
 	// The loader sends its requests through the port that the start delivered, and hears the answers
 	// through the same port.
-	port?.postMessage(message, transfer);
+	port?.postMessage(message, transfer as Transferable[]);
 }

@@ -7,6 +7,7 @@
 // licence), from the npm package at the version that the engine pins, kept as a file in
 // packages/engine/vendor/meshopt. This file calls it as meshoptimizer's decoder script does.
 
+import { instantiate } from '../host/services/wasm';
 import { MemoryViews } from '../shared/memory-views';
 import type { MeshoptDecode } from './gltf-parse';
 
@@ -45,7 +46,7 @@ type FilterFunction = (target: number, count: number, size: number) => void;
 
 /** The decoder, started from its compiled module. */
 export async function meshoptDecoder(module: WebAssembly.Module): Promise<MeshoptDecode> {
-	const instance = await WebAssembly.instantiate(module, {});
+	const instance = await instantiate(module, {});
 	const exports = instance.exports as unknown as MeshoptExports;
 	exports.__wasm_call_ctors();
 	const views = new MemoryViews(exports.memory);

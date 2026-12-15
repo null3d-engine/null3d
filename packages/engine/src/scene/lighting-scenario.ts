@@ -9,6 +9,7 @@ import type { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { SIZE_MATERIAL_BYTES, VERTEX_UV0, VERTEX_UV1 } from '../generated/gpu';
 import { setLogSink } from '../host/log-sink';
+import { createMemory } from '../host/services/wasm';
 import type { CoreGlue } from '../shared/core';
 import { Environment } from './environment';
 import { withCallValues } from './fake-call-values';
@@ -48,7 +49,7 @@ export function lightingScene(capacity = 31) {
 	const block = (index: number) => blockBytes * (index + 1);
 	const materialsAt = block(MATERIALS_BLOCK);
 	const bytes = materialsAt + MATERIAL_ROOM * SIZE_MATERIAL_BYTES;
-	const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536) });
+	const memory = createMemory({ initial: Math.ceil(bytes / 65536) });
 	let objects = 0;
 	let batches = 0;
 	let lights = 0;

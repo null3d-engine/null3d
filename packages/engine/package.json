@@ -101,6 +101,11 @@
 			"types": "./lib/host/services/network.d.ts",
 			"default": "./lib/host/services/network.js"
 		},
+		"./host/services/wasm": {
+			"null3d-source": "./src/host/services/wasm.ts",
+			"types": "./lib/host/services/wasm.d.ts",
+			"default": "./lib/host/services/wasm.js"
+		},
 		"./host/services/streams": {
 			"null3d-source": "./src/host/services/streams.ts",
 			"types": "./lib/host/services/streams.d.ts",
