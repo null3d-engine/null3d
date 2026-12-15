@@ -52,7 +52,7 @@ export function engineBuild() {
  * Opens a page in headless Chrome with WebGPU on the computer's own GPU, or on SwiftShader, the
  * software GPU, when the command has --software.
  */
-export async function launch(width, height) {
+export async function launch(width, height, deviceScaleFactor = 1) {
 	const require = createRequire(resolve(repo, 'tests/package.json'));
 	const { chromium } = await import(pathToFileURL(require.resolve('@playwright/test')).href).then(
 		(module) => module.default ?? module,
@@ -69,7 +69,10 @@ export async function launch(width, height) {
 				: []),
 		],
 	});
-	const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+	const page = await browser.newPage({
+		viewport: { width, height },
+		deviceScaleFactor,
+	});
 	const logs = [];
 	page.on('console', (message) => logs.push(message.text()));
 	page.on('pageerror', (error) => logs.push(`page error: ${error}`));

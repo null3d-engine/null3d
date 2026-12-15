@@ -1290,6 +1290,45 @@ describe('native canvas', () => {
 		);
 	});
 
+	it('reads the native surface size after a replay resizes the canvas', async () => {
+		let size = { width: 300, height: 150 };
+		const resizes: [number, number][] = [];
+		await withMock(
+			async (_mock, api) => {
+				const canvas = api.createCanvas();
+				const context = canvas.getContext('webgpu');
+				expect(context).not.toBeNull();
+				size = { width: 540, height: 960 };
+				expect(canvas.width).toBe(540);
+				expect(canvas.height).toBe(960);
+				expect(canvas.clientWidth).toBe(540);
+				expect(canvas.clientHeight).toBe(960);
+				expect(canvas.getBoundingClientRect()).toMatchObject({ width: 540, height: 960 });
+				canvas.width = 640;
+				expect(resizes).toEqual([[640, 960]]);
+				expect(canvas.height).toBe(960);
+			},
+			{
+				createCanvasContext() {
+					return {
+						size() {
+							return { ...size };
+						},
+						resize(width: number, height: number) {
+							resizes.push([width, height]);
+							size = { width, height };
+						},
+						configure() {},
+						unconfigure() {},
+						getCurrentTexture() {
+							return null;
+						},
+					};
+				},
+			},
+		);
+	});
+
 	it('sizes a pre-sized canvas when its context is created', async () => {
 		const resizes: [number, number][] = [];
 		await withMock(

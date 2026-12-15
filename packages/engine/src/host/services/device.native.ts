@@ -1,11 +1,23 @@
 // The device facts host service, native side. Calls read the native hooks' device facts.
 
 import { deviceFactsFrom, evaluateMediaQuery } from '../device-facts.ts';
-import { requireNativeHostHooks } from '../native-hooks.ts';
+import { nativeHostHooks, requireNativeHostHooks } from '../native-hooks.ts';
 import type { HostDeviceFacts, HostMediaQueryListLike } from '../types.ts';
 
 function facts(): HostDeviceFacts {
 	return deviceFactsFrom(requireNativeHostHooks());
+}
+
+/** The current view's device pixel ratio, when the scene view reports one. */
+function viewPixelRatio(): number | undefined {
+	const info = nativeHostHooks()?.view?.info;
+	if (typeof info !== 'function') return undefined;
+	try {
+		const ratio = Number(info().pixelRatio);
+		return Number.isFinite(ratio) && ratio > 0 ? ratio : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** True when the app is cross-origin isolated. */
@@ -13,9 +25,9 @@ export function crossOriginIsolated(): boolean {
 	return facts().crossOriginIsolated === true;
 }
 
-/** The app's device pixel ratio. */
+/** The app's device pixel ratio, following the current scene view when it gives one. */
 export function devicePixelRatio(): number {
-	return facts().devicePixelRatio;
+	return viewPixelRatio() ?? facts().devicePixelRatio;
 }
 
 /** The number of logical processor cores reported by the platform. */

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { compileWasm } from '../shared/wasm';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
 import { adoptSceneCanvas } from './services/scene-canvas.native.ts';
-import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
+import type {
+	HostCanvasLike,
+	NativeDeviceFacts,
+	NativeHostHooks,
+	NativeViewInfo,
+} from './types.ts';
 import { installWorkerScope } from './worker.ts';
 
 const FACTS: NativeDeviceFacts = {
@@ -31,6 +36,7 @@ function install(
 	options: Omit<NativePageScopeOptions, 'target'> = {},
 	target: Record<string, unknown> = {},
 	workerContext = false,
+	overrides: Record<string, unknown> = {},
 ) {
 	const calls: string[] = [];
 	const workerPosts: [number, unknown, unknown][] = [];
@@ -111,12 +117,13 @@ function install(
 		},
 	};
 	if (workerContext) delete hooks.startWorker;
-	GLOBALS.__null3dHost = hooks;
+	const merged = { ...hooks, ...overrides } as NativeHostHooks;
+	GLOBALS.__null3dHost = merged;
 	const host = installNativePageScope({ target, ...options });
 	return {
 		target,
 		host,
-		hooks,
+		hooks: merged,
 		calls,
 		logs,
 		workerPosts,
@@ -233,6 +240,132 @@ describe('native page bootstrap', () => {
 		)();
 		controller.abort();
 		expect(controller.signal.aborted).toBe(true);
+	});
+
+	it('follows native lifecycle events in document visibility', () => {
+		let handler: ((event: string) => void) | undefined;
+		let hidden = true;
+		const { target } = install({}, {}, false, {
+			lifecycle: {
+				hidden: () => hidden,
+				observe(next: (event: string) => void) {
+					handler = next;
+					return () => {
+						handler = undefined;
+					};
+				},
+			},
+		});
+		const document = target.document as {
+			readonly hidden: boolean;
+			readonly visibilityState: string;
+			addEventListener(type: string, listener: () => void): void;
+		};
+		expect(document.hidden).toBe(true);
+		expect(document.visibilityState).toBe('hidden');
+		const events: string[] = [];
+		document.addEventListener('visibilitychange', () => {
+			events.push(`${document.hidden}:${document.visibilityState}`);
+		});
+		hidden = false;
+		handler?.('shown');
+		expect(events).toEqual(['false:visible']);
+		handler?.('shown');
+		expect(events).toEqual(['false:visible']);
+		hidden = true;
+		handler?.('hidden');
+		expect(events).toEqual(['false:visible', 'true:hidden']);
+		handler?.('memory-warning');
+		expect(events).toEqual(['false:visible', 'true:hidden']);
+	});
+
+	it('follows the native view size through the scene canvas, document and resizing observers', () => {
+		let emitView: ((info: NativeViewInfo) => void) | undefined;
+		let unsubscribed = false;
+		let view: NativeViewInfo = {
+			serial: 1,
+			viewToken: 77,
+			width: 400,
+			height: 200,
+			pixelRatio: 3,
+			insets: { top: 0, right: 0, bottom: 0, left: 0 },
+			orientation: 'landscape',
+			visible: true,
+			focused: true,
+		};
+		const { target, calls } = install({}, {}, false, {
+			sceneCanvasToken: () => 77,
+			view: {
+				info: () => view,
+				viewToken: () => view.viewToken,
+				observe(_token: number, handler: (info: NativeViewInfo) => void) {
+					emitView = handler;
+					return () => {
+						unsubscribed = true;
+					};
+				},
+			},
+		});
+		const document = target.document as {
+			createElement(tag: string): HostCanvasLike;
+			documentElement: { readonly clientWidth: number; readonly clientHeight: number };
+		};
+		const canvas = document.createElement('canvas');
+		adoptSceneCanvas(canvas);
+		const Observer = target.ResizeObserver as new (
+			callback: (entries: readonly unknown[]) => void,
+		) => {
+			observe(target: Element, options?: unknown): void;
+			unobserve(target: Element): void;
+			disconnect(): void;
+		};
+		const seen: unknown[][] = [];
+		const observer = new Observer((entries) => seen.push([...entries]));
+		observer.observe(canvas as unknown as Element, { box: 'device-pixel-content-box' });
+		expect(seen).toHaveLength(1);
+		const entry = seen[0]?.[0] as {
+			target: unknown;
+			contentRect: { width: number; height: number };
+			devicePixelContentBoxSize: { inlineSize: number; blockSize: number }[];
+		};
+		expect(entry.target).toBe(canvas);
+		expect(entry.contentRect).toMatchObject({ width: 400, height: 200 });
+		expect(entry.devicePixelContentBoxSize[0]).toEqual({ inlineSize: 1200, blockSize: 600 });
+		expect(canvas.style.width).toBe('400px');
+		expect(canvas.style.height).toBe('200px');
+		expect(canvas.clientWidth).toBe(400);
+		expect(canvas.clientHeight).toBe(200);
+		expect(document.documentElement.clientWidth).toBe(400);
+		expect(document.documentElement.clientHeight).toBe(200);
+		expect(target.devicePixelRatio).toBe(3);
+		expect(target.innerWidth).toBe(400);
+		expect(target.innerHeight).toBe(200);
+		emitView?.(view);
+		expect(seen).toHaveLength(1);
+		view = {
+			...view,
+			serial: 2,
+			width: 200,
+			height: 400,
+			orientation: 'portrait',
+		};
+		emitView?.(view);
+		expect(seen).toHaveLength(2);
+		const rotated = seen[1]?.[0] as typeof entry;
+		expect(rotated.contentRect).toMatchObject({ width: 200, height: 400 });
+		expect(rotated.devicePixelContentBoxSize[0]).toEqual({ inlineSize: 600, blockSize: 1200 });
+		expect(canvas.style.width).toBe('200px');
+		expect(canvas.style.height).toBe('400px');
+		expect(document.documentElement.clientWidth).toBe(200);
+		expect(document.documentElement.clientHeight).toBe(400);
+		expect(target.innerWidth).toBe(200);
+		expect(target.innerHeight).toBe(400);
+		observer.disconnect();
+		expect(unsubscribed).toBe(true);
+		view = { ...view, serial: 3, width: 300, height: 150 };
+		emitView?.(view);
+		expect(seen).toHaveLength(2);
+		expect(calls.filter((call) => call === 'context')).toHaveLength(0);
 	});
 
 	it('sizes the document canvas from the surface global in device pixels', () => {

@@ -469,7 +469,26 @@ void Host::ApplyLifecycleHidden(LifecycleEvent event) {
 }
 
 void Host::NotifyLifecycleObservers(LifecycleEvent event) {
+	bool visibility = false;
+	bool hidden = false;
+	switch (event) {
+	case LifecycleEvent::Hidden:
+	case LifecycleEvent::FocusLost:
+		visibility = true;
+		hidden = true;
+		break;
+	case LifecycleEvent::Shown:
+	case LifecycleEvent::FocusGained:
+		visibility = true;
+		hidden = false;
+		break;
+	default:
+		break;
+	}
 	ApplyLifecycleHidden(event);
+	if (visibility &&
+		lifecycle_notified_hidden_.exchange(hidden, std::memory_order_acq_rel) == hidden)
+		return;
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
 	const char* name = "hidden";
 	switch (event) {
@@ -1807,6 +1826,8 @@ bool Host::StartMainLoop(std::string* error) {
 		}
 	});
 	lifecycle_hidden_.store(platform_.LifecycleHidden(), std::memory_order_release);
+	lifecycle_notified_hidden_.store(
+		lifecycle_hidden_.load(std::memory_order_acquire), std::memory_order_release);
 	platform_.SetGamepadChangeListener([weak_loop]() {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->Post([weak_loop]() {
@@ -2155,14 +2176,37 @@ bool Host::ConfigureSurface(
 }
 
 void Host::Pause() {
+	const bool wasHidden = lifecycle_hidden_.exchange(true, std::memory_order_acq_rel);
 	platform_.Pause();
 	lifecycle_hidden_.store(true, std::memory_order_release);
+	if (wasHidden || !main_loop_) return;
+	std::weak_ptr<EventLoop> weak = main_loop_;
+	main_loop_->Post([weak]() {
+		if (std::shared_ptr<EventLoop> target = weak.lock())
+			target->host().NotifyLifecycleObservers(LifecycleEvent::Hidden);
+	});
 }
 
 void Host::Resume() {
+	const bool wasHidden = lifecycle_hidden_.exchange(false, std::memory_order_acq_rel);
 	platform_.Resume();
-	lifecycle_hidden_.store(platform_.LifecycleHidden(), std::memory_order_release);
-	if (frame_hub_) frame_hub_->RequestFrame();
+	const bool platformHidden = platform_.LifecycleHidden();
+	lifecycle_hidden_.store(platformHidden, std::memory_order_release);
+	const bool notifyShown = wasHidden && !platformHidden;
+	std::shared_ptr<EventLoop> loop = main_loop_;
+	if (!loop) {
+		if (frame_hub_) frame_hub_->RequestFrame();
+		return;
+	}
+	std::weak_ptr<EventLoop> weak = loop;
+	if (!loop->Post([weak, notifyShown]() {
+			std::shared_ptr<EventLoop> target = weak.lock();
+			if (!target) return;
+			if (notifyShown) target->host().NotifyLifecycleObservers(LifecycleEvent::Shown);
+			target->host().RequestPlatformFrame();
+		})) {
+		if (frame_hub_) frame_hub_->RequestFrame();
+	}
 }
 
 void* Host::JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const {

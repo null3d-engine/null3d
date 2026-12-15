@@ -526,8 +526,17 @@
 					maxMs: round(sorted[sorted.length - 1]),
 				};
 			};
+			globalThis.__creekSteadyStarted = false;
 			globalThis.__creekSteadyDone = false;
 			globalThis.__creekSteadyError = null;
+			const doc = typeof document === 'object' && document !== null ? document : null;
+			let visibilityChanges = 0;
+			let visibilityHiddenAtStart = false;
+			const visibilityListener = () => {
+				visibilityChanges++;
+			};
+			let inputProbe = null;
+			let stopInputProbe = () => {};
 			let jsProfile = null;
 			let profileError = null;
 			let restoreProfile = null;
@@ -610,18 +619,79 @@
 			} catch (error) {
 				profileError = formatValue(error);
 			}
+			globalThis.__creekSteadyStarted = true;
+			visibilityHiddenAtStart = doc ? doc.hidden === true : null;
+			if (doc && typeof doc.addEventListener === 'function')
+				doc.addEventListener('visibilitychange', visibilityListener);
+			if (
+				steadyConfig.inputProbe === true &&
+				hooks.input &&
+				typeof hooks.input.observeScene === 'function'
+			) {
+				try {
+					const token = typeof hooks.sceneCanvasToken === 'function' ? hooks.sceneCanvasToken() : 1;
+					const pending = [];
+					const delays = [];
+					let running = true;
+					let tickFrame = 0;
+					const unsubscribe = hooks.input.observeScene(token, () => {
+						if (running && pending.length < 4096) pending.push(hooks.now());
+					});
+					const tick = () => {
+						if (!running) return;
+						const now = hooks.now();
+						while (pending.length > 0) {
+							const at = pending.shift();
+							if (delays.length < 4096) delays.push(now - at);
+						}
+						tickFrame = hooks.requestFrame(tick);
+					};
+					tickFrame = hooks.requestFrame(tick);
+					inputProbe = { delays };
+					stopInputProbe = () => {
+						running = false;
+						if (tickFrame) hooks.cancelFrame(tickFrame);
+						tickFrame = 0;
+						if (typeof unsubscribe === 'function') unsubscribe();
+					};
+				} catch (error) {
+					inputProbe = null;
+					profileError = formatValue(error);
+				}
+			}
 			try {
 				const result = await engine.measure(seconds, { slowMs: 50 });
+				stopInputProbe();
+				stopInputProbe = () => {};
 				const nativeProfile =
 					hooks.gpu && typeof hooks.gpu.replayProfile === 'function'
 						? hooks.gpu.replayProfile()
 						: null;
+				const rect =
+					typeof canvas.getBoundingClientRect === 'function'
+						? canvas.getBoundingClientRect()
+						: null;
+				const view = {
+					canvasWidth: canvas.width,
+					canvasHeight: canvas.height,
+					cssWidth: canvas.clientWidth,
+					cssHeight: canvas.clientHeight,
+					rectWidth: rect ? round(rect.width) : null,
+					rectHeight: rect ? round(rect.height) : null,
+					pixelRatio: globalThis.devicePixelRatio,
+					innerWidth: globalThis.innerWidth,
+					innerHeight: globalThis.innerHeight,
+					hidden: doc ? doc.hidden === true : null,
+				};
 				log(
 					'info',
 					'NULL3D_CREEK_STEADY ' +
 						JSON.stringify({
 							inlineWorkers: steadyConfig.inlineWorkers === true,
+							inputProbe: steadyConfig.inputProbe === true,
 							seconds: round(result.seconds),
+							frameTimeMs:
+								result.frames > 0 ? round((result.seconds * 1000) / result.frames) : null,
 							frames: result.frames,
 							presentedFrames: result.intervalMs ? result.intervalMs.count : null,
 							presentedFps: round(result.presentedFps),
@@ -638,6 +708,14 @@
 							slowFrames: result.slow ? result.slow.length : null,
 							perSecond: result.perSecond,
 							phases: result.threads && result.threads.main ? result.threads.main.phases : null,
+							view,
+							visibility: {
+								hiddenAtStart: visibilityHiddenAtStart,
+								changes: visibilityChanges,
+								hiddenAtEnd: doc ? doc.hidden === true : null,
+							},
+							inputProbeStats: inputProbe ? summarize(inputProbe.delays) : null,
+							mainThread: result.mainThread ?? null,
 							mode: engine.mode,
 						}),
 				);
@@ -662,6 +740,10 @@
 				log('warn', 'NULL3D_CREEK_STEADY_FAIL ' + message);
 				globalThis.__creekSteadyDone = true;
 			} finally {
+				stopInputProbe();
+				stopInputProbe = () => {};
+				if (doc && typeof doc.removeEventListener === 'function')
+					doc.removeEventListener('visibilitychange', visibilityListener);
 				if (restoreProfile) {
 					restoreProfile();
 					restoreProfile = null;
