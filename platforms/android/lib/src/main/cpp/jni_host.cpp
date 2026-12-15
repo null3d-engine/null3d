@@ -186,6 +186,7 @@ void PostStartResultOnJava(
 	const std::string& error) {
 	WithJavaEnv(bridge, [&](JNIEnv* env) {
 		jstring message = ToJava(env, error);
+		if (message == nullptr) message = ToJava(env, "the native error text is not valid UTF-8");
 		if (message == nullptr) return false;
 		env->CallVoidMethod(
 			bridge->bridge, bridge->on_start_result, static_cast<jint>(token),
@@ -218,6 +219,8 @@ std::string FromJava(JNIEnv* env, jstring value) {
 }
 
 jstring ToJava(JNIEnv* env, const std::string& text) {
+	// Invalid UTF-8 never reaches a Java string; callers surface an error result instead.
+
 	std::vector<JSChar> units;
 	if (!null3d::host::DecodeUtf8ToUnits(
 			reinterpret_cast<const uint8_t*>(text.data()), text.size(), true, units)) {
@@ -238,6 +241,7 @@ void ThrowJava(JNIEnv* env, const char* class_name, const std::string& message) 
 	jmethodID constructor = env->GetMethodID(type, "<init>", "(Ljava/lang/String;)V");
 	if (constructor == nullptr) return;
 	jstring text = ToJava(env, message);
+	if (text == nullptr) text = ToJava(env, "a native error message is not valid UTF-8");
 	if (text == nullptr) return;
 	jthrowable throwable =
 		static_cast<jthrowable>(env->NewObject(type, constructor, text));
@@ -569,7 +573,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeRestartScriptContext(
 	if (host == nullptr) return ToJava(env, "the native host is closed");
 	std::string error;
 	if (host->host.RestartScriptContext(&error)) return nullptr;
-	return ToJava(env, error);
+	jstring message = ToJava(env, error);
+	return message != nullptr ? message : ToJava(env, "the native error text is not valid UTF-8");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -708,7 +713,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeSelfCheck(JNIEnv* env, jclass, jlong
 	if (host == nullptr) return ToJava(env, "the native host is closed");
 	const std::string failure = SelfCheck(host->platform);
 	if (failure.empty()) return nullptr;
-	return ToJava(env, failure);
+	jstring message = ToJava(env, failure);
+	return message != nullptr ? message : ToJava(env, "the native error text is not valid UTF-8");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -726,7 +732,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeSelfCheckInput(
 	expected.event = TestInput(type, x, y, button, pointer_id, buttons, modifiers);
 	const std::string failure = SelfCheck(host->platform, &expected);
 	if (failure.empty()) return nullptr;
-	return ToJava(env, failure);
+	jstring message = ToJava(env, failure);
+	return message != nullptr ? message : ToJava(env, "the native error text is not valid UTF-8");
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -735,7 +742,8 @@ Java_dev_null3d_nativehost_NativeHost_nativePausedCheck(JNIEnv* env, jclass, jlo
 	if (host == nullptr) return ToJava(env, "the native host is closed");
 	const std::string failure = PausedCheck(host->platform);
 	if (failure.empty()) return nullptr;
-	return ToJava(env, failure);
+	jstring message = ToJava(env, failure);
+	return message != nullptr ? message : ToJava(env, "the native error text is not valid UTF-8");
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -907,9 +915,11 @@ Java_dev_null3d_nativehost_NativeHost_nativeSendUiMessage(
 	JNIEnv* env, jclass, jlong handle, jint view_token, jstring name_text, jstring json_text) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr || view_token < 0) return;
-	host->platform.ReceiveUiMessage(
-		static_cast<uint32_t>(view_token), FromJava(env, name_text),
-		FromJava(env, json_text));
+	const std::string name = FromJava(env, name_text);
+	if (env->ExceptionCheck()) return;
+	const std::string json = FromJava(env, json_text);
+	if (env->ExceptionCheck()) return;
+	host->platform.ReceiveUiMessage(static_cast<uint32_t>(view_token), name, json);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -944,10 +954,15 @@ Java_dev_null3d_nativehost_NativeHost_nativeStartSketch(
 	jstring options_text, jstring preset_text, jboolean input) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr || token < 0) return JNI_FALSE;
+	const std::string entry = FromJava(env, entry_text);
+	if (env->ExceptionCheck()) return JNI_FALSE;
+	const std::string options = FromJava(env, options_text);
+	if (env->ExceptionCheck()) return JNI_FALSE;
+	const std::string preset = FromJava(env, preset_text);
+	if (env->ExceptionCheck()) return JNI_FALSE;
 	std::string error;
 	const bool posted = host->host.StartSketchAsync(
-		static_cast<uint32_t>(token), FromJava(env, entry_text),
-		FromJava(env, options_text), FromJava(env, preset_text), input == JNI_TRUE, &error);
+		static_cast<uint32_t>(token), entry, options, preset, input == JNI_TRUE, &error);
 	return posted ? JNI_TRUE : JNI_FALSE;
 }
 

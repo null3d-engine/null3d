@@ -91,6 +91,8 @@ AndroidPlatform::~AndroidPlatform() {
 		post_ui_message_handler_ = {};
 		post_label_frame_handler_ = {};
 		clear_labels_handler_ = {};
+		start_result_handler_ = {};
+		sketch_stopped_handler_ = {};
 	}
 	decode_pool_.Shutdown();
 	stopping_.store(true, std::memory_order_release);

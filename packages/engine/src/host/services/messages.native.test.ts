@@ -293,4 +293,29 @@ describe('NativeMessageBridge', () => {
 		expect(fake.sent).toEqual([]);
 		expect(bridge.stats().messageDroppedPreStart).toBe(1);
 	});
+	test('stops and unsubscribes when the sketch target reports its stop', () => {
+		const fake = fakeUi();
+		let stopTarget: (() => void) | undefined;
+		let unobserved = 0;
+		const bridge = new NativeMessageBridge(fake.ui);
+		bridge.attach(1);
+		bridge.attachEngine(
+			{
+				postToSketch() {},
+				onStop(handler: () => void) {
+					stopTarget = handler;
+					return () => {
+						stopTarget = undefined;
+					};
+				},
+			},
+			() => () => {
+				unobserved++;
+			},
+		);
+		expect(bridge.ready).toBe(true);
+		stopTarget?.();
+		expect(bridge.ready).toBe(false);
+		expect(unobserved).toBe(1);
+	});
 });

@@ -238,6 +238,27 @@ public final class LabelProbeActivity extends Activity {
         try {
             check(screenView.getParent() == null && threeDView.getParent() == null,
                     "clearLabels left bound views attached");
+            boolean invalidRejected = false;
+            try {
+                host.sendUiMessage(scene.viewToken(), "\uD800", "null");
+            } catch (IllegalArgumentException expected) {
+                invalidRejected = true;
+            }
+            check(invalidRejected, "JNI accepted an unpaired surrogate message name");
+            invalidRejected = false;
+            try {
+                host.startSketch(9999, "\uD800", "", "", false);
+            } catch (IllegalArgumentException expected) {
+                invalidRejected = true;
+            }
+            check(invalidRejected, "JNI accepted an unpaired surrogate start entry");
+            invalidRejected = false;
+            try {
+                host.emitLabelBinding(scene.viewToken(), 9999, 1, 0, "\uD800");
+            } catch (IllegalArgumentException expected) {
+                invalidRejected = true;
+            }
+            check(invalidRejected, "JNI accepted an unpaired surrogate label id");
             scene.setSketchStopped(false);
             final Null3dSceneView.StartOptions options = new Null3dSceneView.StartOptions();
             options.entry = "label-probe-entry.js";
