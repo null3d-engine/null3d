@@ -1,4 +1,12 @@
-// A tiny native entry for the label probe activity: reports a ready start immediately.
-globalThis.__null3dNativeStart = async function (token) {
-	__null3dHost.reportStart(token, true, null);
-};
+// Starts the label probe after the production sketch bundle has registered its presenter kit.
+(async () => {
+	const token = globalThis.__null3dStartToken;
+	const kit = globalThis.__null3dLabelProbeKit;
+	const fail = (message) => {
+		if (typeof token === 'number') __null3dHost.reportStart(token, false, message);
+	};
+	if (typeof token !== 'number') fail('the probe start token is missing');
+	else if (!kit || typeof kit.NativeLabelPresenter !== 'function')
+		fail('the production label presenter kit was not exposed');
+	else __null3dHost.reportStart(token, true, null);
+})();

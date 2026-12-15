@@ -1,23 +1,25 @@
 package dev.null3d.nativehost.live;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
-import dev.null3d.nativehost.LabelTransform;
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Drives Null3dSceneView on a device through the production host UI bridge: label binding,
@@ -29,6 +31,8 @@ public final class LabelProbeActivity extends Activity {
     private static final String TAG = "Null3DLabelProbe";
     private static final long PROBE_TIMEOUT_MS = 120_000;
     private static final int MAX_BINDINGS = Null3dSceneView.MAX_LABEL_BINDINGS;
+    private static final int SCENE_WIDTH = 900;
+    private static final int SCENE_HEIGHT = 800;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Null3dSceneView scene;
@@ -39,24 +43,22 @@ public final class LabelProbeActivity extends Activity {
     private View orthoOldView;
     private View orthoNewView;
     private View touchView;
+    private View clipView;
     private Null3dSceneView.LabelBinding screenBinding;
     private Null3dSceneView.LabelBinding threeDBinding;
-    private int screenHandle;
-    private int threeDHandle;
-    private int crossingHandle;
-    private int orthoOldHandle;
-    private int orthoNewHandle;
-    private int touchHandle;
+    private List<Null3dSceneView.LabelBinding> capacityBindings = new ArrayList<>();
+    private List<View> capacityViews = new ArrayList<>();
     private final AtomicBoolean touched = new AtomicBoolean();
     private final AtomicBoolean touched3D = new AtomicBoolean();
-    private float[] threeDMatrix;
+    private final AtomicBoolean touchedOrthoOld = new AtomicBoolean();
+    private final AtomicBoolean touchedOrthoNew = new AtomicBoolean();
     private boolean finished;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         scene = new Null3dSceneView(this);
-        setContentView(scene);
+        setContentView(scene, new ViewGroup.LayoutParams(SCENE_WIDTH, SCENE_HEIGHT));
         main.postDelayed(() -> {
             if (!finished) fail("the probe did not finish in time");
         }, PROBE_TIMEOUT_MS);
@@ -105,15 +107,28 @@ public final class LabelProbeActivity extends Activity {
 
     private Null3dSceneView.StartOptions probeOptions() {
         final Null3dSceneView.StartOptions options = new Null3dSceneView.StartOptions();
-        options.entry = "label-probe-entry.js";
+        options.entry = "sketch.js";
+        options.startScript = "label-probe-entry.js";
         options.preset = "";
         options.input = false;
         return options;
     }
 
+    private void installPresenterHook() throws Exception {
+        final String error =
+                host.runScript(
+                        "globalThis.__null3dLabelProbeKit = null;\n"
+                                + "globalThis.__null3dLabelHostProbe = (kit) => {\n"
+                                + "  globalThis.__null3dLabelProbeKit = kit;\n"
+                                + "};\n",
+                        "label-probe-setup.js");
+        check(error == null, "presenter probe setup failed: " + error);
+    }
+
     private void startProbeSketch() {
         if (finished) return;
         try {
+            installPresenterHook();
             scene.start(
                     probeOptions(),
                     new Null3dSceneView.StartCallback() {
@@ -155,10 +170,7 @@ public final class LabelProbeActivity extends Activity {
             // The views checked in the snapshot.
             screenView = makeView(100, 40, false);
             threeDView = makeView(80, 40, false);
-            threeDMatrix =
-                    new float[] {
-                        0.75f, -0.25f, 200f, 0.125f, 1.5f, 300f, 0.01f, -0.02f, 1f
-                    };
+            threeDView.setBackgroundColor(Color.GREEN);
             threeDView.setOnTouchListener(
                     (v, event) -> {
                         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -168,28 +180,47 @@ public final class LabelProbeActivity extends Activity {
                     });
             crossingView = makeView(80, 40, false);
             orthoOldView = makeView(60, 30, false);
+            orthoOldView.setBackgroundColor(Color.RED);
+            orthoOldView.setOnTouchListener(
+                    (v, event) -> {
+                        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                            touchedOrthoOld.set(true);
+                        }
+                        return true;
+                    });
             orthoNewView = makeView(60, 30, false);
+            orthoNewView.setBackgroundColor(Color.BLUE);
+            orthoNewView.setOnTouchListener(
+                    (v, event) -> {
+                        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                            touchedOrthoNew.set(true);
+                        }
+                        return true;
+                    });
             touchView = makeView(60, 30, true);
+            clipView = makeView(60, 30, false);
+            clipView.setBackgroundColor(Color.MAGENTA);
             screenBinding = scene.bindLabel("screen", screenView);
             threeDBinding =
                     scene.bindLabel(
                             "world", threeDView, new Null3dSceneView.LabelOptions(true));
             final Null3dSceneView.LabelBinding crossing = scene.bindLabel("crossing", crossingView);
             final Null3dSceneView.LabelBinding orthoOld =
-                    scene.bindLabel("orthoOld", orthoOldView);
+                    scene.bindLabel(
+                            "orthoOld",
+                            orthoOldView,
+                            new Null3dSceneView.LabelOptions(true));
             final Null3dSceneView.LabelBinding orthoNew =
-                    scene.bindLabel("orthoNew", orthoNewView);
+                    scene.bindLabel(
+                            "orthoNew",
+                            orthoNewView,
+                            new Null3dSceneView.LabelOptions(true));
             final Null3dSceneView.LabelBinding touch =
                     scene.bindLabel("touch", touchView, new Null3dSceneView.LabelOptions(true));
+            final Null3dSceneView.LabelBinding clip = scene.bindLabel("clip", clipView);
             check(screenBinding != null && threeDBinding != null && crossing != null
-                    && orthoOld != null && orthoNew != null && touch != null,
+                    && orthoOld != null && orthoNew != null && touch != null && clip != null,
                     "a label bind returned null");
-            screenHandle = screenBinding.handle();
-            threeDHandle = threeDBinding.handle();
-            crossingHandle = crossing.handle();
-            orthoOldHandle = orthoOld.handle();
-            orthoNewHandle = orthoNew.handle();
-            touchHandle = touch.handle();
             main.postDelayed(
                     () -> {
                         try {
@@ -207,48 +238,99 @@ public final class LabelProbeActivity extends Activity {
     private void installObservers() throws Exception {
         final String error =
                 host.runScript(
-                        "globalThis.__probeBinds = [];\n"
+                        "const kit = globalThis.__null3dLabelProbeKit;\n"
+                                + "if (!kit) throw new Error('the label presenter kit is missing');\n"
+                                + "const t = kit.labels;\n"
+                                + "globalThis.__probeBinds = [];\n"
                                 + "globalThis.__probeMessages = [];\n"
+                                + "const info = __null3dHost.view.info();\n"
+                                + "const W = info.width;\n"
+                                + "const H = info.height;\n"
+                                + "const slots = new kit.LabelSlots();\n"
+                                + "slots.set('screen', 0, 0, 1);\n"
+                                + "slots.set('touch', 0, 1, 1);\n"
+                                + "slots.set('clip', 0, 2, 1);\n"
+                                + "slots.set('world', 1, 0, 1);\n"
+                                + "slots.set('crossing', 1, 1, 1);\n"
+                                + "slots.set('orthoOld', 1, 2, 1);\n"
+                                + "slots.set('orthoNew', 1, 3, 1);\n"
+                                + "const buffer = kit.createControlBuffer(false, 8, 8);\n"
+                                + "const region = kit.controlLabels(buffer);\n"
+                                + "if (!region) throw new Error('the synthetic label region is missing');\n"
+                                + "const presenter = new kit.NativeLabelPresenter({\n"
+                                + "  slots,\n"
+                                + "  labelRegion: () => region,\n"
+                                + "  sendLabelFrame: (snapshot) => __null3dHost.ui.sendLabelFrame(snapshot),\n"
+                                + "  clearLabels: (token) => __null3dHost.ui.clearLabels(token),\n"
+                                + "});\n"
+                                + "presenter.setView({ viewToken: info.viewToken, width: W, height: H });\n"
+                                + "const state = (t.LABEL_SHOWN | ((1 << t.GENERATION_SHIFT) >>> 0)) >>> 0;\n"
+                                + "const worldAt = (x, y, tz, gx, gy) => {\n"
+                                + "  const h8 = -tz / 15;\n"
+                                + "  const dx = x - W / 2;\n"
+                                + "  const dy = y - H / 2;\n"
+                                + "  return [1, 0, 0, dx * h8, 0, 1, 0, -dy * h8, gx, gy, 1, tz];\n"
+                                + "};\n"
+                                + "const crossingWorld = [\n"
+                                + "  1, 0, 0, 100,\n"
+                                + "  0, Math.cos(0.5), -Math.sin(0.5), 80,\n"
+                                + "  0, Math.sin(0.5), Math.cos(0.5), -3,\n"
+                                + "];\n"
+                                + "const worldLabel = worldAt(W * 0.72, H * 0.3, -20, 0.5, 0.3);\n"
+                                + "const oldLabel = worldAt(W * 0.41, H * 0.56, -10, 0, 0);\n"
+                                + "const newLabel = worldAt(W * 0.41, H * 0.56, -20, 0, 0);\n"
+                                + "const putScreen = (parity, slot, x, y) => {\n"
+                                + "  const at = kit.parityTable(region, parity) + slot * t.LABEL_WORDS;\n"
+                                + "  region.floats[at + t.LABEL_X] = (x / W) * 2 - 1;\n"
+                                + "  region.floats[at + t.LABEL_Y] = 1 - (y / H) * 2;\n"
+                                + "  region.floats[at + t.LABEL_DEPTH] = 0;\n"
+                                + "  region.ints[at + t.LABEL_STATE] = state;\n"
+                                + "};\n"
+                                + "const put3d = (parity, slot, matrix) => {\n"
+                                + "  const at = kit.parityTable3d(region, parity) + slot * t.LABEL3D_WORDS;\n"
+                                + "  for (let k = 0; k < 12; k++) region.floats[at + t.LABEL3D_MATRIX + k] = matrix[k];\n"
+                                + "  region.ints[at + t.LABEL3D_STATE] = state;\n"
+                                + "};\n"
+                                + "const writeFrame = (frame, screenX, screenY) => {\n"
+                                + "  const parity = frame & 1;\n"
+                                + "  putScreen(parity, 0, screenX, screenY);\n"
+                                + "  putScreen(parity, 1, 300, 200);\n"
+                                + "  putScreen(parity, 2, W - 5, H / 2);\n"
+                                + "  put3d(parity, 0, worldLabel);\n"
+                                + "  put3d(parity, 1, crossingWorld);\n"
+                                + "  put3d(parity, 2, oldLabel);\n"
+                                + "  put3d(parity, 3, newLabel);\n"
+                                + "  kit.setParityCount(region, parity, 3);\n"
+                                + "  kit.setParityCount3d(region, parity, 4);\n"
+                                + "  const camera = region.parityCameras[parity];\n"
+                                + "  camera.fill(0);\n"
+                                + "  camera[0] = 1; camera[4] = 1; camera[8] = 1;\n"
+                                + "  camera[t.CAMERA_HALF_HEIGHT] = H / 30;\n"
+                                + "  camera[t.CAMERA_ORTHO] = 0;\n"
+                                + "  camera[t.CAMERA_CENTER_X] = 0;\n"
+                                + "  camera[t.CAMERA_CENTER_Y] = 0;\n"
+                                + "  camera[t.CAMERA_SHIFT_X] = 0;\n"
+                                + "  camera[t.CAMERA_SHIFT_Y] = 0;\n"
+                                + "  kit.presentLabels(region, frame);\n"
+                                + "};\n"
+                                + "globalThis.__probePresenter = presenter;\n"
+                                + "globalThis.__probeWriteFrame = writeFrame;\n"
+                                + "globalThis.__probeViewToken = info.viewToken;\n"
                                 + "globalThis.__probeBindOff = __null3dHost.ui.observeLabelBindings((change) => {\n"
                                 + "  __probeBinds.push(change);\n"
+                                + "  presenter.applyBinding(change);\n"
                                 + "});\n"
                                 + "globalThis.__probeMessageOff = __null3dHost.ui.onMessage((name, json) => {\n"
                                 + "  __probeMessages.push([name, json]);\n"
-                                + "});\n"
-                                + "globalThis.__probeMakeSnapshot = function (token, epoch, frame, entries) {\n"
-                                + "  const buffer = new ArrayBuffer(32 + entries.length * 64);\n"
-                                + "  const bytes = new Uint8Array(buffer);\n"
-                                + "  bytes.set([78, 51, 76, 66], 0);\n"
-                                + "  const view = new DataView(buffer);\n"
-                                + "  view.setUint16(4, 1, true);\n"
-                                + "  view.setUint16(6, 0, true);\n"
-                                + "  view.setUint32(8, token, true);\n"
-                                + "  view.setUint32(12, epoch, true);\n"
-                                + "  view.setUint32(16, frame, true);\n"
-                                + "  view.setUint32(20, entries.length, true);\n"
-                                + "  view.setUint32(24, 64, true);\n"
-                                + "  view.setUint32(28, 0, true);\n"
-                                + "  entries.forEach((entry, index) => {\n"
-                                + "    const at = 32 + index * 64;\n"
-                                + "    view.setUint32(at, entry.handle, true);\n"
-                                + "    view.setUint8(at + 4, entry.kind);\n"
-                                + "    view.setUint8(at + 5, entry.kind === 1 ? 1 : 3);\n"
-                                + "    if (entry.kind === 1) {\n"
-                                + "      view.setFloat32(at + 8, entry.x, true);\n"
-                                + "      view.setFloat32(at + 12, entry.y, true);\n"
-                                + "    } else {\n"
-                                + "      for (let k = 0; k < 9; k++) view.setFloat32(at + 8 + k * 4, entry.matrix[k], true);\n"
-                                + "    }\n"
-                                + "  });\n"
-                                + "  return buffer;\n"
-                                + "};\n",
+                                + "});\n",
                         "label-probe-observers.js");
         check(error == null, "observer setup failed: " + error);
         waitForScript(
-                "if (__probeBinds.length < 9) throw new Error('PENDING');\n"
+                "if (__probeBinds.length < 10) throw new Error('PENDING');\n"
                         + "const ids = __probeBinds.map((change) => change.id + ':' + change.op);\n"
                         + "for (const want of ['replace:bind', 'replace:unbind', 'screen:bind', "
-                        + "'world:bind', 'crossing:bind', 'orthoOld:bind', 'orthoNew:bind', 'touch:bind']) "
+                        + "'world:bind', 'crossing:bind', 'orthoOld:bind', 'orthoNew:bind', 'touch:bind', "
+                        + "'clip:bind']) "
                         + "if (!ids.includes(want)) throw new Error('early bind event missing ' + want + ': ' + JSON.stringify(ids));",
                 4000,
                 "early label bind queue");
@@ -270,32 +352,12 @@ public final class LabelProbeActivity extends Activity {
             check(touchView.getWidth() == 60, "touch view width " + touchView.getWidth());
             final int token = scene.viewToken();
             check(token > 0, "scene view token is not active");
-            final String frame9 = "[" + screenRecord(screenHandle, 150f, 60f) + "]";
-            final String frame10 =
-                    "["
-                            + screenRecord(screenHandle, 100.5f, 60.25f)
-                            + ","
-                            + matrixRecord(threeDHandle, threeDMatrix)
-                            + ","
-                            + matrixRecord(
-                                    crossingHandle, new float[] {1, 0, 0, 0, 1, 0, 0, 0, 0f})
-                            + ","
-                            + matrixRecord(
-                                    orthoOldHandle,
-                                    new float[] {1, 0, 100, 0, 1, 100, 0, 0, 1})
-                            + ","
-                            + matrixRecord(
-                                    orthoNewHandle,
-                                    new float[] {1, 0, 200, 0, 1, 200, 0, 0, 1})
-                            + ","
-                            + screenRecord(touchHandle, 300f, 200f)
-                            + "]";
             final String script =
                     "__probeStatsBefore = __null3dHost.ui.stats();\n"
-                            + "__null3dHost.ui.sendLabelFrame(__probeMakeSnapshot("
-                            + token + ",100,9," + frame9 + "));\n"
-                            + "__null3dHost.ui.sendLabelFrame(__probeMakeSnapshot("
-                            + token + ",100,10," + frame10 + "));\n";
+                            + "__probeWriteFrame(9, 150, 60);\n"
+                            + "__probePresenter.update();\n"
+                            + "__probeWriteFrame(10, 100.5, 60.25);\n"
+                            + "__probePresenter.update();\n";
             final String error = host.runScript(script, "label-probe-frames.js");
             check(error == null, "snapshot send failed: " + error);
             main.postDelayed(this::checkFirstSnapshot, 400);
@@ -319,35 +381,41 @@ public final class LabelProbeActivity extends Activity {
             check(threeDView.getVisibility() == View.VISIBLE, "3D label is hidden");
             final Matrix matrix = threeDView.getAnimationMatrix();
             check(matrix != null && !matrix.isIdentity(), "3D label has no animation matrix");
+            final float[] threeDValues = matrixValues(matrix);
+            check(Math.abs(threeDValues[6]) > 1e-4f || Math.abs(threeDValues[7]) > 1e-4f,
+                    "3D label animation matrix has no perspective terms");
             check(crossingView.getVisibility() == View.INVISIBLE, "crossing label stayed visible");
             check(orthoOldView.getVisibility() == View.VISIBLE
                     && orthoNewView.getVisibility() == View.VISIBLE, "orthographic labels hidden");
-            check(orthoNewView.getTranslationZ() > orthoOldView.getTranslationZ(),
-                    "newer orthographic label is not above the older one");
-            final float[] pixelMatrix =
-                    LabelTransform.pixelHomography(
-                            threeDMatrix,
-                            threeDView.getWidth(),
-                            threeDView.getHeight(),
-                            density);
-            check(pixelMatrix != null, "3D label pixel homography is invalid");
+            check(orthoOldView.getTranslationZ() > orthoNewView.getTranslationZ(),
+                    "nearer older label is not above the farther newer label");
             final float localX = threeDView.getWidth() / 2f;
             final float localY = threeDView.getHeight() / 2f;
-            final float w = pixelMatrix[6] * localX + pixelMatrix[7] * localY + pixelMatrix[8];
-            final float touch3DX =
-                    (pixelMatrix[0] * localX + pixelMatrix[1] * localY + pixelMatrix[2]) / w;
-            final float touch3DY =
-                    (pixelMatrix[3] * localX + pixelMatrix[4] * localY + pixelMatrix[5]) / w;
+            final float[] touch3D = mapPoint(threeDValues, localX, localY);
             final MotionEvent threeDDown =
-                    MotionEvent.obtain(
-                            0, 0, MotionEvent.ACTION_DOWN, touch3DX, touch3DY, 0);
+                    MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, touch3D[0], touch3D[1], 0);
             final MotionEvent threeDUp =
-                    MotionEvent.obtain(0, 10, MotionEvent.ACTION_UP, touch3DX, touch3DY, 0);
+                    MotionEvent.obtain(0, 10, MotionEvent.ACTION_UP, touch3D[0], touch3D[1], 0);
             scene.dispatchTouchEvent(threeDDown);
             scene.dispatchTouchEvent(threeDUp);
             threeDDown.recycle();
             threeDUp.recycle();
             check(touched3D.get(), "touchable 3D label did not receive the touch");
+            final float[] touchOrtho =
+                    mapPoint(
+                            matrixValues(orthoOldView.getAnimationMatrix()),
+                            orthoOldView.getWidth() / 2f,
+                            orthoOldView.getHeight() / 2f);
+            final MotionEvent orthoDown =
+                    MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, touchOrtho[0], touchOrtho[1], 0);
+            final MotionEvent orthoUp =
+                    MotionEvent.obtain(0, 10, MotionEvent.ACTION_UP, touchOrtho[0], touchOrtho[1], 0);
+            scene.dispatchTouchEvent(orthoDown);
+            scene.dispatchTouchEvent(orthoUp);
+            orthoDown.recycle();
+            orthoUp.recycle();
+            check(touchedOrthoOld.get() && !touchedOrthoNew.get(),
+                    "depth order did not route the touch to the nearer label");
             check(touchView.getVisibility() == View.VISIBLE, "touch label is hidden");
             final float touchX = 300f * density;
             final float touchY = 200f * density;
@@ -368,18 +436,24 @@ public final class LabelProbeActivity extends Activity {
                             "label-probe-coalesce.js");
             check(statsError == null, "coalescing check failed: " + statsError);
             final float before = screenView.getTranslationX();
-            final int token = scene.viewToken();
+            verifyWindowPixels(() -> sendStaleFrame(before));
+        } catch (Throwable failure) {
+            fail("check snapshot: " + Log.getStackTraceString(failure));
+        }
+    }
+
+    private void sendStaleFrame(float before) {
+        try {
             final String error =
                     host.runScript(
                             "__probeStaleBefore = __null3dHost.ui.stats().labelSnapshotsStale;\n"
-                                    + "__null3dHost.ui.sendLabelFrame(__probeMakeSnapshot("
-                                    + token + ",100,9," + "[" + screenRecord(screenHandle, 150f, 60f) + "]"
-                                    + "));\n",
+                                    + "__probeWriteFrame(9, 150, 60);\n"
+                                    + "__probePresenter.update();\n",
                             "label-probe-stale-frame.js");
             check(error == null, "stale frame send failed: " + error);
             main.postDelayed(() -> checkStaleFrame(before), 400);
         } catch (Throwable failure) {
-            fail("check snapshot: " + Log.getStackTraceString(failure));
+            fail("stale send: " + Log.getStackTraceString(failure));
         }
     }
 
@@ -394,11 +468,10 @@ public final class LabelProbeActivity extends Activity {
                                     + "throw new Error('the stale frame was not counted');",
                             "label-probe-stale-check.js");
             check(error == null, "stale check failed: " + error);
-            final int token = scene.viewToken();
             final String newer =
                     "__probeStaleBefore = null;\n"
-                            + "__null3dHost.ui.sendLabelFrame(__probeMakeSnapshot("
-                            + token + ",100,11,[" + screenRecord(screenHandle, 500f, 60f) + "]));\n";
+                            + "__probeWriteFrame(11, 500, 60);\n"
+                            + "__probePresenter.update();\n";
             final String sendError = host.runScript(newer, "label-probe-newer-frame.js");
             check(sendError == null, "newer frame send failed: " + sendError);
             main.postDelayed(this::checkNewerAndClear, 400);
@@ -414,21 +487,137 @@ public final class LabelProbeActivity extends Activity {
                     500f * density - screenView.getWidth() / 2f - screenView.getLeft();
             check(Math.abs(screenView.getTranslationX() - expectedX) < 0.05f,
                     "newer frame did not move the label");
-            final String error =
-                    host.runScript(
-                            "__null3dHost.ui.clearLabels(" + scene.viewToken() + ");",
-                            "label-probe-clear.js");
-            check(error == null, "clear labels send failed: " + error);
+            final String error = host.runScript("__probePresenter.stop();", "label-probe-clear.js");
+            check(error == null, "presenter stop failed: " + error);
             main.postDelayed(this::checkClearedAndCapacity, 400);
         } catch (Throwable failure) {
             fail("newer check: " + Log.getStackTraceString(failure));
         }
     }
 
+    private void verifyWindowPixels(Runnable next) {
+        main.postDelayed(
+                () -> {
+                    if (finished) return;
+                    final View decor = getWindow().getDecorView();
+                    final int width = decor.getWidth();
+                    final int height = decor.getHeight();
+                    if (width <= 0 || height <= 0) {
+                        fail("the window has no size for PixelCopy");
+                        return;
+                    }
+                    final Bitmap bitmap =
+                            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                    PixelCopy.request(
+                            getWindow(),
+                            bitmap,
+                            result -> {
+                                if (finished) {
+                                    bitmap.recycle();
+                                    return;
+                                }
+                                try {
+                                    if (result != PixelCopy.SUCCESS) {
+                                        throw new IllegalStateException(
+                                                "PixelCopy failed with result " + result);
+                                    }
+                                    checkWindowPixels(bitmap);
+                                    bitmap.recycle();
+                                    next.run();
+                                } catch (Throwable failure) {
+                                    bitmap.recycle();
+                                    fail("rendered pixels: " + Log.getStackTraceString(failure));
+                                }
+                            },
+                            main);
+                },
+                150);
+    }
+
+    private void checkWindowPixels(Bitmap bitmap) throws Exception {
+        final int[] location = new int[2];
+        scene.getLocationInWindow(location);
+        final float[] worldMatrix = matrixValues(threeDView.getAnimationMatrix());
+        final float[] worldCenter =
+                mapPoint(worldMatrix, threeDView.getWidth() / 2f, threeDView.getHeight() / 2f);
+        final int worldPixel = samplePixel(bitmap, location, worldCenter[0], worldCenter[1]);
+        check(isNear(worldPixel, 0, 255, 0),
+                "perspective 3D label did not draw at its homography center: "
+                        + hex(worldPixel));
+        final float[] worldCorner =
+                mapPoint(
+                        worldMatrix,
+                        threeDView.getWidth() - 2f,
+                        threeDView.getHeight() - 2f);
+        final int cornerPixel = samplePixel(bitmap, location, worldCorner[0], worldCorner[1]);
+        check(isNear(cornerPixel, 0, 255, 0),
+                "perspective 3D label did not draw its projected corner: " + hex(cornerPixel));
+        final float[] orthoCenter =
+                mapPoint(
+                        matrixValues(orthoOldView.getAnimationMatrix()),
+                        orthoOldView.getWidth() / 2f,
+                        orthoOldView.getHeight() / 2f);
+        final int orthoPixel =
+                samplePixel(bitmap, location, orthoCenter[0], orthoCenter[1]);
+        check(isNear(orthoPixel, 255, 0, 0),
+                "depth draw order did not put the nearer label on top: " + hex(orthoPixel));
+        final int clipInside =
+                samplePixel(
+                        bitmap,
+                        location,
+                        SCENE_WIDTH - 10f,
+                        SCENE_HEIGHT / 2f);
+        check(isNear(clipInside, 255, 0, 255),
+                "edge label was not drawn inside the scene box: " + hex(clipInside));
+        final int clipOutside =
+                samplePixel(
+                        bitmap,
+                        location,
+                        SCENE_WIDTH + 8f,
+                        SCENE_HEIGHT / 2f);
+        check(!isNear(clipOutside, 255, 0, 255),
+                "edge label drew outside the scene box: " + hex(clipOutside));
+    }
+
+    private static float[] matrixValues(Matrix matrix) {
+        final float[] values = new float[9];
+        matrix.getValues(values);
+        return values;
+    }
+
+    private static float[] mapPoint(float[] matrix, float x, float y) {
+        final float w = matrix[6] * x + matrix[7] * y + matrix[8];
+        if (Math.abs(w) < 1e-6f) throw new IllegalStateException("the label matrix is singular");
+        return new float[] {
+            (matrix[0] * x + matrix[1] * y + matrix[2]) / w,
+            (matrix[3] * x + matrix[4] * y + matrix[5]) / w
+        };
+    }
+
+    private static int samplePixel(Bitmap bitmap, int[] location, float x, float y) {
+        final int px = location[0] + Math.round(x);
+        final int py = location[1] + Math.round(y);
+        check(px >= 0 && py >= 0 && px < bitmap.getWidth() && py < bitmap.getHeight(),
+                "sample (" + px + "," + py + ") is outside the window bitmap");
+        return bitmap.getPixel(px, py);
+    }
+
+    private static boolean isNear(int pixel, int red, int green, int blue) {
+        return Math.abs(Color.red(pixel) - red) <= 60
+                && Math.abs(Color.green(pixel) - green) <= 60
+                && Math.abs(Color.blue(pixel) - blue) <= 60;
+    }
+
+    private static String hex(int pixel) {
+        return "#" + Integer.toHexString(pixel);
+    }
+
     private void checkClearedAndCapacity() {
         try {
             check(screenView.getParent() == null && threeDView.getParent() == null
-                    && touchView.getParent() == null, "clearLabels left bound views attached");
+                    && crossingView.getParent() == null && orthoOldView.getParent() == null
+                    && orthoNewView.getParent() == null && touchView.getParent() == null
+                    && clipView.getParent() == null, "clearLabels left bound views attached");
             check(!screenBinding.isActive() && !threeDBinding.isActive(),
                     "clearLabels left a binding handle active");
             final String unsubscribe =
@@ -436,14 +625,16 @@ public final class LabelProbeActivity extends Activity {
                             "__probeBindOff(); __probeMessageOff();",
                             "label-probe-unsubscribe.js");
             check(unsubscribe == null, "observer unsubscribe failed: " + unsubscribe);
-            final List<Null3dSceneView.LabelBinding> bindings = new ArrayList<>(MAX_BINDINGS);
+            capacityBindings = new ArrayList<>(MAX_BINDINGS);
+            capacityViews = new ArrayList<>(MAX_BINDINGS);
             for (int index = 0; index < MAX_BINDINGS; index++) {
                 final View view = makeView(4, 4, false);
                 final Null3dSceneView.LabelBinding binding = scene.bindLabel("cap" + index, view);
                 check(binding != null, "binding " + index + " below capacity returned null");
-                bindings.add(binding);
+                capacityBindings.add(binding);
+                capacityViews.add(view);
             }
-            check(bindings.get(0).isActive(), "the first capacity binding is not active");
+            check(capacityBindings.get(0).isActive(), "the first capacity binding is not active");
             final View overflowView = makeView(4, 4, false);
             final Null3dSceneView.LabelBinding overflow =
                     scene.bindLabel("capOverflow", overflowView);
@@ -469,6 +660,14 @@ public final class LabelProbeActivity extends Activity {
             check(!screenBinding.isActive() && !threeDBinding.isActive(),
                     "the internal stop hook kept bindings active");
             check(screenView.getParent() == null, "the internal stop hook kept label views attached");
+            check(capacityBindings.size() == MAX_BINDINGS && capacityViews.size() == MAX_BINDINGS,
+                    "the capacity set was not built");
+            for (int index = 0; index < MAX_BINDINGS; index++) {
+                check(!capacityBindings.get(index).isActive(),
+                        "the internal stop hook kept capacity binding " + index + " active");
+                check(capacityViews.get(index).getParent() == null,
+                        "the internal stop hook kept capacity view " + index + " attached");
+            }
             final AtomicBoolean rejected = new AtomicBoolean();
             scene.start(
                     probeOptions(),
@@ -556,6 +755,12 @@ public final class LabelProbeActivity extends Activity {
     }
 
     private void startStopTest() {
+        try {
+            installPresenterHook();
+        } catch (Throwable failure) {
+            fail("presenter hook after restart: " + Log.getStackTraceString(failure));
+            return;
+        }
         final AtomicBoolean busyRejected = new AtomicBoolean();
         final Null3dSceneView.StartOptions options = probeOptions();
         scene.start(
@@ -623,19 +828,6 @@ public final class LabelProbeActivity extends Activity {
         } catch (Throwable failure) {
             fail("finish: " + Log.getStackTraceString(failure));
         }
-    }
-
-    private static String screenRecord(int handle, float x, float y) {
-        return "{handle:" + handle + ",kind:1,x:" + x + ",y:" + y + "}";
-    }
-
-    private static String matrixRecord(int handle, float[] matrix) {
-        final StringBuilder out = new StringBuilder("{handle:").append(handle).append(",kind:2,matrix:[");
-        for (int index = 0; index < matrix.length; index++) {
-            if (index > 0) out.append(',');
-            out.append(matrix[index]);
-        }
-        return out.append("]}").toString();
     }
 
     private void waitForScript(String script, long timeoutMs, String message)

@@ -5,7 +5,30 @@
 import { NativeLabelPresenter } from '../../page/label-presenter';
 import { LabelSlots } from '../../page/labels';
 import { NativeViewSession } from '../../page/native-session';
-import { type ControlViews, controlLabels } from '../../shared/control';
+import { type ControlViews, controlLabels, createControlBuffer } from '../../shared/control';
+import {
+	CAMERA_CENTER_X,
+	CAMERA_CENTER_Y,
+	CAMERA_HALF_HEIGHT,
+	CAMERA_ORTHO,
+	CAMERA_SHIFT_X,
+	CAMERA_SHIFT_Y,
+	GENERATION_SHIFT,
+	LABEL_DEPTH,
+	LABEL_SHOWN,
+	LABEL_STATE,
+	LABEL_WORDS,
+	LABEL_X,
+	LABEL_Y,
+	LABEL3D_MATRIX,
+	LABEL3D_STATE,
+	LABEL3D_WORDS,
+	parityTable,
+	parityTable3d,
+	presentLabels,
+	setParityCount,
+	setParityCount3d,
+} from '../../shared/labels';
 import { nativePageHost } from '../native-page';
 import type { HostCanvasLike } from '../types';
 import { NativeMessageBridge } from './messages.native';
@@ -87,3 +110,71 @@ function createHost(
 
 /** The native label host factory, present on native builds. */
 export const labelHostFactory: NativeLabelHostFactory | undefined = createHost;
+
+/** Test seam for the device label probe; a script sets the global before the bundle loads. */
+interface LabelProbeKit {
+	NativeLabelPresenter: typeof NativeLabelPresenter;
+	LabelSlots: typeof LabelSlots;
+	createControlBuffer: typeof createControlBuffer;
+	controlLabels: typeof controlLabels;
+	parityTable: typeof parityTable;
+	parityTable3d: typeof parityTable3d;
+	presentLabels: typeof presentLabels;
+	setParityCount: typeof setParityCount;
+	setParityCount3d: typeof setParityCount3d;
+	labels: {
+		CAMERA_CENTER_X: number;
+		CAMERA_CENTER_Y: number;
+		CAMERA_HALF_HEIGHT: number;
+		CAMERA_ORTHO: number;
+		CAMERA_SHIFT_X: number;
+		CAMERA_SHIFT_Y: number;
+		GENERATION_SHIFT: number;
+		LABEL_DEPTH: number;
+		LABEL_SHOWN: number;
+		LABEL_STATE: number;
+		LABEL_WORDS: number;
+		LABEL_X: number;
+		LABEL_Y: number;
+		LABEL3D_MATRIX: number;
+		LABEL3D_STATE: number;
+		LABEL3D_WORDS: number;
+	};
+}
+
+const probeInstall = (
+	globalThis as {
+		__null3dLabelHostProbe?: (kit: LabelProbeKit) => void;
+	}
+).__null3dLabelHostProbe;
+if (typeof probeInstall === 'function') {
+	probeInstall({
+		NativeLabelPresenter,
+		LabelSlots,
+		createControlBuffer,
+		controlLabels,
+		parityTable,
+		parityTable3d,
+		presentLabels,
+		setParityCount,
+		setParityCount3d,
+		labels: {
+			CAMERA_CENTER_X,
+			CAMERA_CENTER_Y,
+			CAMERA_HALF_HEIGHT,
+			CAMERA_ORTHO,
+			CAMERA_SHIFT_X,
+			CAMERA_SHIFT_Y,
+			GENERATION_SHIFT,
+			LABEL_DEPTH,
+			LABEL_SHOWN,
+			LABEL_STATE,
+			LABEL_WORDS,
+			LABEL_X,
+			LABEL_Y,
+			LABEL3D_MATRIX,
+			LABEL3D_STATE,
+			LABEL3D_WORDS,
+		},
+	});
+}

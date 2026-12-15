@@ -1,8 +1,8 @@
 // Runs adb against one connected Android device or emulator, for the native test tools.
 
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 /** The Android SDK's adb, or adb from PATH. */
 export function findAdb(): string {
@@ -41,4 +41,32 @@ export function androidAdb(serial: string | undefined): AndroidAdb {
 		adb,
 		shell: (command, allowFailure = false) => adb(['shell', command], allowFailure),
 	};
+}
+
+/** The record that an Android emulator or device test runner writes with `--evidence`. */
+export interface AndroidEvidence {
+	readonly commit: string;
+	readonly dirty: boolean;
+	readonly apk: string;
+	readonly apkBytes: number;
+	readonly apkSha256: string;
+	readonly serial: string | null;
+	readonly model: string;
+	readonly apiLevel: number;
+	readonly pageSize: number;
+	readonly result: string;
+	readonly log: string;
+}
+
+/** Writes one evidence record under the repository, when an --evidence path was given. */
+export function writeAndroidEvidence(
+	root: string,
+	option: string | undefined,
+	evidence: AndroidEvidence,
+): void {
+	if (option === undefined) return;
+	const target = isAbsolute(option) ? option : resolve(root, option);
+	mkdirSync(dirname(target), { recursive: true });
+	writeFileSync(target, `${JSON.stringify(evidence, null, '\t')}\n`);
+	console.log(`evidence: ${relative(root, target)}`);
 }

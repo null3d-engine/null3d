@@ -412,34 +412,40 @@ sketch files in `platforms/android/live/src/main/assets/` are ignored by git: co
 `:live:assembleDebug` Gradle task with the library properties above. It logs
 `NULL3D_CREEK_FRAME_OK` with the surface size after the first frame, `NULL3D_CREEK_SCENE_OK` once
 the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 integration
-harness. `bun tools/native/sketch-android.ts --lifecycle-probe` starts `CiActivity` without a
-surface, binds a host to its view, then runs the pause and resume handlers and requires the
-lifecycle to stay hidden with no shown event. `--evidence <path>` writes the run record with
-commit, APK hash, device facts and logcat; the 16 KB emulator result is recorded in
+harness. `bun tools/native/sketch-android.ts` starts `CiActivity` and waits for the 320 x 180
+WebGPU frame; `--lifecycle-probe` instead starts it without a surface, binds a host to its view,
+then runs the pause and resume handlers and requires the lifecycle to stay hidden with no shown
+event. `--evidence <path>` writes the run record with commit, APK hash, device facts and logcat.
+The 16 KB emulator records are `bench/native-h2/android/results/native-host-ci-frame.json` and
 `bench/native-h2/android/results/native-host-lifecycle.json`.
+`bun tools/native/creek-android.ts --serial <device>` starts `CreekActivity` and waits for
+`NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
+`bench/native-h2/android/results/native-host-creek-frame.json`.
 
 `bun tools/native/label-probe-android.ts --serial <device>` starts `LabelProbeActivity` in the live
 app and waits for `NULL3D_LABEL_PROBE_OK` in logcat tag `Null3DLabelProbe`; `--evidence <path>`
-writes the same commit, APK, device and logcat record, stored for the 16 KB emulator run in
-`bench/native-h2/android/results/native-host-label-probe.json`. The probe binds labels before a
-script observer registers and checks the host early binding queue over JNI, tests the two-argument
-message overload against the active view token, sends coalesced full-state snapshots through the
-host UI hook and JNI with stale-frame filtering and counting, checks screen and perspective 3D
-placement, crossing hiding, orthographic depth order, touchable screen and 3D labels, clears labels
-through the production hook, rejects a bind past the 1024-binding capacity and checks its counter,
-tests strict JNI surrogate errors across message, start, asset and script entry points, triggers
-the internal stop hook through the host hook and JNI, rejects a start on the stopped context,
-exercises the asynchronous start/stop state machine, and checks that `bindHost(null)` drops late
-callbacks. The JS `NativeLabelPresenter` remains covered by the shared TypeScript tests and the
-live Creek build; the probe sends the same snapshot bytes that presenter produces but does not run
-the presenter itself.
+writes the same commit, APK, device and logcat record. The API 36 and API 29 emulator results are
+`bench/native-h2/android/results/native-host-label-probe.json` and
+`bench/native-h2/android/results/native-host-label-probe-api29.json`. The probe starts the built
+sketch bundle with its own start script, which exposes the production `NativeLabelPresenter`
+through a probe-only global seam, and drives that presenter over a synthetic control buffer. It
+binds labels before a script observer registers and checks the host early binding queue over JNI,
+tests the two-argument message overload against the active view token, coalesces two presenter
+frames in one turn through the host hook and JNI, filters and counts a stale presenter frame,
+checks crossing hiding, depth draw and touch order, touchable screen and 3D labels, and clears
+labels through the presenter. A `PixelCopy` capture checks the perspective `setAnimationMatrix`
+draw, scene-box clipping, depth draw order and homography hit point; the probe also rejects a bind
+past the 1024-binding capacity and checks its counter, tests strict JNI surrogate errors across
+message, start, asset and script entry points, triggers the internal stop hook through the host
+hook and JNI and checks that it clears all 1024 capacity bindings and views, rejects a start on the
+stopped context, exercises the asynchronous start/stop state machine, and checks that
+`bindHost(null)` drops late callbacks.
 
-The label sink's API 29 verification gate is still open. The emulator available for this work is
-API 36, and BrowserStack App Automate time is exhausted, so no Android 10 device or emulator run
-was made for the perspective `setAnimationMatrix` result, clipping, `setTranslationZ` draw and
-touch order, or the 1024-binding capacity and state machine on API 29. The 16 KB API 36 emulator
-run covers those paths on a later system; API 29 must be checked when a device or emulator and
-BrowserStack time are available.
+The API 29 label sink gate passed on an Android 10 emulator (API 29, 4096-byte page): the same
+probe checks the perspective `setAnimationMatrix` draw, clipping, `setTranslationZ` draw and touch
+order, transformed hit testing, the 1024-binding capacity and the start/stop state machine. The
+API 36 run checked the same paths on the 16 KB emulator. BrowserStack App Automate time is
+exhausted, so no physical Android 10 phone run was made.
 
 Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
 out a 960 x 540 SurfaceView, sets the page's canvas to the same size, starts the host with a device

@@ -9,9 +9,9 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { androidAdb } from '../lib/android-device.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { androidAdb, writeAndroidEvidence } from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -69,6 +69,17 @@ console.log(`android: ${apiLevel}`);
 console.log(`page size: ${pageSize} bytes`);
 const model = device.shell('getprop ro.product.model').trim();
 if (!(apiLevel >= 29)) throw new Error(`the device API level ${apiLevel} is older than 29`);
+const baseEvidence = {
+	commit: sourceCommit,
+	dirty: sourceDirty,
+	apk: relative(ROOT, apk),
+	apkBytes: apkBytes.length,
+	apkSha256,
+	serial: device.serial ?? null,
+	model,
+	apiLevel,
+	pageSize,
+};
 
 device.shell(`am force-stop ${PACKAGE}`, true);
 console.log(device.adb(['install', '-r', apk]).trim());
@@ -94,31 +105,11 @@ if (lifecycleProbe) {
 			const result = ok.trim();
 			console.log(result);
 			console.log('no-surface lifecycle probe ok');
-			if (evidenceOption !== undefined) {
-				const target = isAbsolute(evidenceOption) ? evidenceOption : resolve(ROOT, evidenceOption);
-				mkdirSync(dirname(target), { recursive: true });
-				writeFileSync(
-					target,
-					`${JSON.stringify(
-						{
-							commit: sourceCommit,
-							dirty: sourceDirty,
-							apk: relative(ROOT, apk),
-							apkBytes: apkBytes.length,
-							apkSha256,
-							serial: device.serial ?? null,
-							model,
-							apiLevel,
-							pageSize,
-							result,
-							log: probeLogs.trimEnd(),
-						},
-						null,
-						'\t',
-					)}\n`,
-				);
-				console.log(`evidence: ${relative(ROOT, target)}`);
-			}
+			writeAndroidEvidence(ROOT, evidenceOption, {
+				...baseEvidence,
+				result,
+				log: probeLogs.trimEnd(),
+			});
 			process.exit(0);
 		}
 		if (Date.now() >= probeDeadline) {
@@ -179,3 +170,8 @@ if (ms > maxDrawMs) {
 	throw new Error(`the Android CI sketch took ${ms} ms to draw, over the ${maxDrawMs} ms limit`);
 }
 console.log(`first frame drew in ${ms} ms on ${width}x${height} ${tier}`);
+writeAndroidEvidence(ROOT, evidenceOption, {
+	...baseEvidence,
+	result: frameLine.trim(),
+	log: logs.trimEnd(),
+});
