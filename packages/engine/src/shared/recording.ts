@@ -9,6 +9,7 @@
 // sent. A frame with no input costs sixteen bytes in its frame arrays and nine in the file: the
 // step's eight-byte number and a one-byte count.
 
+import { utf8Decode, utf8Encode } from '../host/services/text';
 import { EVENT_KEY_DOWN, EVENT_KEY_UP } from './control';
 import { MAX_SKETCH_DATA_BYTES } from './sketch-data';
 
@@ -145,7 +146,7 @@ class ByteWriter {
 	}
 
 	text(value: string): void {
-		const encoded = new TextEncoder().encode(value);
+		const encoded = utf8Encode(value);
 		this.varint(encoded.length);
 		const bytes = this.room(encoded.length);
 		bytes.set(encoded, this.length);
@@ -229,7 +230,7 @@ class ByteReader {
 		if (length > max)
 			throw new RecordingError(`the file names a text of ${length} bytes, which is too long.`);
 		this.need(length);
-		const text = new TextDecoder().decode(this.bytes.subarray(this.at, this.at + length));
+		const text = utf8Decode(this.bytes.subarray(this.at, this.at + length));
 		this.at += length;
 		return text;
 	}

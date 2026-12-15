@@ -68,12 +68,64 @@ fn pages_left_hold(maximum: u64, size: u64, bytes: u64) -> bool {
     maximum > 0 && maximum.saturating_sub(size) >= bytes
 }
 
-/// The bytes that the memory holds now, or none where no maximum bounds it.
+/// The bytes that the memory holds now, or 0 in a native program whose heap is the system's.
 fn memory_size() -> u64 {
     #[cfg(target_arch = "wasm32")]
     return core::arch::wasm32::memory_size(0) as u64 * 64 * 1024;
     #[cfg(not(target_arch = "wasm32"))]
-    0
+    range::SIZE.load(Ordering::Relaxed)
+}
+
+/// The address range that holds engine memory in a native library. Both values stay 0 in a program
+/// whose heap is the system's, such as a test.
+#[cfg(not(target_arch = "wasm32"))]
+mod range {
+    use std::sync::atomic::{AtomicU64, AtomicUsize};
+
+    /// Where the range starts: a multiple of 4 GiB, so the low 32 bits of a pointer into the range
+    /// are the byte's place in it.
+    pub static BASE: AtomicUsize = AtomicUsize::new(0);
+    /// The bytes at the start of the range that the heap has made usable.
+    pub static SIZE: AtomicU64 = AtomicU64::new(0);
+}
+
+/// Notes the range that holds engine memory, which starts at `base`, and the `size` bytes of it that
+/// are usable now. The native heap calls it when it reserves the range and at each growth.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_memory_range(base: usize, size: u64) {
+    assert!(
+        (base as u64).is_multiple_of(1 << 32),
+        "engine memory must start at a multiple of 4 GiB"
+    );
+    range::BASE.store(base, Ordering::Relaxed);
+    range::SIZE.store(size, Ordering::Release);
+}
+
+/// The address of `values` in engine memory: the 32-bit place that TypeScript and the draw lists
+/// hold. In a native library, values outside the range would give a place that holds other bytes, so
+/// they stop the program. In a program whose heap is the system's, the low bits of the pointer are
+/// enough to compare addresses.
+#[inline]
+pub fn address<T>(values: &[T]) -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let base = range::BASE.load(Ordering::Relaxed);
+        let place = (values.as_ptr() as usize).wrapping_sub(base) as u64;
+        assert!(
+            base == 0 || values.is_empty() || place < range::SIZE.load(Ordering::Relaxed),
+            "the address of values outside engine memory"
+        );
+    }
+    values.as_ptr() as usize as u32
+}
+
+/// The pointer to the byte at `address` in engine memory.
+#[inline]
+pub fn pointer(address: u32) -> *mut u8 {
+    #[cfg(target_arch = "wasm32")]
+    return address as *mut u8;
+    #[cfg(not(target_arch = "wasm32"))]
+    ((range::BASE.load(Ordering::Relaxed) + address as usize) as *mut u8)
 }
 
 /// Checks that the heap can give `bytes`. A step whose later requests cannot report a refusal calls

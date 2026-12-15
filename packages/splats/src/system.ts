@@ -21,6 +21,10 @@ import {
 	type SketchContext,
 	type Vec3Like,
 } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
+import { utf8Decode } from '@null3d/engine/host/services/text';
+import { setTimeout } from '@null3d/engine/host/services/timers';
+import { url as hostUrl, locationHref } from '@null3d/engine/host/services/url';
 import { chunkSplats } from './chunks';
 import { splatsFeature } from './feature';
 import { checkSplats, type SplatData, splatsError } from './format';
@@ -444,7 +448,7 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 		asking = undefined;
 		if (reported === undefined) {
 			reported = error instanceof Error ? error : new Error(String(error));
-			console.error(`splats: the selection failed. ${reported.message}`);
+			log('error', `splats: the selection failed. ${reported.message}`);
 		}
 		settledOnce = true;
 		maybeReady();
@@ -498,7 +502,8 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 				maybeReady();
 			},
 			onFailed: (index, error) => {
-				console.error(
+				log(
+					'error',
 					`splats: chunk ${index} of the splat stream did not load, so that part of the cloud stays empty. ${error.message}`,
 				);
 				maybeReady();
@@ -518,7 +523,7 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 		}, 0);
 	} else {
 		const cut = chunkSplats(data as SplatData, {
-			yieldTo: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+			yieldTo: () => new Promise<void>((resolve) => setTimeout(() => resolve(), 0)),
 			onChunk: (chunk) => {
 				writer.write(slots.length, chunk);
 				slots.push({
@@ -621,13 +626,10 @@ function differs(a: Float32Array, b: Float32Array): boolean {
  * an SPZ file, which the reader decodes whole.
  */
 async function readSource(url: string | URL): Promise<Source> {
-	const address =
-		url instanceof URL
-			? url
-			: new URL(
-					url,
-					(globalThis as { location?: { href: string } }).location?.href ?? 'http://localhost/',
-				);
+	const address = hostUrl(
+		typeof url === 'string' ? url : url.href,
+		locationHref() || 'http://localhost/',
+	);
 	const response = await fetch(address);
 	if (!response.ok)
 		throw splatsError(
@@ -636,7 +638,7 @@ async function readSource(url: string | URL): Promise<Source> {
 		);
 	const bytes = new Uint8Array(await response.arrayBuffer());
 	if (startsStreamIndex(bytes)) {
-		const text = new TextDecoder().decode(bytes);
+		const text = utf8Decode(bytes);
 		const stream = parseStreamIndex(text, address, `the splat stream ${address}`);
 		return { stream, bytes: stream.bytes };
 	}

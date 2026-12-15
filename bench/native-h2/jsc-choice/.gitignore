@@ -1,0 +1,8 @@
+.gradle/
+build/
+.cxx/
+local.properties
+bundles/
+downloads/
+engines/
+results/raw/

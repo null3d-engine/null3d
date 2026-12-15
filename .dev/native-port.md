@@ -1,208 +1,1019 @@
-# Native port plan: one engine for web, iOS and Android
+# Native port plan: one project for the web and native apps
 
-Status: planned. The next engine release comes first; the port starts after it. The route is
-settled by [D-429](decisions/D-429-h2-native-port.md): the Rust core and the WebGPU calls are
-native, and the TypeScript scene API and draw-list replay stay. This plan covers the build, the
-platform integration and the work items. It does not re-open the route.
+Status: Android is the first platform. A trial that replays one recorded Creek frame comes before the
+production code. Two records settle the main choices. [D-429](decisions/D-429-h2-native-port.md)
+sets the route: the Rust core and the WebGPU calls are native, and the TypeScript scene API stays.
+The web build keeps its TypeScript draw-list replay; native hosts replay draw lists in Rust, as
+[D-02](decisions/D-02-replay-language.md) now records.
+[D-475](decisions/D-475-android-first-shared-host.md) sets the order, Android first, and puts the
+native code in a host that later platforms share. This plan covers the build, the platform
+integration and the work items. It does not re-open those choices.
 
 ## 1. What the port is
 
-The engine keeps its TypeScript scene API, sketch layer and draw-list replay. The Rust core and
-every WebGPU call become native. The browser's three services are replaced by native ones:
+A developer writes one null3D project. It runs in a browser as it does now, and the same scene code
+builds into an Android app. iOS and desktop hosts can follow on the same base.
 
-| Service | Web | iOS | Android |
+The engine keeps its TypeScript scene API and sketch layer. The web build keeps its TypeScript
+draw-list replay. On native hosts, the per-frame WebGPU draw-list replay runs in Rust over the
+shared Dawn bridge ([D-02](decisions/D-02-replay-language.md)). The Rust core and every WebGPU call
+become native. Native services replace those of the browser:
+
+| Service | Web | Android | iOS, later |
 | --- | --- | --- | --- |
-| JavaScript runtime | browser JS engine, JIT | JavaScriptCore framework, no JIT | `jsc-android`, JIT on |
-| Core | WebAssembly (threaded or single) | Rust static library (arm64, simulator slices) | Rust shared libraries (arm64-v8a, armeabi-v7a, x86_64) |
-| WebGPU | browser's WebGPU | Dawn on Metal | Dawn on Vulkan |
-| Memory | `WebAssembly.Memory` | zero-copy ArrayBuffer over native memory | zero-copy ArrayBuffer over native memory |
-| Surface | canvas | `CAMetalLayer` + drawable | `ANativeWindow` + swapchain |
-| Frame clock | `requestAnimationFrame` | `CADisplayLink` | `Choreographer` |
-| Assets | HTTP / bundle | app bundle + streaming | APK assets + streaming |
-| Audio | Web Audio | `AVAudioEngine` or the sound add-on's mixer | `AAudio` or the sound add-on's mixer |
+| JavaScript runtime | The browser's engine | JavaScriptCore with its JIT, from the WebKitGTK 2.54.5 build that D-477 chose and section 6 describes | The system's JavaScriptCore, no JIT |
+| Core | WebAssembly, threaded or single | Rust shared library | Rust static library |
+| WebGPU | The browser's | Dawn on Vulkan | Dawn on Metal |
+| Memory | `WebAssembly.Memory` | ArrayBuffer over native memory, no copy | The same |
+| Surface | Canvas | `ANativeWindow` and a swapchain | `CAMetalLayer` and a drawable |
+| Frame clock | `requestAnimationFrame` | `Choreographer` | `CADisplayLink` |
+| Assets | HTTP | APK assets and streaming | App bundle and streaming |
+| Audio | Web Audio | The sound add-on's Rust code and a native mixer, on `AAudio` | The same on `AVAudioEngine` |
 
-The one measured asymmetry: a third-party iOS app has no JIT. The H2 CPU model puts the iPhone's
-JavaScript at 4.3 to 7.8 ms for Creek, below the GPU time, so it fits. The all-Rust route stays in
-reserve for when GPU-cost work brings a preset near that CPU time.
+A Mac host would pair the iOS column's Metal and JavaScriptCore with a desktop window and input. It
+has no place in the order yet.
 
-## 2. The seam: one ABI, two bindings
+## 2. One project, every platform
 
-`crates/null3d-wasm/src/lib.rs` exports 305 functions to TypeScript (`initEngine`, scene calls,
-handles, addresses, error codes). The engine's page layer calls them as `glue.*`. The native port
-should not write a second API by hand.
+The sketch is already free of the web page. It runs in a worker, where `window` and `document` do
+not exist, and it talks to the page through messages. That split is what makes one project possible:
 
-- Extract the export surface into one declarative source: names, arguments, returns, error
-  semantics. Generate from it the wasm-bindgen exports and a C header (`null3d.h`).
-- Build a new crate `crates/null3d-native` that provides the same 305 functions as
-  `extern "C"` symbols over the core, with the same handles, addresses and error codes.
-- On iOS and Android, a small glue layer exposes those symbols to JavaScriptCore as JS functions
-  with the same names. A parity test calls every function through both paths and compares results,
-  error codes and addresses.
-
-The wasm path stays as it is; the C ABI is additive. The TS layer needs only a runtime switch for
-where `glue` comes from.
-
-## 3. Memory bridge
-
-The core owns its memory. JavaScript sees it through zero-copy ArrayBuffers:
-
-- Reserve a large address range at start; commit pages as the core grows (`mmap`/`mprotect`).
-- Wrap the range with `JSObjectMakeArrayBufferWithBytesNoCopy`; on growth, wrap a longer length over
-  the same address inside the native call, and update `memory.buffer` before returning.
-- Keep the moved counter where `CoreMemory` reads it; never free the old block; never pass raw
-  pointers through JavaScript (Android tags them).
-- iOS has no `SharedArrayBuffer`: the core is single-threaded on the JS side, with native threads
-  inside the core for the job system. Android may use the JavaScript-allocated `SharedArrayBuffer`
-  direction where shared memory is needed.
-
-The web path keeps `WebAssembly.Memory`; the page layer's memory pool stays web-only.
-
-## 4. Build layout
-
-```
-crates/null3d-native/        C ABI over the core; staticlib + cdylib
-platforms/ios/               Xcode project, Swift/ObjC host, SPM package
-platforms/android/           Gradle library module, JNI, app template
-tools/native/                build orchestration, Dawn fetch, XCFramework/AAR assembly
-```
-
-Both platforms consume a pinned Dawn build: `react-native-webgpu` binaries 158.1.0 (revision
-`1716e88c`), already exercised by `bench/native-h2/dawn-spike` and `dawn-android-spike`. The build
-pins the SHA-256 of every archive and extracts it under a shared cache.
-
-### 4.1 Web
-
-Unchanged: `bun run build` produces the two WebAssembly builds; the Vite plugin and CDN layout
-stay as they are. The only addition is the runtime switch that picks the wasm glue.
-
-### 4.2 iOS
-
-```sh
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-cargo build --release -p null3d-native --target aarch64-apple-ios
-cargo build --release -p null3d-native --target aarch64-apple-ios-sim
-cargo build --release -p null3d-native --target x86_64-apple-ios
-xcodebuild -create-xcframework ...
-```
-
-- Artifacts: `Null3DCore.xcframework` (device + simulator slices), `Dawn` static library,
-  `Null3DBridge` (Objective-C++: JSC glue, Metal surface, frame clock).
-- The app links `JavaScriptCore.framework`, `Metal`, `QuartzCore`, `AVFoundation`, `UIKit`.
-- Minimum iOS 16 for the first build; the Dawn pin and the JSC APIs used support it.
-- Packaging: a Swift Package that vendors the XCFramework, plus a reference app in
-  `platforms/ios/App`.
-- Signing: development signing in CI for the reference app; the library itself is unsigned.
-
-### 4.3 Android
-
-```sh
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
-  -o platforms/android/lib/src/main/jniLibs build --release -p null3d-native
-```
-
-- Artifacts: `libnull3d_core.so` per ABI, `libwebgpu_dawn.so`, `libnull3d_bridge.so` (JNI: JSC
-  glue, Vulkan surface, Choreographer).
-- Package `jsc-android` r294992 as a dependency; it supplies the JS engine.
-- Packaging: an AAR with the native libraries and the TypeScript assets, plus a reference app in
-  `platforms/android/App`.
-- Minimum Android 8.0 (API 26) and Vulkan 1.1; check the device matrix from `.dev/devices.md`.
-
-### 4.4 CI
-
-- A macOS job builds and tests the iOS simulator app and signs the reference app.
-- A Linux job builds the Android AAR for the three ABIs and runs the emulator.
-- A device job (BrowserStack App Automate) runs the reference app on an iPhone 17 and an S24+.
-- The web jobs stay as they are.
-
-## 5. Host services
-
-Each service is a small platform interface the TypeScript side calls through the same glue object:
-
-- **Surface and presentation.** iOS: `CAMetalLayer`, one drawable per frame, present on the
-  display link. Android: `ANativeWindow`, a swapchain matching the surface, present with the
-  choreographer's vsync.
-- **Frame clock.** The update runs at the display rate; the render thread waits on the drawable.
-  A frame limiter matches the governor's target. Thermal state is read where the platform exposes
-  it, so the governor can react.
-- **Input.** Touch and pointer events become the existing input state; keyboard and gamepad on
-  Android where present.
-- **Audio.** The sound add-on's mixer runs on the platform audio callback. The worklet code
-  already has a native-friendly shape; the first build can use a minimal mixer if needed.
-- **Assets.** The bundle/APK asset layout mirrors the web asset paths; range requests for streamed
-  content; KTX2/glTF decode runs in the core as today.
-- **Image decode.** Platform codecs for user images, on a worker.
-- **Lifecycle.** Background/resume stops the frame clock and drops the drawable; the core keeps its
-  memory.
-- **Text and platform features.** Out of scope for the first build.
-
-## 6. Milestones
-
-| Milestone | Deliverable | Acceptance |
+| Part of a project | On the web | On Android |
 | --- | --- | --- |
-| P0 | C ABI crate, JSC glue, triangle on iOS simulator and Android emulator | All 305 exported calls pass a parity test against the wasm build; the triangle draws |
-| P1 | Memory bridge and scene creation | Creek's scene builds from TypeScript through the native core; no copy; growth keeps the pointer |
-| P2 | Native binding, full frame | The real draw list records, submits and reads back with zero validation errors; the image checksum matches the web build |
-| P3 | Host services | An interactive Creek demo on both devices: input, assets, audio, lifecycle, frame pacing |
-| P4 | Performance | An integrated frame on an iPhone 17 and an S24+ at the web build's rate; the GPU-cost track reports the preset it can hold |
-| P5 | Packaging and CI | A Swift Package and an AAR, reference apps, signed builds in CI, docs and templates |
+| `src/sketch.ts` and what it imports | The sketch worker | The same source, unchanged |
+| Models, textures, sounds and custom shaders | The Vite build's output | The same files, from the app's assets |
+| `src/page.ts` and `index.html` | The page | Not used: the Android app takes the page's part |
+| `android/` | Not used | The developer's app: its name, icon, permissions and native UI |
 
-P0 to P2 reuse the spikes in `bench/native-h2/`: `dawn-spike`, `dawn-android-spike`,
-`zero-copy-spike` and `integrated-frame` already prove the pieces on their own.
+### 2.1 What the developer runs
 
-## 7. Work items in order
+The names are proposals until the first version is built.
 
-1. **ABI inventory and generation.** Collect the 305 exports; define the declarative surface;
-   generate the C header; write the parity test.
-2. **`crates/null3d-native`.** Wrap the core; build for the three targets; no JS yet.
-3. **JSC glue.** iOS first (the attached iPad and simulator make it testable); a C callback table
-   with the same names; the memory bridge.
-4. **Android glue.** JNI and `jsc-android`; the same callback table.
-5. **Dawn integration.** Reuse the spikes' handle table and decoder; replace the packed trace with
-   the live replay; surface and presentation.
-6. **Host services.** Frame clock, input, assets; audio after the first interactive demo.
-7. **Packaging.** XCFramework, Swift Package, AAR, reference apps, CI.
-8. **Performance gate.** Run `bench/native-h2`'s integrated frame on the devices; compare with the
-   web build; publish the preset each holds.
+| Command | What it does |
+| --- | --- |
+| `bunx @null3d/cli add android` | Writes the `android/` folder once. The developer owns it from then on |
+| `bunx @null3d/cli run android` | Builds the project, installs it on the emulator or an attached phone, and shows its log |
+| `bunx @null3d/cli build android` | Writes an APK for tests or an AAB for the store |
 
-## 8. Decisions to make before P0
+The web commands stay as they are. The `android/` folder holds only the app's own settings and a
+dependency on the null3D Android library, so an engine update changes one version number.
 
-- **Platform order.** iOS first: the iPad and simulator are available, and JavaScriptCore is the
-  system framework there. Android needs the JSC packaging and Vulkan on the emulator.
-- **Threading.** Single-threaded sketch and render first; a render thread is the next step if the
-  integrated frame shows headroom. iOS cannot use `SharedArrayBuffer`, so the split must be by
-  message passing, not shared typed arrays.
-- **JSC vs Hermes on Android.** The spikes use JSC; Hermes would change the binding and the JIT
-  behaviour. Keep JSC for parity with the measurements.
-- **Distribution.** A library for app developers (Swift Package + AAR) with reference apps, not a
-  shipped game. This decides the asset layout and the app templates.
-- **App size budget.** Dawn and the JSC library are large; decide the acceptable download size and
-  whether to strip backends per platform (Metal only on iOS, Vulkan only on Android).
-- **Minimum OS versions.** iOS 16 and Android 8 for the first build.
+### 2.2 What the build does
 
-## 9. Risks
+The Vite plugin stays the one build for scene code, and it gains a native target. That target:
 
-- **ABI breadth.** 305 functions with error codes and addresses; hand-writing the native path
-  would drift. Generation plus the parity test is the mitigation.
-- **Memory correctness.** Growth, moved arrays, old buffers and collection timing are the hardest
-  part; the zero-copy note's rules are the contract.
-- **No JIT on iOS.** The measured CPU fits, but a scene with far more per-frame JavaScript would
-  not. The all-Rust route is the fallback.
-- **GPU cost.** The port does not make Creek High 60 fps; the GPU-cost track is a separate product
-  decision. The port's success measure is matching the web rate.
-- **Dawn size and licensing.** Review the pinned binaries' licences and notices before shipping.
-- **Driver faults.** The WebKit wedge and Adreno/Mali quirks in `.dev/driver-bugs.md` apply to the
-  native paths too; keep the workarounds.
-- **Startup and app size.** Dawn static linking and JSC dominate; measure first-frame time and
-  binary size in P0.
+- starts from the sketch, not from `index.html`;
+- bundles the sketch to one script, because the JavaScriptCore C API loads no ES modules, and turns
+  dynamic imports into parts of that script;
+- bundles the worker modules to a second script, which a helper thread runs (section 2.4);
+- ships the WebGPU shaders alone, as `gpuPaths: ['webgpu']` does now;
+- resolves `new URL('./file', import.meta.url)` to a file in the app's assets;
+- gives `import.meta.url` a query as well, which the app fills with its start options. Creek and 13
+  other example sketches read their options from `new URL(import.meta.url).searchParams`;
+- picks each package's native module in place of its WebAssembly file;
+- stops with the name of the package or the browser API when the project uses something that the
+  platform lacks.
 
-## 10. What else is needed
+### 2.3 What does not carry over by itself
 
-- New decision records: C ABI generation, threading model, packaging and distribution, minimum OS
-  versions, JSC vs Hermes.
-- A `platforms/` guide in `.dev/` once the layout is built, and updates to the API and engine docs
-  for the native host.
-- CI runners: macOS for iOS, Android SDK and emulator, and the BrowserStack device matrix.
-- A licence and notices pass for Dawn, JSC and the bundled shaders.
-- The GPU-cost track: resolution scale, pass count, triangle/LOD budget, and a 60 fps target per
-  device if the product wants one.
+- **WebAssembly.** The `jsc-android` 294992 build has no `WebAssembly` global. The build that
+  [D-477](decisions/D-477-android-javascriptcore-build.md) chose, WebKitGTK 2.54.5, enables
+  `WebAssembly` and the JIT. Its probe runs a small module, grows memory and makes shared memory
+  when the host sets `JSC_useSharedArrayBuffer=true`, which is off by default. `Atomics.waitAsync`
+  is absent, and the engine has a message-based fallback in `packages/engine/src/shared/wake.ts`.
+
+  Nobody has run the engine's own WebAssembly modules or a threads test on this build yet. A3
+  tests both before it relies on them. The engine's own modules have Rust, C or C++ sources, so
+  they can also build as native code: terrain, wind, splats, sound, and the decoders of section 6.
+  A developer's package has no such source in the project. Rapier, which the physics guide shows,
+  is one.
+
+  If the chosen engine cannot run the engine's modules, or a developer package needs another path,
+  the options are a native build of each popular package, or a tool that turns WebAssembly
+  into C that the Android build compiles. The second would keep the promise for every package, so
+  A3 tries it first. The tool must also find WebAssembly that a package keeps inside its
+  JavaScript, as Rapier's `-compat` package does. The app must answer the package's calls to the
+  `WebAssembly` API.
+- **HTML UI and native UI.** An Android app has no page. The starter templates and docs lead with
+  plain native Android UI, and later iOS UI, over a plain scene view connected by a typed message
+  channel. Messages between the page and the sketch keep their names and shapes, so native UI can
+  answer them. Native labels bind each frame to the UI layer, and the UI layer owns touches inside
+  its bounds when it covers the scene. UI drawn inside the game stays available. In-game text has no
+  native Android or iOS equivalent of HTML labels, and an MSDF text add-on is out of scope
+  ([gaps](gaps.md)). The game template needs native UI for its score from `src/page.ts`.
+
+  Whether a clear WebView over the scene also runs the project's own HTML UI stays undecided. A2
+  measures what the WebView costs per frame.
+- **Browser calls.** JavaScriptCore runs the language alone. It has no `fetch`, no timers and no
+  `URL`. The table below lists every browser call in the source, and says who supplies it.
+
+`bun tools/browser-calls.ts` finds the calls in `packages/*/src` and `examples/`, and prints the
+files that use each group. It leaves out tests, generated files, and the command-line tool and Vite
+plugin, which run on the developer's computer. `bun run check` runs it, and fails when a new global,
+or a new member of `navigator`, has no group or a group has no row here. It cannot see a new method
+of an object that a group already holds, so the first run on a phone can still find a missing one.
+
+| Browser call | Who uses it | Who supplies it on a native platform | Milestone |
+| --- | --- | --- | --- |
+| WebGPU objects: `navigator.gpu` and what it gives | The engine's renderer and device checks | The shared host, over Dawn | A1 |
+| WebAssembly: `WebAssembly` | The core, the decoders, and the sound, splats, terrain and wind add-ons | The chosen JavaScriptCore build, with shared memory when the host sets `JSC_useSharedArrayBuffer=true`. The engine's modules and threads are untested there. Native code replaces a module where that test needs it | A1 tests the core's modules; A3 decides the rest |
+| Frame clock: `requestAnimationFrame` | The draw loops, page code and sound | The platform's frame clock | A1 |
+| Timers: `setTimeout`, `setInterval`, `queueMicrotask` | All parts | The shared host | A1 |
+| Log and clock: `console`, `performance` | All parts | The shared host, with the platform's log and clock | A1 |
+| Downloads: `fetch`, `Response`, `Headers`, `AbortController` | The loaders, sound, splats and Island | The shared host, over the platform's files and network | A1 for the app's files, A2 for range reads and the network |
+| Addresses: `URL`, `URLSearchParams`, `import.meta.url` | The loaders and most sketches | The shared host and the build | A1 |
+| Text and copies: `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `structuredClone` | glTF, the caches, baked light and splats | The shared host | A1 |
+| Blobs: `Blob` | glTF, downloads, panoramas and splats | The shared host | A1 |
+| Images: `createImageBitmap`, `ImageData` | Textures, glTF, Creek's clouds and Wet street | The platform's image decoder. The host wraps raw pixels | A1 |
+| Workers and messages: `Worker`, `MessageChannel`, `postMessage`, `BroadcastChannel` | glTF, panoramas, tasks and sound | The shared host's helper thread (section 2.4) | A1 |
+| Device facts: `navigator.userAgent`, `hardwareConcurrency`, `screen`, `matchMedia`, `devicePixelRatio`, `location`, `crossOriginIsolated` | The capability checks, presets and page code | The platform, as facts about the device | A1 |
+| Streams: `DecompressionStream`, `CompressionStream`, `WritableStream` | Area lights, OpenEXR panoramas, SPZ splats and the module loader | The shared host | A3 |
+| Storage: `crypto.subtle`, `indexedDB`, `caches`, `navigator.storage` | The caches of converted models and textures | Nobody at first: the caches stay off. A5 decides if start time needs one | A5 |
+| 2D canvas: `OffscreenCanvas` | Eight demos, frame captures and the device checks | Open: section 10 | A3 |
+| Page and input: `document`, `window`, HTML elements, input events, `navigator.getGamepads` | The engine's page code and the demo pages | The Android app takes the page's part | A2 |
+| Video: the `<video>` element, for video textures | The engine's page code | The platform's video player | A3 |
+| Web Audio: `AudioContext`, its nodes and `AudioWorklet`, `navigator.audioSession` | The sound add-on | A native mixer on the platform's audio callback, with the add-on's Rust code (section 7) | A3 |
+| Web tools: `PerformanceObserver`, `CSSStyleSheet`, `localStorage`, `navigator.serviceWorker` | The statistics panel, the inspector and page checks | Nobody: they are web tools | None |
+
+The eight demos that draw with `OffscreenCanvas` are `baked-light`, `canvas-screen`,
+`coat-and-sheen`, `picking`, `shared-textures`, `showroom`, `skyway` and `wet-street`. Most use the
+example add-on in `examples/addons/screens/`.
+
+### 2.4 Work that runs in a worker
+
+The single-threaded web build draws and runs the sketch on one thread. It still starts workers for
+glTF files, panoramas and tasks. `runTask` is public, so a task can also be the
+developer's own JavaScript. JavaScriptCore has no `Worker`, so the host must give this work a thread.
+
+- **First choice: a helper thread.** A second JavaScript context, in a JavaScriptCore group of its
+  own, runs the worker script. Messages copy their data between the two contexts. The frame goes on
+  while a model loads, and `runTask` keeps its meaning.
+- **Fallback: inline.** The sketch's thread does the work between frames. It is simpler, and a large
+  model stops the picture while it loads.
+
+A1 builds the helper thread, because Creek loads its models through the glTF worker. It measures the
+longest frame while Creek loads, in both ways, and a decision record keeps the result. The native
+decoders run on the core's job threads in either case. On the host-GPU emulator, inline Creek
+loading had 102 stalls of at least 50 ms against 40 with the helper thread and took 16.2 s longer
+to settle; the helper thread stays the choice
+([D-479](decisions/D-479-worker-helper-thread.md)). No phone has run this measurement.
+
+### 2.5 Debug and reload
+
+- **Find a fault.** The browser stays the first place to debug a sketch, because the same source runs
+  there with the browser's tools. On Android, `console` writes to the system log, and an error names
+  the file and line of the source through the build's source map. A1 gives both.
+- **See a change.** `run android` watches the project. A change builds the script again, and the app
+  starts the sketch again without a new install. The scene's state is lost. A4 gives this.
+- **Step through code.** No debugger has been tried with either JavaScriptCore build for Android. A4
+  tries one, and the docs then state what works.
+
+### 2.6 How we know that it holds
+
+One set of sketches runs on every platform from the same source. The image tests draw each one on
+the web and on the native host, and compare the pictures by the rules of section 8. A pull request
+that breaks a platform then fails on that platform's row. The three starter templates are in the set,
+so a new project starts from code that every platform runs.
+
+A1 adds the first such job to CI: the emulator starts the library and draws one small sketch. Later
+milestones add the sketches that a software GPU draws in time (section 8).
+
+## 3. Repository layout
+
+```
+crates/null3d-native/        The core's C ABI, for every native platform
+packages/engine/src/host/    The host interface, with its web and native sides
+native/host/                 Shared C++: JavaScriptCore glue, memory bridge, Dawn binding, decoder
+platforms/macos/             The headless macOS host that CI builds and runs with no window
+platforms/android/lib/       The Android library (AAR): JNI, surface, frame clock, input, assets
+platforms/android/app/       The reference app, which runs the shared sketches
+tools/native/                Build scripts: pinned downloads, Rust and C++ builds, packaging
+```
+
+Three rules keep the base ready for the next platform, and each has its own check:
+
+1. `native/host/` and `crates/null3d-native/` hold no Android or Apple call. A platform gives them a
+   surface, a clock, files, input and an audio callback through one small C++ interface.
+
+   From A1, CI builds both for macOS and draws one frame there with no window. A stray Android call
+   stops that build, and a stray Apple call stops the Android build. The pinned Dawn release has a
+   macOS build, so this needs no Mac app.
+2. Engine and add-on code reaches the browser only through `packages/engine/src/host/`. A check in CI
+   refuses a new use of a browser global outside it, in the add-ons as well. The sound add-on's page
+   file and its `AudioWorklet` script are its web side, and the check lists them by name. Until the
+   call sites move, `tools/browser-calls-baseline.json` lists the direct uses that remain, and the
+   check fails when a file adds a use beyond its entry.
+3. A platform folder holds only what that platform alone needs. Code that a second platform would
+   copy moves to `native/host/`. No tool can judge this, so the reviewer of each change to
+   `platforms/` does.
+
+The change that creates `native/` and `platforms/` also adds their rows to the table in
+[AGENTS.md](../AGENTS.md#where-things-are).
+
+The spikes in `bench/native-h2/` stay as they are, as the evidence for the route. Production code
+takes the parts that proved right, and does not import from the spikes.
+
+## 4. The seam: one ABI, two bindings
+
+The engine's 322 calls are the public functions of `crates/null3d-engine/src/lib.rs`: scene calls,
+handles, addresses and frame steps. TypeScript calls them as `glue.*`. Nobody writes a binding by
+hand:
+
+- The Rust signatures are the one source. `crates/null3d-bindings` reads them, and the build script
+  of each binding writes its functions from them.
+  [D-476](decisions/D-476-one-source-for-the-cores-calls.md) gives the reasons.
+- `crates/null3d-wasm` holds the WebAssembly exports, and nothing else.
+- `crates/null3d-native` holds the same calls as `extern "C"` functions, with the same handles,
+  addresses and error codes, and the header `null3d.h`. The header lists every name in a macro, so
+  the JavaScriptCore binding makes its table from the header and the C++ compiler.
+- The clock, the request for job workers and the messages come from the program that runs the core.
+  The header has one structure of callbacks for them.
+- A build stops at a call that a binding cannot carry, and at a public call outside the engine's
+  source file or through a re-export. A Rust test fails when the header is old.
+- `bun run test:native` records what the WebAssembly core does, and repeats it on the native one. It
+  compares results, errors, draw lists and memory. With `--android <serial>` it also runs on a device
+  or an emulator.
+- `bun run build:native --android` builds the library for `arm64-v8a`, and checks its functions and
+  its 16 KB page alignment. `--abi x86_64` builds it for `x86_64` with the same checks.
+- `bun run test:native` builds its native library with `web-math`, the web build's mathematics, so
+  that it compares exact bits. Shipped libraries use the system's mathematics. On macOS and arm64
+  Android, a shipped library differs from the web core in some uploaded float bytes, where a result
+  ends in another last digit. The comparison does not measure a shipped library.
+
+The WebAssembly path keeps its speed and its size. The TypeScript layer chooses where `glue` comes
+from, and stops the job workers through the host (section 5).
+
+## 5. Memory bridge and threads
+
+The core owns its memory. JavaScript sees it through ArrayBuffers that copy nothing:
+
+- The native heap reserves one range of 4 GiB at its first use, and makes pages usable as it grows.
+  The base never moves.
+- The range starts at a multiple of 4 GiB. Each address that the core gives is a 32-bit place in the
+  range, as in a WebAssembly memory. A JavaScript buffer over the base therefore needs no
+  conversion.
+- State that TypeScript reads in place lies inside the range, such as the count of moved arrays. The
+  library's static data lies outside it, so the native build puts that state on the heap.
+- The declared maximum, the reserve and E1109 work as on the web.
+- Wrap the range with `JSObjectMakeArrayBufferWithBytesNoCopy`. `null3d_memory_size` gives the usable
+  bytes. On growth, wrap a longer length over the same address inside the native call, and update
+  `memory.buffer` before it returns.
+- Never read past that length, because the pages there are not usable. `memoryEpoch` does not count
+  growths.
+- Never free the old block, and keep the moved counter where `CoreMemory` reads it.
+- Never pass a raw pointer through JavaScript, because Android tags the high bits.
+- A 32-bit process cannot hold the range, so `armeabi-v7a` cannot run the core. Ship `arm64-v8a` and
+  `x86_64` alone.
+
+The sketch and the replay run on one JavaScript thread first, as the single-threaded web build does.
+The core's job system uses native threads, which the host starts. Each runs `null3d_jobWorkerLoop`.
+
+The engine ends its job workers through words in shared memory and `Atomics.notify`
+(`packages/engine/src/page/stop-jobs.ts`), which wakes no native thread. The host must call
+`null3d_stop_job_workers` before it destroys the engine, and `null3d_wake_job_workers` after it
+changes the yield word. An engine that starts after a stop can have another number of workers.
+
+Android can share a JavaScript-made `SharedArrayBuffer` and iOS has none, so the first build must not
+need one. A separate render thread is a later step, if the measured frame needs it.
+
+## 6. Build
+
+Every native platform uses a pinned Dawn build: the `binaries-158.1.0` release of
+`react-native-skia` (revision `1716e88cc9e58398fab5d4473f7f2e858667b677`), which the spikes use. It
+has builds for Android, iOS, the iOS simulator and macOS. `tools/lib/native-dawn.ts` records the
+Dawn source revision, repository and three release patches, checks the SHA-256 of the headers
+archive, each platform archive and the committed BSD-3-Clause licence text in
+`native/third_party/dawn/LICENSE`, keeps the archives in a shared cache, and extracts them under
+`target/native-dawn`. The macOS host links the static `libwebgpu_dawn.a` with Metal and its
+supporting frameworks; the Android host links the shared `libwebgpu_dawn.so`. The Android package
+build writes `DAWN-NOTICES.txt` and `dawn-build-manifest.json` from that provenance and packages
+both as app assets beside the library.
+
+```sh
+rustup target add aarch64-linux-android
+bun run build:native --android
+```
+
+- The core builds for 64-bit targets only (section 5). The `build:native` command builds
+  `libnull3d_native.so` for `arm64-v8a` with NDK 28.2.13676358, and checks its functions and its
+  16 KB page alignment. `--abi x86_64` builds it for `x86_64-linux-android` with the same checks.
+  The decoders, Dawn, Gradle library and apps take the same ABI through `--abi` or `null3dAbi`.
+- The Android library holds `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.so`,
+  `libc++_shared.so`, and `libnative_host.so`, the shared host with its JNI layer and the linked
+  decoder archive. The NDK shared C++ runtime serves both the host and Dawn.
+- The oldest system is Android 10 (API 29). From that version, every 64-bit device
+  [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
+  checks the Vulkan version when it starts, and stops with a clear message when the device lacks it.
+- The web build does not change, and a web project downloads none of the native files.
+
+### The JavaScript engine build
+
+[D-477](decisions/D-477-android-javascriptcore-build.md) decides that apps ship `libjsc.so` built
+from WebKitGTK 2.54.5 by `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. Its 4 KB speed
+comparison meets the record's rule. No phone has run the library, and the engine's own WebAssembly
+modules and threads are untested. The spikes used `jsc-android` 294992, which fails Google Play's
+rule for 16 KB memory pages and crashes on such a device.
+
+[D-477](decisions/D-477-android-javascriptcore-build.md) compares four builds: `jsc-android`
+294992, the Maven package `io.github.react-native-community:jsc-android:2026004.0.1`, the WebKit
+fork that Bun 1.3.14 ships, and null3D's own WebKitGTK 2.54.5 build. Only WebKitGTK 2.54.5 passes
+all 14 memory bridge checks on a 16 KB emulator and exports only the public C API. Its arm64
+library is 37.1 MB, 13.2 MB after gzip, with English-only ICU locale data and the JIT tiers.
+
+The build script pins every download's SHA-256, maps builder paths out of the library, writes a
+build manifest, the notices and the source offer, and checks the export list and 16 KB alignment.
+CI must build the library once and publish it with its SHA-256. Its licences put duties on every app
+that ships it, which D-477 records.
+
+A check refuses an app that holds an unaligned library. The Gradle settings build the test apps for
+arm64 only. The x86_64 library is built and checked for alignment, but no device has run it.
+
+### The Android platform layer
+
+`platforms/android/` holds a Gradle project with three modules: `:lib` builds the AAR, `:app`
+builds the smoke app, and `:live` runs the built Creek script on the window surface. The `:lib`
+CMake build compiles the shared host from `native/host/`,
+including its WebGPU binding, with the Android platform in `platforms/android/lib/src/main/cpp/`
+and its JNI layer. It links `libnull3d_native.so`, `libjsc.so`, `libwebgpu_dawn.so` and
+`libnull3d_decoders.a`, and packages the NDK's `libc++_shared.so`.
+
+`bun tools/native/build-android-lib.ts` builds the core library and the native decoder library,
+and prepares the pinned Dawn library, headers and notices. It checks that `libjsc.so` matches the
+SHA-256 of the WebKitGTK 2.54.5 build, that `libwebgpu_dawn.so` matches the pinned Dawn release, and
+that the NDK shared C++ runtime matches its hash before Gradle strips it. It runs Gradle with those
+checked library paths. It checks every native library in both the AAR and the APK: Google Play's
+full 16 KB memory page rule, no local build-machine path in the bytes, the packaged `libjsc.so` and
+`libwebgpu_dawn.so` hashes, that the AAR and APK hold the same libraries, and that both packages
+carry the generated Dawn notice and manifest. Dawn's prebuilt library keeps upstream builder paths
+in its strings; the manifest records that they come from the upstream release. It also checks the
+APK's 16 KB library offsets. The Android core build remaps the Rust toolchain paths out of the
+library and fails when a machine folder remains. It needs the JavaScriptCore library from
+`bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib`,
+`null3dJscDir`, `null3dDecodersLib`, `null3dDawnLib`, `null3dDawnInclude`, `null3dDawnNoticesDir`
+and `null3dCxxSharedLib` override the library, notices and include paths. The library module finds
+the NDK host toolchain for the default `libc++_shared.so` path. The decoder build uses the shared
+decoder tool, with its Basis definitions and arm64 floating-point contraction setting.
+
+`bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
+`NULL3D_ANDROID_SMOKE_OK` in logcat. It requires Android 10 or later and, by default, a 16 KB page
+device; `--allow-other-page-sizes` permits another page size. The app starts an engine through the
+JNI layer and the Android platform. It checks text with BMP, supplementary and zero code units in
+both source and errors. It reads assets as whole files and byte ranges, rejects parent paths and
+negative ranges, configures transparent and opaque surfaces, and releases the surface directly and
+through pause. It also checks the Java input event and the paused surface and frame clock. The start
+script requests a WebGPU adapter and device through the platform's native window surface, writes a
+buffer and reads it back, clears a canvas frame and presents it, and reads back an offscreen render
+target. While paused, a second script draws and reads back the canvas offscreen texture without a
+surface present. After resume, a canvas frame presents through the window surface again. The test
+also checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
+
+`platforms/android/live/` builds a second app that runs the live engine's sketch on the window
+surface. The native sketch entry imports the shared TypeScript native page bootstrap
+(`packages/engine/src/host/page.ts`) first, which installs the page globals, host canvas and host
+worker over the host hooks before the sketch runs. The app passes the surface size in
+`__null3dSurface`, loads `sketch.js` to register the built sketch, and runs `boot.js` to create the
+canvas, start `createEngine`, await the first frame and then `engine.settled` for the garden and
+plant loads. It forwards surface changes and pause and resume to the native host, remembers a
+pause or destroy that arrives before the host starts, refuses to restore a cleared surface, logs
+surface configuration failures, and closes the host off the UI thread on destroy. The generated
+sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
+`target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
+`:live:assembleDebug` Gradle task with the library properties above. It logs
+`NULL3D_CREEK_FRAME_OK` with the surface size after the first frame, `NULL3D_CREEK_SCENE_OK` once
+the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 integration
+harness.
+
+Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
+out a 960 x 540 SurfaceView, sets the page's canvas to the same size, starts the host with a device
+pixel ratio override of 1 for the capture, and creates the engine in hold mode at 1 second through
+`__null3dCapture`. Normal live starts keep the display's density. Once the held frame is drawn and
+the surface has presented it, the app
+copies the SurfaceView's latest queued canvas buffer into a 960 x 540 bitmap with PixelCopy. It
+writes `creek-live.png` to the app's external and internal files folders and logs
+`NULL3D_CREEK_CAPTURE_PICTURE` with the RGBA and PNG SHA-256 values and color count. The copy reads
+the canvas surface buffer itself, which the engine configured at 960 x 540, so it contains no
+window chrome and is not scaled from the screen. Before capture, the page checks that the held
+frame time equals the requested hold, the tier is WebGPU, the draw path is indirect, the canvas is
+960 x 540 at pixel ratio 1, and a new frame and successful surface present arrived after the engine
+started. The capture forces alpha opaque, hashes those RGBA bytes and encodes the same buffer as an
+RGB PNG. JVM unit tests cover the normalization, hash, color count and PNG encoding; PixelCopy and
+the surface present need a device.
+
+With `capture` and the `invalid_call` boolean extra, the app runs the same picture capture and then
+makes one deliberately invalid WebGPU texture call inside a validation error scope. It logs
+`NULL3D_CREEK_CONTROL` with the validation error count and requires a count above zero; the activity
+then logs `NULL3D_CREEK_CONTROL_OK` or fails the run. The control tests the harness error detection
+without changing the passed picture or limits.
+
+With the `load_probe` boolean extra, the app records the interval between animation frame callbacks
+from before `createEngine` until the scene settles and logs `NULL3D_CREEK_LOAD_FRAMES`, with the
+longest interval, percentiles and intervals of at least 50 ms. It also starts a 100 s
+`engine.measure` with `slowMs: 50` and logs `NULL3D_CREEK_LOAD_MEASURE` and
+`NULL3D_CREEK_LOAD_MEASURE_SLOW` with the load slow frames and their main-thread phases. With the
+`inline_workers` boolean extra, it sets the test-only `__null3dTestInlineWorkers` global so helper
+workers run on the main event loop's thread. With the `steady_probe` boolean extra, once the scene
+has settled it runs `engine.measure` for 10 s and logs `NULL3D_CREEK_STEADY` with the inline worker
+flag, frame counts, presented intervals, fps, CPU and GPU time, main-thread phases and slow
+frames. It also logs `NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and
+work-done times from the page and native submit, present and event-processing timings from
+test-only host hooks. The extras default off; shipped behavior, the web build and its sizes do not
+change. `bun tools/native/build-host.ts` builds the host test binary, and
+`target/native-host/null3d-host --live platforms/android/live/src/main/assets` runs the built live
+sketch and boot scripts headlessly on the macOS headless Dawn Metal platform.
+
+The Android platform provides:
+
+- log to logcat tag `null3d`, a monotonic clock, and surface offers, configuration and release over
+  `ANativeWindow` with RGBA8. `NativeSurfaceHandle` gives the native window, and `CreateDawnSurface`
+  makes the Dawn surface from it with Android's native window surface source.
+- a Choreographer frame clock on its own looper thread, woken by an eventfd, with the display
+  interval from frame times and the thermal state from the API 30 thermal service when present.
+- assets from the APK asset manager as whole files and byte ranges, with web-style path
+  normalization and rejection of parent segments. Range reads need uncompressed assets; the smoke
+  app marks its scripts `noCompress`.
+- an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
+  surface and stops frame callbacks while the core memory stays.
+- device facts from the app's display size, density, core count and Android version.
+
+These parts are stubs or open in this slice:
+
+- audio start returns an error; stop audio does nothing.
+- the TypeScript host layer does not use the host's frame clock or input queue yet.
+- the WebGPU binding supplies the frame path's objects and methods; the rest of the engine's
+  WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
+- the native target replaces the five mapped decoder WebAssembly files (meshopt decode, Basis
+  transcode, simplifier, encoder and clusterizer) with the native decoder hooks. Draco's decoder and
+  the add-ons' own WebAssembly files stay WebAssembly work for A3.
+- the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
+  process.
+- the `native-android` CI job builds the x86_64 library and live app, then draws the 320 x 180 CI
+  sketch on a SwiftShader emulator. The `native-jsc` job builds and caches the x86_64
+  JavaScriptCore library, keyed by its pinned inputs. Both ABIs build; no phone has run the x86_64
+  library.
+
+### The decoders
+
+`packages/engine/vendor/` holds the decoders as WebAssembly files alone, with no C or C++ source. The
+native build downloads the source of the same version, checks its SHA-256, and compiles it.
+`tools/build-basis-transcoder.ts` already does this for the web build of Basis Universal.
+
+| Module | Version | What needs it | Milestone |
+| --- | --- | --- | --- |
+| meshoptimizer's decoder | 1.3.0 | Compressed glTF meshes, such as Creek's | A1 |
+| Basis Universal's transcoder | 2.50 | KTX2 textures, such as Creek's | A1 |
+| Draco's glTF decoder | 1.5.7 | Draco glTF meshes | A3 |
+| meshoptimizer's simplifier, encoder and clusterizer | 1.3.0 | Levels of detail that the engine makes at load, which Creek's A1 frame needs for its code-built land mesh | A1 |
+
+The native wrappers check meshoptimizer's input preconditions and the engine's KTX2 header and size
+limits before they call the libraries. Native builds compile upstream assertions out, so a malformed
+input must fail cleanly rather than reach an unchecked call.
+
+Native builds compile the decoders with `-ffp-contract=off`. WebAssembly leaves multiply-add pairs
+unfused, and arm64 contracts them, which changes Basis's BC7 output. Keep the flag on every decoder
+object for host and Android builds.
+
+A test sends the same files through the WebAssembly module and the native one, and the two outputs
+must be equal byte for byte. A second test sends malformed and oversized inputs to the native
+wrappers and requires a clean failure.
+
+### Later platforms
+
+A later iOS host builds `crates/null3d-native` as a static library, and packs it with the shared host
+as an XCFramework in a Swift Package. Its oldest system is iOS 16.
+
+## 7. Host services
+
+Each service is one part of the host interface:
+
+- **Surface.** Choose the format and the alpha mode from what the surface offers. Configure it again
+  when Android replaces it, after a rotation or a return to the app.
+- **Frame clock.** Draw at the display's rate, and let the governor read the thermal state.
+- **Input.** Touch, pointer, keyboard and gamepad events fill the existing input state.
+- **Assets.** Read the paths that the web build uses, with range reads for streamed content.
+- **Image decode.** The platform's decoder runs in a small bounded worker pool away from the
+  JavaScript thread. The pool bounds the combined bytes of queued inputs and active decode buffers:
+  an active decode reserves eight bytes per pixel for the larger of the source and resized target,
+  covering its platform bitmap and native pixel buffers, so overlapping large decodes reject as
+  busy instead of exceeding the budget. It accepts at most
+  64 MiB of input bytes, checked on both the JavaScript thread and the platform, and images of at
+  most 65535 pixels a side and 32 M pixels. Both platforms preflight the header dimensions before
+  decoding pixels and reject oversized headers with a distinct error. Android reads
+  `BitmapFactory` bounds first, requires the sRGB color space for the default conversion and fails
+  if that setup is unavailable, reads `ExifInterface` orientation first, decodes through JNI,
+  releases the input byte array before reading pixels, reads bitmap rows in bounded bands without a
+  full Java `int[]` copy and recycles the bitmap before applying orientation and resize. The headless
+  macOS host reads ImageIO
+  properties first, then copies common raw layouts or draws through CoreGraphics.
+  Both pass straight RGBA8 pixels and the EXIF orientation to the shared options code, which
+  applies orientation for `from-image`, flips vertically for `flipY`, premultiplies alpha when
+  asked and resamples with nearest for `low` and bilinear for `medium` and `high`. It returns
+  `rgba8-srgb` for color space conversion Default and `rgba8` for None. The macOS host converts
+  non-sRGB profiles to sRGB for Default and keeps source profile values for None. Android decodes
+  wide-gamut profiles to sRGB for both settings, so None reports `rgba8` while carrying sRGB
+  values there. Omitted `premultiplyAlpha` means None, and `imageOrientation: 'none'` is rejected.
+- **Helper thread.** A second JavaScript context for the work of the web build's workers.
+- **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
+  and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
+  the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
+  HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
+  of that.
+- **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
+  draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
+  when the app resumes. The core keeps its memory.
+
+The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
+queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
+returns a clear error until the mixer lands. Section 6 gives its build and smoke test.
+
+### The native host API
+
+The shared host runs every JavaScript context on its own thread with an event loop. Scripts,
+timers, frame callbacks, image decode completions and worker messages run on that context's
+thread. JavaScriptCore drains microtasks when each script or callback returns, so Promise
+continuations advance before the next callback.
+
+The host installs its services on `globalThis.__null3dHost` beside the job controls:
+
+- Clock, timers and log: `now`, `requestFrame`, `cancelFrame`, `setTimeout`, `clearTimeout`,
+  `setInterval`, `clearInterval`, `queueMicrotask` and `log`. `log` writes its level in brackets
+  before the message to the platform log.
+- App files: `readAsset` and `readAssetRange`. A path whose first segment is a URL scheme, such as
+  `https:`, `data:`, `file:` or `javascript:`, throws an `Error` that names the URL before the
+  platform is asked. A path with parent segments is rejected by the platform. Range reads need
+  assets stored uncompressed.
+- Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
+  `TypeError`. `utf8Decode` strips one leading UTF-8 BOM, as `TextDecoder` does by default.
+- Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,
+  screen size, app base address, cross-origin flag and optional media facts (`pointerCoarse`,
+  `prefersReducedMotion` and `colorScheme` of `light` or `dark`) from the platform. Headless tests
+  configure those values; Android reads its touch-screen and night-mode configuration.
+- Images: `decodeImage` passes the bytes and the premultiply, colour space, orientation and resize
+  options to the platform decoder, then resolves a Promise with the width, height, format and
+  pixel `ArrayBuffer`. The platform decoder runs on its own thread. It returns straight RGBA8
+  pixels and the image's EXIF orientation; the shared code applies orientation for `from-image`
+  or a vertical flip for `flipY`, premultiplies alpha when asked, and resamples with nearest
+  sampling for `low` and bilinear for `medium` and `high`. Tests decode PNG, WebP and JPEG
+  fixtures, including an EXIF-rotated JPEG, 8-bit grayscale, 16-bit RGB, a Display P3 profile, a
+  tiny huge-dimension PNG and concurrent decodes through the hook; the Android smoke app decodes
+  the same kinds on an emulator.
+- Workers: `startWorker`, `postToWorker` and `terminateWorker` in the main context, and
+  `postToMain` and `setWorkerMessageHandler` in a worker context. A worker loads `worker.js` in a
+  JavaScriptCore group of its own with its worker name and start options. The worker hooks take a
+  plain value and an optional `ArrayBuffer` transfer list; the TypeScript worker shim maps the
+  browser `postMessage(message, { transfer })` and `postMessage(message, transferArray)` forms
+  onto them. Messages copy structured-clone values and move transferred `ArrayBuffer`s. The copied
+  values include cycles, arrays and their extra enumerable properties, plain objects, dates,
+  regular expressions, maps, sets, errors with their name, message, stack and cause, boxed Number,
+  String, Boolean and BigInt objects, `ArrayBuffer`s, typed arrays and `DataView`s. Symbol values,
+  boxed Symbols, functions, Promises and weak collections throw an `Error`. As in structured
+  clone, other own properties of an Error are not copied. The host's helpers keep copies of the
+  built-in constructors and methods they use, so a script that replaces a global such as
+  `Object.keys` or `Promise.resolve` does not break them.
+- Broadcast channels: `broadcastOpen(name, onMessage)` returns a channel id, `broadcastPost(id,
+  data)` sends a structured clone, and `broadcastClose(id)` closes a channel. The hooks work in
+  the main and worker contexts. The host serializes once, then deserializes a fresh copy on each
+  receiving context's event loop and skips the sending channel. Closing a channel or stopping its
+  context removes the callback.
+- Decoders: `meshoptDecode(source, count, stride, mode, filter?)` returns the decoded bytes as an
+  `ArrayBuffer`; `filter` defaults to `NONE`. `meshoptSimplify(indices, positions,
+  positionsStride, attributes, attributesStride, weights, lock, targetIndexCount, targetError,
+  options)` returns `{indices, error}`, with the indices as an `ArrayBuffer` and the error as a
+  number; strides are in floats and the option bits are meshoptimizer's simplifier flags.
+  `meshoptCacheOrder(indices)` returns the cache-ordered indices as an `ArrayBuffer`.
+  `meshoptBuildMeshlets(indices, positions, positionsStride, maxVertices, minTriangles,
+  maxTriangles, coneWeight, splitFactor)` returns `{meshlets, vertices, triangles}`, each an
+  `ArrayBuffer`, holding the raw optimized meshlet records, vertices and triangle corners.
+  `ktx2Transcode(file, options)` takes `{format, levels?, layers?, maxSize?}`, where `format` is
+  the transcoder's name such as `cTFBC7_RGBA`, and returns the transcoded texels as an
+  `ArrayBuffer`; zero levels or layers select all that the file holds, and the other limits are
+  256 layers and 256 MiB. `heapBytes()` returns 0 because native decoder calls keep no heap
+  between calls. Every decoder hook takes an `ArrayBuffer` or any view, copies its inputs so they
+  stay detachable, and throws an `Error` for malformed data or a `TypeError` for a wrong argument
+  type; numeric arguments must be JavaScript numbers. The hooks run on the calling context's
+  thread and are installed in the main and worker contexts.
+
+The headless host uses ImageIO and CoreGraphics by default, and a test may install its own decoder
+through the headless options. Section 6 lists the Android services. The host calls every `Platform` method from its own
+threads, so platform implementations must make them safe for concurrent calls; `platform.h` gives
+the contract.
+
+### The WebGPU binding
+
+The shared host supplies WebGPU objects over Dawn. `native/host/webgpu/webgpu_bridge.{h,cpp}`
+holds the Dawn instance, the platform surface and reference-counted wrappers for adapters, devices,
+buffers, textures, texture views, shader modules, bind group layouts, pipeline layouts, samplers,
+bind groups, render pipelines, compute pipelines, command encoders, command buffers and render and
+compute pass encoders. It holds no JavaScriptCore call. `native/host/webgpu/webgpu_js.{h,cpp}`
+maps those wrappers to JavaScriptCore classes, parses descriptors, creates deferred promises and
+posts asynchronous completions back to the host event loop. `Platform::CreateDawnSurface` is the
+surface seam: `AndroidPlatform` builds a Dawn surface from its `ANativeWindow`, and the headless
+macOS platform returns null, so the host requests an offscreen Metal adapter and device with no
+window. The host event loop polls `wgpuInstanceProcessEvents` every 4 ms. WebGPU asynchronous
+callbacks request `WGPUCallbackMode_AllowProcessEvents`, so their Dawn calls and bridge state
+changes run on the JavaScript thread, and no separate pump thread runs. Main cleanup releases the
+Dawn surface and instance on the event-loop thread.
+
+The engine's WebGPU calls are:
+
+- `navigator.gpu`: `requestAdapter` (feature level and power preference) and
+  `getPreferredCanvasFormat`; the probe also reads `wgslLanguageFeatures`.
+- An adapter: `info`, `features` as a set, `limits`, and `requestDevice` with `requiredFeatures`
+  and `requiredLimits`.
+- A device: `features`, `limits`, `queue`, `lost`, `onuncapturederror`; `createBuffer`,
+  `createTexture`, `createShaderModule`, `createBindGroupLayout`, `createPipelineLayout`,
+  `createBindGroup`, `createSampler`, `createRenderPipeline`, `createRenderPipelineAsync`,
+  `createComputePipeline`, `createComputePipelineAsync`, `createCommandEncoder`, `createQuerySet`,
+  `pushErrorScope`, `popErrorScope` and `destroy`.
+- The queue: `submit`, `writeBuffer`, `writeTexture`, `copyExternalImageToTexture` and
+  `onSubmittedWorkDone`.
+- Buffers, textures and views: mapping, mapped ranges, views and destroy.
+- Shaders and pipelines: WGSL modules, render and compute pipelines, async builds and their
+  rejection as `GPUPipelineError` with `validation` or `internal` reason, and
+  `getBindGroupLayout`.
+- Command encoding: render and compute passes, copy and clear commands, timestamp writes and query
+  resolution, draws and dispatches with their state, and command buffer submission.
+- A canvas: `getContext('webgpu')`, `configure`, `unconfigure` and `getCurrentTexture`.
+- Constants: `GPUBufferUsage`, `GPUTextureUsage`, `GPUShaderStage` and `GPUMapMode`.
+
+The A0 recorded trace uses a subset of that surface: create buffers, textures, samplers, shader
+modules, bind group layouts, pipeline layouts, bind groups, render and compute pipelines, query
+sets and command encoders; write and copy buffers and textures; record render and compute passes
+with pipelines, bind groups, vertex and index buffers, draws, dispatches and indirect draws; resolve
+and write timestamps; submit; wait for queue work; and map readback.
+
+The binding installs `globalThis.__null3dHost.gpu` and sets `navigator.gpu` on an existing
+navigator object, or creates a minimal navigator with `gpu` when none exists. It implements:
+
+- `requestAdapter` and `getPreferredCanvasFormat` (which returns `rgba8unorm` for the platform's
+  RGBA8 surface).
+- Adapter `features`, `limits`, `info` and `requestDevice`; device `features`, `limits`, `queue`,
+  `lost`, `onuncapturederror`, `createBuffer`, `createTexture`, `createShaderModule`,
+  `createBindGroupLayout`, `createPipelineLayout`, `createSampler`, `createBindGroup`,
+  `createRenderPipeline`, `createRenderPipelineAsync`, `createComputePipeline`,
+  `createComputePipelineAsync`, `createCommandEncoder`, `pushErrorScope`, `popErrorScope` and
+  `destroy`.
+- `queue.writeBuffer`, `queue.writeTexture`, `queue.copyExternalImageToTexture`,
+  `queue.onSubmittedWorkDone` and `queue.submit`; buffer `mapAsync`, `getMappedRange`, `unmap` and
+  `destroy`; texture `createView` and `destroy`; query sets through `device.createQuerySet` and
+  `querySet.destroy`. `copyExternalImageToTexture` reads decoded bitmap objects with RGBA or BGRA
+  bytes, source and destination origins, mip level, copy size and optional vertical flip, and
+  converts channel order for RGBA8 and BGRA8 destination textures. It reads a typed-array view with
+  its byte offset and reads the source bytes only after all source and destination fields, so a
+  getter cannot leave a stale pointer. It reads only the requested source rows and copies decoded
+  bytes unchanged: destination `premultipliedAlpha` and `colorSpace` conversions are not applied,
+  so callers prepare premultiplied or converted pixels first.
+  `onSubmittedWorkDone` resolves through the event loop after the queue work completes and rejects
+  when the queue work is cancelled or the device is destroyed before it completes.
+- Bind group layouts with buffer, sampler, texture and storage texture entries, whose omitted
+  fields take the WebGPU defaults and explicit null enum values are rejected; pipeline layouts from
+  layout objects; samplers; bind groups with buffer ranges, samplers, texture views and dynamic
+  offsets, given as an array, typed array or array-like, including the start and length form of
+  `setBindGroup`. Dynamic offset lengths and ranges are bounded before allocation.
+- Query sets accept timestamp and occlusion types, reject timestamp queries without the
+  `timestamp-query` feature, and destroyed query sets reject later timestamp writes and resolves.
+  Timestamp writes need a beginning or ending index, and query resolves accept timestamp and
+  occlusion query sets and check range, destination usage, alignment, bounds and device.
+- Render pipelines with automatic or object layout, pipeline constants, vertex buffer layouts and
+  attributes, blend state per target, depth stencil state, primitive topology, strip index format,
+  unclipped depth, front face, cull mode, depth bias, stencil faces and masks, and multisample
+  count, mask and alpha-to-coverage. Compute pipelines with automatic or object layout, entry point
+  and constants. `getBindGroupLayout` on render and compute pipelines.
+- Command encoders with render passes (color and depth stencil attachments, load and store
+  operations, clear values, resolve targets, depth slices and timestamp writes) and compute passes
+  with timestamp writes. Render passes set pipelines, bind groups, vertex and index buffers,
+  viewport, scissor, blend constant and stencil reference, and record draws, indexed draws and
+  indirect draws. Compute passes set pipelines and bind groups and record dispatches, including
+  indirect dispatches. Encoders copy buffers and textures, clear buffers, resolve query sets into
+  buffers and finish command buffers for queue submission.
+- Error scopes for validation, out-of-memory and internal errors. `popErrorScope` resolves with
+  null when the scope is clean and with the matching GPU error object otherwise. The
+  `GPUValidationError`, `GPUOutOfMemoryError`, `GPUInternalError`, `GPUPipelineError`,
+  `GPUDeviceLostInfo` and `GPUUncapturedErrorEvent` constructors are installed and their objects
+  pass `instanceof`.
+- Device features report the requested features plus the defaults for the adapter's feature level
+  and feature dependencies, not every adapter feature. Requests default to the core feature level;
+  an unknown feature level resolves with no adapter, and a known feature the adapter lacks rejects
+  with a `TypeError`. The adapter and device limits include the four compatibility per-stage
+  storage limits, and `requiredLimits` parses them.
+- Asynchronous adapter, device, mapping, pipeline and error-scope results as promises on the host
+  event loop; `device.lost` and `uncaptured error` events.
+- `__null3dHost.createCanvasContext()` returns one canvas context object per platform surface;
+  repeated calls return the same object. It exposes `resize(width, height)`, `configure`,
+  `unconfigure`, `getCurrentTexture` and `getConfiguration`. The context starts at 300 x 150; the
+  TypeScript canvas wrapper calls `resize` when its width or height changes, exposes the `canvas`
+  property itself, and calls `configure` with `format`, `alphaMode`, `usage` and `viewFormats`.
+  C++ does not install global canvas classes. Configure and resize validate before changing state
+  and keep the previous valid configuration on failure; a successful configure installs the
+  supported `viewFormats`, accepts `colorSpace: 'srgb'` and rejects unsupported colour spaces and
+  `toneMapping`. It uses the platform surface's inherited alpha mode when that is the only mode
+  Dawn offers and rejects other alpha mode mismatches. The context returns the same `GPUTexture` object until presentation, configure,
+  resize or unconfigure expires it. Configure accepts any non-empty texture usage, including
+  usages without `RENDER_ATTACHMENT`. On Android it configures the Dawn surface over the native
+  window; on the windowless macOS host, and while the platform is paused, it owns an offscreen
+  texture of the configured size and format. Queue submission presents an acquired surface texture
+  through `wgpuSurfacePresent`; the windowless host and a paused canvas have no surface to present
+  and expire the offscreen current texture. The platform surface generation changes on pause,
+  release and window replacement; the bridge rebuilds a stale Dawn surface and the canvas
+  revalidates its configuration on the next use.
+
+The rest of the list above is open: there are no WGSL language feature entries, `queue.writeTimestamp`,
+`occlusionQuerySet`, render bundles, external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data
+into the host before writing; it applies the WebGPU element units for typed-array offsets, but later
+work should avoid the copy on the upload path. Mapped ranges check alignment, bounds and overlaps;
+`unmap` and `destroy` detach their `ArrayBuffer` views, transferring a mapped range view throws a
+`TypeError`, and a pending map that is unmapped or destroyed rejects with an `AbortError`. A mapped
+write range points at Dawn's memory while it is mapped, so the detached views are the only
+protection after unmap. A read mapping copies its range once when the map completes and its views
+alias that copy, so writes are discarded on unmap as the specification requires. The adapter reports one device
+only, as Dawn consumes an adapter after device creation, so a second `requestDevice` calls
+`requestAdapter` again. The event loop poller calls `wgpuInstanceProcessEvents` every 4 ms; a future
+slice can use Dawn futures to wait instead, and the JavaScript binding installs WebGPU in the main
+context only.
+
+Tests in `tests/native/host.js` cover the adapter and the default feature level, requested device
+features and feature dependencies, compatibility limits, buffer readback, typed-array offsets,
+partial mapped ranges, mapped write and read ranges with detach and abort checks, mapped-at-creation
+staging, texture and view creation, bind group layouts, pipeline layouts, samplers, bind groups,
+render and compute pipelines with constants and full pipeline state, pipeline rejection, command
+encoding for render and compute passes, draws and dispatches, bind group layout defaults and invalid enum values, typed-array,
+array-like and ranged dynamic offsets with bounded lengths, external image copies at mip levels
+with flipY, BGRA and sRGB destinations, a subarray byte offset, a detaching getter and
+overflow-sized dimensions, queue completion after submitted work, timestamp and occlusion query
+sets with timestamp write and resolve validation and destruction, texture upload copies, canvas
+configuration, paused offscreen canvas drawing and readback, transaction and texture identity,
+canvas submission and clear readback, error scopes
+and constructors, uncaptured errors, device loss, broadcast channels across main and worker
+contexts, and the optional device facts. The Android smoke test covers adapter and device creation
+over the Vulkan surface, a buffer readback, a configured canvas texture presented through queue
+submission, an offscreen render pass read back with a texture copy, a paused canvas draw and
+readback without a surface present, and a canvas frame after pause, resume and surface
+replacement. Running the host tests needs a Mac with a Metal adapter;
+the Android smoke test needs a Vulkan device or emulator.
+
+### Draw-list replay
+
+The draw-list format does not change. The web build keeps its TypeScript WebGPU and WebGL2 replay,
+as [D-02](decisions/D-02-replay-language.md) records. Native hosts move the per-frame WebGPU replay
+and resource ownership into Rust:
+
+- `crates/null3d-replay` is a native-only crate with the op decoder and operand validator, pass
+  state machine, bundle slices, skip flags, counters, bind-group texture epochs and engine-memory
+  checks. It holds no Dawn or JavaScriptCore calls and calls a `ReplayBridge` trait for each GPU
+  operation.
+- A C++ `ReplaySession` beside the Dawn bridge implements that trait through a thin C ABI. It keeps
+  the draw-list id tables of WebGPU objects and the open encoder or pass, and shares objects with the
+  existing JavaScript wrappers through their C++ owners.
+- Pipeline construction, custom and joined shaders, and the environment, probe and texture
+  generator bodies stay in TypeScript behind synchronous callbacks. Measurements decide whether
+  they move into Rust later. The TypeScript adapter loads only when the native host advertises the
+  replay hook, and a switch keeps the TypeScript backend for parity runs and rollback.
+- Web replay code, browser workarounds and the web start and glTF-worker size budgets stay
+  unchanged.
+
+The first work item covers the Rust crate and its tests against recorded draw lists. Later items
+add the C++ session and C ABI, the host hook and lazy TypeScript adapter, then timers, readbacks,
+capture and counters. A measurement of replay CPU and frame time on a phone decides whether
+pipeline and generator bodies need to move as well.
+
+
+## 8. Tests and devices
+
+| Where | What it judges | What it cannot judge |
+| --- | --- | --- |
+| Emulator with the computer's GPU (`-gpu host`) | Each change: pictures against the web build, input, rotation, pause and resume | Phone speed and phone drivers |
+| Emulator with SwiftShader | Small sketches in CI, where no GPU exists, from A1 | Creek at its full size, and speed of any kind |
+| macOS in CI | From A1: the shared host and the core build and draw with no Android code | The Android layer |
+| BrowserStack App Automate | Real phones: drivers, frame rate, start time and long runs | Figures that need a known heat state |
+
+Real-device runs use BrowserStack. Automate, its browser product, runs no native app, so the runs go
+through App Automate. `bench/native-h2/runner/` already uploads an app, runs it and reads the device
+log. The production runner starts from it, and reads one result format from every app.
+
+| Device | Graphics chip | When |
+| --- | --- | --- |
+| Galaxy S24 | Xclipse 940 | Every milestone |
+| Pixel 9 | Mali | Every milestone |
+| Galaxy S25 | Adreno | Every milestone from A2 |
+| Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start, A5 for the full set, as the oldest supported system. Record which chip the phone has |
+| Pixel 10 | PowerVR | A5, as a wider check |
+| Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
+
+A cloud phone can be warm or shared. A speed figure counts only when the checks in
+[Native H2 benchmarks](native-h2-bench.md#result-checks) pass, and a milestone needs the same result
+from two sessions. Run one session at a time, and keep each short.
+
+### What CI draws
+
+CI has no GPU, so its emulator draws with SwiftShader, on the processor. One trial frame of Creek at
+Low and 960 x 540 waited about 174 seconds for SwiftShader on a development computer. That figure is
+one run, and it is far too slow for a job on every pull request. The work is therefore split:
+
+- **On each pull request**, the job draws a small sketch of its own at 320 x 180. The sketch has one
+  compressed glTF model with KTX2 textures, a light with a shadow and one effect. So it passes
+  through the loader, both A1 decoders, the helper thread and several render passes. The whole job
+  may take 10 minutes, and the drawing one of them. When it takes longer, make the sketch smaller.
+- **Before a change to the host or the core merges**, its author draws full Creek on the emulator
+  with `-gpu host`, and gives the result in the pull request.
+- **At each milestone**, full Creek draws on the phones of the table above.
+
+Each shared sketch joins the CI job only when SwiftShader draws it within one minute. The others keep
+the second and third kind of run.
+
+### When a picture counts
+
+State the test before the run: one commit, one address, the preset, the hold time, the picture size,
+the draw path and the limits, with the governor off. The reference is a picture from a browser that
+runs no recorder. Two GPUs round fine detail in different ways, so a native picture is compared only
+with a reference from the same GPU:
+
+| Native picture | Reference |
+| --- | --- |
+| Emulator with `-gpu host` | Chrome on the same computer |
+| Emulator with SwiftShader | Chrome with SwiftShader, at the same preset |
+| Pixel 9, Galaxy S25, Pixel 10, Galaxy Tab A9 Plus | Chrome on the same phone model, on WebGPU |
+| Galaxy S24, Galaxy S20 with Android 10 | None from a browser, so the rule below applies |
+
+The limits are those of the repository's image tests on one machine: at most 0.1% of pixels differ,
+at a color threshold of 0.1, and the mean difference is at most one level of 255. Creek shows why
+other GPUs need their own references. Linux Firefox on a software GPU differs from a Mac in 0.566% of
+its pixels, past even the 0.5% limit for other devices.
+
+### A phone with no reference
+
+Chrome offers [no WebGPU adapter](tested-devices.md) on the Galaxy S24, and it has only
+[WebGL2 on Android 10](devices.md#what-each-gpu-path-needs). A picture from WebGL2 is another GPU
+path, so it is no reference. These phones are judged by how far two other GPUs already differ:
+
+1. Draw the same frame on the emulator with `-gpu host` and on the Pixel 9. Each must first pass
+   against its own reference.
+2. Cut both pictures into tiles of 32 x 32 pixels. In each tile, measure the share of pixels that
+   differ and the mean difference. Measure both for the whole picture as well.
+3. Each tile's limits are 1.5 times that tile's own figures, because a third GPU can lie further from
+   the Pixel 9 than the emulator does. The whole picture's limits follow the same rule. A tile's
+   limit is never below 1% of pixels and one level, and the picture's never below the one-machine
+   limits. Keep the limits in a file before the phone runs.
+4. Check that the limits still refuse every wrong picture in the list below. If one passes, choose a
+   frame where the two GPUs agree better.
+5. Compare the phone's picture with the Pixel 9's under those limits. A person who did not build the
+   change then looks at both pictures.
+
+A picture that passes all five becomes the phone's reference for that frame. Every new demo and every
+intended change of the picture starts again from step 1. No limit has a number yet, because no
+correct picture from a Pixel 9 exists to measure.
+
+Each tile needs its own limits because foliage and water differ most between GPUs. One limit for all
+tiles comes from the noisiest one, and then a calm tile can lose an object. A test on three Creek
+pictures from two renderers shows it. They were 320 pixels wide, and square patches were erased where
+the change was clear:
+
+| Erased patch | One limit for all tiles passes | A limit for each tile passes |
+| --- | ---: | ---: |
+| 8 x 8 | 88 of 89 | 23 of 89 |
+| 16 x 16 | 49 of 111 | 4 of 111 |
+| 24 x 24 | 14 of 130 | 0 of 130 |
+
+The rule still misses some faults. About one in four missing objects of 8 x 8 pixels passes, and most
+smaller ones do. So does a larger object in a tile where the two GPUs already differ much, and a
+brightness error of one level. The person in step 5 is the only check for these. The test used no
+phone, so repeat it on the first Pixel 9 picture.
+
+### Prove that the check can fail
+
+A comparison counts only when it can fail. With each result, show that the same script refuses:
+
+- a solid black picture, and black compared with black;
+- the frame without its smallest visible draw;
+- red and blue swapped, and a shift of one pixel;
+- the frame one step later.
+
+To find that draw, replay the frame without each draw in turn, and take the smallest change that a
+person can see. Name the draw in the result, with the number of pixels that it changes. The check is
+proved for a fault of that size, and not for a smaller one.
+
+Add one invalid GPU call as well: the count of validation errors must then be above zero. The spikes
+show the need. Their picture check passed on three devices, and the picture was solid black.
+
+### When a frame rate counts
+
+The governor, a lower preset or a smaller picture can each raise a frame rate. Pin all of them, the
+draw path (`?direct=off`) and the camera's time, and record them beside each figure. Choose a preset
+that draws below the display's rate, because the display's rate hides every difference above it.
+
+Frame time here is the measured time divided by the frames drawn. The median interval will not do,
+because it moves in whole steps of the display's refresh. Compare the builds this way:
+
+1. Run the web and native builds in turns on the same phone model, for seven pairs of 60 seconds.
+   Swap the order in each pair, so that the warmer phone does not always meet the same build.
+2. Divide the native frame time by the web's in each pair, and take the median of the seven.
+3. The native build passes when that median is 1.05 or less.
+
+The margin comes from two runs of one web build on the Galaxy S25 at Low. Their frame rates differ by
+4.7%, over 5 seconds each ([runs](../bench/native-h2/fps/gpu/README.md)). When the ratios of the
+pairs have a standard deviation of 5%, two equal builds pass about 98 times in 100. A build that is
+10% slower then fails about 98 times in 100. A smaller slowdown can pass, so report the median as
+well as the verdict.
+
+Two runs are little evidence for that 5%. So each phone first runs seven pairs of the web build
+against itself. At a standard deviation of 10%, both rates fall to 86 in 100, and it takes about 21
+pairs to bring them back to 97. So a phone whose own figure is above 5% needs more pairs or longer
+runs, and the margin stays.
+
+The Galaxy S24 has only WebGL2 in Chrome, so its web figure is another GPU path. Report it,
+and do not use it to pass A2.
+
+### When sound counts
+
+Sound has no picture, so it has three checks of its own:
+
+- **The Rust code.** A test sends one scripted scene through the WebAssembly module and the native
+  one. Every gain, place, pitch and cutoff must be equal bit for bit, because both builds run the
+  same arithmetic.
+- **The mixed sound.** Chrome renders the same scene to a file through an offline audio context, and
+  the native mixer renders it with no device. In each block of 20 ms, the level of each channel must
+  agree within 1 dB wherever the sound is above -60 dB. One decibel is about the smallest change that
+  a listener hears. A missing voice, swapped channels and a sound 100 ms late must each fail. Test
+  both panning modes. Chrome's HRTF mode uses its own ear measurements, and its limiter has its own
+  curve, so the native mixer must copy both to pass.
+- **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
+  are not silent, with no underrun after the first second. A person listens to it on one phone.
+
+## 9. Milestones
+
+| Milestone | Deliverable | Done when |
+| --- | --- | --- |
+| A0 | The recorded replay: an Android app draws one Creek frame that a browser recorded | Each phone meets the recording's list of needs. The picture passes section 8 on the emulator, the Pixel 9 and the Galaxy S24. Every recorded call runs, none is skipped or repaired, and no validation error appears |
+| A1 | The base, then the live engine's frame: the seam, `null3d-native`, the host interface, the shared C++ host, the memory bridge, the native build of one sketch, and the parts that load Creek | The parity test of section 4 passes. The live engine draws A0's frame in an Android app, and it passes section 8 on the same devices. On the Galaxy S20 with Android 10, the app starts and draws the CI job's small sketch, which passes section 8. The web build's pictures and speed hold. CI runs the emulator job and the macOS job |
+| A2 | An interactive Creek | Touch, assets, rotation, pause and resume work. On the Pixel 9 and the Galaxy S25, the median ratio of native to web frame time is 1.05 or less, by the rules of section 8 |
+| A3 | Sound, and the other parts that were WebAssembly | Terrain, wind, splats, Draco and the mesh level modules run on the phones, and their demos' pictures pass section 8. Sound passes its three checks there. The choice for other packages is recorded, and the physics guide's example runs |
+| A4 | One project, two builds, with the finished commands | The three templates and the shared sketches build for the web and Android from one source, with the commands above. Each runs on a phone, its picture passes section 8, and the game template shows its score |
+| A5 | Release | The library is published, the docs and skills cover it, CI runs each shared sketch that fits its time limit, the others pass on the emulator with a GPU, and the device table passes |
+
+A0 and A1 answer two questions. A0 asks whether Dawn and a phone's driver draw a real Creek frame
+from a list of calls. It uses no live engine, no native core and no loader, so a pass says nothing
+about them. The live frame at the end of A1 does.
+
+A0's recording comes from Chrome on a Mac, and the engine chose its GPU features and formats for that
+computer. A phone that lacks one cannot run the recording. So the recording carries a list of what it
+needs:
+
+- the features that the page asked its GPU for, such as `shader-f16` and `rg11b10ufloat-renderable`;
+- the limits that it asked for, and the largest buffer, binding and texture that the frame uses;
+- the texture formats of the frame, such as ASTC, ETC2 or BC;
+- the draw path, which is the indirect one. Chrome always takes it, and `?direct=off` pins it.
+
+The replay app first prints what each phone's GPU offers and compares it with the list. When a phone
+lacks something, make one new recording that every device can run, with its choices pinned, and use
+the same choices in the reference page. The app never changes a call to suit a phone.
+
+A1's work has this order, because each step needs the one before:
+
+1. Pick the JavaScript engine build, and repeat the spikes' JIT, memory and speed runs on it.
+2. Build the seam and the memory bridge of sections 4 and 5.
+3. Build the host interface, with the browser calls that the table in section 2.3 marks A1.
+4. Build the Vite plugin's native target of section 2.2, as far as Creek needs it: one script for the
+   sketch, one for the helper thread, the asset paths, the start options and the native modules. A
+   script in the repository runs it. The commands for developers stay in A4.
+5. List the WebAssembly files that the Creek page loads, and build each one that the frame needs. The
+   meshopt and Basis decoders are two of them, because Creek's models use both. Add image decoding
+   and the helper thread for the glTF worker's work.
+6. Draw the live engine's frame.
+
+No spike has drawn a correct frame. They ran the recorded commands with no validation error, and the
+picture that they read back is solid black or empty. Their workload was also not a full Creek frame.
+
+Later platforms start from A1. iOS adds its surface, clock, files, input, audio and packaging. Its
+host must not report Safari's user agent, or the engine times the two draw paths and may change path.
+A desktop host adds a window, a mouse and a keyboard.
+
+## 10. Decisions to make
+
+| Decision | Needed by |
+| --- | --- |
+| Which JavaScriptCore build the app ships | A1, before any other step |
+| How the ABI's declarative source looks, and what generates from it | A1 |
+| A helper thread or inline work for the web build's workers | A1 |
+| Native UI components and the HTML UI path: messages, label binding and touch ownership | A2 |
+| How a developer's WebAssembly packages run | A3 |
+| `OffscreenCanvas` drawing in a sketch | A3 |
+| The final names of the commands, and who owns which file in `android/` | A4 |
+| The download size that an app may add, and which Dawn parts to drop | A5 |
+
+## 11. Risks
+
+- **A correct full frame.** No spike has shown one: the only picture they agree on is solid black. A0
+  comes first for that reason.
+- **The JavaScript engine.** The build that the spikes measured fails Google Play's page size rule,
+  and the aligned build is not measured yet.
+- **The seam drifts.** The engine's exports change often. Generation and the parity test hold both
+  sides together.
+- **Memory.** Growth, moved arrays and old buffers are the hardest part. The rules in section 5 are
+  the contract.
+- **The web build gets slower or larger.** The host interface adds a layer under hot code. The
+  benchmarks and the size check judge every change to it.
+- **GPU cost.** The native build should do the same GPU work, and so hold the web frame rate without
+  raising it. No native run has shown that yet, and A2 measures it. Work on that cost is separate.
+- **Drivers.** The faults in [Driver bug reports](driver-bugs.md) can reach native code too. Keep
+  their workarounds until a device run shows that one is not needed.
+- **App size.** Dawn is about 16 MB and JavaScriptCore 10 or 20 MB by its build, for each
+  processor type and before compression. A0 records the size of the app.
+- **Licences.** Dawn, JavaScriptCore and the bundled shaders need their notices in every app.

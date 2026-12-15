@@ -1,8 +1,11 @@
 # D-02: Replay loop in WebAssembly or TypeScript
 
-Status: decided. The replay loop stays in TypeScript, and the WebAssembly loop is kept only as a patch outside the repository. Task: M0-D3.
+Status: decided for the web. Native hosts replay draw lists in Rust over the shared Dawn bridge,
+as the [amendment](#amendment-native-hosts) records. The WebAssembly loop is kept only as a patch
+outside the repository. Task: M0-D3.
 
-Summary: Keep the replay loop in TypeScript, the faster of the two on the S24+ in every scene.
+Summary: Keep the replay loop in TypeScript on the web, the faster of the two on the S24+ in every
+scene. On native hosts, run the replay loop in Rust.
 
 ## Question
 
@@ -60,3 +63,21 @@ Keep the replay loop in TypeScript. On the S24+ WebGL2 path it is the faster of 
 - The repository keeps two parts of the experiment, which any comparison on a phone needs. These are the device runner's `--pages` and `--scenes` options, and the GPU interface of each benchmark page kind.
 - The profile (`bun run bench:profile`) shows where the TypeScript loop's own time goes on the S24+: the replay switch, starting and ending the render pass, and bind group setup. They are the places to look when the WebGL2 path's render thread needs to get faster. Among the browser calls, the MSAA resolve (`blitFramebuffer`, `invalidateFramebuffer`, `bindFramebuffer`) takes about a quarter of S1-static's replay.
 - The architecture page says that the render worker replays draw lists, without naming the language.
+
+## Amendment: native hosts
+
+The decision above covers the browser's WebGPU and WebGL2 paths. Native hosts have no browser
+binding to call from JavaScriptCore, so their per-frame WebGPU draw-list replay runs in Rust in
+`crates/null3d-replay`. That crate decodes the unchanged draw-list format, owns the pass state,
+bundles, counters, bind-group texture epochs and engine-memory checks, and calls a `ReplayBridge`
+trait for each GPU operation.
+
+A C++ session beside the shared Dawn bridge implements the bridge through a thin C ABI. It owns the
+Dawn objects and the open encoder or pass, and shares objects with the existing JavaScript wrappers.
+Pipeline construction, shader selection and the texture generator bodies stay in TypeScript behind
+synchronous callbacks. Measurements decide whether they move into Rust later.
+
+The web build keeps its TypeScript replay loop and browser workarounds. The native adapter loads
+only when the host advertises the replay hook, and a switch keeps the TypeScript backend for parity
+runs and rollback. The web start and glTF-worker size budgets do not change. The boundary and its
+work items are in [the native port plan](../native-port.md).

@@ -1,0 +1,240 @@
+12-14 16:21:31.283 I/ll3d.creekframe( 7673): Late-enabling -Xcheck:jni
+12-14 16:21:31.296 I/ll3d.creekframe( 7673): Using CollectorTypeCMC GC.
+12-14 16:21:31.300 D/nativeloader( 7673): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-14 16:21:31.302 D/ActivityThread( 7673): setConscryptValidator
+12-14 16:21:31.302 D/ActivityThread( 7673): setConscryptValidator - put
+12-14 16:21:31.315 D/nativeloader( 7673): Configuring clns-9 for other apk /data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/lib/arm64:/data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.creekframe
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673): Currently set values for:
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673):   angle_gl_driver_selection_pkgs=[]
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673):   angle_gl_driver_selection_values=[]
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673): dev.null3d.creekframe is not listed in per-application setting
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673): ANGLE allowlist from config: 
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673): dev.null3d.creekframe is not listed in ANGLE allowlist or settings, returning default
+12-14 16:21:31.320 V/GraphicsEnvironment( 7673): App is not on the allowlist for updatable production driver.
+12-14 16:21:31.345 D/ActivityThread( 7673): dev.null3d.creekframe will use render engine as VK
+12-14 16:21:31.345 D/HWUI    ( 7673): HWUI - treat SMPTE_170M as sRGB
+12-14 16:21:31.347 I/DisplayManager( 7673): Choreographer implicitly registered for the refresh rate.
+12-14 16:21:31.348 D/HWUI    ( 7673): CacheManager constructor. deviceInfo=(1080, 1920)
+12-14 16:21:31.349 D/vulkan  ( 7673): searching for layers in '/data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/lib/arm64'
+12-14 16:21:31.350 D/vulkan  ( 7673): searching for layers in '/data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/base.apk!/lib/arm64-v8a'
+12-14 16:21:31.350 V/XGL     ( 7673): ----------------------------------------------------------------------
+12-14 16:21:31.350 V/XGL     ( 7673): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-14 16:21:31.350 V/XGL     ( 7673): SUMD version revision number   = 1fc295b0d2
+12-14 16:21:31.350 V/XGL     ( 7673): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-14 16:21:31.350 V/XGL     ( 7673): ----------------------------------------------------------------------
+12-14 16:21:31.350 V/XGL     ( 7673): Entering: Create
+12-14 16:21:31.353 D/nativeloader( 7673): Load /data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/base.apk!/lib/arm64-v8a/libcreekframe.so using class loader ns clns-9 (caller=/data/app/~~nzCQnZWIyYojy0g-wV2Rgg==/dev.null3d.creekframe-WjBLolUBfkkq9qkiY1xoBQ==/base.apk!classes2.dex): ok
+12-14 16:21:31.356 E/ashmem  ( 7673): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-14 16:21:31.362 D/CompatChangeReporter( 7673): Compat change id reported: 377864165; UID 10386; state: ENABLED
+12-14 16:21:31.363 V/XGL     ( 7673): Exiting: Create
+12-14 16:21:31.363 D/DesktopModeFlags( 7673): Toggle override initialized to: OVERRIDE_UNSET
+12-14 16:21:31.364 I/DecorView( 7673): setWindowBackground: isPopOver=false color=ff303030 d=android.graphics.drawable.ColorDrawable@946ff72
+12-14 16:21:31.371 D/ViewRootImpl( 7673): desktopMode is false
+12-14 16:21:31.371 I/ViewRootImpl( 7673): dVRR is disabled
+12-14 16:21:31.372 D/HardwareRenderer( 7673): onDisplayChanged. displayId=0 current wxh=2340x1080 mLargest wxh=0x0
+12-14 16:21:31.372 D/HardwareRenderer( 7673): Set largestWidth and largestHeight as logical resolution. (2340x1080)
+12-14 16:21:31.372 D/HWUI    ( 7673): setMaxSurfaceArea requested wxh=(2340,1080) requestedSurfaceArea(2527200) mMaxSurfaceArea(2073600)
+12-14 16:21:31.372 D/NativeCustomFrequencyManager( 7673): [NativeCFMS] BpCustomFrequencyManager::BpCustomFrequencyManager()
+12-14 16:21:31.374 I/ll3d.creekframe( 7673): [HIDL_FETCH_IMapper] android.hardware.graphics.mapper@4.0: Loaded Mapper successfully.
+12-14 16:21:31.374 D/InsetsController( 7673): Setting requestedVisibleTypes to -14 (was -9)
+12-14 16:21:31.374 I/InsetsController( 7673): setRequestedVisibleTypes: visible=false, mask=statusBars captionBar, host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.InsetsController.controlAnimationUnchecked:1604 android.view.InsetsController.applyAnimation:2416 android.view.InsetsController.applyAnimation:2343 android.view.InsetsController.hide:1540 android.view.InsetsController.hide:1450 android.view.ViewRootImpl.controlInsetsForCompatibility:4170 android.view.ViewRootImpl.setView:1970 android.view.WindowManagerGlobal.addView:604 android.view.WindowManagerImpl.addView:158 android.app.ActivityThread.handleResumeActivity:6395 
+12-14 16:21:31.376 D/InputTransport( 7673): Input channel constructed: '2b4a132', fd=112
+12-14 16:21:31.376 I/InsetsController( 7673): onStateChanged: host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 2340, 1080), mDisplayCutout=DisplayCutout{insets=Rect(91, 0 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 511 - 91, 569), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={1} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(2232, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(2232, 972)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 972)}]}  mRoundedCornerFrame=Rect(0, 0 - 2340, 1080), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(2208, 0 - 2340, 90) rotation=1}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=1 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {d0ff0000 mType=statusBars mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0005 mType=mandatorySystemGestures mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0006 mType=tappableElement mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d6b00001 mType=navigationBars mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {d6b00005 mType=mandatorySystemGestures mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00006 mType=tappableElement mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {7 mType=displayCutout mFrame=[0,0][91,1080] mVisible=true mFlags= mSideHint=LEFT mBoundingRects=null} }
+12-14 16:21:31.377 I/VRI[MainActivity]@441543b( 7673): synced displayState. AttachInfo displayState=2
+12-14 16:21:31.378 I/VRI[MainActivity]@441543b( 7673): setView = com.android.internal.policy.DecorView@ae6f917 IsHRR=false mFlingFrameRateChange=0 TM=true
+12-14 16:21:31.378 I/IDS_TAG ( 7673): Starting IDS observe window
+12-14 16:21:31.378 I/IDS_TAG ( 7673): Getting Shared Preference for android.app.Application@1df2310 uid = 10386
+12-14 16:21:31.379 I/IDS_TAG ( 7673): App android.app.Application@1df2310 has not finished training
+12-14 16:21:31.380 D/HWUI    ( 7673): HWUI - treat SMPTE_170M as sRGB
+12-14 16:21:31.380 I/IDS_TAG ( 7673): Closing IDS observe window
+12-14 16:21:31.380 I/IDS_TAG ( 7673): Getting Shared Preference for android.app.Application@1df2310 uid = 10386
+12-14 16:21:31.381 I/IDS_TAG ( 7673): IDS count updated to 1 for android.app.Application@1df2310
+12-14 16:21:31.382 I/SV[45564491 MainActivity]( 7673): onWindowVisibilityChanged(0) true android.view.SurfaceView{2b7424b V.E...... ......I. 0,0-0,0} of VRI[MainActivity]@441543b
+12-14 16:21:31.382 D/SurfaceView( 7673): 45564491 updateSurface: has no frame
+12-14 16:21:31.386 I/BLASTBufferQueue_Java( 7673): new BLASTBufferQueue, mName= VRI[MainActivity]@441543b mNativeObject= 0xb4000071a19216e0 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3585 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 android.view.Choreographer.doCallbacks:1367 android.view.Choreographer.doFrame:1292 android.view.Choreographer$FrameDisplayEventReceiver.run:1870 
+12-14 16:21:31.387 I/BLASTBufferQueue_Java( 7673): update, w= 2340 h= 1080 mName = VRI[MainActivity]@441543b mNativeObject= 0xb4000071a19216e0 sc.mNativeObject= 0xb4000071c18ab910 format= -3 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3590 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-14 16:21:31.387 I/VRI[MainActivity]@441543b( 7673): Relayout returned: old=(0,0,2340,1080) new=(0,0,2340,1080) relayoutAsync=false req=(2340,1080)0 dur=3 res=0x3 s={true 0xb4000073218cf2b0} ch=true seqId=0
+12-14 16:21:31.388 I/VRI[MainActivity]@441543b( 7673): performConfigurationChange setNightDimText nightDimLevel=0
+12-14 16:21:31.388 D/VRI[MainActivity]@441543b( 7673): mThreadedRenderer.initialize() mSurface={isValid=true 0xb4000073218cf2b0} hwInitialized=true
+12-14 16:21:31.389 D/SurfaceView( 7673): 45564491 updateSurface: has no frame
+12-14 16:21:31.389 I/SV[45564491 MainActivity]( 7673): windowStopped(false) true android.view.SurfaceView{2b7424b V.E...... ......ID 0,0-2340,1080} of VRI[MainActivity]@441543b
+12-14 16:21:31.389 D/SurfaceView( 7673): 45564491 updateSurface: has no frame
+12-14 16:21:31.389 D/VRI[MainActivity]@441543b( 7673): reportNextDraw android.view.ViewRootImpl.performTraversals:5443 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 
+12-14 16:21:31.389 I/SurfaceView( 7673): 45564491 Changes: creating=true format=true size=true visible=true alpha=false hint=true left=true top=true z=false attached=true lifecycleStrategy=false
+12-14 16:21:31.392 I/BLASTBufferQueue_Java( 7673): new BLASTBufferQueue, mName= 2b7424b SurfaceView[dev.null3d.creekframe/dev.null3d.creekframe.MainActivity]@0 mNativeObject= 0xb4000071a19226f0 caller= android.view.SurfaceView.createBlastSurfaceControls:1781 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 android.view.ViewRootImpl.performTraversals:5448 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-14 16:21:31.392 I/BLASTBufferQueue_Java( 7673): update, w= 2340 h= 1080 mName = 2b7424b SurfaceView[dev.null3d.creekframe/dev.null3d.creekframe.MainActivity]@0 mNativeObject= 0xb4000071a19226f0 sc.mNativeObject= 0xb4000071c18ae190 format= 1 caller= android.view.SurfaceView.createBlastSurfaceControls:1782 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 
+12-14 16:21:31.393 I/SurfaceView( 7673): 45564491 Cur surface: Surface(name=null mNativeObject=0)/@0xf23ac9c
+12-14 16:21:31.393 D/SurfaceComposerClient( 7673): setCornerRadius ## 2b7424b SurfaceView[dev.null3d.creekframe/dev.null3d.creekframe.MainActivity]@0#2650 cornerRadius=0.000000
+12-14 16:21:31.393 I/SV[45564491 MainActivity]( 7673): pST: sr = Rect(0, 0 - 2340, 1080) sw = 2340 sh = 1080
+12-14 16:21:31.393 D/SurfaceView( 7673): 45564491 performSurfaceTransaction RenderWorker position = [0, 0, 2340, 1080] surfaceSize = 2340x1080
+12-14 16:21:31.393 I/SV[45564491 MainActivity]( 7673): updateSurface: mVisible = true mSurface.isValid() = true
+12-14 16:21:31.393 I/SV[45564491 MainActivity]( 7673): updateSurface: mSurfaceCreated = false surfaceChanged = true visibleChanged = true
+12-14 16:21:31.393 I/SurfaceView( 7673): 45564491 visibleChanged -- surfaceCreated
+12-14 16:21:31.393 I/SV[45564491 MainActivity]( 7673): surfaceCreated 1 #8 android.view.SurfaceView{2b7424b V.E...... ......ID 0,0-2340,1080}
+12-14 16:21:31.393 I/SurfaceView( 7673): 45564491 surfaceChanged -- format=1 w=2340 h=1080
+12-14 16:21:31.393 I/SV[45564491 MainActivity]( 7673): surfaceChanged (2340,1080) 1 #8 android.view.SurfaceView{2b7424b V.E...... ......ID 0,0-2340,1080}
+12-14 16:21:31.393 I/SurfaceView( 7673): 45564491 surfaceRedrawNeeded
+12-14 16:21:31.393 I/SurfaceView( 7673): 45564491 finishedDrawing
+12-14 16:21:31.393 V/SurfaceView( 7673): Layout: x=0 y=0 w=2340 h=1080, frame=Rect(0, 0 - 2340, 1080)
+12-14 16:21:31.393 D/VRI[MainActivity]@441543b( 7673): Setup new sync=wmsSync-VRI[MainActivity]@441543b#1
+12-14 16:21:31.393 I/VRI[MainActivity]@441543b( 7673): Creating new active sync group VRI[MainActivity]@441543b#2
+12-14 16:21:31.397 D/VRI[MainActivity]@441543b( 7673): registerCallbacksForSync syncBuffer=false
+12-14 16:21:31.399 D/SurfaceView( 7673): 45564491 updateSurfacePosition RenderWorker, frameNr = 1, position = [0, 0, 2340, 1080] surfaceSize = 2340x1080
+12-14 16:21:31.399 I/SV[45564491 MainActivity]( 7673): uSP: rtp = Rect(0, 0 - 2340, 1080) rtsw = 2340 rtsh = 1080
+12-14 16:21:31.399 I/SV[45564491 MainActivity]( 7673): onSSPAndSRT: pl = 0 pt = 0 sx = 1.0 sy = 1.0
+12-14 16:21:31.399 I/SV[45564491 MainActivity]( 7673): aOrMT: VRI[MainActivity]@441543b t = android.view.SurfaceControl$Transaction@3d29821 fN = 1 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 android.graphics.RenderNode$CompositePositionUpdateListener.positionChanged:401 
+12-14 16:21:31.399 I/VRI[MainActivity]@441543b( 7673): mWNT: t=0xb4000071e18dfe50 mBlastBufferQueue=0xb4000071a19216e0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.SurfaceView.applyOrMergeTransaction:1863 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 
+12-14 16:21:31.399 D/VRI[MainActivity]@441543b( 7673): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-14 16:21:31.399 I/VRI[MainActivity]@441543b( 7673): mWNT: t=0xb4000071e18e2310 mBlastBufferQueue=0xb4000071a19216e0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:15441 android.view.ThreadedRenderer$1.onFrameDraw:718 <bottom of call stack> 
+12-14 16:21:31.399 I/VRI[MainActivity]@441543b( 7673): Setting up sync and frameCommitCallback
+12-14 16:21:31.405 I/GSC     ( 7673): SID[0] : 3fbab2d0b9a11634, Kind: 1, time : 1.326 ms
+12-14 16:21:31.408 V/XGL     ( 7673): ----------------------------------------------------------------------
+12-14 16:21:31.408 V/XGL     ( 7673): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-14 16:21:31.408 V/XGL     ( 7673): SUMD version revision number   = 1fc295b0d2
+12-14 16:21:31.408 V/XGL     ( 7673): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-14 16:21:31.408 V/XGL     ( 7673): ----------------------------------------------------------------------
+12-14 16:21:31.408 V/XGL     ( 7673): Entering: Create
+12-14 16:21:31.409 I/GSC     ( 7673): SID[1] : 9fb7104710fc7e74, Kind: 0, time : 4.310 ms
+12-14 16:21:31.411 I/GSC     ( 7673): SID[2] : fe6ff4e467193f9c, Kind: 1, time : 0.788 ms
+12-14 16:21:31.411 V/XGL     ( 7673): Exiting: Create
+12-14 16:21:31.412 I/GSC     ( 7673): SID[3] : 9fb7104710fc7e74, Kind: 0, time : 1.743 ms
+12-14 16:21:31.413 I/BLASTBufferQueue( 7673): [VRI[MainActivity]@441543b#0](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-14 16:21:31.413 I/VRI[MainActivity]@441543b( 7673): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-14 16:21:31.414 D/HWUI    ( 7673): CFMS:: SetUp Pid : 7673    Tid : 7702
+12-14 16:21:31.414 D/VRI[MainActivity]@441543b( 7673): reportDrawFinished seqId=0
+12-14 16:21:31.414 W/Dawn    ( 7673): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 24 to 16 to fit dynamic offset allocation limit.
+12-14 16:21:31.415 I/CREEK   ( 7673): CREEK_ADAPTER {"vendor":"samsung","architecture":"rdna-3","device":"Samsung Xclipse 940","driver":"Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 ","backend":6,"type":2,"features":["rg11b10ufloat-renderable","texture-compression-etc2","texture-compression-astc","shader-f16","timestamp-query","indirect-first-instance"]}
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED feature core-features-and-limits: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED feature texture-compression-astc: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED feature texture-compression-etc2: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED feature rg11b10ufloat-renderable: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED maxStorageBufferBindingSize 134217728, offered 2147483648: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED maxBufferSize 268435456, offered 2147483648: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED maxTextureDimension2D 2048, offered 16384: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED maxTextureArrayLayers 16, offered 8192: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED maxTextureDimension3D 1, offered 8192: yes
+12-14 16:21:31.416 I/CREEK   ( 7673): CREEK_NEED maxUniformBufferBindingSize 16384, offered 2147483648: yes
+12-14 16:21:31.425 I/InsetsController( 7673): onStateChanged: host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 2340, 1080), mDisplayCutout=DisplayCutout{insets=Rect(91, 0 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 511 - 91, 569), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={1} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(2232, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(2232, 972)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 972)}]}  mRoundedCornerFrame=Rect(0, 0 - 2340, 1080), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(2208, 0 - 2340, 90) rotation=1}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=1 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {d0ff0000 mType=statusBars mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0005 mType=mandatorySystemGestures mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0006 mType=tappableElement mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d6b00001 mType=navigationBars mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {d6b00005 mType=mandatorySystemGestures mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00006 mType=tappableElement mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {7 mType=displayCutout mFrame=[0,0][91,1080] mVisible=true mFlags= mSideHint=LEFT mBoundingRects=null} }
+12-14 16:21:31.425 I/InsetsSourceConsumer( 7673): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity
+12-14 16:21:31.426 I/InsetsController( 7673): controlAnimationUncheckedInner: Added types=statusBars, animType=1, host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.InsetsController.controlAnimationUnchecked:1608 android.view.InsetsController.applyAnimation:2416 android.view.InsetsController.applyAnimation:2343 
+12-14 16:21:31.429 I/GSC     ( 7673): SID[4] : c3ab19379cad0dc4, Kind: 1, time : 0.946 ms
+12-14 16:21:31.430 I/GSC     ( 7673): SID[5] : a0f3fac418a87bee, Kind: 0, time : 1.248 ms
+12-14 16:21:31.432 I/InsetsController( 7673): onStateChanged: host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 2340, 1080), mDisplayCutout=DisplayCutout{insets=Rect(91, 0 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 511 - 91, 569), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={1} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(2232, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(2232, 972)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 972)}]}  mRoundedCornerFrame=Rect(0, 0 - 2340, 1080), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(2208, 0 - 2340, 90) rotation=1}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=1 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {d0ff0000 mType=statusBars mFrame=[0,0][2340,90] mVisible=false mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0005 mType=mandatorySystemGestures mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0006 mType=tappableElement mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d6b00001 mType=navigationBars mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {d6b00005 mType=mandatorySystemGestures mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00006 mType=tappableElement mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {7 mType=displayCutout mFrame=[0,0][91,1080] mVisible=true mFlags= mSideHint=LEFT mBoundingRects=null} }
+12-14 16:21:31.433 I/VRI[MainActivity]@441543b( 7673): handleResized, frames=ClientWindowFrames{frame=[0,0][2340,1080] display=[0,0][2340,1080] parentFrame=[0,0][0,0]} displayId=0 dragResizing=false compatScale=1.0 frameChanged=false attachedFrameChanged=false configChanged=false displayChanged=false compatScaleChanged=false dragResizingChanged=false
+12-14 16:21:31.445 I/GSC     ( 7673): SID[6] : 01e054765396c939, Kind: 1, time : 7.455 ms
+12-14 16:21:31.447 I/GSC     ( 7673): SID[7] : d56930ef89c5f109, Kind: 0, time : 2.450 ms
+12-14 16:21:31.452 I/GSC     ( 7673): SID[8] : 8afb25dc88447aab, Kind: 1, time : 1.663 ms
+12-14 16:21:31.454 I/GSC     ( 7673): SID[9] : 3abb914969209ace, Kind: 0, time : 2.313 ms
+12-14 16:21:31.462 D/VRI[MainActivity]@441543b( 7673): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb4000073218cf2b0}
+12-14 16:21:31.462 D/InputMethodManagerUtils( 7673): startInputInner - Id : 0
+12-14 16:21:31.462 I/InputMethodManager( 7673): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-14 16:21:31.465 I/InputMethodManager( 7673): handleMessage: setImeVisibility visible=false
+12-14 16:21:31.465 D/InsetsController( 7673): hide(ime(), fromIme=false)
+12-14 16:21:31.465 I/ImeTracker( 7673): dev.null3d.creekframe:5c4578df: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-14 16:21:31.468 D/InputTransport( 7673): Input channel constructed: 'ClientS', fd=122
+12-14 16:21:31.573 I/GSC     ( 7673): SID[10] : 2c71d15b8e5e88ec, Kind: 1, time : 65.794 ms
+12-14 16:21:31.575 I/GSC     ( 7673): SID[11] : cc477b329866838f, Kind: 0, time : 1.854 ms
+12-14 16:21:31.605 I/GSC     ( 7673): SID[12] : 56183dadaabdd65b, Kind: 1, time : 16.840 ms
+12-14 16:21:31.625 I/GSC     ( 7673): SID[13] : bd4dc44290f40b54, Kind: 1, time : 8.341 ms
+12-14 16:21:31.652 I/GSC     ( 7673): SID[14] : 377a5c76c9cceb13, Kind: 1, time : 13.269 ms
+12-14 16:21:31.670 I/ll3d.creekframe( 7673): Explicit concurrent mark compact GC freed 5586KB AllocSpace bytes, 2(104KB) LOS objects, 92% free, 2116KB/26MB, paused 302us,1.248ms total 12.018ms
+12-14 16:21:31.678 I/GSC     ( 7673): SID[15] : 575cb26fb988496e, Kind: 1, time : 14.086 ms
+12-14 16:21:31.697 I/ll3d.creekframe( 7673): Compiler allocated 5101KB to compile void android.view.ViewRootImpl.performTraversals()
+12-14 16:21:31.747 I/GSC     ( 7673): SID[16] : 3afdafc68c4bfb19, Kind: 1, time : 57.702 ms
+12-14 16:21:31.767 I/GSC     ( 7673): SID[17] : ca298c5facb20344, Kind: 1, time : 7.825 ms
+12-14 16:21:31.775 I/GSC     ( 7673): SID[18] : 23e26312efef6346, Kind: 1, time : 1.846 ms
+12-14 16:21:31.777 I/GSC     ( 7673): SID[19] : ea83f27e80c868fc, Kind: 0, time : 1.708 ms
+12-14 16:21:31.783 I/GSC     ( 7673): SID[20] : a2a3dfd50f24da99, Kind: 1, time : 1.819 ms
+12-14 16:21:31.803 I/GSC     ( 7673): SID[21] : 37d15d52075917eb, Kind: 1, time : 13.969 ms
+12-14 16:21:31.806 I/InsetsController( 7673): onStateChanged: host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 2340, 1080), mDisplayCutout=DisplayCutout{insets=Rect(91, 0 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 511 - 91, 569), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={1} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(2232, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(2232, 972)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 972)}]}  mRoundedCornerFrame=Rect(0, 0 - 2340, 1080), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(2208, 0 - 2340, 90) rotation=1}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=1 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {d0ff0000 mType=statusBars mFrame=[0,0][2340,90] mVisible=false mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0005 mType=mandatorySystemGestures mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0006 mType=tappableElement mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d6b00001 mType=navigationBars mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {d6b00005 mType=mandatorySystemGestures mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00006 mType=tappableElement mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {7 mType=displayCutout mFrame=[0,0][91,1080] mVisible=true mFlags= mSideHint=LEFT mBoundingRects=null} }
+12-14 16:21:31.806 I/VRI[MainActivity]@441543b( 7673): handleResized, frames=ClientWindowFrames{frame=[0,0][2340,1080] display=[0,0][2340,1080] parentFrame=[0,0][0,0]} displayId=0 dragResizing=false compatScale=1.0 frameChanged=false attachedFrameChanged=false configChanged=false displayChanged=false compatScaleChanged=false dragResizingChanged=false
+12-14 16:21:31.822 I/InsetsController( 7673): cancelAnimation: types=statusBars, animType=1, host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.InsetsController.notifyFinished:2006 android.view.InsetsAnimationThreadControlRunner$1.lambda$notifyFinished$0:82 android.view.InsetsAnimationThreadControlRunner$1.$r8$lambda$cDFF0h4Ncq-8EXdGszv69jrUu7c:0 
+12-14 16:21:31.862 I/InsetsController( 7673): onStateChanged: host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 2340, 1080), mDisplayCutout=DisplayCutout{insets=Rect(91, 0 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 511 - 91, 569), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={1} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(2232, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(2232, 972)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 972)}]}  mRoundedCornerFrame=Rect(0, 0 - 2340, 1080), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(2208, 0 - 2340, 90) rotation=1}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=1 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {d0ff0000 mType=statusBars mFrame=[0,0][2340,90] mVisible=false mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0005 mType=mandatorySystemGestures mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d0ff0006 mType=tappableElement mFrame=[0,0][2340,90] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {d6b00001 mType=navigationBars mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {d6b00005 mType=mandatorySystemGestures mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00006 mType=tappableElement mFrame=[2196,0][2340,1080] mVisible=true mFlags= mSideHint=RIGHT mBoundingRects=null}, InsetsSource: {d6b00024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {7 mType=displayCutout mFrame=[0,0][91,1080] mVisible=true mFlags= mSideHint=LEFT mBoundingRects=null} }
+12-14 16:21:31.862 I/VRI[MainActivity]@441543b( 7673): handleResized, frames=ClientWindowFrames{frame=[0,0][2340,1080] display=[0,0][2340,1080] parentFrame=[0,0][0,0]} displayId=0 dragResizing=false compatScale=1.0 frameChanged=false attachedFrameChanged=false configChanged=false displayChanged=false compatScaleChanged=false dragResizingChanged=false
+12-14 16:21:31.881 W/InteractionJankMonitor( 7673): Initializing without READ_DEVICE_CONFIG permission. enabled=false, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=dev.null3d.creekframe
+12-14 16:21:31.894 I/ll3d.creekframe( 7673): Explicit concurrent mark compact GC freed 452KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2112KB/26MB, paused 68us,1.320ms total 12.383ms
+12-14 16:21:32.023 I/InsetsSourceConsumer( 7673): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity
+12-14 16:21:32.024 I/InsetsSourceConsumer( 7673): applyRequestedVisibilityToControl: visible=false, type=statusBars, host=dev.null3d.creekframe/dev.null3d.creekframe.MainActivity
+12-14 16:21:32.305 I/GSC     ( 7673): SID[22] : ce52d2c7a6180be4, Kind: 3, time : 202.222 ms
+12-14 16:21:32.769 I/GSC     ( 7673): SID[23] : e12495c2314f484f, Kind: 1, time : 399.840 ms
+12-14 16:21:32.774 I/GSC     ( 7673): SID[24] : 03372681e5fa1cd2, Kind: 0, time : 4.840 ms
+12-14 16:21:33.199 I/GSC     ( 7673): SID[25] : 648e246d4b55cc66, Kind: 1, time : 381.643 ms
+12-14 16:21:33.204 I/GSC     ( 7673): SID[26] : 5c723592ea740ce7, Kind: 0, time : 5.002 ms
+12-14 16:21:33.654 I/GSC     ( 7673): SID[27] : de036707de170808, Kind: 1, time : 389.530 ms
+12-14 16:21:33.659 I/GSC     ( 7673): SID[28] : 615480a618c24124, Kind: 0, time : 5.000 ms
+12-14 16:21:34.168 I/GSC     ( 7673): SID[29] : 968fd84e4a6f2e12, Kind: 1, time : 448.173 ms
+12-14 16:21:34.174 I/GSC     ( 7673): SID[30] : 3f82528644da3901, Kind: 0, time : 5.925 ms
+12-14 16:21:34.753 I/GSC     ( 7673): SID[31] : 89e9caf49b5661c4, Kind: 1, time : 507.744 ms
+12-14 16:21:34.759 I/GSC     ( 7673): SID[32] : 8b4bd65c70508689, Kind: 0, time : 6.052 ms
+12-14 16:21:34.802 I/GSC     ( 7673): SID[33] : 1fcfc87b9c7642f4, Kind: 1, time : 20.431 ms
+12-14 16:21:34.955 I/GSC     ( 7673): SID[34] : fed589aa60534ade, Kind: 0, time : 152.839 ms
+12-14 16:21:35.371 I/GSC     ( 7673): SID[35] : fa31723670dd81bd, Kind: 1, time : 353.739 ms
+12-14 16:21:35.377 I/GSC     ( 7673): SID[36] : fdde5ef0e23527c9, Kind: 0, time : 5.683 ms
+12-14 16:21:35.423 I/GSC     ( 7673): SID[37] : 5240fccd61cb72f4, Kind: 1, time : 25.110 ms
+12-14 16:21:35.428 I/GSC     ( 7673): SID[38] : 88241752b00a37e3, Kind: 0, time : 5.378 ms
+12-14 16:21:35.443 I/GSC     ( 7673): SID[39] : 81be217e31479998, Kind: 1, time : 0.439 ms
+12-14 16:21:35.449 I/GSC     ( 7673): SID[40] : e71125bfe33a394a, Kind: 0, time : 5.508 ms
+12-14 16:21:35.457 I/GSC     ( 7673): SID[41] : fa5f87a058f0d47c, Kind: 0, time : 5.703 ms
+12-14 16:21:35.490 I/GSC     ( 7673): SID[42] : d7f78a979eb604cc, Kind: 1, time : 28.867 ms
+12-14 16:21:35.497 I/GSC     ( 7673): SID[43] : 5c071013cea0ceab, Kind: 1, time : 1.240 ms
+12-14 16:21:35.500 I/GSC     ( 7673): SID[44] : cb476d703ae26afd, Kind: 1, time : 0.804 ms
+12-14 16:21:35.503 I/GSC     ( 7673): SID[45] : ef5cca9051c89f67, Kind: 1, time : 0.906 ms
+12-14 16:21:35.615 I/scudo   ( 7673): Can't populate more pages for size class 98320.
+12-14 16:21:35.994 I/scudo   ( 7673): Can't populate more pages for size class 131088.
+12-14 16:21:36.218 I/GSC     ( 7673): SID[46] : 4231c5285143b90a, Kind: 1, time : 58.497 ms
+12-14 16:21:36.281 I/GSC     ( 7673): SID[47] : cc9edbdc963e7d20, Kind: 1, time : 50.884 ms
+12-14 16:21:36.313 I/GSC     ( 7673): SID[48] : bb238ebe75bff8f9, Kind: 1, time : 6.413 ms
+12-14 16:21:36.379 I/GSC     ( 7673): SID[49] : 1cfaffd621b21224, Kind: 0, time : 65.600 ms
+12-14 16:21:36.463 I/GSC     ( 7673): SID[50] : 48dfcf624c46594b, Kind: 0, time : 57.409 ms
+12-14 16:21:36.484 I/GSC     ( 7673): SID[51] : b4bfcee35089424e, Kind: 1, time : 0.663 ms
+12-14 16:21:36.539 I/GSC     ( 7673): SID[52] : 48dfcf624c46594b, Kind: 0, time : 54.515 ms
+12-14 16:21:36.569 I/GSC     ( 7673): SID[53] : f3b80071858e2eea, Kind: 1, time : 5.296 ms
+12-14 16:21:36.626 I/GSC     ( 7673): SID[54] : 60ab30392db056d4, Kind: 0, time : 56.751 ms
+12-14 16:21:36.647 I/GSC     ( 7673): SID[55] : 98a4fd12f1fb16ac, Kind: 1, time : 0.676 ms
+12-14 16:21:36.701 I/GSC     ( 7673): SID[56] : 43fd1a05bb73e902, Kind: 0, time : 54.393 ms
+12-14 16:21:36.769 I/GSC     ( 7673): SID[57] : 43fd1a05bb73e902, Kind: 0, time : 53.518 ms
+12-14 16:21:37.448 I/GSC     ( 7673): SID[58] : 6730d6e56a16910e, Kind: 1, time : 601.916 ms
+12-14 16:21:37.456 I/GSC     ( 7673): SID[59] : 1ae19fd197528b0e, Kind: 0, time : 7.833 ms
+12-14 16:21:38.431 I/GSC     ( 7673): SID[60] : d05e19178d67e71e, Kind: 1, time : 820.728 ms
+12-14 16:21:38.485 I/GSC     ( 7673): SID[61] : 02bf2b8b62c4753e, Kind: 0, time : 53.385 ms
+12-14 16:21:39.019 I/GSC     ( 7673): SID[62] : c928cf0d3a0f09f1, Kind: 1, time : 453.543 ms
+12-14 16:21:39.078 I/GSC     ( 7673): SID[63] : 630c1f9749935fd5, Kind: 0, time : 58.401 ms
+12-14 16:21:39.602 I/GSC     ( 7673): SID[64] : fd081e32fc68f86b, Kind: 1, time : 448.801 ms
+12-14 16:21:39.657 I/GSC     ( 7673): SID[65] : 978c2076162a351b, Kind: 0, time : 55.052 ms
+12-14 16:21:40.194 I/GSC     ( 7673): SID[66] : 5dba8bd4f73d8558, Kind: 1, time : 457.314 ms
+12-14 16:21:40.253 I/GSC     ( 7673): SID[67] : 398be3e779a066aa, Kind: 0, time : 58.661 ms
+12-14 16:21:40.273 I/scudo   ( 7673): Can't populate more pages for size class 163856.
+12-14 16:21:40.776 I/GSC     ( 7673): SID[68] : d4bc03dd23ff77ee, Kind: 1, time : 443.589 ms
+12-14 16:21:41.298 I/GSC     ( 7673): SID[69] : b1a40fa0a05a2c60, Kind: 1, time : 440.750 ms
+12-14 16:21:41.358 I/GSC     ( 7673): SID[70] : 9fb1be25ce513531, Kind: 0, time : 60.539 ms
+12-14 16:21:41.493 I/GSC     ( 7673): SID[71] : 630c1f9749935fd5, Kind: 0, time : 57.403 ms
+12-14 16:21:41.999 I/GSC     ( 7673): SID[72] : c928cf0d3a0f09f1, Kind: 1, time : 446.881 ms
+12-14 16:21:42.530 I/GSC     ( 7673): SID[73] : 1dd055ef8b7bd0b9, Kind: 1, time : 447.417 ms
+12-14 16:21:42.590 I/GSC     ( 7673): SID[74] : e1fc43e9875254fa, Kind: 0, time : 58.857 ms
+12-14 16:21:42.704 I/GSC     ( 7673): SID[75] : e1fc43e9875254fa, Kind: 0, time : 56.083 ms
+12-14 16:21:43.229 I/GSC     ( 7673): SID[76] : 228afe4d3b7c878d, Kind: 1, time : 447.917 ms
+12-14 16:21:43.286 I/GSC     ( 7673): SID[77] : 84275098fad78341, Kind: 0, time : 56.692 ms
+12-14 16:21:43.791 I/GSC     ( 7673): SID[78] : cc54d25fc9971441, Kind: 1, time : 443.445 ms
+12-14 16:21:43.845 I/GSC     ( 7673): SID[79] : 978c2076162a351b, Kind: 0, time : 54.112 ms
+12-14 16:21:44.347 I/GSC     ( 7673): SID[80] : fd081e32fc68f86b, Kind: 1, time : 444.015 ms
+12-14 16:21:44.402 I/GSC     ( 7673): SID[81] : 978c2076162a351b, Kind: 0, time : 54.510 ms
+12-14 16:21:44.634 I/GSC     ( 7673): SID[82] : 4a825f6cc5d5460b, Kind: 1, time : 46.656 ms
+12-14 16:21:44.640 I/GSC     ( 7673): SID[83] : 2416888a7fb649e6, Kind: 0, time : 6.322 ms
+12-14 16:21:44.745 I/scudo   ( 7673): Can't populate more pages for size class 196624.
+12-14 16:21:45.109 I/GSC     ( 7673): SID[84] : 5602c0e16b03aea1, Kind: 1, time : 400.478 ms
+12-14 16:21:45.115 I/GSC     ( 7673): SID[85] : 0c481f42981ba35a, Kind: 0, time : 5.635 ms
+12-14 16:21:45.149 D/io_stats(  626): !@ Read_top(KB): ll3d.creekframe(7673) 15020 system_server(1106) 68 kworker/u20:3(19641) 12
+12-14 16:21:45.233 I/GSC     ( 7673): SID[86] : ec65a1705ec18f21, Kind: 3, time : 16.027 ms
+12-14 16:21:45.347 D/ll3d.creekframe( 7673): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-14 16:21:45.347 D/ll3d.creekframe( 7673): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-14 16:21:45.349 D/ll3d.creekframe( 7673): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-14 16:21:45.349 D/ll3d.creekframe( 7673): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-14 16:21:45.359 I/GSC     ( 7673): SID[87] : 81937a08312c4031, Kind: 1, time : 1.552 ms
+12-14 16:21:45.360 I/GSC     ( 7673): SID[88] : fe00424785240ff5, Kind: 0, time : 1.696 ms
+12-14 16:21:45.362 I/BLASTBufferQueue( 7673): [2b7424b SurfaceView[dev.null3d.creekframe/dev.null3d.creekframe.MainActivity]@0#1](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-14 16:21:45.372 I/CREEK   ( 7673): CREEK_COUNTS: {"draws":1011,"dispatches":4,"renderPasses":204,"computePasses":1,"submits":3,"calls":{"beginComputePass":1,"beginRenderPass":204,"canvasTexture":1,"configure":1,"copyBufferToBuffer":2,"copyBufferToTexture":186,"copyTextureToBuffer":88,"createBindGroup":296,"createBindGroupLayout":70,"createBuffer":118,"createCommandEncoder":3,"createComputePipeline":1,"createPipelineLayout":30,"createRenderPipeline":58,"createSampler":16,"createShaderModule":149,"createTexture":95,"createView":416,"destroy":6,"device":1,"dispatchWorkgroups":4,"draw":265,"drawIndexed":110,"drawIndexedIndirect":636,"end":205,"finish":3,"getBindGroupLayout":152,"mapWrite":1,"present":1,"setBindGroup":466,"setIndexBuffer":48,"setPipeline":374,"setScissorRect":9,"setVertexBuffer":817,"setViewport":91,"submit":3,"writeBuffer":153,"writeTexture":488}}
+12-14 16:21:45.372 I/CREEK   ( 7673): CREEK_RESULT: {"record":"low","engine":{"commit":"c6d9cf893df7882bd5b5bc529488482d622f620b","coreSha256":"0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"},"diagnostic":false,"shaderChanges":0,"changedShaders":[],"validationErrors":0,"firstError":"","counts":"equal","ms":{"device":12.6,"calls":13824.0,"gpuWait":53.9}}
+12-14 16:21:45.884 I/CREEK   ( 7673): CREEK_PICTURE: {"record":"low","path":"/storage/emulated/0/Android/data/dev.null3d.creekframe/files/low.png","sha256":"f1ee6a2ca12bf579adfb4a13b2b8b280d493ec349205f568093dd343ffe223b8","colors":81642}
+12-14 16:21:45.884 I/CREEK   ( 7673): CREEK_DONE: 1
+12-14 16:21:49.150 D/io_stats(  626): !@ Read_top(KB): ll3d.creekframe(7673) 41044 kworker/u20:3(19641) 252 binder:6939_2(6939) 48
+12-14 16:21:50.967 I/ll3d.creekframe( 7673): Explicit concurrent mark compact GC freed 320KB AllocSpace bytes, 3(4100KB) LOS objects, 92% free, 2112KB/26MB, paused 59us,1.365ms total 21.233ms

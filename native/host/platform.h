@@ -1,0 +1,243 @@
+#pragma once
+
+#include <webgpu/webgpu.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace null3d::host {
+
+enum class SurfaceFormat : uint8_t {
+	Rgba8Unorm,
+	Rgba8UnormSrgb,
+	Bgra8Unorm,
+	Bgra8UnormSrgb,
+	Rgba16Float,
+	Rgb10a2Unorm,
+};
+
+enum class AlphaMode : uint8_t {
+	Opaque,
+	Premultiplied,
+	Unpremultiplied,
+};
+
+struct SurfaceCapabilities {
+	// Formats in the platform's preferred order. The host picks the first one offered.
+	std::vector<SurfaceFormat> formats;
+	bool supports_transparent = false;
+};
+
+struct SurfaceConfiguration {
+	uint32_t width = 0;
+	uint32_t height = 0;
+	SurfaceFormat format = SurfaceFormat::Rgba8Unorm;
+	AlphaMode alpha_mode = AlphaMode::Opaque;
+};
+
+struct SurfaceSelection {
+	bool ok = false;
+	SurfaceConfiguration configuration{};
+	std::string error{};
+};
+
+// An opaque window handle for a future graphics backend binding. The platform owns it and keeps it
+// valid until ReleaseSurface, a replacement surface on Android, or platform destruction.
+enum class SurfaceHandleKind : uint8_t {
+	None,
+	NativeWindow,
+};
+
+struct SurfaceHandle {
+	SurfaceHandleKind kind = SurfaceHandleKind::None;
+	void* pointer = nullptr;
+};
+
+// Chooses a surface format and alpha mode from what the platform offers.
+SurfaceSelection ChooseSurfaceConfiguration(
+	const SurfaceCapabilities& capabilities, uint32_t width, uint32_t height, bool transparent);
+
+enum class ThermalState : uint8_t {
+	Nominal,
+	Fair,
+	Serious,
+	Critical,
+};
+
+// Input event kinds and fields match the engine's control block (packages/engine/src/shared/control.ts).
+enum class InputEventType : uint32_t {
+	PointerMove = 1,
+	PointerDown = 2,
+	PointerUp = 3,
+	KeyDown = 4,
+	KeyUp = 5,
+	Wheel = 6,
+	GamepadButton = 7,
+	GamepadAxis = 8,
+	PointerLeave = 9,
+	PointerLock = 10,
+};
+
+struct InputEvent {
+	InputEventType type = InputEventType::PointerMove;
+	uint32_t frame = 0;
+	float x = 0;
+	float y = 0;
+	uint32_t code = 0;
+	uint32_t id = 0;
+	uint32_t buttons = 0;
+	uint32_t flags = 0;
+};
+
+// Facts about the device that the JavaScript host reports to the page code.
+struct DeviceFacts {
+	std::string user_agent = "null3D";
+	uint32_t hardware_concurrency = 1;
+	bool has_device_memory = false;
+	double device_memory_gb = 0;
+	double device_pixel_ratio = 1;
+	uint32_t screen_width = 0;
+	uint32_t screen_height = 0;
+	std::string location_href = "https://appassets.androidplatform.net/";
+	bool cross_origin_isolated = true;
+	// Optional media query facts. Their defaults make the matching queries false/light.
+	bool pointer_coarse = false;
+	bool prefers_reduced_motion = false;
+	std::string color_scheme = "light";
+};
+
+enum class PremultiplyAlpha : uint8_t {
+	None,
+	Premultiply,
+};
+
+enum class ColorSpaceConversion : uint8_t {
+	None,
+	Default,
+};
+
+enum class ImageOrientation : uint8_t {
+	FromImage,
+	FlipY,
+};
+
+enum class ResizeQuality : uint8_t {
+	Low,
+	Medium,
+	High,
+};
+
+struct ImageDecodeOptions {
+	PremultiplyAlpha premultiply_alpha = PremultiplyAlpha::None;
+	ColorSpaceConversion color_space_conversion = ColorSpaceConversion::Default;
+	ImageOrientation image_orientation = ImageOrientation::FromImage;
+	// A zero side keeps the decoded image's size on that axis.
+	uint32_t resize_width = 0;
+	uint32_t resize_height = 0;
+	ResizeQuality resize_quality = ResizeQuality::Low;
+};
+
+struct DecodedImage {
+	enum class Format : uint8_t {
+		Rgba8Unorm,
+		Rgba8UnormSrgb,
+		Bgra8Unorm,
+	};
+	uint32_t width = 0;
+	uint32_t height = 0;
+	Format format = Format::Rgba8Unorm;
+	std::vector<uint8_t> pixels;
+};
+
+// Called when decoding ends. It may run on a thread other than the JavaScript thread.
+using ImageDecodeCallback =
+	std::function<void(bool ok, DecodedImage image, std::string error)>;
+
+struct AudioSpec {
+	uint32_t sample_rate = 48000;
+	uint32_t channels = 2;
+};
+
+// Fills `frames` stereo samples as interleaved floats on the platform's audio thread.
+using AudioCallback = std::function<void(float* samples, size_t frames)>;
+
+// The services that each native platform gives the shared host. The host calls every method from
+// its own threads: the main JavaScript event loop, worker JavaScript loops, job and helper threads,
+// and the platform's thread. An implementation must therefore make every method safe to call from
+// any host thread, including concurrent calls, unless its comment names a narrower rule. Callbacks
+// such as the frame callback and decode completion may also run on any thread. The interface and
+// its implementations hold no call into another platform's own API.
+class Platform {
+public:
+	virtual ~Platform() = default;
+
+	// A monotonic clock in milliseconds that never goes back. Any thread may call it.
+	virtual double NowMs() const = 0;
+	// A message for the developer, as UTF-8 bytes. Any thread may call it.
+	virtual void Log(const char* bytes, size_t length) = 0;
+
+	// Surface: choose a configuration, apply it, reconfigure it after a resize or resume, or release it.
+	virtual SurfaceCapabilities SurfaceOffers() const = 0;
+	virtual bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) = 0;
+	virtual void ReleaseSurface() = 0;
+	virtual bool CurrentSurface(SurfaceConfiguration* config) const = 0;
+	virtual SurfaceHandle NativeSurfaceHandle() const { return {}; }
+	// True when the platform drives a native window surface instead of an offscreen canvas.
+	virtual bool HasWindowSurface() const { return false; }
+	// Changes when the native surface is replaced or released, so cached graphics surfaces can be
+	// rebuilt. Any thread may call it.
+	virtual uint64_t SurfaceGeneration() const { return 0; }
+	// Graphics: creates the Dawn surface for the platform's current native surface, or null when
+	// the platform has no window (the headless host) or no surface is attached. The caller owns
+	// the returned surface and releases it.
+	virtual WGPUSurface CreateDawnSurface(WGPUInstance instance) {
+		(void)instance;
+		return nullptr;
+	}
+
+	// Frame clock: draw at the display's rate, pause it with lifecycle, and report thermal state.
+	virtual double DisplayIntervalMs() const = 0;
+	virtual ThermalState Thermal() const = 0;
+	virtual void SetFrameCallback(std::function<void(double time_ms)> callback) = 0;
+	virtual void RequestFrame() = 0;
+	virtual bool frame_clock_paused() const = 0;
+
+	// Input: returns the next queued event, or false when none is queued.
+	virtual bool PollInput(InputEvent* event) = 0;
+
+	// Assets: read a file by its web-style path, or a byte range of it for streamed reads.
+	virtual bool ReadAsset(
+		const std::string& path, std::vector<uint8_t>* bytes, std::string* error) = 0;
+	virtual bool ReadAssetRange(
+		const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
+		std::string* error) = 0;
+
+	// Image decode: decode image bytes with the given options away from the JavaScript thread when a
+	// decoder exists, then call done. A platform without a decoder may call done inline with an error.
+	virtual void DecodeImage(
+		std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) = 0;
+
+	// Helper thread: runs entry on a new thread. Returns a joinable thread, or a non-joinable thread
+	// and sets error.
+	virtual std::thread StartHelperThread(std::function<void()> entry, std::string* error) = 0;
+
+	// Audio: starts the platform audio callback, or reports that the platform has no output yet.
+	virtual bool StartAudio(
+		const AudioSpec& spec, AudioCallback callback, std::string* error) = 0;
+	virtual void StopAudio() = 0;
+
+	// Lifecycle: pause stops the frame clock and releases the surface; the core keeps its memory.
+	// Resume lets the caller configure the surface again.
+	virtual void Pause() = 0;
+	virtual void Resume() = 0;
+	virtual bool paused() const = 0;
+
+	// Device facts for the JavaScript host, such as the user agent, screen size and app address.
+	virtual DeviceFacts DeviceInfo() const = 0;
+};
+
+} // namespace null3d::host

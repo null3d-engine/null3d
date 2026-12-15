@@ -23,8 +23,9 @@
 // and a large model's arrays are copied once. A decode that meets another mark or layout, a cut
 // entry or an unknown tag is a miss.
 //
-// This module imports no engine module but types, so the worker that uses it holds no engine code.
+// This module imports only the host text service, the host types and engine types.
 
+import { utf8Encode } from '../host/services/text';
 import type { DerivedCache } from './derived-cache';
 import type { GltfData } from './gltf-parse';
 
@@ -100,7 +101,7 @@ export async function gltfCacheKey(facts: GltfKeyFacts, digest: Digest): Promise
 		}),
 	);
 	const names = [...new Set(facts.extensions)];
-	const rules = new TextEncoder().encode(
+	const rules = utf8Encode(
 		JSON.stringify([facts.url, names, facts.decodedMemoryMiB ?? null, facts.lightMapUv === true]),
 	);
 	return `${facts.fileHash}/${buffers.join(',')}/${hexOf(new Uint8Array(await digest(rules)))}`;

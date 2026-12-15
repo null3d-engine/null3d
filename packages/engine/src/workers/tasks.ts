@@ -5,6 +5,8 @@
 // output or the reason it failed. The engine's own tasks are imported by name below; an add-on's
 // task comes by the address of its module.
 
+import { now } from '../host/services/timers';
+import { resolveWorkerModule } from '../host/services/worker-wasm';
 import { TaskLoadError } from '../shared/task-load-error';
 import { moduleKey, TASK_WAKE } from '../shared/task-modules';
 
@@ -17,12 +19,15 @@ import { moduleKey, TASK_WAKE } from '../shared/task-modules';
  * function that read it, so the code that handles each frame's tasks would compile again after every
  * collection. V8 holds an array's hidden class for the life of the page.
  */
+/** A compiled WebAssembly module, or its bytes where a host cannot clone the module itself. */
+export type TaskWasmModule = WebAssembly.Module | ArrayBuffer;
+
 export type TaskRequest = [
 	id: number,
 	task: string,
 	input: unknown,
 	script: string | undefined,
-	modules: [string, WebAssembly.Module][] | undefined,
+	modules: [string, TaskWasmModule][] | undefined,
 ];
 
 /**
@@ -135,14 +140,15 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 		const id = request[0];
 		const script = request[3];
 		const added = request[4];
-		if (added) for (const [key, module] of added) modules.set(key, module);
 		let stage: TaskStage = 'load';
 		try {
+			if (added)
+				for (const [key, module] of added) modules.set(key, await resolveWorkerModule(module));
 			const task = await load(request[1], script);
 			stage = 'run';
-			const started = performance.now();
+			const started = now();
 			const { output, transfer = [] } = await task.run(request[2], wasmOf(script));
-			source.postMessage([id, output, performance.now() - started], transfer);
+			source.postMessage([id, output, now() - started], transfer);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			if (error instanceof Error && error.name === 'TaskLoadError') stage = 'load';

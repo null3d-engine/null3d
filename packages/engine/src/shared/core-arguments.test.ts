@@ -4,11 +4,11 @@
 // would then allocate in every frame, so setters take their numbers through the core's call
 // values instead, as `CoreMemory.callValues` says.
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The source folder of the crate that exports the core's calls. */
-const SOURCES = join(import.meta.dir, '../../../../crates/null3d-wasm/src');
+/** The source of the core's calls: each public function of the file is one. */
+const SOURCE = join(import.meta.dir, '../../../../crates/null3d-engine/src/lib.rs');
 
 /**
  * Calls that may take fractions: each makes content, which allocates anyway, so no sketch calls
@@ -33,15 +33,11 @@ const MAKERS = new Set([
 
 /** Each call that the core exports, by its JavaScript name, with its Rust parameters. */
 function coreCalls(): { name: string; parameters: string }[] {
-	const exported =
-		/#\[wasm_bindgen(?:\(js_name = (\w+)\))?\]\s*(?:#\[[^\]]*\]\s*)*pub fn (\w+)\s*\(([^)]*)\)/g;
-	const calls: { name: string; parameters: string }[] = [];
-	for (const file of readdirSync(SOURCES).filter((name) => name.endsWith('.rs'))) {
-		const source = readFileSync(join(SOURCES, file), 'utf8');
-		for (const [, jsName, rustName, parameters] of source.matchAll(exported))
-			calls.push({ name: jsName ?? (rustName as string), parameters: parameters as string });
-	}
-	return calls;
+	const source = readFileSync(SOURCE, 'utf8');
+	return [...source.matchAll(/^pub fn (\w+)\(([^)]*)\)/gm)].map(([, name, parameters]) => ({
+		name: (name as string).replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase()),
+		parameters: parameters as string,
+	}));
 }
 
 /** True when a call takes a 32-bit or 64-bit float as an argument. */

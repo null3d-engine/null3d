@@ -9,7 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
 	fetchAppiumLog,
 	fetchDeviceLog,
@@ -32,6 +32,13 @@ import {
 	appDeviceProblems,
 	pickDevices,
 } from './lib/devices.mjs';
+import {
+	describeFrames,
+	framesEnded,
+	framesFromLog,
+	judgeFrames,
+	loadReference,
+} from './lib/frame-result.mjs';
 import {
 	DEFAULT_MARKER,
 	decodeEntities,
@@ -86,6 +93,12 @@ Options:
   --expect-runtime <label>   reject a mode whose runtime differs from this label
   --expect-v2          require the four v2 modes and the corpus
   --scene              run or check a scene result (H2SCENE) instead of the binding result
+  --frame              run or check the recorded frame's app (CREEK_RESULT), and save its pictures
+  --reference <file>   with --frame, the picture to judge with
+  --limits <file>      with --frame, limits from creek-frame/web/limits.mjs for another GPU
+  --allow-shader-changes <n>  with --frame, how many shaders the app may change; default 0
+  --hub <url>          with --frame, a local Appium server in place of BrowserStack
+  --udid <serial>      the device of the local server
   --check-result <file>  check a saved result or log, and start nothing
   --save-logs          save each device log, redacted, under artifacts/
   --dry-run            check the credentials, the plan and the devices, and start nothing
@@ -388,6 +401,132 @@ async function waitForResult(client, sessionId, device, options) {
 	return { timedOut: true, error: lastError };
 }
 
+/**
+ * Waits until the recorded frame's app has run all its records. Each read of the live log may give
+ * only the lines since the last one, so the lines add up here.
+ */
+async function waitForFrames(client, sessionId, { waitMs, pollMs, log }) {
+	const deadline = Date.now() + waitMs;
+	let text = '';
+	while (Date.now() < deadline) {
+		try {
+			text += `${logText(await client.getLog(sessionId, 'logcat'))}\n`;
+			if (framesEnded(framesFromLog(text))) return text;
+		} catch (error) {
+			log(`  the live log: ${error.message}`);
+			if (isGone(error)) return text;
+		}
+		await sleep(pollMs);
+	}
+	log(`  the app did not finish in ${Math.round(waitMs / 1000)} s`);
+	return text;
+}
+
+/** Copies the app's pictures out of the device. Gives the file of each record that arrived. */
+async function pullPictures(client, sessionId, pictures, prefix, log) {
+	const files = {};
+	for (const { record, path } of pictures) {
+		const file = `${prefix}-${safeName(record)}.png`;
+		// App Automate accepts the shared folder as /sdcard/Android/data/<package>; the app's own
+		// folder is the fallback for a local Appium server.
+		const shared = path.replace(/^\/storage\/emulated\/0\//, '/sdcard/');
+		for (const from of [...new Set([path, shared, `@dev.null3d.creekframe/files/${record}.png`])]) {
+			try {
+				writeBase64(file, await client.pullFile(sessionId, from));
+				files[record] = file;
+				break;
+			} catch (error) {
+				log(`  no picture from ${from}: ${error.message.slice(0, 300)}`);
+			}
+		}
+		if (files[record]) continue;
+		// Where another driver allows mobile: shell, read the app's own copy as base64 and check
+		// that the answer is a PNG. App Automate keeps adb_shell disabled, so its legacy
+		// pull_file route above is the one that copies the picture there.
+		const name = basename(path);
+		const attempts = [
+			['run-as', ['dev.null3d.creekframe', 'base64', `files/${name}`]],
+			['base64', [path]],
+		];
+		for (const [command, args] of attempts) {
+			try {
+				const text = await client.shell(sessionId, command, args);
+				const data = String(text).replace(/\s+/g, '');
+				const bytes = Buffer.from(data, 'base64');
+				if (bytes.length < 24 || bytes.toString('latin1', 1, 4) !== 'PNG')
+					throw new Error('the shell answer is not a PNG');
+				writeBase64(file, data);
+				files[record] = file;
+				log(`  copied picture ${record} through the device shell (${command})`);
+				break;
+			} catch (error) {
+				log(`  no picture from shell ${command}: ${error.message.slice(0, 300)}`);
+			}
+		}
+	}
+	return files;
+}
+
+/** Runs the recorded frame's app in an open session, ends the session and returns the record. */
+async function runFrames(client, sessionId, device, app, context, names, prefix, start) {
+	const { credentials, redact, fetchFn, log } = context;
+	let live = '';
+	let captured = {};
+	let files = {};
+	try {
+		live = await waitForFrames(client, sessionId, context);
+		captured = await captureScreen(client, sessionId, prefix, redact, log);
+		files = await pullPictures(client, sessionId, framesFromLog(live).pictures, prefix, log);
+	} finally {
+		await endSession(client, sessionId, log);
+	}
+	const options = { fetchFn, redact };
+	const details = context.hub
+		? undefined
+		: await resolveDetails(credentials, sessionId, names, device, {
+				...options,
+				log,
+				waitMs: DEFAULTS.detailWaitMs,
+			});
+	let deviceLog = '';
+	if (details)
+		deviceLog = await fetchDeviceLog(credentials, details, options).catch((error) => {
+			log(`${device.key}: the device log did not arrive: ${error.message}`);
+			return '';
+		});
+	const fromDevice = framesFromLog(deviceLog);
+	const whole = framesEnded(fromDevice);
+	const result = whole ? fromDevice : framesFromLog(live);
+	writeText(`${prefix}-device.log`, tail(redact(whole ? deviceLog : live)));
+	const judged = judgeFrames(result, { files, ...context.frameRules });
+	const { accepted } = judged;
+	const summary = [describeFrames(judged), ...judged.problems].join('\n');
+	if (details?.hashed_id)
+		await markSession(credentials, details.hashed_id, accepted, summary, options).catch((error) =>
+			log(`${device.key}: marking the session failed: ${error.message}`),
+		);
+	log(`${device.key}: ${accepted ? 'accepted' : 'REJECTED'}\n${summary}`);
+	return {
+		...baseRecord(device, app, start.at, start.ms),
+		resultVersion: 'frame',
+		commit: context.commit ?? null,
+		source: whole ? 'device-log' : 'live-log',
+		session: details?.browser_url ? redact(details.browser_url) : null,
+		status: accepted ? 'ok' : 'rejected',
+		accepted,
+		...(accepted ? {} : { error: judged.problems.join('; ') }),
+		adapter: result.adapter ?? null,
+		judged: judged.records,
+		frames: result.frames,
+		artifacts: {
+			pictures: Object.values(files).map((file) => relative(import.meta.dirname, file)),
+			...(captured.screenshot && {
+				screenshot: relative(import.meta.dirname, captured.screenshot),
+			}),
+		},
+	};
+}
+
 /** Saves the screen and its text, which an app may show the result on. */
 async function captureScreen(client, sessionId, prefix, redact, log) {
 	const captured = { sourceText: '' };
@@ -520,6 +659,11 @@ async function runDevice(device, app, context) {
 		);
 	}
 	log(`${device.key}: session ${sessionId}`);
+	if (context.frame)
+		return runFrames(client, sessionId, device, app, context, names, prefixBase, {
+			at: startedAt,
+			ms: started,
+		});
 
 	let live;
 	let captured = {};
@@ -589,7 +733,7 @@ async function runDevice(device, app, context) {
 		parseMarkerFromLog(deviceLog, 'H2META') ??
 		parseMarkerFromLog(appiumLog, 'H2META') ??
 		parseMarker(decodeEntities(captured?.sourceText ?? ''), 'H2META');
-	const sessionLink = details?.browser_url ?? null;
+	const sessionLink = details?.browser_url ? redact(details.browser_url) : null;
 	const artifacts = { ...captured };
 	if (artifacts.screenshot)
 		artifacts.screenshot = relative(import.meta.dirname, artifacts.screenshot);
@@ -783,6 +927,8 @@ async function runDevice(device, app, context) {
 
 /** A line that describes one device's record. */
 function describeRecord(record) {
+	if (record.resultVersion === 'frame')
+		return `${record.key}  ${record.status}  ${record.error ?? 'errors, counts and picture are right'}`;
 	const head = `${record.key.padEnd(10)} ${record.device} (${record.os})`;
 	if (record.status !== 'ok') return `${head}  ${record.status.toUpperCase()}  ${record.error}`;
 	if (record.resultVersion === 'scene') {
@@ -841,7 +987,20 @@ function checkSceneResult(path, { expectedRuntime }) {
  * Reads a saved result document, a log or a screen dump and applies the same acceptance rules
  * that a live session uses. Returns whether the result is accepted, and prints why.
  */
-function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene }) {
+function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene, frame }) {
+	if (frame) {
+		const result = framesFromLog(readFileSync(path, 'utf8'));
+		const files = {};
+		for (const { record } of result.pictures) {
+			const file = join(dirname(path), `${record}.png`);
+			if (existsSync(file)) files[record] = file;
+		}
+		const judged = judgeFrames(result, { files, ...frame });
+		console.log(describeFrames(judged));
+		for (const problem of judged.problems) console.log(`  rejected: ${problem}`);
+		console.log(judged.accepted ? 'accepted' : 'REJECTED');
+		return judged.accepted;
+	}
 	if (scene) return checkSceneResult(path, { expectedRuntime });
 	const text = readFileSync(path, 'utf8');
 	let read;
@@ -874,6 +1033,52 @@ function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene }) {
 	return checked.accepted;
 }
 
+/**
+ * Runs the recorded frame's app through a local Appium server. It takes the same steps as a cloud
+ * session, apart from the cloud's own records, so an emulator can prove them.
+ */
+async function runLocalFrames(options, frameRules) {
+	const log = console.log;
+	const waitMs = positiveNumber(options.wait, DEFAULTS.waitSeconds, '--wait') * 1_000;
+	const client = appiumClient(options.hub, {}, {});
+	const start = { at: new Date().toISOString(), ms: Date.now() };
+	const app = resolve(options.app);
+	const sessionId = await client.newSession({
+		platformName: 'android',
+		'appium:automationName': 'UiAutomator2',
+		'appium:udid': options.udid,
+		'appium:app': app,
+		'appium:autoLaunch': true,
+		'appium:enforceAppInstall': true,
+		'appium:newCommandTimeout': 300,
+		// Start from an empty log so that a line from an earlier run cannot end the wait.
+		'appium:clearDeviceLogsOnStart': true,
+	});
+	const context = {
+		hub: options.hub,
+		redact: String,
+		frameRules,
+		waitMs,
+		pollMs: DEFAULTS.pollMs,
+		commit: repoCommit(),
+		log,
+	};
+	const device = { key: 'local', device: options.udid, platform: 'android', osVersion: 'local' };
+	const prefix = join(DEFAULTS.artifacts, 'local', options.udid);
+	const record = await runFrames(
+		client,
+		sessionId,
+		device,
+		{ appUrl: app },
+		context,
+		{},
+		prefix,
+		start,
+	);
+	if (options.out) writeJson(options.out, record);
+	return record.accepted ? 0 : 1;
+}
+
 async function main() {
 	const { options, rest } = parseOptions(process.argv.slice(2), {
 		values: [
@@ -889,31 +1094,67 @@ async function main() {
 			'--custom-id',
 			'--expect-runtime',
 			'--check-result',
+			'--reference',
+			'--limits',
+			'--allow-shader-changes',
+			'--hub',
+			'--udid',
 		],
 		rawValues: ['--intent-arguments'],
-		flags: ['--dry-run', '--save-logs', '--help', '--android-jit', '--expect-v2', '--scene'],
+		flags: [
+			'--dry-run',
+			'--save-logs',
+			'--help',
+			'--android-jit',
+			'--expect-v2',
+			'--scene',
+			'--frame',
+		],
 	});
 	if (options.help) {
 		console.log(USAGE);
 		return 0;
 	}
+	if (options.hub && options.dryRun)
+		throw new Error('--dry-run cannot start a local Appium session; leave out --hub');
+	const frameRules = options.frame && {
+		reference: options.reference && loadReference(options.reference, options.limits),
+		shaderChanges: Number(options.allowShaderChanges ?? 0),
+	};
 	if (options.checkResult) {
 		const accepted = checkSavedResult(options.checkResult, {
 			marker: options.marker ?? DEFAULT_MARKER,
 			expectV2: Boolean(options.expectV2),
 			expectedRuntime: options.expectRuntime || undefined,
 			scene: Boolean(options.scene),
+			frame: frameRules,
 		});
 		return accepted ? 0 : 1;
 	}
+	if (options.frame && (options.scene || options.expectV2))
+		throw new Error('--frame reads another app than --scene and --expect-v2; pass one');
 	if (options.scene && options.expectV2)
 		throw new Error('--scene and --expect-v2 select different results; pass one');
+
+	if (options.hub) {
+		if (!options.frame || !options.app || !options.udid)
+			throw new Error('--hub needs --frame, --app and --udid');
+		return runLocalFrames(options, frameRules);
+	}
 
 	let redact = (text) => String(text);
 	const credentials = readCredentials();
 	redact = makeRedactor(credentials);
 
 	const scene = Boolean(options.scene);
+	const frame = Boolean(options.frame);
+	if (frame && frameRules.shaderChanges > 0)
+		throw new Error('--allow-shader-changes is for local emulators; phone runs allow no changes');
+	if (
+		frame &&
+		pickDevices(listOption(options.only), APP_DEVICES).some((d) => d.platform !== 'android')
+	)
+		throw new Error('the recorded frame has an Android app only; use --only galaxys24,pixel9');
 	const build = options.build ?? `h2-native-${buildStamp()}`;
 	const marker = options.marker ?? DEFAULT_MARKER;
 	const waitMs = positiveNumber(options.wait, DEFAULTS.waitSeconds, '--wait') * 1_000;
@@ -925,13 +1166,14 @@ async function main() {
 	const log = (line) => console.log(redact(line));
 
 	const commit = repoCommit();
-	const bundle = bundleInfo();
+	const bundle = frame ? undefined : bundleInfo();
 	log(`build: ${build}${commit ? ` (commit ${commit.slice(0, 12)})` : ''}`);
-	log(
-		bundle
-			? `bundle: ${bundle.bytes} bytes, ${bundle.sha256}`
-			: 'bundle: not found at bench/native-h2/replay/replay-bench.js',
-	);
+	if (!frame)
+		log(
+			bundle
+				? `bundle: ${bundle.bytes} bytes, ${bundle.sha256}`
+				: 'bundle: not found at bench/native-h2/replay/replay-bench.js',
+		);
 	const apps = await resolveApps(
 		appSource,
 		{ appsFile, platform: options.platform, customId: options.customId, dryRun },
@@ -996,6 +1238,8 @@ async function main() {
 		expectedRuntime,
 		expectV2: Boolean(options.expectV2),
 		scene,
+		frame,
+		frameRules,
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,

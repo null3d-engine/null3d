@@ -1,0 +1,34 @@
+// The clock, timer and microtask host service, web side. Each call reaches the browser's own method
+// at call time so tests and polyfills that replace a clock or timer are seen.
+
+export function now(): number {
+	return globalThis.performance.now();
+}
+
+export function setTimeout(
+	callback: (...args: unknown[]) => void,
+	timeout?: number,
+	...args: unknown[]
+): number {
+	return globalThis.setTimeout(callback, timeout, ...args) as unknown as number;
+}
+
+export function clearTimeout(id?: number): void {
+	globalThis.clearTimeout(id);
+}
+
+export function setInterval(
+	callback: (...args: unknown[]) => void,
+	timeout?: number,
+	...args: unknown[]
+): number {
+	return globalThis.setInterval(callback, timeout, ...args) as unknown as number;
+}
+
+export function clearInterval(id?: number): void {
+	globalThis.clearInterval(id);
+}
+
+export function queueMicrotask(callback: () => void): void {
+	globalThis.queueMicrotask(callback);
+}

@@ -34,6 +34,8 @@ The `preload` option of `createEngine` moves a feature's shader download to befo
 
 The vendored decoders hold a download path of their own, and the engine never uses it. The engine hands each decoder its compiled WebAssembly, so a page can block every other origin.
 
+A native build reads the app's own files from the app's asset origin. The default is `https://appassets.androidplatform.net/`, which Android answers from the app's package. No null3D server is involved. The host interface's web side passes its reads to the browser's own `fetch`. Its native side reads only files from the app's asset origin and rejects network addresses.
+
 ## What your own code downloads
 
 The engine downloads only the addresses that you give it ([downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts), [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts)):

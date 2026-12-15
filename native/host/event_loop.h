@@ -1,0 +1,188 @@
+#pragma once
+
+#include <JavaScriptCore/JavaScript.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <exception>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+namespace null3d::host {
+
+class Host;
+
+// One JavaScriptCore context and the thread that owns it. All JavaScript runs on this thread:
+// scripts, timers, frame callbacks, posted messages and promise continuations. Each context has
+// its own JavaScriptCore group so worker contexts can run at the same time as the main context.
+class EventLoop : public std::enable_shared_from_this<EventLoop> {
+public:
+	EventLoop(Host& host, std::string name);
+	~EventLoop();
+
+	EventLoop(const EventLoop&) = delete;
+	EventLoop& operator=(const EventLoop&) = delete;
+
+	// Starts the thread, creates the context and runs setup on the JavaScript thread. Returns once
+	// the context is ready or setup failed.
+	bool Start(std::function<bool(std::string*)> setup, std::string* error);
+	// Creates the context on the calling thread and runs setup there. Tasks and timers run when the
+	// driver loop pumps this loop, so work on an inline worker shares the driver's thread.
+	bool StartInline(std::function<bool(std::string*)> setup, std::string* error);
+	// Stops the loop and joins its thread. On the loop's own thread it only requests a stop.
+	void Stop();
+	// Requests a stop without joining.
+	void RequestStop();
+	// Makes `driver` pump this inline loop and wakes it when work arrives.
+	void SetInlineDriver(const std::weak_ptr<EventLoop>& driver);
+	// Registers an inline loop that this loop pumps, or removes it again.
+	void AddInlineLoop(const std::shared_ptr<EventLoop>& loop);
+	void RemoveInlineLoop(const EventLoop* loop);
+	// Wakes the driver loop so it pumps the inline loops.
+	void WakeInline();
+	bool inline_mode() const { return inline_mode_; }
+
+	// Posts a task to run on the JavaScript thread. Returns false when the loop is stopping.
+	bool Post(std::function<void()> task);
+	// Runs a task on the JavaScript thread and waits for it. Returns false when the loop stopped
+	// before the task ran.
+	bool RunSync(const std::function<void()>& task);
+	// Posts a frame tick to the JavaScript thread.
+	bool PostFrame(double time_ms);
+
+	bool OnThread() const;
+	bool stopping() const { return stopping_flag_.load(std::memory_order_acquire); }
+
+	static EventLoop* Current();
+	JSContextRef context() const { return context_; }
+	JSObjectRef global() const { return global_; }
+	Host& host() { return host_; }
+	const Host& host() const { return host_; }
+	const std::string& name() const { return name_; }
+
+	// A worker runtime or other owner attached to this loop.
+	void set_attachment(void* attachment) { attachment_ = attachment; }
+	void* attachment() const { return attachment_; }
+
+	// The helper functions object that the host installs in the context.
+	void SetHelpers(JSObjectRef helpers);
+	JSObjectRef helpers() const { return helpers_; }
+	// Calls a helper function with `this` set to the helpers object.
+	JSValueRef CallHelper(
+		const char* name, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+
+	// Protects a value for as long as the context lives, unless it is unprotected first. These
+	// calls run on the JavaScript thread.
+	void ProtectTracked(JSValueRef value);
+	void UnprotectTracked(JSValueRef value);
+
+	// Calls a JavaScript function from the event loop and reports any exception.
+	void InvokeCallback(
+		JSObjectRef function, size_t argc, const JSValueRef argv[], const std::string& label);
+	// Reports an exception through the log hook and any installed uncaught handler.
+	void ReportException(JSContextRef context, JSValueRef exception, const std::string& label);
+	void SetUncaughtHandler(std::function<void(const std::string&)> handler);
+	// Notes that the JavaScript log hook wrote a line while reporting an uncaught exception.
+	void NoteHostLog();
+
+	// Timers and frame callbacks. These calls run on the JavaScript thread.
+	uint64_t AddTimer(
+		JSObjectRef callback, double delay_ms, double interval_ms, bool repeating,
+		JSValueRef* exception);
+	bool ClearTimer(uint64_t id);
+	uint64_t AddFrameCallback(JSObjectRef callback, JSValueRef* exception);
+	bool CancelFrame(uint64_t id);
+	bool HasPendingFrames() const { return !frame_callbacks_.empty(); }
+	void DeliverFrame(double time_ms);
+
+	// Runs on the JavaScript thread before the context is released.
+	void SetCleanup(std::function<void()> cleanup) { cleanup_ = std::move(cleanup); }
+
+	// Runs a native poller on the JavaScript thread at the given interval while the loop waits.
+	// Call with an empty function to remove it.
+	void SetPoller(std::function<void()> poller, std::chrono::milliseconds interval);
+
+private:
+	struct Timer {
+		JSObjectRef callback = nullptr;
+		std::chrono::steady_clock::time_point due{};
+		double interval_ms = 0;
+		bool repeating = false;
+		bool firing = false;
+		bool cancelled = false;
+	};
+
+	struct SyncTask {
+		std::mutex mutex;
+		std::condition_variable condition;
+		bool done = false;
+		bool ran = false;
+		bool started = false;
+		bool cancelled = false;
+		std::exception_ptr error;
+	};
+
+	void ThreadMain(std::function<bool(std::string*)> setup);
+	void RunLoop();
+	void Cleanup();
+	bool CreateContext(std::function<bool(std::string*)>& setup, std::string* error);
+	bool RunDueTimer();
+	bool PumpInline();
+	std::chrono::steady_clock::time_point NextTimerDeadline() const;
+	std::chrono::steady_clock::time_point NextInlineDeadline();
+	bool PopTask(std::function<void()>& task);
+	bool ReportThroughLogHook(const std::string& text);
+	void ReportUncaught(const std::string& text);
+
+	Host& host_;
+	std::string name_;
+
+	std::thread thread_;
+	std::mutex thread_mutex_;
+	std::mutex start_mutex_;
+	std::condition_variable start_condition_;
+	bool started_ = false;
+	std::string start_error_;
+	void* attachment_ = nullptr;
+
+	JSContextGroupRef group_ = nullptr;
+	JSGlobalContextRef context_ = nullptr;
+	JSObjectRef global_ = nullptr;
+	JSObjectRef helpers_ = nullptr;
+	std::function<void()> cleanup_;
+	std::function<void(const std::string&)> uncaught_handler_;
+	bool log_hook_active_ = false;
+	bool log_hook_logged_ = false;
+	std::unordered_map<JSValueRef, size_t> protected_values_;
+
+	std::atomic<bool> stopping_flag_{false};
+	std::mutex state_mutex_;
+	std::condition_variable state_condition_;
+	std::deque<std::function<void()>> tasks_;
+	std::vector<std::shared_ptr<SyncTask>> sync_tasks_;
+	bool stopping_state_ = false;
+	bool inline_mode_ = false;
+	bool inline_wake_ = false;
+	std::weak_ptr<EventLoop> inline_driver_;
+	std::mutex inline_mutex_;
+	std::vector<std::weak_ptr<EventLoop>> inline_loops_;
+
+	uint64_t next_id_ = 1;
+	std::map<uint64_t, Timer> timers_;
+	std::map<uint64_t, JSObjectRef> frame_callbacks_;
+	std::function<void()> poller_;
+	std::chrono::milliseconds poller_interval_{4};
+	std::chrono::steady_clock::time_point next_poll_{};
+};
+
+} // namespace null3d::host

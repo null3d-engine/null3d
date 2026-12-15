@@ -194,8 +194,9 @@ export function crateFolders(root: string, crate = SHADER_CRATE): string[] {
 		if (folders.has(folder)) return;
 		folders.add(folder);
 		const manifest = readFileSync(join(root, folder, 'Cargo.toml'), 'utf8');
+		// A dependency's path names a folder; a target's path names its first source file.
 		for (const [, path = ''] of manifest.matchAll(/\bpath\s*=\s*"([^"]+)"/g))
-			visit(join(folder, path));
+			if (!path.endsWith('.rs')) visit(join(folder, path));
 	};
 	visit(crate);
 	return [...folders].sort();

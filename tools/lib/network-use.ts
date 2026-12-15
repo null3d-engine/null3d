@@ -30,6 +30,18 @@ export interface NetworkUse {
  * or an address from the sketch. The vendored glue holds a fallback that downloads its WebAssembly.
  */
 export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
+	'packages/engine/src/host/types.ts': {
+		fetch: 1,
+		why: "declares the host interface's fetch method and makes no request",
+	},
+	'packages/engine/src/host/native.ts': {
+		fetch: 1,
+		why: "declares the native host fetch for the app's own assets, which rejects network addresses",
+	},
+	'packages/engine/src/host/web.ts': {
+		fetch: 5,
+		why: "passes the host's fetch and asset reads to the browser's own fetch, for the addresses that the page or the sketch names",
+	},
 	'packages/engine/src/page/early-core.ts': {
 		fetch: 1,
 		why: "starts the engine core's own file, beside the engine's code",
@@ -73,6 +85,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 	'packages/splats/src/stream.ts': {
 		fetch: 1,
 		why: 'downloads only the chunk files that the view asks for, which is what makes a large cloud appear without the whole file',
+	},
+	'packages/vite-plugin/src/native.ts': {
+		fetch: 1,
+		why: 'emits the asset loader into the native sketch script, which reads files the app serves from its own asset base',
 	},
 	'packages/vite-plugin/src/engine-shaders.ts': {
 		fetch: 2,
@@ -149,6 +165,10 @@ export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'localhost', why: 'a base for parsing a path, or a server on this machine' },
 	{ host: '127.0.0.1', why: 'a server on this machine' },
 	{ host: 'page', why: "a stand-in base, so that a built page's own path parses" },
+	{
+		host: 'appassets.androidplatform.net',
+		why: "Android's app-assets origin, where the app serves its own bundled files and makes no network request",
+	},
 	{ host: 'x', why: "a stand-in base, so that a request's own path parses" },
 ];
 

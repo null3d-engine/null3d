@@ -548,3 +548,56 @@ describe('createSharedMemory', () => {
 		expect(late.notices).toEqual([12_750]);
 	});
 });
+
+describe('loadCore on the native host', () => {
+	it('uses the host memory without downloading or compiling WebAssembly', async () => {
+		const globals = globalThis as Record<string, unknown>;
+		const saved = {
+			host: globals.__null3dHost,
+			memory: globals.memory,
+			fetch: globalThis.fetch,
+		};
+		let fetched = 0;
+		globalThis.fetch = (async () => {
+			fetched += 1;
+			throw new Error('the native loader fetched a file');
+		}) as unknown as typeof fetch;
+		const memory = { buffer: new ArrayBuffer(65_536) };
+		globals.__null3dHost = {};
+		globals.memory = memory;
+		try {
+			const core = await loadCore('threaded');
+			expect(core.build).toBe('threaded');
+			expect(core.module).toBeUndefined();
+			expect(core.memory).toBe(memory as never);
+			expect(core.memoryKey).toBeUndefined();
+			expect(fetched).toBe(0);
+			const single = await loadCore('single');
+			expect(single.memory).toBe(memory as never);
+			expect(single.module).toBeUndefined();
+		} finally {
+			globalThis.fetch = saved.fetch;
+			if (saved.host === undefined) Reflect.deleteProperty(globals, '__null3dHost');
+			else globals.__null3dHost = saved.host;
+			if (saved.memory === undefined) Reflect.deleteProperty(globals, 'memory');
+			else globals.memory = saved.memory;
+		}
+	});
+
+	it('fails with E1402 when the host did not install its memory', async () => {
+		const globals = globalThis as Record<string, unknown>;
+		const saved = { host: globals.__null3dHost, memory: globals.memory };
+		globals.__null3dHost = {};
+		Reflect.deleteProperty(globals, 'memory');
+		try {
+			const error = await loadCore('single').catch((failure: unknown) => failure);
+			expect((error as { code?: string }).code).toBe('E1402');
+			expect((error as Error).message).toContain('engine core memory');
+		} finally {
+			if (saved.host === undefined) Reflect.deleteProperty(globals, '__null3dHost');
+			else globals.__null3dHost = saved.host;
+			if (saved.memory === undefined) Reflect.deleteProperty(globals, 'memory');
+			else globals.memory = saved.memory;
+		}
+	});
+});

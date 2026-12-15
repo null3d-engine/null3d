@@ -275,7 +275,7 @@ The `lightMapUvCheck` option of `assets.loadGltf` is a different check. It finds
 
 Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh setters that queue a change: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder`, `setFrustumCulled`, `setOutlined`, `setOccluder`, `setLevelBias` and `setDrawRange`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists.
 
-[scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) queues them, and the core applies them in [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-wasm/src/lib.rs).
+[scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) queues them, and the core applies them in [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-engine/src/lib.rs).
 
 Values that the engine computes, such as the result of `getWorldPosition`, come from the engine's last transform update. In `onUpdate` they come from the previous frame. `onLateUpdate` sees this frame's values; [Sketch API](sketch.md#when-changes-show) gives its timing rules.
 
@@ -295,7 +295,7 @@ Every row of a batch shares the batch's layers, which the `layers` option and `s
 
 ## Limits
 
-- A scene starts with room for 1,023 objects: groups, meshes, cameras and lights together. The start is small because a scene that does not need the room saves 6.2 to 6.5 MB of engine memory. When it needs more, it grows on its own. It doubles its room at the start of a frame once it is three quarters full. A create call that finds it full doubles it at once. A destroyed object frees its place when the frame applies the change. [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-wasm/src/lib.rs) holds the capacity and its growth.
+- A scene starts with room for 1,023 objects: groups, meshes, cameras and lights together. The start is small because a scene that does not need the room saves 6.2 to 6.5 MB of engine memory. When it needs more, it grows on its own. It doubles its room at the start of a frame once it is three quarters full. A create call that finds it full doubles it at once. A destroyed object frees its place when the frame applies the change. [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-engine/src/lib.rs) holds the capacity and its growth.
 - Each growth copies the scene's tables, about 267 bytes per object, in one short pause. A scene that knows its size can start with room for every object, with the `expectedObjects` option of [`createEngine`](engine.md#options), and never grows during play.
 - A scene holds up to 1,048,575 objects, the most that a handle can name. Past that, a create call throws E1102. A growth that the engine's memory cannot hold throws E1109. Each place counts toward the objects and instance rows that the GPU draws (`engine.capabilities.maxInstances`), and a growth past that limit throws E1501.
 - The rows of an instance batch take none of those places. Batches have [their own limit](../concepts/instances.md#limits).

@@ -161,8 +161,8 @@ and the session ran on iPhone 17 with iOS 26, but the app was not running after
 `evidence/iphone17-browserstack.json`. BrowserStack re-signs every uploaded iOS
 app automatically and its REST API has no separate resign endpoint, so the
 iPad profile's device list is not the cause. The second session was not spent.
-The iPhone row remains missing; the iPad device run and the simulator proof
-stand.
+The iPhone row remains missing. The iPad run and the simulator run stand as proof
+that the commands run, not as proof of a picture.
 
 The app requests the `timestamp-query` feature and, when the adapter offers it,
 writes two GPU timestamps around the recorded frame and logs
@@ -170,7 +170,8 @@ writes two GPU timestamps around the recorded frame and logs
 iPad reports a GPU median of 2.820 ms (p95 3.025, twenty samples) against a
 2.174 ms CPU record. The simulator's adapter does not
 offer the feature, so it logs `timestampQuery=0` and reports no GPU figure. The
-figures are for the synthetic steady frame. The method and the limits are in
+figures are for the commands of the synthetic steady frame. The iPad's readback
+is all zeros, so they are not the cost of a drawn frame. The method and the limits are in
 [the native GPU note](../notes/h2-fps-native-gpu.md).
 
 The phase breakdown, with per-call timing enabled on both runs:
@@ -275,17 +276,18 @@ per-call data block:
   load/store fields from the object run. The lit attachment resolves to the
   one-sample final texture 107 while the lit pipelines expect four samples, so
   the decoder still uses a synthetic four-sample lit target. The final group
-  binds the real 256 x 256 resolve 111, but the synthetic target supplies the
-  coverage, so the final draw writes no colour.
+  binds the real 256 x 256 resolve 111, and the final draw writes no colour.
 - The real final texture reads 3,686,400 bytes, 0 non-zero, checksum
-  `11929556525502169987`. The extra clear was removed. A JavaScriptCore
+  `11929556525502169987`. The lit resolve, in the one run that read it, is opaque
+  black in every pixel (`45748149181973379`). The extra clear was removed. A JavaScriptCore
   callback, `__h2ReadBuffer`, maps the buffer with `wgpuBufferMapAsync`, pumps
   the instance events, reads the mapped range, counts the bytes and unmaps;
   `__h2AfterDecode` in `triangle.js` calls it.
 
 The results are in `h2-decode.json` and in the spike note. The warm decode is
 0.029 ms per frame (20.2 ns per call) and the record frame costs 1.253 ms
-median, plus a 3.398 ms GPU wait. The record figure includes the lit readback. The decode cost excludes JavaScript; the
+median, plus a 3.398 ms GPU wait, which is the time of the commands and not of a
+drawn picture. The record figure includes the lit readback. The decode cost excludes JavaScript; the
 record cost includes the frame's uploads, native bind group creation, command
 calls and submit.
 
@@ -326,8 +328,9 @@ The decoder replays captured packed calls, resolves every resource by handle
 id, creates the real layouts, bind groups and render pipelines, applies every
 upload byte and records and submits the steady frame. The final texture and
 pipeline formats match, and the final group uses real resources; the final
-draw writes no colour because the synthetic lit target's alpha is zero, so the
-final shader's display path returns zero. The lit target stays synthetic
+draw writes no colour. The cause is open: an alpha of zero in the lit target
+would give this result, but the lit resolve that was read has full alpha. The
+lit target stays synthetic
 because the packed lit pass carries no colour target. The indirect arguments
 are the trace's own 36-filled block. The eight indirect arguments are the
 trace's own 36-filled block; their counts are defined but come from that block.

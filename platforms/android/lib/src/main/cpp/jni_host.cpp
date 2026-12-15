@@ -1,0 +1,511 @@
+#include "android_platform.h"
+#include "host.h"
+#include "text.h"
+
+#include <android/asset_manager_jni.h>
+#include <android/native_window_jni.h>
+#include <jni.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+struct AndroidHost {
+	null3d::host::AndroidPlatform platform;
+	null3d::host::Host host;
+
+	AndroidHost(AAssetManager* assets, JavaVM* vm) : platform(assets, vm), host(platform) {}
+};
+
+AndroidHost* FromHandle(jlong handle) {
+	if (handle == 0) return nullptr;
+	return reinterpret_cast<AndroidHost*>(static_cast<intptr_t>(handle));
+}
+
+std::string FromJava(JNIEnv* env, jstring value) {
+	if (value == nullptr) return {};
+	const jsize length = env->GetStringLength(value);
+	if (length <= 0) return {};
+	const jchar* units = env->GetStringChars(value, nullptr);
+	if (units == nullptr) return {};
+	const std::string out = null3d::host::Utf8FromUtf16(
+		reinterpret_cast<const uint16_t*>(units), static_cast<size_t>(length));
+	env->ReleaseStringChars(value, units);
+	return out;
+}
+
+jstring ToJava(JNIEnv* env, const std::string& text) {
+	std::vector<JSChar> units;
+	if (!null3d::host::DecodeUtf8ToUnits(
+			reinterpret_cast<const uint8_t*>(text.data()), text.size(), false, units)) {
+		return nullptr;
+	}
+	if (units.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+		return nullptr;
+	}
+	static const jchar empty = 0;
+	return env->NewString(
+		reinterpret_cast<const jchar*>(units.empty() ? &empty : units.data()),
+		static_cast<jsize>(units.size()));
+}
+
+void ThrowJava(JNIEnv* env, const char* class_name, const std::string& message) {
+	jclass type = env->FindClass(class_name);
+	if (type == nullptr) return;
+	jmethodID constructor = env->GetMethodID(type, "<init>", "(Ljava/lang/String;)V");
+	if (constructor == nullptr) return;
+	jstring text = ToJava(env, message);
+	if (text == nullptr) return;
+	jthrowable throwable =
+		static_cast<jthrowable>(env->NewObject(type, constructor, text));
+	if (throwable != nullptr) env->Throw(throwable);
+}
+
+void ThrowIllegalState(JNIEnv* env, const std::string& message) {
+	ThrowJava(env, "java/lang/IllegalStateException", message);
+}
+
+void ThrowIllegalArgument(JNIEnv* env, const std::string& message) {
+	ThrowJava(env, "java/lang/IllegalArgumentException", message);
+}
+
+void ThrowIOException(JNIEnv* env, const std::string& message) {
+	ThrowJava(env, "java/io/IOException", message);
+}
+
+jbyteArray ToJavaBytes(JNIEnv* env, const std::vector<uint8_t>& bytes) {
+	const jsize length = static_cast<jsize>(bytes.size());
+	jbyteArray array = env->NewByteArray(length);
+	if (array != nullptr && length > 0) {
+		env->SetByteArrayRegion(
+			array, 0, length, reinterpret_cast<const jbyte*>(bytes.data()));
+	}
+	return array;
+}
+
+void LogError(null3d::host::AndroidPlatform& platform, const std::string& message) {
+	platform.Log(message.data(), message.size());
+}
+
+struct FrameWait {
+	std::mutex mutex;
+	std::condition_variable condition;
+	bool seen = false;
+	double time_ms = 0;
+};
+
+struct ExpectedInput {
+	bool present = false;
+	null3d::host::InputEvent event{};
+};
+
+bool SameInput(const null3d::host::InputEvent& first, const null3d::host::InputEvent& second) {
+	return first.type == second.type && first.frame == second.frame && first.x == second.x &&
+		first.y == second.y && first.code == second.code && first.id == second.id &&
+		first.buttons == second.buttons && first.flags == second.flags;
+}
+
+std::string SelfCheck(
+	null3d::host::AndroidPlatform& platform, const ExpectedInput* expected = nullptr) {
+	using namespace null3d::host;
+
+	const SurfaceHandle surface_handle = platform.NativeSurfaceHandle();
+	if (surface_handle.kind != SurfaceHandleKind::NativeWindow || surface_handle.pointer == nullptr) {
+		return "the native surface handle is missing";
+	}
+	SurfaceConfiguration surface;
+	if (!platform.CurrentSurface(&surface)) return "the surface is not configured";
+	if (surface.width == 0 || surface.height == 0 || surface.format != SurfaceFormat::Rgba8Unorm) {
+		return "the current surface configuration is invalid";
+	}
+	if (!(platform.DisplayIntervalMs() > 0.0) || !std::isfinite(platform.DisplayIntervalMs())) {
+		return "the display interval is invalid";
+	}
+	(void)platform.Thermal();
+	const DeviceFacts facts = platform.DeviceInfo();
+	if (facts.user_agent.empty() || facts.hardware_concurrency == 0 || facts.screen_width == 0 ||
+		facts.screen_height == 0 || facts.location_href.empty()) {
+		return "the device facts are incomplete";
+	}
+	if (platform.paused()) return "the platform is paused during its self check";
+
+	InputEvent polled{};
+	if (expected != nullptr && expected->present) {
+		if (!platform.PollInput(&polled)) return "the Java input event is missing";
+		if (!SameInput(polled, expected->event)) return "the Java input event fields differ";
+		if (platform.PollInput(&polled)) return "the input queue has another event";
+	} else {
+		InputEvent stale;
+		while (platform.PollInput(&stale)) {
+		}
+	}
+	InputEvent sent{};
+	sent.type = InputEventType::PointerDown;
+	sent.frame = 7;
+	sent.x = 12.5f;
+	sent.y = 34.5f;
+	sent.code = 3;
+	sent.id = 4;
+	sent.buttons = 5;
+	sent.flags = 6;
+	platform.PushInput(sent);
+	if (!platform.PollInput(&polled)) return "the input queue did not return the queued event";
+	if (!SameInput(polled, sent)) return "the input queue changed the event fields";
+	if (platform.PollInput(&polled)) return "the input queue kept the event after polling it";
+
+	auto frame = std::make_shared<FrameWait>();
+	platform.SetFrameCallback([frame](double time_ms) {
+		{
+			std::lock_guard<std::mutex> lock(frame->mutex);
+			frame->seen = true;
+			frame->time_ms = time_ms;
+		}
+		frame->condition.notify_all();
+	});
+	platform.RequestFrame();
+	{
+		std::unique_lock<std::mutex> lock(frame->mutex);
+		if (!frame->condition.wait_for(
+				lock, std::chrono::milliseconds(3000), [&] { return frame->seen; })) {
+			platform.SetFrameCallback(nullptr);
+			return "the frame clock did not deliver a frame";
+		}
+	}
+	platform.SetFrameCallback(nullptr);
+	if (!(frame->time_ms >= 0.0) || !std::isfinite(frame->time_ms)) {
+		return "the frame clock delivered an invalid time";
+	}
+
+	std::atomic<bool> helper_ran{false};
+	std::string error;
+	std::thread helper = platform.StartHelperThread([&] { helper_ran.store(true); }, &error);
+	if (!helper.joinable()) return "the helper thread did not start: " + error;
+	helper.join();
+	if (!helper_ran.load()) return "the helper thread did not run";
+
+	struct DecodeWait {
+		std::mutex mutex;
+		std::condition_variable condition;
+		bool seen = false;
+		bool ok = true;
+		std::string error;
+	};
+	auto decode_state = std::make_shared<DecodeWait>();
+	platform.DecodeImage({}, ImageDecodeOptions{}, [decode_state](bool ok, DecodedImage, std::string message) {
+		{
+			std::lock_guard<std::mutex> lock(decode_state->mutex);
+			decode_state->ok = ok;
+			decode_state->error = std::move(message);
+			decode_state->seen = true;
+		}
+		decode_state->condition.notify_all();
+	});
+	{
+		std::unique_lock<std::mutex> lock(decode_state->mutex);
+		if (!decode_state->condition.wait_for(
+				lock, std::chrono::milliseconds(2000), [&] { return decode_state->seen; })) {
+			return "the image decoder did not call back";
+		}
+		if (decode_state->ok || decode_state->error.empty()) {
+			return "the image decoder did not report an error";
+		}
+	}
+
+	AudioSpec audio;
+	error.clear();
+	if (platform.StartAudio(audio, nullptr, &error)) return "the audio stub reported success";
+	if (error.empty()) return "the audio stub reported no error";
+
+	std::vector<uint8_t> bytes;
+	error.clear();
+	if (platform.ReadAsset("../outside", &bytes, &error)) {
+		return "the asset reader accepted a parent path";
+	}
+	if (error.find("cannot leave the asset root") == std::string::npos) {
+		return "the asset reader did not reject a parent path for its reason: " + error;
+	}
+	return {};
+}
+
+std::string PausedCheck(null3d::host::AndroidPlatform& platform) {
+	using namespace null3d::host;
+	if (!platform.paused()) return "the platform is not paused";
+	if (!platform.frame_clock_paused()) return "the frame clock is not paused";
+	SurfaceConfiguration surface;
+	if (platform.CurrentSurface(&surface)) return "the surface stayed configured while paused";
+	const SurfaceHandle handle = platform.NativeSurfaceHandle();
+	if (handle.kind != SurfaceHandleKind::None || handle.pointer != nullptr) {
+		return "the native surface handle stayed while paused";
+	}
+	auto frame = std::make_shared<FrameWait>();
+	platform.SetFrameCallback([frame](double time_ms) {
+		{
+			std::lock_guard<std::mutex> lock(frame->mutex);
+			frame->seen = true;
+			frame->time_ms = time_ms;
+		}
+		frame->condition.notify_all();
+	});
+	platform.RequestFrame();
+	{
+		std::unique_lock<std::mutex> lock(frame->mutex);
+		frame->condition.wait_for(lock, std::chrono::milliseconds(80), [&] { return frame->seen; });
+	}
+	platform.SetFrameCallback(nullptr);
+	if (frame->seen) return "the frame clock delivered a frame while paused";
+	return {};
+}
+
+} // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeCreate(
+	JNIEnv* env, jclass, jobject assets_object, jstring user_agent_text,
+	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height,
+	jboolean pointer_coarse, jboolean prefers_reduced_motion, jstring color_scheme_text) {
+	if (assets_object == nullptr) {
+		ThrowIllegalState(env, "the Android asset manager is null");
+		return 0;
+	}
+	AAssetManager* assets = AAssetManager_fromJava(env, assets_object);
+	if (assets == nullptr) {
+		ThrowIllegalState(env, "cannot get the Android asset manager");
+		return 0;
+	}
+	null3d::host::DeviceFacts facts;
+	facts.user_agent = FromJava(env, user_agent_text);
+	if (facts.user_agent.empty()) facts.user_agent = "null3D Android";
+	facts.hardware_concurrency = hardware_concurrency > 0 ? static_cast<uint32_t>(hardware_concurrency) : 1;
+	facts.has_device_memory = false;
+	facts.device_pixel_ratio = device_pixel_ratio > 0 ? device_pixel_ratio : 1.0;
+	facts.screen_width = screen_width > 0 ? static_cast<uint32_t>(screen_width) : 0;
+	facts.screen_height = screen_height > 0 ? static_cast<uint32_t>(screen_height) : 0;
+	facts.pointer_coarse = pointer_coarse == JNI_TRUE;
+	facts.prefers_reduced_motion = prefers_reduced_motion == JNI_TRUE;
+	facts.color_scheme = FromJava(env, color_scheme_text);
+	if (facts.color_scheme != "dark") facts.color_scheme = "light";
+	JavaVM* vm = nullptr;
+	if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) {
+		ThrowIllegalState(env, "cannot get the Java VM");
+		return 0;
+	}
+	AndroidHost* host = nullptr;
+	try {
+		host = new AndroidHost(assets, vm);
+		host->platform.SetDeviceInfo(facts);
+	} catch (const std::exception& failure) {
+		delete host;
+		ThrowIllegalState(env, std::string("cannot create the native host: ") + failure.what());
+		return 0;
+	}
+	std::string error;
+	if (!host->host.Initialize(&error)) {
+		delete host;
+		ThrowIllegalState(env, "the native host did not start: " + error);
+		return 0;
+	}
+	return static_cast<jlong>(reinterpret_cast<intptr_t>(host));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeAttachSurface(
+	JNIEnv* env, jclass, jlong handle, jobject surface) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr || surface == nullptr) return JNI_FALSE;
+	ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
+	if (window == nullptr) {
+		LogError(host->platform, "ANativeWindow_fromSurface returned null");
+		return JNI_FALSE;
+	}
+	host->platform.AttachSurface(window);
+	return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeConfigureSurface(
+	JNIEnv*, jclass, jlong handle, jint width, jint height, jboolean transparent) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return JNI_FALSE;
+	std::string error;
+	const bool configured = host->host.ConfigureSurface(
+		static_cast<uint32_t>(width < 0 ? 0 : width),
+		static_cast<uint32_t>(height < 0 ? 0 : height), transparent == JNI_TRUE, nullptr, &error);
+	if (!configured) LogError(host->platform, "configureSurface: " + error);
+	return configured ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeReleaseSurface(
+	JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->platform.ReleaseSurface();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativePause(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.Pause();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeResume(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.Resume();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRunScript(
+	JNIEnv* env, jclass, jlong handle, jstring source_text, jstring name_text) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	const std::string source = FromJava(env, source_text);
+	const std::string name = FromJava(env, name_text);
+	std::string error;
+	if (!host->host.RunScript(source, name, &error)) return ToJava(env, error);
+	return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRunAssetScript(
+	JNIEnv* env, jclass, jlong handle, jstring path_text) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	const std::string path = FromJava(env, path_text);
+	std::vector<uint8_t> bytes;
+	std::string error;
+	if (!host->platform.ReadAsset(path, &bytes, &error)) return ToJava(env, error);
+	const std::string source(bytes.begin(), bytes.end());
+	if (!host->host.RunScript(source, path, &error)) return ToJava(env, error);
+	return nullptr;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeReadAsset(
+	JNIEnv* env, jclass, jlong handle, jstring path_text) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) {
+		ThrowIOException(env, "the native host is closed");
+		return nullptr;
+	}
+	std::vector<uint8_t> bytes;
+	std::string error;
+	if (!host->platform.ReadAsset(FromJava(env, path_text), &bytes, &error)) {
+		ThrowIOException(env, error);
+		return nullptr;
+	}
+	if (bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+		ThrowIOException(env, "the asset is too large for Java");
+		return nullptr;
+	}
+	return ToJavaBytes(env, bytes);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeReadAssetRange(
+	JNIEnv* env, jclass, jlong handle, jstring path_text, jlong offset, jlong length) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) {
+		ThrowIOException(env, "the native host is closed");
+		return nullptr;
+	}
+	if (offset < 0 || length < 0) {
+		ThrowIOException(env, "asset range offset and length must not be negative");
+		return nullptr;
+	}
+	std::vector<uint8_t> bytes;
+	std::string error;
+	if (!host->platform.ReadAssetRange(
+			FromJava(env, path_text), static_cast<uint64_t>(offset),
+			static_cast<uint64_t>(length), &bytes, &error)) {
+		ThrowIOException(env, error);
+		return nullptr;
+	}
+	if (bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+		ThrowIOException(env, "the asset range is too large for Java");
+		return nullptr;
+	}
+	return ToJavaBytes(env, bytes);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSendInput(
+	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint code, jint id,
+	jint buttons, jint flags, jint frame) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (type < 1 || type > 10) {
+		ThrowIllegalArgument(env, "the input event type is not one of the control block's kinds");
+		return;
+	}
+	null3d::host::InputEvent event;
+	event.type = static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
+	event.frame = static_cast<uint32_t>(frame);
+	event.x = x;
+	event.y = y;
+	event.code = static_cast<uint32_t>(code);
+	event.id = static_cast<uint32_t>(id);
+	event.buttons = static_cast<uint32_t>(buttons);
+	event.flags = static_cast<uint32_t>(flags);
+	host->platform.PushInput(event);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSelfCheck(JNIEnv* env, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	const std::string failure = SelfCheck(host->platform);
+	if (failure.empty()) return nullptr;
+	return ToJava(env, failure);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSelfCheckInput(
+	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint code, jint id,
+	jint buttons, jint flags, jint frame) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	if (type < 1 || type > 10) {
+		ThrowIllegalArgument(env, "the input event type is not one of the control block's kinds");
+		return nullptr;
+	}
+	ExpectedInput expected;
+	expected.present = true;
+	expected.event.type =
+		static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
+	expected.event.frame = static_cast<uint32_t>(frame);
+	expected.event.x = x;
+	expected.event.y = y;
+	expected.event.code = static_cast<uint32_t>(code);
+	expected.event.id = static_cast<uint32_t>(id);
+	expected.event.buttons = static_cast<uint32_t>(buttons);
+	expected.event.flags = static_cast<uint32_t>(flags);
+	const std::string failure = SelfCheck(host->platform, &expected);
+	if (failure.empty()) return nullptr;
+	return ToJava(env, failure);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativePausedCheck(JNIEnv* env, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	const std::string failure = PausedCheck(host->platform);
+	if (failure.empty()) return nullptr;
+	return ToJava(env, failure);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeDestroy(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	delete host;
+}

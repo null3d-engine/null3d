@@ -11,7 +11,7 @@
 // rows of blocks per frame as data does. The cache of derived data keeps them too, in its namespace
 // of transcoded textures (ktx2-cache.ts), so a later load of the same file skips the transcoder.
 //
-// The loader imports no engine module but constants, types, the reader of the file, the KTX2
+// The loader imports only constants, types, the host log service, the reader of the file, the KTX2
 // rules (textures/ktx2.js), the on-demand loader and the cache of derived data. The
 // bundler would move a module that this file shares with its thread's first file into a file of its
 // own, which every page would then download at its start. So the caller hands it the engine's
@@ -28,6 +28,7 @@ import {
 	CAPABILITY_TEXTURE_BC,
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
+import { log } from '../host/services/log';
 import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
@@ -225,7 +226,8 @@ export async function transcodeKtx2(
 			? CAPABILITY_TEXTURE_BC
 			: CAPABILITY_TEXTURE_ASTC | CAPABILITY_TEXTURE_BC | CAPABILITY_TEXTURE_ETC2;
 	if (DEV && (target === RGBA8 || target === RGB9E5) && textures.capabilities & compressed)
-		console.warn(
+		log(
+			'warn',
 			`${call}() loads ${address} as uncompressed ${target.format}, which takes ${Math.ceil(transcodedBytes(target.format, width, height, levels, layers) / 1024)} KB: its size, ${width} x ${height}, is not a whole number of 4 x 4 blocks. Save it at a size whose sides are multiples of 4, as the asset tool does.`,
 		);
 	const expected = transcodedBytes(target.format, width, height, levels, layers);

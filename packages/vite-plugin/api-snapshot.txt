@@ -102,6 +102,7 @@ export interface CompiledUniform<Name extends string = string, Type extends Unif
 }
 
 export type CompiledWgsl = CompiledEffect | CompiledMaterial | CompiledShader | CompiledSkyLayer | CompiledToneCurve;
+export declare const DEFAULT_NATIVE_ASSET_BASE = "https://appassets.androidplatform.net/";
 export declare const DEV_CERT_DIR = "target/dev-cert";
 export declare const EARLY_CORE_MODULE = "@null3d/engine/early-core";
 
@@ -139,13 +140,48 @@ export interface GlslUniformBlock extends ShaderBinding {
 
 export type GpuPath = 'webgl2' | 'webgpu';
 export declare const ISOLATION_HEADERS: Readonly<Record<string, string>>;
+export declare const NATIVE_MANIFEST = "null3d-native.json";
+export declare const NATIVE_SKETCH_SCRIPT = "sketch.js";
+export declare const NATIVE_START_OPTIONS_GLOBAL = "__null3dStartOptions";
+export declare const NATIVE_WORKER_NAME_GLOBAL = "__null3dWorkerName";
+export declare const NATIVE_WORKER_SCRIPT = "worker.js";
 export declare const NOTICES_FILE = "null3d-third-party-notices.txt";
+
+export interface NativeManifest {
+	assetBase: string;
+	assets: string[];
+	nativeModules: NativeWasmChoice[];
+	sketch: string;
+	startOptions: string;
+	tasks: Record<string, string>;
+	version: number;
+	worker: null | string;
+	workerName: string;
+	workers: Record<string, {
+		query: string;
+	}>;
+}
+
+export interface NativeOptions {
+	assetBase?: string;
+	modules?: Readonly<Record<string, string>>;
+	name?: string;
+	sketch: string;
+}
+
+export interface NativeWasmChoice {
+	native: string;
+	package?: string;
+	source: string;
+	wasm: string;
+}
 
 export interface Null3dPluginOptions {
 	assets?: AssetOptions;
 	certDir?: string;
 	http2?: boolean;
 	https?: boolean;
+	native?: NativeOptions;
 	shaders?: ShaderOptions;
 	urlSwitches?: boolean;
 	wgslDeclarations?: boolean;

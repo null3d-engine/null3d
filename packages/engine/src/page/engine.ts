@@ -20,6 +20,15 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
+import { isNativeHost } from '../host/native-hooks.ts';
+import {
+	clearInterval,
+	clearTimeout,
+	now as hostNow,
+	queueMicrotask,
+	setInterval,
+	setTimeout,
+} from '../host/services/timers';
 import {
 	maxTargetFps,
 	type PresetCheck,
@@ -2088,7 +2097,7 @@ function logTwoStep(slots: Int32Array, held: boolean): void {
 		sayTwoStep(slots);
 		return;
 	}
-	const end = performance.now() + 10_000;
+	const end = hostNow() + 10_000;
 	const best = [0, 0, 0, 0, 0];
 	let wantedAt = 0;
 	const check = () => {
@@ -2100,7 +2109,7 @@ function logTwoStep(slots: Int32Array, held: boolean): void {
 			Slot.TwoStepScale,
 		].map((slot) => Atomics.load(slots, slot)) as number[];
 		for (let i = 0; i < 5; i++) best[i] = Math.max(best[i] ?? 0, answers[i] as number);
-		const now = performance.now();
+		const now = hostNow();
 		if (answers[0]) {
 			if (wantedAt === 0) wantedAt = now;
 			// A second of frames after the pass is wanted covers a pipeline that builds in the
@@ -2509,8 +2518,9 @@ interface Placement {
  * and compiles while the probe tests the GPU paths. The threaded build needs shared memory, and the
  * single-threaded build runs the sketch on the page's thread.
  */
-function placement(options: EngineOptions, switches: Switches): Placement {
+export function placement(options: EngineOptions, switches: Switches): Placement {
 	const threaded =
+		!isNativeHost() &&
 		globalThis.crossOriginIsolated === true &&
 		typeof SharedArrayBuffer === 'function' &&
 		switches.threads;
@@ -2582,7 +2592,7 @@ async function startEngine(
 	release: () => void,
 ): Promise<Engine> {
 	const { hold, holdScript } = modes;
-	const startedAt = performance.now();
+	const startedAt = hostNow();
 	/** The start's readiness marks, which a timing tool reads from the canvas. */
 	const marks = new ReadinessMarks(options.canvas, startedAt);
 	/** The live loading state that a tool follows, while the page records or a check drives it. */
@@ -2680,7 +2690,7 @@ async function startEngine(
 			// the scene's files and names what it counts.
 			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
 		).then((loaded) => {
-			const ready = performance.now();
+			const ready = hostNow();
 			coreMs = ready - startedAt;
 			marks.mark('core-ready', ready);
 			return loaded;
@@ -2962,7 +2972,7 @@ async function startEngine(
 			texturesResident.reached();
 		},
 		settled: () => {
-			marks.mark('settled', performance.now());
+			marks.mark('settled', hostNow());
 			sceneSettled.reached();
 		},
 		textureStall: (error) => {
@@ -3493,7 +3503,7 @@ async function startEngine(
 			probeCapabilities(powerPreference, presetRequest.hints, switches.multiDraw),
 			signal,
 		);
-		const probeMs = performance.now() - startedAt;
+		const probeMs = hostNow() - startedAt;
 		const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
 		// After starts that crashed on WebGPU, WebGL2 comes first, unless the page names a GPU path.
 		const safeGpu = requested === 'auto' ? crashTier(history.crashed, history.lastTier) : undefined;
@@ -4129,7 +4139,7 @@ async function startEngine(
 		starting = false;
 		signal?.removeEventListener('abort', cancelStart);
 
-		const engineStartMs = performance.now() - startedAt;
+		const engineStartMs = hostNow() - startedAt;
 		onProgress('sketch');
 		// The thread that draws writes the time the GPU finished the first frame; the page checks for
 		// it once per animation frame until it appears, or until the engine stops drawing. Each check
@@ -4420,7 +4430,7 @@ async function startEngine(
 					wasmDownloadBytes,
 				} = await loadFrameStats();
 				const mainThread = new MainThreadWatch();
-				const started = performance.now();
+				const started = hostNow();
 				const heap = new HeapSampler();
 				heap.start();
 				const drain = setInterval(() => reader.drain(), DRAIN_INTERVAL_MS);
@@ -4429,7 +4439,7 @@ async function startEngine(
 				reader.end();
 				const firstFrame = reader.firstFrameTime;
 				return {
-					seconds: (performance.now() - started) / 1000,
+					seconds: (hostNow() - started) / 1000,
 					...summarizeFrames(reader.records, threadRoles(mode)),
 					memory: { wasmBytes: memoryBytes(wasmMemory) ?? null, ...heap.stop() },
 					load: {

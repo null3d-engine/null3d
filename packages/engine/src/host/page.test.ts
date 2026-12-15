@@ -1,0 +1,497 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { compileWasm } from '../shared/wasm';
+import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
+import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
+import { installWorkerScope } from './worker.ts';
+
+const FACTS: NativeDeviceFacts = {
+	userAgent: 'null3D-test/1',
+	hardwareConcurrency: 4,
+	deviceMemory: 8,
+	devicePixelRatio: 2,
+	screenWidth: 800,
+	screenHeight: 600,
+	locationHref: 'https://appassets.androidplatform.net/sketch.js?preset=low',
+	crossOriginIsolated: true,
+	pointerCoarse: true,
+	prefersReducedMotion: true,
+	colorScheme: 'dark',
+};
+
+const GLOBALS = globalThis as unknown as Record<string, unknown>;
+const PREVIOUS_HOST = GLOBALS.__null3dHost;
+
+afterEach(() => {
+	if (PREVIOUS_HOST === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
+	else GLOBALS.__null3dHost = PREVIOUS_HOST;
+});
+
+function install(
+	options: Omit<NativePageScopeOptions, 'target'> = {},
+	target: Record<string, unknown> = {},
+	workerContext = false,
+) {
+	const calls: string[] = [];
+	const workerPosts: [number, unknown, unknown][] = [];
+	const timers: [number, () => void][] = [];
+	const logs: [string, string][] = [];
+	let workerMessage: ((data: unknown) => void) | undefined;
+	let workerHandler: ((data: unknown) => void) | undefined;
+	const workerIncoming: unknown[] = [];
+	const hooks: NativeHostHooks = {
+		now: () => 1234.5,
+		requestFrame: () => 7,
+		cancelFrame: () => {},
+		setTimeout(callback, delay) {
+			timers.push([delay, callback]);
+			return 9;
+		},
+		clearTimeout: () => {},
+		setInterval: () => 10,
+		clearInterval: () => {},
+		queueMicrotask: (callback) => callback(),
+		log(level, message) {
+			logs.push([level, message]);
+		},
+		readAsset(path) {
+			calls.push(`asset:${path}`);
+			return new TextEncoder().encode('{"a":1}').buffer as ArrayBuffer;
+		},
+		readAssetRange: () => new ArrayBuffer(0),
+		utf8Encode: (text) => new TextEncoder().encode(text ?? '').buffer as ArrayBuffer,
+		utf8Decode: (bytes, fatal) =>
+			new TextDecoder('utf-8', { fatal: fatal === true }).decode(new Uint8Array(bytes)),
+		deviceFacts: () => FACTS,
+		async decodeImage(bytes, options) {
+			calls.push(`decode:${bytes.byteLength}:${JSON.stringify(options)}`);
+			return {
+				width: 1,
+				height: 1,
+				format: 'rgba8-srgb',
+				pixels: new Uint8ClampedArray([1, 2, 3, 4]).buffer as ArrayBuffer,
+			};
+		},
+		startWorker(key, onMessage) {
+			calls.push(`worker:${key}`);
+			workerMessage = onMessage;
+			return 11;
+		},
+		postToWorker(id, data) {
+			workerPosts.push([id, data, undefined]);
+		},
+		terminateWorker(id) {
+			calls.push(`terminate:${id}`);
+		},
+		postToMain(data) {
+			workerIncoming.push(data);
+		},
+		setWorkerMessageHandler(handler) {
+			workerHandler = handler;
+		},
+		createCanvasContext() {
+			calls.push('context');
+			return {
+				resize(width, height) {
+					calls.push(`resize:${width}x${height}`);
+				},
+				configure(configuration) {
+					calls.push(`configure:${String((configuration as { format?: unknown }).format)}`);
+				},
+				unconfigure() {
+					calls.push('unconfigure');
+				},
+				getCurrentTexture: () => ({ texture: true }),
+				getConfiguration: () => ({
+					device: {},
+					format: 'bgra8unorm',
+					alphaMode: 'opaque',
+				}),
+			};
+		},
+	};
+	if (workerContext) delete hooks.startWorker;
+	GLOBALS.__null3dHost = hooks;
+	const host = installNativePageScope({ target, ...options });
+	return {
+		target,
+		host,
+		hooks,
+		calls,
+		logs,
+		workerPosts,
+		workerIncoming,
+		timers,
+		workerMessage: () => workerMessage,
+		workerHandler: () => workerHandler,
+	};
+}
+
+describe('native page bootstrap', () => {
+	it('installs URL, location, clocks, logging and device facts', () => {
+		const { target, logs, timers } = install();
+		const HostURL = target.URL as typeof URL;
+		const parsed = new HostURL('a b', 'https://example.com/dir/page');
+		expect(parsed.href).toBe('https://example.com/dir/a%20b');
+		const params = new (target.URLSearchParams as typeof URLSearchParams)('?a=1&b=two');
+		expect(params.get('b')).toBe('two');
+		const location = target.location as { href: string; origin: string; search: string };
+		expect(location.href).toBe(FACTS.locationHref);
+		expect(location.origin).toBe('https://appassets.androidplatform.net');
+		expect(location.search).toBe('?preset=low');
+		expect(target.origin).toBe('https://appassets.androidplatform.net');
+		expect((target.performance as { now(): number }).now()).toBe(1234.5);
+		expect(typeof (target.performance as { timeOrigin: number }).timeOrigin).toBe('number');
+		const timer = target.setTimeout as (callback: () => void, timeout?: number) => number;
+		expect(timer(() => {}, 25)).toBe(9);
+		expect(timers[0]?.[0]).toBe(25);
+		(target.console as { warn(...args: unknown[]): void }).warn('careful', 2);
+		expect(logs).toEqual([['warn', 'careful 2']]);
+		expect((target.navigator as { hardwareConcurrency: number }).hardwareConcurrency).toBe(4);
+		expect((target.screen as { width: number }).width).toBe(800);
+		expect(target.devicePixelRatio).toBe(2);
+		expect(target.crossOriginIsolated).toBe(true);
+		expect(
+			(target.matchMedia as (query: string) => { matches: boolean })('(pointer: coarse)').matches,
+		).toBe(true);
+	});
+
+	it('maps JavaScriptCore stack lines in direct host log calls', () => {
+		const { hooks, logs } = install();
+		const map = JSON.stringify({ sources: ['src/a.ts'], mappings: 'AAAA' });
+		const read = hooks.readAsset.bind(hooks);
+		hooks.readAsset = (path) =>
+			path === 'sketch.js.map' ? (new TextEncoder().encode(map).buffer as ArrayBuffer) : read(path);
+		hooks.log('error', 'boom at sketch.js:1:1');
+		expect(logs).toEqual([['error', 'boom at src/a.ts:1:1']]);
+	});
+
+	it('installs fetch, text, clone, base64 and image helpers over the host', async () => {
+		const { target, calls } = install();
+		const response = await (
+			target.fetch as (input: string) => Promise<{
+				ok: boolean;
+				headers: { get(name: string): string | null };
+				json(): Promise<unknown>;
+			}>
+		)('https://appassets.androidplatform.net/app/data.json');
+		expect(calls).toContain('asset:app/data.json');
+		expect(response.ok).toBe(true);
+		expect(response.headers.get('content-type')).toBe('application/json');
+		expect(await response.json()).toEqual({ a: 1 });
+
+		const BlobClass = target.Blob as new (
+			parts: unknown[],
+			options?: { type?: string },
+		) => { text(): Promise<string>; type: string };
+		const blob = new BlobClass(['hello'], { type: 'text/plain' });
+		expect(await blob.text()).toBe('hello');
+		expect(blob.type).toBe('text/plain');
+
+		const encoder = new (target.TextEncoder as new () => { encode(text: string): Uint8Array })();
+		const decoder = new (target.TextDecoder as new () => { decode(bytes: Uint8Array): string })();
+		expect(decoder.decode(encoder.encode('creek'))).toBe('creek');
+		expect((target.btoa as (text: string) => string)('hi')).toBe('aGk=');
+		expect((target.atob as (text: string) => string)('aGk=')).toBe('hi');
+		const cloned = (target.structuredClone as (value: unknown) => { bytes: Uint8Array })({
+			bytes: new Uint8Array([5, 6]),
+		});
+		expect([...cloned.bytes]).toEqual([5, 6]);
+
+		const ImageDataClass = target.ImageData as new (
+			data: Uint8ClampedArray,
+			width: number,
+			height: number,
+		) => { width: number; data: Uint8ClampedArray };
+		const pixels = new Uint8ClampedArray([10, 20, 30, 255]);
+		const image = await (
+			target.createImageBitmap as (
+				source: unknown,
+				options?: unknown,
+			) => Promise<{ width: number; data: Uint8ClampedArray }>
+		)(new ImageDataClass(pixels, 1, 1), { resizeWidth: 1, resizeHeight: 1 });
+		expect(calls.some((call) => call.startsWith('decode:'))).toBe(false);
+		expect(image.width).toBe(1);
+		expect([...image.data]).toEqual([10, 20, 30, 255]);
+		const blobImage = await (
+			target.createImageBitmap as (
+				source: unknown,
+				options?: unknown,
+			) => Promise<{ width: number; data: Uint8ClampedArray }>
+		)(new BlobClass([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }), {
+			colorSpaceConversion: 'none',
+		});
+		expect(calls).toContain('decode:4:{"colorSpaceConversion":"none"}');
+		expect(blobImage.width).toBe(1);
+		expect([...blobImage.data]).toEqual([1, 2, 3, 4]);
+
+		const controller = new (
+			target.AbortController as new () => {
+				signal: { aborted: boolean };
+				abort(): void;
+			}
+		)();
+		controller.abort();
+		expect(controller.signal.aborted).toBe(true);
+	});
+
+	it('sizes the document canvas from the surface global in device pixels', () => {
+		const target: Record<string, unknown> = {};
+		const GLOBALS = globalThis as unknown as Record<string, unknown>;
+		const previous = GLOBALS.__null3dHost;
+		GLOBALS.__null3dHost = {
+			deviceFacts: () => ({ ...FACTS, devicePixelRatio: 1 }),
+		} as unknown as NativeHostHooks;
+		target.__null3dSurface = { width: 960, height: 540 };
+		try {
+			installNativePageScope({ target });
+		} finally {
+			if (previous === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
+			else GLOBALS.__null3dHost = previous;
+		}
+		const document = target.document as {
+			createElement(tag: string): {
+				width: number;
+				height: number;
+				style: { width?: string; height?: string };
+				getBoundingClientRect(): { width: number; height: number };
+			};
+		};
+		const canvas = document.createElement('canvas');
+		expect(canvas.width).toBe(960);
+		expect(canvas.height).toBe(540);
+		expect(canvas.style.width).toBe('960px');
+		expect(canvas.style.height).toBe('540px');
+		expect(canvas.getBoundingClientRect()).toMatchObject({ width: 960, height: 540 });
+	});
+
+	it('installs a host canvas, document and worker channel', async () => {
+		const { target, calls, workerPosts, workerMessage } = install({ width: 640, height: 360 });
+		const document = target.document as {
+			createElement(tag: string): Record<string, unknown>;
+			createTextNode(text: string): { textContent: string };
+			addEventListener(type: string, listener: (event: unknown) => void): void;
+			hidden: boolean;
+			visibilityState: string;
+		};
+		const canvas = document.createElement('canvas') as unknown as {
+			width: number;
+			height: number;
+			style: { width?: string; height?: string };
+			getContext(kind: string): unknown;
+			getBoundingClientRect(): { width: number; height: number };
+			setAttribute(name: string, value: string): void;
+			getAttribute(name: string): string | null;
+		};
+		expect(canvas.width).toBe(640);
+		expect(canvas.height).toBe(360);
+		expect(canvas.style.width).toBe('320px');
+		expect(canvas.style.height).toBe('180px');
+		expect(canvas.getBoundingClientRect().width).toBe(320);
+		expect(canvas.getBoundingClientRect().height).toBe(180);
+		expect(canvas.getContext('webgl2')).toBeNull();
+		const context = canvas.getContext('webgpu') as {
+			configure(configuration: unknown): void;
+			getConfiguration(): { format: string };
+		};
+		context.configure({ device: {}, format: 'bgra8unorm' });
+		expect(calls).toEqual(['context', 'resize:640x360', 'resize:640x360', 'configure:bgra8unorm']);
+		expect(context.getConfiguration().format).toBe('bgra8unorm');
+		canvas.setAttribute('data-null3d-loading', 'on');
+		expect(canvas.getAttribute('data-null3d-loading')).toBe('on');
+		expect(document.createElement('div').tagName).toBe('DIV');
+		expect(document.createTextNode('x').textContent).toBe('x');
+		expect(document.hidden).toBe(false);
+		expect(document.visibilityState).toBe('visible');
+
+		const WorkerClass = target.Worker as new (
+			script: string,
+			options?: { type?: string; name?: string },
+		) => {
+			onmessage: ((event: { data: unknown }) => void) | null;
+			postMessage(data: unknown): void;
+			terminate(): void;
+		};
+		const worker = new WorkerClass('https://appassets.androidplatform.net/worker.js?worker=gltf', {
+			type: 'module',
+			name: 'null3d-gltf',
+		});
+		expect(calls).toContain('worker:gltf');
+		const received: unknown[] = [];
+		worker.onmessage = (event) => received.push(event.data);
+		workerMessage()?.({ answer: 2 });
+		expect(received).toEqual([{ answer: 2 }]);
+		worker.postMessage('request');
+		expect(workerPosts[0]?.slice(0, 2)).toEqual([11, 'request']);
+		worker.terminate();
+		expect(calls).toContain('terminate:11');
+
+		const channel = new (
+			target.MessageChannel as new () => {
+				port1: { onmessage: ((event: { data: unknown }) => void) | null };
+				port2: { postMessage(data: unknown): void };
+			}
+		)();
+		const messages: unknown[] = [];
+		channel.port1.onmessage = (event) => messages.push(event.data);
+		channel.port2.postMessage('port-message');
+		await Promise.resolve();
+		expect(messages).toEqual(['port-message']);
+	});
+
+	it('reads response bodies and compiles WebAssembly from them', async () => {
+		const compiled: ArrayBuffer[] = [];
+		const target: Record<string, unknown> = {
+			WebAssembly: {
+				compile: async (bytes: ArrayBuffer) => {
+					compiled.push(bytes);
+					return { compiled: true };
+				},
+			},
+		};
+		const { target: globals } = install({}, target);
+		const ResponseClass = globals.Response as new (
+			body: unknown,
+			init?: { headers?: Record<string, string> },
+		) => {
+			body: unknown;
+			arrayBuffer(): Promise<ArrayBuffer>;
+		};
+		const response = new ResponseClass(new Uint8Array([0, 97, 115, 109]), {
+			headers: { 'content-type': 'application/wasm' },
+		});
+		const reader = (
+			response.body as { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } }
+		).getReader();
+		expect(await reader.read()).toEqual({ done: false, value: new Uint8Array([0, 97, 115, 109]) });
+		expect(await reader.read()).toEqual({ done: true });
+		const compileStreaming = (
+			target.WebAssembly as { compileStreaming(source: unknown): Promise<unknown> }
+		).compileStreaming.bind(target.WebAssembly);
+		const lookup = (target as Record<PropertyKey, unknown>)[
+			Symbol.for('null3d.wasmModuleSource')
+		] as (module: unknown) => ArrayBuffer | undefined;
+		const responseModule = await compileStreaming(response);
+		expect(responseModule).toEqual({ compiled: true });
+		expect(compiled).toHaveLength(1);
+		expect([...new Uint8Array(compiled[0] as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
+		expect([...new Uint8Array(lookup(responseModule) as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
+		const direct = await (
+			target.WebAssembly as { compile(bytes: BufferSource): Promise<unknown> }
+		).compile(new Uint8Array([0, 97, 115, 109, 1]));
+		expect([...new Uint8Array(lookup(direct) as ArrayBuffer)]).toEqual([0, 97, 115, 109, 1]);
+		expect(await compileStreaming(new Uint8Array([0, 97, 115, 109, 1]))).toEqual({
+			compiled: true,
+		});
+		expect(await compileStreaming(new ArrayBuffer(2))).toEqual({ compiled: true });
+		await expect(compileStreaming('nope')).rejects.toThrow(TypeError);
+	});
+
+	it('feeds a buffered response body to compileWasm progress and head readers', async () => {
+		const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+		const { target } = install();
+		const ResponseClass = target.Response as new (
+			body: unknown,
+			init?: { headers?: Record<string, string> },
+		) => Response;
+		const response = new ResponseClass(bytes, {
+			headers: { 'content-type': 'application/wasm', 'content-length': String(bytes.byteLength) },
+		});
+		const wasm = WebAssembly as { compileStreaming: unknown };
+		const original = wasm.compileStreaming;
+		const downloads: [number, number][] = [];
+		const heads: number[] = [];
+		try {
+			wasm.compileStreaming = async (source: { arrayBuffer(): Promise<ArrayBuffer> }) =>
+				WebAssembly.compile(await source.arrayBuffer());
+			const result = await compileWasm(
+				new URL('https://appassets.androidplatform.net/core.wasm'),
+				'the test module',
+				(code, message) => new Error(`${code}: ${message}`) as never,
+				async (stream) => {
+					const reader = stream.getReader();
+					const { value } = await reader.read();
+					await reader.cancel();
+					heads.push(value?.byteLength ?? 0);
+					return heads[0] ?? 0;
+				},
+				Promise.resolve(response),
+				(loaded, total) => downloads.push([loaded, total]),
+			);
+			expect(result.module).toBeInstanceOf(WebAssembly.Module);
+			expect(result.head).toBe(bytes.byteLength);
+			expect(heads).toEqual([bytes.byteLength]);
+			expect(downloads[0]).toEqual([0, bytes.byteLength]);
+			expect(downloads.at(-1)?.[0]).toBe(bytes.byteLength);
+		} finally {
+			wasm.compileStreaming = original;
+		}
+	});
+
+	it('turns worker WebAssembly.instantiate bytes into an instance as decoder code expects', async () => {
+		const calls: unknown[][] = [];
+		const instance = { exports: { ok: true } };
+		const moduleObject = { module: true };
+		const target: Record<string, unknown> = {
+			WebAssembly: {
+				compile: async () => moduleObject,
+				instantiate: async (...args: unknown[]) => {
+					calls.push(args);
+					return { module: moduleObject, instance };
+				},
+			},
+		};
+		install({}, target, true);
+		const instantiate = (
+			target.WebAssembly as {
+				instantiate(first: unknown, second?: unknown): Promise<unknown>;
+			}
+		).instantiate;
+		const bytes = new Uint8Array([0, 97, 115, 109]);
+		expect(await instantiate(bytes, { a: 1 })).toBe(instance);
+		expect(calls[0]?.[0]).toBe(bytes);
+		expect(calls[0]?.[1]).toEqual({ a: 1 });
+		const input = { module: 'compiled' };
+		expect(await instantiate(input, { b: 2 })).toEqual({ module: moduleObject, instance });
+		expect(calls[1]?.[0]).toBe(input);
+	});
+
+	it('omits page-only globals in a worker context and keeps the common ones', () => {
+		const { target, hooks } = install({}, {}, true);
+		expect(target.performance).toBeDefined();
+		expect(typeof (target.performance as { now(): number }).now).toBe('function');
+		expect(typeof target.Blob).toBe('function');
+		expect(typeof target.fetch).toBe('function');
+		expect(typeof target.URL).toBe('function');
+		expect(typeof target.TextEncoder).toBe('function');
+		expect(typeof target.createImageBitmap).toBe('function');
+		expect(typeof target.WritableStream).toBe('function');
+		expect(target.window).toBeUndefined();
+		expect(target.document).toBeUndefined();
+		expect(target.Worker).toBeUndefined();
+		expect(target.ResizeObserver).toBeUndefined();
+		const scope = installWorkerScope(hooks, target);
+		expect(typeof target.postMessage).toBe('function');
+		expect(scope.onmessage).toBeNull();
+	});
+
+	it('keeps page globals and adds the worker message scope in a worker context', () => {
+		const { target, hooks, workerHandler, workerIncoming } = install();
+		const workerScope = installWorkerScope(hooks, target);
+		const received: unknown[] = [];
+		const onMessage = (event: { data?: unknown }) => {
+			received.push(event.data);
+		};
+		target.onmessage = onMessage;
+		workerHandler()?.({ request: 1 });
+		expect(received).toEqual([{ request: 1 }]);
+		(target.postMessage as (message: unknown) => void)({ answer: 2 });
+		expect(workerIncoming).toEqual([{ answer: 2 }]);
+		expect(workerScope.onmessage).toBe(onMessage);
+		expect((target.performance as { now(): number }).now()).toBe(1234.5);
+		expect(typeof target.Blob).toBe('function');
+		expect(typeof target.createImageBitmap).toBe('function');
+		expect(typeof target.WritableStream).toBe('function');
+		expect(typeof target.TextEncoder).toBe('function');
+		expect(typeof target.setTimeout).toBe('function');
+	});
+});

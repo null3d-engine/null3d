@@ -24,6 +24,10 @@ describe('importProblem', () => {
 			'@null3d/engine/math/quat',
 			'@null3d/engine/math/mat4',
 			'@null3d/engine/math/math',
+			'@null3d/engine/host/services/log',
+			'@null3d/engine/host/services/text',
+			'@null3d/engine/host/services/timers',
+			'@null3d/engine/host/services/url',
 			'@null3d/controls',
 			'three',
 			'./local.ts',
@@ -41,6 +45,11 @@ describe('importProblem', () => {
 			'@null3d/engine/wasm/core.wasm',
 			'@null3d/engine/math/create-math',
 			'@null3d/engine/math/namespaces/quat',
+			'@null3d/engine/host/services/',
+			'@null3d/engine/host/services/timers.native',
+			'@null3d/engine/host/services/text.native',
+			'@null3d/engine/host/services/foo/bar',
+			'@null3d/engine/host/services/../internal',
 		]) {
 			expect(importProblem('/repo/examples/demo/sketch.ts', specifier, ENGINE)).toContain(
 				'not a public entry point',

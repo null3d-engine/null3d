@@ -10,7 +10,14 @@
 import type { Shard } from '../../tests/lib/runs.ts';
 import { findAckValues, isBareAck } from '../../tools/hooks/commit-ack.ts';
 import { type BenchScene, REFERENCE_PRESET_SWITCH } from './parity';
-import { type BenchResult, median, ownWorkMs, summarizeRuns } from './report';
+import {
+	type BenchResult,
+	figureProblem,
+	machineLoadLinesForResults,
+	median,
+	ownWorkMs,
+	summarizeRuns,
+} from './report';
 
 /** The two builds of a comparison. */
 export const BUILDS = ['baseline', 'new'] as const;
@@ -174,11 +181,12 @@ export function refreshGroup(rates: readonly number[]): number[] {
 }
 
 /**
- * Leaves out the runs that cannot be compared: a run that failed or measured no frames, and a run
- * whose engine measured a display refresh rate outside the `refreshGroup` of its page's runs. The
- * CPU time per frame changes with the refresh rate. A run that did not measure the rate stays. The
- * rate is found per page, because a software GPU slows the frame callbacks of some pages and not
- * others.
+ * Leaves out the runs that cannot be compared: a run that failed, measured no frames, or is no
+ * timing figure because the page logged a problem, opened at the quiet limit's load, or shared the
+ * computer with another process that used more than a core. It also leaves out a run whose engine
+ * measured a display refresh rate outside the `refreshGroup` of its page's runs. The CPU time per
+ * frame changes with the refresh rate. A run that did not measure the rate stays. The rate is found
+ * per page, because a software GPU slows the frame callbacks of some pages and not others.
  */
 export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 	const dropped: DroppedRun[] = [];
@@ -187,7 +195,7 @@ export function selectRuns(runs: readonly BuildRun[]): RunSelection {
 		const reason = !ok
 			? `the page failed: ${error ?? 'no message'}`
 			: frames > 0
-				? null
+				? (figureProblem(run.result) ?? null)
 				: 'it measured no frames';
 		if (reason !== null) dropped.push({ run, reason });
 		return reason === null;
@@ -795,6 +803,11 @@ export function compareReport(
 		'',
 		`Refresh rate: ${rateText}. ${dropped.length === 0 ? 'No run was dropped.' : `Dropped runs: ${dropped.map(({ run, reason }) => `${run.build} ${pageName(run)} round ${run.round} (${reason})`).join('; ')}.`}`,
 	);
+	const loadLines = machineLoadLinesForResults([
+		...kept.map((run) => run.result),
+		...dropped.map(({ run }) => run.result),
+	]);
+	if (loadLines.length > 0) lines.push('', ...loadLines);
 	const { changes, problems } = context.trailers;
 	if (changes.length > 0)
 		lines.push('', 'Expected changes:', ...changes.map((change) => `- \`${change.line}\``));

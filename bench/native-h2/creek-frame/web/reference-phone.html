@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<!--
+			The Creek page sized for a phone reference: a 960 by 540 CSS canvas and a pixel ratio of
+			one, so the drawing buffer is 960 by 540 pixels as in the desktop reference. The head
+			script narrows the adapter to the phones' profile, as web/profile.js does for the
+			desktop reference, unless ?preflight asks what the device offers.
+		-->
+		<meta name="viewport" content="width=960, initial-scale=1" />
+		<title>Creek reference for a phone</title>
+		<style>
+			html,
+			body {
+				margin: 0;
+				background: #000;
+			}
+			.bar,
+			#demos,
+			.backdrop {
+				display: none !important;
+			}
+			main {
+				position: fixed;
+				inset: 0 auto auto 0;
+				width: 960px;
+				height: 540px;
+				overflow: hidden;
+			}
+			canvas {
+				position: absolute;
+				inset: 0;
+				display: block;
+				width: 960px;
+				height: 540px;
+				touch-action: none;
+			}
+		</style>
+		<script>
+			(() => {
+				const params = new URLSearchParams(location.search);
+				if (params.has('preflight')) return;
+				Object.defineProperty(globalThis, 'devicePixelRatio', { get: () => 1, configurable: true });
+				globalThis.__adapterProfile = {
+					features: [
+						'core-features-and-limits',
+						'rg11b10ufloat-renderable',
+						'texture-compression-etc2',
+						'texture-compression-astc',
+					],
+					limits: { maxStorageBufferBindingSize: 134217728, maxBufferSize: 268435456 },
+					canvasFormat: 'rgba8unorm',
+				};
+			})();
+		</script>
+		<script src="/bench/native-h2/creek-frame/web/profile.js"></script>
+	</head>
+	<body>
+		<header class="bar"><button type="button" class="menu" aria-expanded="false"></button></header>
+		<nav id="demos" aria-label="Demos"></nav>
+		<div class="backdrop" hidden></div>
+		<main class="stage"></main>
+		<script>
+			(() => {
+				const params = new URLSearchParams(location.search);
+				if (!params.has('preflight')) return;
+				(async () => {
+					const result = {
+						secure: isSecureContext,
+						gpu: Boolean(navigator.gpu),
+						userAgent: navigator.userAgent,
+					};
+					try {
+						const adapter = navigator.gpu
+							? await navigator.gpu.requestAdapter({
+									featureLevel: 'compatibility',
+									powerPreference: 'high-performance',
+								})
+							: null;
+						result.adapter = Boolean(adapter);
+						if (adapter) {
+							const info = adapter.info ?? {};
+							result.info = {
+								vendor: info.vendor ?? '',
+								architecture: info.architecture ?? '',
+								device: info.device ?? '',
+								description: info.description ?? '',
+							};
+							result.features = [...adapter.features].sort();
+							result.preferredCanvasFormat = navigator.gpu.getPreferredCanvasFormat?.();
+							const names = [
+								'maxStorageBufferBindingSize',
+								'maxBufferSize',
+								'maxTextureDimension2D',
+								'maxTextureArrayLayers',
+								'maxTextureDimension3D',
+								'maxUniformBufferBindingSize',
+							];
+							result.limits = Object.fromEntries(names.map((name) => [name, adapter.limits[name]]));
+						}
+					} catch (error) {
+						result.error = String(error?.message ?? error);
+					}
+					globalThis.__preflight = result;
+				})();
+			})();
+		</script>
+		<script>
+			(() => {
+				const params = new URLSearchParams(location.search);
+				if (!params.has('preflight')) import('/examples/index.ts');
+			})();
+		</script>
+	</body>
+</html>

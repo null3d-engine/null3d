@@ -26,8 +26,10 @@
 // tasks alike and take each other's answers, and a task whose answer went to the other copy would
 // never end.
 
+import { nativeDecoderModule } from '../host/services/decoders';
+import { moduleForWorker } from '../host/services/worker-wasm';
 import type { WorkerReply } from '../workers/protocol';
-import type { TaskAnswer, TaskRequest } from '../workers/tasks';
+import type { TaskAnswer, TaskRequest, TaskWasmModule } from '../workers/tasks';
 import { helpersAreHosted, onEngineStop } from './helper-workers';
 import { TaskFailure } from './task-failure';
 import { type JobTaskHost, jobTasks, taskTakers } from './task-host';
@@ -113,10 +115,26 @@ export function hrefOf(url: URL): string {
  * Downloads and compiles a WebAssembly file once per thread: every later call gets the same
  * module. A failed download or compile lets a later call try again.
  */
-export function compileOnce(file: WasmFile, error: WasmError): Promise<WebAssembly.Module> {
+export function compileOnce(
+	file: WasmFile,
+	error: WasmError,
+	nativeDecoder: ((url: URL) => WebAssembly.Module | undefined) | undefined = nativeDecoderModule,
+): Promise<WebAssembly.Module> {
 	const key = hrefOf(file.url);
 	let module = compiled.get(key);
 	if (!module) {
+		let native: WebAssembly.Module | undefined;
+		try {
+			native = nativeDecoder?.(file.url);
+		} catch (failure) {
+			return Promise.reject(failure);
+		}
+		if (native !== undefined) {
+			RESOLVED.set(file.url, native);
+			const ready = Promise.resolve(native);
+			compiled.set(key, ready);
+			return ready;
+		}
 		module = compileWasm(file.url, file.what, error).then((result) => {
 			RESOLVED.set(file.url, result.module);
 			return result.module;
@@ -213,14 +231,14 @@ interface Waiting {
 	transfer: Transferable[];
 	/** The worker's key and the compiled module of a task's one WebAssembly file. */
 	key: string | undefined;
-	alone: WebAssembly.Module | undefined;
+	alone: TaskWasmModule | undefined;
 	/** The keys and compiled modules of a task's several WebAssembly files, in the task's order. */
 	keys: readonly string[];
-	modules: readonly WebAssembly.Module[];
+	modules: readonly TaskWasmModule[];
 }
 
 /** The task's compiled modules, which a task without WebAssembly matches. */
-const NO_MODULES: readonly WebAssembly.Module[] = [];
+const NO_MODULES: readonly TaskWasmModule[] = [];
 /** The keys of a task without several WebAssembly files. */
 const NO_KEYS: readonly string[] = [];
 /** No objects that move with a task. */
@@ -422,16 +440,17 @@ class Runners {
 		request[1] = waiting.name;
 		request[2] = waiting.input;
 		request[3] = waiting.script;
-		let newModules: [string, WebAssembly.Module][] | undefined;
+		let newModules: [string, TaskWasmModule][] | undefined;
 		const { key, keys, modules } = waiting;
 		if (key !== undefined) {
-			if (!runner.modules.has(key)) newModules = [[key, waiting.alone as WebAssembly.Module]];
+			if (!runner.modules.has(key))
+				newModules = [[key, moduleForWorker(waiting.alone as WebAssembly.Module)]];
 		} else {
 			for (let k = 0; k < keys.length; k++) {
 				const each = keys[k] as string;
 				if (runner.modules.has(each)) continue;
 				newModules ??= [];
-				newModules.push([each, modules[k] as WebAssembly.Module]);
+				newModules.push([each, moduleForWorker(modules[k] as WebAssembly.Module)]);
 			}
 		}
 		request[4] = newModules;

@@ -1,0 +1,117 @@
+// Builds the shared native host with JavaScriptCore and runs the host script test. Run from the
+// repository root:
+//   bun tools/native/build-host.ts
+//
+// The host build is macOS for now. The CI native-host job runs this script; other platforms join
+// it in A1.
+
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { checkDecoderParity } from '../../tests/native/decoders.ts';
+import { buildNative, run } from '../build-native';
+import { prepareDawn } from '../lib/native-dawn.ts';
+import { buildNativeDecoders } from '../lib/native-decoders.ts';
+import { buildNativeReplay } from '../lib/native-replay.ts';
+
+const ROOT = join(import.meta.dir, '../..');
+const OUT = join(ROOT, 'target/native-host');
+
+if (process.platform !== 'darwin') {
+	throw new Error('the native host build is macOS only for now');
+}
+
+/** The call count that NULL3D_FUNCTIONS in null3d.h names. */
+async function coreCallCount(): Promise<number> {
+	const path = join(ROOT, 'crates/null3d-native/include/null3d.h');
+	const header = await Bun.file(path).text();
+	const marker = '#define NULL3D_FUNCTIONS(X)';
+	const start = header.indexOf(marker);
+	if (start === -1) throw new Error(`${path} lacks ${marker}`);
+	const lines: string[] = [];
+	for (const line of header.slice(start).split('\n')) {
+		lines.push(line);
+		if (!line.trimEnd().endsWith('\\')) break;
+	}
+	const names = [...lines.join('\n').matchAll(/\bX\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)/g)].map(
+		([, name]) => name,
+	);
+	if (names.length === 0 || new Set(names).size !== names.length) {
+		throw new Error(`${path} has a missing or duplicate NULL3D_FUNCTIONS entry`);
+	}
+	return names.length;
+}
+
+const expectedCalls = await coreCallCount();
+const native = await buildNative();
+const decoders = await buildNativeDecoders();
+const replay = await buildNativeReplay();
+const dawn = await prepareDawn('macos');
+mkdirSync(OUT, { recursive: true });
+const binary = join(OUT, 'null3d-host');
+
+const command = [
+	native.cxx,
+	'-std=c++20',
+	'-O2',
+	'-Wall',
+	'-Wextra',
+	'-Werror',
+	'-pthread',
+	`-DNULL3D_EXPECTED_CORE_CALLS=${expectedCalls}`,
+	'-I',
+	join(ROOT, 'native/host'),
+	'-I',
+	join(ROOT, 'platforms/macos'),
+	'-I',
+	dawn.include_dir,
+	'-I',
+	join(ROOT, 'crates/null3d-native/include'),
+	join(ROOT, 'native/host/memory_bridge.cpp'),
+	join(ROOT, 'native/host/text.cpp'),
+	join(ROOT, 'native/host/js_util.cpp'),
+	join(ROOT, 'native/host/platform.cpp'),
+	join(ROOT, 'native/host/event_loop.cpp'),
+	join(ROOT, 'native/host/host_hooks.cpp'),
+	join(ROOT, 'native/host/decoder_hooks.cpp'),
+	join(ROOT, 'native/host/image_decode.cpp'),
+	join(ROOT, 'native/host/structured_clone.cpp'),
+	join(ROOT, 'native/host/worker.cpp'),
+	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
+	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
+	join(ROOT, 'native/host/webgpu/webgpu_js.cpp'),
+	join(ROOT, 'native/host/host.cpp'),
+	join(ROOT, 'native/host/jsc_glue.cpp'),
+	...decoders.objects,
+	join(ROOT, 'platforms/macos/headless_platform.cpp'),
+	join(ROOT, 'tests/native/host.cpp'),
+	native.path,
+	replay.library,
+	dawn.library,
+	`-Wl,-rpath,${dirname(native.path)}`,
+	'-framework',
+	'JavaScriptCore',
+	'-framework',
+	'Foundation',
+	'-framework',
+	'Metal',
+	'-framework',
+	'ImageIO',
+	'-framework',
+	'QuartzCore',
+	'-framework',
+	'CoreGraphics',
+	'-framework',
+	'IOSurface',
+	'-framework',
+	'CoreVideo',
+	'-framework',
+	'IOKit',
+	'-o',
+	binary,
+];
+
+await run(command);
+await run([binary, join(ROOT, 'tests/native/host.js')]);
+if (decoders.cli === undefined) throw new Error('the host decoder build wrote no test driver');
+const checks = await checkDecoderParity(decoders.cli);
+console.log(`native meshopt and Basis: ${checks} checks match WebAssembly`);

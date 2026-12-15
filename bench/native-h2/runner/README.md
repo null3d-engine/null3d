@@ -78,11 +78,15 @@ Other options:
   v2 data is read as a v1 result, as the earlier two-mode apps reported.
 - `--scene` runs the scene benchmark and reads `H2SCENE` instead of the binding modes. With
   `--check-result`, it applies the scene checks to a saved result.
+- `--frame` runs the app of `../creek-frame/`, which replays a recorded frame, and reads
+  `CREEK_RESULT`. It is described under "Recorded frame runs".
+- `--reference <file>` names the picture that a `--frame` run is judged with. A `<file>.json`
+  beside it must name the engine build that drew the picture.
 - `--check-result <file>` parses a saved result, log or screen dump and applies the same
   acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
 - `--dry-run` verifies the credentials, the plan and the device names, and prints the planned
-  sessions.
+  sessions. It cannot be used with `--hub`.
 
 To check a saved record without a session:
 
@@ -137,6 +141,38 @@ modes, the N/M/frame settings, the busy and update figures, the motion flags, th
 checksums and the scene label, and writes the scene record. `--check-result <file> --scene`
 applies the same checks to a saved result. The scene figures are the TypeScript pipeline on a
 JavaScript core stub, not a native-core figure.
+
+### Recorded frame runs
+
+The app of `../creek-frame/` replays a recorded Creek frame. Build it with
+`creek-frame/scripts/build-android.sh`, then run it:
+
+```sh
+node bench/native-h2/runner/run.mjs --frame --only pixel9 \
+  --app bench/native-h2/creek-frame/android/app/build/outputs/apk/debug/app-debug.apk \
+  --reference <picture from Chrome on the same phone model> \
+  --out bench/native-h2/runner/results-creek-frame.json
+```
+
+The runner waits for the app's last line, copies the pictures out of the phone and takes a
+screenshot. It judges four results for each record: no validation error, every call made, the right
+picture, and no shader changed for the driver. The status is `ok` when all four hold, and `rejected`
+when one does not. A picture that has no reference is not judged, so it is rejected. A record that is
+marked as a diagnostic is never counted.
+
+- `--limits <file>` gives the picture's limits, from `creek-frame/web/limits.mjs`.
+- `--allow-shader-changes <n>` allows changed shaders on a local emulator. An emulator on a Mac's
+  GPU needs 1. Phone runs refuse a non-zero count.
+- `--hub <url> --udid <serial>` uses an Appium server of your own and one local device, with no
+  BrowserStack session. Each run installs the named app again, clears the device log before it
+  starts, and refuses `--dry-run`.
+
+`--frame --check-result <log>` judges a saved log with the picture beside it. The `--hub` mode runs
+the app on an emulator through a local Appium server, waits for its result, copies the full picture
+out and judges it. On App Automate's Android driver, `mobile: pullFile` is absent and `mobile: shell`
+stays disabled by `adb_shell`; the runner then uses Appium's legacy `pull_file` route with the shared
+`/sdcard/Android/data/<package>` path. A Pixel 9 run copied the full picture and passed; its
+evidence is in `creek-frame/results/`.
 
 ## Device matrix
 

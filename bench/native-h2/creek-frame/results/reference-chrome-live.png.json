@@ -1,0 +1,5 @@
+{
+	"query": "demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off",
+	"commit": "4ab629b72086d5de726b2145d2ee517417d84c0a",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+}

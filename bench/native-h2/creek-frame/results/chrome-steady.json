@@ -1,0 +1,147 @@
+{
+	"query": "demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off",
+	"browser": "158.0.8127.109",
+	"commit": "4342d750ef1b64edeea3af05bdfbaef88e2066b6",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"conditions": {
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"preset": "low",
+		"drawPath": "indirect"
+	},
+	"canvas": {
+		"width": 960,
+		"height": 540,
+		"cssWidth": 960,
+		"cssHeight": 540
+	},
+	"devicePixelRatio": 1,
+	"mode": {
+		"build": "single",
+		"latency": "single",
+		"sketchThread": "main",
+		"renderThread": "main",
+		"jobWorkers": 0,
+		"hold": null,
+		"preset": "low",
+		"presetCheck": null,
+		"crashedStarts": 0,
+		"memoryMaximumMiB": null,
+		"renderFallback": null,
+		"keepTextureCopies": false
+	},
+	"capabilities": {
+		"tier": "webgpu",
+		"threaded": false,
+		"directDraws": false,
+		"drawPath": "forced"
+	},
+	"adapter": {
+		"vendor": "apple",
+		"architecture": "metal-3",
+		"device": "",
+		"description": ""
+	},
+	"result": {
+		"seconds": 10.002334999799729,
+		"frames": 591,
+		"presentedFrames": 591,
+		"presentedFps": 59.0039982862798,
+		"updatedFps": 59.0039982862798,
+		"cpuMs": {
+			"count": 591,
+			"median": 0.6800000667572021,
+			"p95": 1.1775000095367432,
+			"p99": 1.2760000944137575,
+			"max": 174.95500302314758,
+			"min": 0.5300002098083496,
+			"mean": 1.0537901997767931
+		},
+		"intervalMs": {
+			"count": 591,
+			"median": 16.665000915527344,
+			"p95": 16.670000076293945,
+			"p99": 16.670000076293945,
+			"max": 166.65499877929688,
+			"min": 16.65999984741211,
+			"mean": 16.948004017424864
+		},
+		"gpuMs": {
+			"count": 54,
+			"median": 4.758948564529419,
+			"p95": 7.498266148567196,
+			"p99": 8.304072484970092,
+			"max": 8.349872589111328,
+			"min": 3.6876931190490723,
+			"mean": 5.339205635918511
+		},
+		"gpuLatencyMs": {
+			"count": 591,
+			"median": 6.304999828338623,
+			"p95": 9.09499979019165,
+			"p99": 12.021999549865733,
+			"max": 18.774999618530273,
+			"min": 4.909999847412109,
+			"mean": 6.764170892750955
+		},
+		"refreshHz": 60,
+		"slowMs": 50,
+		"slowFrames": 1,
+		"perSecond": [
+			{
+				"presentedFps": 50,
+				"completedFps": 49
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			},
+			{
+				"presentedFps": 60,
+				"completedFps": 60
+			}
+		],
+		"load": {
+			"engineStartMs": 78411.17499995232,
+			"firstFrameMs": 79133.13989257812,
+			"firstFrameDoneMs": 79143.94995117188,
+			"firstFramePipelines": 32
+		}
+	},
+	"logs": [
+		"[vite] connecting...",
+		"[vite] connected.",
+		"The texture load reported nothing for 30 seconds.",
+		"[vite] connecting...",
+		"[vite] connected."
+	]
+}

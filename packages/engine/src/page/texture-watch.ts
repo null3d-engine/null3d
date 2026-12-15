@@ -5,6 +5,7 @@
 // timers worth judging. Residency disarms it, and a swap arms it again, while a destroy stops it
 // for good.
 
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import { TEXTURE_STALL_SECONDS, type TextureProgressCurrent } from '../shared/texture-progress';
 
 /** The milliseconds without a texture report after which the watch warns. */

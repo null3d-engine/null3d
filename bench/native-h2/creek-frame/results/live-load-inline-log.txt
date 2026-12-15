@@ -1,0 +1,349 @@
+--------- beginning of main
+12-15 07:06:33.543 I/Null3DCreek( 3862): NULL3D_CREEK_START
+12-15 07:06:34.030 I/Null3DCreek( 3862): NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-15 07:06:34.031 I/null3d  ( 3862): [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-15 07:06:34.043 I/Null3DCreek( 3862): NULL3D_CREEK_BOOT_SCRIPT_OK
+12-15 07:06:34.045 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS core
+12-15 07:06:34.094 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-15 07:06:34.585 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-15 07:06:34.618 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading "Setting the stones"
+12-15 07:06:34.618 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE growing {"done":0,"total":2}
+12-15 07:06:34.729 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-15 07:06:35.263 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:35.264 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","group":"first-view"}
+12-15 07:06:35.265 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS sketch
+12-15 07:06:35.265 I/null3d  ( 3862): [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false}}
+12-15 07:06:35.284 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:38.018 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:38.283 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:38.854 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:39.381 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:39.662 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS first-frame {"done":33,"total":33,"unit":"pipelines"}
+12-15 07:06:39.662 I/null3d  ( 3862): [info] NULL3D_CREEK_FIRST_FRAME
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-15 07:06:39.688 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-15 07:06:39.900 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:40.163 I/null3d  ( 3862): [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":5,"surfacePresents":5,"surfacePresentFailures":0},"canvas":{"width":960,"height":540,"cssWidth":960,"cssHeight":540},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":null,"threaded":false,"features":["bgra8unorm-storage","clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","float32-filterable","indirect-first-instance","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-bc","texture-compression-bc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":86586540032,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":1024,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":1073741824,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":29,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":4294967292,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":4294967280,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":16,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-15 07:06:40.163 I/null3d  ( 3862): [info] NULL3D_CREEK_WAIT_SETTLED
+12-15 07:06:40.167 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:40.759 I/Null3DCreek( 3862): NULL3D_CREEK_FRAME_OK width=960 height=540
+12-15 07:06:40.770 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:41.314 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:41.848 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:42.924 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:43.252 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","current":{"address":"<gltf> image 2","seconds":0.3306112919999996,"stalled":false},"group":"detail"}
+12-15 07:06:43.564 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:44.095 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":1,"total":6,"unit":"textures","perSecond":1.1871687820615484,"etaSeconds":4.211701044999999,"current":{"address":"<gltf> image 2","seconds":1.1729515009999996,"stalled":false},"group":"detail"}
+12-15 07:06:44.095 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":1,"total":6,"unit":"textures","perSecond":1.1869015904782774,"etaSeconds":4.212649170000004,"current":{"address":"<gltf> image 2","seconds":1.1731411260000004,"stalled":false},"group":"detail"}
+12-15 07:06:44.105 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:44.364 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":2,"total":6,"unit":"textures","perSecond":1.7998718025109814,"etaSeconds":2.222380502,"current":{"address":"<gltf> image 2","seconds":1.4418015429999995,"stalled":false},"group":"detail"}
+12-15 07:06:44.649 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":3,"total":6,"unit":"textures","perSecond":2.147535636677022,"etaSeconds":1.3969500430000006,"current":{"address":"<gltf> image 2","seconds":1.7275613350000003,"stalled":false},"group":"detail"}
+12-15 07:06:44.667 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:44.908 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":4,"total":6,"unit":"textures","perSecond":2.415509744586607,"etaSeconds":0.8279825840000004,"current":{"address":"<gltf> image 2","seconds":1.9865764600000002,"stalled":false},"group":"detail"}
+12-15 07:06:45.198 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":5,"total":6,"unit":"textures","perSecond":2.570373119824241,"etaSeconds":0.3890485752,"current":{"address":"<gltf> image 2","seconds":2.275854168,"stalled":false},"group":"detail"}
+12-15 07:06:45.198 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":5,"total":6,"unit":"textures","perSecond":2.570265323539016,"etaSeconds":0.38906489180000026,"current":{"address":"<gltf> image 2","seconds":2.275935751000001,"stalled":false},"group":"detail"}
+12-15 07:06:45.221 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:45.808 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":6,"unit":"textures","perSecond":2.918883922163357,"group":"detail"}
+12-15 07:06:45.808 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":6,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"current":{"address":"<gltf> image 2","seconds":0.5945747090000004,"stalled":false},"group":"detail"}
+12-15 07:06:45.809 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":6,"total":6,"unit":"textures","texelBytesDone":1223472,"texelBytesTotal":4893488,"group":"detail"}
+12-15 07:06:46.384 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:46.969 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":1.5355178468064636,"etaSeconds":1.9537382820000004,"current":{"address":"<gltf> image 2","seconds":0.5853531249999996,"stalled":false},"group":"detail"}
+12-15 07:06:47.461 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":1.2912102522894577,"etaSeconds":2.323401626250001,"current":{"address":"<gltf> image 2","seconds":1.0782375840000005,"stalled":false},"group":"detail"}
+12-15 07:06:47.465 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:47.914 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":7,"total":9,"unit":"textures","perSecond":1.2254320027004137,"etaSeconds":1.6320775004999997,"current":{"address":"<gltf> image 1","seconds":1.5302707090000003,"stalled":false},"group":"detail"}
+12-15 07:06:47.915 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:48.337 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":8,"total":9,"unit":"textures","perSecond":1.1667549647378068,"etaSeconds":0.8570779899999997,"current":{"address":"<gltf> image 0","seconds":1.953442126,"stalled":false},"group":"detail"}
+12-15 07:06:48.968 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":12,"unit":"textures","perSecond":1.0608394748654497,"etaSeconds":2.827949064,"current":{"address":"<gltf> image 2","seconds":0.0006726669999989099,"stalled":false},"group":"detail"}
+12-15 07:06:48.968 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":6,"total":9,"unit":"textures","perSecond":1.898423029285291,"etaSeconds":1.5802589589999998,"texelBytesDone":1223472,"texelBytesTotal":5767368,"current":{"address":"<gltf> image 2","seconds":0.6285740420000002,"stalled":false},"group":"detail"}
+12-15 07:06:48.968 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":12,"unit":"textures","perSecond":1.0607974506062783,"etaSeconds":2.8280610952500007,"current":{"address":"<gltf> image 2","seconds":0.000822041999999783,"stalled":false},"group":"detail"}
+12-15 07:06:48.968 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":6,"total":9,"unit":"textures","perSecond":1.8983333086934941,"etaSeconds":1.5803336465000002,"texelBytesDone":1223472,"texelBytesTotal":5767368,"current":{"address":"<gltf> image 2","seconds":0.6287234170000011,"stalled":false},"group":"detail"}
+12-15 07:06:48.969 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:49.570 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":9,"total":9,"unit":"textures","perSecond":2.39243334388229,"texelBytesDone":1441992,"texelBytesTotal":5767368,"group":"detail"}
+12-15 07:06:50.127 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":9,"total":12,"unit":"textures","perSecond":0.6945843457904428,"etaSeconds":4.319129876999999,"current":{"address":"<gltf> image 2","seconds":1.1592846259999987,"stalled":false},"group":"detail"}
+12-15 07:06:50.138 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:50.604 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":10,"total":12,"unit":"textures","perSecond":1.1003938475464743,"etaSeconds":1.8175310634999997,"current":{"address":"<gltf> image 1","seconds":1.6360625009999985,"stalled":false},"group":"detail"}
+12-15 07:06:51.002 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":11,"total":12,"unit":"textures","perSecond":1.295087177964528,"etaSeconds":0.7721487920000004,"current":{"address":"<gltf> image 0","seconds":2.0345085420000015,"stalled":false},"group":"detail"}
+12-15 07:06:51.016 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:51.626 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":12,"total":12,"unit":"textures","perSecond":1.2162051116883146,"group":"detail"}
+12-15 07:06:51.626 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":9,"total":12,"unit":"textures","perSecond":1.546957286138704,"etaSeconds":1.9392907786666662,"texelBytesDone":1441992,"texelBytesTotal":9262688,"current":{"address":"<gltf> image 2","seconds":0.6122754169999971,"stalled":false},"group":"detail"}
+12-15 07:06:51.626 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":9,"total":12,"unit":"textures","perSecond":1.5469183996175018,"etaSeconds":1.9393395286666666,"texelBytesDone":1441992,"texelBytesTotal":9262688,"current":{"address":"<gltf> image 2","seconds":0.6124216669999987,"stalled":false},"group":"detail"}
+12-15 07:06:51.627 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":12,"total":12,"unit":"textures","perSecond":2.0621625429205053,"texelBytesDone":2315872,"texelBytesTotal":9262688,"group":"detail"}
+12-15 07:06:52.259 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:52.778 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":12,"total":15,"unit":"textures","perSecond":0.7874616331171327,"etaSeconds":3.8097094179999984,"current":{"address":"<gltf> image 2","seconds":0.5202955829999991,"stalled":false},"group":"detail"}
+12-15 07:06:52.778 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":12,"total":15,"unit":"textures","perSecond":0.7874249629779355,"etaSeconds":3.8098868350000012,"current":{"address":"<gltf> image 2","seconds":0.5204730000000017,"stalled":false},"group":"detail"}
+12-15 07:06:53.204 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:53.817 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":15,"unit":"textures","perSecond":1.625985836601594,"group":"detail"}
+12-15 07:06:53.817 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":12,"total":15,"unit":"textures","perSecond":0.7492708537184825,"etaSeconds":4.003892564500001,"texelBytesDone":2315872,"texelBytesTotal":10136568,"current":{"address":"<gltf> image 2","seconds":0.6146051670000016,"stalled":false},"group":"detail"}
+12-15 07:06:53.817 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":12,"total":15,"unit":"textures","perSecond":0.7492557349638299,"etaSeconds":4.0039733564999995,"texelBytesDone":2315872,"texelBytesTotal":10136568,"current":{"address":"<gltf> image 2","seconds":0.6147667509999992,"stalled":false},"group":"detail"}
+12-15 07:06:53.818 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":15,"total":15,"unit":"textures","perSecond":1.8557231752451016,"texelBytesDone":2534392,"texelBytesTotal":10136568,"group":"detail"}
+12-15 07:06:54.398 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:55.394 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:55.826 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":18,"unit":"textures","perSecond":0.9574305851753059,"etaSeconds":3.1333864266000013,"current":{"address":"<gltf> image 2","seconds":0.43329337600000145,"stalled":false},"group":"detail"}
+12-15 07:06:55.827 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:56.264 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:56.710 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":15,"total":18,"unit":"textures","perSecond":0.7007772571963405,"etaSeconds":4.28096084625,"current":{"address":"<gltf> image 2","seconds":1.3173939180000016,"stalled":false},"group":"detail"}
+12-15 07:06:56.720 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:57.177 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":16,"total":18,"unit":"textures","perSecond":0.7205919550931098,"etaSeconds":2.775495876500001,"current":{"address":"<gltf> image 1","seconds":1.7839184180000012,"stalled":false},"group":"detail"}
+12-15 07:06:57.573 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":17,"total":18,"unit":"textures","perSecond":1.0427205108330155,"etaSeconds":0.9590297588000003,"current":{"address":"<gltf> image 0","seconds":2.1804294169999996,"stalled":false},"group":"detail"}
+12-15 07:06:57.585 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:57.925 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":17,"total":18,"unit":"textures","perSecond":0.9714207207948737,"etaSeconds":1.0294200840000005,"current":{"address":"<gltf> image 0","seconds":2.5323810430000013,"stalled":false},"group":"detail"}
+12-15 07:06:58.317 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:59.259 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":18,"unit":"textures","perSecond":0.55122191743717,"group":"detail"}
+12-15 07:06:59.259 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":15,"total":18,"unit":"textures","perSecond":0.6192082897649136,"etaSeconds":4.8448963775,"texelBytesDone":2534392,"texelBytesTotal":13631888,"current":{"address":"<gltf> image 2","seconds":0.5854832089999982,"stalled":false},"group":"detail"}
+12-15 07:06:59.259 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":15,"total":18,"unit":"textures","perSecond":0.619199998442093,"etaSeconds":4.844961252499999,"texelBytesDone":2534392,"texelBytesTotal":13631888,"current":{"address":"<gltf> image 2","seconds":0.5856129589999982,"stalled":false},"group":"detail"}
+12-15 07:06:59.813 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:06:59.814 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":0.7522160046549093,"etaSeconds":3.9882161259999993,"current":{"address":"<gltf> image 2","seconds":0.0020603330000012647,"stalled":false},"group":"detail"}
+12-15 07:06:59.814 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":18,"total":18,"unit":"textures","perSecond":1.0990933335459223,"texelBytesDone":3408272,"texelBytesTotal":13631888,"group":"detail"}
+12-15 07:07:00.248 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:00.771 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":21,"unit":"textures","perSecond":0.738740297134689,"etaSeconds":4.060967043000001,"current":{"address":"<gltf> image 2","seconds":0.9589117920000026,"stalled":false},"group":"detail"}
+12-15 07:07:00.781 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:01.236 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":19,"total":21,"unit":"textures","perSecond":0.7390259796724845,"etaSeconds":2.7062648066666664,"current":{"address":"<gltf> image 1","seconds":1.423871959,"stalled":false},"group":"detail"}
+12-15 07:07:01.651 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:02.078 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":20,"total":21,"unit":"textures","perSecond":0.6659962547087898,"etaSeconds":1.5015099453333338,"current":{"address":"<gltf> image 0","seconds":2.2655162100000017,"stalled":false},"group":"detail"}
+12-15 07:07:02.078 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":20,"total":21,"unit":"textures","perSecond":0.6659828005999124,"etaSeconds":1.5015402786666672,"current":{"address":"<gltf> image 0","seconds":2.265607210000002,"stalled":false},"group":"detail"}
+12-15 07:07:02.712 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":21,"total":21,"unit":"textures","perSecond":0.8690276794385647,"group":"detail"}
+12-15 07:07:02.712 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":18,"total":21,"unit":"textures","perSecond":0.5412889270987948,"etaSeconds":5.5423265650000015,"texelBytesDone":3408272,"texelBytesTotal":17127208,"current":{"address":"<gltf> image 2","seconds":0.6333234579999989,"stalled":false},"group":"detail"}
+12-15 07:07:02.814 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:02.815 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":21,"total":24,"unit":"textures","perSecond":0.8438285878132148,"etaSeconds":3.5552244180000017,"current":{"address":"<gltf> image 2","seconds":0.0011994579999991403,"stalled":false},"group":"detail"}
+12-15 07:07:02.815 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":21,"total":21,"unit":"textures","perSecond":1.000258005883199,"texelBytesDone":4282152,"texelBytesTotal":17127208,"group":"detail"}
+12-15 07:07:03.294 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":21,"total":24,"unit":"textures","perSecond":0.8620625552894415,"etaSeconds":3.480025877,"current":{"address":"<gltf> image 2","seconds":0.4807877499999995,"stalled":false},"group":"detail"}
+12-15 07:07:03.828 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:04.586 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":1.5725396822146087,"group":"detail"}
+12-15 07:07:04.587 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":21,"total":24,"unit":"textures","perSecond":0.5571860402947492,"etaSeconds":5.384198064999999,"texelBytesDone":4282152,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":0.7712124999999979,"stalled":false},"group":"detail"}
+12-15 07:07:04.587 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":21,"total":24,"unit":"textures","perSecond":0.5571819871622238,"etaSeconds":5.384237231499999,"texelBytesDone":4282152,"texelBytesTotal":18001088,"current":{"address":"<gltf> image 2","seconds":0.7712908329999991,"stalled":false},"group":"detail"}
+12-15 07:07:04.587 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":24,"total":24,"unit":"textures","perSecond":1.6892508284554355,"texelBytesDone":4500672,"texelBytesTotal":18001088,"group":"detail"}
+12-15 07:07:05.454 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:06.985 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:08.367 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:12.135 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":31,"unit":"textures","perSecond":0.45874522693700337,"etaSeconds":15.259014348200001,"current":{"address":"<gltf> image 0","seconds":0.23850920800000314,"stalled":false},"group":"detail"}
+12-15 07:07:12.137 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:12.547 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:13.141 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":31,"unit":"textures","perSecond":0.3615694694156134,"etaSeconds":19.36004168525,"current":{"address":"<gltf> image 0","seconds":1.2437388750000027,"stalled":false},"group":"detail"}
+12-15 07:07:13.151 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:14.240 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":31,"unit":"textures","perSecond":0.26023511564873136,"etaSeconds":26.89875262433333,"current":{"address":"<gltf> image 0","seconds":2.3427758340000002,"stalled":false},"group":"detail"}
+12-15 07:07:14.250 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:14.632 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":25,"total":31,"unit":"textures","perSecond":0.35281461312113477,"etaSeconds":17.006098321499994,"current":{"address":"<gltf> image 3","seconds":2.7347987519999952,"stalled":false},"group":"detail"}
+12-15 07:07:15.182 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:15.579 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":27,"total":31,"unit":"textures","perSecond":0.2729081248728138,"etaSeconds":14.656947285333338,"current":{"address":"<gltf> image 1","seconds":3.6824183770000016,"stalled":false},"group":"detail"}
+12-15 07:07:16.121 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:17.105 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":31,"unit":"textures","perSecond":1.408422801867707,"group":"detail"}
+12-15 07:07:17.105 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":24,"total":31,"unit":"textures","perSecond":0.34699699863939737,"etaSeconds":20.173085149,"texelBytesDone":4500672,"texelBytesTotal":21146976,"current":{"address":"<gltf> image 0","seconds":0.9931757500000021,"stalled":false},"group":"detail"}
+12-15 07:07:17.105 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":24,"total":31,"unit":"textures","perSecond":0.34699444920220224,"etaSeconds":20.173233364666668,"texelBytesDone":4500672,"texelBytesTotal":21146976,"current":{"address":"<gltf> image 0","seconds":0.9933027920000023,"stalled":false},"group":"detail"}
+12-15 07:07:17.107 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":31,"total":31,"unit":"textures","perSecond":0.9030802281888589,"texelBytesDone":5287264,"texelBytesTotal":21146976,"group":"detail"}
+12-15 07:07:19.147 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":35,"unit":"textures","perSecond":1.1653359332448583,"etaSeconds":3.4324866211428557,"current":{"address":"<gltf> image 0","seconds":0.0008388749999940046,"stalled":false},"group":"detail"}
+12-15 07:07:19.148 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:20.570 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":35,"unit":"textures","perSecond":1.105685500076839,"etaSeconds":3.617665240000002,"current":{"address":"<gltf> image 0","seconds":1.4239384169999976,"stalled":false},"group":"detail"}
+12-15 07:07:20.582 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:20.966 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":32,"total":35,"unit":"textures","perSecond":1.10514141731933,"etaSeconds":2.71458471557143,"current":{"address":"<gltf> image 3","seconds":1.8190827510000018,"stalled":false},"group":"detail"}
+12-15 07:07:21.508 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:22.413 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":35,"unit":"textures","perSecond":1.1706890551173204,"group":"detail"}
+12-15 07:07:22.413 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":31,"total":35,"unit":"textures","perSecond":0.5102511852365191,"etaSeconds":7.8392762540000005,"texelBytesDone":5287264,"texelBytesTotal":23418984,"current":{"address":"<gltf> image 0","seconds":0.9122117090000029,"stalled":false},"group":"detail"}
+12-15 07:07:22.414 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":35,"total":35,"unit":"textures","perSecond":0.785306476061267,"texelBytesDone":5855336,"texelBytesTotal":23418984,"group":"detail"}
+12-15 07:07:23.188 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:24.715 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":0.525669391667843,"etaSeconds":5.7070090964999975,"current":{"address":"<gltf> image 0","seconds":0.5612087499999979,"stalled":false},"group":"detail"}
+12-15 07:07:24.716 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:25.159 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":38,"unit":"textures","perSecond":0.4966785935872974,"etaSeconds":6.040123409249996,"current":{"address":"<gltf> image 0","seconds":1.0053611669999956,"stalled":false},"group":"detail"}
+12-15 07:07:25.169 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:25.761 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":36,"total":38,"unit":"textures","perSecond":0.7560242942334563,"etaSeconds":2.6454176344000007,"current":{"address":"<gltf> image 1","seconds":1.6073714590000017,"stalled":false},"group":"detail"}
+12-15 07:07:26.135 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":37,"total":38,"unit":"textures","perSecond":1.0782345010060863,"etaSeconds":0.9274420351666667,"current":{"address":"<gltf> image 2","seconds":1.9815771260000037,"stalled":false},"group":"detail"}
+12-15 07:07:26.149 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:27.061 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":38,"total":38,"unit":"textures","perSecond":0.9844152029862285,"group":"detail"}
+12-15 07:07:27.061 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":35,"total":38,"unit":"textures","perSecond":0.4894669781707669,"etaSeconds":6.129116230090909,"texelBytesDone":5855336,"texelBytesTotal":26914304,"current":{"address":"<gltf> image 0","seconds":0.9152035840000026,"stalled":false},"group":"detail"}
+12-15 07:07:27.061 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":38,"total":38,"unit":"textures","perSecond":1.4062265714335125,"texelBytesDone":6729216,"texelBytesTotal":26914304,"group":"detail"}
+12-15 07:07:27.902 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:28.642 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":38,"total":42,"unit":"textures","perSecond":0.481574965033673,"etaSeconds":8.30607961466666,"current":{"address":"<gltf> image 0","seconds":0.7409545010000002,"stalled":false},"group":"detail"}
+12-15 07:07:28.642 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":38,"total":42,"unit":"textures","perSecond":0.48156537942733463,"etaSeconds":8.306244947999996,"current":{"address":"<gltf> image 0","seconds":0.7410785010000036,"stalled":false},"group":"detail"}
+12-15 07:07:29.284 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:29.933 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":41,"total":42,"unit":"textures","perSecond":1.1498504782731767,"etaSeconds":0.8696782920000006,"current":{"address":"<gltf> image 3","seconds":2.0313875010000046,"stalled":false},"group":"detail"}
+12-15 07:07:29.933 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":41,"total":42,"unit":"textures","perSecond":1.149814588363694,"etaSeconds":0.8697054378333329,"current":{"address":"<gltf> image 3","seconds":2.0315503759999993,"stalled":false},"group":"detail"}
+12-15 07:07:30.130 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":1.3733066132666705,"group":"detail"}
+12-15 07:07:30.130 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":38,"total":42,"unit":"textures","perSecond":0.5375008467423608,"etaSeconds":7.441848741714285,"texelBytesDone":6729216,"texelBytesTotal":33555424,"current":{"address":"<gltf> image 0","seconds":0.19628241700000218,"stalled":false},"group":"detail"}
+12-15 07:07:31.473 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":38,"total":42,"unit":"textures","perSecond":0.7725994439970224,"etaSeconds":5.177327049714283,"texelBytesDone":6729216,"texelBytesTotal":33555424,"current":{"address":"<gltf> image 0","seconds":1.5394732090000034,"stalled":false},"group":"detail"}
+12-15 07:07:31.474 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:31.474 I/null3d  ( 3862): [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0.7725990068886761,"texelBytesDone":8389600,"texelBytesTotal":33555424,"group":"detail"}
+12-15 07:07:32.562 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE growing {"done":1,"total":2}
+12-15 07:07:32.565 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:33.478 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE growing {"done":2,"total":2}
+12-15 07:07:33.482 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:34.501 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:36.543 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:38.448 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:38.977 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:39.937 I/null3d  ( 3862): [info] NULL3D_CREEK_SETTLED {"present":{"frames":56,"surfacePresents":56,"surfacePresentFailures":0},"canvas":{"width":960,"height":540},"growing":{"done":2,"total":2},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true}}
+12-15 07:07:39.938 I/null3d  ( 3862): [info] NULL3D_CREEK_LOAD_FRAMES {"reason":"settled","inlineWorkers":true,"frames":263,"startupToFirstCallbackMs":22.805,"durationMs":65906.242,"sampledMs":64922.666,"longestMs":3214.384,"longestAtMs":38104.538,"meanMs":246.854,"p50Ms":11.908,"p95Ms":914.891,"p99Ms":1342.721,"stallMs":50,"stalls":113,"over50Ms":113,"over100Ms":112,"over250Ms":101,"stallSamples":[{"atMs":1251.706,"ms":1228.901},{"atMs":1354.453,"ms":102.747},{"atMs":1915.674,"ms":558.971},{"atMs":3675.298,"ms":1759.57},{"atMs":3986.36,"ms":300.694},{"atMs":4237.723,"ms":251.363},{"atMs":4490.989,"ms":239.782},{"atMs":4810.45,"ms":319.461},{"atMs":5103.687,"ms":281.531},{"atMs":5336.191,"ms":232.503},{"atMs":5662.924,"ms":313.142},{"atMs":5868.414,"ms":205.49},{"atMs":6124.766,"ms":256.064},{"atMs":6452.182,"ms":316.689},{"atMs":6728.048,"ms":275.866},{"atMs":6971.223,"ms":232.807},{"atMs":7268.838,"ms":297.615},{"atMs":7520.405,"ms":237.585},{"atMs":7815.111,"ms":294.706},{"atMs":8122.734,"ms":306.569},{"atMs":8892.25,"ms":769.49},{"atMs":9221.42,"ms":329.17},{"atMs":9515.346,"ms":293.926},{"atMs":9778.845,"ms":246.084},{"atMs":10063.938,"ms":285.093},{"atMs":10332.779,"ms":259.185},{"atMs":10618.439,"ms":285.659},{"atMs":10877.568,"ms":241.945},{"atMs":11166.814,"ms":289.246},{"atMs":11776.87,"ms":587.197},{"atMs":12239.659,"ms":462.788},{"atMs":12352.664,"ms":112.64},{"atMs":12937.711,"ms":585.046},{"atMs":13430.794,"ms":493.018},{"atMs":13882.625,"ms":449.148},{"atMs":14305.754,"ms":422.475},{"atMs":14937.712,"ms":631.933},{"atMs":15537.713,"ms":600.001},{"atMs":16095.942,"ms":558.229},{"atMs":16572.852,"ms":466.542},{"atMs":16971.106,"ms":398.255},{"atMs":17594.87,"ms":610.555},{"atMs":18094.575,"ms":499.705},{"atMs":18227.042,"ms":131.973},{"atMs":18747.189,"ms":520.147},{"atMs":19160.097,"ms":412.722},{"atMs":19786.438,"ms":614.395},{"atMs":20365.6,"ms":579.162},{"atMs":21362.695,"ms":995.877},{"atMs":21795.07,"ms":432.072},{"atMs":22232.285,"ms":437.215},{"atMs":22679.093,"ms":446.272},{"atMs":23145.891,"ms":457.418},{"atMs":23542.119,"ms":396.228},{"atMs":23894.074,"ms":341.267},{"atMs":24275.693,"ms":381.619},{"atMs":24643.58,"ms":357.833},{"atMs":25228.478,"ms":584.897},{"atMs":25781.74,"ms":552.48},{"atMs":26216.516,"ms":434.776},{"atMs":26740.383,"ms":523.788},{"atMs":27204.981,"ms":455.237},{"atMs":27601.865,"ms":396.884},{"atMs":28050.985,"ms":432.014},{"atMs":28680.584,"ms":629.598},{"atMs":28782.888,"ms":101.65},{"atMs":29263.333,"ms":480.445},{"atMs":29773.899,"ms":510.054},{"atMs":30555.63,"ms":759.157},{"atMs":31407.321,"ms":851.691},{"atMs":32200.219,"ms":777.758},{"atMs":32942.423,"ms":742.204},{"atMs":33519.783,"ms":566.935},{"atMs":34298.433,"ms":778.65},{"atMs":34890.154,"ms":554.224},{"atMs":38104.538,"ms":3214.384},{"atMs":38515.345,"ms":410.299},{"atMs":39109.635,"ms":594.29},{"atMs":39690.634,"ms":570.939},{"atMs":40208.573,"ms":517.939},{"atMs":40600.645,"ms":382.009},{"atMs":41140.261,"ms":539.616},{"atMs":41548.403,"ms":397.651},{"atMs":42069.696,"ms":521.293},{"atMs":43074.476,"ms":985.144},{"atMs":43833.583,"ms":759.108},{"atMs":45116.293,"ms":1282.446},{"atMs":46027.921,"ms":911.628},{"atMs":46539.56,"ms":511.639},{"atMs":46934.75,"ms":384.794},{"atMs":47459.632,"ms":524.882},{"atMs":48381.838,"ms":905.321},{"atMs":49146.779,"ms":764.942},{"atMs":50122.965,"ms":966.813},{"atMs":50683.772,"ms":560.807},{"atMs":51127.835,"ms":443.554},{"atMs":51730.177,"ms":592.61},{"atMs":52104.158,"ms":373.981},{"atMs":53029.608,"ms":912.555},{"atMs":53795.39,"ms":765.783},{"atMs":53870.808,"ms":75.114},{"atMs":54611.447,"ms":740.639},{"atMs":55239.859,"ms":628.046},{"atMs":56099.428,"ms":847.151},{"atMs":57442.15,"ms":1342.721},{"atMs":58531.654,"ms":1089.138},{"atMs":59446.636,"ms":913.684},{"atMs":60453.062,"ms":1002.655},{"atMs":61555.534,"ms":1086.145},{"atMs":62493.718,"ms":938.185},{"atMs":63500.378,"ms":988.978},{"atMs":64415.269,"ms":914.891},{"atMs":64927.529,"ms":511.339}],"firstFrameAtMs":5631.356,"readyAtMs":65905.704,"mode":{"build
+12-15 07:07:39.938 I/null3d  ( 3862): ":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true}}
+12-15 07:07:40.885 I/Null3DCreek( 3862): NULL3D_CREEK_SCENE_OK
+12-15 07:07:40.902 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:42.394 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:43.832 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:44.358 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:46.317 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:47.791 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:49.270 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:50.723 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:52.274 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:53.748 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:54.281 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:55.309 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:57.266 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:07:58.769 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:00.265 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:00.798 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:01.782 I/null3d  ( 3862): [warn] The texture load reported nothing for 30 seconds while <gltf> image 0 waits.
+12-15 07:08:02.750 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:04.215 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:04.731 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:06.650 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:08.662 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:10.712 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:12.836 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:14.114 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:15.270 I/null3d  ( 3862): [info] NULL3D_CREEK_LOAD_MEASURE {"inlineWorkers":true,"seconds":100.001,"frames":140,"cpuMs":{"count":140,"median":548.0213108062744,"p95":1086.1152665495872,"p99":1329.2332457220552,"max":1423.2878036499023,"min":205.2741276025772,"mean":627.837626225182},"intervalMs":{"count":139,"median":517.6173706054688,"p95":1954.207775878906,"p99":2580.8598291015637,"max":2733.426513671875,"min":15.373250007629395,"mean":685.2478759134416},"gpuMs":{"count":13,"median":10.092543601989746,"p95":17.052467346191406,"p99":17.618698120117188,"max":17.760255813598633,"min":5.701632022857666,"mean":11.695655345916748},"slowFrames":85,"loadSlowFrames":64,"loadIntervalMaxMs":2733.427,"loadBusyMaxMs":1088.483,"loadBusyOver50Frames":64,"loadBusyOver100Frames":64,"loadBusyOver250Frames":60,"measureStartedAtMs":1233.901,"readyAtMs":65905.704,"loadCutoffMs":64671.803}
+12-15 07:08:15.270 I/null3d  ( 3862): [info] NULL3D_CREEK_LOAD_MEASURE_SLOW {"inlineWorkers":true,"byInterval":[{"frame":68,"atMs":33299.908,"intervalMs":2733.427,"gpuMs":null,"busyMs":593.838,"threads":[{"name":"main","busyMs":593.838,"phases":[{"name":"replay","ms":592.771}]}]},{"frame":79,"atMs":41732.406,"intervalMs":2681.357,"gpuMs":null,"busyMs":384.365,"threads":[{"name":"main","busyMs":384.365,"phases":[{"name":"replay","ms":383.543}]}]},{"frame":95,"atMs":53715.89,"intervalMs":2416.891,"gpuMs":null,"busyMs":913.289,"threads":[{"name":"main","busyMs":913.289,"phases":[{"name":"update","ms":62.753},{"name":"replay","ms":850.063}]}]},{"frame":99,"atMs":57682.699,"intervalMs":2016.873,"gpuMs":null,"busyMs":988.785,"threads":[{"name":"main","busyMs":988.785,"phases":[{"name":"replay","ms":987.629}]}]},{"frame":104,"atMs":62049.662,"intervalMs":1917.214,"gpuMs":null,"busyMs":552.147,"threads":[{"name":"main","busyMs":552.147,"phases":[{"name":"replay","ms":551.531}]}]}],"byBusy":[{"frame":94,"atMs":51298.999,"intervalMs":849.983,"gpuMs":null,"busyMs":1088.483,"threads":[{"name":"main","busyMs":1088.483,"phases":[{"name":"replay","ms":1087.358}]}]},{"frame":97,"atMs":55649.257,"intervalMs":1015.921,"gpuMs":null,"busyMs":1085.991,"threads":[{"name":"main","busyMs":1085.991,"phases":[{"name":"replay","ms":1084.445}]}]},{"frame":96,"atMs":54633.335,"intervalMs":917.445,"gpuMs":null,"busyMs":1002.471,"threads":[{"name":"main","busyMs":1002.471,"phases":[{"name":"replay","ms":1001.198}]}]},{"frame":99,"atMs":57682.699,"intervalMs":2016.873,"gpuMs":null,"busyMs":988.785,"threads":[{"name":"main","busyMs":988.785,"phases":[{"name":"replay","ms":987.629}]}]},{"frame":75,"atMs":37265.81,"intervalMs":916.678,"gpuMs":null,"busyMs":984.805,"threads":[{"name":"main","busyMs":984.805,"phases":[{"name":"replay","ms":983.989}]}]}]}
+12-15 07:08:15.271 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:16.281 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:17.266 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:18.282 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:19.285 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:20.300 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:21.298 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:22.323 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:23.325 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:24.321 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:25.356 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:26.359 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:27.392 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:28.414 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:29.439 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:30.452 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:31.442 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:32.450 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:33.516 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:34.549 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:35.601 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:36.575 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:37.598 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:38.617 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:39.634 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:40.685 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:41.690 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:42.708 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:43.282 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:44.281 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:45.287 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:46.292 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:47.308 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:48.335 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:49.360 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:50.452 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:51.746 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:53.260 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:54.790 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:56.228 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:57.506 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:58.666 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:08:59.689 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:00.748 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:01.817 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:02.871 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:03.924 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:04.966 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:06.009 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:07.058 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:08.106 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:09.156 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:10.164 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:11.181 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:12.207 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:13.234 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:14.305 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:15.337 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:16.432 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:17.499 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:18.499 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:19.531 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:20.570 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:21.557 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:22.587 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:23.598 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:24.603 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:25.604 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:26.617 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:27.639 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:28.631 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:29.631 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:30.648 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:31.648 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:32.654 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:33.220 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:34.234 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:35.254 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:36.282 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:37.249 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:38.251 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:39.267 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:40.265 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:41.282 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:42.288 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:43.305 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:44.315 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:45.332 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:46.366 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:47.382 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:48.382 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:49.382 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:50.415 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:50.981 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:51.981 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:52.481 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:53.481 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:54.481 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:55.472 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:56.481 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:57.465 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:58.470 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:09:59.469 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:00.490 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:01.531 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:02.548 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:03.598 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:04.617 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:05.654 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:06.670 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:07.673 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:08.648 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:09.648 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:10.649 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:11.188 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:12.181 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:13.214 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:14.220 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:15.265 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:16.249 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:16.798 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:17.315 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:18.365 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:19.390 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:20.421 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:21.420 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:22.416 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:23.398 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:24.416 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:25.402 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:26.414 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:27.431 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:28.431 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:29.431 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:30.439 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:31.482 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:32.481 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-15 07:10:33.514 I/null3d  ( 3862): [info] NULL3D_CREEK_MESSAGE hud visible=true

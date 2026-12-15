@@ -1,6 +1,6 @@
 // The engine's entry points that an add-on and an example may import: the main entry, the stats
-// panel, and the maths entry with its sub-paths. The command-line tool's add-on check reads this
-// list, and so does the repository's own check of its add-ons and examples
+// panel, the maths entry with its sub-paths, and the host service modules. The command-line tool's
+// add-on check reads this list, and so does the repository's own check of its add-ons and examples
 // (tools/lib/addon-imports.ts), so the two never disagree about what is public.
 
 /**
@@ -16,4 +16,8 @@ export const PUBLIC_ENTRIES = new Set([
 	'@null3d/engine/math/quat',
 	'@null3d/engine/math/mat4',
 	'@null3d/engine/math/math',
+	'@null3d/engine/host/services/log',
+	'@null3d/engine/host/services/text',
+	'@null3d/engine/host/services/timers',
+	'@null3d/engine/host/services/url',
 ]);

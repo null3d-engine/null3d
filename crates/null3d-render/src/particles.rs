@@ -52,6 +52,7 @@
 
 use std::collections::TryReserveError;
 
+use null3d_core::alloc::address;
 use null3d_core::handle::Handle;
 use null3d_core::scene::SceneStorage;
 use null3d_core::world::MATRIX_FLOATS;
@@ -392,15 +393,13 @@ impl ParticleTable {
 
     /// The address of a system's records in engine memory, or 0 for no such system.
     pub fn records_address(&self, id: u32) -> u32 {
-        self.get(id)
-            .map_or(0, |s| s.records.as_ptr() as usize as u32)
+        self.get(id).map_or(0, |s| address(&s.records))
     }
 
     /// The address of a system's values in engine memory, then its frame's values, or 0 for no
     /// such system.
     pub fn values_address(&self, id: u32) -> u32 {
-        self.get(id)
-            .map_or(0, |s| s.values.as_ptr() as usize as u32)
+        self.get(id).map_or(0, |s| address(&s.values))
     }
 
     /// A system's records, as 32-bit words, for code that writes them in place of the sketch.
@@ -449,9 +448,7 @@ impl ParticleTable {
     pub fn emitter_sub_matrices(&self, id: u32) -> u32 {
         self.get(id)
             .filter(|system| system.emitter.configured && !system.emitter.sub_matrices.is_empty())
-            .map_or(0, |system| {
-                system.emitter.sub_matrices.as_ptr() as usize as u32
-            })
+            .map_or(0, |system| address(&system.emitter.sub_matrices))
     }
 
     /// Emits the births of a system's frame, fires the sub-emitters that fall due by its end, and
@@ -654,7 +651,7 @@ impl ParticleTable {
             }
             self.births.resize(floats, 0.0);
         }
-        self.births.as_ptr() as usize as u32
+        address(&self.births)
     }
 
     /// Writes the records of `count` births, whose parameters are in the birth block, from record
@@ -966,7 +963,7 @@ impl Emitter {
             }
             self.block.resize(floats, 0.0);
         }
-        self.block.as_ptr() as usize as u32
+        address(&self.block)
     }
 
     /// Reads the fixed settings from the block, which the sketch wrote, and starts the birth

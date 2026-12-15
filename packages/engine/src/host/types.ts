@@ -1,0 +1,579 @@
+/// <reference types="@webgpu/types" />
+// The host interface: what the engine's TypeScript asks of the platform it runs on. The web side
+// delegates to the browser's own calls; the native side uses the JavaScriptCore host hooks and the
+// helpers in this folder. Engine and add-on code imports this folder instead of browser globals.
+
+/** The levels that the host's log takes. */
+export type HostLogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/** A value that an in-thread message or worker post can transfer. */
+export type HostTransferable = object;
+
+/** The transfer list of a post, in its array or options form. */
+export type HostTransferOptions = HostTransferable[] | { readonly transfer?: HostTransferable[] };
+
+/** A platform canvas's bounding rectangle in CSS pixels. */
+export interface HostCanvasRectLike {
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+	readonly top: number;
+	readonly right: number;
+	readonly bottom: number;
+	readonly left: number;
+}
+
+/** The inline style of a host canvas. */
+export interface HostCanvasStyle {
+	width?: string;
+	height?: string;
+	[key: string]: unknown;
+}
+
+/** The options of the host canvas configuration. */
+export interface HostCanvasConfiguration {
+	device: unknown;
+	format: string;
+	alphaMode?: 'opaque' | 'premultiplied';
+	usage?: number;
+	viewFormats?: readonly string[];
+	colorSpace?: string;
+	toneMapping?: unknown;
+}
+
+/** What the native host installs for createCanvasContext. */
+export interface NativeCanvasContextHooks {
+	resize(width: number, height: number): void;
+	configure(configuration: HostCanvasConfiguration): void;
+	unconfigure(): void;
+	getCurrentTexture(): unknown;
+	getConfiguration?(): HostCanvasConfiguration | null;
+}
+
+/** The WebGPU context operations that a host canvas gives. */
+export interface HostCanvasContextLike {
+	readonly canvas: HostCanvasLike;
+	configure(configuration: HostCanvasConfiguration): void;
+	unconfigure(): void;
+	getCurrentTexture(): unknown;
+	getConfiguration(): HostCanvasConfiguration | null;
+}
+
+/** The options of host.createCanvas. */
+export interface HostCanvasOptions {
+	width?: number;
+	height?: number;
+	style?: Readonly<Record<string, string>>;
+}
+
+/** A canvas that a host makes: the browser's canvas on the web, or the native surface wrapper. */
+export interface HostCanvasLike {
+	width: number;
+	height: number;
+	readonly style: HostCanvasStyle;
+	readonly clientWidth: number;
+	readonly clientHeight: number;
+	readonly isConnected: boolean;
+	getContext(contextId: string, options?: unknown): HostCanvasContextLike | null;
+	getBoundingClientRect(): HostCanvasRectLike;
+	addEventListener(type: string, listener: (event: unknown) => void, options?: unknown): void;
+	removeEventListener(type: string, listener: (event: unknown) => void): void;
+	setAttribute(name: string, value: string): void;
+	removeAttribute(name: string): void;
+	getAttribute(name: string): string | null;
+	remove(): void;
+	setPointerCapture?(pointerId: number): void;
+	releasePointerCapture?(pointerId: number): void;
+	requestPointerLock?(options?: unknown): Promise<void>;
+	transferControlToOffscreen?(): unknown;
+}
+
+/** The image decode options that the host's createImageBitmap takes. */
+export interface HostImageBitmapOptions {
+	premultiplyAlpha?: 'default' | 'none' | 'premultiply';
+	colorSpaceConversion?: 'default' | 'none';
+	imageOrientation?: 'from-image' | 'flipY' | 'none';
+	resizeWidth?: number;
+	resizeHeight?: number;
+	resizeQuality?: 'pixelated' | 'low' | 'medium' | 'high';
+}
+
+/** Facts about the device and app address that the native hooks report. */
+export interface NativeDeviceFacts {
+	readonly userAgent: string;
+	readonly hardwareConcurrency: number;
+	readonly deviceMemory?: number;
+	readonly devicePixelRatio: number;
+	readonly screenWidth: number;
+	readonly screenHeight: number;
+	readonly locationHref: string;
+	readonly crossOriginIsolated: boolean;
+	/** Optional media facts for matchMedia; absent means unknown. */
+	readonly pointerCoarse?: boolean;
+	readonly prefersReducedMotion?: boolean;
+	readonly colorScheme?: 'light' | 'dark';
+}
+
+/** The same facts as the host API gives them. */
+export interface HostDeviceFacts {
+	readonly userAgent: string;
+	readonly hardwareConcurrency: number;
+	readonly deviceMemory?: number;
+	readonly devicePixelRatio: number;
+	readonly screenWidth: number;
+	readonly screenHeight: number;
+	readonly locationHref: string;
+	readonly crossOriginIsolated: boolean;
+	/** Optional media facts for matchMedia; absent means unknown. */
+	readonly pointerCoarse?: boolean;
+	readonly prefersReducedMotion?: boolean;
+	readonly colorScheme?: 'light' | 'dark';
+}
+
+/** Image decode options that the native hook takes. */
+export interface NativeImageDecodeOptions {
+	premultiplyAlpha?: 'none' | 'premultiply';
+	colorSpaceConversion?: 'none' | 'default';
+	imageOrientation?: 'from-image' | 'flipY';
+	resizeWidth?: number;
+	resizeHeight?: number;
+	resizeQuality?: 'low' | 'medium' | 'high';
+}
+
+/** A decoded image from the native hook. */
+export interface NativeDecodedImage {
+	readonly width: number;
+	readonly height: number;
+	readonly format: 'rgba8' | 'rgba8-srgb' | 'bgra8';
+	readonly pixels: ArrayBuffer;
+}
+
+/** Bytes accepted by the native decoder hooks: a buffer or any view over one. */
+export type NativeBytes = ArrayBuffer | ArrayBufferView;
+
+/** The result of meshoptimizer's simplifier hook. */
+export interface NativeMeshoptSimplifyResult {
+	readonly indices: ArrayBuffer;
+	readonly error: number;
+}
+
+/** The result of meshoptimizer's meshlet builder hook. */
+export interface NativeMeshoptMeshletsResult {
+	readonly meshlets: ArrayBuffer;
+	readonly vertices: ArrayBuffer;
+	readonly triangles: ArrayBuffer;
+}
+
+/** The options of the native KTX2 transcoder hook. */
+export interface NativeKtx2TranscodeOptions {
+	readonly format: string;
+	readonly levels?: number;
+	readonly layers?: number;
+	readonly maxSize?: number;
+}
+
+/** The counters that a native replay session reports after its replays. */
+export interface NativeGpuReplayStats {
+	readonly uploadBytes: number;
+	readonly drawCalls: number;
+	readonly dispatches: number;
+	readonly pipelines: number;
+	readonly objects: number;
+	readonly skippedDraws: number;
+	readonly triangles: number;
+	readonly instances: number;
+	readonly submits: number;
+	readonly bufferBytes: number;
+	readonly textureBytes: number;
+}
+
+/** The synchronous host callbacks that a native replay session invokes during execution. */
+export interface NativeGpuReplayCallbacks {
+	pipeline?(op: number, operands: readonly number[]): undefined | boolean | string;
+	generator?(op: number, operands: readonly number[]): undefined | boolean | string;
+	imageResolver?(id: number): boolean | string;
+	imageRelease?(id: number): void;
+	layoutResolver?(id: number): boolean | string;
+}
+
+/** One native replay session over a device and optional canvas context. */
+export interface NativeGpuReplaySession {
+	registerLayout(id: number, layout: GPUBindGroupLayout): void;
+	clearLayout(id: number): void;
+	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, lines: boolean): void;
+	clearRenderPipeline(id: number): void;
+	setComputePipeline(id: number, pipeline: GPUComputePipeline | null): void;
+	clearComputePipeline(id: number): void;
+	setImage(
+		id: number,
+		width: number,
+		height: number,
+		format: number,
+		pixels: ArrayBufferView,
+	): void;
+	setCallbacks(callbacks: NativeGpuReplayCallbacks): void;
+	texture(id: number): GPUTexture | null;
+	buffer(id: number): GPUBuffer | null;
+	encoder(): GPUCommandEncoder;
+	setCaptureTarget(texture: GPUTexture | null): void;
+	clearCaptureTarget(): void;
+	execute(
+		words: Uint32Array,
+		start: number,
+		end: number,
+		memory: ArrayBufferLike,
+		control: ArrayBufferLike,
+		draws: boolean,
+		capture: boolean,
+	): void;
+	stats(): NativeGpuReplayStats;
+	resetStats(): void;
+	destroy(): void;
+}
+
+/** The native host's WebGPU draw-list replay hook. */
+export interface NativeGpuReplayHooks {
+	readonly abi: number;
+	create(
+		device: GPUDevice,
+		context: GPUCanvasContext | null,
+		format: GPUTextureFormat,
+	): NativeGpuReplaySession;
+}
+
+/**
+ * The hooks that the native host installs on `globalThis.__null3dHost`. The worker-only hooks are
+ * present in the worker context, and the job and worker lifecycle hooks on the main context.
+ */
+export interface NativeHostHooks {
+	now(): number;
+	requestFrame(callback: (time: number) => void): number;
+	cancelFrame(id: number): void;
+	setTimeout(callback: () => void, delay: number): number;
+	clearTimeout(id: number): void;
+	setInterval(callback: () => void, delay: number): number;
+	clearInterval(id: number): void;
+	queueMicrotask(callback: () => void): void;
+	log(level: HostLogLevel, message: string): void;
+	readAsset(path: string): ArrayBuffer;
+	readAssetRange(path: string, offset: number, length: number): ArrayBuffer;
+	utf8Encode(text?: string): ArrayBuffer;
+	utf8Decode(bytes: ArrayBuffer, fatal?: boolean): string;
+	deviceFacts(): NativeDeviceFacts;
+	decodeImage(bytes: ArrayBuffer, options?: NativeImageDecodeOptions): Promise<NativeDecodedImage>;
+	startWorker?(
+		key: string,
+		onMessage: (data: unknown) => void,
+		onError: (message: string) => void,
+	): number;
+	postToWorker?(id: number, data: unknown, transfer?: HostTransferable[]): void;
+	gpuReplay?: NativeGpuReplayHooks;
+	terminateWorker?(id: number): void;
+	postToMain?(data: unknown, transfer?: HostTransferable[]): void;
+	setWorkerMessageHandler?(handler: (data: unknown) => void): void;
+	meshoptDecode?(
+		source: NativeBytes,
+		count: number,
+		stride: number,
+		mode: string,
+		filter?: string,
+	): ArrayBuffer;
+	meshoptSimplify?(
+		indices: NativeBytes,
+		positions: NativeBytes,
+		positionsStride: number,
+		attributes: NativeBytes,
+		attributesStride: number,
+		weights: NativeBytes,
+		lock: NativeBytes | null | undefined,
+		targetIndexCount: number,
+		targetError: number,
+		options: number,
+	): NativeMeshoptSimplifyResult;
+	meshoptCacheOrder?(indices: NativeBytes): ArrayBuffer;
+	meshoptBuildMeshlets?(
+		indices: NativeBytes,
+		positions: NativeBytes,
+		positionsStride: number,
+		maxVertices: number,
+		minTriangles: number,
+		maxTriangles: number,
+		coneWeight: number,
+		splitFactor: number,
+	): NativeMeshoptMeshletsResult;
+	ktx2Transcode?(file: NativeBytes, options: NativeKtx2TranscodeOptions): ArrayBuffer;
+	heapBytes?(): number;
+	broadcastOpen?(name: string, onMessage: (data: unknown) => void): number;
+	broadcastPost?(id: number, data: unknown): void;
+	broadcastClose?(id: number): void;
+	createCanvasContext?(): NativeCanvasContextHooks;
+	setJobWorkersYielded?(yielded: boolean): boolean;
+	stopJobWorkersThroughControlBlock?(): boolean;
+	wakeJobWorkers?(): void;
+}
+
+/** A header list, as the host's Headers helper holds it. */
+export interface HostHeadersLike {
+	get(name: string): string | null;
+	set(name: string, value: string): void;
+	append(name: string, value: string): void;
+	has(name: string): boolean;
+	delete(name: string): void;
+	entries(): IterableIterator<[string, string]>;
+	keys(): IterableIterator<string>;
+	values(): IterableIterator<string>;
+	forEach(callback: (value: string, name: string, headers: HostHeadersLike) => void): void;
+	[Symbol.iterator](): IterableIterator<[string, string]>;
+}
+
+/** Things that a header list or Blob can be made from. */
+export type HostHeadersInit =
+	| HostHeadersLike
+	| ReadonlyArray<readonly [string, string]>
+	| Readonly<Record<string, string>>;
+
+export type HostBlobPart = string | ArrayBuffer | ArrayBufferView | HostBlobLike;
+
+/** A Blob-like value, on the web a browser Blob and on the native side the TS helper. */
+export interface HostBlobLike {
+	readonly size: number;
+	readonly type: string;
+	arrayBuffer(): Promise<ArrayBuffer>;
+	text(): Promise<string>;
+	slice(start?: number, end?: number, type?: string): HostBlobLike;
+}
+
+/** A response-like value, on the web a browser Response and on the native side the TS helper. */
+export interface HostResponseLike {
+	readonly ok: boolean;
+	readonly status: number;
+	readonly statusText: string;
+	readonly url: string;
+	readonly headers: HostHeadersLike;
+	readonly body: unknown;
+	arrayBuffer(): Promise<ArrayBuffer>;
+	blob(): Promise<HostBlobLike>;
+	text(): Promise<string>;
+	json(): Promise<unknown>;
+	clone(): HostResponseLike;
+}
+
+export type HostResponseBody = string | ArrayBuffer | ArrayBufferView | HostBlobLike | null;
+
+/** The options of the host's fetch. */
+export interface HostRequestInit {
+	method?: string;
+	headers?: HostHeadersInit;
+	body?: HostResponseBody;
+	signal?: HostAbortSignalLike;
+	cache?: string;
+	priority?: string;
+	[key: string]: unknown;
+}
+
+/** The response init that the host's Response helper takes. */
+export interface HostResponseInit {
+	status?: number;
+	statusText?: string;
+	headers?: HostHeadersInit;
+}
+
+/** An abort signal, matching the parts the engine reads. */
+export interface HostAbortSignalLike {
+	readonly aborted: boolean;
+	readonly reason: unknown;
+	addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void;
+	removeEventListener(type: 'abort', listener: () => void): void;
+	throwIfAborted(): void;
+}
+
+/** An abort controller, matching the parts the engine uses. */
+export interface HostAbortControllerLike {
+	readonly signal: HostAbortSignalLike;
+	abort(reason?: unknown): void;
+}
+
+/** The worker event shape that the engine reads. */
+export interface HostMessageEventLike {
+	readonly data: unknown;
+}
+
+/** The error event shape the engine reads. */
+export interface HostErrorEventLike {
+	readonly message: string;
+	readonly error?: unknown;
+	preventDefault(): void;
+}
+
+/** A Worker-like object over the browser Worker or the native worker hooks. */
+export interface HostWorkerLike {
+	onmessage: ((event: HostMessageEventLike) => void) | null;
+	onerror: ((event: HostErrorEventLike) => void) | null;
+	onmessageerror: ((event: HostMessageEventLike) => void) | null;
+	postMessage(message: unknown, transfer?: HostTransferOptions): void;
+	terminate(): void;
+	addEventListener(
+		type: string,
+		listener: (event: HostMessageEventLike | HostErrorEventLike) => void,
+	): void;
+	removeEventListener(
+		type: string,
+		listener: (event: HostMessageEventLike | HostErrorEventLike) => void,
+	): void;
+}
+
+/** One end of a message channel. */
+export interface HostMessagePortLike {
+	onmessage: ((event: HostMessageEventLike) => void) | null;
+	onmessageerror: ((event: HostMessageEventLike) => void) | null;
+	postMessage(message: unknown, transfer?: HostTransferOptions): void;
+	start?(): void;
+	close?(): void;
+	addEventListener(type: string, listener: (event: HostMessageEventLike) => void): void;
+	removeEventListener(type: string, listener: (event: HostMessageEventLike) => void): void;
+}
+
+/** A pair of message ports. */
+export interface HostMessageChannelLike {
+	readonly port1: HostMessagePortLike;
+	readonly port2: HostMessagePortLike;
+}
+
+/** A named message channel on the current thread. */
+export interface HostBroadcastChannelLike {
+	onmessage: ((event: HostMessageEventLike) => void) | null;
+	onmessageerror: ((event: HostMessageEventLike) => void) | null;
+	readonly name: string;
+	postMessage(message: unknown): void;
+	close(): void;
+	addEventListener(type: string, listener: (event: HostMessageEventLike) => void): void;
+	removeEventListener(type: string, listener: (event: HostMessageEventLike) => void): void;
+}
+
+/** A decoded image in the shape that the engine reads from ImageBitmap. The raw pixels and format
+ * are present on the native wrapper; a browser ImageBitmap gives the image through the GPU. */
+export interface HostImageBitmapLike {
+	readonly width: number;
+	readonly height: number;
+	readonly data?: Uint8ClampedArray;
+	readonly format?: string;
+	close(): void;
+}
+
+/** Image pixels in the shape that ImageData has. */
+export interface HostImageDataLike {
+	readonly width: number;
+	readonly height: number;
+	readonly data: Uint8ClampedArray;
+	readonly colorSpace: string;
+}
+
+export interface HostMediaQueryListLike {
+	readonly matches: boolean;
+	readonly media: string;
+	onchange: ((event: { matches: boolean; media: string }) => void) | null;
+	addEventListener(type: 'change', listener: () => void): void;
+	removeEventListener(type: 'change', listener: () => void): void;
+	addListener(listener: () => void): void;
+	removeListener(listener: () => void): void;
+}
+
+export interface HostNavigatorLike {
+	readonly userAgent: string;
+	readonly hardwareConcurrency: number;
+	readonly deviceMemory?: number;
+	readonly language?: string;
+	readonly languages?: readonly string[];
+	readonly gpu?: unknown;
+	getGamepads?(): readonly unknown[];
+}
+
+export interface HostScreenLike {
+	readonly width: number;
+	readonly height: number;
+	readonly availWidth: number;
+	readonly availHeight: number;
+	readonly colorDepth: number;
+	readonly pixelDepth: number;
+}
+
+export interface HostLocationLike {
+	readonly href: string;
+	readonly origin: string;
+	readonly protocol: string;
+	readonly host: string;
+	readonly hostname: string;
+	readonly port: string;
+	readonly pathname: string;
+	readonly search: string;
+	readonly hash: string;
+	readonly searchParams: URLSearchParams;
+	toString(): string;
+}
+
+export type HostImageSource =
+	| HostBlobLike
+	| ArrayBuffer
+	| ArrayBufferView
+	| HostImageBitmapLike
+	| HostImageDataLike;
+
+/** The interface that both host implementations provide. */
+export interface Host {
+	readonly kind: 'web' | 'native';
+	now(): number;
+	requestAnimationFrame(callback: (time: number) => void): number;
+	cancelAnimationFrame(id: number): void;
+	setTimeout(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+	clearTimeout(id?: number): void;
+	setInterval(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+	clearInterval(id?: number): void;
+	queueMicrotask(callback: () => void): void;
+	log(level: HostLogLevel, ...args: unknown[]): void;
+	url(input: string | URL, base?: string | URL): URL;
+	urlSearchParams(
+		init?:
+			| string
+			| URLSearchParams
+			| ReadonlyArray<readonly [string, string]>
+			| Readonly<Record<string, string>>,
+	): URLSearchParams;
+	importMetaUrl(): string;
+	readAsset(address: string | URL): Promise<ArrayBuffer>;
+	readAssetRange(address: string | URL, offset: number, length: number): Promise<ArrayBuffer>;
+	fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike>;
+	utf8Encode(text?: string): Uint8Array;
+	utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string;
+	clone<T>(value: T, options?: { transfer?: ArrayBuffer[] }): T;
+	encodeBase64(text: string): string;
+	decodeBase64(text: string): string;
+	createBlob(parts?: HostBlobPart[], options?: { type?: string }): HostBlobLike;
+	createHeaders(init?: HostHeadersInit): HostHeadersLike;
+	createResponse(body?: HostResponseBody, init?: HostResponseInit): HostResponseLike;
+	createAbortController(): HostAbortControllerLike;
+	createCanvas(options?: HostCanvasOptions): HostCanvasLike;
+	deviceFacts(): HostDeviceFacts;
+	navigator(): HostNavigatorLike;
+	screen(): HostScreenLike;
+	matchMedia(query: string): HostMediaQueryListLike;
+	location(): HostLocationLike;
+	crossOriginIsolated(): boolean;
+	createImageBitmap(
+		source: HostImageSource,
+		options?: HostImageBitmapOptions,
+	): Promise<HostImageBitmapLike>;
+	createImageData(
+		dataOrWidth: Uint8ClampedArray | number,
+		widthOrHeight: number,
+		height?: number,
+	): HostImageDataLike;
+	createWorker(script: string | URL, options?: { type?: string; name?: string }): HostWorkerLike;
+	createMessageChannel(): HostMessageChannelLike;
+	createBroadcastChannel(name: string): HostBroadcastChannelLike;
+	workerPostMessage(message: unknown, transfer?: HostTransferOptions): void;
+	workerSetMessageHandler(handler: ((data: unknown) => void) | null): void;
+	workerName(): string | undefined;
+	workerStartOptions(): string | undefined;
+	unsupported(api: string): never;
+}

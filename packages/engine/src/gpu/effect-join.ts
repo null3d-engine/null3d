@@ -10,6 +10,7 @@
 // passes instead of a stopped engine.
 
 import type { GlslTexture, GlslUniformBlock } from '../generated/shaders';
+import { log } from '../host/services/log';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
 import type { DeviceShaderSet } from './device-shaders';
@@ -84,7 +85,8 @@ export class JoinedBuilds {
 		if (DEV) {
 			timing.failed.push(template);
 			answer();
-			console.warn(
+			log(
+				'warn',
 				`null3D: a shader of joined custom effects failed to build, so those effects draw one pass each: ${reason instanceof Error ? reason.message : String(reason)}`,
 			);
 		}
@@ -102,7 +104,8 @@ export class JoinedBuilds {
 			answer();
 			if (!toldKeptApart) {
 				toldKeptApart = true;
-				console.warn(
+				log(
+					'warn',
 					'null3D: this browser cannot compile WebGL2 shaders in the background, so custom effects added after the first frame draw one pass each instead of joining. Add them before the first frame to join them.',
 				);
 			}

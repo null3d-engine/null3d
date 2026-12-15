@@ -133,7 +133,7 @@ The cluster pass also writes one indirect draw for each tree, in the order of th
 
 A frame copies its uploads into `UploadArena`, in blocks that never move. A copy larger than the ordinary 256 KiB takes the smallest free large block that holds it. When none does, the arena gives the free large blocks that are too small back to the heap, and makes a new block an eighth larger than the copy, so the same copy a little larger next frame still fits. A heap that refuses a block makes the frame stop with E1109. An arena holds only what its frames copy, and it gives large blocks back after 30 frames with no large copy. A frame of 800,000 splats makes two large copies whose sizes change a little every frame. An arena that made each new block at its copy's exact size and kept the blocks it outgrew reached 391 MiB in the splats demo, and the engine's memory then failed after about 20 seconds; with the reuse it holds 113 to 153 MiB ([D-298](decisions/D-298-real-scan-splats.md)). So a first frame's copy of every mesh needs no long free stretch of the heap, and leaves no room standing afterwards.
 
-Most of a frame's other requests are plain pushes, which cannot report a refusal: a refusal would trap, with `unreachable` and no message. So the heap keeps room for them (`crates/null3d-wasm/src/heap.rs`):
+Most of a frame's other requests are plain pushes, which cannot report a refusal: a refusal would trap, with `unreachable` and no message. So the heap keeps room for them (`crates/null3d-engine/src/heap.rs`):
 
 - **The kept pages.** The last `HEAP_RESERVE`, 8 MiB, under the memory's declared maximum. A request of over 4 MiB may not grow into them, so it reports a refusal. They cost nothing until used.
 - **The held block.** 2 MiB that the heap holds, for a browser that refuses growth before the maximum, and for a build whose memory declares no maximum.
@@ -158,7 +158,11 @@ The island scene's peak at High through its whole route is 140 MiB on the indire
 
 The same file runs a live engine whose sketch fills its memory and frees it twice, through `fillHeapForTest`. The page must hear a stop after each fill. The engine reports a stop once until a frame records. So the second stop shows that the stopped frame took the reserve back after the first free, and that frames then drew.
 
-The Rust tests in `crates/null3d-wasm/src/heap.rs` run the heap on the host, over a buffer that grows as a module's memory does. Each spends the reserve and takes it back:
+A native library runs the same heap, over a range of 4 GiB that it reserves at its first use (`crates/null3d-engine/src/heap/range.rs`). The range starts at a multiple of 4 GiB, so the low 32 bits of a pointer are the byte's place in the range. The core's addresses are those 32 bits, as in a WebAssembly memory. The maximum, the reserve and E1109 work in the same way.
+
+Two rules keep each address inside the range. State that TypeScript reads in place lives on the heap in a native build, not in a static (`placed.rs`). `null3d_core::alloc::address` makes every address, and a native build stops where the values lie outside the range.
+
+The Rust tests in `crates/null3d-engine/src/heap.rs` run the heap on the host, over a buffer that grows as a module's memory does. Each spends the reserve and takes it back:
 
 - with some kept pages left, and with the memory at its maximum;
 - with the memory's end at 4 GiB;

@@ -77,7 +77,7 @@ Two optimizations changed the picture:
 - **Pass cache.** Keeping the attachment views and pass setup removes the pass-begin cost: the S24+ record falls from 5.88 to 9.16 ms to 2.57 to 3.23 ms.
 - **Render bundles.** One bundle per render pass, recorded on the first frame and re-executed on later frames, cuts the bind-group phase from 1.55 ms to 0.037 ms. The bundle record is 0.65 to 1.78 ms; the main frame is 0.65 to 0.70 ms.
 
-The readback is identical across Metal, SwiftShader Vulkan and Xclipse Vulkan: 3,686,400 bytes, 921,600 non-zero and checksum `45748149181973379`. The phone is the first device whose readback is non-zero; the iPad and simulator final readbacks are the known zero final texture.
+The picture does not support these runs. The lit result has the checksum `45748149181973379` on the iOS simulator, SwiftShader Vulkan and Xclipse Vulkan, and that is the checksum of 1,280 x 720 pixels of opaque black. The final texture on the iPad and the simulator is all zeros (`11929556525502169987`). The devices accept and run the commands with no validation error, and what the commands draw is not shown. The decode, record and submit times are processor times, and they stand. A GPU time or queue wait from this frame is the time of the submitted commands, not the cost of a drawn frame.
 
 All of this is conditional on a steady draw list. A changing draw list must re-record its bundles or use the direct path.
 
@@ -108,8 +108,8 @@ The engine changes are small and stay at the memory boundary: pass a plain `{ bu
 - The scene uses a JavaScript core stub. The Rust core's transform, batch, cull and record work is absent or a surrogate, and the figures are never native-core figures.
 - The binding spikes run a packed trace, not the engine's live recorder; the real binding's object and descriptor conversion is approximated by the trace and the handle table.
 - The iPhone 17 real-binding attempt on BrowserStack did not launch the app on their device, so the iPhone real-Dawn row is missing; the iPad device row and the simulator carry the real-binding figures.
-- GPU and driver time, presentation, frame pacing and first-frame pipeline or shader cost are outside the figures. The recorded frame's GPU wait is synthetic work.
-- The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The lit resolve itself is real.
+- GPU and driver time, presentation, frame pacing and first-frame pipeline or shader cost are outside the figures. The recorded frame's GPU wait is synthetic work whose picture is solid black.
+- The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The lit resolve is a real texture, and it reads back solid black.
 - The zero-copy bridge is proven on the simulators, the emulator and the iPad 2018 interpreted; no Android phone row exists yet. Its wrap costs 0.5 to 4.2 µs at 16 MiB on the JIT hosts and 10.3 µs on the iPad, and a wrap can trigger a collection. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there; growth must swap the buffer inside the native call, and the engine's moved-count refresh costs 0.19 to 5.9 µs.
 - Phone figures need thermal control: the same S24+ app moved between 3.1 and 14 ms across launches.
 - Most rows are one session. The S24+ binding and scene rows have a second session; the desktop and simulator rows have repeats.
@@ -117,7 +117,7 @@ The engine changes are small and stay at the memory boundary: pass a plain `{ bu
 
 ## Recommendation
 
-Use Dawn as the primary WebGPU implementation, with wgpu as the fallback. Dawn is the reference implementation and the reference WGSL compiler, and it already ships from native hosts on both platforms. The spike proved the build, surface, callback and command paths on both mobile platforms.
+Use Dawn as the primary WebGPU implementation, with wgpu as the fallback. Dawn is the reference implementation and the reference WGSL compiler, and it already ships from native hosts on both platforms. The spike proved the build, surface and callback paths on both mobile platforms, with a triangle that was read back. It showed that the recorded frame's commands run there, and not that they draw the right picture.
 
 Design the binding as a batched command path, not one native call per method:
 

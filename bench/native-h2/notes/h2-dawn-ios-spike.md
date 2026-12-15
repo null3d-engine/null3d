@@ -4,8 +4,10 @@ The H2 native spike records and submits a steady frame in the iOS simulator
 with zero validation errors. The packed ABI carries handle ids and the real
 upload bytes; every resource reference resolves by id; the setup creates the
 real layouts and the seven render pipelines from the engine's generated WGSL;
-a JavaScriptCore callback maps and reads the recorded frame's scene target. The
-triangle path still passes. This is the first spike step in
+a JavaScriptCore callback maps and reads the recorded frame's scene target. That
+target reads back solid black, and the final texture all zeros, so the spike
+shows that the commands run and not what they draw. The triangle path still
+passes. This is the first spike step in
 [h2-native-binding-options](h2-native-binding-options.md), section 5.
 
 ## Result
@@ -739,12 +741,12 @@ scene texture 111, the LUT 106, the sampler 113, the outline and scene texture
 111, the exposure texture 110 and the grade LUT 106. The final pipeline is
 recreated with that layout, and the final pass targets the real texture 107.
 
-The final draw still writes no colour. The final shader's `display` path uses
-the scene texel's alpha as coverage; the lit scene target is synthetic because
-the packed lit pass carries no colour target, and that target's alpha is zero.
-The shader therefore returns the zero colour, and the real final texture reads
-all zero: 3,686,400 bytes, 0 non-zero, checksum
-`11929556525502169987`. The extra clear is removed; it did not mask the draw.
+The final draw still writes no colour. The real final texture reads all zero:
+3,686,400 bytes, 0 non-zero, checksum `11929556525502169987`. The extra clear is
+removed; it did not mask the draw. The final shader's `display` path uses the
+scene texel's alpha as coverage, so an alpha of zero in the lit scene target
+would give this result. The lit resolve read back below has full alpha in every
+pixel, so that cause is not shown.
 
 The capture now takes each render pass's colour, resolve, depth and load/store
 fields from the object run. The lit passes report one colour attachment, but
@@ -772,8 +774,8 @@ A JavaScriptCore callback, `__h2ReadBuffer`, maps the recorded frame buffer with
 `wgpuBufferMapAsync`, pumps the instance events, reads the mapped range with
 `wgpuBufferGetConstMappedRange`, counts non-zero bytes, computes a checksum and
 unmaps. `triangle.js` calls it from `__h2AfterDecode`, which the app runs after
-the record pass. The map reads 3,686,400 bytes; all bytes are non-zero and the
-checksum matches the native readback.
+the record pass. The map reads 3,686,400 bytes, and the checksum matches the
+native readback. That proves the bridge, not the picture.
 
 ### Costs
 
@@ -791,7 +793,7 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 | Setup decode | 3.547 ms |
 | Setup create | 767.969 ms |
 | Setup total | 771.517 ms |
-| Lit resolve readback | 3,686,400 bytes, 921,600 non-zero (checksum 45748149181973379) |
+| Lit resolve readback | 3,686,400 bytes, 921,600 non-zero (checksum 45748149181973379), which is solid opaque black |
 | Frame upload writes | 15 calls, 171,940 bytes |
 | Frame uploads skipped | 0 |
 | Setup upload writes | 72 calls, 466,484 bytes |
@@ -799,12 +801,15 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 
 The record figure includes the 15 upload writes, the six frame bind group
 creations, the 1,455 calls and the submit. The uploaded data adds about
-0.09 ms to the record frame. The GPU wait and the setup create vary by run.
+0.09 ms to the record frame. The GPU wait and the setup create vary by run. The
+GPU wait times the submitted commands, whose picture is solid black, so it is not
+the cost of a drawn frame.
 
 ### What is still synthetic
 
 - The lit passes use the real four-sample target 98 and a matching 1,280 x 720
-  resolve. That resolve is non-zero, so the geometry is real.
+  resolve. That resolve is opaque black in every pixel, so it does not show any
+  geometry.
 - The final group's read of that resolve is unresolved; the final draw still
   writes zero.
 - The settings buffer's fields other than the render size are the trace's zero
@@ -817,8 +822,9 @@ creations, the 1,455 calls and the submit. The uploaded data adds about
 
 The lit pass colour and resolve targets from the object run must be carried in
 the packed trace. Then the final group's scene binding can be the real lit
-resolve, the final shader's display coverage is non-zero, and the real final
-texture 107 can be read with content. After that the phone run remains.
+resolve, and the real final texture 107 can be read. A picture with content, and
+equal to a browser's, is the proof that is still missing. After that the phone
+run remains.
 
 ## Phone build and device run
 
@@ -845,7 +851,8 @@ device run executed the same record path with zero Dawn validation errors:
 six frame bind groups, the queue submit and the
 `wgpuQueueOnSubmittedWorkDone` wait. The 3,686,400-byte readback completed but
 its content is zero, the same unresolved final-display read as in the
-simulator; checksum `11929556525502169987`. The script's check therefore
+simulator; checksum `11929556525502169987`. The GPU wait below therefore times
+the submitted commands, not a drawn frame. The script's check
 reported three failures, all from that zero readback; the terminator also needs
 a process id, so the app may have stayed open.
 
@@ -872,7 +879,8 @@ BrowserStack re-signs every uploaded iOS app automatically with its own
 provisioning profile. The App Automate REST API has no separate resign
 endpoint, so the iPad development profile's device list is not the cause. The
 second and final session was not spent. The iPhone real-Dawn binding row
-remains missing; the iPad device run and the simulator proof stand.
+remains missing. The iPad run and the simulator run stand as proof that the
+commands run, not as proof of a picture.
 
 The phase breakdown, with per-call timing enabled on both runs:
 

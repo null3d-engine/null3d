@@ -1,0 +1,914 @@
+#include "android_platform.h"
+
+#include "image_decode.h"
+
+#include <android/api-level.h>
+#include <android/asset_manager.h>
+#include <android/choreographer.h>
+#include <android/log.h>
+#include <android/looper.h>
+#include <android/native_window.h>
+#include <android/thermal.h>
+#include <dlfcn.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <climits>
+#include <cstdio>
+#include <limits>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace null3d::host {
+
+namespace {
+
+constexpr const char* kLogTag = "null3d";
+
+void SetError(std::string* error, const std::string& message) {
+	if (error != nullptr) *error = message;
+}
+
+struct AssetCloser {
+	void operator()(AAsset* asset) const {
+		if (asset != nullptr) AAsset_close(asset);
+	}
+};
+
+bool ReadBytes(AAsset* asset, uint8_t* out, size_t length, const std::string& path,
+	std::string* error) {
+	size_t done = 0;
+	while (done < length) {
+		const size_t chunk = std::min<size_t>(length - done, INT_MAX);
+		const int got = AAsset_read(asset, out + done, chunk);
+		if (got <= 0) {
+			SetError(error, "cannot read asset " + path);
+			return false;
+		}
+		done += static_cast<size_t>(got);
+	}
+	return true;
+}
+
+} // namespace
+
+AndroidPlatform::AndroidPlatform(AAssetManager* assets, JavaVM* vm)
+	: assets_(assets), vm_(vm), start_(std::chrono::steady_clock::now()) {
+	device_info_.user_agent = "null3D Android API " + std::to_string(android_get_device_api_level());
+	const unsigned cores = std::thread::hardware_concurrency();
+	device_info_.hardware_concurrency = cores > 0 ? cores : 1;
+	if (android_get_device_api_level() >= 30) {
+		thermal_acquire_ =
+			reinterpret_cast<ThermalAcquireFn>(dlsym(RTLD_DEFAULT, "AThermal_acquireManager"));
+		thermal_status_ = reinterpret_cast<ThermalStatusFn>(
+			dlsym(RTLD_DEFAULT, "AThermal_getCurrentThermalStatus"));
+		thermal_release_ = reinterpret_cast<ThermalReleaseFn>(
+			dlsym(RTLD_DEFAULT, "AThermal_releaseManager"));
+		if (thermal_acquire_ != nullptr && thermal_status_ != nullptr &&
+			thermal_release_ != nullptr) {
+			thermal_manager_ = thermal_acquire_();
+		}
+	}
+	wake_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	frame_thread_ = std::thread([this] { FrameThreadMain(); });
+}
+
+AndroidPlatform::~AndroidPlatform() {
+	decode_pool_.Shutdown();
+	stopping_.store(true, std::memory_order_release);
+	WakeFrameThread();
+	if (frame_thread_.joinable()) frame_thread_.join();
+	if (wake_fd_ >= 0) {
+		close(wake_fd_);
+		wake_fd_ = -1;
+	}
+	ReleaseSurface();
+	if (thermal_manager_ != nullptr && thermal_release_ != nullptr) {
+		thermal_release_(thermal_manager_);
+		thermal_manager_ = nullptr;
+	}
+}
+
+void AndroidPlatform::AttachSurface(ANativeWindow* window) {
+	if (window == nullptr) {
+		ReleaseSurface();
+		return;
+	}
+	ANativeWindow* previous = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(surface_mutex_);
+		previous = surface_window_;
+		surface_window_ = window;
+		surface_configured_ = false;
+		surface_generation_.fetch_add(1, std::memory_order_release);
+	}
+	if (previous != nullptr) ANativeWindow_release(previous);
+}
+
+double AndroidPlatform::NowMs() const {
+	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_)
+		.count();
+}
+
+void AndroidPlatform::Log(const char* bytes, size_t length) {
+	if (bytes == nullptr || length == 0) {
+		__android_log_write(ANDROID_LOG_INFO, kLogTag, "");
+		return;
+	}
+	size_t offset = 0;
+	while (offset < length) {
+		const size_t chunk = std::min<size_t>(length - offset, 4000);
+		const std::string line(bytes + offset, chunk);
+		__android_log_write(ANDROID_LOG_INFO, kLogTag, line.c_str());
+		offset += chunk;
+	}
+}
+
+SurfaceCapabilities AndroidPlatform::SurfaceOffers() const {
+	SurfaceCapabilities offers;
+	offers.formats.push_back(SurfaceFormat::Rgba8Unorm);
+	offers.supports_transparent = true;
+	{
+		std::lock_guard<std::mutex> lock(surface_mutex_);
+		if (surface_window_ != nullptr) {
+			const int32_t format = ANativeWindow_getFormat(surface_window_);
+			if (format == WINDOW_FORMAT_RGBX_8888) offers.supports_transparent = false;
+		}
+	}
+	return offers;
+}
+
+bool AndroidPlatform::ConfigureSurface(
+	const SurfaceConfiguration& config, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (paused_.load(std::memory_order_acquire)) {
+		SetError(error, "the Android surface cannot be configured while paused");
+		return false;
+	}
+	if (config.width == 0 || config.height == 0) {
+		SetError(error, "surface width and height must be positive");
+		return false;
+	}
+	if (config.width > static_cast<uint32_t>(INT32_MAX) ||
+		config.height > static_cast<uint32_t>(INT32_MAX)) {
+		SetError(error, "surface size is too large");
+		return false;
+	}
+	if (config.format != SurfaceFormat::Rgba8Unorm) {
+		SetError(error, "the Android surface offers only RGBA8");
+		return false;
+	}
+	std::lock_guard<std::mutex> lock(surface_mutex_);
+	if (surface_window_ == nullptr) {
+		SetError(error, "no Android native window is attached");
+		return false;
+	}
+	const int32_t window_format = ANativeWindow_getFormat(surface_window_);
+	if (config.alpha_mode != AlphaMode::Opaque && window_format == WINDOW_FORMAT_RGBX_8888) {
+		SetError(error, "the Android surface does not support transparency");
+		return false;
+	}
+	const int32_t status = ANativeWindow_setBuffersGeometry(
+		surface_window_, static_cast<int32_t>(config.width), static_cast<int32_t>(config.height),
+		WINDOW_FORMAT_RGBA_8888);
+	if (status != 0) {
+		SetError(
+			error, "ANativeWindow_setBuffersGeometry failed with " + std::to_string(status));
+		return false;
+	}
+	surface_ = config;
+	surface_configured_ = true;
+	return true;
+}
+
+void AndroidPlatform::ReleaseSurface() {
+	ANativeWindow* released = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(surface_mutex_);
+		surface_configured_ = false;
+		released = surface_window_;
+		surface_window_ = nullptr;
+		surface_generation_.fetch_add(1, std::memory_order_release);
+	}
+	if (released != nullptr) ANativeWindow_release(released);
+}
+
+bool AndroidPlatform::CurrentSurface(SurfaceConfiguration* config) const {
+	std::lock_guard<std::mutex> lock(surface_mutex_);
+	if (!surface_configured_) return false;
+	if (config != nullptr) *config = surface_;
+	return true;
+}
+
+SurfaceHandle AndroidPlatform::NativeSurfaceHandle() const {
+	std::lock_guard<std::mutex> lock(surface_mutex_);
+	if (surface_window_ == nullptr) return {};
+	return SurfaceHandle{SurfaceHandleKind::NativeWindow, static_cast<void*>(surface_window_)};
+}
+
+uint64_t AndroidPlatform::SurfaceGeneration() const {
+	return surface_generation_.load(std::memory_order_acquire);
+}
+
+WGPUSurface AndroidPlatform::CreateDawnSurface(WGPUInstance instance) {
+	if (instance == nullptr) return nullptr;
+	std::lock_guard<std::mutex> lock(surface_mutex_);
+	if (surface_window_ == nullptr) return nullptr;
+	WGPUSurfaceSourceAndroidNativeWindow source = WGPU_SURFACE_SOURCE_ANDROID_NATIVE_WINDOW_INIT;
+	source.window = static_cast<void*>(surface_window_);
+	WGPUSurfaceDescriptor descriptor = WGPU_SURFACE_DESCRIPTOR_INIT;
+	descriptor.label = WGPUStringView{"null3d surface", 14};
+	descriptor.nextInChain = &source.chain;
+	return wgpuInstanceCreateSurface(instance, &descriptor);
+}
+
+double AndroidPlatform::DisplayIntervalMs() const {
+	return display_interval_ms_.load(std::memory_order_relaxed);
+}
+
+ThermalState AndroidPlatform::Thermal() const {
+	if (thermal_manager_ == nullptr || thermal_status_ == nullptr) {
+		return ThermalState::Nominal;
+	}
+	switch (thermal_status_(thermal_manager_)) {
+	case ATHERMAL_STATUS_LIGHT: return ThermalState::Fair;
+	case ATHERMAL_STATUS_MODERATE:
+	case ATHERMAL_STATUS_SEVERE: return ThermalState::Serious;
+	case ATHERMAL_STATUS_CRITICAL:
+	case ATHERMAL_STATUS_EMERGENCY:
+	case ATHERMAL_STATUS_SHUTDOWN: return ThermalState::Critical;
+	default: return ThermalState::Nominal;
+	}
+}
+
+void AndroidPlatform::SetFrameCallback(std::function<void(double time_ms)> callback) {
+	{
+		std::lock_guard<std::mutex> lock(frame_mutex_);
+		frame_callback_ = std::move(callback);
+		if (!frame_callback_) frame_requested_ = false;
+	}
+	WakeFrameThread();
+}
+
+void AndroidPlatform::RequestFrame() {
+	{
+		std::lock_guard<std::mutex> lock(frame_mutex_);
+		if (paused_.load(std::memory_order_acquire) || !frame_callback_) return;
+		frame_requested_ = true;
+	}
+	WakeFrameThread();
+}
+
+bool AndroidPlatform::frame_clock_paused() const {
+	return paused_.load(std::memory_order_acquire);
+}
+
+void AndroidPlatform::WakeFrameThread() {
+	if (wake_fd_ < 0) return;
+	const uint64_t one = 1;
+	ssize_t ignored = write(wake_fd_, &one, sizeof one);
+	(void)ignored;
+}
+
+void AndroidPlatform::FrameThreadMain() {
+	ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+	if (looper == nullptr) return;
+	bool wake_registered = false;
+	if (wake_fd_ >= 0) {
+		wake_registered =
+			ALooper_addFd(looper, wake_fd_, 0, ALOOPER_EVENT_INPUT, nullptr, nullptr) != -1;
+	}
+	AChoreographer* choreographer = AChoreographer_getInstance();
+	for (;;) {
+		if (stopping_.load(std::memory_order_acquire)) return;
+		if (!paused_.load(std::memory_order_acquire)) {
+			bool post = false;
+			{
+				std::lock_guard<std::mutex> lock(frame_mutex_);
+				if (!frame_callback_) {
+					frame_requested_ = false;
+				} else if (frame_requested_ && !frame_posted_ && choreographer != nullptr) {
+					frame_requested_ = false;
+					frame_posted_ = true;
+					post = true;
+				}
+			}
+			if (post) {
+				AChoreographer_postFrameCallback64(
+					choreographer, &AndroidPlatform::OnChoreographerFrame, this);
+			}
+		}
+		int out_fd = -1;
+		int out_events = 0;
+		void* out_data = nullptr;
+		const int timeout = (wake_registered && choreographer != nullptr) ? -1 : 16;
+		const int result = ALooper_pollOnce(timeout, &out_fd, &out_events, &out_data);
+		if (wake_registered && (out_fd == wake_fd_ || result == ALOOPER_POLL_WAKE)) {
+			uint64_t drained = 0;
+			while (read(wake_fd_, &drained, sizeof drained) == static_cast<ssize_t>(sizeof drained)) {
+			}
+		}
+		(void)out_events;
+		(void)out_data;
+	}
+}
+
+void AndroidPlatform::OnChoreographerFrame(int64_t frame_time_nanos, void* data) {
+	static_cast<AndroidPlatform*>(data)->OnFrame(frame_time_nanos);
+}
+
+void AndroidPlatform::OnFrame(int64_t frame_time_nanos) {
+	std::function<void(double time_ms)> callback;
+	{
+		std::lock_guard<std::mutex> lock(frame_mutex_);
+		frame_posted_ = false;
+		if (!paused_.load(std::memory_order_acquire)) callback = frame_callback_;
+	}
+	if (callback) {
+		const int64_t delta = frame_time_nanos - last_frame_nanos_;
+		if (has_last_frame_ && delta >= 1000000 && delta <= 100000000) {
+			display_interval_ms_.store(
+				static_cast<double>(delta) / 1000000.0, std::memory_order_relaxed);
+		}
+		last_frame_nanos_ = frame_time_nanos;
+		has_last_frame_ = true;
+		callback(NowMs());
+	}
+}
+
+bool AndroidPlatform::PollInput(InputEvent* event) {
+	std::lock_guard<std::mutex> lock(input_mutex_);
+	if (input_queue_.empty()) return false;
+	if (event != nullptr) *event = input_queue_.front();
+	input_queue_.pop_front();
+	return true;
+}
+
+void AndroidPlatform::PushInput(const InputEvent& event) {
+	std::lock_guard<std::mutex> lock(input_mutex_);
+	if (input_queue_.size() >= 1024) input_queue_.pop_front();
+	input_queue_.push_back(event);
+}
+
+bool AndroidPlatform::ResolveAssetPath(
+	const std::string& path, std::string* resolved, std::string* error) const {
+	if (path.empty()) {
+		SetError(error, "asset path is empty");
+		return false;
+	}
+	std::string result;
+	bool any = false;
+	size_t at = 0;
+	while (at <= path.size()) {
+		const size_t slash = path.find('/', at);
+		const std::string part =
+			path.substr(at, slash == std::string::npos ? std::string::npos : slash - at);
+		if (part == "..") {
+			SetError(error, "asset path cannot leave the asset root");
+			return false;
+		}
+		if (!part.empty() && part != ".") {
+			if (any) result.push_back('/');
+			result += part;
+			any = true;
+		}
+		if (slash == std::string::npos) break;
+		at = slash + 1;
+	}
+	if (!any) {
+		SetError(error, "asset path names no file");
+		return false;
+	}
+	*resolved = std::move(result);
+	return true;
+}
+
+bool AndroidPlatform::ReadAsset(
+	const std::string& path, std::vector<uint8_t>* bytes, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (bytes == nullptr) {
+		SetError(error, "asset output is null");
+		return false;
+	}
+	if (assets_ == nullptr) {
+		SetError(error, "no Android asset manager is attached");
+		return false;
+	}
+	std::string name;
+	if (!ResolveAssetPath(path, &name, error)) return false;
+	std::unique_ptr<AAsset, AssetCloser> asset(
+		AAssetManager_open(assets_, name.c_str(), AASSET_MODE_RANDOM));
+	if (!asset) {
+		SetError(error, "cannot open asset " + path);
+		return false;
+	}
+	const off64_t length = AAsset_getLength64(asset.get());
+	if (length < 0) {
+		SetError(error, "cannot read the size of asset " + path);
+		return false;
+	}
+	if (static_cast<uint64_t>(length) > std::numeric_limits<size_t>::max()) {
+		SetError(error, "asset is too large: " + path);
+		return false;
+	}
+	bytes->resize(static_cast<size_t>(length));
+	if (!ReadBytes(asset.get(), bytes->data(), bytes->size(), path, error)) return false;
+	return true;
+}
+
+bool AndroidPlatform::ReadAssetRange(
+	const std::string& path, uint64_t offset, uint64_t length, std::vector<uint8_t>* bytes,
+	std::string* error) {
+	if (error != nullptr) error->clear();
+	if (bytes == nullptr) {
+		SetError(error, "asset output is null");
+		return false;
+	}
+	if (assets_ == nullptr) {
+		SetError(error, "no Android asset manager is attached");
+		return false;
+	}
+	std::string name;
+	if (!ResolveAssetPath(path, &name, error)) return false;
+	std::unique_ptr<AAsset, AssetCloser> asset(
+		AAssetManager_open(assets_, name.c_str(), AASSET_MODE_RANDOM));
+	if (!asset) {
+		SetError(error, "cannot open asset " + path);
+		return false;
+	}
+	const off64_t total = AAsset_getLength64(asset.get());
+	if (total < 0) {
+		SetError(error, "cannot read the size of asset " + path);
+		return false;
+	}
+	const uint64_t file_size = static_cast<uint64_t>(total);
+	if (offset > file_size) {
+		SetError(error, "asset range starts past the end of " + path);
+		return false;
+	}
+	bytes->clear();
+	if (offset == file_size || length == 0) return true;
+	const uint64_t wanted = std::min<uint64_t>(length, file_size - offset);
+	if (wanted > std::numeric_limits<size_t>::max()) {
+		SetError(error, "asset range is too large: " + path);
+		return false;
+	}
+	if (offset > 0) {
+		const off64_t position =
+			AAsset_seek64(asset.get(), static_cast<off64_t>(offset), SEEK_SET);
+		if (position < 0 || static_cast<uint64_t>(position) != offset) {
+			SetError(error, "cannot seek in asset " + path);
+			return false;
+		}
+	}
+	bytes->resize(static_cast<size_t>(wanted));
+	return ReadBytes(asset.get(), bytes->data(), bytes->size(), path, error);
+}
+
+namespace {
+
+template <typename T>
+struct LocalRef {
+	JNIEnv* env;
+	T value;
+	LocalRef(JNIEnv* environment, T reference) : env(environment), value(reference) {}
+	~LocalRef() { Reset(); }
+	LocalRef(const LocalRef&) = delete;
+	LocalRef& operator=(const LocalRef&) = delete;
+	void Reset() {
+		if (value != nullptr) env->DeleteLocalRef(value);
+		value = nullptr;
+	}
+};
+
+bool ClearException(JNIEnv* env) {
+	if (!env->ExceptionCheck()) return false;
+	env->ExceptionClear();
+	return true;
+}
+
+bool DecodeWithAndroid(
+	JNIEnv* env, std::vector<uint8_t> bytes, ImageDecodeOptions options,
+	ImageDecodePool* pool, DecodedImage* out, std::string* error) {
+	if (bytes.empty()) {
+		*error = "the image data is empty";
+		return false;
+	}
+	if (!ValidateImageInputSize(bytes.size(), error)) return false;
+	if (bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+		*error = "the image data is too large";
+		return false;
+	}
+	const jsize byte_length = static_cast<jsize>(bytes.size());
+	ClearException(env);
+	LocalRef<jbyteArray> byte_array(env, env->NewByteArray(byte_length));
+	if (byte_array.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot copy the image data";
+		return false;
+	}
+	env->SetByteArrayRegion(
+		byte_array.value, 0, byte_length,
+		reinterpret_cast<const jbyte*>(bytes.data()));
+	if (ClearException(env)) {
+		*error = "cannot copy the image data";
+		return false;
+	}
+	std::vector<uint8_t>().swap(bytes);
+	LocalRef<jclass> options_class(env, env->FindClass("android/graphics/BitmapFactory$Options"));
+	if (options_class.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder";
+		return false;
+	}
+	const auto option_method = [&](const char* name, const char* signature) -> jmethodID {
+		jmethodID id = env->GetMethodID(options_class.value, name, signature);
+		if (id == nullptr || ClearException(env)) {
+			ClearException(env);
+			return nullptr;
+		}
+		return id;
+	};
+	const auto option_field = [&](const char* name, const char* signature) -> jfieldID {
+		jfieldID id = env->GetFieldID(options_class.value, name, signature);
+		if (id == nullptr || ClearException(env)) {
+			ClearException(env);
+			return nullptr;
+		}
+		return id;
+	};
+	jmethodID options_ctor = option_method("<init>", "()V");
+	jfieldID just_bounds_field = option_field("inJustDecodeBounds", "Z");
+	jfieldID out_width_field = option_field("outWidth", "I");
+	jfieldID out_height_field = option_field("outHeight", "I");
+	jfieldID premultiplied_field = option_field("inPremultiplied", "Z");
+	jfieldID config_field = option_field(
+		"inPreferredConfig", "Landroid/graphics/Bitmap$Config;");
+	jfieldID color_space_field = option_field(
+		"inPreferredColorSpace", "Landroid/graphics/ColorSpace;");
+	if (options_ctor == nullptr || just_bounds_field == nullptr || out_width_field == nullptr ||
+		out_height_field == nullptr || premultiplied_field == nullptr || config_field == nullptr ||
+		color_space_field == nullptr) {
+		*error = "cannot load the image decoder options";
+		return false;
+	}
+	LocalRef<jobject> bitmap_options(env, env->NewObject(options_class.value, options_ctor));
+	if (bitmap_options.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot create image decoder options";
+		return false;
+	}
+	LocalRef<jclass> config_class(env, env->FindClass("android/graphics/Bitmap$Config"));
+	if (config_class.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder configuration";
+		return false;
+	}
+	jfieldID argb_field = env->GetStaticFieldID(
+		config_class.value, "ARGB_8888", "Landroid/graphics/Bitmap$Config;");
+	if (argb_field == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder configuration";
+		return false;
+	}
+	LocalRef<jobject> argb_config(env, env->GetStaticObjectField(config_class.value, argb_field));
+	if (argb_config.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder configuration";
+		return false;
+	}
+	LocalRef<jclass> factory_class(env, env->FindClass("android/graphics/BitmapFactory"));
+	if (factory_class.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder";
+		return false;
+	}
+	jmethodID decode_method = env->GetStaticMethodID(
+		factory_class.value, "decodeByteArray",
+		"([BIILandroid/graphics/BitmapFactory$Options;)Landroid/graphics/Bitmap;");
+	if (decode_method == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot load the image decoder";
+		return false;
+	}
+	env->SetBooleanField(bitmap_options.value, just_bounds_field, JNI_TRUE);
+	env->SetBooleanField(bitmap_options.value, premultiplied_field, JNI_FALSE);
+	env->SetObjectField(bitmap_options.value, config_field, argb_config.value);
+	if (ClearException(env)) {
+		*error = "cannot configure the image decoder";
+		return false;
+	}
+	LocalRef<jobject> bounds_bitmap(env, env->CallStaticObjectMethod(
+		factory_class.value, decode_method, byte_array.value, 0, byte_length,
+		bitmap_options.value));
+	bounds_bitmap.Reset();
+	if (ClearException(env)) {
+		*error = "the image could not be decoded";
+		return false;
+	}
+	const jint source_width = env->GetIntField(bitmap_options.value, out_width_field);
+	const jint source_height = env->GetIntField(bitmap_options.value, out_height_field);
+	if (ClearException(env)) {
+		*error = "the image could not be decoded";
+		return false;
+	}
+	if (source_width <= 0 || source_height <= 0) {
+		*error = "the image has no pixels";
+		return false;
+	}
+	if (!ValidateImagePreflightDimensions(
+			static_cast<uint32_t>(source_width), static_cast<uint32_t>(source_height), error)) {
+		return false;
+	}
+	uint32_t orientation = 1;
+	if (options.image_orientation == ImageOrientation::FromImage) {
+		ClearException(env);
+		LocalRef<jclass> stream_class(env, env->FindClass("java/io/ByteArrayInputStream"));
+		if (stream_class.value == nullptr || ClearException(env)) {
+			ClearException(env);
+			stream_class.Reset();
+		}
+		LocalRef<jclass> exif_class(env, env->FindClass("android/media/ExifInterface"));
+		if (exif_class.value == nullptr || ClearException(env)) {
+			ClearException(env);
+			exif_class.Reset();
+		}
+		if (stream_class.value == nullptr || exif_class.value == nullptr) {
+			ClearException(env);
+		} else {
+			jmethodID stream_ctor = env->GetMethodID(stream_class.value, "<init>", "([B)V");
+			jmethodID exif_ctor = env->GetMethodID(
+				exif_class.value, "<init>", "(Ljava/io/InputStream;)V");
+			if (stream_ctor == nullptr || exif_ctor == nullptr || ClearException(env)) {
+				ClearException(env);
+			} else {
+				LocalRef<jobject> stream(
+					env, env->NewObject(stream_class.value, stream_ctor, byte_array.value));
+				LocalRef<jobject> exif(env, nullptr);
+				if (stream.value != nullptr && !ClearException(env)) {
+					exif.value = env->NewObject(exif_class.value, exif_ctor, stream.value);
+					ClearException(env);
+				}
+				if (exif.value != nullptr) {
+					jmethodID attribute_method = env->GetMethodID(
+						exif_class.value, "getAttributeInt", "(Ljava/lang/String;I)I");
+					jfieldID tag_field = env->GetStaticFieldID(
+						exif_class.value, "TAG_ORIENTATION", "Ljava/lang/String;");
+					if (attribute_method != nullptr && tag_field != nullptr &&
+						!ClearException(env)) {
+						LocalRef<jstring> tag(env, static_cast<jstring>(
+							env->GetStaticObjectField(exif_class.value, tag_field)));
+						if (tag.value != nullptr && !ClearException(env)) {
+							const jint tag_value =
+								env->CallIntMethod(exif.value, attribute_method, tag.value, 1);
+							if (!ClearException(env) && tag_value >= 1 && tag_value <= 8) {
+								orientation = static_cast<uint32_t>(tag_value);
+							}
+						}
+					}
+				}
+			}
+		}
+		ClearException(env);
+	}
+	uint32_t target_width = 0;
+	uint32_t target_height = 0;
+	if (!ImageDecodeOutputDimensions(
+			static_cast<uint32_t>(source_width), static_cast<uint32_t>(source_height), orientation,
+			options, &target_width, &target_height, error)) {
+		return false;
+	}
+	const uint64_t source_pixels =
+		static_cast<uint64_t>(source_width) * static_cast<uint64_t>(source_height);
+	const uint64_t target_pixels =
+		static_cast<uint64_t>(target_width) * static_cast<uint64_t>(target_height);
+	ImageDecodeReservation reservation;
+	if (!reservation.Reserve(pool, std::max(source_pixels, target_pixels))) {
+		*error = kImageDecodeBusyError;
+		return false;
+	}
+	if (options.color_space_conversion == ColorSpaceConversion::Default) {
+		const auto fail_color_space = [&]() {
+			ClearException(env);
+			*error = "the image decoder cannot set the sRGB color space";
+			return false;
+		};
+		ClearException(env);
+		LocalRef<jclass> color_space_class(env, env->FindClass("android/graphics/ColorSpace"));
+		if (color_space_class.value == nullptr || ClearException(env)) return fail_color_space();
+		LocalRef<jclass> named_class(env, env->FindClass("android/graphics/ColorSpace$Named"));
+		if (named_class.value == nullptr || ClearException(env)) return fail_color_space();
+		jfieldID srgb_field = env->GetStaticFieldID(
+			named_class.value, "SRGB", "Landroid/graphics/ColorSpace$Named;");
+		if (srgb_field == nullptr || ClearException(env)) return fail_color_space();
+		jmethodID get_method = env->GetStaticMethodID(
+			color_space_class.value, "get",
+			"(Landroid/graphics/ColorSpace$Named;)Landroid/graphics/ColorSpace;");
+		if (get_method == nullptr || ClearException(env)) return fail_color_space();
+		LocalRef<jobject> named_srgb(
+			env, env->GetStaticObjectField(named_class.value, srgb_field));
+		if (named_srgb.value == nullptr || ClearException(env)) return fail_color_space();
+		LocalRef<jobject> srgb(
+			env, env->CallStaticObjectMethod(
+					 color_space_class.value, get_method, named_srgb.value));
+		if (srgb.value == nullptr || ClearException(env)) return fail_color_space();
+		env->SetObjectField(bitmap_options.value, color_space_field, srgb.value);
+		if (ClearException(env)) return fail_color_space();
+	}
+	env->SetBooleanField(bitmap_options.value, just_bounds_field, JNI_FALSE);
+	LocalRef<jobject> bitmap(env, env->CallStaticObjectMethod(
+		factory_class.value, decode_method, byte_array.value, 0, byte_length,
+		bitmap_options.value));
+	if (ClearException(env) || bitmap.value == nullptr) {
+		ClearException(env);
+		*error = "the image could not be decoded";
+		return false;
+	}
+	byte_array.Reset();
+	options_class.Reset();
+	config_class.Reset();
+	argb_config.Reset();
+	jclass bitmap_class_raw = env->GetObjectClass(bitmap.value);
+	if (ClearException(env) || bitmap_class_raw == nullptr) {
+		ClearException(env);
+		*error = "the image could not be decoded";
+		return false;
+	}
+	LocalRef<jclass> bitmap_class(env, bitmap_class_raw);
+	const auto bitmap_method = [&](const char* name, const char* signature) -> jmethodID {
+		jmethodID id = env->GetMethodID(bitmap_class.value, name, signature);
+		if (id == nullptr || ClearException(env)) {
+			ClearException(env);
+			return nullptr;
+		}
+		return id;
+	};
+	jmethodID width_method = bitmap_method("getWidth", "()I");
+	jmethodID height_method = bitmap_method("getHeight", "()I");
+	jmethodID pixels_method = bitmap_method("getPixels", "([IIIIIII)V");
+	jmethodID recycle_method = bitmap_method("recycle", "()V");
+	if (width_method == nullptr || height_method == nullptr || pixels_method == nullptr ||
+		recycle_method == nullptr) {
+		*error = "the image could not be decoded";
+		return false;
+	}
+	const jint width = env->CallIntMethod(bitmap.value, width_method);
+	const jint height = env->CallIntMethod(bitmap.value, height_method);
+	if (ClearException(env) || width != source_width || height != source_height) {
+		ClearException(env);
+		*error = "the image decoder changed the image size";
+		return false;
+	}
+	const size_t row_count = static_cast<size_t>(height);
+	const size_t row_width = static_cast<size_t>(width);
+	const size_t count = row_count * row_width;
+	std::vector<uint8_t> rgba(count * 4);
+	constexpr size_t kBandPixels = 8192;
+	const size_t rows_per_band = row_width >= kBandPixels ? 1 : kBandPixels / row_width;
+	const size_t band_pixels = rows_per_band * row_width;
+	LocalRef<jintArray> row_argb(env, env->NewIntArray(static_cast<jsize>(band_pixels)));
+	if (row_argb.value == nullptr || ClearException(env)) {
+		ClearException(env);
+		*error = "cannot allocate the image pixels";
+		return false;
+	}
+	constexpr size_t kChunk = 8192;
+	jint chunk[kChunk];
+	for (size_t y = 0; y < row_count; y += rows_per_band) {
+		const size_t rows = std::min(rows_per_band, row_count - y);
+		const size_t pixels = rows * row_width;
+		env->CallVoidMethod(
+			bitmap.value, pixels_method, row_argb.value, 0, width, 0,
+			static_cast<jint>(y), width, static_cast<jint>(rows));
+		if (ClearException(env)) {
+			*error = "the image could not be decoded";
+			return false;
+		}
+		for (size_t at = 0; at < pixels; at += kChunk) {
+			const size_t take = std::min(kChunk, pixels - at);
+			env->GetIntArrayRegion(
+				row_argb.value, static_cast<jsize>(at), static_cast<jsize>(take), chunk);
+			if (ClearException(env)) {
+				*error = "the image could not be decoded";
+				return false;
+			}
+			for (size_t i = 0; i < take; i++) {
+				const uint32_t color = static_cast<uint32_t>(chunk[i]);
+				const size_t out_at = (y * row_width + at + i) * 4;
+				rgba[out_at] = static_cast<uint8_t>((color >> 16) & 0xff);
+				rgba[out_at + 1] = static_cast<uint8_t>((color >> 8) & 0xff);
+				rgba[out_at + 2] = static_cast<uint8_t>(color & 0xff);
+				rgba[out_at + 3] = static_cast<uint8_t>((color >> 24) & 0xff);
+			}
+		}
+	}
+	row_argb.Reset();
+	env->CallVoidMethod(bitmap.value, recycle_method);
+	ClearException(env);
+	bitmap.Reset();
+	bitmap_class.Reset();
+	return ApplyImageDecodeOptions(
+		static_cast<uint32_t>(width), static_cast<uint32_t>(height), std::move(rgba),
+		orientation, options, out, error);
+}
+} // namespace
+
+void AndroidPlatform::DecodeImage(
+	std::vector<uint8_t> bytes, ImageDecodeOptions options, ImageDecodeCallback done) {
+	if (!done) return;
+	std::string size_error;
+	if (!ValidateImageInputSize(bytes.size(), &size_error)) {
+		done(false, DecodedImage{}, size_error);
+		return;
+	}
+	JavaVM* vm = vm_;
+	const uint64_t input_bytes = bytes.size();
+	ImageDecodeCallback busy_done = done;
+	if (!decode_pool_.Submit(
+			input_bytes,
+			[this, vm, bytes = std::move(bytes), options, done = std::move(done)]() mutable {
+				DecodedImage image;
+				std::string error;
+				bool ok = false;
+				JNIEnv* env = nullptr;
+				bool attached = false;
+				if (vm == nullptr) {
+					error = "the Android JVM is not available";
+				} else if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+					if (vm->AttachCurrentThread(&env, nullptr) == JNI_OK) attached = true;
+					else error = "cannot attach to the Android JVM";
+				}
+				if (env != nullptr) {
+					try {
+						ok = DecodeWithAndroid(
+							env, std::move(bytes), options, &decode_pool_, &image, &error);
+					} catch (const std::exception& failure) {
+						ok = false;
+						error = std::string("image decoding failed: ") + failure.what();
+					} catch (...) {
+						ok = false;
+						error = "image decoding failed";
+					}
+				}
+				if (attached) vm->DetachCurrentThread();
+				done(ok, std::move(image), std::move(error));
+			})) {
+		busy_done(false, DecodedImage{}, kImageDecodeBusyError);
+	}
+}
+std::thread AndroidPlatform::StartHelperThread(std::function<void()> entry, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!entry) {
+		SetError(error, "helper thread entry is empty");
+		return std::thread();
+	}
+	try {
+		return std::thread([entry = std::move(entry)]() mutable { entry(); });
+	} catch (const std::system_error& failure) {
+		SetError(error, std::string("cannot start helper thread: ") + failure.what());
+		return std::thread();
+	}
+}
+
+bool AndroidPlatform::StartAudio(
+	const AudioSpec& spec, AudioCallback callback, std::string* error) {
+	(void)spec;
+	(void)callback;
+	SetError(error, "audio output is not implemented on Android yet");
+	return false;
+}
+
+void AndroidPlatform::StopAudio() {}
+
+void AndroidPlatform::Pause() {
+	if (paused_.exchange(true, std::memory_order_acq_rel)) return;
+	ReleaseSurface();
+	{
+		std::lock_guard<std::mutex> lock(frame_mutex_);
+		frame_requested_ = false;
+	}
+	WakeFrameThread();
+}
+
+void AndroidPlatform::Resume() {
+	if (!paused_.exchange(false, std::memory_order_acq_rel)) return;
+	WakeFrameThread();
+}
+
+bool AndroidPlatform::paused() const {
+	return paused_.load(std::memory_order_acquire);
+}
+
+void AndroidPlatform::SetDeviceInfo(const DeviceFacts& facts) {
+	device_info_ = facts;
+}
+
+DeviceFacts AndroidPlatform::DeviceInfo() const {
+	return device_info_;
+}
+
+} // namespace null3d::host

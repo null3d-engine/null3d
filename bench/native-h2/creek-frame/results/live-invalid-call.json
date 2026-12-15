@@ -1,0 +1,44 @@
+{
+	"generatedAt": "2026-12-14T22:08:10.965Z",
+	"commit": "ef5b96042e63ab917ffb87f547abe3a78697b5b2",
+	"apk": {
+		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+		"sha256": "bebef71cacde75c1d4d6419104dd7aa1818d48435b24fee024d7b505f1d77524"
+	},
+	"device": {
+		"avd": "h2-jsc-16k",
+		"androidApi": 36,
+		"pageSize": 16384,
+		"emulatorArgs": [
+			"-gpu",
+			"host",
+			"-memory",
+			"6144",
+			"-no-window",
+			"-no-audio",
+			"-no-boot-anim",
+			"-no-snapshot",
+			"-port",
+			"5580"
+		],
+		"densityOverride": 160
+	},
+	"command": "adb -s emulator-5580 shell am start -W -n dev.null3d.nativehost.live/.CreekActivity --ez capture true --ez invalid_call true",
+	"pullCommand": "adb -s emulator-5580 pull /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png target/native-h2/creek-frame/live/invalid-call.png",
+	"picture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
+	"pictureSha256AtRun": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
+	"passedPictureSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/live-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true
+}

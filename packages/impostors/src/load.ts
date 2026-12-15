@@ -2,6 +2,7 @@
 // the two textures and the figures that `createImpostors` takes from a bake (atlas-file.ts).
 
 import type { Assets, Texture } from '@null3d/engine';
+import { url as hostUrl } from '@null3d/engine/host/services/url';
 import { checkImpostorFile } from './atlas-file';
 import type { OctahedralAtlas } from './octahedral';
 
@@ -72,7 +73,7 @@ export async function loadImpostorAtlas(
 function siblingUrl(url: string | URL, name: string): string {
 	const text = String(url);
 	try {
-		return new URL(name, text).href;
+		return hostUrl(name, text).href;
 	} catch {
 		const path = text.split(/[?#]/, 1)[0] as string;
 		return path.slice(0, path.lastIndexOf('/') + 1) + name;

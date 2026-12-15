@@ -2,6 +2,7 @@
 // add-on's WebAssembly module, written in TypeScript so a test can drive them with no worker.
 // The module's crate holds the shipped port, and its tests read the same figures; this file is the
 // reference that port is checked against, and the unit tests' stand-in for a job worker.
+import { queueMicrotask } from '@null3d/engine/host/services/timers';
 import { type ChunkShape, chunkShape } from './chunk';
 import { writeChunkVertices, writeParentHeights } from './chunk-vertices';
 import { Quadtree } from './quadtree';

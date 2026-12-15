@@ -20,6 +20,7 @@
 // for each holder but the first. A thread holds it when its figure is at least the shared memory's
 // size, since no thread's own heap comes near the engine's memory.
 
+import { clearTimeout, now as hostNow, setTimeout } from '../host/services/timers';
 import { measureWithEveryThread } from '../shared/page-measurement';
 import type { StatsMainThread } from './stats-text';
 
@@ -265,7 +266,7 @@ interface EventTimingEntry extends PerformanceEntry {
 export class MainThreadWindow {
 	private readonly observers: PerformanceObserver[] = [];
 	private readonly supported: boolean;
-	private start = performance.now();
+	private start = hostNow();
 	private longTasks = 0;
 	private longestTask = 0;
 	private delay = -1;
@@ -298,7 +299,7 @@ export class MainThreadWindow {
 	 */
 	take(): StatsMainThread | null {
 		if (!this.supported) return null;
-		const now = performance.now();
+		const now = hostNow();
 		const figures = {
 			seconds: (now - this.start) / 1000,
 			longTasks: this.longTasks,

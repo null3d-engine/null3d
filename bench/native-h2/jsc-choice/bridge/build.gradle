@@ -1,0 +1,26 @@
+// Builds the zero-copy memory bridge proof of bench/native-h2/zero-copy-spike from its own sources,
+// once per engine. Every engine runs the same bundle, with newer syntax rewritten, because one of
+// them cannot parse the original.
+plugins {
+    id 'com.android.application'
+}
+
+def spike = "${rootDir}/../zero-copy-spike/android/app/src/main"
+
+android {
+    namespace 'dev.null3d.h2zerocopyspike'
+
+    defaultConfig {
+        applicationId 'dev.null3d.h2zerocopyspike'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile "${spike}/AndroidManifest.xml"
+            java.srcDirs = ["${spike}/java"]
+            assets.srcDirs = ["${rootDir}/bundles/bridge"]
+        }
+    }
+}
+
+apply from: "${rootDir}/engines.gradle"

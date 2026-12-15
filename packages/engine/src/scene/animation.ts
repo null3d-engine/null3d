@@ -14,6 +14,7 @@
 
 import type { Described } from '../errors/checks';
 import * as C from '../generated/core';
+import { now as hostNow, setTimeout } from '../host/services/timers';
 import type { QuatLike, Vec3Like } from '../math/types';
 import { DEV } from '../shared/dev';
 import type { RigClip, RigData, RigJoint, RigTrack } from './gltf-animation';
@@ -1540,8 +1541,8 @@ async function finishLoad(start: RigStart, data: RigData): Promise<AnimationRig>
 	const ids = new Array<number>(tickets.length).fill(0);
 	let failure: unknown;
 	for (let left = tickets.length; left > 0; ) {
-		const round = performance.now();
-		for (let k = 0; k < tickets.length && performance.now() - round < CLIP_ROUND_MS; k++) {
+		const round = hostNow();
+		for (let k = 0; k < tickets.length && hostNow() - round < CLIP_ROUND_MS; k++) {
 			if (ids[k] !== 0) continue;
 			const id = core.glue.clipReady(tickets[k] as number);
 			if (id === C.ANIMATION_CLIP_PENDING) continue;

@@ -7,22 +7,18 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# The file has a name of its own, so git follows the engine's source into `null3d-engine` when it
+# merges a branch from before the two were apart.
 [lib]
+path = "src/exports.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-null3d-core = { path = "../null3d-core" }
-null3d-gpu = { path = "../null3d-gpu" }
-null3d-render = { path = "../null3d-render" }
+null3d-engine = { path = "../null3d-engine" }
 wasm-bindgen.workspace = true
 
-# The threaded build's heap (src/heap.rs), the allocator that the standard library uses on this target.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-dlmalloc = "=0.2.14"
-
-# The heap's own tests, which run it on the host over a memory of their own.
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-dlmalloc = "=0.2.14"
+[build-dependencies]
+null3d-bindings = { path = "../null3d-bindings" }
 
 [lints]
 workspace = true

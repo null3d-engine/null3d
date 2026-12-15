@@ -1,0 +1,2273 @@
+#include "replay_bridge.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <limits>
+#include <mutex>
+#include <thread>
+#include <utility>
+
+namespace null3d::host::webgpu {
+
+namespace {
+
+constexpr uint32_t kNoTarget = 0xffffffffu;
+constexpr uint32_t kBufferCopySrc = 0x0004;
+constexpr uint32_t kBufferIndirect = 0x0100;
+constexpr uint32_t kTextureCopyDst = 0x02;
+constexpr uint32_t kTextureBinding = 0x04;
+constexpr uint32_t kTextureStorageBinding = 0x08;
+constexpr uint32_t kTextureRenderAttachment = 0x10;
+constexpr uint32_t kTextureTransientAttachment = 0x20;
+constexpr uint32_t kPassClearColor = 1;
+constexpr uint32_t kPassClearDepth = 2;
+constexpr uint32_t kPassStoreColor = 4;
+constexpr uint32_t kPassStoreDepth = 8;
+constexpr uint32_t kUploadRelease = 2;
+constexpr uint32_t kResourceBuffer = 0;
+constexpr uint32_t kResourceTexture = 1;
+constexpr uint32_t kResourceSampler = 2;
+
+bool FormatFromCode(uint32_t code, WGPUTextureFormat canvas, WGPUTextureFormat* out) {
+	switch (code) {
+	case 1:
+		if (canvas == WGPUTextureFormat_Undefined) return false;
+		*out = canvas;
+		return true;
+	case 2: *out = WGPUTextureFormat_RGBA8Unorm; return true;
+	case 3: *out = WGPUTextureFormat_BGRA8Unorm; return true;
+	case 4: *out = WGPUTextureFormat_RGBA16Float; return true;
+	case 5: *out = WGPUTextureFormat_Depth24Plus; return true;
+	case 6: *out = WGPUTextureFormat_Depth32Float; return true;
+	case 7: *out = WGPUTextureFormat_RGBA32Float; return true;
+	case 8: *out = WGPUTextureFormat_R32Uint; return true;
+	case 9: *out = WGPUTextureFormat_RGBA8UnormSrgb; return true;
+	case 10: *out = WGPUTextureFormat_RG11B10Ufloat; return true;
+	case 11: *out = WGPUTextureFormat_ASTC4x4Unorm; return true;
+	case 12: *out = WGPUTextureFormat_ASTC4x4UnormSrgb; return true;
+	case 13: *out = WGPUTextureFormat_BC7RGBAUnorm; return true;
+	case 14: *out = WGPUTextureFormat_BC7RGBAUnormSrgb; return true;
+	case 15: *out = WGPUTextureFormat_ETC2RGB8Unorm; return true;
+	case 16: *out = WGPUTextureFormat_ETC2RGB8UnormSrgb; return true;
+	case 17: *out = WGPUTextureFormat_ETC2RGBA8Unorm; return true;
+	case 18: *out = WGPUTextureFormat_ETC2RGBA8UnormSrgb; return true;
+	case 19: *out = WGPUTextureFormat_RGB9E5Ufloat; return true;
+	case 20: *out = WGPUTextureFormat_R32Float; return true;
+	case 21: *out = WGPUTextureFormat_BC6HRGBUfloat; return true;
+	case 22: *out = WGPUTextureFormat_Depth16Unorm; return true;
+	case 23: *out = WGPUTextureFormat_RGBA32Uint; return true;
+	case 24: *out = WGPUTextureFormat_RG16Float; return true;
+	case 25: *out = WGPUTextureFormat_R16Float; return true;
+	case 26: *out = WGPUTextureFormat_R8Unorm; return true;
+	default: return false;
+	}
+}
+
+bool ViewDimensionFromCode(uint32_t code, WGPUTextureViewDimension* out) {
+	switch (code) {
+	case 0: *out = WGPUTextureViewDimension_2D; return true;
+	case 1: *out = WGPUTextureViewDimension_2DArray; return true;
+	case 2: *out = WGPUTextureViewDimension_Cube; return true;
+	case 3: *out = WGPUTextureViewDimension_3D; return true;
+	default: return false;
+	}
+}
+
+bool FormatBlockInfo(
+	uint32_t format_code, WGPUTextureFormat resolved, uint32_t* block_size,
+	uint32_t* block_bytes) {
+	*block_size = 1;
+	if ((format_code >= 11 && format_code <= 18) || format_code == 21) *block_size = 4;
+	*block_bytes = 0;
+	switch (format_code) {
+	case 1:
+		switch (resolved) {
+		case WGPUTextureFormat_RGBA16Float: *block_bytes = 8; break;
+		case WGPUTextureFormat_RGBA32Float:
+		case WGPUTextureFormat_RGBA32Uint: *block_bytes = 16; break;
+		case WGPUTextureFormat_Depth16Unorm:
+		case WGPUTextureFormat_R16Float: *block_bytes = 2; break;
+		case WGPUTextureFormat_R8Unorm: *block_bytes = 1; break;
+		default: *block_bytes = 4; break;
+		}
+		return true;
+	case 2:
+	case 3:
+	case 6:
+	case 8:
+	case 9:
+	case 10:
+	case 19:
+	case 20:
+	case 24: *block_bytes = 4; return true;
+	case 22:
+	case 25: *block_bytes = 2; return true;
+	case 26: *block_bytes = 1; return true;
+	case 4:
+	case 15:
+	case 16: *block_bytes = 8; return true;
+	case 7:
+	case 23:
+	case 11:
+	case 12:
+	case 13:
+	case 14:
+	case 17:
+	case 18:
+	case 21: *block_bytes = 16; return true;
+	case 5: *block_bytes = 0; return true;
+	}
+	return false;
+}
+
+uint64_t TextureBytesOf(
+	uint32_t format_code, WGPUTextureFormat resolved, uint32_t width, uint32_t height,
+	uint32_t layers, uint32_t mips, uint32_t samples, bool volume) {
+	uint32_t block = 1;
+	uint32_t block_bytes = 0;
+	if (!FormatBlockInfo(format_code, resolved, &block, &block_bytes)) return 0;
+	// Depth24Plus has no copyable texels but GPUs store four bytes each.
+	if (block_bytes == 0 && format_code == 5) block_bytes = 4;
+	uint64_t bytes = 0;
+	for (uint32_t level = 0; level < mips; ++level) {
+		const uint32_t across = (std::max(1u, width >> level) + block - 1) / block;
+		const uint32_t down = (std::max(1u, height >> level) + block - 1) / block;
+		const uint32_t deep = volume ? std::max(1u, layers >> level) : layers;
+		bytes += static_cast<uint64_t>(across) * down * deep * block_bytes;
+	}
+	return bytes * std::max(1u, samples);
+}
+
+float FloatAt(const uint32_t* words, uint32_t index) {
+	return std::bit_cast<float>(words[index]);
+}
+
+TexelCopyTextureInfoDesc TextureLocation(
+	const std::shared_ptr<Texture>& texture, const uint32_t* words) {
+	TexelCopyTextureInfoDesc info;
+	info.texture = texture;
+	info.mip_level = words[1];
+	info.origin_x = words[2];
+	info.origin_y = words[3];
+	info.origin_z = words[4];
+	return info;
+}
+
+} // namespace
+
+struct ReplayAsyncMemory {
+	mutable std::mutex mutex;
+	const uint8_t* base = nullptr;
+	uint64_t size = 0;
+	int32_t* slots = nullptr;
+	uint32_t slot_count = 0;
+	bool active = true;
+
+	void Configure(
+		const uint8_t* next_base, uint64_t next_size, int32_t* next_slots,
+		uint32_t next_slot_count) {
+		std::lock_guard<std::mutex> lock(mutex);
+		base = next_base;
+		size = next_size;
+		slots = next_slots;
+		slot_count = next_slot_count;
+		active = true;
+	}
+
+	void Disable() {
+		std::lock_guard<std::mutex> lock(mutex);
+		active = false;
+		base = nullptr;
+		size = 0;
+		slots = nullptr;
+		slot_count = 0;
+	}
+
+	bool Deliver(
+		uint32_t destination, uint32_t length, uint32_t slot, const void* bytes,
+		const std::shared_ptr<Buffer>& buffer) {
+		std::lock_guard<std::mutex> lock(mutex);
+		if (!active || base == nullptr || slots == nullptr || slot >= slot_count) return false;
+		if (static_cast<uint64_t>(destination) + length > size) return false;
+		if (length > 0) {
+			std::memcpy(const_cast<uint8_t*>(base) + destination, bytes, length);
+		}
+		buffer->Unmap();
+		__atomic_add_fetch(&slots[slot], 1, __ATOMIC_SEQ_CST);
+		return true;
+	}
+};
+
+struct ReplayRetiredTextures {
+	mutable std::mutex mutex;
+	std::vector<std::shared_ptr<Texture>> retired;
+	std::vector<std::shared_ptr<Texture>> retiring;
+	bool destroyed = false;
+
+	void Retire(std::shared_ptr<Texture> texture) {
+		if (!texture) return;
+		bool drop = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (destroyed) drop = true;
+			else retired.push_back(texture);
+		}
+		if (drop) texture->Destroy();
+	}
+
+	std::shared_ptr<std::vector<std::shared_ptr<Texture>>> TakeForSubmit() {
+		auto batch = std::make_shared<std::vector<std::shared_ptr<Texture>>>();
+		std::lock_guard<std::mutex> lock(mutex);
+		*batch = std::move(retired);
+		retired.clear();
+		retiring.insert(retiring.end(), batch->begin(), batch->end());
+		return batch;
+	}
+
+	void CompleteBatch(const std::vector<std::shared_ptr<Texture>>& batch) {
+		std::vector<std::shared_ptr<Texture>> done;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			for (const auto& texture : batch) {
+				auto found = std::find(retiring.begin(), retiring.end(), texture);
+				if (found == retiring.end()) continue;
+				done.push_back(*found);
+				retiring.erase(found);
+			}
+		}
+		for (const auto& texture : done) {
+			if (texture) texture->Destroy();
+		}
+	}
+
+	void DestroyAll() {
+		std::vector<std::shared_ptr<Texture>> all;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			destroyed = true;
+			all = std::move(retired);
+			retired.clear();
+			all.insert(
+				all.end(), std::make_move_iterator(retiring.begin()),
+				std::make_move_iterator(retiring.end()));
+			retiring.clear();
+		}
+		for (const auto& texture : all) {
+			if (texture) texture->Destroy();
+		}
+	}
+
+	uint32_t Count() const {
+		std::lock_guard<std::mutex> lock(mutex);
+		return static_cast<uint32_t>(retired.size() + retiring.size());
+	}
+};
+
+class ReplayTimer : public std::enable_shared_from_this<ReplayTimer> {
+public:
+	static constexpr uint32_t kSlots = 4;
+	static constexpr uint32_t kTimedPasses = 7;
+	static constexpr uint32_t kFirstPass = 2;
+	static constexpr uint32_t kLaterPass = kFirstPass + 2 * kTimedPasses;
+	static constexpr uint32_t kQueries = kLaterPass + 2;
+	static constexpr uint32_t kResolveStride = 256;
+	static constexpr uint32_t kTimestampBytes = 8;
+	static constexpr double kHighWordNs = 4294967296.0;
+
+	struct Result {
+		uint32_t frame = 0;
+		uint32_t slot = 0;
+		uint32_t pass_count = 0;
+		uint32_t render_mask = 0;
+		std::vector<double> times;
+		std::vector<uint32_t> pass_labels;
+		std::vector<uint32_t> pass_scopes;
+	};
+
+	explicit ReplayTimer(std::shared_ptr<Device> device)
+		: device_(std::move(device)), owner_thread_(std::this_thread::get_id()) {}
+
+	bool started() const { return started_; }
+	bool frame_open() const { return slot_ >= 0; }
+
+	bool Start(std::string* error) {
+		if (started_) return true;
+		if (!device_) {
+			if (error != nullptr) *error = "the replay timer needs a device";
+			return false;
+		}
+		if (!device_->HasFeature(WGPUFeatureName_TimestampQuery)) {
+			if (error != nullptr) *error = "the device has no timestamp-query feature";
+			return false;
+		}
+		std::string local_error;
+		QuerySetDescriptor query_desc;
+		query_desc.label = "gpu timer timestamps";
+		query_desc.type = WGPUQueryType_Timestamp;
+		query_desc.count = kSlots * kQueries;
+		query_set_ = device_->CreateQuerySet(query_desc, &local_error);
+		if (!query_set_) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		BufferDescriptor resolve_desc;
+		resolve_desc.label = "gpu timer resolve";
+		resolve_desc.size = kSlots * kResolveStride;
+		resolve_desc.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+		resolve_buffer_ = device_->CreateBuffer(resolve_desc, &local_error);
+		if (!resolve_buffer_) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		for (uint32_t slot = 0; slot < kSlots; slot++) {
+			BufferDescriptor read_desc;
+			read_desc.label = "gpu timer readback";
+			read_desc.size = kQueries * kTimestampBytes;
+			read_desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+			readbacks_[slot] = device_->CreateBuffer(read_desc, &local_error);
+			if (!readbacks_[slot]) {
+				if (error != nullptr) *error = local_error;
+				return false;
+			}
+		}
+		auto module = device_->CreateShaderModule(
+			"gpu timer start mark",
+			"@compute @workgroup_size(1, 1, 1)\nfn main() {\n    return;\n}\n",
+			&local_error);
+		if (!module) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		ComputePipelineDesc pipeline_desc;
+		pipeline_desc.label = "gpu timer start mark";
+		pipeline_desc.auto_layout = true;
+		pipeline_desc.module = module;
+		pipeline_desc.entry_point = "main";
+		mark_pipeline_ = device_->CreateComputePipeline(pipeline_desc, &local_error);
+		if (!mark_pipeline_) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		started_ = true;
+		return true;
+	}
+
+	bool TryBeginFrame(uint32_t frame, std::string* error) {
+		if (!started_) {
+			if (error != nullptr) *error = "the replay timer is not started";
+			return false;
+		}
+		if (slot_ >= 0) {
+			if (error != nullptr) *error = "a timer frame is already open";
+			return false;
+		}
+		passes_ = 0;
+		render_mask_ = 0;
+		if (pending_[next_] != 0) {
+			slot_ = -1;
+			if (error != nullptr) *error = "the timer ring is full";
+			return false;
+		}
+		slot_ = static_cast<int32_t>(next_);
+		next_ = (next_ + 1) % kSlots;
+		slot_frames_[static_cast<uint32_t>(slot_)] = frame;
+		pass_counts_[static_cast<uint32_t>(slot_)] = 0;
+		render_masks_[static_cast<uint32_t>(slot_)] = 0;
+		const uint32_t base = static_cast<uint32_t>(slot_) * kTimedPasses;
+		for (uint32_t pass = 0; pass < kTimedPasses; pass++) {
+			pass_label_values_[base + pass] = 0;
+			pass_scope_values_[base + pass] = 0;
+		}
+		return true;
+	}
+
+	bool MarkStart(
+		const std::shared_ptr<CommandEncoder>& encoder, std::string* error) {
+		if (slot_ < 0) return true;
+		if (!encoder) {
+			if (error != nullptr) *error = "the timer needs an encoder";
+			return false;
+		}
+		PassTimestampWritesDesc writes;
+		writes.query_set = query_set_;
+		writes.beginning_index = static_cast<uint32_t>(slot_) * kQueries;
+		writes.ending_index = static_cast<uint32_t>(slot_) * kQueries + 1;
+		std::string local_error;
+		auto pass = encoder->BeginComputePass("gpu timer start mark", writes, &local_error);
+		if (!pass) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		if (!pass->SetPipeline(mark_pipeline_, &local_error)) {
+			pass->End();
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		if (!pass->DispatchWorkgroups(1, 1, 1, &local_error)) {
+			pass->End();
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		pass->End();
+		return true;
+	}
+
+	std::optional<PassTimestampWritesDesc> PeekPassWrites() const {
+		if (slot_ < 0 || !query_set_) return std::nullopt;
+		const uint32_t pass = passes_;
+		const uint32_t base = static_cast<uint32_t>(slot_) * kQueries;
+		PassTimestampWritesDesc writes;
+		writes.query_set = query_set_;
+		if (pass < kTimedPasses) {
+			writes.beginning_index = base + kFirstPass + 2 * pass;
+			writes.ending_index = base + kFirstPass + 2 * pass + 1;
+			return writes;
+		}
+		if (pass == kTimedPasses) writes.beginning_index = base + kLaterPass;
+		writes.ending_index = base + kLaterPass + 1;
+		return writes;
+	}
+
+	void CommitPass(bool render, uint32_t label, uint32_t scope) {
+		if (slot_ < 0 || !query_set_) return;
+		const uint32_t pass = passes_;
+		if (pass < kTimedPasses) {
+			const uint32_t index = static_cast<uint32_t>(slot_) * kTimedPasses + pass;
+			pass_label_values_[index] = label;
+			pass_scope_values_[index] = scope;
+			if (render) render_mask_ |= 1u << pass;
+		}
+		if (passes_ != std::numeric_limits<uint32_t>::max()) passes_++;
+	}
+
+	void EndFrame() {
+		if (slot_ < 0) return;
+		const int32_t slot = slot_;
+		if (passes_ == 0) {
+			slot_ = -1;
+			return;
+		}
+		pass_counts_[static_cast<uint32_t>(slot)] = passes_;
+		render_masks_[static_cast<uint32_t>(slot)] = render_mask_;
+	}
+
+	void AfterSubmit() {
+		if (slot_ < 0) return;
+		const uint32_t slot = static_cast<uint32_t>(slot_);
+		slot_ = -1;
+		pending_[slot] = 1;
+		if (!device_) {
+			pending_[slot] = 0;
+			return;
+		}
+		std::string error;
+		std::weak_ptr<ReplayTimer> weak = weak_from_this();
+		device_->OnSubmittedWorkDone(
+			[weak, slot](WGPUQueueWorkDoneStatus status, std::string) {
+				auto self = weak.lock();
+				if (!self) return;
+				self->HandleWorkDone(slot, status);
+			},
+			&error);
+		if (!error.empty()) pending_[slot] = 0;
+	}
+
+	bool ready() const { return !results_.empty(); }
+	const Result& result() const { return results_.front(); }
+	void consume() {
+		if (!results_.empty()) results_.pop_front();
+	}
+
+private:
+	static bool Written(const uint32_t* words, uint32_t query) {
+		const uint32_t low = words[2 * query];
+		const uint32_t high = words[2 * query + 1];
+		return (low != 0 || high != 0) && (low != 0xffffffffu || high != 0xffffffffu);
+	}
+
+	static bool TimedPass(const uint32_t* words, uint32_t query) {
+		if (!Written(words, query) || !Written(words, query + 1)) return false;
+		const uint32_t begin_high = words[2 * query + 1];
+		const uint32_t end_high = words[2 * query + 3];
+		return end_high > begin_high ||
+			(end_high == begin_high && words[2 * query + 2] >= words[2 * query]);
+	}
+
+	void HandleWorkDone(uint32_t slot, WGPUQueueWorkDoneStatus status) {
+		if (std::this_thread::get_id() != owner_thread_) return;
+		if (status != WGPUQueueWorkDoneStatus_Success) {
+			pending_[slot] = 0;
+			return;
+		}
+		CopyOut(slot);
+	}
+
+	void CopyOut(uint32_t slot) {
+		if (!device_ || !query_set_) {
+			pending_[slot] = 0;
+			return;
+		}
+		const uint32_t passes = pass_counts_[slot];
+		const uint32_t timed = std::min(passes, kTimedPasses);
+		const uint32_t count =
+			kFirstPass + 2 * timed + (passes > kTimedPasses ? 2 : 0);
+		const uint32_t offset = slot * kResolveStride;
+		std::string error;
+		auto encoder = device_->CreateCommandEncoder("gpu timer resolve", &error);
+		if (!encoder) {
+			pending_[slot] = 0;
+			return;
+		}
+		if (!encoder->ResolveQuerySet(
+				query_set_, slot * kQueries, count, resolve_buffer_, offset, &error) ||
+			!encoder->CopyBufferToBuffer(
+				resolve_buffer_, offset, readbacks_[slot], 0,
+				static_cast<uint64_t>(count) * kTimestampBytes, &error)) {
+			pending_[slot] = 0;
+			return;
+		}
+		auto command = encoder->Finish(&error);
+		if (!command) {
+			pending_[slot] = 0;
+			return;
+		}
+		device_->Submit({command}, &error);
+		if (!error.empty()) {
+			pending_[slot] = 0;
+			return;
+		}
+		if (!readbacks_[slot]) {
+			pending_[slot] = 0;
+			return;
+		}
+		std::weak_ptr<ReplayTimer> weak = weak_from_this();
+		readbacks_[slot]->MapAsync(
+			WGPUMapMode_Read, 0, kQueries * kTimestampBytes,
+			[weak, slot, count](WGPUMapAsyncStatus status, std::string) {
+				auto self = weak.lock();
+				if (!self) return;
+				self->Publish(slot, count, status);
+			},
+			&error);
+		if (!error.empty()) pending_[slot] = 0;
+	}
+
+	void Publish(uint32_t slot, uint32_t count, WGPUMapAsyncStatus status) {
+		if (std::this_thread::get_id() != owner_thread_) return;
+		if (!readbacks_[slot]) {
+			pending_[slot] = 0;
+			return;
+		}
+		if (status != WGPUMapAsyncStatus_Success) {
+			readbacks_[slot]->Unmap();
+			pending_[slot] = 0;
+			return;
+		}
+		std::string error;
+		const void* mapped = readbacks_[slot]->MappedConstRange(
+			0, kQueries * kTimestampBytes, &error);
+		if (mapped == nullptr) {
+			readbacks_[slot]->Unmap();
+			pending_[slot] = 0;
+			return;
+		}
+		std::array<uint32_t, kQueries * 2> words{};
+		std::memcpy(words.data(), mapped, kQueries * kTimestampBytes);
+		readbacks_[slot]->Unmap();
+
+		const uint32_t window = std::min(count, kQueries);
+		const uint32_t timed = std::min(pass_counts_[slot], kTimedPasses);
+		const bool later = pass_counts_[slot] > kTimedPasses;
+		const uint32_t timed_end = kFirstPass + 2 * timed;
+		uint32_t first = kFirstPass;
+		while (first < timed_end && !TimedPass(words.data(), first)) first += 2;
+		const bool later_timed = later && TimedPass(words.data(), kLaterPass);
+
+		Result result;
+		result.frame = slot_frames_[slot];
+		result.slot = slot;
+		result.pass_count = pass_counts_[slot];
+		result.render_mask = render_masks_[slot];
+		result.times.assign(kQueries, std::numeric_limits<double>::quiet_NaN());
+		result.pass_labels.assign(kTimedPasses, 0);
+		result.pass_scopes.assign(kTimedPasses, 0);
+		if (first < timed_end || later_timed) {
+			const uint32_t anchor = first < timed_end ? first : kLaterPass;
+			const uint32_t anchor_low = words[2 * anchor];
+			const uint32_t anchor_high = words[2 * anchor + 1];
+			for (uint32_t q = 0; q < window; q++) {
+				if (!Written(words.data(), q)) continue;
+				const uint32_t low = words[2 * q];
+				const uint32_t high = words[2 * q + 1];
+				result.times[q] =
+					(static_cast<double>(high) - static_cast<double>(anchor_high)) * kHighWordNs +
+					(static_cast<double>(low) - static_cast<double>(anchor_low));
+			}
+		}
+		const uint32_t labelled = std::min(result.pass_count, kTimedPasses);
+		for (uint32_t pass = 0; pass < labelled; pass++) {
+			result.pass_labels[pass] = pass_label_values_[slot * kTimedPasses + pass];
+			result.pass_scopes[pass] = pass_scope_values_[slot * kTimedPasses + pass];
+		}
+		results_.push_back(std::move(result));
+		pending_[slot] = 0;
+	}
+
+	std::shared_ptr<Device> device_;
+	std::thread::id owner_thread_;
+	bool started_ = false;
+	std::shared_ptr<QuerySet> query_set_;
+	std::shared_ptr<Buffer> resolve_buffer_;
+	std::array<std::shared_ptr<Buffer>, kSlots> readbacks_{};
+	std::shared_ptr<ComputePipeline> mark_pipeline_;
+	std::array<uint8_t, kSlots> pending_{};
+	std::array<uint32_t, kSlots> slot_frames_{};
+	std::array<uint32_t, kSlots> pass_counts_{};
+	std::array<uint32_t, kSlots> render_masks_{};
+	std::array<uint32_t, kSlots * kTimedPasses> pass_label_values_{};
+	std::array<uint32_t, kSlots * kTimedPasses> pass_scope_values_{};
+	int32_t slot_ = -1;
+	uint32_t passes_ = 0;
+	uint32_t render_mask_ = 0;
+	uint32_t next_ = 0;
+	std::deque<Result> results_;
+};
+
+ReplaySession::ReplaySession(
+	std::shared_ptr<Device> device, std::shared_ptr<CanvasContext> canvas,
+	WGPUTextureFormat canvas_format)
+	: device_(std::move(device)), canvas_(std::move(canvas)), canvas_format_(canvas_format),
+	  owner_thread_(std::this_thread::get_id()),
+	  memory_state_(std::make_shared<ReplayAsyncMemory>()),
+	  retired_state_(std::make_shared<ReplayRetiredTextures>()),
+	  timer_(std::make_shared<ReplayTimer>(device_)) {}
+
+ReplaySession::~ReplaySession() {
+	if (memory_state_) memory_state_->Disable();
+	if (retired_state_) retired_state_->DestroyAll();
+}
+
+void ReplaySession::ClearError() {
+	error_.clear();
+}
+
+int32_t ReplaySession::Fail(const std::string& message) {
+	error_ = message;
+	return -1;
+}
+
+bool ReplaySession::OnOwnerThread(std::string* error) const {
+	if (std::this_thread::get_id() == owner_thread_) return true;
+	if (error != nullptr) *error = "the replay session must run on its owner thread";
+	return false;
+}
+
+int32_t ReplaySession::BeginOperation() {
+	ClearError();
+	if (!OnOwnerThread(nullptr)) {
+		return Fail("the replay session must run on its owner thread");
+	}
+	if (!device_) return Fail("the replay session has no device");
+	return 0;
+}
+
+void ReplaySession::RegisterLayout(
+	uint32_t id, std::shared_ptr<BindGroupLayout> layout) {
+	if (!OnOwnerThread(nullptr)) return;
+	layouts_[id] = std::move(layout);
+}
+
+void ReplaySession::ClearLayout(uint32_t id) {
+	if (!OnOwnerThread(nullptr)) return;
+	layouts_.erase(id);
+}
+
+void ReplaySession::SetRenderPipelineSlot(
+	uint32_t id, std::shared_ptr<RenderPipeline> pipeline, bool lines) {
+	if (!OnOwnerThread(nullptr)) return;
+	render_pipelines_[id] = PipelineSlot{std::move(pipeline), nullptr, lines};
+}
+
+void ReplaySession::ClearRenderPipeline(uint32_t id) {
+	if (!OnOwnerThread(nullptr)) return;
+	render_pipelines_.erase(id);
+}
+
+void ReplaySession::SetComputePipelineSlot(
+	uint32_t id, std::shared_ptr<ComputePipeline> pipeline) {
+	if (!OnOwnerThread(nullptr)) return;
+	compute_pipelines_[id] = PipelineSlot{nullptr, std::move(pipeline), false};
+}
+
+void ReplaySession::ClearComputePipeline(uint32_t id) {
+	if (!OnOwnerThread(nullptr)) return;
+	compute_pipelines_.erase(id);
+}
+
+void ReplaySession::SetImage(
+	uint32_t id, uint32_t width, uint32_t height, uint32_t format,
+	std::vector<uint8_t> pixels) {
+	if (!OnOwnerThread(nullptr)) return;
+	images_[id] = ImageEntry{width, height, format, std::move(pixels)};
+}
+
+int32_t ReplaySession::ReleaseImage(uint32_t id) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	images_.erase(id);
+	if (image_release_callback_) image_release_callback_(id);
+	return 0;
+}
+
+void ReplaySession::SetPipelineCallback(PipelineCallback callback) {
+	if (!OnOwnerThread(nullptr)) return;
+	pipeline_callback_ = std::move(callback);
+}
+
+void ReplaySession::SetGeneratorCallback(GeneratorCallback callback) {
+	if (!OnOwnerThread(nullptr)) return;
+	generator_callback_ = std::move(callback);
+}
+
+void ReplaySession::SetImageResolver(ImageResolver resolver) {
+	if (!OnOwnerThread(nullptr)) return;
+	image_resolver_ = std::move(resolver);
+}
+
+void ReplaySession::SetImageReleaseCallback(std::function<void(uint32_t)> callback) {
+	if (!OnOwnerThread(nullptr)) return;
+	image_release_callback_ = std::move(callback);
+}
+
+void ReplaySession::SetLayoutResolver(LayoutResolver resolver) {
+	if (!OnOwnerThread(nullptr)) return;
+	layout_resolver_ = std::move(resolver);
+}
+
+std::shared_ptr<Texture> ReplaySession::FindTexture(uint32_t id) const {
+	if (std::this_thread::get_id() != owner_thread_) return nullptr;
+	auto found = textures_.find(id);
+	return found != textures_.end() ? found->second.texture : nullptr;
+}
+
+std::shared_ptr<Buffer> ReplaySession::FindBuffer(uint32_t id) const {
+	if (std::this_thread::get_id() != owner_thread_) return nullptr;
+	auto found = buffers_.find(id);
+	return found != buffers_.end() ? found->second.buffer : nullptr;
+}
+
+std::shared_ptr<CommandEncoder> ReplaySession::GetEncoder(std::string* error) {
+	if (!OnOwnerThread(error)) return nullptr;
+	if (!device_) {
+		if (error != nullptr) *error = "the replay session has no device";
+		return nullptr;
+	}
+	if (!EnsureEncoder(error)) return nullptr;
+	return encoder_;
+}
+
+void ReplaySession::SetCaptureTarget(std::shared_ptr<Texture> target) {
+	if (!OnOwnerThread(nullptr)) return;
+	capture_target_ = std::move(target);
+	capture_view_.reset();
+}
+
+void ReplaySession::ClearCaptureTarget() {
+	if (!OnOwnerThread(nullptr)) return;
+	capture_target_.reset();
+	capture_view_.reset();
+}
+
+bool ReplaySession::StartTimer(std::string* error) {
+	if (!OnOwnerThread(error)) return false;
+	if (!device_) {
+		if (error != nullptr) *error = "the replay session has no device";
+		return false;
+	}
+	return timer_ && timer_->Start(error);
+}
+
+bool ReplaySession::BeginTimerFrame(uint32_t frame, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (!OnOwnerThread(error)) return false;
+	if (!device_) {
+		if (error != nullptr) *error = "the replay session has no device";
+		return false;
+	}
+	if (!timer_ || !timer_->started()) return true;
+	if (encoder_ || render_pass_ || compute_pass_) {
+		if (error != nullptr) *error = "a timer frame cannot begin while an encoder is open";
+		return false;
+	}
+	return timer_->TryBeginFrame(frame, error);
+}
+
+bool ReplaySession::TimerReady() const {
+	if (std::this_thread::get_id() != owner_thread_) return false;
+	return timer_ && timer_->ready();
+}
+
+uint32_t ReplaySession::TimerResultFrame() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? timer_->result().frame : 0;
+}
+
+uint32_t ReplaySession::TimerResultSlot() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? timer_->result().slot : 0;
+}
+
+void ReplaySession::TimerConsume() {
+	if (std::this_thread::get_id() != owner_thread_) return;
+	if (timer_) timer_->consume();
+}
+
+uint32_t ReplaySession::TimerPassCount() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? timer_->result().pass_count : 0;
+}
+
+uint32_t ReplaySession::TimerRenderMask() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? timer_->result().render_mask : 0;
+}
+
+const std::vector<double>& ReplaySession::TimerTimes() const {
+	static const std::vector<double> empty;
+	if (std::this_thread::get_id() != owner_thread_) return empty;
+	return timer_ && timer_->ready() ? timer_->result().times : empty;
+}
+
+const std::vector<uint32_t>& ReplaySession::TimerPassLabels() const {
+	static const std::vector<uint32_t> empty;
+	if (std::this_thread::get_id() != owner_thread_) return empty;
+	return timer_ && timer_->ready() ? timer_->result().pass_labels : empty;
+}
+
+const std::vector<uint32_t>& ReplaySession::TimerPassScopes() const {
+	static const std::vector<uint32_t> empty;
+	if (std::this_thread::get_id() != owner_thread_) return empty;
+	return timer_ && timer_->ready() ? timer_->result().pass_scopes : empty;
+}
+
+uint32_t ReplaySession::PendingRetiredTextureCount() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return retired_state_ ? retired_state_->Count() : 0;
+}
+
+bool ReplaySession::EnsureEncoder(std::string* error) {
+	if (encoder_) return true;
+	if (!device_) {
+		if (error != nullptr) *error = "the replay session has no device";
+		return false;
+	}
+	std::string local_error;
+	auto encoder = device_->CreateCommandEncoder("replay", &local_error);
+	if (!encoder) {
+		if (error != nullptr) *error = local_error;
+		return false;
+	}
+	if (timer_ && timer_->started()) {
+		std::string timer_error;
+		if (!timer_->MarkStart(encoder, &timer_error)) {
+			timer_->EndFrame();
+			if (error != nullptr) *error = timer_error;
+			return false;
+		}
+	}
+	encoder_ = std::move(encoder);
+	return true;
+}
+
+bool ReplaySession::TargetView(
+	uint32_t id, std::shared_ptr<TextureView>* out, std::string* error) {
+	if (id == kNoTarget) {
+		*out = nullptr;
+		return true;
+	}
+	if (id == 0) return CanvasView(out, error);
+	auto found = target_views_.find(id);
+	if (found == target_views_.end() || !found->second) {
+		if (error != nullptr) {
+			*error = "draw list names render target " + std::to_string(id) +
+				", which does not exist";
+		}
+		return false;
+	}
+	*out = found->second;
+	return true;
+}
+
+bool ReplaySession::CanvasView(
+	std::shared_ptr<TextureView>* out, std::string* error) {
+	if (capture_target_) {
+		if (!capture_view_) {
+			TextureViewDescriptor descriptor;
+			descriptor.label = "capture target";
+			descriptor.dimension = WGPUTextureViewDimension_2D;
+			if ((capture_target_->usage() & kTextureRenderAttachment) != 0)
+				descriptor.usage = WGPUTextureUsage_RenderAttachment;
+			std::string local_error;
+			capture_view_ = capture_target_->CreateView(descriptor, &local_error);
+			if (!capture_view_) {
+				if (error != nullptr) *error = local_error;
+				return false;
+			}
+		}
+		*out = capture_view_;
+		return true;
+	}
+	if (!canvas_) {
+		if (error != nullptr) *error = "no canvas target to draw into";
+		return false;
+	}
+	std::string local_error;
+	auto texture = canvas_->GetCurrentTexture(&local_error);
+	if (!texture) {
+		if (error != nullptr) {
+			*error = local_error.empty() ? std::string("no canvas target to draw into") : local_error;
+		}
+		return false;
+	}
+	const uint64_t generation = canvas_->texture_generation();
+	if (!canvas_view_ || canvas_view_generation_ != generation) {
+		TextureViewDescriptor descriptor;
+		descriptor.label = "canvas target";
+		descriptor.dimension = WGPUTextureViewDimension_2D;
+		if ((texture->usage() & kTextureRenderAttachment) != 0)
+			descriptor.usage = WGPUTextureUsage_RenderAttachment;
+		canvas_view_ = texture->CreateView(descriptor, &local_error);
+		if (!canvas_view_) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		canvas_view_generation_ = generation;
+	}
+	*out = canvas_view_;
+	return true;
+}
+
+bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
+	auto found = textures_.find(id);
+	if (found != textures_.end()) {
+		if (found->second.texture && generator_callback_) {
+			const uint32_t operand = id;
+			std::string callback_error;
+			if (!generator_callback_(60, &operand, 1, &callback_error)) {
+				if (error != nullptr) *error = callback_error;
+				return false;
+			}
+		}
+		WGPUTextureFormat resolved = WGPUTextureFormat_Undefined;
+		FormatFromCode(found->second.format, canvas_format_, &resolved);
+		const uint64_t bytes = TextureBytesOf(
+			found->second.format, resolved, found->second.width, found->second.height,
+			found->second.layers, found->second.mips, found->second.samples,
+			found->second.view_dimension == 3);
+		if (texture_bytes_ >= bytes) texture_bytes_ -= bytes;
+		if (found->second.texture && retired_state_) retired_state_->Retire(found->second.texture);
+		textures_.erase(found);
+	}
+	binding_views_.erase(id);
+	target_views_.erase(id);
+	return true;
+}
+
+bool ReplaySession::ProcessPipelineCommand(
+	uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+	if (!pipeline_callback_) {
+		if (error != nullptr) *error = "no pipeline callback is set";
+		return false;
+	}
+	return pipeline_callback_(op, operands, length, error);
+}
+
+bool ReplaySession::ProcessGeneratorCommand(
+	uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+	if (!generator_callback_) {
+		if (error != nullptr) *error = "no generator callback is set";
+		return false;
+	}
+	return generator_callback_(op, operands, length, error);
+}
+
+int32_t ReplaySession::SetMemory(
+	const uint8_t* base, uint64_t size, int32_t* slots, uint32_t slot_count) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (size > 0 && base == nullptr)
+		return Fail("engine memory has a size but no base pointer");
+	if (slot_count > 0 && slots == nullptr)
+		return Fail("the control block has slots but no pointer");
+	memory_base_ = base;
+	memory_size_ = size;
+	control_slots_ = slots;
+	control_slot_count_ = slot_count;
+	if (memory_state_) memory_state_->Configure(base, size, slots, slot_count);
+	return 0;
+}
+
+int32_t ReplaySession::CreateBuffer(uint32_t id, uint32_t size, uint32_t usage) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto existing = buffers_.find(id);
+	if (existing != buffers_.end()) {
+		auto old = existing->second.buffer;
+		pending_reads_.erase(
+			std::remove_if(
+				pending_reads_.begin(), pending_reads_.end(),
+				[&](const PendingRead& read) { return read.buffer == old; }),
+			pending_reads_.end());
+		if (old) {
+			const uint64_t bytes = old->size();
+			if (buffer_bytes_ >= bytes) buffer_bytes_ -= bytes;
+		}
+		buffers_.erase(existing);
+		if (old) old->Destroy();
+	}
+	BufferDescriptor descriptor;
+	uint32_t gpu_usage = usage & ~0x00010000u;
+	if (gpu_usage & kBufferIndirect) gpu_usage |= kBufferCopySrc;
+	descriptor.size = size;
+	descriptor.usage = static_cast<WGPUBufferUsage>(gpu_usage);
+	std::string local_error;
+	auto buffer = device_->CreateBuffer(descriptor, &local_error);
+	if (!buffer) return Fail(local_error);
+	buffer_bytes_ += size;
+	buffers_[id] = BufferEntry{std::move(buffer), usage};
+	return 0;
+}
+
+int32_t ReplaySession::WriteBuffer(
+	uint32_t id, uint32_t offset, uint32_t source, uint32_t size) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = buffers_.find(id);
+	if (found == buffers_.end() || !found->second.buffer)
+		return Fail("draw list names buffer " + std::to_string(id) + ", which does not exist");
+	if (size > 0 && memory_base_ == nullptr)
+		return Fail("engine memory is not available");
+	if (static_cast<uint64_t>(source) + size > memory_size_)
+		return Fail("write buffer source lies outside engine memory");
+	if (size == 0) return 0;
+	std::string local_error;
+	device_->WriteBuffer(
+		found->second.buffer, offset, memory_base_ + source, size, &local_error);
+	if (!local_error.empty()) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::DestroyBuffer(uint32_t id) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = buffers_.find(id);
+	if (found == buffers_.end() || !found->second.buffer) return 0;
+	auto buffer = found->second.buffer;
+	pending_reads_.erase(
+		std::remove_if(
+			pending_reads_.begin(), pending_reads_.end(),
+			[&](const PendingRead& read) { return read.buffer == buffer; }),
+		pending_reads_.end());
+	const uint64_t bytes = buffer->size();
+	if (buffer_bytes_ >= bytes) buffer_bytes_ -= bytes;
+	buffers_.erase(found);
+	buffer->Destroy();
+	return 0;
+}
+
+int32_t ReplaySession::CreateTexture(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t id = operands[0];
+	const uint32_t width = operands[1];
+	const uint32_t height = operands[2];
+	const uint32_t layers = operands[3];
+	const uint32_t format_code = operands[4];
+	const uint32_t usage = operands[5];
+	const uint32_t samples = operands[6];
+	const uint32_t mips = operands[7];
+	const uint32_t view_code = operands[8];
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (!FormatFromCode(format_code, canvas_format_, &format))
+		return Fail("unknown texture format code " + std::to_string(format_code));
+	WGPUTextureViewDimension dimension = WGPUTextureViewDimension_2D;
+	if (!ViewDimensionFromCode(view_code, &dimension))
+		return Fail("unknown view dimension " + std::to_string(view_code));
+	std::string local_error;
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
+	TextureDescriptor descriptor;
+	descriptor.label = "replay texture";
+	descriptor.width = width;
+	descriptor.height = height;
+	descriptor.depth_or_array_layers = layers;
+	descriptor.format = format;
+	descriptor.usage = static_cast<WGPUTextureUsage>(usage);
+	descriptor.sample_count = samples;
+	descriptor.mip_level_count = mips;
+	descriptor.dimension =
+		dimension == WGPUTextureViewDimension_3D ? WGPUTextureDimension_3D
+												 : WGPUTextureDimension_2D;
+	auto texture = device_->CreateTexture(descriptor, &local_error);
+	if (!texture) return Fail(local_error);
+	std::shared_ptr<TextureView> binding_view;
+	if ((usage & kTextureBinding) != 0) {
+		TextureViewDescriptor view_desc;
+		view_desc.label = "texture binding view";
+		view_desc.dimension = dimension;
+		view_desc.usage = static_cast<WGPUTextureUsage>(
+			kTextureBinding | (usage & kTextureStorageBinding));
+		binding_view = texture->CreateView(view_desc, &local_error);
+		if (!binding_view) return Fail(local_error);
+	}
+	std::shared_ptr<TextureView> target_view;
+	if ((usage & kTextureRenderAttachment) != 0 && layers == 1 && mips == 1) {
+		TextureViewDescriptor view_desc;
+		view_desc.label = "render target view";
+		view_desc.dimension = WGPUTextureViewDimension_2D;
+		view_desc.usage = static_cast<WGPUTextureUsage>(
+			usage & (kTextureRenderAttachment | kTextureTransientAttachment));
+		target_view = texture->CreateView(view_desc, &local_error);
+		if (!target_view) return Fail(local_error);
+	}
+	texture_bytes_ += TextureBytesOf(
+		format_code, format, width, height, layers, mips, samples,
+		view_code == 3);
+	textures_[id] = TextureEntry{
+		texture, format_code, width, height, layers, usage, samples, mips, view_code};
+	if (binding_view) binding_views_[id] = BindingViewEntry{binding_view, view_code};
+	if (target_view) target_views_[id] = target_view;
+	return 0;
+}
+
+int32_t ReplaySession::DestroyTexture(uint32_t id) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	std::string local_error;
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::CreateTextureView(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t id = operands[0];
+	const uint32_t texture_id = operands[1];
+	const uint32_t mip = operands[2];
+	const uint32_t layer = operands[3];
+	std::string local_error;
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
+	auto found = textures_.find(texture_id);
+	if (found == textures_.end() || !found->second.texture)
+		return Fail(
+			"draw list names texture " + std::to_string(texture_id) + ", which does not exist");
+	TextureViewDescriptor descriptor;
+	descriptor.label = "render target view";
+	descriptor.dimension = WGPUTextureViewDimension_2D;
+	descriptor.usage = WGPUTextureUsage_RenderAttachment;
+	descriptor.base_mip_level = mip;
+	descriptor.mip_level_count = 1;
+	descriptor.base_array_layer = layer;
+	descriptor.array_layer_count = 1;
+	auto view = found->second.texture->CreateView(descriptor, &local_error);
+	if (!view) return Fail(local_error);
+	target_views_[id] = view;
+	return 0;
+}
+
+int32_t ReplaySession::CreateBindView(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t id = operands[0];
+	const uint32_t texture_id = operands[1];
+	const uint32_t base_layer = operands[2];
+	const uint32_t layer_count = operands[3];
+	std::string local_error;
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
+	auto texture = textures_.find(texture_id);
+	if (texture == textures_.end() || !texture->second.texture)
+		return Fail(
+			"draw list names texture " + std::to_string(texture_id) + ", which does not exist");
+	auto binding = binding_views_.find(texture_id);
+	if (binding == binding_views_.end() || !binding->second.view)
+		return Fail(
+			"texture " + std::to_string(texture_id) + " has no view for bind groups");
+	TextureViewDescriptor descriptor;
+	descriptor.label = "texture bind view";
+	WGPUTextureViewDimension dimension = WGPUTextureViewDimension_2D;
+	if (!ViewDimensionFromCode(binding->second.dimension, &dimension)) {
+		return Fail("unknown view dimension " + std::to_string(binding->second.dimension));
+	}
+	descriptor.dimension = dimension;
+	descriptor.base_array_layer = base_layer;
+	descriptor.array_layer_count = layer_count;
+	auto view = texture->second.texture->CreateView(descriptor, &local_error);
+	if (!view) return Fail(local_error);
+	binding_views_[id] = BindingViewEntry{view, binding->second.dimension};
+	return 0;
+}
+
+int32_t ReplaySession::CreateSampler(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t id = operands[0];
+	if (operands[1] > 2 || operands[2] > 2 || operands[3] > 2)
+		return Fail("unknown sampler address mode");
+	if (operands[4] > 1 || operands[5] > 1 || operands[6] > 1)
+		return Fail("unknown sampler filter");
+	if (operands[9] > 8) return Fail("unknown sampler compare function");
+	SamplerDesc descriptor;
+	descriptor.label = "replay sampler";
+	descriptor.address_mode_u = static_cast<WGPUAddressMode>(operands[1] + 1);
+	descriptor.address_mode_v = static_cast<WGPUAddressMode>(operands[2] + 1);
+	descriptor.address_mode_w = static_cast<WGPUAddressMode>(operands[3] + 1);
+	descriptor.mag_filter = static_cast<WGPUFilterMode>(operands[4] + 1);
+	descriptor.min_filter = static_cast<WGPUFilterMode>(operands[5] + 1);
+	descriptor.mipmap_filter = static_cast<WGPUMipmapFilterMode>(operands[6] + 1);
+	descriptor.lod_min_clamp = FloatAt(operands, 7);
+	descriptor.lod_max_clamp = FloatAt(operands, 8);
+	descriptor.compare = operands[9] == 0
+		? WGPUCompareFunction_Undefined
+		: static_cast<WGPUCompareFunction>(operands[9]);
+	descriptor.max_anisotropy = static_cast<uint16_t>(operands[10]);
+	std::string local_error;
+	auto sampler = device_->CreateSampler(descriptor, &local_error);
+	if (!sampler) return Fail(local_error);
+	samplers_[id] = std::move(sampler);
+	return 0;
+}
+
+bool ReplaySession::MakeBindGroup(
+	uint32_t id, const std::vector<uint32_t>& words, std::shared_ptr<BindGroup>* out,
+	std::string* error) {
+	if (words.size() < 3) {
+		if (error != nullptr) *error = "bind group words are truncated";
+		return false;
+	}
+	const uint32_t layout_id = words[1];
+	const uint32_t count = words[2];
+	const size_t available = words.size() - 3;
+	if (available % 5 != 0 || static_cast<size_t>(count) != available / 5) {
+		if (error != nullptr) *error = "bind group entry count does not match its words";
+		return false;
+	}
+	auto layout = layouts_.find(layout_id);
+	if ((layout == layouts_.end() || !layout->second) && layout_resolver_) {
+		std::string resolve_error;
+		if (!layout_resolver_(layout_id, &resolve_error)) {
+			if (error != nullptr) {
+				*error = resolve_error.empty()
+					? "draw list names bind group layout " + std::to_string(layout_id) +
+						", which does not exist"
+					: resolve_error;
+			}
+			return false;
+		}
+		layout = layouts_.find(layout_id);
+	}
+	if (layout == layouts_.end() || !layout->second) {
+		if (error != nullptr) {
+			*error = "draw list names bind group layout " + std::to_string(layout_id) +
+				", which does not exist";
+		}
+		return false;
+	}
+	BindGroupDesc descriptor;
+	descriptor.label = "replay bind group";
+	descriptor.layout = layout->second;
+	descriptor.entries.reserve(count);
+	for (uint32_t entry = 0; entry < count; entry++) {
+		const size_t at = 3 + static_cast<size_t>(entry) * 5;
+		const uint32_t binding = words[at];
+		const uint32_t kind = words[at + 1];
+		const uint32_t resource_id = words[at + 2];
+		const uint64_t offset = words[at + 3];
+		const uint64_t size = words[at + 4];
+		BindGroupEntryDesc desc;
+		desc.binding = binding;
+		if (kind == kResourceBuffer) {
+			auto found = buffers_.find(resource_id);
+			if (found == buffers_.end() || !found->second.buffer) {
+				if (error != nullptr) {
+					*error = "draw list names buffer " + std::to_string(resource_id) +
+						", which does not exist";
+				}
+				return false;
+			}
+			desc.kind = BindGroupEntryDesc::ResourceKind::Buffer;
+			desc.buffer = found->second.buffer;
+			desc.offset = offset;
+			desc.size = size == 0 ? WGPU_WHOLE_SIZE : size;
+		} else if (kind == kResourceTexture) {
+			auto found = binding_views_.find(resource_id);
+			if (found == binding_views_.end() || !found->second.view) {
+				if (error != nullptr) {
+					*error = "draw list names bound texture " + std::to_string(resource_id) +
+						", which does not exist";
+				}
+				return false;
+			}
+			desc.kind = BindGroupEntryDesc::ResourceKind::TextureView;
+			desc.view = found->second.view;
+		} else if (kind == kResourceSampler) {
+			auto found = samplers_.find(resource_id);
+			if (found == samplers_.end() || !found->second) {
+				if (error != nullptr) {
+					*error = "draw list names sampler " + std::to_string(resource_id) +
+						", which does not exist";
+				}
+				return false;
+			}
+			desc.kind = BindGroupEntryDesc::ResourceKind::Sampler;
+			desc.sampler = found->second;
+		} else {
+			if (error != nullptr)
+				*error = "unknown bind group resource kind " + std::to_string(kind);
+			return false;
+		}
+		descriptor.entries.push_back(std::move(desc));
+	}
+	std::string local_error;
+	auto group = device_->CreateBindGroup(descriptor, &local_error);
+	if (!group) {
+		if (error != nullptr) *error = local_error;
+		return false;
+	}
+	*out = std::move(group);
+	(void)id;
+	return true;
+}
+
+int32_t ReplaySession::CreateBindGroup(const uint32_t* operands, uint32_t entries) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (operands == nullptr) return Fail("bind group operands are missing");
+	if (entries > (std::numeric_limits<uint32_t>::max() - 3u) / 5u) {
+		return Fail("bind group has too many entries");
+	}
+	if (operands[2] != entries) {
+		return Fail("bind group entry count differs from its operands");
+	}
+	const uint32_t id = operands[0];
+	const uint64_t length = 3u + static_cast<uint64_t>(entries) * 5u;
+	if (length > std::numeric_limits<size_t>::max()) {
+		return Fail("bind group words are too large");
+	}
+	std::vector<uint32_t> words(operands, operands + static_cast<size_t>(length));
+	std::string local_error;
+	std::shared_ptr<BindGroup> group;
+	if (!MakeBindGroup(id, words, &group, &local_error)) return Fail(local_error);
+	bind_group_words_[id] = std::move(words);
+	bind_groups_[id] = std::move(group);
+	return 0;
+}
+
+int32_t ReplaySession::ClearBuffer(uint32_t id, uint32_t offset, uint32_t size) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = buffers_.find(id);
+	if (found == buffers_.end() || !found->second.buffer)
+		return Fail("draw list names buffer " + std::to_string(id) + ", which does not exist");
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	if (!encoder_->ClearBuffer(found->second.buffer, offset, size, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::WriteTexture(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t id = operands[0];
+	auto found = textures_.find(id);
+	if (found == textures_.end() || !found->second.texture)
+		return Fail("draw list names texture " + std::to_string(id) + ", which does not exist");
+	uint32_t block_size = 1;
+	uint32_t block_bytes = 0;
+	if (!FormatBlockInfo(
+			found->second.format, found->second.texture->format(), &block_size,
+			&block_bytes) ||
+		block_bytes == 0) {
+		return Fail("texture " + std::to_string(id) + " has no texel layout for a write");
+	}
+	const uint32_t width = operands[5];
+	const uint32_t height = operands[6];
+	const uint32_t layers = operands[7];
+	const uint32_t source = operands[8];
+	const uint32_t byte_length = operands[9];
+	if (byte_length > 0 && memory_base_ == nullptr)
+		return Fail("engine memory is not available");
+	if (static_cast<uint64_t>(source) + byte_length > memory_size_)
+		return Fail("write texture source lies outside engine memory");
+	const uint64_t blocks_wide =
+		(static_cast<uint64_t>(width) + block_size - 1u) / block_size;
+	const uint64_t blocks_high =
+		(static_cast<uint64_t>(height) + block_size - 1u) / block_size;
+	const uint64_t bytes_per_row = blocks_wide * block_bytes;
+	const uint64_t rounded_width = blocks_wide * block_size;
+	const uint64_t rounded_height = blocks_high * block_size;
+	const uint64_t max_u32 = std::numeric_limits<uint32_t>::max();
+	if (bytes_per_row > max_u32 || blocks_high > max_u32 || rounded_width > max_u32 ||
+		rounded_height > max_u32) {
+		return Fail("texture write dimensions are too large");
+	}
+	TexelCopyTextureInfoDesc destination;
+	destination.texture = found->second.texture;
+	destination.mip_level = operands[1];
+	destination.origin_x = operands[2];
+	destination.origin_y = operands[3];
+	destination.origin_z = operands[4];
+	TexelCopyBufferLayoutDesc layout;
+	layout.offset = 0;
+	layout.bytes_per_row = static_cast<uint32_t>(bytes_per_row);
+	layout.rows_per_image = static_cast<uint32_t>(blocks_high);
+	Extent3DDesc write_size;
+	write_size.width = static_cast<uint32_t>(rounded_width);
+	write_size.height = static_cast<uint32_t>(rounded_height);
+	write_size.depth_or_array_layers = layers;
+	if (byte_length == 0) return 0;
+	std::string local_error;
+	device_->WriteTexture(
+		found->second.texture, destination, memory_base_ + source, byte_length, layout,
+		write_size, &local_error);
+	if (!local_error.empty()) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::UploadImage(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t id = operands[0];
+	auto texture = textures_.find(id);
+	if (texture == textures_.end() || !texture->second.texture)
+		return Fail("draw list names texture " + std::to_string(id) + ", which does not exist");
+	const uint32_t image_id = operands[7];
+	auto image = images_.find(image_id);
+	if (image == images_.end() && image_resolver_) {
+		std::string resolve_error;
+		if (!image_resolver_(image_id, &resolve_error)) {
+			return Fail(resolve_error.empty()
+				? "draw list image " + std::to_string(image_id) + " could not be resolved"
+				: resolve_error);
+		}
+		image = images_.find(image_id);
+	}
+	if (image == images_.end())
+		return Fail("draw list names image " + std::to_string(image_id) + ", which does not exist");
+	const uint32_t width = operands[5];
+	const uint32_t height = operands[6];
+	const uint32_t flags = operands[8];
+	const uint32_t source_x = operands[9];
+	const uint32_t source_y = operands[10];
+	if (width == 0 || height == 0)
+		return Fail("an image upload must have a positive size");
+	if (image->second.width == 0 || image->second.height == 0)
+		return Fail("the image has no pixels");
+	if (image->second.pixels.size() % 4 != 0)
+		return Fail("the image pixels do not match its size");
+	const uint64_t pixel_count = image->second.pixels.size() / 4;
+	if (pixel_count % image->second.width != 0 ||
+		pixel_count / image->second.width != image->second.height) {
+		return Fail("the image pixels do not match its size");
+	}
+	const WGPUTextureFormat destination_format = texture->second.texture->format();
+	const bool destination_bgra = destination_format == WGPUTextureFormat_BGRA8Unorm ||
+		destination_format == WGPUTextureFormat_BGRA8UnormSrgb;
+	if (!destination_bgra && destination_format != WGPUTextureFormat_RGBA8Unorm &&
+		destination_format != WGPUTextureFormat_RGBA8UnormSrgb) {
+		return Fail("the destination texture format is not supported for image uploads");
+	}
+	if ((texture->second.usage & kTextureCopyDst) == 0)
+		return Fail("the destination texture lacks COPY_DST usage");
+	if (static_cast<uint64_t>(source_x) + width > image->second.width ||
+		static_cast<uint64_t>(source_y) + height > image->second.height) {
+		return Fail("the image upload is outside the image");
+	}
+	const uint64_t row_bytes = static_cast<uint64_t>(width) * 4;
+	if (row_bytes > std::numeric_limits<uint32_t>::max()) {
+		return Fail("the image upload row is too wide");
+	}
+	if (height > std::numeric_limits<size_t>::max() / static_cast<size_t>(row_bytes)) {
+		return Fail("the image upload is too large");
+	}
+	std::vector<uint8_t> rows(static_cast<size_t>(height) * static_cast<size_t>(row_bytes));
+	const bool source_bgra = image->second.format == 3;
+	for (uint32_t y = 0; y < height; y++) {
+		const uint64_t source_row =
+			(static_cast<uint64_t>(source_y) + y) * image->second.width + source_x;
+		const uint8_t* source =
+			image->second.pixels.data() + static_cast<size_t>(source_row * 4);
+		uint8_t* target =
+			rows.data() + static_cast<size_t>(y) * static_cast<size_t>(row_bytes);
+		if (source_bgra != destination_bgra) {
+			for (uint32_t x = 0; x < width; x++) {
+				const uint8_t* pixel = source + static_cast<size_t>(x) * 4;
+				uint8_t* out = target + static_cast<size_t>(x) * 4;
+				out[0] = pixel[2];
+				out[1] = pixel[1];
+				out[2] = pixel[0];
+				out[3] = pixel[3];
+			}
+		} else {
+			std::memcpy(target, source, static_cast<size_t>(row_bytes));
+		}
+	}
+	TexelCopyTextureInfoDesc destination;
+	destination.texture = texture->second.texture;
+	destination.mip_level = operands[1];
+	destination.origin_x = operands[2];
+	destination.origin_y = operands[3];
+	destination.origin_z = operands[4];
+	TexelCopyBufferLayoutDesc layout;
+	layout.offset = 0;
+	layout.bytes_per_row = static_cast<uint32_t>(row_bytes);
+	layout.rows_per_image = height;
+	Extent3DDesc write_size;
+	write_size.width = width;
+	write_size.height = height;
+	write_size.depth_or_array_layers = 1;
+	std::string local_error;
+	device_->WriteTexture(
+		texture->second.texture, destination, rows.data(), rows.size(), layout, write_size,
+		&local_error);
+	if (!local_error.empty()) return Fail(local_error);
+	if ((flags & kUploadRelease) != 0) {
+		images_.erase(image_id);
+		if (image_release_callback_) image_release_callback_(image_id);
+	}
+	return 0;
+}
+
+int32_t ReplaySession::ResizeCanvas(uint32_t width, uint32_t height) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (encoder_ || render_pass_ || compute_pass_)
+		return Fail("ResizeCanvas cannot run while an encoder is open");
+	if (!canvas_) return 0;
+	std::string local_error;
+	if (!canvas_->Resize(width, height, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::CreateRenderPipeline(
+	const uint32_t* operands, uint32_t length) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	render_pipelines_[operands[0]] = PipelineSlot{};
+	std::string local_error;
+	if (!ProcessPipelineCommand(7, operands, length, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::CreateComputePipeline(
+	const uint32_t* operands, uint32_t length) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	compute_pipelines_[operands[0]] = PipelineSlot{};
+	std::string local_error;
+	if (!ProcessPipelineCommand(8, operands, length, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::DestroyPipeline(uint32_t id) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	render_pipelines_.erase(id);
+	compute_pipelines_.erase(id);
+	if (pipeline_callback_) {
+		const uint32_t operand = id;
+		std::string local_error;
+		if (!pipeline_callback_(52, &operand, 1, &local_error)) return Fail(local_error);
+	}
+	return 0;
+}
+
+int32_t ReplaySession::SetPipeline(uint32_t id, uint32_t* ready, uint32_t* lines) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = render_pipelines_.find(id);
+	if (found == render_pipelines_.end())
+		return Fail(
+			"draw list names render pipeline " + std::to_string(id) + ", which does not exist");
+	if (lines != nullptr) *lines = found->second.lines ? 1u : 0u;
+	if (!found->second.render) {
+		if (ready != nullptr) *ready = 0;
+		return 0;
+	}
+	if (!render_pass_) return Fail("SetPipeline is outside a render pass");
+	std::string local_error;
+	if (!render_pass_->SetPipeline(found->second.render, &local_error)) return Fail(local_error);
+	if (ready != nullptr) *ready = 1;
+	return 0;
+}
+
+int32_t ReplaySession::SetComputePipeline(uint32_t id, uint32_t* ready) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = compute_pipelines_.find(id);
+	if (found == compute_pipelines_.end())
+		return Fail(
+			"draw list names compute pipeline " + std::to_string(id) + ", which does not exist");
+	if (!found->second.compute) {
+		if (ready != nullptr) *ready = 0;
+		return 0;
+	}
+	if (!compute_pass_) return Fail("SetComputePipeline is outside a compute pass");
+	std::string local_error;
+	if (!compute_pass_->SetPipeline(found->second.compute, &local_error))
+		return Fail(local_error);
+	if (ready != nullptr) *ready = 1;
+	return 0;
+}
+
+int32_t ReplaySession::BeginRenderPass(
+	const uint32_t* operands, uint32_t length, uint32_t label, uint32_t scope) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (render_pass_ || compute_pass_)
+		return Fail("BeginRenderPass cannot run while a pass is open");
+	if (length < 9) return Fail("BeginRenderPass needs at least nine operands");
+	const uint32_t flags = operands[8];
+	RenderPassDesc descriptor;
+	descriptor.label = "replay render pass";
+	const uint32_t color_id = operands[0];
+	if (color_id != kNoTarget) {
+		std::shared_ptr<TextureView> color_view;
+		std::string local_error;
+		if (!TargetView(color_id, &color_view, &local_error)) return Fail(local_error);
+		std::shared_ptr<TextureView> resolve_view;
+		if (operands[1] != kNoTarget &&
+			!TargetView(operands[1], &resolve_view, &local_error)) {
+			return Fail(local_error);
+		}
+		RenderPassColorAttachmentDesc attachment;
+		attachment.view = color_view;
+		attachment.resolve_target = resolve_view;
+		const bool clear = (flags & kPassClearColor) != 0;
+		attachment.load_op = clear ? WGPULoadOp_Clear : WGPULoadOp_Load;
+		attachment.store_op = (flags & kPassStoreColor) != 0 ? WGPUStoreOp_Store
+															 : WGPUStoreOp_Discard;
+		attachment.clear_r = FloatAt(operands, 3);
+		attachment.clear_g = FloatAt(operands, 4);
+		attachment.clear_b = FloatAt(operands, 5);
+		attachment.clear_a = FloatAt(operands, 6);
+		descriptor.color_attachments.push_back(attachment);
+		if (length > 11 && operands[9] != kNoTarget) {
+			std::shared_ptr<TextureView> second_view;
+			if (!TargetView(operands[9], &second_view, &local_error))
+				return Fail(local_error);
+			RenderPassColorAttachmentDesc second = attachment;
+			second.view = second_view;
+			second.resolve_target.reset();
+			descriptor.color_attachments.push_back(second);
+		}
+	}
+	const uint32_t depth_id = operands[2];
+	if (depth_id != kNoTarget) {
+		std::shared_ptr<TextureView> depth_view;
+		std::string local_error;
+		if (!TargetView(depth_id, &depth_view, &local_error)) return Fail(local_error);
+		RenderPassDepthStencilAttachmentDesc depth;
+		depth.view = depth_view;
+		depth.depth_load_op =
+			(flags & kPassClearDepth) != 0 ? WGPULoadOp_Clear : WGPULoadOp_Load;
+		depth.depth_store_op =
+			(flags & kPassStoreDepth) != 0 ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
+		depth.depth_clear_value = FloatAt(operands, 7);
+		descriptor.depth_stencil = depth;
+	}
+	if (timer_ && timer_->started()) descriptor.timestamp_writes = timer_->PeekPassWrites();
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	auto pass = encoder_->BeginRenderPass(descriptor, &local_error);
+	if (!pass) return Fail(local_error);
+	if (timer_ && timer_->started()) timer_->CommitPass(true, label, scope);
+	render_pass_ = std::move(pass);
+	return 0;
+}
+
+int32_t ReplaySession::EndRenderPass() {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("EndRenderPass is outside a render pass");
+	render_pass_->End();
+	render_pass_.reset();
+	return 0;
+}
+
+int32_t ReplaySession::SetBindGroup(
+	uint32_t index, uint32_t group, const uint32_t* offsets, uint32_t count, bool rebuild) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (rebuild) {
+		auto words = bind_group_words_.find(group);
+		if (words == bind_group_words_.end())
+			return Fail("no saved words for bind group " + std::to_string(group));
+		std::string local_error;
+		std::shared_ptr<BindGroup> rebuilt;
+		if (!MakeBindGroup(group, words->second, &rebuilt, &local_error))
+			return Fail(local_error);
+		bind_groups_[group] = std::move(rebuilt);
+	}
+	auto found = bind_groups_.find(group);
+	if (found == bind_groups_.end() || !found->second)
+		return Fail(
+			"draw list names bind group " + std::to_string(group) + ", which does not exist");
+	if (count > 0 && offsets == nullptr)
+		return Fail("bind group dynamic offsets are missing");
+	std::vector<uint32_t> dynamic_offsets;
+	if (count > 0) dynamic_offsets.assign(offsets, offsets + count);
+	std::string local_error;
+	if (render_pass_) {
+		if (!render_pass_->SetBindGroup(index, found->second, dynamic_offsets, &local_error))
+			return Fail(local_error);
+		return 0;
+	}
+	if (compute_pass_) {
+		if (!compute_pass_->SetBindGroup(index, found->second, dynamic_offsets, &local_error))
+			return Fail(local_error);
+		return 0;
+	}
+	return Fail("SetBindGroup is outside a pass");
+}
+
+int32_t ReplaySession::SetVertexBuffer(
+	uint32_t slot, uint32_t buffer_id, uint32_t offset, uint32_t size) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("SetVertexBuffer is outside a render pass");
+	auto found = buffers_.find(buffer_id);
+	if (found == buffers_.end() || !found->second.buffer)
+		return Fail(
+			"draw list names buffer " + std::to_string(buffer_id) + ", which does not exist");
+	std::optional<uint64_t> optional_size;
+	if (size != 0) optional_size = size;
+	std::string local_error;
+	if (!render_pass_->SetVertexBuffer(slot, found->second.buffer, offset, optional_size, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::SetIndexBuffer(
+	uint32_t buffer_id, uint32_t format, uint32_t offset, uint32_t size) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("SetIndexBuffer is outside a render pass");
+	auto found = buffers_.find(buffer_id);
+	if (found == buffers_.end() || !found->second.buffer)
+		return Fail(
+			"draw list names buffer " + std::to_string(buffer_id) + ", which does not exist");
+	std::optional<uint64_t> optional_size;
+	if (size != 0) optional_size = size;
+	std::string local_error;
+	if (!render_pass_->SetIndexBuffer(
+			found->second.buffer, format == 1 ? WGPUIndexFormat_Uint32 : WGPUIndexFormat_Uint16,
+			offset, optional_size, &local_error)) {
+		return Fail(local_error);
+	}
+	return 0;
+}
+
+int32_t ReplaySession::SetViewport(
+	uint32_t x, uint32_t y, uint32_t width, uint32_t height, float min_depth,
+	float max_depth) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("SetViewport is outside a render pass");
+	std::string local_error;
+	if (!render_pass_->SetViewport(
+			static_cast<float>(x), static_cast<float>(y), static_cast<float>(width),
+			static_cast<float>(height), min_depth, max_depth, &local_error)) {
+		return Fail(local_error);
+	}
+	return 0;
+}
+
+int32_t ReplaySession::SetScissor(
+	uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("SetScissor is outside a render pass");
+	std::string local_error;
+	if (!render_pass_->SetScissorRect(x, y, width, height, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::Draw(
+	uint32_t vertices, uint32_t instances, uint32_t first_vertex, uint32_t first_instance) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("Draw is outside a render pass");
+	std::string local_error;
+	if (!render_pass_->Draw(vertices, instances, first_vertex, first_instance, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::DrawIndexed(
+	uint32_t indices, uint32_t instances, uint32_t first_index, int32_t base_vertex,
+	uint32_t first_instance) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("DrawIndexed is outside a render pass");
+	std::string local_error;
+	if (!render_pass_->DrawIndexed(
+			indices, instances, first_index, base_vertex, first_instance, &local_error)) {
+		return Fail(local_error);
+	}
+	return 0;
+}
+
+int32_t ReplaySession::DrawIndexedIndirect(uint32_t buffer_id, uint32_t offset) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!render_pass_) return Fail("DrawIndexedIndirect is outside a render pass");
+	auto found = buffers_.find(buffer_id);
+	if (found == buffers_.end() || !found->second.buffer)
+		return Fail(
+			"draw list names buffer " + std::to_string(buffer_id) + ", which does not exist");
+	std::string local_error;
+	if (!render_pass_->DrawIndexedIndirect(found->second.buffer, offset, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::BeginComputePass(uint32_t label, uint32_t scope) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (render_pass_ || compute_pass_)
+		return Fail("BeginComputePass cannot run while a pass is open");
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	std::optional<PassTimestampWritesDesc> writes;
+	if (timer_ && timer_->started()) writes = timer_->PeekPassWrites();
+	auto pass = encoder_->BeginComputePass("replay compute pass", writes, &local_error);
+	if (!pass) return Fail(local_error);
+	if (timer_ && timer_->started()) timer_->CommitPass(false, label, scope);
+	compute_pass_ = std::move(pass);
+	return 0;
+}
+
+int32_t ReplaySession::EndComputePass() {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!compute_pass_) return Fail("EndComputePass is outside a compute pass");
+	compute_pass_->End();
+	compute_pass_.reset();
+	return 0;
+}
+
+int32_t ReplaySession::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (!compute_pass_) return Fail("Dispatch is outside a compute pass");
+	std::string local_error;
+	if (!compute_pass_->DispatchWorkgroups(x, y, z, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::CopyBufferToBuffer(
+	uint32_t source_id, uint32_t source_offset, uint32_t destination_id,
+	uint32_t destination_offset, uint32_t size) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto source = buffers_.find(source_id);
+	if (source == buffers_.end() || !source->second.buffer)
+		return Fail("draw list names buffer " + std::to_string(source_id) + ", which does not exist");
+	auto destination = buffers_.find(destination_id);
+	if (destination == buffers_.end() || !destination->second.buffer)
+		return Fail(
+			"draw list names buffer " + std::to_string(destination_id) + ", which does not exist");
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	if (!encoder_->CopyBufferToBuffer(
+			source->second.buffer, source_offset, destination->second.buffer,
+			destination_offset, size, &local_error)) {
+		return Fail(local_error);
+	}
+	return 0;
+}
+
+int32_t ReplaySession::CopyTextureToTexture(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto source = textures_.find(operands[0]);
+	if (source == textures_.end() || !source->second.texture)
+		return Fail("draw list names texture " + std::to_string(operands[0]) + ", which does not exist");
+	auto destination = textures_.find(operands[5]);
+	if (destination == textures_.end() || !destination->second.texture)
+		return Fail("draw list names texture " + std::to_string(operands[5]) + ", which does not exist");
+	TexelCopyTextureInfoDesc source_info = TextureLocation(source->second.texture, operands);
+	TexelCopyTextureInfoDesc destination_info =
+		TextureLocation(destination->second.texture, operands + 5);
+	Extent3DDesc size;
+	size.width = operands[10];
+	size.height = operands[11];
+	size.depth_or_array_layers = operands[12];
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	if (!encoder_->CopyTextureToTexture(source_info, destination_info, size, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::CopyTextureToBuffer(const uint32_t* operands) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto source = textures_.find(operands[0]);
+	if (source == textures_.end() || !source->second.texture)
+		return Fail("draw list names texture " + std::to_string(operands[0]) + ", which does not exist");
+	auto destination = buffers_.find(operands[5]);
+	if (destination == buffers_.end() || !destination->second.buffer)
+		return Fail("draw list names buffer " + std::to_string(operands[5]) + ", which does not exist");
+	TexelCopyTextureInfoDesc source_info = TextureLocation(source->second.texture, operands);
+	TexelCopyBufferInfoDesc destination_info;
+	destination_info.buffer = destination->second.buffer;
+	destination_info.layout.offset = operands[6];
+	destination_info.layout.bytes_per_row = operands[7];
+	destination_info.layout.rows_per_image = operands[8];
+	Extent3DDesc size;
+	size.width = operands[9];
+	size.height = operands[10];
+	size.depth_or_array_layers = 1;
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	if (!encoder_->CopyTextureToBuffer(source_info, destination_info, size, &local_error))
+		return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::ReadBuffer(
+	uint32_t buffer_id, uint32_t offset, uint32_t size, uint32_t destination,
+	uint32_t slot) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = buffers_.find(buffer_id);
+	if (found == buffers_.end() || !found->second.buffer)
+		return Fail(
+			"draw list names buffer " + std::to_string(buffer_id) + ", which does not exist");
+	if (control_slots_ == nullptr || slot >= control_slot_count_)
+		return Fail(
+			"ReadBuffer control slot " + std::to_string(slot) +
+			" is outside the control block");
+	if (size == 0) return Fail("ReadBuffer needs a non-empty range");
+	if (memory_base_ == nullptr)
+		return Fail("engine memory is not available");
+	if (static_cast<uint64_t>(destination) + size > memory_size_)
+		return Fail("read buffer destination lies outside engine memory");
+	pending_reads_.push_back(
+		PendingRead{found->second.buffer, offset, size, destination, slot});
+	return 0;
+}
+
+int32_t ReplaySession::ClearTexture(
+	uint32_t texture_id, uint32_t base_layer, uint32_t layer_count) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto found = textures_.find(texture_id);
+	if (found == textures_.end() || !found->second.texture)
+		return Fail(
+			"draw list names texture " + std::to_string(texture_id) + ", which does not exist");
+	std::string local_error;
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	for (uint32_t layer = 0; layer < layer_count; layer++) {
+		TextureViewDescriptor view_desc;
+		view_desc.label = "clear texture view";
+		view_desc.dimension = WGPUTextureViewDimension_2D;
+		view_desc.usage = WGPUTextureUsage_RenderAttachment;
+		view_desc.base_array_layer = base_layer + layer;
+		view_desc.array_layer_count = 1;
+		auto view = found->second.texture->CreateView(view_desc, &local_error);
+		if (!view) return Fail(local_error);
+		RenderPassDesc pass_desc;
+		pass_desc.label = "clear texture";
+		RenderPassColorAttachmentDesc color;
+		color.view = view;
+		color.load_op = WGPULoadOp_Clear;
+		color.store_op = WGPUStoreOp_Store;
+		color.clear_r = 0;
+		color.clear_g = 0;
+		color.clear_b = 0;
+		color.clear_a = 0;
+		pass_desc.color_attachments.push_back(color);
+		auto pass = encoder_->BeginRenderPass(pass_desc, &local_error);
+		if (!pass) return Fail(local_error);
+		pass->End();
+	}
+	return 0;
+}
+
+int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	const uint32_t operands[2] = {texture, layer};
+	std::string local_error;
+	if (!ProcessGeneratorCommand(15, operands, 2, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::GenerateTexture(const uint32_t* operands, uint32_t length) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	std::string local_error;
+	if (!ProcessGeneratorCommand(54, operands, length, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::SkyMapStep(const uint32_t* operands, uint32_t length) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	std::string local_error;
+	if (!ProcessGeneratorCommand(55, operands, length, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::ProbeFilter(const uint32_t* operands, uint32_t length) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	std::string local_error;
+	if (!ProcessGeneratorCommand(56, operands, length, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::CopyIntoImage(const uint32_t* operands, uint32_t length) {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	std::string local_error;
+	if (!ProcessGeneratorCommand(59, operands, length, &local_error)) return Fail(local_error);
+	return 0;
+}
+
+int32_t ReplaySession::Submit() {
+	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (render_pass_ || compute_pass_)
+		return Fail("Submit cannot run while a pass is open");
+	if (timer_ && timer_->started()) timer_->EndFrame();
+	std::string local_error;
+	if (encoder_) {
+		auto encoder = std::move(encoder_);
+		auto command = encoder->Finish(&local_error);
+		if (!command) return Fail(local_error);
+		device_->Submit({command}, &local_error);
+		if (!local_error.empty()) return Fail(local_error);
+	}
+	if (retired_state_) {
+		auto batch = retired_state_->TakeForSubmit();
+		if (batch && !batch->empty()) {
+			auto state = retired_state_;
+			std::string retired_error;
+			device_->OnSubmittedWorkDone(
+				[state, batch](WGPUQueueWorkDoneStatus status, std::string) {
+					if (status == WGPUQueueWorkDoneStatus_Success) {
+						state->CompleteBatch(*batch);
+					}
+				},
+				&retired_error);
+		}
+	}
+	auto reads = std::move(pending_reads_);
+	pending_reads_.clear();
+	auto memory = memory_state_;
+	std::string first_error;
+	for (PendingRead& read : reads) {
+		auto buffer = read.buffer;
+		const uint32_t offset = read.offset;
+		const uint32_t size = read.size;
+		const uint32_t destination = read.destination;
+		const uint32_t slot = read.slot;
+		std::string map_error;
+		buffer->MapAsync(
+			WGPUMapMode_Read, offset, size,
+			[memory, buffer, offset, size, destination, slot](
+				WGPUMapAsyncStatus status, std::string) {
+				if (status != WGPUMapAsyncStatus_Success) {
+					buffer->Unmap();
+					return;
+				}
+				if (!memory) {
+					buffer->Unmap();
+					return;
+				}
+				std::string read_error;
+				const void* mapped = buffer->MappedConstRange(offset, size, &read_error);
+				if (mapped == nullptr) {
+					buffer->Unmap();
+					return;
+				}
+				if (!memory->Deliver(destination, size, slot, mapped, buffer)) {
+					buffer->Unmap();
+				}
+			},
+			&map_error);
+		if (!map_error.empty() && first_error.empty()) first_error = map_error;
+	}
+	if (timer_ && timer_->started()) timer_->AfterSubmit();
+	if (!first_error.empty()) return Fail(first_error);
+	return 0;
+}
+
+} // namespace null3d::host::webgpu
+
+extern "C" {
+
+int32_t n3d_replay_set_memory(
+	N3dReplaySession* session, const uint8_t* base, uint64_t size, int32_t* slots,
+	uint32_t slot_count) {
+	return session != nullptr ? session->SetMemory(base, size, slots, slot_count) : -1;
+}
+int32_t n3d_replay_create_buffer(
+	N3dReplaySession* session, uint32_t id, uint32_t size, uint32_t usage) {
+	return session != nullptr ? session->CreateBuffer(id, size, usage) : -1;
+}
+int32_t n3d_replay_write_buffer(
+	N3dReplaySession* session, uint32_t id, uint32_t offset, uint32_t source, uint32_t size) {
+	return session != nullptr ? session->WriteBuffer(id, offset, source, size) : -1;
+}
+int32_t n3d_replay_destroy_buffer(N3dReplaySession* session, uint32_t id) {
+	return session != nullptr ? session->DestroyBuffer(id) : -1;
+}
+int32_t n3d_replay_create_texture(N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->CreateTexture(operands) : -1;
+}
+int32_t n3d_replay_destroy_texture(N3dReplaySession* session, uint32_t id) {
+	return session != nullptr ? session->DestroyTexture(id) : -1;
+}
+int32_t n3d_replay_create_texture_view(N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->CreateTextureView(operands) : -1;
+}
+int32_t n3d_replay_create_bind_view(N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->CreateBindView(operands) : -1;
+}
+int32_t n3d_replay_create_sampler(N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->CreateSampler(operands) : -1;
+}
+int32_t n3d_replay_create_bind_group(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t entries) {
+	return session != nullptr ? session->CreateBindGroup(operands, entries) : -1;
+}
+int32_t n3d_replay_clear_buffer(
+	N3dReplaySession* session, uint32_t id, uint32_t offset, uint32_t size) {
+	return session != nullptr ? session->ClearBuffer(id, offset, size) : -1;
+}
+int32_t n3d_replay_write_texture(N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->WriteTexture(operands) : -1;
+}
+int32_t n3d_replay_upload_image(N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->UploadImage(operands) : -1;
+}
+int32_t n3d_replay_release_image(N3dReplaySession* session, uint32_t id) {
+	return session != nullptr ? session->ReleaseImage(id) : -1;
+}
+int32_t n3d_replay_resize_canvas(
+	N3dReplaySession* session, uint32_t width, uint32_t height) {
+	return session != nullptr ? session->ResizeCanvas(width, height) : -1;
+}
+int32_t n3d_replay_create_render_pipeline(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length) {
+	return session != nullptr ? session->CreateRenderPipeline(operands, length) : -1;
+}
+int32_t n3d_replay_create_compute_pipeline(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length) {
+	return session != nullptr ? session->CreateComputePipeline(operands, length) : -1;
+}
+int32_t n3d_replay_destroy_pipeline(N3dReplaySession* session, uint32_t id) {
+	return session != nullptr ? session->DestroyPipeline(id) : -1;
+}
+int32_t n3d_replay_set_pipeline(
+	N3dReplaySession* session, uint32_t id, uint32_t* ready, uint32_t* lines) {
+	return session != nullptr ? session->SetPipeline(id, ready, lines) : -1;
+}
+int32_t n3d_replay_set_compute_pipeline(
+	N3dReplaySession* session, uint32_t id, uint32_t* ready) {
+	return session != nullptr ? session->SetComputePipeline(id, ready) : -1;
+}
+int32_t n3d_replay_begin_render_pass(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length, uint32_t label,
+	uint32_t scope) {
+	return session != nullptr
+		? session->BeginRenderPass(operands, length, label, scope)
+		: -1;
+}
+int32_t n3d_replay_end_render_pass(N3dReplaySession* session) {
+	return session != nullptr ? session->EndRenderPass() : -1;
+}
+int32_t n3d_replay_set_bind_group(
+	N3dReplaySession* session, uint32_t index, uint32_t group, const uint32_t* offsets,
+	uint32_t count, uint32_t rebuild) {
+	return session != nullptr
+		? session->SetBindGroup(index, group, offsets, count, rebuild != 0)
+		: -1;
+}
+int32_t n3d_replay_set_vertex_buffer(
+	N3dReplaySession* session, uint32_t slot, uint32_t buffer, uint32_t offset, uint32_t size) {
+	return session != nullptr
+		? session->SetVertexBuffer(slot, buffer, offset, size)
+		: -1;
+}
+int32_t n3d_replay_set_index_buffer(
+	N3dReplaySession* session, uint32_t buffer, uint32_t format, uint32_t offset,
+	uint32_t size) {
+	return session != nullptr
+		? session->SetIndexBuffer(buffer, format, offset, size)
+		: -1;
+}
+int32_t n3d_replay_set_viewport(
+	N3dReplaySession* session, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+	float min_depth, float max_depth) {
+	return session != nullptr
+		? session->SetViewport(x, y, width, height, min_depth, max_depth)
+		: -1;
+}
+int32_t n3d_replay_set_scissor(
+	N3dReplaySession* session, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+	return session != nullptr ? session->SetScissor(x, y, width, height) : -1;
+}
+int32_t n3d_replay_draw(
+	N3dReplaySession* session, uint32_t vertices, uint32_t instances, uint32_t first_vertex,
+	uint32_t first_instance) {
+	return session != nullptr
+		? session->Draw(vertices, instances, first_vertex, first_instance)
+		: -1;
+}
+int32_t n3d_replay_draw_indexed(
+	N3dReplaySession* session, uint32_t indices, uint32_t instances, uint32_t first_index,
+	int32_t base_vertex, uint32_t first_instance) {
+	return session != nullptr
+		? session->DrawIndexed(indices, instances, first_index, base_vertex, first_instance)
+		: -1;
+}
+int32_t n3d_replay_draw_indexed_indirect(
+	N3dReplaySession* session, uint32_t buffer, uint32_t offset) {
+	return session != nullptr
+		? session->DrawIndexedIndirect(buffer, offset)
+		: -1;
+}
+int32_t n3d_replay_begin_compute_pass(
+	N3dReplaySession* session, uint32_t label, uint32_t scope) {
+	return session != nullptr ? session->BeginComputePass(label, scope) : -1;
+}
+int32_t n3d_replay_end_compute_pass(N3dReplaySession* session) {
+	return session != nullptr ? session->EndComputePass() : -1;
+}
+int32_t n3d_replay_dispatch(
+	N3dReplaySession* session, uint32_t x, uint32_t y, uint32_t z) {
+	return session != nullptr ? session->Dispatch(x, y, z) : -1;
+}
+int32_t n3d_replay_copy_buffer_to_buffer(
+	N3dReplaySession* session, uint32_t source, uint32_t source_offset, uint32_t destination,
+	uint32_t destination_offset, uint32_t size) {
+	return session != nullptr
+		? session->CopyBufferToBuffer(
+			  source, source_offset, destination, destination_offset, size)
+		: -1;
+}
+int32_t n3d_replay_copy_texture_to_texture(
+	N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->CopyTextureToTexture(operands) : -1;
+}
+int32_t n3d_replay_copy_texture_to_buffer(
+	N3dReplaySession* session, const uint32_t* operands) {
+	return session != nullptr ? session->CopyTextureToBuffer(operands) : -1;
+}
+int32_t n3d_replay_read_buffer(
+	N3dReplaySession* session, uint32_t buffer, uint32_t offset, uint32_t size,
+	uint32_t destination, uint32_t slot) {
+	return session != nullptr
+		? session->ReadBuffer(buffer, offset, size, destination, slot)
+		: -1;
+}
+int32_t n3d_replay_clear_texture(
+	N3dReplaySession* session, uint32_t texture, uint32_t base_layer, uint32_t layer_count) {
+	return session != nullptr
+		? session->ClearTexture(texture, base_layer, layer_count)
+		: -1;
+}
+int32_t n3d_replay_generate_mipmaps(
+	N3dReplaySession* session, uint32_t texture, uint32_t layer) {
+	return session != nullptr ? session->GenerateMipmaps(texture, layer) : -1;
+}
+int32_t n3d_replay_generate_texture(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length) {
+	return session != nullptr ? session->GenerateTexture(operands, length) : -1;
+}
+int32_t n3d_replay_sky_map_step(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length) {
+	return session != nullptr ? session->SkyMapStep(operands, length) : -1;
+}
+int32_t n3d_replay_probe_filter(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length) {
+	return session != nullptr ? session->ProbeFilter(operands, length) : -1;
+}
+int32_t n3d_replay_copy_into_image(
+	N3dReplaySession* session, const uint32_t* operands, uint32_t length) {
+	return session != nullptr ? session->CopyIntoImage(operands, length) : -1;
+}
+int32_t n3d_replay_submit(N3dReplaySession* session) {
+	return session != nullptr ? session->Submit() : -1;
+}
+const char* n3d_replay_session_error(N3dReplaySession* session) {
+	return session ? session->error().c_str() : "no replay session";
+}
+
+} // extern "C"

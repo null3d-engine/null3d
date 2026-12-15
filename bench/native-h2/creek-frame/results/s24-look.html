@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Galaxy S24 and Pixel 9 Creek pictures</title>
+		<style>
+			:root { color-scheme: dark; }
+			body { margin: 1.5rem; background: #111; color: #eee; font: 15px/1.5 system-ui, sans-serif; }
+			h1, h2 { font-weight: 600; }
+			img { max-width: 100%; height: auto; display: block; border: 1px solid #444; }
+			.muted { color: #aaa; max-width: 70rem; }
+			.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+			figure { margin: 0; }
+			figcaption { color: #bbb; font-size: 0.9rem; margin-top: 0.35rem; }
+		</style>
+	</head>
+	<body>
+		<h1>Galaxy S24 and Pixel 9: Creek frame <code>low</code></h1>
+		<p class="muted">
+			The Galaxy S24 app ran the same record with 0 validation errors, equal calls and 0 changed
+			shaders. Under the pre-written limits (<code>limits-galaxy-s24.json</code>, unchanged after the
+			run) the picture is refused: 0.393% of pixels past the threshold against 0.144%, mean 1.02
+			against 1.00, and 132 of 510 tiles over their limits. The worst tile at 768,96 has 8.008% of
+			pixels and a mean of 8.50 against limits of 3.52% and 3.92. The difference is concentrated on
+			tree canopies and cutout foliage; the rest of the frame matches closely.
+		</p>
+		<h2>Full picture</h2>
+		<p class="muted">
+			Left: Pixel 9 reference (<code>reference-chrome-pixel9.png</code>). Right: Galaxy S24 app
+			picture (<code>galaxys24-app-low.png</code>).
+		</p>
+		<figure>
+			<img src="galaxys24-vs-pixel9-side-by-side.png" alt="Pixel 9 left and Galaxy S24 right" />
+			<figcaption>Pixel 9 (left) and Galaxy S24 (right), 960 x 540 each.</figcaption>
+		</figure>
+		<h2>Difference maps</h2>
+		<div class="grid">
+			<figure>
+				<img src="galaxys24-vs-pixel9-diff.png" alt="Difference at 8 times brightness" />
+				<figcaption>Absolute difference, multiplied by 8.</figcaption>
+			</figure>
+			<figure>
+				<img src="galaxys24-vs-pixel9-over16.png" alt="Pixels that differ by more than 16 levels" />
+				<figcaption>Pixels that differ by more than 16 levels.</figcaption>
+			</figure>
+		</div>
+		<figure>
+			<img src="galaxys24-vs-pixel9-failing-tiles.png" alt="Galaxy S24 picture with the 132 failing tiles outlined" />
+			<figcaption>The 132 failing 32 x 32 tiles outlined on the Galaxy S24 picture.</figcaption>
+		</figure>
+		<h2>Worst tiles</h2>
+		<p class="muted">
+			Each crop has three rows: Pixel 9 (top), Galaxy S24 (middle), absolute difference times 8
+			(bottom).
+		</p>
+		<div class="grid">
+			<figure>
+				<img src="galaxys24-crop-768-96.png" alt="Crop around the worst tile at 768,96" />
+				<figcaption>Worst tile 768,96: tree canopy against the sky.</figcaption>
+			</figure>
+			<figure>
+				<img src="galaxys24-crop-512-64.png" alt="Crop around failing tiles near 512,64" />
+				<figcaption>Tiles around 512,64 and 576,64: central tree canopies.</figcaption>
+			</figure>
+		</div>
+		<h2>Files</h2>
+		<ul class="muted">
+			<li><code>galaxys24-app-low.png</code> — Galaxy S24 app picture</li>
+			<li><code>reference-chrome-pixel9.png</code> — Pixel 9 reference</li>
+			<li><code>galaxys24-app-run.json</code> — run record and judged result</li>
+			<li><code>galaxys24-app-log.txt</code> — device log</li>
+			<li><code>limits-galaxy-s24.json</code> — written limits file</li>
+			<li><code>s24-controls.json</code> — controls run under those limits</li>
+			<li><code>galaxys24-failing-tiles.json</code> — all failing tiles with figures and limits</li>
+		</ul>
+	</body>
+</html>

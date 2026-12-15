@@ -1,0 +1,673 @@
+// Starts the engine on the host page canvas once the sketch script has registered its module and
+// installed the shared native page scope, waits for the first frame and then for the scene's model
+// and plant loads to settle, and logs each stage.
+(async () => {
+	const hooks = globalThis.__null3dHost;
+	const log = (level, message) => hooks.log(level, message);
+	let loadProbe = null;
+	let readyAtMs = null;
+	function withTimeout(promise, ms, message) {
+		let timer;
+		const timeout = new Promise((_, reject) => {
+			timer = hooks.setTimeout(() => reject(new Error(message)), ms);
+		});
+		return Promise.race([promise, timeout]).finally(() => {
+			if (timer !== undefined) hooks.clearTimeout(timer);
+		});
+	}
+	try {
+		log(
+			'info',
+			'NULL3D_CREEK_PAGE ' +
+				JSON.stringify({
+					window: typeof window,
+					self: typeof self,
+					document: typeof document,
+					worker: typeof Worker,
+					messageChannel: typeof MessageChannel,
+					fetch: typeof fetch,
+					url: typeof URL,
+					createImageBitmap: typeof createImageBitmap,
+				}),
+		);
+		const formatValue = (value) => {
+			if (value && typeof value === 'object' && typeof value.message === 'string') {
+				const code = value.code ? value.code + ': ' : '';
+				return code + value.message + (value.stack ? '\n' + value.stack : '');
+			}
+			if (typeof value === 'string') return value;
+			try {
+				return JSON.stringify(value);
+			} catch {
+				return String(value);
+			}
+		};
+		console.error = (...args) =>
+			log('error', 'NULL3D_CREEK_CONSOLE ' + args.map(formatValue).join(' '));
+		if (!globalThis.Null3dSketch || typeof globalThis.Null3dSketch.createEngine !== 'function')
+			throw new Error('sketch.js did not define Null3dSketch.createEngine');
+		if (typeof document !== 'object' || typeof document.createElement !== 'function')
+			throw new Error('the shared native page bootstrap did not install document');
+		const canvas = document.createElement('canvas');
+		const capture = globalThis.__null3dCapture;
+		const hold =
+			capture && typeof capture.hold === 'number' && Number.isFinite(capture.hold)
+				? capture.hold
+				: undefined;
+		const before =
+			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
+		let growing = null;
+		const probeConfig = globalThis.__null3dLoadProbe;
+		const steadyConfig = globalThis.__null3dSteadyProbe;
+		if (probeConfig && probeConfig.enabled === true) {
+			const start = hooks.now();
+			const samples = [];
+			let firstCallbackAtMs = null;
+			let last = null;
+			let frameId = 0;
+			let active = true;
+			const round = (value) => Math.round(value * 1000) / 1000;
+			const tick = () => {
+				if (!active) return;
+				const now = hooks.now();
+				if (firstCallbackAtMs === null) firstCallbackAtMs = now - start;
+				else samples.push({ atMs: now - start, ms: now - last });
+				last = now;
+				frameId = hooks.requestFrame(tick);
+			};
+			frameId = hooks.requestFrame(tick);
+			loadProbe = {
+				mark: () => round(hooks.now() - start),
+				stop(reason, extra) {
+					if (!active) return;
+					active = false;
+					if (frameId) hooks.cancelFrame(frameId);
+					const sorted = samples.map((sample) => sample.ms).sort((a, b) => a - b);
+					const percentile = (fraction) => {
+						if (sorted.length === 0) return null;
+						const index = Math.min(
+							sorted.length - 1,
+							Math.max(0, Math.ceil(fraction * sorted.length) - 1),
+						);
+						return round(sorted[index]);
+					};
+					let longest = null;
+					for (const sample of samples) {
+						if (!longest || sample.ms > longest.ms) longest = sample;
+					}
+					const stallMs =
+						typeof probeConfig.stallMs === 'number' && probeConfig.stallMs > 0
+							? probeConfig.stallMs
+							: 50;
+					const stalls = samples
+						.filter((sample) => sample.ms >= stallMs)
+						.map((sample) => ({ atMs: round(sample.atMs), ms: round(sample.ms) }));
+					const countOver = (threshold) =>
+						samples.filter((sample) => sample.ms >= threshold).length;
+					log(
+						'info',
+						'NULL3D_CREEK_LOAD_FRAMES ' +
+							JSON.stringify({
+								reason,
+								inlineWorkers: probeConfig.inlineWorkers === true,
+								frames: samples.length,
+								startupToFirstCallbackMs:
+									firstCallbackAtMs === null ? null : round(firstCallbackAtMs),
+								durationMs: round(hooks.now() - start),
+								sampledMs: last === null ? 0 : round(last - start - (firstCallbackAtMs ?? 0)),
+								longestMs: longest ? round(longest.ms) : null,
+								longestAtMs: longest ? round(longest.atMs) : null,
+								meanMs: samples.length
+									? round(samples.reduce((sum, sample) => sum + sample.ms, 0) / samples.length)
+									: null,
+								p50Ms: percentile(0.5),
+								p95Ms: percentile(0.95),
+								p99Ms: percentile(0.99),
+								stallMs,
+								stalls: stalls.length,
+								over50Ms: countOver(50),
+								over100Ms: countOver(100),
+								over250Ms: countOver(250),
+								stallSamples: stalls,
+								...(extra || {}),
+							}),
+					);
+				},
+			};
+		}
+		const engine = await globalThis.Null3dSketch.createEngine({
+			canvas,
+			sketch: 'https://appassets.androidplatform.net/sketch.js',
+			preset: 'low',
+			input: false,
+			...(hold !== undefined ? { hold, maxPixelRatio: 1 } : {}),
+			onProgress: (stage, progress) => {
+				log(
+					'info',
+					'NULL3D_CREEK_PROGRESS ' +
+						stage +
+						(progress === undefined ? '' : ' ' + JSON.stringify(progress)),
+				);
+			},
+			onSketchMessage: (name, data) => {
+				if (name === 'growing' && data && typeof data === 'object') growing = data;
+				if (name === 'hud') {
+					log('info', 'NULL3D_CREEK_MESSAGE hud visible=' + String(data && data.visible));
+					return;
+				}
+				let text;
+				try {
+					text = JSON.stringify(data);
+				} catch {
+					text = String(data);
+				}
+				log('info', 'NULL3D_CREEK_MESSAGE ' + String(name) + ' ' + text);
+			},
+			onSketchError: (error) => {
+				log(
+					'warn',
+					'NULL3D_CREEK_SKETCH_ERROR ' + (error && error.stack ? error.stack : String(error)),
+				);
+			},
+			onWorkerRetry: (role, script) => {
+				log('warn', 'NULL3D_CREEK_WORKER_RETRY ' + String(role) + ' ' + String(script));
+			},
+		});
+		log(
+			'info',
+			'NULL3D_CREEK_CREATED ' +
+				JSON.stringify({
+					mode: engine.mode,
+					report: engine.report && {
+						tier: engine.report.webgpu && engine.report.webgpu.available,
+						webgl2: engine.report.webgl2 && engine.report.webgl2.available,
+					},
+				}),
+		);
+		let measureStartedAtMs = null;
+		if (loadProbe && typeof engine.measure === 'function') {
+			measureStartedAtMs = loadProbe.mark();
+			const seconds =
+				typeof probeConfig.measureSeconds === 'number' && probeConfig.measureSeconds > 0
+					? probeConfig.measureSeconds
+					: 100;
+			const round = (value) => Math.round(value * 1000) / 1000;
+			engine
+				.measure(seconds, { slowMs: 50 })
+				.then((result) => {
+					const slow = Array.isArray(result.slow) ? result.slow : [];
+					const simple = slow.map((frame) => {
+						let busyMs = 0;
+						const threads = (frame.threads || []).map((thread) => {
+							busyMs = Math.max(busyMs, thread.busyMs || 0);
+							return {
+								name: thread.name,
+								busyMs: round(thread.busyMs || 0),
+								phases: (thread.phases || [])
+									.filter((phase) => phase.ms >= 1)
+									.map((phase) => ({ name: phase.name, ms: round(phase.ms) })),
+							};
+						});
+						return {
+							frame: frame.frame,
+							atMs: round(frame.atMs),
+							intervalMs: round(frame.intervalMs),
+							gpuMs: frame.gpuMs === null ? null : round(frame.gpuMs),
+							busyMs: round(busyMs),
+							threads,
+						};
+					});
+					const cutoff =
+						readyAtMs === null || measureStartedAtMs === null
+							? Number.POSITIVE_INFINITY
+							: Math.max(0, readyAtMs - measureStartedAtMs);
+					const loadSlow = simple.filter((frame) => frame.atMs <= cutoff + 500);
+					const maxOf = (frames, key) =>
+						frames.length ? Math.max(...frames.map((frame) => frame[key])) : null;
+					const byInterval = loadSlow
+						.slice()
+						.sort((a, b) => b.intervalMs - a.intervalMs)
+						.slice(0, 5);
+					const byBusy = loadSlow
+						.slice()
+						.sort((a, b) => b.busyMs - a.busyMs)
+						.slice(0, 5);
+					log(
+						'info',
+						'NULL3D_CREEK_LOAD_MEASURE ' +
+							JSON.stringify({
+								inlineWorkers: probeConfig.inlineWorkers === true,
+								seconds: round(result.seconds),
+								frames: result.frames,
+								cpuMs: result.cpuMs,
+								intervalMs: result.intervalMs,
+								gpuMs: result.gpuMs,
+								slowFrames: simple.length,
+								loadSlowFrames: loadSlow.length,
+								loadIntervalMaxMs: maxOf(loadSlow, 'intervalMs'),
+								loadBusyMaxMs: maxOf(loadSlow, 'busyMs'),
+								loadBusyOver50Frames: loadSlow.filter((frame) => frame.busyMs >= 50).length,
+								loadBusyOver100Frames: loadSlow.filter((frame) => frame.busyMs >= 100).length,
+								loadBusyOver250Frames: loadSlow.filter((frame) => frame.busyMs >= 250).length,
+								measureStartedAtMs,
+								readyAtMs,
+								loadCutoffMs: Number.isFinite(cutoff) ? round(cutoff) : null,
+							}),
+					);
+					log(
+						'info',
+						'NULL3D_CREEK_LOAD_MEASURE_SLOW ' +
+							JSON.stringify({
+								inlineWorkers: probeConfig.inlineWorkers === true,
+								byInterval,
+								byBusy,
+							}),
+					);
+				})
+				.catch((error) => log('warn', 'NULL3D_CREEK_LOAD_MEASURE_FAIL ' + formatValue(error)));
+		}
+		await withTimeout(engine.firstFrame, 300000, 'the first frame did not finish within 300 s');
+		const firstFrameAtMs = loadProbe ? loadProbe.mark() : null;
+		log('info', 'NULL3D_CREEK_FIRST_FRAME');
+		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
+		const after =
+			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
+		const configuration =
+			typeof canvas.getContext === 'function'
+				? (() => {
+						try {
+							return canvas.getContext('webgpu').getConfiguration();
+						} catch {
+							return null;
+						}
+					})()
+				: null;
+		log(
+			'info',
+			'NULL3D_CREEK_INFO ' +
+				JSON.stringify({
+					before,
+					after,
+					canvas: {
+						width: canvas.width,
+						height: canvas.height,
+						cssWidth: canvas.clientWidth,
+						cssHeight: canvas.clientHeight,
+					},
+					configuration: configuration
+						? { format: configuration.format, alphaMode: configuration.alphaMode }
+						: null,
+					mode: engine.mode,
+					capabilities: engine.capabilities,
+				}),
+		);
+		globalThis.__creekFirstFrame = true;
+		if (hold !== undefined) {
+			const held = globalThis.__null3dHold;
+			if (!held || held.ok !== true) {
+				throw new Error('hold mode published no held frame: ' + formatValue(held));
+			}
+			if (held.time !== hold) {
+				throw new Error(
+					'the held frame time differs from the requested hold: ' +
+						JSON.stringify({ requested: hold, held: held.time }),
+				);
+			}
+			if (held.tier !== 'webgpu') {
+				throw new Error('the held frame did not draw on the WebGPU tier: ' + held.tier);
+			}
+			if (held.directDraws !== false) {
+				throw new Error(
+					'the held frame did not use the indirect draw path: directDraws=' +
+						String(held.directDraws),
+				);
+			}
+			const width = capture.width;
+			const height = capture.height;
+			const ratio = Number(globalThis.devicePixelRatio) || 1;
+			if (
+				held.width !== width ||
+				held.height !== height ||
+				canvas.width !== width ||
+				canvas.height !== height ||
+				ratio !== 1 ||
+				canvas.clientWidth !== width ||
+				canvas.clientHeight !== height
+			) {
+				throw new Error(
+					'the held canvas does not match the capture size: ' +
+						JSON.stringify({
+							held: { width: held.width, height: held.height },
+							canvas: { width: canvas.width, height: canvas.height },
+							css: { width: canvas.clientWidth, height: canvas.clientHeight },
+							ratio,
+						}),
+				);
+			}
+			if (!hooks.gpu || typeof hooks.gpu.presentStats !== 'function') {
+				throw new Error('the present statistics hook is missing');
+			}
+			const beforePresent = before || {
+				frames: 0,
+				surfacePresents: 0,
+				surfacePresentFailures: 0,
+			};
+			const delta = (stats) => ({
+				frames: stats.frames - beforePresent.frames,
+				surfacePresents: stats.surfacePresents - beforePresent.surfacePresents,
+				surfacePresentFailures: stats.surfacePresentFailures - beforePresent.surfacePresentFailures,
+			});
+			let present = hooks.gpu.presentStats();
+			let presentDelta = delta(present);
+			for (
+				let attempt = 0;
+				attempt < 100 &&
+				presentDelta.surfacePresentFailures === 0 &&
+				(presentDelta.frames < 1 || presentDelta.surfacePresents < 1);
+				attempt++
+			) {
+				await new Promise((resolve) => hooks.setTimeout(resolve, 50));
+				present = hooks.gpu.presentStats();
+				presentDelta = delta(present);
+			}
+			if (
+				presentDelta.frames < 1 ||
+				presentDelta.surfacePresents < 1 ||
+				presentDelta.surfacePresentFailures !== 0
+			) {
+				throw new Error(
+					'the held frame did not present: ' +
+						JSON.stringify({ before: beforePresent, present, delta: presentDelta }),
+				);
+			}
+			log(
+				'info',
+				'NULL3D_CREEK_HOLD ' +
+					JSON.stringify({
+						hold,
+						time: held.time,
+						frame: held.frame,
+						width: held.width,
+						height: held.height,
+						tier: held.tier,
+						directDraws: held.directDraws,
+						clusterPatches: held.clusterPatches,
+						canvas: {
+							width: canvas.width,
+							height: canvas.height,
+							cssWidth: canvas.clientWidth,
+							cssHeight: canvas.clientHeight,
+							ratio,
+						},
+						presentBefore: beforePresent,
+						present,
+						presentDelta,
+						mode: engine.mode,
+						capabilities: engine.capabilities,
+					}),
+			);
+			if (capture.control === 'invalid-gpu-call') {
+				globalThis.__creekControlReady = false;
+				globalThis.__creekControlError = null;
+				globalThis.__creekRunInvalidCallControl = async () => {
+					try {
+						const context = canvas.getContext('webgpu');
+						const configuration =
+							context && typeof context.getConfiguration === 'function'
+								? context.getConfiguration()
+								: null;
+						const device = configuration ? configuration.device : null;
+						if (
+							!device ||
+							typeof device.pushErrorScope !== 'function' ||
+							typeof device.popErrorScope !== 'function'
+						) {
+							throw new Error(
+								'the canvas WebGPU context has no device for the invalid-call control',
+							);
+						}
+						let validationErrors = 0;
+						device.pushErrorScope('validation');
+						device.createTexture({
+							label: 'null3d invalid-call control',
+							size: [1, 1, 1],
+							format: 'rgba8unorm',
+							usage: GPUTextureUsage.TEXTURE_BINDING,
+							mipLevelCount: 99,
+						});
+						const error = await device.popErrorScope();
+						if (error) validationErrors++;
+						const record = {
+							control: capture.control,
+							validationErrors,
+							detected: validationErrors > 0,
+							errorName: error && error.name ? String(error.name) : null,
+							error: error && error.message ? String(error.message) : null,
+						};
+						log('info', 'NULL3D_CREEK_CONTROL ' + JSON.stringify(record));
+						globalThis.__creekControl = record;
+						if (validationErrors <= 0) {
+							throw new Error('the invalid GPU call produced no validation error');
+						}
+						globalThis.__creekControlReady = true;
+					} catch (error) {
+						const message = formatValue(error);
+						log('error', 'NULL3D_CREEK_CONTROL_FAIL ' + message);
+						globalThis.__creekControlError = message;
+					}
+				};
+			}
+			if (loadProbe) {
+				readyAtMs = loadProbe.mark();
+				loadProbe.stop('hold', {
+					firstFrameAtMs,
+					readyAtMs,
+					mode: engine.mode,
+				});
+			}
+			globalThis.__creekReady = true;
+			return;
+		}
+
+		log('info', 'NULL3D_CREEK_WAIT_SETTLED');
+		await withTimeout(engine.settled, 600000, 'the scene did not settle within 600 s');
+		if (!growing || growing.done !== growing.total) {
+			throw new Error(
+				'the garden and plants did not finish loading: ' +
+					JSON.stringify(growing || { done: 0, total: 2 }),
+			);
+		}
+		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
+		const settledStats =
+			hooks.gpu && typeof hooks.gpu.presentStats === 'function' ? hooks.gpu.presentStats() : null;
+		log(
+			'info',
+			'NULL3D_CREEK_SETTLED ' +
+				JSON.stringify({
+					present: settledStats,
+					canvas: { width: canvas.width, height: canvas.height },
+					growing,
+					mode: engine.mode,
+				}),
+		);
+		if (loadProbe) {
+			readyAtMs = loadProbe.mark();
+			loadProbe.stop('settled', {
+				firstFrameAtMs,
+				readyAtMs,
+				mode: engine.mode,
+			});
+		}
+		globalThis.__creekReady = true;
+		if (steadyConfig && steadyConfig.enabled === true && typeof engine.measure === 'function') {
+			const seconds =
+				typeof steadyConfig.seconds === 'number' && steadyConfig.seconds > 0
+					? steadyConfig.seconds
+					: 10;
+			const round = (value) => Math.round(value * 1000) / 1000;
+			const summarize = (values) => {
+				if (values.length === 0) return { count: 0 };
+				const sorted = values.slice().sort((a, b) => a - b);
+				const rank = (fraction) =>
+					sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1))];
+				return {
+					count: values.length,
+					totalMs: round(values.reduce((sum, value) => sum + value, 0)),
+					medianMs: round(rank(0.5)),
+					p95Ms: round(rank(0.95)),
+					maxMs: round(sorted[sorted.length - 1]),
+				};
+			};
+			globalThis.__creekSteadyDone = false;
+			globalThis.__creekSteadyError = null;
+			let jsProfile = null;
+			let profileError = null;
+			let restoreProfile = null;
+			if (hooks.gpu && typeof hooks.gpu.setReplayProfile === 'function') {
+				hooks.gpu.setReplayProfile(true);
+			}
+			try {
+				const context =
+					typeof canvas.getContext === 'function' ? canvas.getContext('webgpu') : null;
+				const configuration =
+					context && typeof context.getConfiguration === 'function'
+						? context.getConfiguration()
+						: null;
+				const device = configuration && configuration.device ? configuration.device : null;
+				const queue = device && device.queue ? device.queue : null;
+				if (
+					device &&
+					queue &&
+					typeof device.createCommandEncoder === 'function' &&
+					typeof queue.submit === 'function' &&
+					typeof queue.onSubmittedWorkDone === 'function'
+				) {
+					const samples = { recording: [], finish: [], submit: [], workDone: [] };
+					const clock = () => hooks.now();
+					const createEncoder = device.createCommandEncoder;
+					const originalSubmit = queue.submit;
+					const originalDone = queue.onSubmittedWorkDone;
+					let profiling = true;
+					restoreProfile = () => {
+						profiling = false;
+						device.createCommandEncoder = createEncoder;
+						queue.submit = originalSubmit;
+						queue.onSubmittedWorkDone = originalDone;
+					};
+					device.createCommandEncoder = (...args) => {
+						const encoder = createEncoder.apply(device, args);
+						try {
+							if (encoder && typeof encoder.finish === 'function') {
+								const started = clock();
+								const finish = encoder.finish;
+								encoder.finish = (...finishArgs) => {
+									const finishStart = clock();
+									const result = finish.apply(encoder, finishArgs);
+									const finishEnd = clock();
+									if (profiling) {
+										samples.recording.push(finishStart - started);
+										samples.finish.push(finishEnd - finishStart);
+									}
+									return result;
+								};
+							}
+						} catch (error) {
+							profileError = formatValue(error);
+						}
+						return encoder;
+					};
+					queue.submit = (...args) => {
+						const started = clock();
+						const result = originalSubmit.apply(queue, args);
+						if (profiling) samples.submit.push(clock() - started);
+						return result;
+					};
+					queue.onSubmittedWorkDone = (...args) => {
+						const started = clock();
+						const promise = originalDone.apply(queue, args);
+						if (!promise || typeof promise.then !== 'function') return promise;
+						return promise.then(
+							(value) => {
+								if (profiling) samples.workDone.push(clock() - started);
+								return value;
+							},
+							(error) => {
+								if (profiling) samples.workDone.push(clock() - started);
+								throw error;
+							},
+						);
+					};
+					jsProfile = samples;
+				}
+			} catch (error) {
+				profileError = formatValue(error);
+			}
+			try {
+				const result = await engine.measure(seconds, { slowMs: 50 });
+				const nativeProfile =
+					hooks.gpu && typeof hooks.gpu.replayProfile === 'function'
+						? hooks.gpu.replayProfile()
+						: null;
+				log(
+					'info',
+					'NULL3D_CREEK_STEADY ' +
+						JSON.stringify({
+							inlineWorkers: steadyConfig.inlineWorkers === true,
+							seconds: round(result.seconds),
+							frames: result.frames,
+							presentedFrames: result.intervalMs ? result.intervalMs.count : null,
+							presentedFps: round(result.presentedFps),
+							updatedFps: round(result.updatedFps),
+							cpuMs: result.cpuMs,
+							intervalMs: result.intervalMs,
+							gpuMs: result.gpuMs,
+							gpuLatencyMs: result.gpuLatencyMs,
+							refreshHz: result.refreshHz,
+							slowMs: 50,
+							slowFrames: result.slow ? result.slow.length : null,
+							perSecond: result.perSecond,
+							phases: result.threads && result.threads.main ? result.threads.main.phases : null,
+							mode: engine.mode,
+						}),
+				);
+				log(
+					'info',
+					'NULL3D_CREEK_REPLAY_PROFILE ' +
+						JSON.stringify({
+							inlineWorkers: steadyConfig.inlineWorkers === true,
+							jsWrapped: jsProfile !== null,
+							error: profileError,
+							recording: summarize(jsProfile ? jsProfile.recording : []),
+							finish: summarize(jsProfile ? jsProfile.finish : []),
+							submitCall: summarize(jsProfile ? jsProfile.submit : []),
+							onSubmittedWorkDone: summarize(jsProfile ? jsProfile.workDone : []),
+							native: nativeProfile,
+						}),
+				);
+				globalThis.__creekSteadyDone = true;
+			} catch (error) {
+				const message = formatValue(error);
+				globalThis.__creekSteadyError = message;
+				log('warn', 'NULL3D_CREEK_STEADY_FAIL ' + message);
+				globalThis.__creekSteadyDone = true;
+			} finally {
+				if (restoreProfile) {
+					restoreProfile();
+					restoreProfile = null;
+				}
+				if (jsProfile) {
+					for (const values of Object.values(jsProfile)) values.length = 0;
+				}
+				jsProfile = null;
+				if (hooks.gpu && typeof hooks.gpu.setReplayProfile === 'function') {
+					hooks.gpu.setReplayProfile(false);
+				}
+			}
+		}
+	} catch (error) {
+		const message = error && error.stack ? String(error) + '\n' + error.stack : String(error);
+		if (loadProbe) loadProbe.stop('error', { error: message });
+		log('error', 'NULL3D_CREEK_BOOT_FAIL ' + message);
+		globalThis.__creekError = message;
+	}
+})();

@@ -8,6 +8,7 @@
 import type { Debug } from '../debug/debug';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
+import { setTimeout } from '../host/services/timers';
 import type { EngineCapabilities } from '../page/engine';
 import type { Assets } from '../scene/assets';
 import type { CacheStore } from '../scene/derived-cache';

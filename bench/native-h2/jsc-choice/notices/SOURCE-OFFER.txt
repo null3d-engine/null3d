@@ -1,0 +1,60 @@
+SOURCE OFFER AND APP TERMS FOR libjsc.so
+=======================================
+
+This file is practical guidance drawn from the licence texts. It is not legal advice.
+The library contains WebKit JavaScriptCore under the LGPL, version 2 or later, ICU under the
+Unicode License V3, and the other components listed in NOTICES.txt.
+
+Exact corresponding source
+--------------------------
+WebKitGTK 2.54.5: https://webkitgtk.org/releases/webkitgtk-2.54.5.tar.xz
+  SHA-256 006a84c92c71a7f168d4dce7db8b3cbe7bd92fe6cb5c87565cdbfd56aedbd7b1
+ICU 79.1 source: https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz
+  SHA-256 06fa63ecb521048f8082f12ad988f6b678d90cbd88aafce24cbc94902b191d99
+ICU 79.1 data: https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-data.zip
+  SHA-256 b3a430009bb5fab77b1a4b98fab85cc8f887e26d4e4166121724298ae14d7224
+Our patch: bench/native-h2/jsc-choice/scripts/webkit-android.patch
+  SHA-256 58f2f150690ab0eeb49a71386e70158613f174d96316fd241cca9445ab14589d
+Our API export map: bench/native-h2/jsc-choice/scripts/jsc-api.map
+  SHA-256 148c6a72acba98d525cd79cf400c4b3d2e42f61815b7ba45ae97def8e0fa2bb3
+Our ICU data filter: bench/native-h2/jsc-choice/scripts/icu-data-filter.json
+  SHA-256 45254670a1e5e4b7f7bbf7944323efdcb216bd579a2c5cb7f1c2ee8a1f9510d7
+Our build script and manifest: bench/native-h2/jsc-choice/scripts/build-webkit.sh and
+  engines/webkit2545/build-manifest.json beside the built library.
+
+What every app that ships libjsc.so must do
+-------------------------------------------
+1. Include NOTICES.txt in the app, for example on a legal notices screen, and make it readable
+   without network access.
+2. Give every recipient of the app access to the exact corresponding source above. A written
+   offer that stays valid for at least three years, or an accompanying source archive, meets
+   the LGPL. Include any changes you make to WebKit, ICU or the build scripts under the same
+   licences. Keep the offer updated when you replace the library with a newer WebKit release.
+3. Keep libjsc.so a separate replaceable shared library. Never link it into libnull3d_native.so
+   or another library. Its SONAME is libjsc.so, and apps load it by that name.
+4. An Android app is signed, so a user cannot simply drop in another .so. Tell users how to
+   rebuild the app with a different libjsc.so and re-sign it with their own key. A short
+   description of the build commands, the patched source and the APK signing step is enough
+   when the source offer gives the rest.
+5. Your app terms must allow reverse engineering for debugging modifications to libjsc.so,
+   and must not forbid rebuilding or replacing it. Suggested wording:
+
+   <APP NAME> includes the JavaScriptCore library under the GNU Lesser General Public
+   License, version 2 or later. You may modify and replace that library for your own use.
+   The corresponding source is available at <SOURCE OFFER URL OR CONTACT>. <APP NAME> does
+   not restrict reverse engineering that is needed to debug such modifications.
+
+How to rebuild and replace the library
+--------------------------------------
+1. Fetch the pinned WebKitGTK and ICU files listed above, or run
+   bench/native-h2/jsc-choice/scripts/fetch-engines.sh and then
+   bench/native-h2/jsc-choice/scripts/build-webkit.sh.
+2. Make your change in the extracted WebKit or ICU source, record its hashes, and run the
+   build script again. It writes a new build-manifest.json and fresh NOTICES.txt and
+   SOURCE-OFFER.txt beside the libraries.
+3. Replace lib/<abi>/libjsc.so in the app APK, check the APK with
+   bench/native-h2/jsc-choice/scripts/check-alignment.ts, then align and sign the APK again
+   with your own key. Install and test the rebuilt app.
+
+The app also uses Dawn and null3D's own native libraries; their notices and licences are a
+separate matter for the null3D Android library.

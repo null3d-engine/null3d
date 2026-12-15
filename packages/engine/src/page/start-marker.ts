@@ -6,6 +6,7 @@
 // Storage that cannot be read or written counts as a normal start. Each note names the page load
 // that wrote it, so the engines of one page never count each other's starts as crashes.
 
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { Tier } from '../shared/tier';
 
 /** How long the engine draws after its first frame before the page removes the note. */

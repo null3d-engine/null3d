@@ -12,6 +12,10 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/host/services/log
+//   @null3d/engine/host/services/text
+//   @null3d/engine/host/services/timers
+//   @null3d/engine/host/services/url
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -3595,6 +3599,29 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 
 // A module with no exports.
 
+// Entry point @null3d/engine/host/services/log
+
+export declare function log(level: HostLogLevel, ...args: unknown[]): void;
+
+// Entry point @null3d/engine/host/services/text
+
+export declare function utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string;
+export declare function utf8Encode(text?: string): Uint8Array<ArrayBuffer>;
+
+// Entry point @null3d/engine/host/services/timers
+
+export declare function clearInterval(id?: number): void;
+export declare function clearTimeout(id?: number): void;
+export declare function now(): number;
+export declare function queueMicrotask(callback: () => void): void;
+export declare function setInterval(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+export declare function setTimeout(callback: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]): number;
+
+// Entry point @null3d/engine/host/services/url
+
+export declare function locationHref(): string;
+export declare function url(input: URL | string, base?: URL | string): URL;
+
 // Entry point @null3d/engine/levels-planner
 
 export const LOD_FLOOR_TRIANGLES: 32;
@@ -4413,6 +4440,7 @@ type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
+type HostLogLevel = 'debug' | 'error' | 'info' | 'warn';
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
