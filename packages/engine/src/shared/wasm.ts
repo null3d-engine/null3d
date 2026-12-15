@@ -70,21 +70,36 @@ function compilesAsSent(response: HostResponseLike): boolean {
  * or `stop` ends the reading quietly, as the compile reports the download's fault.
  */
 function countBytes(
-	body: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } },
+	body: {
+		getReader(): {
+			read(): Promise<{ done: boolean; value?: Uint8Array }>;
+			cancel?(): Promise<void>;
+		};
+	},
 	total: number,
 	report: (loaded: number, total: number) => void,
 	stop: HostAbortSignalLike,
 ): Promise<void> {
 	let loaded = 0;
+	let stopped = stop.aborted;
 	const reader = body.getReader();
+	const onAbort = () => {
+		stopped = true;
+		void reader.cancel?.().catch(() => undefined);
+	};
+	if (stopped) void reader.cancel?.().catch(() => undefined);
+	else stop.addEventListener('abort', onAbort, { once: true });
 	return (async () => {
-		for (;;) {
-			if (stop.aborted) return;
-			const { done, value } = await reader.read();
-			if (done) return;
-			const chunk = value as Uint8Array;
-			loaded += chunk.byteLength;
-			report(loaded, total);
+		try {
+			while (!stopped) {
+				const { done, value } = await reader.read();
+				if (done || stopped) break;
+				const chunk = value as Uint8Array;
+				loaded += chunk.byteLength;
+				report(loaded, total);
+			}
+		} finally {
+			stop.removeEventListener('abort', onAbort);
 		}
 	})().catch(() => {});
 }
@@ -149,7 +164,10 @@ export async function compileWasm<T>(
 		onDownload(0, total);
 		counting = countBytes(
 			copy() as unknown as {
-				getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> };
+				getReader(): {
+					read(): Promise<{ done: boolean; value?: Uint8Array }>;
+					cancel?(): Promise<void>;
+				};
 			},
 			total,
 			onDownload,

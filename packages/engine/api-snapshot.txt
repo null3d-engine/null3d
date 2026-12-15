@@ -3698,7 +3698,7 @@ export declare function compress(format: string, bytes: Uint8Array): Promise<Uin
 export declare function compressionAvailable(): boolean;
 export declare function createWebStreamsService(): HostStreams;
 export declare function decompress(format: string, bytes: Uint8Array, limit?: DecompressLimit): Promise<DecompressResult>;
-export declare function decompressionAvailable(): boolean;
+export declare function decompressionAvailable(format?: string): boolean;
 
 // Entry point @null3d/engine/host/services/text
 

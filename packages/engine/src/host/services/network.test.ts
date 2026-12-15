@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { HostAbortController } from '../helpers.ts';
 import type { NativeHostHooks, NativeNetworkRequest, NativeNetworkResponse } from '../types.ts';
-import { createNativeNetworkService, MAX_NETWORK_BODY_BYTES } from './network.native.ts';
+import {
+	createNativeNetworkService,
+	MAX_NETWORK_BODY_BYTES,
+	available as nativeAvailable,
+	createAbortController as nativeCreateAbortController,
+	createResponse as nativeCreateResponse,
+	fetch as nativeFetch,
+} from './network.native.ts';
 import {
 	available,
 	createAbortController,
@@ -152,7 +159,7 @@ describe('native network service', () => {
 				network.fetch('https://example.com/x', { method: 'GET', body: 'hello' }),
 			).rejects.toThrow(/request body/);
 			await expect(network.fetch('ftp://example.com/x')).rejects.toThrow(/http and https/);
-			await expect(network.fetch('not a url')).rejects.toThrow(/invalid network URL/);
+			await expect(network.fetch('http://[')).rejects.toThrow(/invalid network URL/);
 		});
 		GLOBALS.__null3dHost = {} as unknown as NativeHostHooks;
 		const network = createNativeNetworkService();
@@ -160,6 +167,45 @@ describe('native network service', () => {
 		await expect(network.fetch('https://example.com/data.json')).rejects.toThrow(
 			/https:\/\/example\.com\/data\.json/,
 		);
+	});
+
+	test('serves app assets through readAsset without network hooks and wraps helpers', async () => {
+		const reads: string[] = [];
+		const hooks = {
+			deviceFacts: () => ({
+				locationHref: 'https://appassets.androidplatform.net/app/index.html',
+			}),
+			readAsset(path: string) {
+				reads.push(path);
+				return new TextEncoder().encode('{"a":1}').buffer;
+			},
+		} as unknown as NativeHostHooks;
+		await withHooks(hooks, async () => {
+			expect(nativeAvailable()).toBe(true);
+			const response = await nativeFetch('assets/data.json');
+			expect(reads).toEqual(['app/assets/data.json']);
+			expect(response.ok).toBe(true);
+			expect(response.status).toBe(200);
+			expect(response.statusText).toBe('OK');
+			expect(response.url).toBe('https://appassets.androidplatform.net/app/assets/data.json');
+			expect(response.headers.get('content-type')).toBe('application/json');
+			expect(response.headers.get('content-length')).toBe('7');
+			expect(await response.text()).toBe('{"a":1}');
+			const head = await nativeFetch('https://appassets.androidplatform.net/app/assets/data.json', {
+				method: 'HEAD',
+			});
+			expect(head.headers.get('content-length')).toBe('7');
+			expect(await head.arrayBuffer()).toEqual(new ArrayBuffer(0));
+			await expect(nativeFetch('https://example.com/data.json')).rejects.toThrow(/network URL/);
+			const made = nativeCreateResponse('ok', { status: 201 });
+			expect(made.status).toBe(201);
+			expect(await made.text()).toBe('ok');
+			const controller = nativeCreateAbortController();
+			expect(controller.signal.aborted).toBe(false);
+			controller.abort('stop');
+			expect(controller.signal.aborted).toBe(true);
+			expect(controller.signal.reason).toBe('stop');
+		});
 	});
 
 	test('rejects oversized bodies without building a response', async () => {

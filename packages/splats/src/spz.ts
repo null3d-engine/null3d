@@ -343,6 +343,11 @@ async function inflate(
 			2105,
 			`this browser has no decompressor, so it cannot read the SPZ file's ${format} stream. Use a browser that supports DecompressionStream.`,
 		);
+	if (!decompressionAvailable(format))
+		throw splatsError(
+			2105,
+			`this browser cannot decompress ${format}, which this SPZ file needs. Use a browser that supports ${format} in DecompressionStream.`,
+		);
 	try {
 		return await decompress(format, bytes, { limit, headBytes: HEAD_BYTES });
 	} catch (error) {

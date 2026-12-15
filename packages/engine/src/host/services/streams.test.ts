@@ -1,4 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import {
+	compress as nativeCompress,
+	compressionAvailable as nativeCompressionAvailable,
+	decompress as nativeDecompress,
+	decompressionAvailable as nativeDecompressionAvailable,
+} from './streams.native.ts';
 import { compress, compressionAvailable, decompress, decompressionAvailable } from './streams.ts';
 
 describe('the stream helpers', () => {
@@ -24,5 +30,28 @@ describe('the stream helpers', () => {
 		});
 		expect(measure.more).toBe(true);
 		expect(measure.bytes).toEqual(new Uint8Array(32).fill(7));
+		let calls = 0;
+		await decompress('gzip', packed, {
+			limit: (head) => {
+				calls++;
+				return head.length;
+			},
+			headBytes: 32,
+		});
+		expect(calls).toBe(1);
+	});
+
+	test('reports an unsupported format as unavailable', async () => {
+		expect(decompressionAvailable('no-such-format')).toBe(false);
+		await expect(decompress('no-such-format', new Uint8Array())).rejects.toThrow(
+			/cannot decompress/,
+		);
+	});
+
+	test('reports the native stream wrappers unavailable and rejects work', async () => {
+		expect(nativeDecompressionAvailable()).toBe(false);
+		expect(nativeCompressionAvailable()).toBe(false);
+		await expect(nativeDecompress()).rejects.toThrow(/not available/);
+		await expect(nativeCompress()).rejects.toThrow(/not available/);
 	});
 });

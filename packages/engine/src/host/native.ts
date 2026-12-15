@@ -34,7 +34,7 @@ import { sceneInput } from './services/input.native.ts';
 import { createNativeLifecycleService } from './services/lifecycle.native.ts';
 import { log } from './services/log.native.ts';
 import { createNativeMediaService } from './services/media.native.ts';
-import { createNativeNetworkService } from './services/network.native.ts';
+import { createNativeNetworkService, resolveAssetAddress } from './services/network.native.ts';
 import { createNativeStorageService } from './services/storage.native.ts';
 import { createNativeStreamsService } from './services/streams.native.ts';
 import { utf8Decode, utf8Encode } from './services/text.native.ts';
@@ -72,34 +72,6 @@ import type {
 	NativeImageDecodeOptions,
 } from './types.ts';
 
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-	avif: 'image/avif',
-	css: 'text/css',
-	glb: 'model/gltf-binary',
-	gltf: 'model/gltf+json',
-	html: 'text/html',
-	jpeg: 'image/jpeg',
-	jpg: 'image/jpeg',
-	js: 'text/javascript',
-	json: 'application/json',
-	ktx2: 'image/ktx2',
-	mjs: 'text/javascript',
-	png: 'image/png',
-	svg: 'image/svg+xml',
-	text: 'text/plain',
-	txt: 'text/plain',
-	wasm: 'application/wasm',
-	webp: 'image/webp',
-	wgsl: 'text/plain',
-};
-
-function contentTypeFor(path: string): string | undefined {
-	const name = path.slice(path.lastIndexOf('/') + 1);
-	const dot = name.lastIndexOf('.');
-	if (dot < 0) return undefined;
-	return CONTENT_TYPES[name.slice(dot + 1).toLowerCase()];
-}
-
 function textCodec(): TextCodec {
 	return {
 		encode(text: string): Uint8Array {
@@ -130,46 +102,6 @@ function deviceFactsFrom(hooks: NativeHostHooks): HostDeviceFacts {
 			? { colorScheme: facts.colorScheme }
 			: {}),
 	};
-}
-
-interface AssetAddress {
-	readonly href: string;
-	readonly path: string;
-}
-
-interface ResolvedAddress extends AssetAddress {
-	readonly asset: boolean;
-}
-
-function resolveUrlAddress(hooks: NativeHostHooks, address: string | URL): ResolvedAddress {
-	const facts = deviceFactsFrom(hooks);
-	const baseHref = facts.locationHref || NATIVE_ASSET_BASE;
-	let resolved: URL;
-	try {
-		resolved = url(String(address), baseHref);
-	} catch {
-		throw new Error(`null3D: invalid app asset URL: ${String(address)}`);
-	}
-	if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
-		throw new Error(`null3D: cannot read ${resolved.href} as a native app asset.`);
-	const base = url(baseHref);
-	if (resolved.origin !== base.origin) return { href: resolved.href, path: '', asset: false };
-	let path = resolved.pathname.replace(/^\/+/, '');
-	try {
-		path = decodeURIComponent(path);
-	} catch {
-		// Keep the encoded path when it holds a percent sequence that is not text.
-	}
-	return { href: resolved.href, path, asset: true };
-}
-
-function resolveAssetAddress(hooks: NativeHostHooks, address: string | URL): AssetAddress {
-	const resolved = resolveUrlAddress(hooks, address);
-	if (!resolved.asset)
-		throw new Error(
-			`null3D: readAsset and readAssetRange cannot load the network URL ${resolved.href}; use fetch for network URLs.`,
-		);
-	return { href: resolved.href, path: resolved.path };
 }
 
 function validateRange(offset: number, length: number): void {
@@ -381,27 +313,8 @@ export function createNativeHost(): Host {
 			return hooks.readAssetRange(path, offset, length);
 		},
 		async fetch(input: string | URL, init?: HostRequestInit) {
-			const hooks = requireNativeHostHooks();
-			const resolved = resolveUrlAddress(hooks, input);
-			if (!resolved.asset) return network.fetch(resolved.href, init);
-			const { href, path } = resolved;
-			const signal = init?.signal;
-			if (signal?.aborted) throw signal.reason;
-			const method = (init?.method ?? 'GET').toUpperCase();
-			if (method !== 'GET' && method !== 'HEAD')
-				throw new Error(`null3D: fetch ${method} ${href} is not supported by the native host yet.`);
-			const asset = hooks.readAsset(path);
-			if (signal?.aborted) throw signal.reason;
-			const responseHeaders = new HostHeaders();
-			responseHeaders.set('content-length', String(asset.byteLength));
-			const type = contentTypeFor(path);
-			if (type !== undefined) responseHeaders.set('content-type', type);
-			return new HostResponse(
-				method === 'HEAD' ? null : new Uint8Array(asset),
-				{ status: 200, statusText: 'OK', headers: responseHeaders },
-				codec,
-				href,
-			);
+			requireNativeHostHooks();
+			return network.fetch(input, init);
 		},
 		utf8Encode,
 		utf8Decode,

@@ -22,6 +22,9 @@ export const AREA_TABLE_CHANNELS = 6;
 /** Half floats that the core takes: two layers of four channels. */
 export const AREA_TABLE_HALVES = 2 * 4 * AREA_TABLE_SIZE * AREA_TABLE_SIZE;
 
+/** Bytes that the unpacked area light tables hold. */
+const AREA_TABLE_BYTES = 2 * AREA_TABLE_CHANNELS * AREA_TABLE_SIZE * AREA_TABLE_SIZE;
+
 /** The file, which bundlers ship beside the engine's code. */
 const TABLES_URL = areaLightTablesUrl;
 
@@ -88,7 +91,9 @@ export class AreaLightTables {
 		const response = await hostFetch(TABLES_URL);
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
 		const compressed = new Uint8Array(await response.arrayBuffer());
-		const { bytes } = await decompress('gzip', compressed);
+		const { bytes, more } = await decompress('gzip', compressed, { limit: AREA_TABLE_BYTES });
+		if (more)
+			throw new Error(`the area light tables inflate to more than ${AREA_TABLE_BYTES} bytes`);
 		const { core } = this;
 		if (core.stopped) return;
 		const at = core.checkGrowth(
