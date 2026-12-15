@@ -428,6 +428,11 @@ limit. The 16 KB emulator records are
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
 `bench/native-h2/android/results/native-host-creek-frame.json`.
 
+The Galaxy S24+ (`SM-S926B`, API 37, 4096-byte pages) records and screenshots have the
+`-s24plus.json` and `-s24plus.png` suffixes under `bench/native-h2/android/results/`. They cover
+the production Creek frame, interaction, network, smoke, label probe and CI frame. The phone is
+not one of the A2 section 8 targets.
+
 A normal live `CreekActivity` enables host input and adds a native control overlay for the sketch's
 `hud` message. `CreekHud` parses the groups, buttons, extras and sliders in that message, and
 `CreekControlsView` draws them in a tabbed panel beside the scene. A control sends the group's or
