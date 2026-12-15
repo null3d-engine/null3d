@@ -430,8 +430,7 @@ JSValueRef Host::LifecycleObserveHook(
 }
 
 void Host::NotifyViewObservers(const ViewInfo& info) {
-	const uint32_t current_token = platform_.View().view_token;
-	DropPendingLabelBindingsExcept(current_token);
+	const uint32_t current_token = DropPendingLabelBindingsForCurrent();
 	DropPendingUiMessagesExcept(current_token);
 	DropPendingLabelFramesExcept(current_token);
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
@@ -1239,12 +1238,14 @@ void Host::ClearPendingLabelBindings() {
 	pending_label_bindings_.clear();
 }
 
-void Host::DropPendingLabelBindingsExcept(uint32_t view_token) {
+uint32_t Host::DropPendingLabelBindingsForCurrent() {
 	size_t dropped = 0;
+	uint32_t current_token = 0;
 	{
 		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		current_token = platform_.View().view_token;
 		for (auto it = pending_label_bindings_.begin(); it != pending_label_bindings_.end();) {
-			if (it->view_token == view_token) {
+			if (it->view_token == current_token) {
 				++it;
 			} else {
 				++dropped;
@@ -1254,6 +1255,7 @@ void Host::DropPendingLabelBindingsExcept(uint32_t view_token) {
 		if (pending_label_bindings_.empty()) label_binding_flush_scheduled_ = false;
 	}
 	if (dropped > 0) RecordLabelBindingEarlyDropped(dropped);
+	return current_token;
 }
 
 void Host::FlushPendingLabelFrame(uint32_t view_token) {
