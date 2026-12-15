@@ -652,4 +652,39 @@ DeviceFacts HeadlessPlatform::DeviceInfo() const {
 	return options_.device_info;
 }
 
+
+ViewInfo HeadlessPlatform::View() const {
+	std::lock_guard<std::mutex> lock(view_mutex_);
+	return view_info_;
+}
+
+void HeadlessPlatform::SetViewListener(std::function<void(const ViewInfo&)> listener) {
+	std::lock_guard<std::mutex> lock(view_mutex_);
+	view_listener_ = std::move(listener);
+}
+
+void HeadlessPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
+	std::lock_guard<std::mutex> lock(view_mutex_);
+	lifecycle_listener_ = std::move(listener);
+}
+
+void HeadlessPlatform::SetViewInfo(const ViewInfo& info) {
+	std::function<void(const ViewInfo&)> listener;
+	{
+		std::lock_guard<std::mutex> lock(view_mutex_);
+		view_info_ = info;
+		listener = view_listener_;
+	}
+	if (listener) listener(info);
+}
+
+void HeadlessPlatform::EmitLifecycle(LifecycleEvent event) {
+	std::function<void(LifecycleEvent)> listener;
+	{
+		std::lock_guard<std::mutex> lock(view_mutex_);
+		listener = lifecycle_listener_;
+	}
+	if (listener) listener(event);
+}
+
 } // namespace null3d::host

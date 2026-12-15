@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace null3d::host {
 
@@ -23,6 +25,34 @@ std::atomic<Host*> g_host{nullptr};
 void ClearHostPointer(Host* host) {
 	Host* expected = host;
 	g_host.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
+}
+
+JSValueRef HostViewUnsubscribe(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = EventLoop::Current();
+	if (loop == nullptr) {
+		ThrowError(context, exception, "the JavaScript host thread is not active");
+		return JSValueMakeUndefined(context);
+	}
+	return loop->host().ViewUnsubscribeHook(*loop, function, context);
+}
+
+JSValueRef HostLifecycleUnsubscribe(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = EventLoop::Current();
+	if (loop == nullptr) {
+		ThrowError(context, exception, "the JavaScript host thread is not active");
+		return JSValueMakeUndefined(context);
+	}
+	return loop->host().LifecycleUnsubscribeHook(*loop, function, context);
 }
 
 JSValueRef HostSetJobWorkersYielded(
@@ -151,6 +181,9 @@ extern "C" void Null3dHostReportCallback(const char* bytes, size_t length) {
 Host::Host(Platform& platform) : platform_(platform) {}
 
 Host::~Host() {
+	platform_.SetViewListener({});
+	platform_.SetLifecycleListener({});
+	ClearObservers();
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
 		frame_hub_->Close();
@@ -170,6 +203,221 @@ Host::~Host() {
 
 Host* Host::Current() {
 	return g_host.load(std::memory_order_acquire);
+}
+
+JSValueRef Host::MakeViewInfoValue(
+	JSContextRef context, const ViewInfo& info, JSValueRef* exception) {
+	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
+	if (object == nullptr)
+		return ThrowError(context, exception, "cannot make a view info object");
+	JSValueRef failure = nullptr;
+	auto set = [&](const char* name, JSValueRef value) {
+		if (failure != nullptr) return;
+		if (value == nullptr || !SetJsProperty(context, object, name, value, &failure)) {
+			if (failure == nullptr) failure = ThrowError(context, &failure, "cannot set view info");
+		}
+	};
+	set("serial", JSValueMakeNumber(context, static_cast<double>(info.serial)));
+	set("viewToken", JSValueMakeNumber(context, static_cast<double>(info.view_token)));
+	set("width", JSValueMakeNumber(context, info.width));
+	set("height", JSValueMakeNumber(context, info.height));
+	set("pixelRatio", JSValueMakeNumber(context, info.pixel_ratio));
+	JSObjectRef insets = JSObjectMake(context, nullptr, nullptr);
+	if (insets == nullptr) {
+		if (failure == nullptr) failure = ThrowError(context, &failure, "cannot make view insets");
+	} else {
+		SetJsProperty(context, insets, "top", JSValueMakeNumber(context, info.insets.top), &failure);
+		SetJsProperty(context, insets, "right", JSValueMakeNumber(context, info.insets.right), &failure);
+		SetJsProperty(context, insets, "bottom", JSValueMakeNumber(context, info.insets.bottom), &failure);
+		SetJsProperty(context, insets, "left", JSValueMakeNumber(context, info.insets.left), &failure);
+		set("insets", insets);
+	}
+	const char* orientation = info.landscape ? "landscape" : "portrait";
+	set("orientation", MakeJsStringValue(context, orientation, std::strlen(orientation)));
+	set("visible", JSValueMakeBoolean(context, info.visible));
+	set("focused", JSValueMakeBoolean(context, info.focused));
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return JSValueMakeUndefined(context);
+	}
+	return object;
+}
+
+JSValueRef Host::ViewInfoHook(JSContextRef context, JSValueRef* exception) {
+	return MakeViewInfoValue(context, platform_.View(), exception);
+}
+
+JSValueRef Host::ViewTokenHook(JSContextRef context, JSValueRef* exception) {
+	(void)exception;
+	return JSValueMakeNumber(context, static_cast<double>(platform_.View().view_token));
+}
+
+JSValueRef Host::ViewUnsubscribeHook(EventLoop& loop, JSObjectRef function, JSContextRef context) {
+	(void)context;
+	auto found = view_unsubscribe_ids_.find(function);
+	if (found == view_unsubscribe_ids_.end()) return JSValueMakeUndefined(context);
+	const uint32_t id = found->second;
+	view_unsubscribe_ids_.erase(found);
+	auto entry = view_observers_.find(id);
+	if (entry != view_observers_.end()) {
+		loop.UnprotectTracked(entry->second.handler);
+		loop.UnprotectTracked(entry->second.unsubscribe);
+		view_observers_.erase(entry);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::ViewObserveHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	const size_t handler_index = argc >= 2 ? 1 : 0;
+	if (argc >= 2 && !JSValueIsUndefined(context, argv[0])) {
+		double token = 0;
+		JSValueRef failure = nullptr;
+		token = JSValueToNumber(context, argv[0], &failure);
+		if (failure != nullptr) {
+			if (exception != nullptr && *exception == nullptr) *exception = failure;
+			return JSValueMakeUndefined(context);
+		}
+		(void)token;
+	}
+	JSObjectRef handler = ToCallable(
+		context,
+		handler_index < argc ? argv[handler_index] : JSValueMakeUndefined(context),
+		exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSValueRef initial = MakeViewInfoValue(context, platform_.View(), exception);
+	if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostViewUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	view_observers_[id] = ObserverEntry{handler, unsubscribe};
+	view_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	JSValueRef argument = initial;
+	loop.InvokeCallback(handler, 1, &argument, "view observer");
+	return unsubscribe;
+}
+
+JSValueRef Host::LifecycleHiddenHook(JSContextRef context) {
+	return JSValueMakeBoolean(context, lifecycle_hidden_.load(std::memory_order_acquire));
+}
+
+JSValueRef Host::LifecycleUnsubscribeHook(
+	EventLoop& loop, JSObjectRef function, JSContextRef context) {
+	auto found = lifecycle_unsubscribe_ids_.find(function);
+	if (found == lifecycle_unsubscribe_ids_.end()) return JSValueMakeUndefined(context);
+	const uint32_t id = found->second;
+	lifecycle_unsubscribe_ids_.erase(found);
+	auto entry = lifecycle_observers_.find(id);
+	if (entry != lifecycle_observers_.end()) {
+		loop.UnprotectTracked(entry->second.handler);
+		loop.UnprotectTracked(entry->second.unsubscribe);
+		lifecycle_observers_.erase(entry);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::LifecycleObserveHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	JSObjectRef handler = ToCallable(
+		context, argc > 0 ? argv[0] : JSValueMakeUndefined(context), exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostLifecycleUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	lifecycle_observers_[id] = ObserverEntry{handler, unsubscribe};
+	lifecycle_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	return unsubscribe;
+}
+
+void Host::NotifyViewObservers(const ViewInfo& info) {
+	if (!main_loop_ || main_loop_->context() == nullptr) return;
+	JSContextRef context = main_loop_->context();
+	JSValueRef failure = nullptr;
+	JSValueRef argument = MakeViewInfoValue(context, info, &failure);
+	if (failure != nullptr) {
+		main_loop_->ReportException(context, failure, "view observer");
+		return;
+	}
+	std::vector<uint32_t> ids;
+	ids.reserve(view_observers_.size());
+	for (const auto& entry : view_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = view_observers_.find(id);
+		if (found == view_observers_.end()) continue;
+		main_loop_->InvokeCallback(found->second.handler, 1, &argument, "view observer");
+	}
+}
+
+void Host::NotifyLifecycleObservers(LifecycleEvent event) {
+	switch (event) {
+	case LifecycleEvent::Hidden:
+	case LifecycleEvent::FocusLost:
+		lifecycle_hidden_.store(true, std::memory_order_release);
+		break;
+	case LifecycleEvent::Shown:
+	case LifecycleEvent::FocusGained:
+		lifecycle_hidden_.store(false, std::memory_order_release);
+		break;
+	default:
+		break;
+	}
+	if (!main_loop_ || main_loop_->context() == nullptr) return;
+	const char* name = "hidden";
+	switch (event) {
+	case LifecycleEvent::Hidden:
+	case LifecycleEvent::FocusLost: name = "hidden"; break;
+	case LifecycleEvent::Shown:
+	case LifecycleEvent::FocusGained: name = "shown"; break;
+	case LifecycleEvent::SurfaceLost: name = "surface-lost"; break;
+	case LifecycleEvent::SurfaceRestored: name = "surface-restored"; break;
+	case LifecycleEvent::MemoryWarning: name = "memory-warning"; break;
+	}
+	JSContextRef context = main_loop_->context();
+	JSValueRef argument = MakeJsStringValue(context, name, std::strlen(name));
+	std::vector<uint32_t> ids;
+	ids.reserve(lifecycle_observers_.size());
+	for (const auto& entry : lifecycle_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = lifecycle_observers_.find(id);
+		if (found == lifecycle_observers_.end()) continue;
+		main_loop_->InvokeCallback(found->second.handler, 1, &argument, "lifecycle observer");
+	}
+}
+
+void Host::ClearObservers() {
+	auto clear = [this](std::map<uint32_t, ObserverEntry>& observers,
+						 std::map<JSObjectRef, uint32_t>& ids) {
+		if (main_loop_) {
+			for (auto& entry : observers) {
+				main_loop_->UnprotectTracked(entry.second.handler);
+				main_loop_->UnprotectTracked(entry.second.unsubscribe);
+			}
+		}
+		observers.clear();
+		ids.clear();
+	};
+	clear(view_observers_, view_unsubscribe_ids_);
+	clear(lifecycle_observers_, lifecycle_unsubscribe_ids_);
 }
 
 bool Host::Initialize(std::string* error) {
@@ -198,6 +446,23 @@ bool Host::Initialize(std::string* error) {
 	platform_.SetFrameCallback(
 		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
 	main_loop_ = std::make_shared<EventLoop>(*this, "main");
+	std::weak_ptr<EventLoop> weak_loop = main_loop_;
+	platform_.SetViewListener([weak_loop](const ViewInfo& info) {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop, info]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().NotifyViewObservers(info);
+			});
+		}
+	});
+	platform_.SetLifecycleListener([weak_loop](LifecycleEvent event) {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop, event]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().NotifyLifecycleObservers(event);
+			});
+		}
+	});
 	auto setup = [this](std::string* setup_error) -> bool {
 		EventLoop& loop = *main_loop_;
 		JSContextRef context = loop.context();
@@ -273,6 +538,8 @@ bool Host::Initialize(std::string* error) {
 	};
 	std::string start_error;
 	if (!main_loop_->Start(std::move(setup), &start_error)) {
+		platform_.SetViewListener({});
+		platform_.SetLifecycleListener({});
 		frame_hub_->Close();
 		platform_.SetFrameCallback(nullptr);
 		webgpu_.reset();
@@ -295,6 +562,9 @@ void Host::RequestPlatformFrame() {
 }
 
 void Host::CleanupMainJs() {
+	platform_.SetViewListener({});
+	platform_.SetLifecycleListener({});
+	ClearObservers();
 	if (main_loop_) CloseBroadcastEndpointsForLoop(*main_loop_);
 	ShutdownWorkersOnMainThread();
 	if (main_loop_) main_loop_->SetPoller(nullptr, std::chrono::milliseconds(0));

@@ -105,6 +105,14 @@ public:
 
 	DeviceFacts DeviceInfo() const override;
 
+	ViewInfo View() const override;
+	void SetViewListener(std::function<void(const ViewInfo&)> listener) override;
+	void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) override;
+
+	// Test helpers: stores a view snapshot and notifies the listener, or emits a lifecycle event.
+	void SetViewInfo(const ViewInfo& info);
+	void EmitLifecycle(LifecycleEvent event);
+
 	uint32_t surface_configure_count() const {
 		return surface_configure_count_.load(std::memory_order_relaxed);
 	}
@@ -133,6 +141,11 @@ private:
 	std::function<void(double time_ms)> frame_callback_;
 	std::chrono::steady_clock::time_point next_tick_;
 	std::thread clock_thread_;
+
+	mutable std::mutex view_mutex_;
+	ViewInfo view_info_;
+	std::function<void(const ViewInfo&)> view_listener_;
+	std::function<void(LifecycleEvent)> lifecycle_listener_;
 };
 
 } // namespace null3d::host

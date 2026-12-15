@@ -105,6 +105,23 @@ public:
 	// The active host for callback entries.
 	static Host* Current();
 
+	// A2 view, lifecycle and display hooks (section 3.3 of the platform design).
+	JSValueRef ViewInfoHook(JSContextRef context, JSValueRef* exception);
+	JSValueRef ViewTokenHook(JSContextRef context, JSValueRef* exception);
+	JSValueRef ViewObserveHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef ViewUnsubscribeHook(
+		EventLoop& loop, JSObjectRef function, JSContextRef context);
+	JSValueRef LifecycleHiddenHook(JSContextRef context);
+	JSValueRef LifecycleObserveHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef LifecycleUnsubscribeHook(
+		EventLoop& loop, JSObjectRef function, JSContextRef context);
+	void NotifyViewObservers(const ViewInfo& info);
+	void NotifyLifecycleObservers(LifecycleEvent event);
+
 	// Posts a frame request to the platform frame clock.
 	void RequestPlatformFrame();
 	EventLoop* main_loop() const { return main_loop_.get(); }
@@ -155,6 +172,13 @@ public:
 	size_t job_threads() const;
 
 private:
+	struct ObserverEntry {
+		JSObjectRef handler = nullptr;
+		JSObjectRef unsubscribe = nullptr;
+	};
+	JSValueRef MakeViewInfoValue(
+		JSContextRef context, const ViewInfo& info, JSValueRef* exception);
+	void ClearObservers();
 	bool RunScriptOnMain(
 		const std::string& source, const std::string& filename, std::string* error);
 	void CleanupMainJs();
@@ -190,6 +214,12 @@ private:
 	std::atomic<uint32_t> worker_threads_exited_{0};
 	std::atomic<uint32_t> worker_yields_{0};
 	std::atomic<uint32_t> worker_calls_completed_{0};
+	std::map<uint32_t, ObserverEntry> view_observers_;
+	std::map<uint32_t, ObserverEntry> lifecycle_observers_;
+	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
+	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
+	uint32_t next_observer_id_ = 1;
+	std::atomic<bool> lifecycle_hidden_{false};
 };
 
 } // namespace null3d::host
