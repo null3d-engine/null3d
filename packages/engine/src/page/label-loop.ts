@@ -12,47 +12,21 @@
 // transform is the element's world matrix. The browser then turns it as it turns the scene.
 
 import { type ControlViews, controlLabels, Slot } from '../shared/control';
+import { cameraTransform, LABEL_MIN_MOVE, matrixTransform } from '../shared/label-math';
+import { CAMERA_FLOATS, type LabelRegion, labelSequence, TABLE_3D } from '../shared/labels';
 import {
-	CAMERA_CENTER_X,
-	CAMERA_CENTER_Y,
-	CAMERA_FLOATS,
-	CAMERA_HALF_HEIGHT,
-	CAMERA_ORTHO,
-	CAMERA_SHIFT_X,
-	CAMERA_SHIFT_Y,
-	GENERATION_SHIFT,
-	LABEL_SHOWN,
-	LABEL_STATE,
-	LABEL_WORDS,
-	LABEL_X,
-	LABEL_Y,
-	LABEL3D_STATE,
-	LABEL3D_WORDS,
-	type LabelRegion,
-	labelSequence,
-	PRESENTED_TABLE,
-	presentedCount,
-	presentedCount3d,
-	presentedFrame,
-	presentedTable3d,
-	TABLE_3D,
-} from '../shared/labels';
+	type PresentedLabelFrame,
+	readPresentedLabelFrame,
+	LABEL_RECORD_STATE as STATE,
+	LABEL_RECORD_MATRIX as STATE_MATRIX,
+	LABEL_RECORD_SHOWN as STATE_SHOWN,
+	LABEL_RECORD_X as STATE_X,
+	LABEL_RECORD_Y as STATE_Y,
+} from './label-reader';
 import type { LabelSlots } from './labels';
 
-/** How many times an update reads the labels again when the thread that draws changed them meanwhile. */
-const READ_TRIES = 3;
-/** The smallest move, in CSS pixels, that moves a screen label's element. */
-const MIN_MOVE = 0.5;
-/** The numbers that an update keeps for each binding: its place, shown or not, and its matrix. */
-const STATE = 16;
-const STATE_X = 0;
-const STATE_Y = 1;
-const STATE_SHOWN = 2;
-const STATE_MATRIX = 3;
 /** The camera record that the containers show, then the canvas size they were made for. */
 const CAMERA_STATE = CAMERA_FLOATS + 2;
-/** The smallest number of a matrix that counts as zero, so a turn of the camera writes no noise. */
-const EPSILON = 1e-10;
 
 /** The bound elements, and the loop that moves them. */
 export class LabelLoop {
@@ -88,6 +62,7 @@ export class LabelLoop {
 	private changed = false;
 	/** @internal The frame whose labels the elements show, for tests. */
 	frame = 0;
+	private readonly readStamp: PresentedLabelFrame = { sequence: 0, frame: 0 };
 	private looping = false;
 	/** One update, for a binding made while the page draws. */
 	private readonly once = (): void => this.update();
@@ -185,42 +160,23 @@ export class LabelLoop {
 	 * elements stay as they are until the next update.
 	 */
 	private read(region: LabelRegion, count: number, width: number, height: number): number {
-		const { ints, floats } = region;
-		const { slots, generations, tables, next } = this;
-		for (let attempt = 0; attempt < READ_TRIES; attempt++) {
-			const sequence = labelSequence(region);
-			if ((sequence & 1) !== 0) continue;
-			const labels = presentedCount(region);
-			const labels3d = presentedCount3d(region);
-			const table3d = presentedTable3d(region);
-			const frame = presentedFrame(region);
-			for (let i = 0; i < count; i++) {
-				const slot = slots[i] as number;
-				const n = i * STATE;
-				if (tables[i] === TABLE_3D) {
-					const at = table3d + slot * LABEL3D_WORDS;
-					const state = slot >= 0 && slot < labels3d ? (ints[at + LABEL3D_STATE] as number) : 0;
-					const shown =
-						(state & LABEL_SHOWN) !== 0 && state >>> GENERATION_SHIFT === generations[i];
-					next[n + STATE_SHOWN] = shown ? 1 : 0;
-					if (!shown) continue;
-					for (let k = 0; k < 12; k++) next[n + STATE_MATRIX + k] = floats[at + k] as number;
-					continue;
-				}
-				const at = PRESENTED_TABLE + slot * LABEL_WORDS;
-				const state = slot >= 0 && slot < labels ? (ints[at + LABEL_STATE] as number) : 0;
-				const shown = (state & LABEL_SHOWN) !== 0 && state >>> GENERATION_SHIFT === generations[i];
-				next[n + STATE_SHOWN] = shown ? 1 : 0;
-				if (!shown) continue;
-				next[n + STATE_X] = (((floats[at + LABEL_X] as number) + 1) / 2) * width;
-				next[n + STATE_Y] = ((1 - (floats[at + LABEL_Y] as number)) / 2) * height;
-			}
-			if (this.three > 0) this.cameraNext.set(region.presentedCamera);
-			if (labelSequence(region) !== sequence) continue;
-			this.frame = frame;
-			return sequence;
-		}
-		return -1;
+		if (
+			!readPresentedLabelFrame(
+				region,
+				this.tables,
+				this.slots,
+				this.generations,
+				count,
+				this.next,
+				this.three > 0 ? this.cameraNext : undefined,
+				width,
+				height,
+				this.readStamp,
+			)
+		)
+			return -1;
+		this.frame = this.readStamp.frame;
+		return this.readStamp.sequence;
 	}
 
 	/** Moves the containers to the camera that the update read, when it or the canvas changed. */
@@ -266,8 +222,8 @@ export class LabelLoop {
 			const x = next[n + STATE_X] as number;
 			const y = next[n + STATE_Y] as number;
 			if (
-				Math.abs(x - (applied[n + STATE_X] as number)) < MIN_MOVE &&
-				Math.abs(y - (applied[n + STATE_Y] as number)) < MIN_MOVE
+				Math.abs(x - (applied[n + STATE_X] as number)) < LABEL_MIN_MOVE &&
+				Math.abs(y - (applied[n + STATE_Y] as number)) < LABEL_MIN_MOVE
 			)
 				continue;
 			applied[n + STATE_X] = x;
@@ -374,76 +330,4 @@ function fill(style: CSSStyleDeclaration): void {
 	style.top = '0';
 	style.width = '100%';
 	style.height = '100%';
-}
-
-/**
- * The transform of a 3D label's element, from the twelve numbers of its world matrix. The page's y
- * axis runs down the screen, so the element's own y axis is turned over, as three.js's
- * `CSS3DRenderer` turns it.
- *
- * @internal
- */
-export function matrixTransform(m: ArrayLike<number>, at: number): string {
-	return (
-		'translate(-50%,-50%) matrix3d(' +
-		`${number(m[at] as number)},${number(m[at + 4] as number)},${number(m[at + 8] as number)},0,` +
-		`${number(-(m[at + 1] as number))},${number(-(m[at + 5] as number))},${number(-(m[at + 9] as number))},0,` +
-		`${number(m[at + 2] as number)},${number(m[at + 6] as number)},${number(m[at + 10] as number)},0,` +
-		`${number(m[at + 3] as number)},${number(m[at + 7] as number)},${number(m[at + 11] as number)},1)`
-	);
-}
-
-/**
- * The transform of a container that holds 3D labels, from the presented frame's camera and the
- * canvas's CSS size: the camera's perspective, turn and place, then the canvas's center.
- *
- * @internal
- */
-export function cameraTransform(camera: ArrayLike<number>, width: number, height: number): string {
-	const halfHeight = camera[CAMERA_HALF_HEIGHT] as number;
-	// No camera has reached the page yet, so no element shows.
-	if (!(halfHeight > 0)) return '';
-	const focal = height / 2 / halfHeight;
-	const px = camera[9] as number;
-	const py = camera[10] as number;
-	const pz = camera[11] as number;
-	const tx = -(
-		(camera[0] as number) * px +
-		(camera[1] as number) * py +
-		(camera[2] as number) * pz
-	);
-	const ty = -(
-		(camera[3] as number) * px +
-		(camera[4] as number) * py +
-		(camera[5] as number) * pz
-	);
-	const tz = -(
-		(camera[6] as number) * px +
-		(camera[7] as number) * py +
-		(camera[8] as number) * pz
-	);
-	const matrix =
-		'matrix3d(' +
-		`${number(camera[0] as number)},${number(-(camera[3] as number))},${number(camera[6] as number)},0,` +
-		`${number(camera[1] as number)},${number(-(camera[4] as number))},${number(camera[7] as number)},0,` +
-		`${number(camera[2] as number)},${number(-(camera[5] as number))},${number(camera[8] as number)},0,` +
-		`${number(tx)},${number(-ty)},${number(tz)},1)`;
-	const lens =
-		camera[CAMERA_ORTHO] !== 0
-			? `scale(${number(focal)}) translate(${number(-(camera[CAMERA_CENTER_X] as number))}px,${number(
-					camera[CAMERA_CENTER_Y] as number,
-				)}px) `
-			: `perspective(${number(focal)}px) translateZ(${number(focal)}px) `;
-	// A lens shift moves the whole image after the projection, left and down for a view shifted
-	// right and up.
-	const shiftX = (camera[CAMERA_SHIFT_X] as number) * width;
-	const shiftY = (camera[CAMERA_SHIFT_Y] as number) * height;
-	const shift =
-		shiftX === 0 && shiftY === 0 ? '' : `translate(${number(-shiftX)}px,${number(shiftY)}px) `;
-	return `${shift}${lens}${matrix} translate(${number(width / 2)}px,${number(height / 2)}px)`;
-}
-
-/** A number as CSS takes it, with the noise of a turn that did not move it set to zero. */
-function number(value: number): string {
-	return `${Math.abs(value) < EPSILON ? 0 : value}`;
 }

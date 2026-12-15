@@ -2,25 +2,12 @@
 // validated strictly before crossing or delivery. Label bindings and full-state snapshots use
 // their own hooks; without the hook group the service keeps its explicit defaults.
 
+import { validateLabelSnapshot } from '../../shared/label-snapshot.ts';
 import { nativeHostHooks } from '../native-hooks.ts';
 import type { HostLabelBindingChange, HostUi, HostUiStats, NativeUiHooks } from '../types.ts';
 import { parseStrictJson, validateMessageName } from './strict-json.ts';
 
-const MAGIC = [0x4e, 0x33, 0x4c, 0x42]; // "N3LB"
-const HEADER_BYTES = 32;
-const RECORD_BYTES = 64;
-const MAX_LABEL_BINDINGS = 1024;
-
-function emptyStats(): {
-	messageErrors: number;
-	messageDroppedPreStart: number;
-	labelBindingsStale: number;
-	labelBindingsEarlyDropped: number;
-	labelSnapshotsDropped: number;
-	labelSnapshotsStale: number;
-	labelMalformed: number;
-	labelCrossingHidden: number;
-} {
+function emptyStats() {
 	return {
 		messageErrors: 0,
 		messageDroppedPreStart: 0,
@@ -31,87 +18,6 @@ function emptyStats(): {
 		labelMalformed: 0,
 		labelCrossingHidden: 0,
 	};
-}
-
-function allZero(view: DataView, start: number, end: number): boolean {
-	for (let offset = start; offset < end; offset++) if (view.getUint8(offset) !== 0) return false;
-	return true;
-}
-
-function finiteFloat(view: DataView, offset: number): boolean {
-	return Number.isFinite(view.getFloat32(offset, true));
-}
-
-function validateSnapshot(snapshot: ArrayBuffer): {
-	readonly viewToken: number;
-	readonly bindingEpoch: number;
-	readonly presentedFrame: number;
-	readonly recordCount: number;
-} {
-	if (!(snapshot instanceof ArrayBuffer))
-		throw new TypeError('a label snapshot must be an ArrayBuffer.');
-	if (snapshot.byteLength < HEADER_BYTES)
-		throw new RangeError(`a label snapshot needs a ${HEADER_BYTES}-byte header.`);
-	const view = new DataView(snapshot);
-	for (let i = 0; i < MAGIC.length; i++)
-		if (view.getUint8(i) !== MAGIC[i])
-			throw new RangeError('the label snapshot magic is not N3LB.');
-	const version = view.getUint16(4, true);
-	if (version !== 1) throw new RangeError(`unsupported label snapshot version ${version}.`);
-	const flags = view.getUint16(6, true);
-	if (flags !== 0) throw new RangeError('label snapshot header flags must be zero.');
-	const viewToken = view.getUint32(8, true);
-	const bindingEpoch = view.getUint32(12, true);
-	const presentedFrame = view.getUint32(16, true);
-	const recordCount = view.getUint32(20, true);
-	const recordBytes = view.getUint32(24, true);
-	const reserved = view.getUint32(28, true);
-	if (recordBytes !== RECORD_BYTES)
-		throw new RangeError(`label snapshot records must be ${RECORD_BYTES} bytes.`);
-	if (reserved !== 0) throw new RangeError('label snapshot header reserved field must be zero.');
-	if (recordCount > MAX_LABEL_BINDINGS)
-		throw new RangeError(`label snapshot has more than ${MAX_LABEL_BINDINGS} records.`);
-	if (snapshot.byteLength !== HEADER_BYTES + recordCount * RECORD_BYTES)
-		throw new RangeError('label snapshot byte length does not match its record count.');
-	const handles = new Set<number>();
-	for (let i = 0; i < recordCount; i++) {
-		const base = HEADER_BYTES + i * RECORD_BYTES;
-		const handle = view.getUint32(base, true);
-		if (handle === 0) throw new RangeError(`label record ${i} has handle 0.`);
-		if (handles.has(handle)) throw new RangeError(`label record ${i} repeats handle ${handle}.`);
-		handles.add(handle);
-		const kind = view.getUint8(base + 4);
-		const recordFlags = view.getUint8(base + 5);
-		if (view.getUint16(base + 6, true) !== 0)
-			throw new RangeError(`label record ${i} reserved field must be zero.`);
-		if (kind !== 0 && kind !== 1 && kind !== 2)
-			throw new RangeError(`label record ${i} has unknown kind ${kind}.`);
-		if ((recordFlags & ~0x03) !== 0)
-			throw new RangeError(`label record ${i} has invalid flags ${recordFlags}.`);
-		if (kind === 0) {
-			if (recordFlags !== 0) throw new RangeError(`hidden label record ${i} must have zero flags.`);
-			if (!allZero(view, base + 8, base + RECORD_BYTES))
-				throw new RangeError(`hidden label record ${i} must have zero payload.`);
-			continue;
-		}
-		if (kind === 1) {
-			if ((recordFlags & 0x02) !== 0)
-				throw new RangeError(`screen label record ${i} must not set matrix valid.`);
-			if (!finiteFloat(view, base + 8) || !finiteFloat(view, base + 12))
-				throw new RangeError(`screen label record ${i} has a non-finite position.`);
-			if (!allZero(view, base + 16, base + RECORD_BYTES))
-				throw new RangeError(`screen label record ${i} has non-zero padding.`);
-			continue;
-		}
-		if ((recordFlags & 0x02) === 0)
-			throw new RangeError(`3D label record ${i} must set matrix valid.`);
-		for (let k = 0; k < 9; k++)
-			if (!finiteFloat(view, base + 8 + k * 4))
-				throw new RangeError(`3D label record ${i} has a non-finite matrix.`);
-		if (!allZero(view, base + 44, base + RECORD_BYTES))
-			throw new RangeError(`3D label record ${i} has non-zero padding.`);
-	}
-	return { viewToken, bindingEpoch, presentedFrame, recordCount };
 }
 
 function validateBindingChange(change: HostLabelBindingChange): boolean {
@@ -129,8 +35,15 @@ function finiteCounter(value: unknown): number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
 }
 
+/** The native UI service, with the page-side counters that its own adapters add to. */
+export interface NativeUiService extends HostUi {
+	recordMessageError(): void;
+	recordDroppedPreStart(count?: number): void;
+	recordLabelBindingsStale(): void;
+}
+
 /** Makes the native UI service over the native UI hooks. */
-export function createNativeUiService(): HostUi {
+export function createNativeUiService(): NativeUiService {
 	const own = emptyStats();
 	const logged = new Set<string>();
 	const logOnce = (key: string, message: string): void => {
@@ -146,6 +59,15 @@ export function createNativeUiService(): HostUi {
 		return hooks;
 	};
 	return {
+		recordMessageError(): void {
+			own.messageErrors++;
+		},
+		recordDroppedPreStart(count = 1): void {
+			if (Number.isFinite(count) && count > 0) own.messageDroppedPreStart += Math.trunc(count);
+		},
+		recordLabelBindingsStale(): void {
+			own.labelBindingsStale++;
+		},
 		sendMessage(name: string, json: string): void {
 			try {
 				validateMessageName(name);
@@ -198,7 +120,7 @@ export function createNativeUiService(): HostUi {
 		},
 		sendLabelFrame(snapshot: ArrayBuffer): void {
 			try {
-				validateSnapshot(snapshot);
+				validateLabelSnapshot(snapshot);
 			} catch (error) {
 				own.labelMalformed++;
 				logOnce('frame', `null3D: rejected a malformed label snapshot: ${String(error)}`);
