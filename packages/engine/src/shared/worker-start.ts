@@ -14,7 +14,9 @@
 
 import type { EngineError } from '../errors/engine-error';
 import { createBlob, createObjectUrl, revokeObjectUrl } from '../host/services/blob';
+import { workerErrorEvent } from '../host/services/messaging';
 import { url as hostUrl, locationHref } from '../host/services/url';
+import { withWorkerConstructor, workerConstructor } from '../host/services/workers';
 import { isCrossOrigin, type Violation, violationFor, watchPolicy } from './policy';
 import type { WasmError } from './wasm';
 
@@ -155,7 +157,7 @@ function bootstrappingWorker(Native: typeof Worker): typeof Worker {
 		let started = false;
 		const made = new WeakSet<Event>();
 		const fail = (failure: EngineError) => {
-			const event = new ErrorEvent('error', { message: failure.message, error: failure });
+			const event = workerErrorEvent(failure.message, failure);
 			made.add(event);
 			worker.dispatchEvent(event);
 		};
@@ -186,7 +188,6 @@ function bootstrappingWorker(Native: typeof Worker): typeof Worker {
  * ahead. Undefined when `start` throws.
  */
 export function workerScriptOf(start: () => Worker): URL | undefined {
-	const Native = globalThis.Worker;
 	let script: URL | undefined;
 	// A plain constructor, as `new` refuses an arrow function. It returns an object, which `new` gives
 	// back in place of the stand-in's own.
@@ -194,13 +195,10 @@ export function workerScriptOf(start: () => Worker): URL | undefined {
 		script = scriptUrl(address);
 		return {} as Worker;
 	}
-	globalThis.Worker = NotingWorker as unknown as typeof Worker;
 	try {
-		start();
+		withWorkerConstructor(NotingWorker as unknown as typeof Worker, start);
 	} catch {
 		script = undefined;
-	} finally {
-		globalThis.Worker = Native;
 	}
 	return script;
 }
@@ -213,16 +211,14 @@ export function workerScriptOf(start: () => Worker): URL | undefined {
  * over its error maker, so this module imports no engine module that a start file would share.
  */
 export function spawnWorker(start: () => Worker, error: WasmError): Worker {
-	const Native = globalThis.Worker;
+	const Native = workerConstructor();
 	// The stand-in wraps the worker class that the thread holds now, so each start reaches the class
 	// of its own time. A thread can change its `Worker` between starts, such as a library that
 	// replaces it or a test that installs a stand-in.
-	globalThis.Worker = bootstrappingWorker(Native);
 	errorOfCall = error;
 	try {
-		return start();
+		return withWorkerConstructor(bootstrappingWorker(Native), start);
 	} finally {
-		globalThis.Worker = Native;
 		errorOfCall = undefined;
 	}
 }

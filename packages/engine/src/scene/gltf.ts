@@ -36,6 +36,7 @@ import {
 } from '../generated/core';
 import { dracoDecoderUrl, meshoptDecoderUrl } from '../host/services/assets';
 import { logWarn } from '../host/services/log';
+import { createMessageChannel, workerPostMessage } from '../host/services/messaging';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
 import { moduleForWorker } from '../host/services/worker-wasm';
@@ -256,13 +257,13 @@ class Parser {
 			// A worker thread whose page owns the helper workers: ask the page for the port to the
 			// worker that it starts and ends.
 			const ask = { type: 'gltf-worker' } satisfies WorkerReply;
-			self.postMessage(ask);
+			workerPostMessage(ask);
 			return;
 		}
 		const worker = spawnWorker(() => gltfWorker(), error);
 		this.worker = worker;
 		watchWorkerError(worker, (message) => this.stop(message || 'its script did not load'));
-		const channel = new MessageChannel();
+		const channel = createMessageChannel();
 		worker.postMessage({ type: 'gltf-port', port: channel.port1 }, [channel.port1]);
 		this.adopt(channel.port2);
 	}

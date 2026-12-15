@@ -2,12 +2,6 @@
 	"examples/lib/stage.ts": {
 		"structuredClone": 1
 	},
-	"packages/engine/src/gpu/effect-join.ts": {
-		"BroadcastChannel": 2
-	},
-	"packages/engine/src/gpu/webgl2/call-timing.ts": {
-		"BroadcastChannel": 1
-	},
 	"packages/engine/src/page/canvas-watch.ts": {
 		"document": 3,
 		"getComputedStyle": 1,
@@ -21,7 +15,6 @@
 		"FileReader": 1,
 		"import.meta.url": 2,
 		"location": 1,
-		"MessageChannel": 2,
 		"removeEventListener": 4,
 		"URL": 3
 	},
@@ -55,42 +48,9 @@
 		"FileSystemFileHandle": 1,
 		"navigator.storage": 1
 	},
-	"packages/engine/src/scene/gltf.ts": {
-		"MessageChannel": 1,
-		"postMessage": 1
-	},
-	"packages/engine/src/scene/panorama.ts": {
-		"MessageChannel": 1,
-		"postMessage": 1
-	},
 	"packages/engine/src/shared/policy.ts": {
 		"addEventListener": 2,
 		"origin": 1
-	},
-	"packages/engine/src/shared/tasks.ts": {
-		"postMessage": 1
-	},
-	"packages/engine/src/shared/worker-start.ts": {
-		"ErrorEvent": 1,
-		"Worker": 6
-	},
-	"packages/engine/src/workers/gltf-worker.ts": {
-		"onmessage": 1
-	},
-	"packages/engine/src/workers/panorama-worker.ts": {
-		"onmessage": 1
-	},
-	"packages/engine/src/workers/probe-worker.ts": {
-		"onmessage": 2,
-		"postMessage": 1
-	},
-	"packages/engine/src/workers/protocol.ts": {
-		"onmessage": 1,
-		"postMessage": 1
-	},
-	"packages/engine/src/workers/task-worker.ts": {
-		"onmessage": 1,
-		"self": 1
 	},
 	"packages/splats/src/spz-write.ts": {
 		"Blob": 1,

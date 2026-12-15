@@ -29,6 +29,7 @@ import {
 } from '../host/services/device';
 import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
 import { logError, logWarn } from '../host/services/log';
+import { createMessageChannel } from '../host/services/messaging';
 import { createAbortController, fetch as hostFetch } from '../host/services/network';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
 import { sketchWorker as createSketchWorker } from '../host/services/sketch-worker';
@@ -2901,7 +2902,7 @@ async function startEngine(
 			return;
 		}
 		remember(worker);
-		const channel = new MessageChannel();
+		const channel = createMessageChannel();
 		worker.postMessage({ type: portType, port: channel.port1 }, [channel.port1]);
 		sketch.send(
 			{ type: portType, port: channel.port2 } as Extract<
@@ -3299,7 +3300,7 @@ async function startEngine(
 	 */
 	const channels: MessageChannel[] = [];
 	const channel = () => {
-		const made = new MessageChannel();
+		const made = createMessageChannel();
 		channels.push(made);
 		return made;
 	};

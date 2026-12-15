@@ -4,6 +4,7 @@
 // their arrays rather than copying them. A file that the readers refuse comes back as the reason,
 // so no load waits for an answer that does not come.
 
+import { setWorkerMessageHandler } from '../host/services/messaging';
 import { type PanoramaFile, readPanorama } from '../scene/panorama-files';
 
 /** A file to read, into a panorama at most `maxSide` texels on each side. */
@@ -37,9 +38,9 @@ async function handle(event: MessageEvent<PanoramaRequest>): Promise<void> {
 
 // The page delivers the port before it sends any request, and the global keeps that message until
 // this script runs.
-self.onmessage = (event: MessageEvent<{ type?: string; port?: MessagePort }>) => {
+setWorkerMessageHandler((event: MessageEvent<{ type?: string; port?: MessagePort }>) => {
 	const data = event.data;
 	if (data.type !== 'panorama-port' || !data.port) return;
 	port = data.port;
 	port.onmessage = handle as (event: MessageEvent<unknown>) => void;
-};
+});
