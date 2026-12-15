@@ -2,11 +2,11 @@
 // name the directive that blocked it. A browser reports a blocked request only through an event,
 // never through the failure itself, and it may send the event a moment after the failure.
 
-/** A request that the page's policy blocked. */
 import { addPageListener } from '../host/services/dom';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import { pageOrigin } from '../host/services/url';
 
+/** A request that the page's policy blocked. */
 export interface Violation {
 	/** The directive that blocked it, such as `worker-src` or `connect-src`. */
 	directive: string;
