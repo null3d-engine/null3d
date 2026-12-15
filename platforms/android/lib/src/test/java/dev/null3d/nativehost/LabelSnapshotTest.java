@@ -72,6 +72,25 @@ public final class LabelSnapshotTest {
     }
 
     @Test
+    public void reusesReaderStorageAcrossFrames() throws IOException {
+        final byte[] bytes = fixture();
+        final LabelSnapshot.Reader reader = new LabelSnapshot.Reader();
+        reader.parse(bytes);
+        assertEquals(7, reader.viewToken);
+        assertEquals(42, reader.bindingEpoch);
+        assertEquals(1234, reader.presentedFrame);
+        assertEquals(4, reader.recordCount);
+        assertEquals(256, reader.handles[0]);
+        assertEquals(LabelSnapshot.KIND_HIDDEN, reader.kinds[0] & 0xff);
+        assertEquals(259, reader.handles[3]);
+        assertEquals(LabelSnapshot.KIND_3D, reader.kinds[3] & 0xff);
+        assertEquals(0.125f, reader.matrices[3 * 9 + 3], 0f);
+        reader.parse(bytes);
+        assertEquals(4, reader.recordCount);
+        assertEquals(0.75f, reader.matrices[3 * 9], 0f);
+    }
+
+    @Test
     public void rejectsMalformedHeadersAndBounds() throws IOException {
         final byte[] bytes = fixture();
         expectRejected(new byte[31], "32-byte header");

@@ -12,6 +12,7 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
+import dev.null3d.nativehost.LabelBenchmarkAccess;
 import dev.null3d.nativehost.LabelSnapshot;
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
@@ -19,8 +20,6 @@ import dev.null3d.nativehost.StrictJson;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,7 +45,6 @@ public final class LabelBenchmarkActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<View> views = new ArrayList<>();
     private final List<Null3dSceneView.LabelBinding> bindings = new ArrayList<>();
-    private final Object[] applyArgs = new Object[1];
     private Null3dSceneView scene;
     private NativeHost host;
     private ViewTreeObserver.OnGlobalLayoutListener layoutListener;
@@ -72,9 +70,9 @@ public final class LabelBenchmarkActivity extends Activity {
     private int lastJavaCoalesceFrame;
     private long javaCoalesceStartNs;
     private long javaCoalesceEndNs;
-    private Method applyMethod;
-    private Field lastAppliedFrameField;
-    private LabelSnapshot.Snapshot parseSink;
+    private final LabelSnapshot.Reader templateReader = new LabelSnapshot.Reader();
+    private final LabelSnapshot.Reader parseReader = new LabelSnapshot.Reader();
+    private final LabelSnapshot.Reader applyReader = new LabelSnapshot.Reader();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -164,13 +162,7 @@ public final class LabelBenchmarkActivity extends Activity {
             check(error == null, "benchmark script failed: " + error);
             layoutListener = () -> layoutCount++;
             scene.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
-            lastAppliedFrameField =
-                    Null3dSceneView.class.getDeclaredField("lastAppliedFrame");
-            lastAppliedFrameField.setAccessible(true);
-            applyMethod =
-                    Null3dSceneView.class.getDeclaredMethod(
-                            "applyLabelSnapshot", LabelSnapshot.Snapshot.class);
-            applyMethod.setAccessible(true);
+
             main.postDelayed(() -> run(() -> startCount(0)), 100);
         } catch (Throwable failure) {
             fail("benchmark setup: " + Log.getStackTraceString(failure));
@@ -430,14 +422,14 @@ public final class LabelBenchmarkActivity extends Activity {
     }
 
     private void onTemplate(boolean depth) {
-        final LabelSnapshot.Snapshot parsed = LabelSnapshot.parse(templateBytes);
+        templateReader.parse(templateBytes);
         check(
-                parsed.header.recordCount == currentCount,
-                "template record count " + parsed.header.recordCount + " != " + currentCount);
-        templateToken = parsed.header.viewToken;
-        templateEpoch = parsed.header.bindingEpoch;
-        templateFrame = parsed.header.presentedFrame;
-        templateRecords = parsed.header.recordCount;
+                templateReader.recordCount == currentCount,
+                "template record count " + templateReader.recordCount + " != " + currentCount);
+        templateToken = templateReader.viewToken;
+        templateEpoch = templateReader.bindingEpoch;
+        templateFrame = templateReader.presentedFrame;
+        templateRecords = templateReader.recordCount;
         final int validateIterations = currentCount >= 256 ? 200 : 1000;
         runJs("__labelBench.validateBatch(" + validateIterations + ")", "bench-validate");
         NativeHost.setLabelFrameTimingEnabled(true);
@@ -470,12 +462,7 @@ public final class LabelBenchmarkActivity extends Activity {
     }
 
     private void verifyJavaCoalesce(boolean depth) {
-        final int applied;
-        try {
-            applied = lastAppliedFrameField.getInt(scene);
-        } catch (ReflectiveOperationException error) {
-            throw new IllegalStateException("cannot read last applied label frame", error);
-        }
+        final int applied = LabelBenchmarkAccess.lastAppliedFrame(scene);
         check(
                 applied == lastJavaCoalesceFrame,
                 "coalesced Java frames applied frame " + applied + " not " + lastJavaCoalesceFrame);
@@ -506,12 +493,12 @@ public final class LabelBenchmarkActivity extends Activity {
 
     private void runJavaApplyBenchmarks(boolean depth) {
         final int parseIterations = currentCount >= 256 ? 100 : (currentCount >= 100 ? 300 : 1000);
-        for (int i = 0; i < 5; i++) parseSink = LabelSnapshot.parse(templateBytes);
+        for (int i = 0; i < 5; i++) parseReader.parse(templateBytes);
         final long[] parseSamples = new long[parseIterations];
         final int allocBeforeParse = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
         for (int i = 0; i < parseIterations; i++) {
             final long start = System.nanoTime();
-            parseSink = LabelSnapshot.parse(templateBytes);
+            parseReader.parse(templateBytes);
             parseSamples[i] = System.nanoTime() - start;
         }
         final int allocAfterParse = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
@@ -542,30 +529,24 @@ public final class LabelBenchmarkActivity extends Activity {
         final int baseFrame = lastJavaCoalesceFrame + 1000;
         final byte[] work = new byte[templateBytes.length];
         final long[] applySamples = new long[applyIterations];
-        long applyAllocTotal = 0;
         boolean layoutRequested = false;
+        final int allocBeforeApply = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
         for (int iter = 0; iter < applyIterations; iter++) {
             System.arraycopy(templateBytes, 0, work, 0, templateBytes.length);
             patchFrame(work, baseFrame + iter);
             rotateRecords(templateBytes, work, threeDs, iter + 1);
             rotateRecords(templateBytes, work, screens, iter + 1);
-            final LabelSnapshot.Snapshot snapshot = LabelSnapshot.parse(work);
-            applyArgs[0] = snapshot;
-            final int allocBefore = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
+            applyReader.parse(work);
             final long start = System.nanoTime();
-            try {
-                applyMethod.invoke(scene, applyArgs);
-            } catch (ReflectiveOperationException error) {
-                throw new IllegalStateException("cannot invoke the label apply method", error);
-            }
-            final long end = System.nanoTime();
-            final int allocAfter = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
-            applyAllocTotal += allocAfter - allocBefore;
-            applySamples[iter] = end - start;
+            LabelBenchmarkAccess.applyParsedLabelSnapshot(scene, applyReader);
+            applySamples[iter] = System.nanoTime() - start;
             if (scene.isLayoutRequested()) layoutRequested = true;
         }
+        final int allocAfterApply = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
         final double applyAllocPerFrame =
-                allocCountingAvailable ? (double) applyAllocTotal / applyIterations : -1;
+                allocCountingAvailable
+                        ? (double) (allocAfterApply - allocBeforeApply) / applyIterations
+                        : -1;
         logTimingStats(
                 depth ? "apply-depth" : "apply",
                 "apply",

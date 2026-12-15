@@ -19,10 +19,25 @@ public final class LabelTransform {
     /** The translation that centers a view of the given pixel size at a scene CSS point. */
     public static float[] screenTranslation(
             float xCss, float yCss, float density, int widthPx, int heightPx) {
+        final float[] out = new float[2];
+        screenTranslation(xCss, yCss, density, widthPx, heightPx, out);
+        return out;
+    }
+
+    /** Writes the screen translation into a caller-owned two-element array. */
+    public static void screenTranslation(
+            float xCss,
+            float yCss,
+            float density,
+            int widthPx,
+            int heightPx,
+            float[] out) {
+        if (out == null || out.length < 2) {
+            throw new IllegalArgumentException("two outputs are required");
+        }
         final float safeDensity = density > 0f && Float.isFinite(density) ? density : 1f;
-        return new float[] {
-            xCss * safeDensity - widthPx / 2f, yCss * safeDensity - heightPx / 2f
-        };
+        out[0] = xCss * safeDensity - widthPx / 2f;
+        out[1] = yCss * safeDensity - heightPx / 2f;
     }
 
     /**
@@ -32,17 +47,26 @@ public final class LabelTransform {
     public static boolean crossesBehind(
             float[] h, float widthCss, float heightCss) {
         if (h == null || h.length != 9) throw new IllegalArgumentException("a 3x3 matrix is required");
-        final float halfW = widthCss / 2f;
-        final float halfH = heightCss / 2f;
-        if (behind(h, 0f, 0f)) return true;
-        return behind(h, -halfW, -halfH)
-                || behind(h, halfW, -halfH)
-                || behind(h, -halfW, halfH)
-                || behind(h, halfW, halfH);
+        return crossesBehind(h, 0, widthCss, heightCss);
     }
 
-    private static boolean behind(float[] h, float dx, float dy) {
-        return h[6] * dx + h[7] * dy + h[8] <= PLANE_EPSILON;
+    /** Like {@link #crossesBehind(float[], float, float)} for one matrix inside a flat array. */
+    public static boolean crossesBehind(
+            float[] h, int offset, float widthCss, float heightCss) {
+        if (h == null || offset < 0 || offset + 9 > h.length) {
+            throw new IllegalArgumentException("a 3x3 matrix is required");
+        }
+        final float halfW = widthCss / 2f;
+        final float halfH = heightCss / 2f;
+        if (behind(h, offset, 0f, 0f)) return true;
+        return behind(h, offset, -halfW, -halfH)
+                || behind(h, offset, halfW, -halfH)
+                || behind(h, offset, -halfW, halfH)
+                || behind(h, offset, halfW, halfH);
+    }
+
+    private static boolean behind(float[] h, int offset, float dx, float dy) {
+        return h[offset + 6] * dx + h[offset + 7] * dy + h[offset + 8] <= PLANE_EPSILON;
     }
 
     /**
@@ -53,31 +77,53 @@ public final class LabelTransform {
     public static float[] pixelHomography(
             float[] h, int widthPx, int heightPx, float density) {
         if (h == null || h.length != 9) throw new IllegalArgumentException("a 3x3 matrix is required");
-        if (!(density > 0f) || !Float.isFinite(density)) return null;
-        for (int i = 0; i < 9; i++) if (!Float.isFinite(h[i])) return null;
+        final float[] out = new float[9];
+        if (!pixelHomography(h, 0, widthPx, heightPx, density, out)) return null;
+        return out;
+    }
+
+    /**
+     * Writes the pixel homography for one matrix inside a flat array into a caller-owned
+     * nine-element array. Returns false for an invalid matrix or density.
+     */
+    public static boolean pixelHomography(
+            float[] h,
+            int offset,
+            int widthPx,
+            int heightPx,
+            float density,
+            float[] out) {
+        if (h == null || offset < 0 || offset + 9 > h.length) {
+            throw new IllegalArgumentException("a 3x3 matrix is required");
+        }
+        if (out == null || out.length < 9) {
+            throw new IllegalArgumentException("nine outputs are required");
+        }
+        if (!(density > 0f) || !Float.isFinite(density)) return false;
+        for (int i = 0; i < 9; i++) {
+            if (!Float.isFinite(h[offset + i])) return false;
+        }
         final float halfW = widthPx / 2f;
         final float halfH = heightPx / 2f;
-        final float h0 = h[0];
-        final float h1 = h[1];
-        final float h2 = h[2];
-        final float h3 = h[3];
-        final float h4 = h[4];
-        final float h5 = h[5];
-        final float h6 = h[6];
-        final float h7 = h[7];
-        final float h8 = h[8];
-        final float out0 = h0;
-        final float out1 = h1;
-        final float out2 = density * h2 - h0 * halfW - h1 * halfH;
-        final float out3 = h3;
-        final float out4 = h4;
-        final float out5 = density * h5 - h3 * halfW - h4 * halfH;
-        final float out6 = h6 / density;
-        final float out7 = h7 / density;
-        final float out8 = h8 - (h6 * halfW + h7 * halfH) / density;
-        return new float[] {
-            out0, out1, out2, out3, out4, out5, out6, out7, out8
-        };
+        final float h0 = h[offset];
+        final float h1 = h[offset + 1];
+        final float h2 = h[offset + 2];
+        final float h3 = h[offset + 3];
+        final float h4 = h[offset + 4];
+        final float h5 = h[offset + 5];
+        final float h6 = h[offset + 6];
+        final float h7 = h[offset + 7];
+        final float h8 = h[offset + 8];
+        out[0] = h0;
+        out[1] = h1;
+        out[2] = density * h2 - h0 * halfW - h1 * halfH;
+        out[3] = h3;
+        out[4] = h4;
+        out[5] = density * h5 - h3 * halfW - h4 * halfH;
+        out[6] = h6 / density;
+        out[7] = h7 / density;
+        out[8] = h8 - (h6 * halfW + h7 * halfH) / density;
+        return true;
     }
     /**
      * Orders 3D labels so nearer labels get higher Z ranks. Orthographic projections give every

@@ -156,9 +156,10 @@ for (;;) {
 						'__null3dHost.ui.sendLabelFrame on a view-token-0 copy of the captured buffer; covers JS-to-C++ copy, header validation and pending-frame coalescing.',
 					jniCopy:
 						'NewByteArray + SetByteArrayRegion in PostLabelFrameOnJava; jniCall is CallVoidMethod into Null3dSceneView.onLabelFrame.',
-					androidParse: 'LabelSnapshot.parse on presenter-generated template bytes.',
+					androidParse:
+						'LabelSnapshot.Reader.parse into reused arrays on presenter-generated template bytes.',
 					androidApply:
-						'Null3dSceneView.applyLabelSnapshot via a cached reflective Method with a reused argument array; records are rotated among same-kind records before each apply. Timings include reflection call overhead (visible in the 0-record baseline).',
+						'Null3dSceneView.applyParsedLabelSnapshot through the live app package bridge with a reused Reader and preallocated matrices and sort buffers; records are rotated among same-kind records before each apply. No reflection or method handles are called per frame.',
 					unchanged:
 						'presenter.update() on the same presented frame; sentDelta, droppedDelta and JNI deliveries must stay 0. threadAllocDelta is Debug.getThreadAllocCount on the UI thread; PSS, native heap and ART GC count are also recorded.',
 					coalesce:
@@ -167,8 +168,8 @@ for (;;) {
 						'1024 3D labels across changed depths; layoutChanges comes from a global layout listener, and allVisible, uniqueRanks and ranksChanged come from the views after the frames.',
 					limits: [
 						'The allocation counter is calibrated on the UI thread and reports Java heap allocations only; the ART runtime counters are process-wide.',
+						'Java UI-thread parse and apply report zero allocations per frame. The JNI frame copy in PostLabelFrameOnJava still creates one byte[] per changed frame; this is the on-change snapshot copy and is absent on unchanged frames.',
 						'JSC does not expose a JS heap allocation counter through the host API. The unchanged path is checked through zero sends, zero JNI deliveries, zero Java UI-thread allocations, stable timing, PSS and native heap; JSC allocation itself is not counted.',
-						'Changed-frame Android parse and apply allocate Java objects: the recorded parseAllocPerFrame and applyAllocPerFrame show that depth-order updates do not meet the design section 7 zero-per-frame-allocation wording, although layoutChanges is 0 and only changed translationZ ranks update.',
 					],
 				},
 				log: logs.trimEnd(),
