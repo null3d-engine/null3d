@@ -96,6 +96,8 @@ struct Bundle {
     words: Arc<[u32]>,
     /// Index of the bundle's first command in the list that recorded it.
     word: usize,
+    /// Serial of the replay call that recorded the bundle.
+    origin: u64,
 }
 
 /// The state that outlives one replay range: recorded bundles, resource metadata for skip rules
@@ -106,6 +108,7 @@ pub struct ReplayState {
     buffers: HashMap<u32, BufferMeta>,
     texture_epoch: u64,
     bind_group_epochs: HashMap<u32, u64>,
+    replay_serial: u64,
     pass: Option<PassKind>,
     skip_draws: bool,
     skip_dispatches: bool,
@@ -127,6 +130,7 @@ impl ReplayState {
             buffers: HashMap::new(),
             texture_epoch: 0,
             bind_group_epochs: HashMap::new(),
+            replay_serial: 0,
             pass: None,
             skip_draws: false,
             skip_dispatches: false,
@@ -397,13 +401,19 @@ impl ReplayState {
         bridge: &mut B,
         bundle: &Bundle,
         draws: bool,
+        outer_word: usize,
     ) -> Result<(), ReplayError> {
         let mut at = 0;
         while at < bundle.words.len() {
             let inner_word = bundle.word + at;
+            let error_word = if bundle.origin == self.replay_serial {
+                inner_word
+            } else {
+                outer_word
+            };
             let instruction = command_at(&bundle.words, at, bundle.words.len())
-                .map_err(|error| ReplayError::new(inner_word, error.op, error.kind))?;
-            let context = (instruction.op, inner_word);
+                .map_err(|error| ReplayError::new(error_word, error.op, error.kind))?;
+            let context = (instruction.op, error_word);
             match instruction.op {
                 Op::SetPipeline => {
                     self.bind_render_pipeline(bridge, context, instruction.operands)?
@@ -429,7 +439,7 @@ impl ReplayState {
                 )?,
                 op => {
                     return Err(ReplayError::new(
-                        inner_word,
+                        error_word,
                         Some(op),
                         ReplayErrorKind::BundleCommand(op),
                     ));
@@ -466,6 +476,7 @@ impl ReplayState {
                         Bundle {
                             words: Arc::from(slice),
                             word: first,
+                            origin: self.replay_serial,
                         },
                     );
                     return Ok(sub.next_word());
@@ -515,6 +526,7 @@ impl ReplayState {
                 },
             ));
         }
+        self.replay_serial = self.replay_serial.wrapping_add(1);
         self.pass = None;
         let mut encoder_dirty = false;
         let mut cursor = start;
@@ -732,7 +744,7 @@ impl ReplayState {
                             || ReplayError::new(word, Some(op), ReplayErrorKind::MissingBundle(id));
                         if options.draws {
                             let bundle = self.bundles.get(&id).cloned().ok_or_else(missing)?;
-                            self.replay_bundle(bridge, &bundle, options.draws)?;
+                            self.replay_bundle(bridge, &bundle, options.draws, word)?;
                         } else if !self.bundles.contains_key(&id) {
                             return Err(missing());
                         }

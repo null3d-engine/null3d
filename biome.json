@@ -27,6 +27,12 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["tests/fixtures/replay-parity.json"],
+			"formatter": {
+				"enabled": false
+			}
 		}
 	],
 	"formatter": {

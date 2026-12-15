@@ -672,12 +672,44 @@ fn bundle_replay_errors_report_the_inner_command() {
         .execute(&run, 0, run.len(), drawing(), &mut bridge)
         .unwrap_err();
     assert_eq!(error.op, Some(Op::SetPipeline));
-    assert_eq!(error.word, 16);
+    // The bundle now runs in a later list, so the word is the ExecuteBundles command there.
+    assert_eq!(error.word, 10);
     assert_eq!(
         error.kind,
         ReplayErrorKind::Bridge(BridgeError::Missing {
             what: "render pipeline",
             id: 20,
+        })
+    );
+}
+
+#[test]
+fn a_bundle_run_in_its_recording_list_reports_the_inner_word() {
+    let mut state = ReplayState::new();
+    let mut bridge = TraceBridge::new();
+    let list = List::new()
+        .push(Op::CreateRenderPipeline, &pipeline_operands(21, 0))
+        .push(Op::BeginBundle, &[61, format::RGBA8_UNORM, format::NONE, 1])
+        .push(Op::SetPipeline, &[21])
+        .push(Op::EndBundle, &[])
+        .push(Op::DestroyPipeline, &[21])
+        .push(Op::BeginRenderPass, &begin_pass_9())
+        .push(Op::ExecuteBundles, &[1, 61])
+        .push(Op::EndRenderPass, &[])
+        .push(Op::Submit, &[])
+        .words();
+    // The pipeline command takes eleven words and BeginBundle five, so SetPipeline is word 16.
+    assert_eq!(list[16] as u8, Op::SetPipeline as u8);
+    let error = state
+        .execute(&list, 0, list.len(), drawing(), &mut bridge)
+        .unwrap_err();
+    assert_eq!(error.op, Some(Op::SetPipeline));
+    assert_eq!(error.word, 16);
+    assert_eq!(
+        error.kind,
+        ReplayErrorKind::Bridge(BridgeError::Missing {
+            what: "render pipeline",
+            id: 21,
         })
     );
 }

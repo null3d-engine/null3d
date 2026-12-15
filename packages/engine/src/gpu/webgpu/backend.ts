@@ -52,6 +52,17 @@ import { UploadRoutes } from './upload-routes';
  */
 const RENDER_PIPELINE_OPERANDS = 10;
 
+declare const __NULL3D_DEV__: boolean | undefined;
+
+/** Test-only hook that receives each replayed command while development checks are present. */
+type ReplayTrace = (
+	op: number,
+	words: Uint32Array,
+	at: number,
+	length: number,
+	draws: boolean,
+) => void;
+
 const TEXTURE_FORMATS: (GPUTextureFormat | undefined)[] = [];
 TEXTURE_FORMATS[G.FORMAT_RGBA8_UNORM] = 'rgba8unorm';
 TEXTURE_FORMATS[G.FORMAT_RGBA8_UNORM_SRGB] = 'rgba8unorm-srgb';
@@ -1003,6 +1014,14 @@ export class WebGPUBackend {
 			const header = words[i] as number;
 			const op = header & 0xff;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE && op !== G.OP_CREATE_COMPUTE_PIPELINE) break;
+			if (typeof __NULL3D_DEV__ === 'undefined' || __NULL3D_DEV__)
+				(this as unknown as { replayTrace?: ReplayTrace }).replayTrace?.(
+					op,
+					words,
+					i,
+					header >>> 8,
+					true,
+				);
 			this.listing.add(op, words, i + 1);
 			this.createPipeline(op, words, i + 1, true);
 			i += header >>> 8;
@@ -1721,6 +1740,14 @@ export class WebGPUBackend {
 			let length = header >>> 8;
 			if (length === 0 || i + length > end) throw new Error(`draw list is truncated at word ${i}`);
 			const a = i + 1;
+			if (typeof __NULL3D_DEV__ === 'undefined' || __NULL3D_DEV__)
+				(this as unknown as { replayTrace?: ReplayTrace }).replayTrace?.(
+					op,
+					words,
+					i,
+					length,
+					draws,
+				);
 			this.replayOp = op;
 			this.replayWord = i;
 			switch (op) {
@@ -2222,6 +2249,14 @@ export class WebGPUBackend {
 	private replayBundle(commands: Uint32Array, pass: GPURenderPassEncoder, draws = true): void {
 		for (let i = 0; i < commands.length; ) {
 			const header = commands[i] as number;
+			if (typeof __NULL3D_DEV__ === 'undefined' || __NULL3D_DEV__)
+				(this as unknown as { replayTrace?: ReplayTrace }).replayTrace?.(
+					header & 0xff,
+					commands,
+					i,
+					header >>> 8,
+					draws,
+				);
 			if (!this.passCommand(header & 0xff, commands, i + 1, pass, draws))
 				throw new Error(`a bundle holds command ${header & 0xff}, which only a pass can run`);
 			i += header >>> 8;

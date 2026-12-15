@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <mutex>
 #include <thread>
@@ -141,7 +142,7 @@ TexelCopyTextureInfoDesc TextureLocation(
 } // namespace
 
 struct ReplayAsyncMemory {
-	std::mutex mutex;
+	mutable std::mutex mutex;
 	const uint8_t* base = nullptr;
 	uint64_t size = 0;
 	int32_t* slots = nullptr;
@@ -183,6 +184,71 @@ struct ReplayAsyncMemory {
 	}
 };
 
+struct ReplayRetiredTextures {
+	mutable std::mutex mutex;
+	std::vector<std::shared_ptr<Texture>> retired;
+	std::vector<std::shared_ptr<Texture>> retiring;
+	bool destroyed = false;
+
+	void Retire(std::shared_ptr<Texture> texture) {
+		if (!texture) return;
+		bool drop = false;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (destroyed) drop = true;
+			else retired.push_back(texture);
+		}
+		if (drop) texture->Destroy();
+	}
+
+	std::shared_ptr<std::vector<std::shared_ptr<Texture>>> TakeForSubmit() {
+		auto batch = std::make_shared<std::vector<std::shared_ptr<Texture>>>();
+		std::lock_guard<std::mutex> lock(mutex);
+		*batch = std::move(retired);
+		retired.clear();
+		retiring.insert(retiring.end(), batch->begin(), batch->end());
+		return batch;
+	}
+
+	void CompleteBatch(const std::vector<std::shared_ptr<Texture>>& batch) {
+		std::vector<std::shared_ptr<Texture>> done;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			for (const auto& texture : batch) {
+				auto found = std::find(retiring.begin(), retiring.end(), texture);
+				if (found == retiring.end()) continue;
+				done.push_back(*found);
+				retiring.erase(found);
+			}
+		}
+		for (const auto& texture : done) {
+			if (texture) texture->Destroy();
+		}
+	}
+
+	void DestroyAll() {
+		std::vector<std::shared_ptr<Texture>> all;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			destroyed = true;
+			all = std::move(retired);
+			retired.clear();
+			all.insert(
+				all.end(), std::make_move_iterator(retiring.begin()),
+				std::make_move_iterator(retiring.end()));
+			retiring.clear();
+		}
+		for (const auto& texture : all) {
+			if (texture) texture->Destroy();
+		}
+	}
+
+	uint32_t Count() const {
+		std::lock_guard<std::mutex> lock(mutex);
+		return static_cast<uint32_t>(retired.size() + retiring.size());
+	}
+};
+
 class ReplayTimer : public std::enable_shared_from_this<ReplayTimer> {
 public:
 	static constexpr uint32_t kSlots = 4;
@@ -193,6 +259,16 @@ public:
 	static constexpr uint32_t kResolveStride = 256;
 	static constexpr uint32_t kTimestampBytes = 8;
 	static constexpr double kHighWordNs = 4294967296.0;
+
+	struct Result {
+		uint32_t frame = 0;
+		uint32_t slot = 0;
+		uint32_t pass_count = 0;
+		uint32_t render_mask = 0;
+		std::vector<double> times;
+		std::vector<uint32_t> pass_labels;
+		std::vector<uint32_t> pass_scopes;
+	};
 
 	explicit ReplayTimer(std::shared_ptr<Device> device)
 		: device_(std::move(device)), owner_thread_(std::this_thread::get_id()) {}
@@ -258,32 +334,29 @@ public:
 			if (error != nullptr) *error = local_error;
 			return false;
 		}
-		times_.assign(kQueries, std::numeric_limits<double>::quiet_NaN());
-		pass_labels_.assign(kTimedPasses, 0);
-		pass_scopes_.assign(kTimedPasses, 0);
 		started_ = true;
 		return true;
 	}
 
-	void BeginFrame() {
-		ready_ = false;
-		pass_count_ = 0;
-		render_mask_published_ = 0;
-		times_.assign(kQueries, std::numeric_limits<double>::quiet_NaN());
-		pass_labels_.assign(kTimedPasses, 0);
-		pass_scopes_.assign(kTimedPasses, 0);
+	bool TryBeginFrame(uint32_t frame, std::string* error) {
+		if (!started_) {
+			if (error != nullptr) *error = "the replay timer is not started";
+			return false;
+		}
+		if (slot_ >= 0) {
+			if (error != nullptr) *error = "a timer frame is already open";
+			return false;
+		}
 		passes_ = 0;
 		render_mask_ = 0;
-		if (!started_) {
-			slot_ = -1;
-			return;
-		}
 		if (pending_[next_] != 0) {
 			slot_ = -1;
-			return;
+			if (error != nullptr) *error = "the timer ring is full";
+			return false;
 		}
 		slot_ = static_cast<int32_t>(next_);
 		next_ = (next_ + 1) % kSlots;
+		slot_frames_[static_cast<uint32_t>(slot_)] = frame;
 		pass_counts_[static_cast<uint32_t>(slot_)] = 0;
 		render_masks_[static_cast<uint32_t>(slot_)] = 0;
 		const uint32_t base = static_cast<uint32_t>(slot_) * kTimedPasses;
@@ -291,6 +364,7 @@ public:
 			pass_label_values_[base + pass] = 0;
 			pass_scope_values_[base + pass] = 0;
 		}
+		return true;
 	}
 
 	bool MarkStart(
@@ -384,12 +458,11 @@ public:
 		if (!error.empty()) pending_[slot] = 0;
 	}
 
-	bool ready() const { return ready_; }
-	uint32_t pass_count() const { return pass_count_; }
-	uint32_t render_mask() const { return render_mask_published_; }
-	const std::vector<double>& times() const { return times_; }
-	const std::vector<uint32_t>& pass_labels() const { return pass_labels_; }
-	const std::vector<uint32_t>& pass_scopes() const { return pass_scopes_; }
+	bool ready() const { return !results_.empty(); }
+	const Result& result() const { return results_.front(); }
+	void consume() {
+		if (!results_.empty()) results_.pop_front();
+	}
 
 private:
 	static bool Written(const uint32_t* words, uint32_t query) {
@@ -488,47 +561,42 @@ private:
 		std::memcpy(words.data(), mapped, kQueries * kTimestampBytes);
 		readbacks_[slot]->Unmap();
 
+		const uint32_t window = std::min(count, kQueries);
 		const uint32_t timed = std::min(pass_counts_[slot], kTimedPasses);
 		const bool later = pass_counts_[slot] > kTimedPasses;
 		const uint32_t timed_end = kFirstPass + 2 * timed;
 		uint32_t first = kFirstPass;
 		while (first < timed_end && !TimedPass(words.data(), first)) first += 2;
 		const bool later_timed = later && TimedPass(words.data(), kLaterPass);
+
+		Result result;
+		result.frame = slot_frames_[slot];
+		result.slot = slot;
+		result.pass_count = pass_counts_[slot];
+		result.render_mask = render_masks_[slot];
+		result.times.assign(kQueries, std::numeric_limits<double>::quiet_NaN());
+		result.pass_labels.assign(kTimedPasses, 0);
+		result.pass_scopes.assign(kTimedPasses, 0);
 		if (first < timed_end || later_timed) {
 			const uint32_t anchor = first < timed_end ? first : kLaterPass;
 			const uint32_t anchor_low = words[2 * anchor];
 			const uint32_t anchor_high = words[2 * anchor + 1];
-			for (uint32_t q = 0; q < count; q++) {
-				if (!Written(words.data(), q)) {
-					times_[q] = std::numeric_limits<double>::quiet_NaN();
-					continue;
-				}
+			for (uint32_t q = 0; q < window; q++) {
+				if (!Written(words.data(), q)) continue;
 				const uint32_t low = words[2 * q];
 				const uint32_t high = words[2 * q + 1];
-				times_[q] =
+				result.times[q] =
 					(static_cast<double>(high) - static_cast<double>(anchor_high)) * kHighWordNs +
 					(static_cast<double>(low) - static_cast<double>(anchor_low));
 			}
-		} else {
-			for (uint32_t q = 0; q < count; q++)
-				times_[q] = std::numeric_limits<double>::quiet_NaN();
 		}
-		for (uint32_t q = count; q < kQueries; q++) {
-			times_[q] = std::numeric_limits<double>::quiet_NaN();
+		const uint32_t labelled = std::min(result.pass_count, kTimedPasses);
+		for (uint32_t pass = 0; pass < labelled; pass++) {
+			result.pass_labels[pass] = pass_label_values_[slot * kTimedPasses + pass];
+			result.pass_scopes[pass] = pass_scope_values_[slot * kTimedPasses + pass];
 		}
-		pass_count_ = pass_counts_[slot];
-		render_mask_published_ = render_masks_[slot];
-		for (uint32_t pass = 0; pass < kTimedPasses; pass++) {
-			const bool timed_pass = pass < pass_count_;
-			pass_labels_[pass] = timed_pass
-				? pass_label_values_[slot * kTimedPasses + pass]
-				: 0;
-			pass_scopes_[pass] = timed_pass
-				? pass_scope_values_[slot * kTimedPasses + pass]
-				: 0;
-		}
+		results_.push_back(std::move(result));
 		pending_[slot] = 0;
-		ready_ = true;
 	}
 
 	std::shared_ptr<Device> device_;
@@ -539,6 +607,7 @@ private:
 	std::array<std::shared_ptr<Buffer>, kSlots> readbacks_{};
 	std::shared_ptr<ComputePipeline> mark_pipeline_;
 	std::array<uint8_t, kSlots> pending_{};
+	std::array<uint32_t, kSlots> slot_frames_{};
 	std::array<uint32_t, kSlots> pass_counts_{};
 	std::array<uint32_t, kSlots> render_masks_{};
 	std::array<uint32_t, kSlots * kTimedPasses> pass_label_values_{};
@@ -547,12 +616,7 @@ private:
 	uint32_t passes_ = 0;
 	uint32_t render_mask_ = 0;
 	uint32_t next_ = 0;
-	bool ready_ = false;
-	uint32_t pass_count_ = 0;
-	uint32_t render_mask_published_ = 0;
-	std::vector<double> times_;
-	std::vector<uint32_t> pass_labels_;
-	std::vector<uint32_t> pass_scopes_;
+	std::deque<Result> results_;
 };
 
 ReplaySession::ReplaySession(
@@ -561,10 +625,12 @@ ReplaySession::ReplaySession(
 	: device_(std::move(device)), canvas_(std::move(canvas)), canvas_format_(canvas_format),
 	  owner_thread_(std::this_thread::get_id()),
 	  memory_state_(std::make_shared<ReplayAsyncMemory>()),
+	  retired_state_(std::make_shared<ReplayRetiredTextures>()),
 	  timer_(std::make_shared<ReplayTimer>(device_)) {}
 
 ReplaySession::~ReplaySession() {
 	if (memory_state_) memory_state_->Disable();
+	if (retired_state_) retired_state_->DestroyAll();
 }
 
 void ReplaySession::ClearError() {
@@ -668,7 +734,7 @@ bool ReplaySession::StartTimer(std::string* error) {
 	return timer_ && timer_->Start(error);
 }
 
-bool ReplaySession::BeginTimerFrame(std::string* error) {
+bool ReplaySession::BeginTimerFrame(uint32_t frame, std::string* error) {
 	if (error != nullptr) error->clear();
 	if (!OnOwnerThread(error)) return false;
 	if (!device_) {
@@ -676,12 +742,11 @@ bool ReplaySession::BeginTimerFrame(std::string* error) {
 		return false;
 	}
 	if (!timer_ || !timer_->started()) return true;
-	if (timer_->frame_open() || encoder_ || render_pass_ || compute_pass_) {
-		if (error != nullptr) *error = "a timer frame cannot begin while a frame is open";
+	if (encoder_ || render_pass_ || compute_pass_) {
+		if (error != nullptr) *error = "a timer frame cannot begin while an encoder is open";
 		return false;
 	}
-	timer_->BeginFrame();
-	return true;
+	return timer_->TryBeginFrame(frame, error);
 }
 
 bool ReplaySession::TimerReady() const {
@@ -689,32 +754,52 @@ bool ReplaySession::TimerReady() const {
 	return timer_ && timer_->ready();
 }
 
+uint32_t ReplaySession::TimerResultFrame() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? timer_->result().frame : 0;
+}
+
+uint32_t ReplaySession::TimerResultSlot() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? timer_->result().slot : 0;
+}
+
+void ReplaySession::TimerConsume() {
+	if (std::this_thread::get_id() != owner_thread_) return;
+	if (timer_) timer_->consume();
+}
+
 uint32_t ReplaySession::TimerPassCount() const {
 	if (std::this_thread::get_id() != owner_thread_) return 0;
-	return timer_ ? timer_->pass_count() : 0;
+	return timer_ && timer_->ready() ? timer_->result().pass_count : 0;
 }
 
 uint32_t ReplaySession::TimerRenderMask() const {
 	if (std::this_thread::get_id() != owner_thread_) return 0;
-	return timer_ ? timer_->render_mask() : 0;
+	return timer_ && timer_->ready() ? timer_->result().render_mask : 0;
 }
 
 const std::vector<double>& ReplaySession::TimerTimes() const {
 	static const std::vector<double> empty;
 	if (std::this_thread::get_id() != owner_thread_) return empty;
-	return timer_ ? timer_->times() : empty;
+	return timer_ && timer_->ready() ? timer_->result().times : empty;
 }
 
 const std::vector<uint32_t>& ReplaySession::TimerPassLabels() const {
 	static const std::vector<uint32_t> empty;
 	if (std::this_thread::get_id() != owner_thread_) return empty;
-	return timer_ ? timer_->pass_labels() : empty;
+	return timer_ && timer_->ready() ? timer_->result().pass_labels : empty;
 }
 
 const std::vector<uint32_t>& ReplaySession::TimerPassScopes() const {
 	static const std::vector<uint32_t> empty;
 	if (std::this_thread::get_id() != owner_thread_) return empty;
-	return timer_ ? timer_->pass_scopes() : empty;
+	return timer_ && timer_->ready() ? timer_->result().pass_scopes : empty;
+}
+
+uint32_t ReplaySession::PendingRetiredTextureCount() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return retired_state_ ? retired_state_->Count() : 0;
 }
 
 bool ReplaySession::EnsureEncoder(std::string* error) {
@@ -813,7 +898,7 @@ bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
 	(void)error;
 	auto found = textures_.find(id);
 	if (found != textures_.end()) {
-		if (found->second.texture) retired_textures_.push_back(found->second.texture);
+		if (found->second.texture && retired_state_) retired_state_->Retire(found->second.texture);
 		textures_.erase(found);
 	}
 	binding_views_.erase(id);
@@ -856,6 +941,17 @@ int32_t ReplaySession::SetMemory(
 
 int32_t ReplaySession::CreateBuffer(uint32_t id, uint32_t size, uint32_t usage) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	auto existing = buffers_.find(id);
+	if (existing != buffers_.end()) {
+		auto old = existing->second.buffer;
+		pending_reads_.erase(
+			std::remove_if(
+				pending_reads_.begin(), pending_reads_.end(),
+				[&](const PendingRead& read) { return read.buffer == old; }),
+			pending_reads_.end());
+		buffers_.erase(existing);
+		if (old) old->Destroy();
+	}
 	BufferDescriptor descriptor;
 	uint32_t gpu_usage = usage & ~0x00010000u;
 	if (gpu_usage & kBufferIndirect) gpu_usage |= kBufferCopySrc;
@@ -1811,10 +1907,20 @@ int32_t ReplaySession::Submit() {
 		device_->Submit({command}, &local_error);
 		if (!local_error.empty()) return Fail(local_error);
 	}
-	for (auto& texture : retired_textures_) {
-		if (texture) texture->Destroy();
+	if (retired_state_) {
+		auto batch = retired_state_->TakeForSubmit();
+		if (batch && !batch->empty()) {
+			auto state = retired_state_;
+			std::string retired_error;
+			device_->OnSubmittedWorkDone(
+				[state, batch](WGPUQueueWorkDoneStatus status, std::string) {
+					if (status == WGPUQueueWorkDoneStatus_Success) {
+						state->CompleteBatch(*batch);
+					}
+				},
+				&retired_error);
+		}
 	}
-	retired_textures_.clear();
 	auto reads = std::move(pending_reads_);
 	pending_reads_.clear();
 	auto memory = memory_state_;
