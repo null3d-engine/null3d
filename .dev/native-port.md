@@ -549,12 +549,16 @@ longest interval, percentiles and intervals of at least 50 ms. It also starts a 
 `NULL3D_CREEK_LOAD_MEASURE_SLOW` with the load slow frames and their main-thread phases. With the
 `inline_workers` boolean extra, it sets the test-only `__null3dTestInlineWorkers` global so helper
 workers run on the main event loop's thread. With the `steady_probe` boolean extra, once the scene
-has settled it runs `engine.measure` for 10 s and logs `NULL3D_CREEK_STEADY` with the inline worker
-flag, frame counts, presented intervals, fps, CPU and GPU time, main-thread phases and slow
-frames. It also logs `NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and
+has settled it runs `engine.measure` for 10 s, or for the `steady_seconds` integer extra, and logs
+`NULL3D_CREEK_STEADY` with the inline worker and input probe flags, frame time, frame counts,
+presented intervals, fps, CPU and GPU time, main-thread phases, slow frames, the canvas and view
+metrics, document visibility changes, and observed input latency when the `input_probe` boolean
+extra is on. It also logs `NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and
 work-done times from the page and native submit, present and event-processing timings from
-test-only host hooks. The extras default off; shipped behavior, the web build and its sizes do not
-change. `bun tools/native/build-host.ts` builds the host test binary, and
+test-only host hooks, and `NULL3D_CREEK_PROBE_MEMORY` with PSS, RSS, native heap, GC count and
+time, and Java allocation and free deltas across the window. `CreekActivity` logs
+`NULL3D_CREEK_STEADY_PROBE_OK` when the probe finishes. The extras default off; shipped behavior,
+the web build and its sizes do not change. `bun tools/native/build-host.ts` builds the host test binary, and
 `target/native-host/null3d-host --live platforms/android/live/src/main/assets` runs the built live
 sketch and boot scripts headlessly on the macOS headless Dawn Metal platform.
 
@@ -674,6 +678,12 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
 - Clock, timers and log: `now`, `requestFrame`, `cancelFrame`, `setTimeout`, `clearTimeout`,
   `setInterval`, `clearInterval`, `queueMicrotask` and `log`. `log` writes its level in brackets
   before the message to the platform log.
+- View and lifecycle: `view` reports the scene canvas token's metrics through `info`, `viewToken`
+  and `observe`. `lifecycle` reports visibility through `hidden` and `observe`. The native page
+  bootstrap exposes these as document and canvas sizes, visibility and `devicePixelRatio`, and
+  `ResizeObserver` entries with CSS and device-pixel boxes. Host pause and resume send a `shown`
+  event before the first resumed frame. The sketch counts no time for the first frame after a
+  resume.
 - App files: `readAsset` and `readAssetRange`. A path whose first segment is a URL scheme, such as
   `https:`, `data:`, `file:` or `javascript:`, throws an `Error` that names the URL before the
   platform is asked. A path with parent segments is rejected by the platform. Range reads need
@@ -836,9 +846,11 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   event loop; `device.lost` and `uncaptured error` events.
 - `__null3dHost.createCanvasContext()` returns one canvas context object per platform surface;
   repeated calls return the same object. It exposes `resize(width, height)`, `configure`,
-  `unconfigure`, `getCurrentTexture` and `getConfiguration`. The context starts at 300 x 150; the
-  TypeScript canvas wrapper calls `resize` when its width or height changes, exposes the `canvas`
-  property itself, and calls `configure` with `format`, `alphaMode`, `usage` and `viewFormats`.
+  `unconfigure`, `getCurrentTexture`, `getConfiguration` and `size`. The context starts at
+  300 x 150. The TypeScript canvas wrapper calls `resize` when its width or height changes. It
+  reads `size` so its width, height and client metrics follow a resize from the native replay
+  session. The wrapper exposes the `canvas` property itself and calls `configure` with `format`,
+  `alphaMode`, `usage` and `viewFormats`.
   C++ does not install global canvas classes. Configure and resize validate before changing state
   and keep the previous valid configuration on failure; a successful configure installs the
   supported `viewFormats`, accepts `colorSpace: 'srgb'` and rejects unsupported colour spaces and
@@ -1057,6 +1069,32 @@ runs, and the margin stays.
 
 The Galaxy S24 has only WebGL2 in Chrome, so its web figure is another GPU path. Report it,
 and do not use it to pass A2.
+
+#### Emulator development runs
+
+An emulator run shows how close the native and web frame loops stay during a change. It is not a
+phone pass. Use an emulator with `-gpu host` and Chrome on the same computer. Pin the same preset,
+draw path, camera time, CSS canvas size and pixel ratio.
+
+Lock the emulator rotation and density to match the web viewport. For 960 x 540 at pixel ratio 1,
+use `wm user-rotation lock 0` and `wm density 160`. Start the dev server on port 5194, then run:
+
+    bun tools/native/creek-frame-time.ts --serial <device> --pairs 7 --seconds 60 --out <file>
+
+The script installs the live APK unless `--no-install` is given. It runs the native and Chrome
+steady probes in alternating order. Each pair records the commit, APK hash, device, probe fields,
+memory deltas and replay profile.
+
+The run fails when the two canvases have different pixel or CSS sizes. The report gives the median
+and mean native-to-web frame-time ratios and their standard deviation. It applies the 1.05 median
+rule as a development check only.
+
+The emulator display rate can cap both runs near 60 Hz. A ratio near 1 at the cap proves parity
+only. Use the CPU, replay, slow-frame and memory figures to judge headroom. Choose a workload below
+the display rate when one is available.
+
+The section 8 phone verdict still needs seven 60 s pairs of native and Chrome on the same Pixel 9
+and Galaxy S25. Each phone first needs a web-against-web run.
 
 ### When sound counts
 

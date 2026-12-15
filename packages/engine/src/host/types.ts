@@ -49,6 +49,8 @@ export interface NativeCanvasContextHooks {
 	unconfigure(): void;
 	getCurrentTexture(): unknown;
 	getConfiguration?(): HostCanvasConfiguration | null;
+	/** The native surface's current pixel dimensions, when the host exposes them. */
+	size?(): { readonly width: number; readonly height: number } | null;
 }
 
 /** The WebGPU context operations that a host canvas gives. */

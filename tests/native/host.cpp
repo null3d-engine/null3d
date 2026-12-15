@@ -1158,6 +1158,13 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "host surface configure failed: %s\n", error.c_str());
 		return 1;
 	}
+	if (!host.RunScript(
+			"globalThis.__resumeOrder = [];\n"
+			"__null3dHost.lifecycle.observe((event) => { __resumeOrder.push(event); });",
+			"resume-order-setup.js", &error)) {
+		std::fprintf(stderr, "cannot set up the resume order check: %s\n", error.c_str());
+		return 1;
+	}
 	host.Pause();
 	if (!host.paused() || !platform.paused() || !platform.frame_clock_paused() ||
 		platform.CurrentSurface(&current)) {
@@ -1255,7 +1262,10 @@ int main(int argc, char** argv) {
 	}
 	if (!host.RunScript(
 			"globalThis.__resumeFrameSeen = false;\n"
-			"__null3dHost.requestFrame(() => { globalThis.__resumeFrameSeen = true; });",
+			"__null3dHost.requestFrame(() => {\n"
+			"  globalThis.__resumeFrameSeen = true;\n"
+			"  globalThis.__resumeOrder.push('frame');\n"
+			"});",
 			"resume-frame-request.js", &error)) {
 		std::fprintf(stderr, "cannot request a frame while paused: %s\n", error.c_str());
 		return 1;
@@ -1271,7 +1281,9 @@ int main(int argc, char** argv) {
 	std::string resume_frame_error;
 	if (!WaitForScript(
 			host,
-			"if (!globalThis.__resumeFrameSeen) throw new Error('pending frame not seen');",
+			"if (!globalThis.__resumeFrameSeen) throw new Error('pending frame not seen');\n"
+			"if (globalThis.__resumeOrder.join(',') !== 'hidden,shown,frame') "
+			"throw new Error('resume order: ' + JSON.stringify(__resumeOrder));",
 			2000, &resume_frame_error)) {
 		std::fprintf(
 			stderr, "a frame callback pending across pause did not run after resume: %s\n",

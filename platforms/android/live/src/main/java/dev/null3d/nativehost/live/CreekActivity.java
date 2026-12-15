@@ -1,6 +1,7 @@
 package dev.null3d.nativehost.live;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
@@ -69,6 +70,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean inlineWorkers;
     private boolean tsReplay;
     private boolean steadyProbe;
+    private int steadySeconds = 10;
+    private boolean inputProbe;
     private final Runnable startLive = this::startPendingLive;
 
     @Override
@@ -81,6 +84,9 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
         tsReplay = getIntent().getBooleanExtra("ts_replay", false);
         steadyProbe = getIntent().getBooleanExtra("steady_probe", false);
+        steadySeconds = getIntent().getIntExtra("steady_seconds", 10);
+        if (steadySeconds <= 0) steadySeconds = 10;
+        inputProbe = getIntent().getBooleanExtra("input_probe", false);
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
         view.getHolder().addCallback(this);
@@ -100,6 +106,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             setContentView(sceneView);
         }
         Log.i(TAG, "NULL3D_CREEK_START");
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (sceneView != null) sceneView.onActivityConfigurationChanged();
     }
 
     @Override
@@ -365,6 +377,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 setup +=
                         "\nglobalThis.__null3dSteadyProbe = { enabled: true, inlineWorkers: "
                                 + inlineWorkers
+                                + ", seconds: "
+                                + steadySeconds
+                                + ", inputProbe: "
+                                + inputProbe
                                 + " };";
             }
             String error = created.runScript(setup, "creek-surface.js");
@@ -422,6 +438,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     SETTLED_TIMEOUT_MS,
                     "Creek did not settle");
             Log.i(TAG, "NULL3D_CREEK_SCENE_OK");
+            if (steadyProbe) runSteadyProbe(created);
             if (captureMode) captureLiveFrame();
             if (invalidCallControl) runInvalidCallControl(created);
             succeeded = true;
@@ -547,6 +564,70 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 30_000,
                 "the invalid GPU call control did not finish");
         Log.i(TAG, "NULL3D_CREEK_CONTROL_OK control=invalid-gpu-call");
+    }
+
+    private void runSteadyProbe(NativeHost host) throws InterruptedException {
+        waitForFlag(
+                host,
+                "if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
+                        + "if (globalThis.__creekSteadyStarted !== true) throw new Error('PENDING');",
+                60_000,
+                "the steady probe did not start");
+        final long pssBefore = ProcessMetrics.pssKb();
+        final long rssBefore = ProcessMetrics.rssKb();
+        final long nativeHeapBefore = ProcessMetrics.nativeHeapAllocatedBytes();
+        final long gcCountBefore = ProcessMetrics.runtimeStatLong("art.gc.gc-count");
+        final long gcTimeBefore = ProcessMetrics.runtimeStatLong("art.gc.gc-time");
+        final long allocatedBefore = ProcessMetrics.runtimeStatLong("art.gc.bytes-allocated");
+        final long freedBefore = ProcessMetrics.runtimeStatLong("art.gc.bytes-freed");
+        final long startedAt = System.currentTimeMillis();
+        Thread.sleep(steadySeconds * 1000L);
+        waitForFlag(
+                host,
+                "if (globalThis.__creekError) throw new Error('CREEKERR: ' + globalThis.__creekError);\n"
+                        + "if (globalThis.__creekSteadyError) throw new Error('CREEKERR: ' + globalThis.__creekSteadyError);\n"
+                        + "if (globalThis.__creekSteadyDone !== true) throw new Error('PENDING');",
+                (steadySeconds + 60) * 1000L,
+                "the steady probe did not finish");
+        final long elapsedMs = System.currentTimeMillis() - startedAt;
+        final long pssAfter = ProcessMetrics.pssKb();
+        final long rssAfter = ProcessMetrics.rssKb();
+        final long nativeHeapAfter = ProcessMetrics.nativeHeapAllocatedBytes();
+        final long gcCountAfter = ProcessMetrics.runtimeStatLong("art.gc.gc-count");
+        final long gcTimeAfter = ProcessMetrics.runtimeStatLong("art.gc.gc-time");
+        final long allocatedAfter = ProcessMetrics.runtimeStatLong("art.gc.bytes-allocated");
+        final long freedAfter = ProcessMetrics.runtimeStatLong("art.gc.bytes-freed");
+        Log.i(
+                TAG,
+                "NULL3D_CREEK_PROBE_MEMORY {"
+                        + "\"steadySeconds\":"
+                        + steadySeconds
+                        + ",\"elapsedMs\":"
+                        + elapsedMs
+                        + ",\"inputProbe\":"
+                        + inputProbe
+                        + ",\"pssBeforeKb\":"
+                        + pssBefore
+                        + ",\"pssAfterKb\":"
+                        + pssAfter
+                        + ",\"rssBeforeKb\":"
+                        + rssBefore
+                        + ",\"rssAfterKb\":"
+                        + rssAfter
+                        + ",\"nativeHeapBeforeBytes\":"
+                        + nativeHeapBefore
+                        + ",\"nativeHeapAfterBytes\":"
+                        + nativeHeapAfter
+                        + ",\"gcCountDelta\":"
+                        + ProcessMetrics.delta(gcCountBefore, gcCountAfter)
+                        + ",\"gcTimeMsDelta\":"
+                        + ProcessMetrics.delta(gcTimeBefore, gcTimeAfter)
+                        + ",\"javaAllocatedBytesDelta\":"
+                        + ProcessMetrics.delta(allocatedBefore, allocatedAfter)
+                        + ",\"javaFreedBytesDelta\":"
+                        + ProcessMetrics.delta(freedBefore, freedAfter)
+                        + "}");
+        Log.i(TAG, "NULL3D_CREEK_STEADY_PROBE_OK");
     }
 
     private void clearCaptureFiles() {

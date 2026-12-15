@@ -148,34 +148,63 @@ export class NativeCanvas implements HostCanvasLike {
 		return sceneTokens.get(this) ?? this.extraToken;
 	}
 
+	/** The native surface's current size, or undefined before a context exists or when unavailable. */
+	private nativeSize(): { width: number; height: number } | undefined {
+		const raw = this.rawContext;
+		if (raw?.size === undefined) return undefined;
+		let size: { readonly width?: unknown; readonly height?: unknown } | null;
+		try {
+			size = raw.size();
+		} catch {
+			return undefined;
+		}
+		if (size === null || size === undefined) return undefined;
+		const width = Number(size.width);
+		const height = Number(size.height);
+		if (
+			!Number.isFinite(width) ||
+			!Number.isFinite(height) ||
+			width < 1 ||
+			height < 1 ||
+			width > MAX_DIMENSION ||
+			height > MAX_DIMENSION
+		)
+			return undefined;
+		return { width: Math.trunc(width), height: Math.trunc(height) };
+	}
+
 	get width(): number {
-		return this.widthValue;
+		return this.nativeSize()?.width ?? this.widthValue;
 	}
 
 	set width(value: number) {
 		const next = normalizeSize(value, 'width');
-		if (this.rawContext !== undefined) this.rawContext.resize(next, this.heightValue);
+		const height = this.height;
+		if (this.rawContext !== undefined) this.rawContext.resize(next, height);
 		this.widthValue = next;
 	}
 
 	get height(): number {
-		return this.heightValue;
+		return this.nativeSize()?.height ?? this.heightValue;
 	}
 
 	set height(value: number) {
 		const next = normalizeSize(value, 'height');
-		if (this.rawContext !== undefined) this.rawContext.resize(this.widthValue, next);
+		const width = this.width;
+		if (this.rawContext !== undefined) this.rawContext.resize(width, next);
 		this.heightValue = next;
 	}
 
 	get clientWidth(): number {
 		const styled = (this.style as Record<string, unknown>).width;
-		return styled === undefined ? this.widthValue : cssPixels(styled, this.widthValue);
+		const width = this.width;
+		return styled === undefined ? width : cssPixels(styled, width);
 	}
 
 	get clientHeight(): number {
 		const styled = (this.style as Record<string, unknown>).height;
-		return styled === undefined ? this.heightValue : cssPixels(styled, this.heightValue);
+		const height = this.height;
+		return styled === undefined ? height : cssPixels(styled, height);
 	}
 
 	get isConnected(): boolean {

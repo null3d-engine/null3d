@@ -13,11 +13,18 @@ import { writeJson } from '../../runner/lib/util.mjs';
 import { engineBuild, launch, option } from './page.mjs';
 
 const base = process.env.NULL3D_BASE_URL ?? 'http://localhost:5194';
-const query = `demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off`;
+const query = option(
+	'--query',
+	'demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off',
+);
 const out = resolve(option('--out', 'bench/native-h2/creek-frame/results/chrome-steady.json'));
 const seconds = Number(option('--seconds', '10'));
-const [width, height] = [960, 540];
-const { browser, page, logs } = await launch(width, height);
+const width = Number(option('--width', '960'));
+const height = Number(option('--height', '540'));
+const pixelRatio = Number(option('--pixel-ratio', '1'));
+if (!(seconds > 0) || !(width > 0) || !(height > 0) || !(pixelRatio > 0))
+	throw new Error('seconds, width, height and pixel-ratio must be positive numbers');
+const { browser, page, logs } = await launch(width, height, pixelRatio);
 let failure;
 page.on('requestfailed', (request) => {
 	failure ??= `${request.url()} did not load`;
@@ -99,11 +106,18 @@ try {
 		};
 	}, seconds);
 	if (failure) throw new Error(`the page is broken: ${failure}`);
+	const params = new URLSearchParams(query);
 	const record = {
 		query,
 		browser: await browser.version(),
 		...engineBuild(),
-		conditions: { width, height, pixelRatio: 1, preset: 'low', drawPath: 'indirect' },
+		conditions: {
+			width,
+			height,
+			pixelRatio,
+			preset: params.get('preset') ?? 'unknown',
+			drawPath: params.get('direct') === 'off' ? 'indirect' : (params.get('direct') ?? 'auto'),
+		},
 		...conditions,
 		adapter,
 		result,

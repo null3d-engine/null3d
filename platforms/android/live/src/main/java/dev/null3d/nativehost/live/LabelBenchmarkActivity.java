@@ -18,8 +18,6 @@ import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.StrictJson;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -332,19 +330,19 @@ public final class LabelBenchmarkActivity extends Activity {
         final int iterations =
                 currentCount >= 1024 ? 20_000 : (currentCount >= 256 ? 5000 : 3000);
         final String script = "__labelBench.unchanged(" + iterations + ")";
-        final long pssBefore = readPssKb();
-        final long rssBefore = readRssKb();
-        final long nativeHeapBefore = Debug.getNativeHeapAllocatedSize();
-        final long gcBefore = runtimeStatLong("art.gc.gc-count");
+        final long pssBefore = ProcessMetrics.pssKb();
+        final long rssBefore = ProcessMetrics.rssKb();
+        final long nativeHeapBefore = ProcessMetrics.nativeHeapAllocatedBytes();
+        final long gcBefore = ProcessMetrics.runtimeStatLong("art.gc.gc-count");
         NativeHost.setLabelFrameTimingEnabled(true);
         NativeHost.resetLabelFrameTiming();
         runJs(script, "bench-unchanged.js");
         final long[] timing = NativeHost.labelFrameTiming();
         NativeHost.setLabelFrameTimingEnabled(false);
-        final long pssAfter = readPssKb();
-        final long rssAfter = readRssKb();
-        final long nativeHeapAfter = Debug.getNativeHeapAllocatedSize();
-        final long gcAfter = runtimeStatLong("art.gc.gc-count");
+        final long pssAfter = ProcessMetrics.pssKb();
+        final long rssAfter = ProcessMetrics.rssKb();
+        final long nativeHeapAfter = ProcessMetrics.nativeHeapAllocatedBytes();
+        final long gcAfter = ProcessMetrics.runtimeStatLong("art.gc.gc-count");
         final String quietScript = "__labelBench.unchangedQuiet(" + iterations + ")";
         runJs("__labelBench.unchangedQuiet(1)", "bench-unchanged-alloc-warm.js");
         final int threadAllocDelta =
@@ -377,7 +375,7 @@ public final class LabelBenchmarkActivity extends Activity {
                         + ",\"nativeHeapAfterBytes\":"
                         + nativeHeapAfter
                         + ",\"gcCountDelta\":"
-                        + (gcAfter < 0 || gcBefore < 0 ? -1 : gcAfter - gcBefore)
+                        + ProcessMetrics.delta(gcBefore, gcAfter)
                         + "}");
         main.postDelayed(() -> run(this::runPresenterMicro), 50);
     }
@@ -877,38 +875,6 @@ public final class LabelBenchmarkActivity extends Activity {
                     dest,
                     32 + destIndex * 64 + 4,
                     60);
-        }
-    }
-
-    private static long readPssKb() {
-        try {
-            return Debug.getPss();
-        } catch (Throwable ignored) {
-            return -1;
-        }
-    }
-
-    private static long readRssKb() {
-        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("VmRSS:")) {
-                    final String[] parts = line.trim().split("\\s+");
-                    if (parts.length >= 2) return Long.parseLong(parts[1]);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return -1;
-    }
-
-    private static long runtimeStatLong(String key) {
-        try {
-            final String value = Debug.getRuntimeStat(key);
-            if (value == null) return -1;
-            return Long.parseLong(value.trim());
-        } catch (Throwable ignored) {
-            return -1;
         }
     }
 

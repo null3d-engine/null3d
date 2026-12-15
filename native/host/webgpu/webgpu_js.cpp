@@ -840,6 +840,8 @@ JSValueRef CanvasGetCurrentTexture(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef CanvasResize(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+JSValueRef CanvasSize(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 JSValueRef CanvasGetConfiguration(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
@@ -1033,6 +1035,7 @@ JSClassRef CanvasContextClass() {
 		{"unconfigure", &CanvasUnconfigure, kJSPropertyAttributeNone},
 		{"getCurrentTexture", &CanvasGetCurrentTexture, kJSPropertyAttributeNone},
 		{"resize", &CanvasResize, kJSPropertyAttributeNone},
+		{"size", &CanvasSize, kJSPropertyAttributeNone},
 		{"getConfiguration", &CanvasGetConfiguration, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
@@ -4403,6 +4406,33 @@ JSValueRef CanvasResize(
 		ClearCanvasTextureCache(*holder);
 	}
 	return JSValueMakeUndefined(context);
+}
+
+JSValueRef CanvasSize(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)argc;
+	(void)argv;
+	std::shared_ptr<CanvasContextHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::CanvasContext, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->context) {
+		ThrowError(context, exception, "the canvas context is not active");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr) {
+		ThrowError(context, exception, "cannot create the canvas size object");
+		return JSValueMakeUndefined(context);
+	}
+	if (!SetNumberProperty(
+			context, result, "width", static_cast<double>(holder->context->width()), exception) ||
+		!SetNumberProperty(
+			context, result, "height", static_cast<double>(holder->context->height()), exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return result;
 }
 
 JSValueRef CanvasGetConfiguration(

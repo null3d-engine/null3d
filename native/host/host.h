@@ -380,6 +380,7 @@ private:
 	JSStringRef gamepad_axes_key_ = nullptr;
 	uint32_t scene_canvas_token_ = 1;
 	std::atomic<bool> lifecycle_hidden_{false};
+	std::atomic<bool> lifecycle_notified_hidden_{false};
 #ifdef NULL3D_HOST_TEST_FAILURE
 	std::string next_start_failure_;
 #endif

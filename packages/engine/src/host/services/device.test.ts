@@ -103,4 +103,30 @@ describe('the device facts host service', () => {
 		expect(list.media).toBe('(prefers-reduced-motion: reduce)');
 		expect(() => list.addEventListener('change', () => {})).not.toThrow();
 	});
+
+	test('uses the current view pixel ratio on the native side and falls back to device facts', () => {
+		const facts = {
+			userAgent: 'Null3DAndroid/1',
+			hardwareConcurrency: 6,
+			devicePixelRatio: 2.5,
+			screenWidth: 412,
+			screenHeight: 915,
+			locationHref: 'https://appassets.androidplatform.net/',
+			crossOriginIsolated: true,
+		};
+		GLOBALS.__null3dHost = {
+			deviceFacts: () => facts,
+			view: { info: () => ({ pixelRatio: 3.25 }) },
+		} as unknown as NativeHostHooks;
+		expect(nativeDevicePixelRatio()).toBe(3.25);
+		GLOBALS.__null3dHost = {
+			deviceFacts: () => facts,
+			view: {
+				info: () => {
+					throw new Error('view unavailable');
+				},
+			},
+		} as unknown as NativeHostHooks;
+		expect(nativeDevicePixelRatio()).toBe(2.5);
+	});
 });

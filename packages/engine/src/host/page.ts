@@ -3,6 +3,7 @@
 // module first, so these globals exist before any sketch module runs. The host canvas and worker
 // wrappers live here too, so native apps need no hand-written page prelude.
 
+import { isNativeSceneCanvas } from './canvas.ts';
 import {
 	HostAbortController,
 	HostAbortSignal,
@@ -14,7 +15,7 @@ import {
 import { createNativeHost } from './native.ts';
 import { nativeHostHooks } from './native-hooks.ts';
 import { mapHookLogs } from './source-map-hooks.ts';
-import type { Host, HostCanvasLike, HostImageSource } from './types.ts';
+import type { Host, HostCanvasLike, HostImageSource, HostViewInfo } from './types.ts';
 import { HostURL, HostURLSearchParams } from './url.ts';
 
 type PageGlobals = Record<string, unknown>;
@@ -272,7 +273,27 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 			target[name] = value;
 		}
 	};
+	const defineGetter = (name: string, get: () => unknown, fallback: unknown): void => {
+		try {
+			Object.defineProperty(target, name, {
+				get,
+				configurable: true,
+				enumerable: true,
+			});
+		} catch {
+			define(name, fallback);
+		}
+	};
 	const ratio = facts.devicePixelRatio > 0 ? facts.devicePixelRatio : 1;
+	let pageHidden = false;
+	try {
+		pageHidden = hooks?.lifecycle?.hidden?.() === true;
+	} catch {
+		pageHidden = false;
+	}
+	let viewportWidth = Number(facts.screenWidth) || 0;
+	let viewportHeight = Number(facts.screenHeight) || 0;
+	let viewportRatio = ratio;
 	const surfaceSize = (): { width?: number; height?: number } => {
 		const surface = target.__null3dSurface as
 			| { readonly width?: unknown; readonly height?: unknown }
@@ -343,7 +364,9 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 
 	define('navigator', host.navigator());
 	define('screen', host.screen());
-	define('devicePixelRatio', facts.devicePixelRatio);
+	defineGetter('devicePixelRatio', () => viewportRatio, ratio);
+	defineGetter('innerWidth', () => viewportWidth, viewportWidth);
+	defineGetter('innerHeight', () => viewportHeight, viewportHeight);
 	define('crossOriginIsolated', host.crossOriginIsolated());
 	define('matchMedia', (query: string) => host.matchMedia(String(query)));
 
@@ -554,10 +577,155 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 
 		define('Worker', NativePageWorker);
 
+		interface NativeResizeBox {
+			readonly inlineSize: number;
+			readonly blockSize: number;
+		}
+		interface NativeResizeEntry {
+			readonly target: HostCanvasLike;
+			readonly contentRect: {
+				readonly x: number;
+				readonly y: number;
+				readonly top: number;
+				readonly left: number;
+				readonly right: number;
+				readonly bottom: number;
+				readonly width: number;
+				readonly height: number;
+			};
+			readonly contentBoxSize: readonly NativeResizeBox[];
+			readonly borderBoxSize: readonly NativeResizeBox[];
+			readonly devicePixelContentBoxSize: readonly NativeResizeBox[];
+		}
+		interface ViewSize {
+			readonly cssWidth: number;
+			readonly cssHeight: number;
+			readonly pixelWidth: number;
+			readonly pixelHeight: number;
+			readonly ratio: number;
+		}
+		interface CanvasViewState {
+			readonly observers: Set<{ deliver(canvas: HostCanvasLike, entry: NativeResizeEntry): void }>;
+			started: boolean;
+			stop?: () => void;
+			last?: ViewSize;
+		}
+
+		const viewStates = new WeakMap<HostCanvasLike, CanvasViewState>();
+		const makeEntry = (canvas: HostCanvasLike, size: ViewSize): NativeResizeEntry => ({
+			target: canvas,
+			contentRect: {
+				x: 0,
+				y: 0,
+				top: 0,
+				left: 0,
+				right: size.cssWidth,
+				bottom: size.cssHeight,
+				width: size.cssWidth,
+				height: size.cssHeight,
+			},
+			contentBoxSize: [{ inlineSize: size.cssWidth, blockSize: size.cssHeight }],
+			borderBoxSize: [{ inlineSize: size.cssWidth, blockSize: size.cssHeight }],
+			devicePixelContentBoxSize: [{ inlineSize: size.pixelWidth, blockSize: size.pixelHeight }],
+		});
+		const applyCanvasView = (canvas: HostCanvasLike, info: HostViewInfo): void => {
+			if (
+				!Number.isFinite(info.width) ||
+				!Number.isFinite(info.height) ||
+				!Number.isFinite(info.pixelRatio) ||
+				info.width <= 0 ||
+				info.height <= 0 ||
+				info.pixelRatio <= 0
+			)
+				return;
+			const state = viewStates.get(canvas);
+			if (state === undefined) return;
+			const cssWidth = info.width;
+			const cssHeight = info.height;
+			const ratio = info.pixelRatio;
+			const pixelWidth = Math.max(1, Math.round(cssWidth * ratio));
+			const pixelHeight = Math.max(1, Math.round(cssHeight * ratio));
+			const previousCssWidth = canvas.clientWidth;
+			const previousCssHeight = canvas.clientHeight;
+			const previous = state.last;
+			const previousRatio = previous?.ratio ?? viewportRatio;
+			canvas.style.width = `${cssWidth}px`;
+			canvas.style.height = `${cssHeight}px`;
+			viewportWidth = cssWidth;
+			viewportHeight = cssHeight;
+			viewportRatio = ratio;
+			const next: ViewSize = { cssWidth, cssHeight, pixelWidth, pixelHeight, ratio };
+			const changed = previous
+				? previous.cssWidth !== cssWidth ||
+					previous.cssHeight !== cssHeight ||
+					previous.pixelWidth !== pixelWidth ||
+					previous.pixelHeight !== pixelHeight ||
+					previous.ratio !== ratio
+				: previousCssWidth !== cssWidth ||
+					previousCssHeight !== cssHeight ||
+					previousRatio !== ratio;
+			state.last = next;
+			if (!changed) return;
+			const entry = makeEntry(canvas, next);
+			for (const observer of [...state.observers]) observer.deliver(canvas, entry);
+		};
+
 		class NativeResizeObserver {
-			observe(): void {}
-			unobserve(): void {}
-			disconnect(): void {}
+			private readonly targets = new Set<HostCanvasLike>();
+
+			constructor(private readonly callback: (entries: readonly NativeResizeEntry[]) => void) {
+				if (typeof callback !== 'function')
+					throw new TypeError('A resize observer callback must be a function.');
+			}
+
+			observe(target: unknown, _options?: unknown): void {
+				if (target === null || typeof target !== 'object') return;
+				const canvas = target as HostCanvasLike;
+				if (this.targets.has(canvas)) return;
+				this.targets.add(canvas);
+				if (!isNativeSceneCanvas(canvas)) return;
+				let state = viewStates.get(canvas);
+				if (state === undefined) {
+					state = { observers: new Set(), started: false };
+					viewStates.set(canvas, state);
+				}
+				state.observers.add(this);
+				if (state.started) return;
+				state.started = true;
+				const stop = host.view.observe(canvas, (info) => applyCanvasView(canvas, info));
+				if (state.observers.size === 0) stop();
+				else state.stop = stop;
+			}
+
+			unobserve(target: unknown): void {
+				if (target === null || typeof target !== 'object') return;
+				const canvas = target as HostCanvasLike;
+				if (!this.targets.delete(canvas)) return;
+				this.remove(canvas);
+			}
+
+			disconnect(): void {
+				for (const canvas of this.targets) this.remove(canvas);
+				this.targets.clear();
+			}
+
+			private remove(canvas: HostCanvasLike): void {
+				if (!isNativeSceneCanvas(canvas)) return;
+				const state = viewStates.get(canvas);
+				if (state === undefined) return;
+				state.observers.delete(this);
+				if (state.observers.size > 0) return;
+				state.started = false;
+				const stop = state.stop;
+				state.stop = undefined;
+				viewStates.delete(canvas);
+				stop?.();
+			}
+
+			deliver(canvas: HostCanvasLike, entry: NativeResizeEntry): void {
+				if (!this.targets.has(canvas)) return;
+				this.callback([entry]);
+			}
 		}
 
 		define('ResizeObserver', NativeResizeObserver);
@@ -582,14 +750,33 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 		});
 
 		const documentEvents = eventTarget();
+		const applyHidden = (hidden: boolean): void => {
+			if (hidden === pageHidden) return;
+			pageHidden = hidden;
+			documentEvents.dispatchEvent(new NativePageEvent('visibilitychange'));
+		};
+		if (typeof hooks?.lifecycle?.observe === 'function') {
+			hooks.lifecycle.observe((event) => {
+				if (event === 'hidden') applyHidden(true);
+				else if (event === 'shown') applyHidden(false);
+			});
+		}
 		const document = {
-			hidden: false,
-			visibilityState: 'visible',
+			get hidden() {
+				return pageHidden;
+			},
+			get visibilityState() {
+				return pageHidden ? 'hidden' : 'visible';
+			},
 			pointerLockElement: null as unknown,
 			body: makeElement('body'),
 			documentElement: {
-				clientWidth: Number(facts.screenWidth) || 0,
-				clientHeight: Number(facts.screenHeight) || 0,
+				get clientWidth() {
+					return viewportWidth;
+				},
+				get clientHeight() {
+					return viewportHeight;
+				},
 			},
 			createElement: (tag: string) => {
 				const name = String(tag).toLowerCase();
