@@ -560,8 +560,8 @@ const DOCS = {
 	E1425: {
 		title: 'Pointer lock refused',
 		cause:
-			'engine.requestPointerLock() asked the browser to lock the pointer to the canvas, and the browser refused or ended the lock before it began. Browsers lock the pointer only right after the user clicks or presses a key. They never lock it on phones or in some frames, and they refuse for a moment after the user pressed Esc.',
-		example: 'E1425: the browser refused the pointer lock: NotAllowedError.',
+			'engine.requestPointerLock() asked the host to lock the pointer to the canvas, and the host refused or ended the lock before it began. On the web, browsers lock the pointer only right after the user clicks or presses a key. They never lock it on phones or in some frames, and they refuse for a moment after the user pressed Esc. Native hosts can refuse it when the platform lacks pointer capture.',
+		example: 'E1425: the host refused the pointer lock: NotAllowedError.',
 	},
 	E1426: {
 		title: 'Pointer lock with input off',

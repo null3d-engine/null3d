@@ -137,3 +137,6 @@ export function createNativeInputService(): HostInput {
 		},
 	};
 }
+
+/** The shared native scene input service. */
+export const sceneInput: HostInput = createNativeInputService();

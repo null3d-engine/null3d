@@ -29,6 +29,7 @@ import {
 	setInterval,
 	setTimeout,
 } from '../host/services/timers';
+import type { HostCanvasLike } from '../host/types';
 import {
 	maxTargetFps,
 	type PresetCheck,
@@ -179,7 +180,12 @@ import {
 } from './ownership';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
-import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
+import {
+	exitPointerLock,
+	type PointerLockOptions,
+	pointerLocked,
+	requestPointerLock,
+} from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
 import { NO_HISTORY, StartMarker } from './start-marker';
@@ -1149,7 +1155,7 @@ export interface Engine {
 	 * Locks the pointer to the canvas, for first-person controls and games that turn with the mouse.
 	 * The browser hides the pointer, and the sketch's `input.pointer.dx` and `dy` give the mouse's
 	 * movement, with no edge to stop it. Call it in a click or key handler: browsers lock the pointer
-	 * only right after the user acts. Resolves once the lock begins. Fails with E1425 when the browser
+	 * only right after the user acts. Resolves once the lock begins. Fails with E1425 when the host
 	 * refuses it, and with E1426 on an engine started with `input: false`, which reads no movement.
 	 * The user ends the lock with Esc, and the page with `document.exitPointerLock()`. Stopping the
 	 * engine ends a lock that it took or that its input read.
@@ -3396,11 +3402,9 @@ async function startEngine(
 			input?.listen(false);
 			// A stopped engine reads no input, so it gives back a lock that its input read or that it
 			// took. With input off it took none, and a lock on the canvas is the page's own.
-			if (
-				(input !== undefined || tookLock) &&
-				globalThis.document?.pointerLockElement === options.canvas
-			)
-				document.exitPointerLock();
+			const inputCanvas = options.canvas as unknown as HostCanvasLike;
+			if ((input !== undefined || tookLock) && pointerLocked(inputCanvas))
+				exitPointerLock(inputCanvas);
 			canvasWatch?.listen(false);
 			stopPreferences?.();
 			stopDisplay?.();
@@ -3806,7 +3810,7 @@ async function startEngine(
 		// library records turns it off, and then the engine adds no listener at all.
 		const pageInput =
 			hold === undefined && replay === undefined && options.input !== false
-				? captureInput(options.canvas, control)
+				? captureInput(options.canvas as unknown as HostCanvasLike, control)
 				: undefined;
 		input = pageInput;
 		pageInput?.listen(true);
@@ -4514,9 +4518,11 @@ async function startEngine(
 							'engine.requestPointerLock() was called on an engine started with input: false, which reads no pointer movement.',
 						),
 					);
-				return requestPointerLock(options.canvas, lockOptions).then(() => {
-					tookLock = true;
-				});
+				return requestPointerLock(options.canvas as unknown as HostCanvasLike, lockOptions).then(
+					() => {
+						tookLock = true;
+					},
+				);
 			},
 			async destroy(destroyOptions) {
 				await stop();

@@ -135,7 +135,7 @@ export const ERROR_FIXES = {
 	E1424:
 		'Deploy every file that the build wrote, the material-*.js, effect-*.js and curve-*.js files among them, from one build, and serve them as JavaScript at the paths that the build gave them. A strict Content-Security-Policy must allow them in its script-src. On the dev server, reload the page. After a failure during play, destroy the engine: the fault is deterministic, so fix the deploy and reload rather than starting another engine.',
 	E1425:
-		"Call engine.requestPointerLock() inside a click or key handler on the page, as browsers lock the pointer only right after the user acts. A page in an iframe needs allow-pointer-lock in the iframe's sandbox attribute. Browsers on phones have no pointer lock, so give touch screens other controls. Pressing Esc ends the lock, and Chrome then refuses a new lock for about a second.",
+		"Call engine.requestPointerLock() inside a click or key handler on the page, as browsers lock the pointer only right after the user acts. A page in an iframe needs allow-pointer-lock in the iframe's sandbox attribute. Browsers on phones and native hosts without pointer capture refuse the lock, so give touch screens other controls. On the web, pressing Esc ends the lock, and Chrome then refuses a new lock for about a second.",
 	E1426:
 		"Lock the pointer through the code that records the page's input, which reads the mouse's movement: call canvas.requestPointerLock() there. Or start the engine without input: false, so that the sketch reads the movement through engine.requestPointerLock().",
 	E1427:

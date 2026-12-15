@@ -394,7 +394,7 @@
 		"CustomEvent": 2,
 		"devicePixelRatio": 1,
 		"dispatchEvent": 2,
-		"document": 4,
+		"document": 2,
 		"fetch": 2,
 		"FileReader": 1,
 		"import.meta.url": 8,
@@ -414,17 +414,8 @@
 		"URL": 1
 	},
 	"packages/engine/src/page/gamepads.ts": {
-		"addEventListener": 2,
 		"cancelAnimationFrame": 1,
-		"navigator.getGamepads": 1,
-		"removeEventListener": 2,
 		"requestAnimationFrame": 1
-	},
-	"packages/engine/src/page/input.ts": {
-		"addEventListener": 5,
-		"document": 6,
-		"removeEventListener": 5,
-		"WheelEvent": 2
 	},
 	"packages/engine/src/page/isolation-check.ts": {
 		"crossOriginIsolated": 1,
@@ -454,9 +445,6 @@
 		"document": 1,
 		"MutationObserver": 2,
 		"removeEventListener": 1
-	},
-	"packages/engine/src/page/pointer-lock.ts": {
-		"document": 6
 	},
 	"packages/engine/src/page/preferences.ts": {
 		"matchMedia": 1
