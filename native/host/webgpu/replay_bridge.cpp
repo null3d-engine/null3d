@@ -203,24 +203,28 @@ struct ReplayAsyncMemory {
 };
 
 struct ReplayRetiredTextures {
+	struct Entry {
+		std::shared_ptr<Texture> texture;
+		uint64_t bytes = 0;
+	};
 	mutable std::mutex mutex;
-	std::vector<std::shared_ptr<Texture>> retired;
-	std::vector<std::shared_ptr<Texture>> retiring;
+	std::vector<Entry> retired;
+	std::vector<Entry> retiring;
 	bool destroyed = false;
 
-	void Retire(std::shared_ptr<Texture> texture) {
+	void Retire(std::shared_ptr<Texture> texture, uint64_t bytes) {
 		if (!texture) return;
 		bool drop = false;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			if (destroyed) drop = true;
-			else retired.push_back(texture);
+			else retired.push_back(Entry{texture, bytes});
 		}
 		if (drop) texture->Destroy();
 	}
 
-	std::shared_ptr<std::vector<std::shared_ptr<Texture>>> TakeForSubmit() {
-		auto batch = std::make_shared<std::vector<std::shared_ptr<Texture>>>();
+	std::shared_ptr<std::vector<Entry>> TakeForSubmit() {
+		auto batch = std::make_shared<std::vector<Entry>>();
 		std::lock_guard<std::mutex> lock(mutex);
 		*batch = std::move(retired);
 		retired.clear();
@@ -228,24 +232,26 @@ struct ReplayRetiredTextures {
 		return batch;
 	}
 
-	void CompleteBatch(const std::vector<std::shared_ptr<Texture>>& batch) {
-		std::vector<std::shared_ptr<Texture>> done;
+	void CompleteBatch(const std::vector<Entry>& batch) {
+		std::vector<Entry> done;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			for (const auto& texture : batch) {
-				auto found = std::find(retiring.begin(), retiring.end(), texture);
+			for (const auto& entry : batch) {
+				auto found = std::find_if(
+					retiring.begin(), retiring.end(),
+					[&](const Entry& item) { return item.texture == entry.texture; });
 				if (found == retiring.end()) continue;
 				done.push_back(*found);
 				retiring.erase(found);
 			}
 		}
-		for (const auto& texture : done) {
-			if (texture) texture->Destroy();
+		for (const auto& entry : done) {
+			if (entry.texture) entry.texture->Destroy();
 		}
 	}
 
 	void DestroyAll() {
-		std::vector<std::shared_ptr<Texture>> all;
+		std::vector<Entry> all;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			destroyed = true;
@@ -256,14 +262,22 @@ struct ReplayRetiredTextures {
 				std::make_move_iterator(retiring.end()));
 			retiring.clear();
 		}
-		for (const auto& texture : all) {
-			if (texture) texture->Destroy();
+		for (const auto& entry : all) {
+			if (entry.texture) entry.texture->Destroy();
 		}
 	}
 
 	uint32_t Count() const {
 		std::lock_guard<std::mutex> lock(mutex);
 		return static_cast<uint32_t>(retired.size() + retiring.size());
+	}
+
+	uint64_t Bytes() const {
+		std::lock_guard<std::mutex> lock(mutex);
+		uint64_t total = 0;
+		for (const auto& entry : retired) total += entry.bytes;
+		for (const auto& entry : retiring) total += entry.bytes;
+		return total;
 	}
 };
 
@@ -754,6 +768,12 @@ std::shared_ptr<Texture> ReplaySession::FindTexture(uint32_t id) const {
 	return found != textures_.end() ? found->second.texture : nullptr;
 }
 
+uint32_t ReplaySession::TextureToken(uint32_t id) const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	auto found = texture_tokens_.find(id);
+	return found != texture_tokens_.end() ? found->second : 0;
+}
+
 std::shared_ptr<Buffer> ReplaySession::FindBuffer(uint32_t id) const {
 	if (std::this_thread::get_id() != owner_thread_) return nullptr;
 	auto found = buffers_.find(id);
@@ -780,6 +800,11 @@ void ReplaySession::ClearCaptureTarget() {
 	if (!OnOwnerThread(nullptr)) return;
 	capture_target_.reset();
 	capture_view_.reset();
+	for (auto& [id, stand_in] : resolve_stand_ins_) {
+		if (texture_bytes_ >= stand_in.bytes) texture_bytes_ -= stand_in.bytes;
+		if (stand_in.texture) stand_in.texture->Destroy();
+	}
+	resolve_stand_ins_.clear();
 }
 
 bool ReplaySession::StartTimer(std::string* error) {
@@ -864,6 +889,11 @@ uint32_t ReplaySession::PendingRetiredTextureCount() const {
 	return retired_state_ ? retired_state_->Count() : 0;
 }
 
+uint64_t ReplaySession::TextureBytes() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return texture_bytes_ + (retired_state_ ? retired_state_->Bytes() : 0);
+}
+
 bool ReplaySession::EnsureEncoder(std::string* error) {
 	if (encoder_) return true;
 	if (!device_) {
@@ -904,6 +934,63 @@ bool ReplaySession::TargetView(
 		return false;
 	}
 	*out = found->second;
+	return true;
+}
+
+bool ReplaySession::ColorView(
+	uint32_t id, uint32_t resolve_id, std::shared_ptr<TextureView>* out, std::string* error) {
+	if (!capture_target_) {
+		if (resolve_id == 0 && id != 0) canvas_resolved_.insert(id);
+		return TargetView(id, out, error);
+	}
+	if (id == 0 || id == kNoTarget || canvas_resolved_.find(id) == canvas_resolved_.end()) {
+		return TargetView(id, out, error);
+	}
+	auto stand_in = resolve_stand_ins_.find(id);
+	if (stand_in == resolve_stand_ins_.end()) {
+		auto texture = textures_.find(id);
+		if (texture == textures_.end() || !texture->second.texture) {
+			return TargetView(id, out, error);
+		}
+		const TextureEntry& entry = texture->second;
+		WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+		if (!FormatFromCode(entry.format, canvas_format_, &format)) {
+			if (error != nullptr) *error = "unknown texture format code " + std::to_string(entry.format);
+			return false;
+		}
+		std::string local_error;
+		TextureDescriptor descriptor;
+		descriptor.label = "resolve stand-in";
+		descriptor.width = entry.width;
+		descriptor.height = entry.height;
+		descriptor.depth_or_array_layers = 1;
+		descriptor.format = format;
+		descriptor.usage = static_cast<WGPUTextureUsage>(entry.usage);
+		descriptor.sample_count = entry.samples;
+		descriptor.mip_level_count = 1;
+		descriptor.dimension = WGPUTextureDimension_2D;
+		auto created = device_->CreateTexture(descriptor, &local_error);
+		if (!created) {
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		TextureViewDescriptor view_descriptor;
+		view_descriptor.label = "resolve stand-in view";
+		view_descriptor.dimension = WGPUTextureViewDimension_2D;
+		view_descriptor.usage = static_cast<WGPUTextureUsage>(
+			entry.usage & (kTextureRenderAttachment | kTextureTransientAttachment));
+		auto view = created->CreateView(view_descriptor, &local_error);
+		if (!view) {
+			created->Destroy();
+			if (error != nullptr) *error = local_error;
+			return false;
+		}
+		const uint64_t bytes = TextureBytesOf(
+			entry.format, format, entry.width, entry.height, 1, 1, entry.samples, false);
+		texture_bytes_ += bytes;
+		stand_in = resolve_stand_ins_.emplace(id, ResolveStandIn{created, view, bytes}).first;
+	}
+	*out = stand_in->second.view;
 	return true;
 }
 
@@ -978,10 +1065,18 @@ bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
 				found->second.view_dimension == 3);
 			if (texture_bytes_ >= bytes) texture_bytes_ -= bytes;
 			if (found->second.texture && retired_state_)
-				retired_state_->Retire(found->second.texture);
+				retired_state_->Retire(found->second.texture, bytes);
 			textures_.erase(found);
 		}
 	}
+	auto stand_in = resolve_stand_ins_.find(id);
+	if (stand_in != resolve_stand_ins_.end()) {
+		if (texture_bytes_ >= stand_in->second.bytes) texture_bytes_ -= stand_in->second.bytes;
+		if (stand_in->second.texture) stand_in->second.texture->Destroy();
+		resolve_stand_ins_.erase(stand_in);
+	}
+	canvas_resolved_.erase(id);
+	texture_tokens_.erase(id);
 	binding_views_.erase(id);
 	target_views_.erase(id);
 	return true;
@@ -1143,6 +1238,8 @@ int32_t ReplaySession::CreateTexture(const uint32_t* operands) {
 		view_code == 3);
 	textures_[id] = TextureEntry{
 		texture, format_code, width, height, layers, usage, samples, mips, view_code};
+	texture_tokens_[id] = next_texture_token_++;
+	if (next_texture_token_ == 0) next_texture_token_ = 1;
 	if (binding_view) binding_views_[id] = BindingViewEntry{binding_view, view_code};
 	if (target_view) target_views_[id] = target_view;
 	return 0;
@@ -1627,7 +1724,8 @@ int32_t ReplaySession::BeginRenderPass(
 	if (color_id != kNoTarget) {
 		std::shared_ptr<TextureView> color_view;
 		std::string local_error;
-		if (!TargetView(color_id, &color_view, &local_error)) return Fail(local_error);
+		if (!ColorView(color_id, operands[1], &color_view, &local_error))
+			return Fail(local_error);
 		std::shared_ptr<TextureView> resolve_view;
 		if (operands[1] != kNoTarget &&
 			!TargetView(operands[1], &resolve_view, &local_error)) {

@@ -6737,6 +6737,20 @@ JSValueRef ReplayTexture(
 	return object != nullptr ? object : JSValueMakeUndefined(context);
 }
 
+JSValueRef ReplayTextureToken(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "texture id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeNumber(context, static_cast<double>(holder->session->TextureToken(id)));
+}
+
 JSValueRef ReplayBuffer(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -6916,11 +6930,11 @@ JSValueRef ReplayExecute(
 		static_cast<uint32_t>(control_len / 4), draws ? 1 : 0, capture ? 1 : 0, &stats);
 	std::string message;
 	if (status != 0) {
-		if (holder->session) message = holder->session->error();
-		if (message.empty() && holder->state != nullptr) {
+		if (holder->state != nullptr) {
 			const char* last = null3d_replay_last_error(holder->state);
 			if (last != nullptr) message = last;
 		}
+		if (message.empty() && holder->session) message = holder->session->error();
 		if (message.empty()) message = "the replay failed";
 		if (holder->state != nullptr) {
 			const uint32_t op = null3d_replay_last_error_op(holder->state);
@@ -7155,6 +7169,7 @@ JSClassRef ReplaySessionClass() {
 		{"setImage", &ReplaySetImage, kJSPropertyAttributeNone},
 		{"setCallbacks", &ReplaySetCallbacks, kJSPropertyAttributeNone},
 		{"texture", &ReplayTexture, kJSPropertyAttributeNone},
+		{"textureToken", &ReplayTextureToken, kJSPropertyAttributeNone},
 		{"buffer", &ReplayBuffer, kJSPropertyAttributeNone},
 		{"encoder", &ReplayEncoder, kJSPropertyAttributeNone},
 		{"setCaptureTarget", &ReplaySetCaptureTarget, kJSPropertyAttributeNone},

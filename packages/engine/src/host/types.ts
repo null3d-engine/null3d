@@ -229,6 +229,7 @@ export interface NativeGpuReplaySession {
 	): void;
 	setCallbacks(callbacks: NativeGpuReplayCallbacks): void;
 	texture(id: number): GPUTexture | null;
+	textureToken(id: number): number;
 	buffer(id: number): GPUBuffer | null;
 	encoder(): GPUCommandEncoder;
 	setCaptureTarget(texture: GPUTexture | null): void;

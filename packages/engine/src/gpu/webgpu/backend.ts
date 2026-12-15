@@ -38,7 +38,7 @@ import {
 import { BufferReads } from './buffer-reads';
 import type { CulledCounts } from './culled-counts';
 import type { CubeGenerator } from './environment';
-import type { GpuTimer } from './gpu-timer';
+import { type FrameTimer, GpuTimer } from './gpu-timer';
 import { IndirectArguments } from './indirect-arguments';
 import { Pipelines, type RenderTemplate, SKIN_BUILDS } from './pipelines';
 import type { Generators } from './probes';
@@ -324,7 +324,7 @@ export class WebGPUBackend {
 	private readonly staging: StagingRing;
 	private readonly canvasFormat: GPUTextureFormat;
 	/** Times the passes of each frame, while the page measures. */
-	timer: GpuTimer | undefined;
+	timer: FrameTimer | undefined;
 	/** Reads back what the draws culled on the GPU drew, while the page samples. */
 	culled: CulledCounts | undefined;
 	/**
@@ -409,6 +409,11 @@ export class WebGPUBackend {
 			const { environment, probes } = code as Generators;
 			return Promise.all([environment.prepare(device), probes.prepare(device)]);
 		});
+	}
+
+	/** Makes the frame timer for this backend, or undefined when the page does not measure. */
+	createTimer(metrics: ArrayBufferLike | undefined): FrameTimer | undefined {
+		return metrics ? GpuTimer.create(this.device, metrics, this.gpuMemory) : undefined;
 	}
 
 	private format(code: number): GPUTextureFormat | undefined {

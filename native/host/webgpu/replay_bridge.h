@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace null3d::host::webgpu {
@@ -83,10 +84,11 @@ public:
 
 	// Accessors for generator callbacks and the host's statistics.
 	std::shared_ptr<Texture> FindTexture(uint32_t id) const;
+	uint32_t TextureToken(uint32_t id) const;
 	std::shared_ptr<Buffer> FindBuffer(uint32_t id) const;
 	std::shared_ptr<CommandEncoder> GetEncoder(std::string* error);
 	uint64_t BufferBytes() const { return buffer_bytes_; }
-	uint64_t TextureBytes() const { return texture_bytes_; }
+	uint64_t TextureBytes() const;
 
 	const std::string& error() const { return error_; }
 
@@ -197,6 +199,8 @@ private:
 	bool OnOwnerThread(std::string* error) const;
 	bool EnsureEncoder(std::string* error);
 	bool TargetView(uint32_t id, std::shared_ptr<TextureView>* out, std::string* error);
+	bool ColorView(
+		uint32_t id, uint32_t resolve_id, std::shared_ptr<TextureView>* out, std::string* error);
 	bool CanvasView(std::shared_ptr<TextureView>* out, std::string* error);
 	bool ReleaseTexture(uint32_t id, std::string* error);
 	bool MakeBindGroup(
@@ -220,6 +224,8 @@ private:
 
 	std::unordered_map<uint32_t, BufferEntry> buffers_;
 	std::unordered_map<uint32_t, TextureEntry> textures_;
+	std::unordered_map<uint32_t, uint32_t> texture_tokens_;
+	uint32_t next_texture_token_ = 1;
 	std::unordered_map<uint32_t, BindingViewEntry> binding_views_;
 	std::unordered_map<uint32_t, std::shared_ptr<TextureView>> target_views_;
 	std::unordered_map<uint32_t, std::shared_ptr<Sampler>> samplers_;
@@ -238,6 +244,13 @@ private:
 	uint64_t canvas_view_generation_ = 0;
 	std::shared_ptr<Texture> capture_target_;
 	std::shared_ptr<TextureView> capture_view_;
+	struct ResolveStandIn {
+		std::shared_ptr<Texture> texture;
+		std::shared_ptr<TextureView> view;
+		uint64_t bytes = 0;
+	};
+	std::unordered_set<uint32_t> canvas_resolved_;
+	std::unordered_map<uint32_t, ResolveStandIn> resolve_stand_ins_;
 
 	std::vector<PendingRead> pending_reads_;
 	PipelineCallback pipeline_callback_;

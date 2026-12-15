@@ -243,7 +243,7 @@ class WebGPUSceneRenderer implements Renderer {
 			this.backend.skinWithFloatDirections();
 		this.backend.skinsInVertexShaders = skinning === SKINNING_VERTEX;
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
-		this.backend.timer = metrics && GpuTimer.create(device, metrics, this.backend.gpuMemory);
+		this.backend.timer = this.backend.createTimer(metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
 		this.frames = new FrameReplay(this.backend, memory, control, lists);
 	}

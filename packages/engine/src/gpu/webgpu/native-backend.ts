@@ -10,6 +10,7 @@ import { GpuLostError } from '../../render/loss';
 import type { ImageTable } from '../../shared/images';
 import { CLOUD_FIELD_WORD, CLOUD_STEPS_WORD, LIGHT_BUFFER_WORD } from '../environment-words';
 import { WebGPUBackend } from './backend';
+import { type FrameTimer, NativeReplayTimer } from './gpu-timer';
 
 /** The draw-list image format codes for uploads: RGBA8 and BGRA8 pixels. */
 const IMAGE_FORMAT_RGBA8 = 2;
@@ -44,6 +45,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 	private readonly control: ArrayBufferLike;
 	/** The wrapper objects of the session's textures, by draw-list id, so generators see one object. */
 	private readonly textureWrappers = new Map<number, GPUTexture>();
+	private readonly textureTokens = new Map<number, number>();
 	private sessionBufferBytes = 0;
 	private sessionTextureBytes = 0;
 	private destroyed = false;
@@ -73,6 +75,10 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			imageRelease: (id) => this.images.release(id),
 			layoutResolver: (id) => this.registerLayout(id),
 		});
+	}
+
+	override createTimer(metrics: ArrayBufferLike | undefined): FrameTimer | undefined {
+		return metrics ? NativeReplayTimer.create(this.device, this.session, metrics) : undefined;
 	}
 
 	/** Builds the pipeline that a replayed create command names and mirrors its slot. */
@@ -131,14 +137,16 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			if (target) this.session.setCaptureTarget(target);
 			try {
 				this.session.execute(words, start, end, memory, this.control, draws, capture);
+				this.timer?.afterSubmit();
 			} finally {
 				if (target) this.session.clearCaptureTarget();
 			}
-			this.syncStats();
 		} catch (error) {
 			const lost = this.lossState.lost;
 			if (lost !== undefined) throw new GpuLostError(lost);
 			throw error;
+		} finally {
+			this.syncStats();
 		}
 	}
 
@@ -153,6 +161,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			for (const texture of this.textureWrappers.values())
 				this.generators?.release(texture, this.gpuMemory);
 			this.textureWrappers.clear();
+			this.textureTokens.clear();
 			this.mipChains.length = 0;
 			this.probeFaces.length = 0;
 			this.session.destroy();
@@ -304,6 +313,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 	private releaseGeneratorTexture(id: number): void {
 		const texture = this.textureWrappers.get(id);
 		this.textureWrappers.delete(id);
+		this.textureTokens.delete(id);
 		this.mipChains[id] = undefined;
 		if (texture) this.generators?.release(texture, this.gpuMemory);
 	}
@@ -332,12 +342,14 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 
 	/** The wrapper of a texture in the session, kept so a generator sees the same object each time. */
 	private cachedTexture(id: number): GPUTexture {
-		let texture = this.textureWrappers.get(id);
-		if (!texture) {
+		const token = this.session.textureToken(id);
+		let texture = token === 0 ? undefined : this.textureWrappers.get(id);
+		if (!texture || this.textureTokens.get(id) !== token) {
 			const found = this.session.texture(id);
 			if (!found) throw new Error(`draw list names texture ${id}, which does not exist`);
 			texture = found;
 			this.textureWrappers.set(id, texture);
+			this.textureTokens.set(id, token);
 		}
 		return texture;
 	}
