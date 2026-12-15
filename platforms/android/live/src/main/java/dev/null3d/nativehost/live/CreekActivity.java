@@ -119,6 +119,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     protected void onResume() {
         super.onResume();
         boolean pausedHere = false;
+        final SceneSurfaceView.ResumeAction action;
         synchronized (hostLock) {
             activityPaused = false;
             if (!destroyed) {
@@ -145,14 +146,14 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     pausedHere = true;
                 }
             }
-        }
-        if (view != null) {
-            final SceneSurfaceView.ResumeAction action =
+            action =
                     SceneSurfaceView.resumeAction(
                             destroyed,
                             host != null,
                             surface != null && surface.isValid(),
                             pausedHere);
+        }
+        if (view != null) {
             if (action == SceneSurfaceView.ResumeAction.SHOW) view.onActivityResumed();
             else if (action == SceneSurfaceView.ResumeAction.PAUSE) view.onActivityPaused();
         }
