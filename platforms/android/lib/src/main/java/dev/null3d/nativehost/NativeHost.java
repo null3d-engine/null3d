@@ -23,6 +23,15 @@ public final class NativeHost implements AutoCloseable {
         System.loadLibrary("native_host");
     }
 
+    /** Lifecycle event kinds that the native host accepts from the view or activity. */
+    public static final int LIFECYCLE_HIDDEN = 0;
+    public static final int LIFECYCLE_SHOWN = 1;
+    public static final int LIFECYCLE_SURFACE_LOST = 2;
+    public static final int LIFECYCLE_SURFACE_RESTORED = 3;
+    public static final int LIFECYCLE_MEMORY_WARNING = 4;
+    public static final int LIFECYCLE_FOCUS_LOST = 5;
+    public static final int LIFECYCLE_FOCUS_GAINED = 6;
+
     private final AssetManager assets;
     private long handle;
 
@@ -158,6 +167,54 @@ public final class NativeHost implements AutoCloseable {
                 inputModifiers);
     }
 
+    /** Reports the attached scene view's metrics, in CSS pixels. */
+    public synchronized void setViewMetrics(
+            int viewToken,
+            double width,
+            double height,
+            double pixelRatio,
+            double insetTop,
+            double insetRight,
+            double insetBottom,
+            double insetLeft,
+            boolean landscape,
+            boolean visible,
+            boolean focused) {
+        requireOpen();
+        nativeSetViewMetrics(
+                handle,
+                viewToken,
+                width,
+                height,
+                pixelRatio,
+                insetTop,
+                insetRight,
+                insetBottom,
+                insetLeft,
+                landscape,
+                visible,
+                focused);
+    }
+
+    /** Sends one lifecycle event to the view and engine observers. */
+    public synchronized void emitLifecycle(int event) {
+        requireOpen();
+        nativeEmitLifecycle(handle, event);
+    }
+
+    /** Stores one gamepad slot snapshot, with 17 buttons and 4 axes. */
+    public synchronized void setGamepad(
+            int slot, boolean connected, float[] buttons, float[] axes) {
+        requireOpen();
+        nativeSetGamepad(handle, slot, connected, buttons, axes);
+    }
+
+    /** Wakes gamepad observers after a connect, disconnect or poll change. */
+    public synchronized void emitGamepadChange() {
+        requireOpen();
+        nativeEmitGamepadChange(handle);
+    }
+
     /**
      * Checks the paused lifecycle state: the surface and its native handle are gone, and the frame
      * clock delivers no frame while paused. Returns null on success, or the first failure.
@@ -231,6 +288,27 @@ public final class NativeHost implements AutoCloseable {
             int inputPointerId,
             int inputButtons,
             int inputModifiers);
+
+    private static native void nativeSetViewMetrics(
+            long handle,
+            int viewToken,
+            double width,
+            double height,
+            double pixelRatio,
+            double insetTop,
+            double insetRight,
+            double insetBottom,
+            double insetLeft,
+            boolean landscape,
+            boolean visible,
+            boolean focused);
+
+    private static native void nativeEmitLifecycle(long handle, int event);
+
+    private static native void nativeSetGamepad(
+            long handle, int slot, boolean connected, float[] buttons, float[] axes);
+
+    private static native void nativeEmitGamepadChange(long handle);
 
     private static native String nativePausedCheck(long handle);
 

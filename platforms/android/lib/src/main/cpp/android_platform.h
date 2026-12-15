@@ -34,8 +34,19 @@ public:
 	// Queues one input event for PollInput and wakes the input notify listener.
 	void PushInput(const InputEvent& event) { input_queue_.Push(event); }
 	InputQueue::Stats InputStats() const { return input_queue_.stats(); }
+	std::function<void()> TakeInputNotify() { return input_queue_.TakeNotify(); }
 	// Sets the device facts before the host starts.
 	void SetDeviceInfo(const DeviceFacts& facts);
+	// View metrics from the attached scene view, in CSS pixels.
+	void SetViewMetrics(
+		uint32_t view_token, double width, double height, double pixel_ratio, double inset_top,
+		double inset_right, double inset_bottom, double inset_left, bool landscape, bool visible,
+		bool focused);
+	// Notifies lifecycle observers of an activity or surface change.
+	void EmitLifecycle(LifecycleEvent event);
+	// Stores one gamepad slot reading and notifies observers when asked.
+	void SetGamepad(const GamepadReading& pad);
+	void EmitGamepadsChanged();
 
 	double NowMs() const override;
 	void Log(const char* bytes, size_t length) override;
@@ -78,6 +89,12 @@ public:
 
 	DeviceFacts DeviceInfo() const override;
 
+	ViewInfo View() const override;
+	void SetViewListener(std::function<void(const ViewInfo&)> listener) override;
+	void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) override;
+	void ReadGamepads(std::vector<GamepadReading>* out) override;
+	void SetGamepadChangeListener(std::function<void()> listener) override;
+
 private:
 	void FrameThreadMain();
 	void OnFrame(int64_t frame_time_nanos);
@@ -109,6 +126,15 @@ private:
 	bool has_last_frame_ = false;
 
 	InputQueue input_queue_;
+	mutable std::mutex view_mutex_;
+	ViewInfo view_info_;
+	uint32_t view_serial_ = 0;
+	std::function<void(const ViewInfo&)> view_listener_;
+	std::mutex lifecycle_mutex_;
+	std::function<void(LifecycleEvent)> lifecycle_listener_;
+	mutable std::mutex gamepad_mutex_;
+	std::vector<GamepadReading> gamepads_;
+	std::function<void()> gamepad_listener_;
 
 	using ThermalAcquireFn = void* (*)();
 	using ThermalStatusFn = int (*)(void*);

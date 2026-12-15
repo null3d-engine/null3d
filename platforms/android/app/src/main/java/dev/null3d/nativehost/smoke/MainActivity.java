@@ -117,8 +117,55 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "globalThis.__smokeGpuReady === true",
                     3000);
 
+            String hookSetup =
+                    "globalThis.__smokeViewEvents = [];\n"
+                            + "globalThis.__smokeViewOff = __null3dHost.view.observe(1, (event) => { __smokeViewEvents.push(event); });\n"
+                            + "globalThis.__smokeLifecycle = [];\n"
+                            + "__null3dHost.lifecycle.observe((event) => { __smokeLifecycle.push(event); });\n"
+                            + "globalThis.__smokeInput = [];\n"
+                            + "__null3dHost.input.observeScene(1, (event) => { __smokeInput.push(event); });\n"
+                            + "globalThis.__smokeGamepadChanges = 0;\n"
+                            + "__null3dHost.input.observeGamepads(1, () => { __smokeGamepadChanges++; });\n"
+                            + "globalThis.__smokeCheckHooks = () => {\n"
+                            + "  if (__smokeViewEvents.length < 2 || __smokeLifecycle.length !== 1 || "
+                            + "__smokeGamepadChanges !== 1 || __smokeInput.length !== 1) return false;\n"
+                            + "  const view = __smokeViewEvents[__smokeViewEvents.length - 1];\n"
+                            + "  if (view.viewToken !== 7 || view.width !== 320 || view.height !== 180 || "
+                            + "view.pixelRatio !== 2 || view.insets.top !== 10 || view.insets.right !== 20 || "
+                            + "view.insets.bottom !== 30 || view.insets.left !== 40 || "
+                            + "view.orientation !== 'landscape' || view.visible !== true || view.focused !== true) "
+                            + "throw new Error('VIEWERR ' + JSON.stringify(view));\n"
+                            + "  if (__smokeLifecycle[0] !== 'hidden' || __null3dHost.lifecycle.hidden() !== true) "
+                            + "throw new Error('LIFEERR ' + JSON.stringify(__smokeLifecycle));\n"
+                            + "  const pads = __null3dHost.input.gamepads();\n"
+                            + "  if (!pads[2].connected || pads[2].buttons[0] !== 1 || pads[2].axes[0] !== 0.5 || "
+                            + "pads[2].axes[3] !== -0.25) throw new Error('PADERR ' + JSON.stringify(pads[2]));\n"
+                            + "  const input = __smokeInput[0];\n"
+                            + "  if (input.kind !== 'pointerdown' || input.x !== 12.5 || input.y !== 34.5 || "
+                            + "input.pointerId !== 2 || input.button !== 1 || input.buttons !== 3 || input.modifiers !== 4) "
+                            + "throw new Error('INPUTERR ' + JSON.stringify(input));\n"
+                            + "  return true;\n"
+                            + "};\n";
+            error = host.runScript(hookSetup, "smoke-hooks-setup.js");
+            check(error == null, "the hook setup script failed: " + error);
+            host.setViewMetrics(7, 320.0, 180.0, 2.0, 10.0, 20.0, 30.0, 40.0, true, true, true);
+            host.emitLifecycle(NativeHost.LIFECYCLE_HIDDEN);
+            host.setGamepad(
+                    2,
+                    true,
+                    new float[] {1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f},
+                    new float[] {0.5f, 0f, 0f, -0.25f});
+            host.emitGamepadChange();
             host.sendInput(2, 12.5f, 34.5f, 1, 2, 3, 4);
-            error = host.runPlatformSelfCheck(2, 12.5f, 34.5f, 1, 2, 3, 4);
+            waitFor(host, "globalThis.__smokeCheckHooks()", 3000);
+            host.emitLifecycle(NativeHost.LIFECYCLE_SHOWN);
+            waitFor(
+                    host,
+                    "globalThis.__smokeLifecycle.length === 2 && "
+                            + "__smokeLifecycle[1] === 'shown' && "
+                            + "__null3dHost.lifecycle.hidden() === false",
+                    3000);
+            error = host.runPlatformSelfCheck();
             check(error == null, "the platform self check failed: " + error);
 
             host.pause();

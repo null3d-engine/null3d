@@ -6,6 +6,7 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -164,22 +165,30 @@ std::string SelfCheck(
 	}
 	if (platform.paused()) return "the platform is paused during its self check";
 
-	InputEvent polled{};
-	if (expected != nullptr && expected->present) {
-		if (!platform.PollInput(&polled)) return "the Java input event is missing";
-		if (!SameInput(polled, expected->event)) return "the Java input event fields differ";
-		if (platform.PollInput(&polled)) return "the input queue has another event";
-	} else {
-		InputEvent stale;
-		while (platform.PollInput(&stale)) {
+	{
+		struct NotifyGuard {
+			AndroidPlatform& platform;
+			std::function<void()> notify;
+			explicit NotifyGuard(AndroidPlatform& target) : platform(target), notify(target.TakeInputNotify()) {}
+			~NotifyGuard() { platform.SetInputNotify(std::move(notify)); }
+		} guard(platform);
+		InputEvent polled{};
+		if (expected != nullptr && expected->present) {
+			if (!platform.PollInput(&polled)) return "the Java input event is missing";
+			if (!SameInput(polled, expected->event)) return "the Java input event fields differ";
+			if (platform.PollInput(&polled)) return "the input queue has another event";
+		} else {
+			InputEvent stale;
+			while (platform.PollInput(&stale)) {
+			}
 		}
+		InputEvent sent = TestInput(2, 12.5f, 34.5f, 3, 4, 5, 6);
+		platform.PushInput(sent);
+		if (!platform.PollInput(&polled)) return "the input queue did not return the queued event";
+		if (polled.sequence == 0) return "the input queue did not assign a sequence number";
+		if (!SameInput(polled, sent)) return "the input queue changed the event fields";
+		if (platform.PollInput(&polled)) return "the input queue kept the event after polling it";
 	}
-	InputEvent sent = TestInput(2, 12.5f, 34.5f, 3, 4, 5, 6);
-	platform.PushInput(sent);
-	if (!platform.PollInput(&polled)) return "the input queue did not return the queued event";
-	if (polled.sequence == 0) return "the input queue did not assign a sequence number";
-	if (!SameInput(polled, sent)) return "the input queue changed the event fields";
-	if (platform.PollInput(&polled)) return "the input queue kept the event after polling it";
 
 	auto frame = std::make_shared<FrameWait>();
 	platform.SetFrameCallback([frame](double time_ms) {
@@ -502,6 +511,65 @@ Java_dev_null3d_nativehost_NativeHost_nativePausedCheck(JNIEnv* env, jclass, jlo
 	const std::string failure = PausedCheck(host->platform);
 	if (failure.empty()) return nullptr;
 	return ToJava(env, failure);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetViewMetrics(
+	JNIEnv*, jclass, jlong handle, jint view_token, jdouble width, jdouble height,
+	jdouble pixel_ratio, jdouble inset_top, jdouble inset_right, jdouble inset_bottom,
+	jdouble inset_left, jboolean landscape, jboolean visible, jboolean focused) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	host->platform.SetViewMetrics(
+		static_cast<uint32_t>(view_token < 0 ? 0 : view_token), width, height, pixel_ratio,
+		inset_top, inset_right, inset_bottom, inset_left, landscape == JNI_TRUE,
+		visible == JNI_TRUE, focused == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeEmitLifecycle(
+	JNIEnv* env, jclass, jlong handle, jint event) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (event < 0 || event > 6) {
+		ThrowIllegalArgument(env, "the lifecycle event is not one of the known kinds");
+		return;
+	}
+	host->platform.EmitLifecycle(static_cast<null3d::host::LifecycleEvent>(event));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetGamepad(
+	JNIEnv* env, jclass, jlong handle, jint slot, jboolean connected, jfloatArray buttons,
+	jfloatArray axes) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (slot < 0 || slot > 3) {
+		ThrowIllegalArgument(env, "the gamepad slot must be between 0 and 3");
+		return;
+	}
+	null3d::host::GamepadReading pad;
+	pad.slot = static_cast<uint32_t>(slot);
+	pad.connected = connected == JNI_TRUE;
+	if (buttons != nullptr) {
+		const jsize length = std::min<jsize>(env->GetArrayLength(buttons), 17);
+		jfloat values[17] = {};
+		env->GetFloatArrayRegion(buttons, 0, length, values);
+		for (size_t index = 0; index < 17; index++) pad.buttons[index] = values[index];
+	}
+	if (axes != nullptr) {
+		const jsize length = std::min<jsize>(env->GetArrayLength(axes), 4);
+		jfloat values[4] = {};
+		env->GetFloatArrayRegion(axes, 0, length, values);
+		for (size_t index = 0; index < 4; index++) pad.axes[index] = values[index];
+	}
+	host->platform.SetGamepad(pad);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeEmitGamepadChange(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->platform.EmitGamepadsChanged();
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -32,6 +32,14 @@ public:
 		notify_ = std::move(notify);
 	}
 
+	// Gives the wake callback to a test that needs the queue without the host draining it.
+	std::function<void()> TakeNotify() {
+		std::lock_guard<std::mutex> lock(mutex_);
+		std::function<void()> taken;
+		taken.swap(notify_);
+		return taken;
+	}
+
 	void Push(InputEvent event) {
 		std::function<void()> notify;
 		{
