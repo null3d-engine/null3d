@@ -1,6 +1,7 @@
 #pragma once
 
 #include "image_decode.h"
+#include "input_queue.h"
 #include "platform.h"
 
 #include <jni.h>
@@ -30,8 +31,9 @@ public:
 
 	// Takes ownership of one acquired ANativeWindow reference. A null window detaches the surface.
 	void AttachSurface(ANativeWindow* window);
-	// Queues one input event for PollInput.
-	void PushInput(const InputEvent& event);
+	// Queues one input event for PollInput and wakes the input notify listener.
+	void PushInput(const InputEvent& event) { input_queue_.Push(event); }
+	InputQueue::Stats InputStats() const { return input_queue_.stats(); }
 	// Sets the device facts before the host starts.
 	void SetDeviceInfo(const DeviceFacts& facts);
 
@@ -54,6 +56,7 @@ public:
 	bool frame_clock_paused() const override;
 
 	bool PollInput(InputEvent* event) override;
+	void SetInputNotify(std::function<void()> notify) override;
 
 	bool ReadAsset(
 		const std::string& path, std::vector<uint8_t>* bytes, std::string* error) override;
@@ -105,8 +108,7 @@ private:
 	int64_t last_frame_nanos_ = 0;
 	bool has_last_frame_ = false;
 
-	std::mutex input_mutex_;
-	std::deque<InputEvent> input_queue_;
+	InputQueue input_queue_;
 
 	using ThermalAcquireFn = void* (*)();
 	using ThermalStatusFn = int (*)(void*);

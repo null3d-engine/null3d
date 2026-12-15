@@ -117,8 +117,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "globalThis.__smokeGpuReady === true",
                     3000);
 
-            host.sendInput(2, 12.5f, 34.5f, 1, 2, 3, 4, 5);
-            error = host.runPlatformSelfCheck(2, 12.5f, 34.5f, 1, 2, 3, 4, 5);
+            host.sendInput(2, 12.5f, 34.5f, 1, 2, 3, 4);
+            error = host.runPlatformSelfCheck(2, 12.5f, 34.5f, 1, 2, 3, 4);
             check(error == null, "the platform self check failed: " + error);
 
             host.pause();

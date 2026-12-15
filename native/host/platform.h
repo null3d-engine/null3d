@@ -83,17 +83,6 @@ enum class InputEventType : uint32_t {
 	PointerLock = 10,
 };
 
-struct InputEvent {
-	InputEventType type = InputEventType::PointerMove;
-	uint32_t frame = 0;
-	float x = 0;
-	float y = 0;
-	uint32_t code = 0;
-	uint32_t id = 0;
-	uint32_t buttons = 0;
-	uint32_t flags = 0;
-};
-
 enum class PointerKind : uint8_t { Mouse, Pen, Touch };
 
 struct PointerFields {
@@ -104,6 +93,26 @@ struct PointerFields {
 	PointerKind kind = PointerKind::Mouse;
 	bool primary = false;
 	uint32_t modifiers = 0;
+};
+
+// One queued input event. The producer supplies the fields of its kind; the queue assigns the
+// sequence number. The host pairs events with the presented frame when JavaScript writes them into
+// the control ring.
+struct InputEvent {
+	InputEventType type = InputEventType::PointerMove;
+	uint64_t sequence = 0;
+	float x = 0;
+	float y = 0;
+	uint32_t pointer_id = 0;
+	PointerFields pointer{};
+	std::string key;
+	bool key_repeat = false;
+	bool locked = false;
+	float wheel_x = 0;
+	float wheel_y = 0;
+	uint32_t gamepad_slot = 0;
+	uint32_t gamepad_button = 0;
+	float gamepad_axis = 0;
 };
 
 struct GamepadReading {

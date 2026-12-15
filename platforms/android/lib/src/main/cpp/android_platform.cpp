@@ -341,17 +341,11 @@ void AndroidPlatform::OnFrame(int64_t frame_time_nanos) {
 }
 
 bool AndroidPlatform::PollInput(InputEvent* event) {
-	std::lock_guard<std::mutex> lock(input_mutex_);
-	if (input_queue_.empty()) return false;
-	if (event != nullptr) *event = input_queue_.front();
-	input_queue_.pop_front();
-	return true;
+	return input_queue_.Poll(event);
 }
 
-void AndroidPlatform::PushInput(const InputEvent& event) {
-	std::lock_guard<std::mutex> lock(input_mutex_);
-	if (input_queue_.size() >= 1024) input_queue_.pop_front();
-	input_queue_.push_back(event);
+void AndroidPlatform::SetInputNotify(std::function<void()> notify) {
+	input_queue_.SetNotify(std::move(notify));
 }
 
 bool AndroidPlatform::ResolveAssetPath(
