@@ -8,6 +8,7 @@ import { type DrawPathReason, probeDrawPath } from '../gpu/webgpu/draw-path-prob
 import { needsOwnArguments } from '../gpu/webgpu/indirect-arguments';
 import { probeSceneColorRounding } from '../gpu/webgpu/scene-color-rounding';
 import { probeTransientAttachments } from '../gpu/webgpu/transient';
+import { createOffscreenCanvas } from '../host/services/canvas2d';
 import type { PowerPreference } from '../page/capabilities';
 
 /**
@@ -74,7 +75,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 	const adapterRequest = (async () =>
 		navigator.gpu?.requestAdapter({ featureLevel: 'compatibility', powerPreference }))();
 	try {
-		const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { powerPreference });
+		const gl = createOffscreenCanvas(1, 1).getContext('webgl2', { powerPreference });
 		result.offscreenWebGL2 = gl !== null;
 		// A browser holds only a few WebGL contexts at once, and frees this one when it collects it.
 		gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -91,7 +92,7 @@ async function probe(powerPreference: PowerPreference | undefined): Promise<Work
 				small ? { requiredFeatures: ['rg11b10ufloat-renderable' as GPUFeatureName] } : {},
 			);
 			result.transientAttachments = await probeTransientAttachments(device);
-			const context = new OffscreenCanvas(1, 1).getContext('webgpu');
+			const context = createOffscreenCanvas(1, 1).getContext('webgpu');
 			if (context) {
 				context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
 				result.offscreenWebGPU = true;

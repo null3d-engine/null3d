@@ -56,6 +56,7 @@ import {
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
 } from '../generated/core';
+import { createImageBitmap, createImageData } from '../host/services/images';
 import { logWarn } from '../host/services/log';
 import { queueMicrotask } from '../host/services/timers';
 import type { QualitySettingName, QualitySettings } from '../quality/presets';
@@ -1127,7 +1128,7 @@ export class Textures {
 			sentTop: 0,
 			sentRight: 0,
 			sentBottom: 0,
-			keeper: new ImageData(1, 1),
+			keeper: createImageData(1, 1),
 		};
 		this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true);
 		return texture;

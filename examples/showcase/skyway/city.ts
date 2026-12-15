@@ -9,6 +9,7 @@
 // the towers; and the signs are canvases drawn in code, refreshed through a scanline and a slow
 // flicker.
 import { math, type QualityPreset, quat, type SketchContext, type Texture } from '@null3d/engine';
+import { create2dCanvas } from '@null3d/engine/host/services/canvas2d';
 import { createWetSurface, type WetSurface } from '../../addons/weather/index';
 import { EFFECT_LAYER } from '../../lib/layers';
 import { HALF, PITCH, STREET, streetLine } from './layout';
@@ -230,9 +231,7 @@ function paintSign(
 	height = 256,
 ): { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D } {
 	const sign = SIGNS[index % SIGNS.length] as (typeof SIGNS)[number];
-	const canvas = new OffscreenCanvas(width, height);
-	const context = canvas.getContext('2d');
-	if (!context) throw new Error('the canvas has no 2D context');
+	const { canvas, context } = create2dCanvas(width, height);
 	const wash = context.createLinearGradient(0, 0, width, height);
 	wash.addColorStop(0, sign.top);
 	wash.addColorStop(1, sign.bottom);

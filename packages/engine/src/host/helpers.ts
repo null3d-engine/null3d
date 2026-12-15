@@ -564,7 +564,7 @@ export class HostAbortController implements HostAbortControllerLike {
 export class HostImageData implements HostImageDataLike {
 	readonly width: number;
 	readonly height: number;
-	readonly data: Uint8ClampedArray;
+	readonly data: Uint8ClampedArray<ArrayBuffer>;
 	readonly colorSpace = 'srgb';
 
 	constructor(dataOrWidth: Uint8ClampedArray | number, widthOrHeight: number, height?: number) {
@@ -590,7 +590,7 @@ export class HostImageData implements HostImageDataLike {
 			throw new RangeError('ImageData size does not match its data.');
 		this.width = width;
 		this.height = tall;
-		this.data = dataOrWidth;
+		this.data = dataOrWidth as Uint8ClampedArray<ArrayBuffer>;
 	}
 }
 

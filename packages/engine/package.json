@@ -81,6 +81,16 @@
 			"types": "./lib/host/services/blob.d.ts",
 			"default": "./lib/host/services/blob.js"
 		},
+		"./host/services/canvas2d": {
+			"null3d-source": "./src/host/services/canvas2d.ts",
+			"types": "./lib/host/services/canvas2d.d.ts",
+			"default": "./lib/host/services/canvas2d.js"
+		},
+		"./host/services/images": {
+			"null3d-source": "./src/host/services/images.ts",
+			"types": "./lib/host/services/images.d.ts",
+			"default": "./lib/host/services/images.js"
+		},
 		"./host/services/log": {
 			"null3d-source": "./src/host/services/log.ts",
 			"types": "./lib/host/services/log.d.ts",

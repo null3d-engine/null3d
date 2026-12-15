@@ -5,6 +5,8 @@
 // props stand on the plinths: they take no light map, and show the room only by reflection.
 import type { SketchContext } from '@null3d/engine';
 import { createObjectUrl } from '@null3d/engine/host/services/blob';
+import { create2dCanvas } from '@null3d/engine/host/services/canvas2d';
+import { createImageData } from '@null3d/engine/host/services/images';
 import { lathe } from '@null3d/geometry';
 import { surfaceMaps } from '../lib/compare-scene';
 import { glb, packArrays } from '../lib/glb';
@@ -171,11 +173,11 @@ async function oak(): Promise<string[]> {
 	const maps = surfaceMaps('crate', 256, 7);
 	return Promise.all(
 		[maps.color, maps.normal].map(async ({ data, size }) => {
-			const canvas = new OffscreenCanvas(size, size);
+			const { canvas, context } = create2dCanvas(size, size);
 			// The color map keeps the height in its alpha, which an opaque floor does not need.
 			const pixels = new Uint8ClampedArray(data);
 			for (let k = 3; k < pixels.length; k += 4) pixels[k] = 255;
-			canvas.getContext('2d')?.putImageData(new ImageData(pixels, size, size), 0, 0);
+			context.putImageData(createImageData(pixels, size, size), 0, 0);
 			return createObjectUrl(await canvas.convertToBlob({ type: 'image/png' }));
 		}),
 	);

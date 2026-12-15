@@ -1,6 +1,8 @@
 // The demo's files, made in code: a painted pot's picture as a PNG file, and the pot at three levels
 // of detail as GLB files that name the picture by its address. The asset tool writes one GLB file
 // per level beside KTX2 texture files that every level names, and those share the same way.
+import { create2dCanvas } from '@null3d/engine/host/services/canvas2d';
+import { createImageData } from '@null3d/engine/host/services/images';
 import { hash01 } from '../lib/compare-scene';
 import { glb, packArrays } from '../lib/glb';
 
@@ -46,8 +48,8 @@ export async function picture(): Promise<Blob> {
 			for (let c = 0; c < 3; c++) pixels[at + c] = 255 * (color[c] as number) * grain;
 			pixels[at + 3] = 255;
 		}
-	const canvas = new OffscreenCanvas(SIDE, SIDE);
-	canvas.getContext('2d')?.putImageData(new ImageData(pixels, SIDE, SIDE), 0, 0);
+	const { canvas, context } = create2dCanvas(SIDE, SIDE);
+	context.putImageData(createImageData(pixels, SIDE, SIDE), 0, 0);
 	return canvas.convertToBlob({ type: 'image/png' });
 }
 

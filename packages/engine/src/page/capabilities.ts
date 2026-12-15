@@ -8,6 +8,11 @@ import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
 import {
+	createProbeCanvas,
+	offscreenCanvasAvailable,
+	transferControlToOffscreenAvailable,
+} from '../host/services/canvas2d';
+import {
 	crossOriginIsolated,
 	devicePixelRatio,
 	hardwareConcurrency,
@@ -515,10 +520,7 @@ function probeWebGL2(powerPreference?: PowerPreference, multiDraw = true): WebGL
 		renderer: null,
 	};
 	try {
-		const canvas =
-			typeof OffscreenCanvas === 'function'
-				? new OffscreenCanvas(1, 1)
-				: document.createElement('canvas');
+		const canvas = createProbeCanvas();
 		const gl = canvas.getContext('webgl2', { powerPreference }) as WebGL2RenderingContext | null;
 		if (!gl) return empty;
 		const extensions: Record<string, boolean> = {};
@@ -707,10 +709,8 @@ export async function probeCapabilities(
 		hardwareConcurrency: hardwareConcurrency(),
 		devicePixelRatio: devicePixelRatio(),
 		...hints,
-		offscreenCanvas: typeof OffscreenCanvas === 'function',
-		transferControlToOffscreen:
-			typeof HTMLCanvasElement === 'function' &&
-			'transferControlToOffscreen' in HTMLCanvasElement.prototype,
+		offscreenCanvas: offscreenCanvasAvailable(),
+		transferControlToOffscreen: transferControlToOffscreenAvailable(),
 		webgpu: {
 			...webgpu,
 			transientAttachments: probed && worker.transientAttachments,

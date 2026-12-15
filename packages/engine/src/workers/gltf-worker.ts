@@ -10,6 +10,7 @@
 // answer that does not come.
 
 import { createBlob } from '../host/services/blob';
+import { createImageBitmap } from '../host/services/images';
 import { fileLimitsWithCap } from '../scene/file-limits';
 import type { DracoDecoder } from '../scene/gltf-draco';
 import {
