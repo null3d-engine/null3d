@@ -150,6 +150,7 @@ private:
 	std::function<void()> gamepad_listener_;
 	mutable std::mutex pointer_lock_mutex_;
 	PointerLockRequestHandler pointer_lock_handler_;
+	uint64_t pointer_lock_handler_generation_ = 0;
 	std::unordered_map<uint64_t, PointerLockCallback> pointer_lock_callbacks_;
 	uint64_t next_pointer_lock_request_ = 1;
 

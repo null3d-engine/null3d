@@ -433,6 +433,7 @@ void AndroidPlatform::SetPointerLockHandler(PointerLockRequestHandler handler) {
 		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
 		const bool replaced = static_cast<bool>(pointer_lock_handler_);
 		pointer_lock_handler_ = std::move(handler);
+		++pointer_lock_handler_generation_;
 		if (replaced) pending.swap(pointer_lock_callbacks_);
 	}
 	for (auto& entry : pending) {
@@ -455,19 +456,30 @@ void AndroidPlatform::FinishPointerLock(
 
 void AndroidPlatform::OnScriptContextRestart() {
 	PointerLockRequestHandler handler;
+	uint64_t generation = 0;
 	std::unordered_map<uint64_t, PointerLockCallback> pending;
 	{
 		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
 		pending.swap(pointer_lock_callbacks_);
 		handler = pointer_lock_handler_;
+		generation = pointer_lock_handler_generation_;
 	}
 	for (auto& entry : pending) {
 		if (entry.second) entry.second(false, "the script context restarted");
 	}
 	if (!handler) return;
+	bool delivered = false;
 	try {
-		(void)handler(false, false, 0);
+		delivered = handler(false, false, 0);
 	} catch (...) {
+		delivered = false;
+	}
+	if (!delivered) {
+		std::lock_guard<std::mutex> lock(pointer_lock_mutex_);
+		if (pointer_lock_handler_generation_ == generation) {
+			pointer_lock_handler_ = {};
+			++pointer_lock_handler_generation_;
+		}
 	}
 }
 

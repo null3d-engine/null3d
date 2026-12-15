@@ -267,6 +267,56 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not relock pointer capture");
+            error = host.runScript(
+                    "globalThis.__smokeRace = 'pending';\n"
+                            + "globalThis.__smokeRaceError = '';\n"
+                            + "__null3dHost.input.exitPointerLock(1);\n"
+                            + "__null3dHost.input.requestPointerLock(1, undefined, () => {\n"
+                            + "  __smokeRace = 'granted';\n"
+                            + "}, (error) => {\n"
+                            + "  __smokeRace = 'refused';\n"
+                            + "  __smokeRaceError = String(error);\n"
+                            + "});",
+                    "smoke-lock-race.js");
+            check(error == null, "the pointer lock race script failed: " + error);
+            waitFor(host, "globalThis.__smokeRace !== 'pending'", 3000);
+            error = host.runScript(
+                    "if (__smokeRace === 'granted') {\n"
+                            + "  if (!__null3dHost.input.pointerLocked(1)) throw new Error('granted race lost lock');\n"
+                            + "} else if (__smokeRace === 'refused') {\n"
+                            + "  if (__null3dHost.input.pointerLocked(1)) throw new Error('refused race kept lock');\n"
+                            + "  if (!__smokeRaceError.includes('still releasing')) throw new Error('race refusal differs: ' + __smokeRaceError);\n"
+                            + "} else { throw new Error('race outcome differs: ' + __smokeRace); }",
+                    "smoke-lock-race-check.js");
+            check(error == null, "the pointer lock race check failed: " + error);
+            final boolean raceGranted =
+                    host.runScript(
+                                    "if (__smokeRace !== 'granted') throw new Error('not granted');",
+                                    "smoke-lock-race-state.js")
+                            == null;
+            waitForMain(
+                    () -> view.hasPointerCapture() == raceGranted,
+                    "the view capture state differs from the pointer lock race outcome");
+            if (raceGranted) {
+                error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-race-unlock.js");
+                check(error == null, "the race exit script failed: " + error);
+                waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+                waitForMain(
+                        () -> !view.hasPointerCapture(),
+                        "the view did not release capture after the race exit");
+            } else {
+                waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            }
+            error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-post-race.js");
+            check(error == null, "the post-race lock script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokePointerLock === 'locked' && "
+                            + "__null3dHost.input.pointerLocked(1) === true",
+                    3000);
+            waitForMain(
+                    () -> view.hasPointerCapture(),
+                    "the view did not capture after the race settled");
             error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-reunlock.js");
             check(error == null, "the second pointer lock exit script failed: " + error);
             waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
