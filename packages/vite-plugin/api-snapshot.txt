@@ -164,6 +164,7 @@ export interface NativeManifest {
 
 export interface NativeOptions {
 	assetBase?: string;
+	labelProbe?: boolean;
 	modules?: Readonly<Record<string, string>>;
 	name?: string;
 	sketch: string;

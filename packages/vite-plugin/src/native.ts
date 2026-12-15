@@ -77,6 +77,8 @@ export interface NativeOptions {
 	modules?: Readonly<Record<string, string>>;
 	/** The name of the global that the sketch script assigns its exports to. The default is `Null3dSketch`. */
 	name?: string;
+	/** Expose the native label host's development probe seam. Off for normal builds. */
+	labelProbe?: boolean;
 }
 
 export interface NativeWasmChoice {

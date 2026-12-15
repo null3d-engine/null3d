@@ -40,6 +40,10 @@ function options(args: readonly string[]): Map<string, string[]> {
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i] as string;
 		if (!arg.startsWith('--')) throw new Error(`unknown argument ${arg}`);
+		if (arg === '--label-probe') {
+			found.set(arg, ['true']);
+			continue;
+		}
 		const value = args[++i];
 		if (value === undefined) throw new Error(`${arg} needs a value`);
 		const list = found.get(arg) ?? [];
@@ -50,6 +54,7 @@ function options(args: readonly string[]): Map<string, string[]> {
 }
 
 const args = options(process.argv.slice(2));
+const labelProbe = args.has('--label-probe');
 const one = (name: string, fallback: string): string => args.get(name)?.at(-1) ?? fallback;
 const sketch = one('--sketch', DEFAULT_SKETCH);
 const sketchFile = existsSync(resolve(ROOT, sketch))
@@ -128,7 +133,12 @@ try {
 		plugins: [
 			null3d({
 				shaders: hasList ? { list: listForPlugin } : {},
-				native: { sketch: sketchForPlugin, assetBase, modules },
+				native: {
+					sketch: sketchForPlugin,
+					assetBase,
+					modules,
+					...(labelProbe ? { labelProbe: true } : {}),
+				},
 			}),
 		],
 		build: {
@@ -141,6 +151,15 @@ try {
 	});
 	for (const script of ['sketch.js', 'worker.js'])
 		normalizeNativeSourceMap(ROOT, join(out, `${script}.map`));
+	const bundle = readFileSync(join(out, 'sketch.js'), 'utf8');
+	const exposesProbe = bundle.includes('__null3dLabelHostProbe');
+	if (exposesProbe !== labelProbe) {
+		throw new Error(
+			exposesProbe
+				? 'a normal sketch build exposed the label probe seam'
+				: 'a label probe sketch build lacks the label probe seam',
+		);
+	}
 } finally {
 	release();
 }

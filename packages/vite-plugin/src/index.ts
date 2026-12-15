@@ -908,6 +908,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					...(options.urlSwitches === undefined
 						? {}
 						: { __NULL3D_URL_SWITCHES__: JSON.stringify(options.urlSwitches) }),
+					...(options.native === undefined
+						? {}
+						: { __NULL3D_LABEL_PROBE__: JSON.stringify(options.native.labelProbe === true) }),
 				},
 				server: { headers: { ...ISOLATION_HEADERS }, ...(https ? { https, host: true } : {}) },
 				preview: { headers: { ...ISOLATION_HEADERS }, ...(https ? { https, host: true } : {}) },

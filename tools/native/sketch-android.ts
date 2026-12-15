@@ -174,4 +174,5 @@ writeAndroidEvidence(ROOT, evidenceOption, {
 	...baseEvidence,
 	result: frameLine.trim(),
 	log: logs.trimEnd(),
+	maxDrawMs,
 });
