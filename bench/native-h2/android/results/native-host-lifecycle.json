@@ -1,13 +1,13 @@
 {
-	"commit": "205e8f0e88525f175769c2eeb5b5a2880667d93c",
+	"commit": "94bc4c99caae527469fbbd9864b9372c83c981d8",
 	"dirty": false,
 	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
 	"apkBytes": 149927813,
-	"apkSha256": "6be5795babac608bdddd33473bc9693e4c33531819c06ab4481874cca1fbc7fc",
+	"apkSha256": "673ca14fe253ee3c734b8950a5662749a96b8c7e001eb6e6b1588a4aa56d5794",
 	"serial": "emulator-5554",
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 16:41:00.989 13727 13743 I Null3DCi: NULL3D_CI_LIFECYCLE_OK",
-	"log": "--------- beginning of main\n12-15 16:41:00.854 13727 13727 I Null3DCi: NULL3D_CI_LIFECYCLE_START\n12-15 16:41:00.989 13727 13743 I Null3DCi: NULL3D_CI_LIFECYCLE_OK"
+	"result": "12-15 17:04:06.862 15956 15972 I Null3DCi: NULL3D_CI_LIFECYCLE_OK",
+	"log": "--------- beginning of main\n12-15 17:04:06.770 15956 15956 I Null3DCi: NULL3D_CI_LIFECYCLE_START\n12-15 17:04:06.862 15956 15972 I Null3DCi: NULL3D_CI_LIFECYCLE_OK"
 }

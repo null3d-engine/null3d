@@ -1,0 +1,13 @@
+{
+	"commit": "94bc4c99caae527469fbbd9864b9372c83c981d8",
+	"dirty": false,
+	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+	"apkBytes": 149927813,
+	"apkSha256": "673ca14fe253ee3c734b8950a5662749a96b8c7e001eb6e6b1588a4aa56d5794",
+	"serial": "emulator-5554",
+	"model": "sdk_gphone16k_arm64",
+	"apiLevel": 36,
+	"pageSize": 16384,
+	"result": "12-15 17:05:35.296 16120 16141 I Null3DCi: NULL3D_CI_FRAME_OK ms=70234",
+	"log": "--------- beginning of main\n12-15 17:04:24.782 16120 16120 I Null3DCi: NULL3D_CI_START width=320 height=180\n12-15 17:04:25.062 16120 16141 I Null3DCi: NULL3D_CI_RUN_START\n12-15 17:05:35.289 16120 16145 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu\n12-15 17:05:35.296 16120 16141 I Null3DCi: NULL3D_CI_FRAME_OK ms=70234"
+}

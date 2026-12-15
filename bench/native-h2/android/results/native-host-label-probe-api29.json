@@ -1,0 +1,13 @@
+{
+	"commit": "94bc4c99caae527469fbbd9864b9372c83c981d8",
+	"dirty": false,
+	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+	"apkBytes": 149927813,
+	"apkSha256": "673ca14fe253ee3c734b8950a5662749a96b8c7e001eb6e6b1588a4aa56d5794",
+	"serial": "emulator-5556",
+	"model": "Android SDK built for arm64",
+	"apiLevel": 29,
+	"pageSize": 4096,
+	"result": "12-15 17:04:21.898  4854  4854 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK",
+	"log": "--------- beginning of system\n--------- beginning of main\n12-15 17:04:21.898  4854  4854 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK"
+}
