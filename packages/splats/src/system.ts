@@ -22,6 +22,7 @@ import {
 	type Vec3Like,
 } from '@null3d/engine';
 import { logError } from '@null3d/engine/host/services/log';
+import { fetch as hostFetch } from '@null3d/engine/host/services/network';
 import { utf8Decode } from '@null3d/engine/host/services/text';
 import { setTimeout } from '@null3d/engine/host/services/timers';
 import { url as hostUrl, locationHref } from '@null3d/engine/host/services/url';
@@ -629,7 +630,7 @@ async function readSource(url: string | URL): Promise<Source> {
 		typeof url === 'string' ? url : url.href,
 		locationHref() || 'http://localhost/',
 	);
-	const response = await fetch(address);
+	const response = await hostFetch(address);
 	if (!response.ok)
 		throw splatsError(
 			2109,

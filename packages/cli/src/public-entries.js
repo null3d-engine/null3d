@@ -17,6 +17,8 @@ export const PUBLIC_ENTRIES = new Set([
 	'@null3d/engine/math/mat4',
 	'@null3d/engine/math/math',
 	'@null3d/engine/host/services/log',
+	'@null3d/engine/host/services/network',
+	'@null3d/engine/host/services/streams',
 	'@null3d/engine/host/services/text',
 	'@null3d/engine/host/services/timers',
 	'@null3d/engine/host/services/url',

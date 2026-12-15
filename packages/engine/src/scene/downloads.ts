@@ -14,9 +14,12 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
+import { createBlob } from '../host/services/blob';
 import { logError } from '../host/services/log';
+import { fetch as hostFetch } from '../host/services/network';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
+import type { HostResponseLike } from '../host/types';
 import type { ProgressHandler } from './assets';
 import { SerialLoads } from './serial-loads';
 
@@ -27,16 +30,16 @@ const RETRY_DELAY_MS = 250;
 const LIST_CALL = 'the downloads of defineSketch';
 
 /** Fetches a file. */
-export type FetchFile = (address: URL) => Promise<Response>;
+export type FetchFile = (address: URL) => Promise<HostResponseLike>;
 
 /** Fetches a file as the page's other requests are fetched. */
-const fetchFile: FetchFile = (address) => fetch(address);
+const fetchFile: FetchFile = (address) => hostFetch(address);
 
 /**
  * Fetches a file of a later residency group at low priority, so the first view's files go first
  * where the browser orders requests, as it does on HTTP/2.
  */
-const fetchLater: FetchFile = (address) => fetch(address, { priority: 'low' });
+const fetchLater: FetchFile = (address) => hostFetch(address, { priority: 'low' });
 
 /** How many files of later residency groups download at once until the first frame. */
 const LATER_AT_ONCE = 2;
@@ -131,7 +134,7 @@ export class Downloads {
 	 */
 	list(
 		addresses: readonly URL[],
-		started: readonly Promise<Response>[],
+		started: readonly Promise<HostResponseLike>[],
 		atOnce: number,
 		most: number,
 		fetchListed: FetchFile,
@@ -355,7 +358,7 @@ export class Downloads {
 	 * Starts a listed file that no load has asked for, from `response` when the thread fetched it
 	 * already. A load takes it, or the error it failed with.
 	 */
-	private startListed(address: URL, response?: Promise<Response>): void {
+	private startListed(address: URL, response?: Promise<HostResponseLike>): void {
 		const download = this.listed(this.share(address, LIST_CALL, this.fetchListed, response));
 		// Its failure reaches the load that takes it, and no unhandled rejection reports it before.
 		download.catch(() => {});
@@ -398,7 +401,7 @@ export class Downloads {
 		address: URL,
 		call: string,
 		fetch: FetchFile,
-		response?: Promise<Response>,
+		response?: Promise<HostResponseLike>,
 		later = false,
 	): Promise<Blob> {
 		const key = address.href;
@@ -428,13 +431,13 @@ export class Downloads {
 		address: URL,
 		call: string,
 		fetch: FetchFile,
-		started?: Promise<Response>,
+		started?: Promise<HostResponseLike>,
 	): Promise<Blob> {
 		// The bytes this download's response announced, and whether it delivered them.
 		let announced = 0;
 		let delivered = false;
 		try {
-			let response: Response | undefined;
+			let response: HostResponseLike | undefined;
 			let failure: unknown;
 			for (let attempt = 0; attempt < 2; attempt++) {
 				response = undefined;
@@ -486,13 +489,13 @@ export class Downloads {
 				if ((this.handlers.size > 0 || call === LIST_CALL) && response.body) {
 					const streamed = await this.read(response, address);
 					delivered = true;
-					return streamed;
+					return streamed as Blob;
 				}
 				const blob = await response.blob();
 				this.loadedBytes += blob.size;
 				this.report(address.href);
 				delivered = true;
-				return blob;
+				return blob as unknown as Blob;
 			} catch (error) {
 				throw new EngineError(
 					'E1411',
@@ -515,22 +518,26 @@ export class Downloads {
 	}
 
 	/** Reads a response's body in chunks, counting each as it arrives. */
-	private async read(response: Response, address: URL): Promise<Blob> {
-		const reader = response.body?.getReader();
+	private async read(response: HostResponseLike, address: URL): Promise<Blob> {
+		const body = response.body as {
+			getReader?(): { read(): Promise<{ done: boolean; value?: Uint8Array }> };
+		} | null;
+		const reader = body?.getReader?.();
 		if (!reader) {
 			const blob = await response.blob();
 			this.loadedBytes += blob.size;
-			return blob;
+			return blob as unknown as Blob;
 		}
 		const chunks: Uint8Array[] = [];
 		for (;;) {
 			const { done, value } = await reader.read();
 			if (done) break;
-			chunks.push(value);
-			this.loadedBytes += value.byteLength;
+			const chunk = value as Uint8Array;
+			chunks.push(chunk);
+			this.loadedBytes += chunk.byteLength;
 			this.report(address.href);
 		}
-		return new Blob(chunks as BlobPart[]);
+		return createBlob(chunks) as unknown as Blob;
 	}
 
 	/** The bytes, total and address that the handlers last saw, so a repeat reports nothing. */

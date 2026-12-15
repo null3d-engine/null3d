@@ -50,7 +50,7 @@ describe('allowedHost', () => {
 describe('networkProblems', () => {
 	test('accepts a recorded call site and its example addresses', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts':
+			'packages/engine/src/host/types.ts':
 				'fetch(one).catch(() => {}); fetch(two).catch(() => {});',
 			'packages/engine/src/errors/codes.ts': "const text = 'see https://example.com/a.png.';",
 		});
@@ -68,7 +68,7 @@ describe('networkProblems', () => {
 
 	test('refuses a second call site in a recorded file', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts': 'fetch(a); fetch(b); fetch(c);',
+			'packages/engine/src/host/types.ts': 'fetch(a); fetch(b); fetch(c);',
 		});
 		expect(networkProblems(root).problems.join('\n')).toContain(
 			'has 3 fetch calls, and network-use.ts records 2',
@@ -77,7 +77,7 @@ describe('networkProblems', () => {
 
 	test('refuses a telemetry or socket API in shipped code', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts':
+			'packages/engine/src/host/types.ts':
 				'fetch(a); fetch(b); navigator.sendBeacon(url, text); new WebSocket(url);',
 		});
 		const problems = networkProblems(root).problems.join('\n');
@@ -87,18 +87,18 @@ describe('networkProblems', () => {
 
 	test('refuses a call through the global object, or a script importer', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts': 'fetch(a); fetch(b); globalThis.fetch(c);',
+			'packages/engine/src/host/types.ts': 'fetch(a); fetch(b); globalThis.fetch(c);',
 			'packages/terrain/src/index.ts': 'window.fetch(a); self.fetch(b); importScripts(url);',
 		});
 		const problems = networkProblems(root).problems.join('\n');
-		expect(problems).toContain('packages/engine/src/page/engine.ts: has 3 fetch calls');
+		expect(problems).toContain('packages/engine/src/host/types.ts: has 3 fetch calls');
 		expect(problems).toContain('packages/terrain/src/index.ts: calls fetch');
 		expect(problems).toContain('packages/terrain/src/index.ts: uses importScripts');
 	});
 
 	test('refuses a socket address that the record does not name', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts':
+			'packages/engine/src/host/types.ts':
 				"fetch(url); fetch(two); const hub = 'wss://push.example.net/live';",
 		});
 		expect(networkProblems(root).problems.join('\n')).toContain('names wss://push.example.net');
@@ -106,7 +106,7 @@ describe('networkProblems', () => {
 
 	test('refuses an address whose host the record does not name', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts':
+			'packages/engine/src/host/types.ts':
 				"fetch(url); fetch(two); const ping = 'https://analytics.example.net/collect';",
 		});
 		expect(networkProblems(root).problems.join('\n')).toContain(
@@ -117,7 +117,7 @@ describe('networkProblems', () => {
 	test('refuses a changed count in vendored glue, which ships its own download path', () => {
 		const root = fixture({
 			'packages/engine/vendor/draco/draco_wasm_wrapper_gltf.js': 'fetch(a); fetch(b); fetch(c);',
-			'packages/engine/src/page/engine.ts': 'fetch(a); fetch(b);',
+			'packages/engine/src/host/types.ts': 'fetch(a); fetch(b);',
 		});
 		const problems = networkProblems(root).problems.join('\n');
 		expect(problems).toContain(
@@ -159,16 +159,16 @@ describe('staleUseProblems', () => {
 	test('reports a record whose file no longer ships', () => {
 		const root = fixture({ 'packages/terrain/src/index.ts': 'const height = 1;' });
 		expect(staleUseProblems(root).join('\n')).toContain(
-			'packages/engine/src/page/engine.ts: network-use.ts records it',
+			'packages/engine/src/host/types.ts: network-use.ts records it',
 		);
 	});
 
 	test('accepts a record whose file ships', () => {
 		const root = fixture({
-			'packages/engine/src/page/engine.ts': 'fetch(a); fetch(b);',
+			'packages/engine/src/host/types.ts': 'fetch(a); fetch(b);',
 		});
 		const stale = staleUseProblems(root).join('\n');
-		expect(stale).not.toContain('packages/engine/src/page/engine.ts');
+		expect(stale).not.toContain('packages/engine/src/host/types.ts');
 	});
 });
 

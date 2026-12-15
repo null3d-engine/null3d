@@ -5,6 +5,7 @@ import type { DebugStartOptions } from '../debug/debug';
 import type { StatsRequest } from '../debug/stats-options';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
+import { isBlob } from '../host/services/blob';
 import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
@@ -449,7 +450,8 @@ export function sendPipelineList(list: Uint32Array): void {
 export async function replyWithCapture(capture: Promise<CapturedFrame | Blob>): Promise<void> {
 	try {
 		const captured = await capture;
-		if (captured instanceof Blob) replyToPage({ type: 'captured-image', image: captured });
+		if (isBlob(captured))
+			replyToPage({ type: 'captured-image', image: captured as unknown as Blob });
 		else replyToPage({ type: 'captured', ...captured }, [captured.pixels.buffer]);
 	} catch (e) {
 		replyToPage({ type: 'capture-failed', message: messageOf(e) });

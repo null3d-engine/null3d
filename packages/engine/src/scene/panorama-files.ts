@@ -17,6 +17,7 @@
 // The module imports only the file limits and the files' identifiers, so the worker's bundle holds
 // its own copy of them.
 
+import { type DecompressResult, decompress } from '../host/services/streams';
 import { isPanoramaFile } from './environment-file';
 import { FILE_LIMITS } from './file-limits';
 
@@ -729,26 +730,16 @@ function b44Block(data: Uint8Array, at: number, block: Uint16Array, s: Int32Arra
 
 /** Inflates zlib data that must come to exactly `size` bytes, with the browser's decompression. */
 async function inflate(data: Uint8Array, size: number): Promise<Uint8Array> {
-	const out = new Uint8Array(size);
-	const source = new Blob([data as Uint8Array<ArrayBuffer>]).stream();
-	const reader = source.pipeThrough(new DecompressionStream('deflate')).getReader();
-	let at = 0;
+	let result: DecompressResult;
 	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			if (at + value.length > size) throw new Error('a chunk inflates to more than its rows');
-			out.set(value, at);
-			at += value.length;
-		}
-	} catch (error) {
-		void reader.cancel().catch(() => undefined);
-		throw error instanceof Error && error.message.startsWith('a chunk')
-			? error
-			: new Error('a ZIP chunk does not inflate');
+		result = await decompress('deflate', data, { limit: size });
+	} catch {
+		throw new Error('a ZIP chunk does not inflate');
 	}
-	if (at !== size) throw new Error('a chunk inflates to fewer bytes than its rows');
-	return out;
+	if (result.more) throw new Error('a chunk inflates to more than its rows');
+	if (result.bytes.length !== size)
+		throw new Error('a chunk inflates to fewer bytes than its rows');
+	return result.bytes;
 }
 
 /** OpenEXR's run-length data: a negative count before literal bytes, else a byte to repeat. */

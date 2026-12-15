@@ -478,6 +478,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page.js',
 		alsoInStart: true,
 	},
+	{
+		name: 'page-network.js',
+		module: 'host/services/network.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
+	{ name: 'page-blob.js', module: 'host/services/blob.ts', loadedBy: 'page-assets.js' },
 	// Modules that both the page's start and the file loader carry, which the bundler puts in files
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
@@ -970,6 +977,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-half-float.js',
 			'page-text.js',
 			'page-timers.js',
+			'page-network.js',
 			'page-worker-start.js',
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
