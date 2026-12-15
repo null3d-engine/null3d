@@ -174,7 +174,6 @@ because 100 pixels differ slightly (max 11 levels, mean 0.000156 of 255; RGBA ha
 `live-native-replay-timer-emulator-steady-log.txt`, `live-native-replay-timer-mac-steady-log.txt`
 and `live-native-replay-timer-capture-log.txt`.
 
-
 A fixed-frame parity rerun at the same hold 1 s and frame 61 checked native replay against the
 TypeScript replay on the host-GPU emulator. One native capture matched the TypeScript capture byte
 for byte (PNG `99170865…`, RGBA `5f5c4819…`). Another native capture differed on 2,708 pixels
