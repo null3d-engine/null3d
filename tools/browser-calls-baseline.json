@@ -4,15 +4,7 @@
 	},
 	"examples/baked-light/room.ts": {
 		"ImageData": 1,
-		"OffscreenCanvas": 1,
-		"URL": 1
-	},
-	"examples/baked-light/sketch.ts": {
-		"URL": 1
-	},
-	"examples/lib/glb.ts": {
-		"Blob": 1,
-		"TextEncoder": 1
+		"OffscreenCanvas": 1
 	},
 	"examples/lib/stage.ts": {
 		"structuredClone": 1
@@ -21,15 +13,9 @@
 		"ImageData": 1,
 		"OffscreenCanvas": 1
 	},
-	"examples/shared-textures/sketch.ts": {
-		"URL": 4
-	},
 	"examples/showcase/creek/clouds.ts": {
 		"createImageBitmap": 1,
 		"ImageData": 1
-	},
-	"examples/showcase/island/models.ts": {
-		"fetch": 1
 	},
 	"examples/showcase/skyway/city.ts": {
 		"OffscreenCanvas": 1

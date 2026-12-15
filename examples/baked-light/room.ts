@@ -4,6 +4,7 @@
 // Each part carries the tile's coordinates as its second set of texture coordinates. Two metal
 // props stand on the plinths: they take no light map, and show the room only by reflection.
 import type { SketchContext } from '@null3d/engine';
+import { createObjectUrl } from '@null3d/engine/host/services/blob';
 import { lathe } from '@null3d/geometry';
 import { surfaceMaps } from '../lib/compare-scene';
 import { glb, packArrays } from '../lib/glb';
@@ -175,13 +176,16 @@ async function oak(): Promise<string[]> {
 			const pixels = new Uint8ClampedArray(data);
 			for (let k = 3; k < pixels.length; k += 4) pixels[k] = 255;
 			canvas.getContext('2d')?.putImageData(new ImageData(pixels, size, size), 0, 0);
-			return URL.createObjectURL(await canvas.convertToBlob({ type: 'image/png' }));
+			return createObjectUrl(await canvas.convertToBlob({ type: 'image/png' }));
 		}),
 	);
 }
 
 /** The room as a GLB file: one part per material, with the floor's maps at their addresses. */
-export async function roomFile(all: readonly Face[], height: number): Promise<Blob> {
+export async function roomFile(
+	all: readonly Face[],
+	height: number,
+): Promise<ReturnType<typeof glb>> {
 	const [color, normal] = await oak();
 	const arrays: ArrayBufferView[] = [];
 	const meshes = MATERIALS.map((_, material) => {
