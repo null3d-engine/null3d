@@ -308,6 +308,13 @@ public:
 	bool started() const { return started_; }
 	bool frame_open() const { return slot_ >= 0; }
 
+	void CancelFrame() {
+		if (slot_ < 0) return;
+		slot_ = -1;
+		passes_ = 0;
+		render_mask_ = 0;
+	}
+
 	bool Start(std::string* error) {
 		if (started_) return true;
 		if (!device_) {
@@ -732,6 +739,11 @@ void ReplaySession::SetImage(
 	images_[id] = ImageEntry{width, height, format, std::move(pixels)};
 }
 
+void ReplaySession::ClearImage(uint32_t id) {
+	if (!OnOwnerThread(nullptr)) return;
+	images_.erase(id);
+}
+
 int32_t ReplaySession::ReleaseImage(uint32_t id) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
 	images_.erase(id);
@@ -857,6 +869,11 @@ uint32_t ReplaySession::TimerResultSlot() const {
 void ReplaySession::TimerConsume() {
 	if (std::this_thread::get_id() != owner_thread_) return;
 	if (timer_) timer_->consume();
+}
+
+void ReplaySession::CancelTimerFrame() {
+	if (std::this_thread::get_id() != owner_thread_) return;
+	if (timer_) timer_->CancelFrame();
 }
 
 uint32_t ReplaySession::TimerPassCount() const {

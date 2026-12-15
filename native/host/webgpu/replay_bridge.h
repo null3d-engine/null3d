@@ -45,6 +45,7 @@ public:
 		uint32_t id, uint32_t width, uint32_t height, uint32_t format,
 		std::vector<uint8_t> pixels);
 	int32_t ReleaseImage(uint32_t id);
+	void ClearImage(uint32_t id);
 
 	using PipelineCallback = std::function<bool(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
@@ -73,6 +74,7 @@ public:
 	uint32_t TimerResultFrame() const;
 	uint32_t TimerResultSlot() const;
 	void TimerConsume();
+	void CancelTimerFrame();
 	uint32_t TimerPassCount() const;
 	uint32_t TimerRenderMask() const;
 	const std::vector<double>& TimerTimes() const;

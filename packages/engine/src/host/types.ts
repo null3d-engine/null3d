@@ -227,6 +227,7 @@ export interface NativeGpuReplaySession {
 		format: number,
 		pixels: ArrayBufferView,
 	): void;
+	clearImage(id: number): void;
 	setCallbacks(callbacks: NativeGpuReplayCallbacks): void;
 	texture(id: number): GPUTexture | null;
 	textureToken(id: number): number;
@@ -251,6 +252,7 @@ export interface NativeGpuReplaySession {
 	timerReadyCount(): number;
 	timerResult(): NativeGpuReplayTimerResult | null;
 	consumeTimer(): void;
+	cancelTimerFrame(): void;
 	destroy(): void;
 }
 

@@ -403,9 +403,11 @@ export class NativeReplayTimer implements FrameTimer {
 	private constructor(
 		private readonly session: NativeGpuReplaySession,
 		metrics: ArrayBufferLike,
+		private readonly memory: GpuMemory,
 	) {
 		this.recorder = new FrameRecorder(metrics, Role.Gpu);
 		this.session.startTimer();
+		this.memory.addBuffers(TIMER_BYTES);
 	}
 
 	/** A timer when the device has timestamp queries, else undefined. */
@@ -413,9 +415,10 @@ export class NativeReplayTimer implements FrameTimer {
 		device: GPUDevice,
 		session: NativeGpuReplaySession,
 		metrics: ArrayBufferLike,
+		memory = new GpuMemory(),
 	): NativeReplayTimer | undefined {
 		if (!device.features.has('timestamp-query')) return undefined;
-		return new NativeReplayTimer(session, metrics);
+		return new NativeReplayTimer(session, metrics, memory);
 	}
 
 	beginFrame(frame: number): void {
@@ -437,6 +440,7 @@ export class NativeReplayTimer implements FrameTimer {
 	endFrame(): void {}
 
 	afterSubmit(): void {
+		this.session.cancelTimerFrame();
 		this.collect();
 	}
 
@@ -461,6 +465,9 @@ export class NativeReplayTimer implements FrameTimer {
 	}
 
 	destroy(): void {
+		if (this.destroyed) return;
+		this.collect();
 		this.destroyed = true;
+		this.memory.addBuffers(-TIMER_BYTES);
 	}
 }

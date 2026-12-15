@@ -6674,6 +6674,21 @@ void InstallReplayCallbacks(ReplayHolder& holder) {
 		});
 }
 
+JSValueRef ReplayClearImage(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "image id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->ClearImage(id);
+	return JSValueMakeUndefined(context);
+}
+
 JSValueRef ReplaySetCallbacks(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -7069,6 +7084,18 @@ JSValueRef ReplayConsumeTimer(
 	return JSValueMakeUndefined(context);
 }
 
+JSValueRef ReplayCancelTimerFrame(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
+	const JSValueRef[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!ReplayTimerAllowed(context, holder, exception)) return JSValueMakeUndefined(context);
+	holder->session->CancelTimerFrame();
+	return JSValueMakeUndefined(context);
+}
+
 JSValueRef ReplayStats(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
 	const JSValueRef[], JSValueRef* exception) {
@@ -7159,6 +7186,7 @@ JSClassRef ReplaySessionClass() {
 		{"setComputePipeline", &ReplaySetComputePipeline, kJSPropertyAttributeNone},
 		{"clearComputePipeline", &ReplayClearComputePipeline, kJSPropertyAttributeNone},
 		{"setImage", &ReplaySetImage, kJSPropertyAttributeNone},
+		{"clearImage", &ReplayClearImage, kJSPropertyAttributeNone},
 		{"setCallbacks", &ReplaySetCallbacks, kJSPropertyAttributeNone},
 		{"texture", &ReplayTexture, kJSPropertyAttributeNone},
 		{"textureToken", &ReplayTextureToken, kJSPropertyAttributeNone},
@@ -7175,6 +7203,7 @@ JSClassRef ReplaySessionClass() {
 		{"timerReadyCount", &ReplayTimerReadyCount, kJSPropertyAttributeNone},
 		{"timerResult", &ReplayTimerResult, kJSPropertyAttributeNone},
 		{"consumeTimer", &ReplayConsumeTimer, kJSPropertyAttributeNone},
+		{"cancelTimerFrame", &ReplayCancelTimerFrame, kJSPropertyAttributeNone},
 		{"destroy", &ReplayDestroy, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
 	};
