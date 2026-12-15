@@ -58,6 +58,7 @@ const command = [
 	'-Werror',
 	'-pthread',
 	`-DNULL3D_EXPECTED_CORE_CALLS=${expectedCalls}`,
+	'-DNULL3D_HOST_TEST_FAILURE',
 	'-I',
 	join(ROOT, 'native/host'),
 	'-I',
