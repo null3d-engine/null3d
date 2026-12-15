@@ -33,6 +33,15 @@ function emptyStats(): {
 	};
 }
 
+function allZero(view: DataView, start: number, end: number): boolean {
+	for (let offset = start; offset < end; offset++) if (view.getUint8(offset) !== 0) return false;
+	return true;
+}
+
+function finiteFloat(view: DataView, offset: number): boolean {
+	return Number.isFinite(view.getFloat32(offset, true));
+}
+
 function validateSnapshot(snapshot: ArrayBuffer): {
 	readonly viewToken: number;
 	readonly bindingEpoch: number;
@@ -64,16 +73,56 @@ function validateSnapshot(snapshot: ArrayBuffer): {
 		throw new RangeError(`label snapshot has more than ${MAX_LABEL_BINDINGS} records.`);
 	if (snapshot.byteLength !== HEADER_BYTES + recordCount * RECORD_BYTES)
 		throw new RangeError('label snapshot byte length does not match its record count.');
+	const handles = new Set<number>();
+	for (let i = 0; i < recordCount; i++) {
+		const base = HEADER_BYTES + i * RECORD_BYTES;
+		const handle = view.getUint32(base, true);
+		if (handle === 0) throw new RangeError(`label record ${i} has handle 0.`);
+		if (handles.has(handle)) throw new RangeError(`label record ${i} repeats handle ${handle}.`);
+		handles.add(handle);
+		const kind = view.getUint8(base + 4);
+		const recordFlags = view.getUint8(base + 5);
+		if (view.getUint16(base + 6, true) !== 0)
+			throw new RangeError(`label record ${i} reserved field must be zero.`);
+		if (kind !== 0 && kind !== 1 && kind !== 2)
+			throw new RangeError(`label record ${i} has unknown kind ${kind}.`);
+		if ((recordFlags & ~0x03) !== 0)
+			throw new RangeError(`label record ${i} has invalid flags ${recordFlags}.`);
+		if (kind === 0) {
+			if (recordFlags !== 0) throw new RangeError(`hidden label record ${i} must have zero flags.`);
+			if (!allZero(view, base + 8, base + RECORD_BYTES))
+				throw new RangeError(`hidden label record ${i} must have zero payload.`);
+			continue;
+		}
+		if (kind === 1) {
+			if ((recordFlags & 0x02) !== 0)
+				throw new RangeError(`screen label record ${i} must not set matrix valid.`);
+			if (!finiteFloat(view, base + 8) || !finiteFloat(view, base + 12))
+				throw new RangeError(`screen label record ${i} has a non-finite position.`);
+			if (!allZero(view, base + 16, base + RECORD_BYTES))
+				throw new RangeError(`screen label record ${i} has non-zero padding.`);
+			continue;
+		}
+		if ((recordFlags & 0x02) === 0)
+			throw new RangeError(`3D label record ${i} must set matrix valid.`);
+		for (let k = 0; k < 9; k++)
+			if (!finiteFloat(view, base + 8 + k * 4))
+				throw new RangeError(`3D label record ${i} has a non-finite matrix.`);
+		if (!allZero(view, base + 44, base + RECORD_BYTES))
+			throw new RangeError(`3D label record ${i} has non-zero padding.`);
+	}
 	return { viewToken, bindingEpoch, presentedFrame, recordCount };
 }
 
 function validateBindingChange(change: HostLabelBindingChange): boolean {
 	if (change === null || typeof change !== 'object') return false;
-	if (!Number.isInteger(change.viewToken) || change.viewToken < 0) return false;
-	if (!Number.isInteger(change.handle) || change.handle <= 0) return false;
+	if (!Number.isInteger(change.viewToken) || change.viewToken <= 0) return false;
 	if (!Number.isInteger(change.bindingEpoch) || change.bindingEpoch < 0) return false;
-	if (change.op !== 'bind' && change.op !== 'unbind' && change.op !== 'detach') return false;
-	return typeof change.id === 'string';
+	if (typeof change.id !== 'string') return false;
+	if (change.op === 'detach') return change.handle === 0 && change.id === '';
+	if (change.op !== 'bind' && change.op !== 'unbind') return false;
+	if (!Number.isInteger(change.handle) || change.handle <= 0) return false;
+	return change.id.length > 0;
 }
 
 function finiteCounter(value: unknown): number {

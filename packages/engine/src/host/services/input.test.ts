@@ -241,7 +241,7 @@ describe('native input service', () => {
 		const hooks: NativeHostHooks = {
 			input: {
 				observeScene(token: number, handler: (event: HostInputEvent) => void) {
-					expect(token).toBe(7);
+					expect(token).toBe(1);
 					scene.push({
 						kind: 'pointerdown',
 						pointerId: 1,
@@ -272,7 +272,7 @@ describe('native input service', () => {
 					resolve: () => void,
 					reject: (error: string) => void,
 				) {
-					expect(token).toBe(7);
+					expect(token).toBe(1);
 					if (options?.unadjustedMovement === true) reject('not supported');
 					else resolve();
 				},
@@ -301,7 +301,7 @@ describe('native input service', () => {
 		} as unknown as NativeHostHooks;
 		GLOBALS.__null3dHost = hooks;
 		const input = createNativeInputService();
-		const canvas = fakeCanvas(7).canvas;
+		const canvas = fakeCanvas(1).canvas;
 		const seen: HostInputEvent[] = [];
 		const off = input.observeScene(canvas, (event) => seen.push(event));
 		expect(seen).toEqual(scene);
@@ -314,21 +314,22 @@ describe('native input service', () => {
 		);
 		expect(input.pointerLocked(canvas)).toBe(true);
 		input.exitPointerLock(canvas);
-		expect(exited).toBe(7);
+		expect(exited).toBe(1);
 		const locks: boolean[] = [];
 		const offLock = input.observePointerLock(canvas, (locked) => locks.push(locked));
 		lockHandler?.(true);
 		expect(locks).toEqual([true]);
 		offLock();
 		expect(lockHandler).toBeUndefined();
-		expect(input.gamepads()).toEqual([
-			{
-				slot: 2,
-				connected: true,
-				buttons: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-				axes: [0.25, 0, 0, 0],
-			},
-		]);
+		const pads = input.gamepads();
+		expect(pads).toHaveLength(4);
+		expect(pads[2]).toEqual({
+			slot: 2,
+			connected: true,
+			buttons: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+			axes: [0.25, 0, 0, 0],
+		});
+		expect(pads[0]).toMatchObject({ slot: 0, connected: false });
 		let gamepadChanges = 0;
 		const offPads = input.observeGamepads(canvas, () => gamepadsChanged());
 		const gamepadsChanged = () => gamepadChanges++;
@@ -341,14 +342,15 @@ describe('native input service', () => {
 	test('uses neutral defaults without the input hooks', async () => {
 		GLOBALS.__null3dHost = {} as unknown as NativeHostHooks;
 		const input = createNativeInputService();
-		const canvas = fakeCanvas().canvas;
+		const canvas = fakeCanvas(1).canvas;
 		const events: HostInputEvent[] = [];
 		const off = input.observeScene(canvas, (event) => events.push(event));
 		off();
 		expect(events).toEqual([]);
 		expect(input.pointerLocked(canvas)).toBe(false);
 		input.exitPointerLock(canvas);
-		expect(input.gamepads()).toEqual([]);
+		expect(input.gamepads()).toHaveLength(4);
+		expect(input.gamepads()[0]).toMatchObject({ slot: 0, connected: false });
 		const offPads = input.observeGamepads(canvas, () => {});
 		offPads();
 		const offLock = input.observePointerLock(canvas, () => {});
@@ -356,5 +358,152 @@ describe('native input service', () => {
 		await expect(input.requestPointerLock(canvas)).rejects.toThrow(/not supported/);
 		// Avoid an unused import warning for the exported flag in this test file.
 		expect(FLAG_PRIMARY).toBe(64);
+	});
+});
+
+describe('web input edge cases', () => {
+	test('marks locked movement and drops pointerleave while locked', () => {
+		const fake = fakeCanvas();
+		const doc = {
+			pointerLockElement: fake.canvas as unknown,
+			addEventListener() {},
+			removeEventListener() {},
+		};
+		const windowListeners = new Map<string, Set<(event: unknown) => void>>();
+		setGlobal('document', doc);
+		setGlobal('window', {
+			addEventListener(type: string, listener: (event: unknown) => void) {
+				let set = windowListeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					windowListeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener(type: string, listener: (event: unknown) => void) {
+				windowListeners.get(type)?.delete(listener);
+			},
+		});
+		const input = createWebInputService();
+		const events: HostInputEvent[] = [];
+		const off = input.observeScene(fake.canvas, (event) => events.push(event));
+		fake.dispatch('pointermove', {
+			pointerId: 1,
+			pointerType: 'mouse',
+			isPrimary: true,
+			clientX: 999,
+			clientY: 777,
+			movementX: 12,
+			movementY: -4,
+			button: 0,
+			buttons: 0,
+		});
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			kind: 'pointermove',
+			locked: true,
+			x: 12,
+			y: -4,
+			movementX: 12,
+			movementY: -4,
+		});
+		fake.dispatch('pointerleave', {
+			pointerId: 1,
+			pointerType: 'mouse',
+			isPrimary: true,
+			clientX: 0,
+			clientY: 0,
+			movementX: 0,
+			movementY: 0,
+			button: 0,
+			buttons: 0,
+		});
+		expect(events).toHaveLength(1);
+		off();
+	});
+
+	test('delivers the initial pointer lock state and changes', () => {
+		const fake = fakeCanvas();
+		const listeners = new Map<string, Set<() => void>>();
+		const doc = {
+			pointerLockElement: fake.canvas as unknown,
+			addEventListener(type: string, listener: () => void) {
+				let set = listeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					listeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener(type: string, listener: () => void) {
+				listeners.get(type)?.delete(listener);
+			},
+		};
+		setGlobal('document', doc);
+		const input = createWebInputService();
+		const locked: boolean[] = [];
+		const off = input.observePointerLock(fake.canvas, (value) => locked.push(value));
+		expect(locked).toEqual([true]);
+		doc.pointerLockElement = null;
+		for (const listener of listeners.get('pointerlockchange') ?? []) listener();
+		expect(locked).toEqual([true, false]);
+		for (const listener of listeners.get('pointerlockchange') ?? []) listener();
+		expect(locked).toEqual([true, false]);
+		off();
+	});
+
+	test('waits for the promise rejection reason when pointerlockerror fires first', async () => {
+		const fake = fakeCanvas();
+		let rejectRequest: ((error: unknown) => void) | undefined;
+		fake.canvas.requestPointerLock = () =>
+			new Promise<void>((_resolve, reject) => {
+				rejectRequest = reject;
+			});
+		const listeners = new Map<string, Set<() => void>>();
+		const doc = {
+			pointerLockElement: null as unknown,
+			addEventListener(type: string, listener: () => void) {
+				let set = listeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					listeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener(type: string, listener: () => void) {
+				listeners.get(type)?.delete(listener);
+			},
+		};
+		setGlobal('document', doc);
+		const input = createWebInputService();
+		const promise = input.requestPointerLock(fake.canvas);
+		let settled = false;
+		void promise.then(
+			() => {
+				settled = true;
+			},
+			() => {
+				settled = true;
+			},
+		);
+		for (const listener of listeners.get('pointerlockerror') ?? []) listener();
+		await Promise.resolve();
+		expect(settled).toBe(false);
+		rejectRequest?.(new Error('NotAllowedError: denied'));
+		await expect(promise).rejects.toThrow(/NotAllowedError: denied/);
+	});
+});
+
+describe('native input edge cases', () => {
+	test('rejects non-scene canvases for input services', async () => {
+		GLOBALS.__null3dHost = {} as unknown as NativeHostHooks;
+		const input = createNativeInputService();
+		const canvas = fakeCanvas(2).canvas;
+		expect(() => input.observeScene(canvas, () => {})).toThrow(/scene canvas/);
+		expect(() => input.pointerLocked(canvas)).toThrow(/scene canvas/);
+		expect(() => input.exitPointerLock(canvas)).toThrow(/scene canvas/);
+		expect(() => input.observePointerLock(canvas, () => {})).toThrow(/scene canvas/);
+		expect(() => input.observeGamepads(canvas, () => {})).toThrow(/scene canvas/);
+		await expect(input.requestPointerLock(canvas)).rejects.toThrow(/scene canvas/);
 	});
 });

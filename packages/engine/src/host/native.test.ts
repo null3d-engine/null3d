@@ -404,6 +404,7 @@ describe('native assets and fetch', () => {
 				expect(response.status).toBe(206);
 				expect(response.url).toBe('https://example.com/final.json');
 				expect(response.redirected).toBe(true);
+				expect(response.clone().redirected).toBe(true);
 				expect(await response.text()).toBe('{"ok":true}');
 				expect(api.createResponse('x').redirected).toBe(false);
 				await expect(api.readAsset('https://example.com/data.json')).rejects.toThrow(

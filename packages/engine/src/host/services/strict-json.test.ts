@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { FEATURE_STATS_MESSAGE } from '../../shared/feature-stats.ts';
+import { RESIDENT_WAIT } from '../../shared/texture-progress.ts';
+import { VIDEO_FOLLOW, VIDEO_FRAME } from '../../shared/videos.ts';
 import {
+	isReservedMessageName,
 	MAX_MESSAGE_BYTES,
 	MAX_MESSAGE_DEPTH,
 	MAX_MESSAGE_NAME_BYTES,
@@ -95,5 +99,7 @@ describe('strict JSON', () => {
 		expect(() => validateMessageName('null3d:video-follow')).toThrow(/reserved/);
 		expect(() => validateMessageName('null3d:resident-wait')).toThrow(/reserved/);
 		expect(() => validateMessageName(`a${String.fromCharCode(0xd800)}`)).toThrow(/surrogate/);
+		for (const name of [FEATURE_STATS_MESSAGE, VIDEO_FRAME, VIDEO_FOLLOW, RESIDENT_WAIT])
+			expect(isReservedMessageName(name)).toBe(true);
 	});
 });

@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { Glob } from 'bun';
 import ts from 'typescript';
+import { isDirectOutsideHost, webOnlyProblems } from './lib/browser-call-scope.ts';
 
 /** Each row of the table: its label and the global names that it counts. */
 const GROUPS: Readonly<Record<string, readonly string[]>> = {
@@ -262,34 +263,6 @@ function area(file: string): string {
 	return top === 'packages' && name ? name : 'examples';
 }
 
-/** The engine host directory, where browser calls belong. */
-const HOST_DIR = 'packages/engine/src/host/';
-/**
- * The named web-only files that may call browser globals directly, each with its reason. Entries
- * are exact repository paths: no directories or patterns, so a shared source cannot be hidden.
- */
-const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
-	[
-		'packages/sound/src/page.ts',
-		'the sound add-on web page entry until the native audio service lands in A3',
-	],
-	[
-		'packages/sound/src/mixer-worklet.ts',
-		'the sound add-on web audio worklet until the native mixer lands in A3',
-	],
-	[
-		'packages/cli/templates/empty/src/page.ts',
-		'template web page entry: canvas lookup and engine start only',
-	],
-	[
-		'packages/cli/templates/game/src/page.ts',
-		'template web page entry: canvas and score DOM binding to the shared message contract',
-	],
-	[
-		'packages/cli/templates/product/src/page.ts',
-		'template web page entry: canvas lookup and engine start only',
-	],
-]);
 /** The path of the baseline of direct browser calls that the migration has yet to remove. */
 const BASELINE_PATH = join(root, 'tools/browser-calls-baseline.json');
 
@@ -302,24 +275,6 @@ function readBaseline(): Baseline {
 	} catch {
 		return {};
 	}
-}
-
-function isDirectOutsideHost(file: string): boolean {
-	return !file.startsWith(HOST_DIR) && !WEB_ONLY_FILES.has(file);
-}
-
-/** Problems with the web-only list: an entry with no remaining direct browser call is stale. */
-function webOnlyProblems(calls: Map<string, Map<string, number>>): string[] {
-	const problems: string[] = [];
-	for (const [file, reason] of WEB_ONLY_FILES) {
-		let uses = 0;
-		for (const files of calls.values()) uses += files.get(file) ?? 0;
-		if (uses === 0)
-			problems.push(
-				`the web-only allowlist lists ${file} (${reason}), and the file has no direct browser call; remove the entry`,
-			);
-	}
-	return problems;
 }
 
 /** The rule-2 problems: new direct browser calls outside the host, or stale baseline entries. */

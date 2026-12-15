@@ -221,7 +221,8 @@ describe('host service wiring', () => {
 
 		const native = createNativeHost();
 		expect(native.view.viewToken()).toBe(0);
-		expect(native.input.gamepads()).toEqual([]);
+		expect(native.input.gamepads()).toHaveLength(4);
+		expect(native.input.gamepads()[0]).toMatchObject({ slot: 0, connected: false });
 		expect(native.lifecycle.hidden()).toBe(false);
 		expect(native.ui.stats()).toMatchObject({ messageErrors: 0, labelCrossingHidden: 0 });
 		expect(native.network.available()).toBe(false);
@@ -230,5 +231,24 @@ describe('host service wiring', () => {
 		expect(native.media.available()).toBe(false);
 		expect(native.audio.available()).toBe(false);
 		expect(native.debug.stats()).toBeUndefined();
+	});
+
+	test('gives extra native canvases unique non-scene tokens that view and input reject', () => {
+		Reflect.deleteProperty(GLOBALS, '__null3dHost');
+		const native = createNativeHost();
+		const first = native.createCanvas();
+		const second = native.createCanvas();
+		expect(first.hostToken).toBeGreaterThan(1);
+		expect(second.hostToken).toBeGreaterThan(1);
+		expect(second.hostToken).not.toBe(first.hostToken);
+		expect(() => native.view.info(first)).toThrow(/scene canvas/);
+		expect(() => native.view.viewToken(first)).toThrow(/scene canvas/);
+		expect(() => native.view.observe(first, () => {})).toThrow(/scene canvas/);
+		expect(() => native.input.pointerLocked(first)).toThrow(/scene canvas/);
+		expect(() => native.input.observeScene(first, () => {})).toThrow(/scene canvas/);
+		const scene = native.createCanvas({ hostToken: 1 });
+		expect(scene.hostToken).toBe(1);
+		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
+		expect(native.input.pointerLocked(scene)).toBe(false);
 	});
 });
