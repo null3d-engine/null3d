@@ -1,0 +1,13 @@
+{
+	"commit": "205e8f0e88525f175769c2eeb5b5a2880667d93c",
+	"dirty": false,
+	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+	"apkBytes": 149927813,
+	"apkSha256": "6be5795babac608bdddd33473bc9693e4c33531819c06ab4481874cca1fbc7fc",
+	"serial": "emulator-5554",
+	"model": "sdk_gphone16k_arm64",
+	"apiLevel": 36,
+	"pageSize": 16384,
+	"result": "12-15 16:40:55.497 13610 13610 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK",
+	"log": "--------- beginning of main\n12-15 16:40:55.497 13610 13610 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK"
+}
