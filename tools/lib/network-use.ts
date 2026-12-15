@@ -31,12 +31,20 @@ export interface NetworkUse {
  */
 export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 	'packages/engine/src/host/types.ts': {
-		fetch: 1,
-		why: "declares the host interface's fetch method and makes no request",
+		fetch: 2,
+		why: 'declares the host and network interface fetch methods and makes no request',
 	},
 	'packages/engine/src/host/native.ts': {
 		fetch: 1,
 		why: "declares the native host fetch for the app's own assets, which rejects network addresses",
+	},
+	'packages/engine/src/host/services/network.ts': {
+		fetch: 1,
+		why: "the web network host service passes a request that the page or sketch names to the browser's own fetch at call time",
+	},
+	'packages/engine/src/host/services/network.native.ts': {
+		fetch: 1,
+		why: "the native network host service forwards a request for a page- or sketch-named network URL to the platform's network hooks",
 	},
 	'packages/engine/src/host/web.ts': {
 		fetch: 5,
