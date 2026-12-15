@@ -1069,8 +1069,9 @@ export interface GltfData {
 	 */
 	shaders?: { permutations: string[]; features: string[] };
 	/**
-	 * The nodes whose second texture coordinates collapse triangles, with the count of those
-	 * triangles for each node. Present only when the parse checks light map coordinates.
+	 * The nodes that draw a light map and whose second texture coordinates collapse triangles,
+	 * with the count of those triangles for each node. Present only when the parse checks light
+	 * map coordinates.
 	 */
 	lightMapUv?: { nodes: { name: string; triangles: number }[]; total: number };
 }
@@ -1854,7 +1855,12 @@ export function parseGltf(
 		const counted = new Set<number>();
 		let total = 0;
 		for (const node of data.nodes) {
-			if (node.mesh < 0 || counted.has(node.mesh)) continue;
+			// A node's second coordinates are light map coordinates only when the node names a
+			// light map that the file registers and the engine takes. Another use of the set, such
+			// as a wind sway weight, places no triangles in a light map.
+			const held = node.lightMap;
+			if (node.mesh < 0 || counted.has(node.mesh) || held === undefined) continue;
+			if ((lightMaps[held.index] ?? -1) < 0) continue;
 			let triangles = 0;
 			for (const primitive of (meshes[node.mesh] as MeshData).primitives)
 				triangles += primitive.collapsedUv1 ?? 0;

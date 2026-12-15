@@ -1,14 +1,28 @@
-// A page-side watchdog of a setup's texture reports. The page arms it when a start or a swap
-// begins, so it warns when the thread that loads never reports, and when its reports stop. The
-// sketch thread marks a stage stalled when the stage's own counts stop moving; this watch covers the
-// case where no report arrives at all. It ignores a hidden document, which gets no frames and no
-// timers worth judging. Residency disarms it, and a swap arms it again, while a destroy stops it
-// for good.
+// A page-side watchdog of the texture reports. The page arms it when a start or a swap begins, so it
+// warns when the thread that loads never reports, and when its reports stop. After residency, only a
+// residency group with work left keeps it armed, and the group's report of its finished work ends
+// that. The sketch thread marks a stage stalled when the stage's own counts stop moving; this watch
+// covers the case where no report arrives at all. It ignores a hidden document, which gets no frames
+// and no timers worth judging. A destroy stops it for good.
 
-import { TEXTURE_STALL_SECONDS, type TextureProgressCurrent } from '../shared/texture-progress';
+import {
+	TEXTURE_STALL_SECONDS,
+	type TextureProgressCurrent,
+	type TextureWaitReason,
+} from '../shared/texture-progress';
 
 /** The milliseconds without a texture report after which the watch warns. */
 const STALL_MS = TEXTURE_STALL_SECONDS * 1000;
+
+/** What an item that a report named waited for, as the warning says it. */
+const WAITS: Record<TextureWaitReason, string> = {
+	turn: 'its turn behind an earlier residency group',
+	load: 'its file to download and parse',
+	decode: 'its data to download and decode',
+	upload: 'its first map to upload',
+	'first-frame': 'the first frame before its full chain uploads',
+	'full-chain': 'its full chain to upload',
+};
 
 /** How the watch warns and how it reads the document's visibility, for tests. */
 export interface TextureLoadWatchOptions {
@@ -19,15 +33,18 @@ export interface TextureLoadWatchOptions {
 }
 
 /**
- * Watches a start or a swap for a silence that lasts the stall period. A page creates one for its
- * engine, arms it as each start or swap begins, reports every texture stage to it, and disarms it
- * when the textures are resident. A report that resumes after a warning arms the watch again, and a
- * report keeps the last texture that it named.
+ * Watches the texture load for a silence that lasts the stall period. A page creates one for its
+ * engine, arms it as each start or swap begins, reports every texture stage to it, and tells it
+ * when the textures of the start are resident. It stays armed while the start runs, or while any
+ * residency group reports work left. A report that resumes after a warning arms the watch again,
+ * and a report keeps the last item that it named.
  */
 export class TextureLoadWatch {
 	private timer: ReturnType<typeof setTimeout> | undefined;
-	/** True while a start or a swap expects texture reports. */
-	private armed = false;
+	/** True from a start or a swap until its textures are resident. */
+	private starting = false;
+	/** The residency groups whose last report gave work left. */
+	private readonly open = new Set<string>();
 	private destroyed = false;
 	private current: TextureProgressCurrent | undefined;
 	private readonly warn: (message: string) => void;
@@ -46,26 +63,35 @@ export class TextureLoadWatch {
 		if (this.listens) document.addEventListener('visibilitychange', this.onVisibility);
 	}
 
-	/** Arms the watch as a start or a swap begins, with no texture named yet. */
+	/** Arms the watch as a start or a swap begins, with no item named yet. */
 	begin(): void {
 		if (this.destroyed) return;
-		this.armed = true;
+		this.starting = true;
+		this.open.clear();
 		this.current = undefined;
 		this.arm();
 	}
 
-	/** Notes a texture report, which resets the watch and names the texture that waits. */
-	report(current?: TextureProgressCurrent): void {
+	/**
+	 * Notes a texture report of a residency group, which resets the watch and names the item that
+	 * waits. A share of done work below 1, or none, keeps the group open; a share of 1 closes it.
+	 */
+	report(group: string, fraction: number | undefined, current?: TextureProgressCurrent): void {
 		if (this.destroyed) return;
-		this.armed = true;
-		// A report with no waiting texture keeps the last name, so the warning can still name one.
+		if (fraction === 1) this.open.delete(group);
+		else this.open.add(group);
+		// A report with no waiting item keeps the last name, so the warning can still name one.
 		if (current !== undefined && current.address.length > 0) this.current = current;
 		this.arm();
 	}
 
-	/** Disarms the watch at residency: a later start or swap arms it again. */
+	/**
+	 * Notes the residency of the start, which every group then known has reached, so only a later
+	 * report of work left arms the watch again.
+	 */
 	resident(): void {
-		this.armed = false;
+		this.starting = false;
+		this.open.clear();
 		this.clear();
 	}
 
@@ -73,7 +99,8 @@ export class TextureLoadWatch {
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;
-		this.armed = false;
+		this.starting = false;
+		this.open.clear();
 		this.clear();
 		if (this.listens) document.removeEventListener('visibilitychange', this.onVisibility);
 	}
@@ -81,7 +108,7 @@ export class TextureLoadWatch {
 	/** Starts the silence timer while the watch is armed and the document is visible. */
 	private arm(): void {
 		this.clear();
-		if (this.destroyed || !this.armed || this.hidden()) return;
+		if (this.destroyed || !(this.starting || this.open.size > 0) || this.hidden()) return;
 		const timer = setTimeout(() => {
 			this.timer = undefined;
 			if (this.destroyed || this.hidden()) return;
@@ -92,12 +119,13 @@ export class TextureLoadWatch {
 		this.timer = timer;
 	}
 
-	/** The warning that names the texture that the last report waited for. */
+	/** The warning that names the item that the last report waited for, and what it waited for. */
 	private message(): string {
-		const address = this.current?.address;
-		return address === undefined
-			? `The texture load reported nothing for ${TEXTURE_STALL_SECONDS} seconds.`
-			: `The texture load reported nothing for ${TEXTURE_STALL_SECONDS} seconds while ${address} waits.`;
+		const current = this.current;
+		const silence = `The texture load reported nothing for ${TEXTURE_STALL_SECONDS} seconds`;
+		if (current === undefined)
+			return `${silence}. The thread that loads may be blocked: check the console of the sketch's worker.`;
+		return `${silence}. The last report named ${current.address}, which waited for ${WAITS[current.reason]}. The thread that loads may be blocked: check the console of the sketch's worker.`;
 	}
 
 	/** Stops the silence timer without disarming the watch. */

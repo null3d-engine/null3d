@@ -2253,6 +2253,31 @@ impl FrameGraph {
         self.enable_outputs();
     }
 
+    /// The render scale that the next frame draws at when it asks for `asked`. `scales` says
+    /// whether its render scale may drop below the whole canvas and `sharpens` whether it sharpens.
+    /// Only the second step's build scales the image up, so a frame draws the whole canvas until
+    /// the thread that draws has that build, by `pipelines_built`. Everything that a frame works
+    /// out from its render size reads this scale, which [`FrameGraph::prepare`] then draws at.
+    pub(crate) fn drawn_scale(
+        &self,
+        asked: RenderScale,
+        scales: bool,
+        sharpens: bool,
+        pipelines: &PipelineCache,
+        pipelines_built: u32,
+    ) -> RenderScale {
+        let built = pipelines_built == 0
+            || self
+                .final_pass
+                .present_pipeline()
+                .is_some_and(|id| pipelines.built(id, pipelines_built));
+        if (scales || sharpens) && built {
+            asked
+        } else {
+            RenderScale::FULL
+        }
+    }
+
     /// Sharpens the canvas color at the whole canvas's render scale with `sharpen`, or turns the
     /// sharpening off with `None`. The two-step pass draws at the whole canvas's scale while the
     /// sketch sharpens, so turning it on or off declares the passes again, as a change of the

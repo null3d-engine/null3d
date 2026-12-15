@@ -37,8 +37,8 @@ run('compute-state', async () => {
 	const waitMessage = (type: string): Promise<void> =>
 		new Promise((resolve, reject) => {
 			const timer = setTimeout(
-				() => reject(new Error(`${CASE}: the sketch sent no "${type}" within 30 s`)),
-				30_000,
+				() => reject(new Error(`${CASE}: the sketch sent no "${type}" within 45 s`)),
+				45_000,
 			);
 			const off = engine.onSketchMessage((name) => {
 				if (name !== type) return;
@@ -64,8 +64,8 @@ run('compute-state', async () => {
 		): Promise<{ metrics: FrameMetrics; format: string | undefined }> =>
 			new Promise((resolve, reject) => {
 				const timer = setTimeout(
-					() => reject(new Error(`the sketch sent no "${message}" within 30 s`)),
-					30_000,
+					() => reject(new Error(`the sketch sent no "${message}" within 45 s`)),
+					45_000,
 				);
 				const off = engine.onSketchMessage((name, data) => {
 					if (name !== message) return;
@@ -149,8 +149,8 @@ run('compute-state', async () => {
 	}
 	const state = await new Promise<StateReport>((resolve, reject) => {
 		const timer = setTimeout(
-			() => reject(new Error(`${CASE}: the sketch reported no state within 30 s`)),
-			30_000,
+			() => reject(new Error(`${CASE}: the sketch reported no state within 45 s`)),
+			45_000,
 		);
 		const off = engine.onSketchMessage((type, data) => {
 			if (type !== 'state') return;

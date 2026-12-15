@@ -173,9 +173,10 @@ export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	 */
 	decodedMemoryMiB?: number;
 	/**
-	 * What the load does when a mesh's second texture coordinates, which a light map reads, have
-	 * triangles with no area: `'warn'` logs one warning for the load with the node names and
-	 * counts, `'error'` refuses the file with E1416, and `'off'` skips the check. The default is
+	 * What the load does when the second texture coordinates of a node that draws a light map the
+	 * file registers have triangles with no area: `'warn'` logs one warning for the load with the
+	 * node names and counts, `'error'` refuses the file with E1416, and `'off'` skips the check.
+	 * Another use of the set, such as a sway weight, is not checked. The default is
 	 * `'warn'`, which checks in a development build alone. A release build checks nothing for
 	 * `'warn'` or `'off'`, and an asset test can ask for `'error'` in either build. The check reads
 	 * the file's own coordinates, never a light map's contents, and it runs on the glTF worker.
@@ -376,7 +377,7 @@ export class Assets {
 		const call = 'assets.loadTexture';
 		checkProgressiveOptions(options, call);
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, address.href);
 		load.expect(address.href);
 		try {
 			await load.waitForTurn();
@@ -472,7 +473,7 @@ export class Assets {
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, address.href);
 		const later = load.group !== 0;
 		try {
 			await load.waitForTurn();
@@ -570,7 +571,7 @@ export class Assets {
 		const limit = Math.min(this.textures.maxSize, CUBE_FACE_LIMIT);
 		// The six faces make one texture, so the load carries the first face's address.
 		const faceAddress = this.resolve(urls[0] as string | URL).href;
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, faceAddress);
 		load.expect(faceAddress);
 		try {
 			await load.waitForTurn();
@@ -614,7 +615,7 @@ export class Assets {
 	async loadLut(url: string | URL, options: LoadGroupOptions = {}): Promise<Lut> {
 		const call = 'assets.loadLut';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, address.href);
 		load.expect(address.href);
 		try {
 			await load.waitForTurn();
@@ -686,7 +687,7 @@ export class Assets {
 	async loadEnvironment(url: string | URL, options: LoadGroupOptions = {}): Promise<Environment> {
 		const call = 'assets.loadEnvironment';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, address.href);
 		if (HDR_FILE.test(address.pathname)) this.prepareHdr();
 		load.expect(address.href);
 		try {
@@ -822,7 +823,7 @@ export class Assets {
 	): Promise<LightProbeGridOptions> {
 		const call = 'assets.loadLightProbeGrid';
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, address.href);
 		load.expect(address.href);
 		try {
 			await load.waitForTurn();
@@ -892,7 +893,7 @@ export class Assets {
 			if (fault) throw new EngineError('E1208', fault);
 		}
 		const address = this.resolve(url);
-		const load = this.groups.begin(options.group, call, options.priority);
+		const load = this.groups.begin(options.group, call, options.priority, address.href);
 		try {
 			await load.waitForTurn();
 			return await this.lightMap(address, uvSet, padding, report, directionCheck, load, call);

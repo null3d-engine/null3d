@@ -83,11 +83,11 @@ export default defineSketch(({ scene, geometry, materials }) => {
 1. Pin down the target when the request leaves it open: devices, frame rate and the WebGL2 path. Assume phones matter unless told otherwise.
 2. Read the doc pages for the features involved (section 1).
 3. Make the change in small steps. Scene logic and sounds go in `sketch.ts`; DOM, HTML UI and the audio's start go in `page.ts`.
-4. Look at the result. `bunx vite` serves the project with the right headers. `bunx @null3d/cli shot --out shot.png` renders one frame. Open the image: code that compiles can still draw nothing. Read `references/testing-and-debugging.md`.
+4. Look at the result. `bunx vite` serves the project. `bunx @null3d/cli shot --out shot.png` renders one frame. Open the image: code that compiles can still draw nothing. Check the console and network on each changed page; fix every warning and error. Read `references/testing-and-debugging.md`.
 5. Check a production build's cost with `bunx @null3d/cli bench frames`, or `await engine.measure(5)`, or `?stats`. For a speed request, state the before-and-after method even when you cannot run it. Compare the frame phases with the preset's budget (`references/performance.md`).
 6. Add or update a test. Anything visual gets a hold-mode image test in `null3d.json` (`references/testing-and-debugging.md`). Run `bunx @null3d/cli test`, and open each failed image. An app or a game also gets a browser suite that drives the real page (`references/e2e-testing.md`).
-7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones run that path.
-8. Summarize what changed, how you verified it (images, numbers), and the limits: the engine limits and the devices not tested.
+7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones do.
+8. Summarize what changed, how you verified it (images, numbers), and the engine and device limits.
 
 For a review, answer the eight questions in `references/performance.md` section 13 in order.
 
@@ -107,7 +107,7 @@ Each rule gives its reason, which covers cases the rule does not name.
    Plan the first view at the mock-up stage: 20 s, 20 MiB, 80 MiB textures and 24 pipelines on a phone (`references/performance.md` §2). List the first view's files in `downloads` and start the rest after the first frame. Build only the first view in the setup, stage the rest hidden with `scene.warmUp()` and `engine.resident(group)`, then show them. Create every shader variant before play (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time#budget-a-start`).
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
-9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long, the governor lowers a sketch's budgets and the render scale. Then it lowers the shadow and effect settings once the scale floors.
+9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long on a phone or tablet, the governor lowers the quality. Desktops need `quality.set({ governor: true })` for it.
 
    Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`)
 10. Ship optimized assets: GPU-compressed KTX2 textures and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `.glb?optimized` import through the Vite plugin. It compresses with meshopt, stores raycast trees, bakes normal detail into roughness mips and pads UV islands (`assets pad` pads alone, keeping geometry). Then `assets audit` checks images against a budget file. It records each model's shader features, so the engine builds only those pipelines. Decoders load themselves: set no path or worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)
@@ -255,7 +255,7 @@ Most faults come from a page that is not cross-origin isolated, an object change
 
 Read these when needed:
 
-- `references/api-quickref.md`: the API by area, with the doc to read for each part. Read it before an API's first use in a session.
+- `references/api-quickref.md`: the API by area, with the doc for each part, before its first use in a session.
 - `references/recipes.md`: patterns for common tasks. Camera controls, animated models, thousands of moving objects, pooling, picking, labels, loading screens, HTML UI, physics, video, custom effects, large worlds, particle effects and terrain.
 - `references/performance.md`: frame and start gates, the budget model, measuring, symptom-to-fix tables, phone rules, slow first loads, staged loading, caching across visits and a review order.
 - `references/shaders.md`: the surface-function contract, built-in values, uniforms and textures, portable WGSL rules, custom post effects and custom passes.

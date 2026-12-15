@@ -125,6 +125,23 @@ describe('the water’s waves', () => {
 		expect(surface).toContain('mirror_at(mirrorUv, cone)');
 	});
 
+	it('holds a tap that a compact source lights far above the gather’s level, so it draws once', () => {
+		// Each diagonal tap of a wide cone can land on the same compact bright source, which then
+		// paints one copy per tap. The gather holds each tap to the middle of the four, raised to the
+		// center, so the source keeps the pixel whose own tap finds it and draws no ghosts.
+		const source = read('water.wgsl');
+		const tap = wgslFunction(source, 'mirror_tap');
+		expect(tap).toContain('MIRROR_TAP_REACH');
+		expect(tap).toContain('let capped = level + above / (1.0 + over * over * over);');
+		const gather = wgslFunction(source, 'mirror_at');
+		expect(gather).toContain('let level = max(0.5 * (lower + upper), luminance(center));');
+		for (const name of ['p', 'n', 'q', 'r'])
+			expect(gather).toContain(`mirror_tap(${name}, l${name}, level)`);
+		// The center still weighs twice, so a flat mirror stays flat.
+		expect(gather).toContain('var sum = center * 2.0;');
+		expect(gather).toContain('return sum / 6.0;');
+	});
+
 	it('gives the long waves and the wind’s lift the surface’s height factor, and the fine ripples none', () => {
 		const surface = read('water.wgsl');
 		expect(wgslFunction(surface, 'waves')).toContain(

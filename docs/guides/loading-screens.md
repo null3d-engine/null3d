@@ -36,10 +36,10 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | `done` counts the loads that finished decoding or failed. `total` counts the loads that started, and it grows as the sketch starts more. It covers the loads of files; a texture made from data is not a load |
-| Upload the textures | `onProgress` reports `texture-upload` with counts and texel bytes | The textures the GPU holds, out of those that decoded, and the uploaded texel bytes out of those that decoded |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | `done` counts the textures that finished decoding or failed. `total` counts the textures that the group's loads started, and it grows only as a load starts or a model names its images. It covers the loads of files; a texture made from data is not a load |
+| Upload the textures | `onProgress` reports `texture-upload` with counts, texel bytes and `fraction` | The first maps the GPU holds, out of the textures that started. `fraction` is the group's share of done work, weighted by texel bytes, full chains included. It never falls |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
-| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
+| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()`, and `onProgress` reports `pipelines` | The pipelines that are built, out of those that started to build |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident`, or `engine.resident()` for a scene with a later texture group |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
@@ -50,15 +50,31 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A scene that loads a [later group of textures](#textures-that-the-first-view-does-not-need) hides the loader at `engine.resident()` instead, because `engine.texturesResident` also waits for that group.
 
-`onProgress` also reports `sketch` after the setup. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
+`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
+
+The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)). A page can then show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
 The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. With upload-only frames it can finish before that promise. Those frames draw nothing. `?load-frames=off`, or a frame that must draw, makes the uploads follow again.
 
 A texture stage also gives a rate, an estimate, its texel bytes and the texture that it waits for. `perSecond` is the textures that the stage finished each second. It comes from the stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
 
-The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds now, out of `texelBytesTotal`, the full-level bytes of the textures that decoded so far. A dropped level, or a texture destroyed before its upload, keeps the done bytes below the total. `current` names the waiting texture, with its `address` and the `seconds` that it has waited. `stalled` is true when that stage's finished count has not moved for 30 seconds.
+The upload stage counts texel bytes too. `texelBytesTotal` is the full-level bytes of the textures that decoded so far. `texelBytesDone` counts a texture's full-level bytes once its full chain is on the GPU. While the full chain waits, it counts the reduced first map's chain.
 
-Show the texture's address and a note that the load takes longer than usual, rather than a bar that never moves. A running stage reports once a second while work remains, so these figures arrive without another count change.
+`fraction` gives the group's share of done work from 0 to 1. A texture that has not decoded, or a load that runs, weighs the mean of the decoded textures. The fraction never falls, and it is 1 only once the group has settled.
+
+`current` names the item that the stage waits for, with its `address`, its `reason` and the `seconds` that it has waited. The reason says what the item waits for:
+
+| Reason | The item waits for |
+| --- | --- |
+| `turn` | An earlier group's full chains, before its load starts |
+| `load` | Its file to download and parse |
+| `decode` | Its data to decode |
+| `upload` | The upload of its first map |
+| `first-frame` | The first frame, before its full chain uploads |
+| `full-chain` | The upload of its full chain |
+ `stalled` is true when that stage has made no progress for 30 seconds. A wait for a turn or for the first frame never stalls.
+
+Show the item's address and a note that the load takes longer than usual, rather than a bar that never moves. A group reports once a second while any of its work remains, its loads and full chains included. These figures therefore arrive without another count change. When no report arrives for 30 seconds while a group has work left, the page warns in the console: the thread that loads is blocked.
 
 An image that a glTF file holds inside itself, when it is not KTX2, decodes in the glTF worker while the file is read, so its decode count arrives when the parse ends. Embedded KTX2 data, images that a model names by address, and KTX2 files count one by one as each finishes. An embedded image names `<gltf> image 3` for its image 3, which tells it from a file. A stage's `current.address` uses that label, or a file's address.
 
@@ -168,7 +184,7 @@ The main bar moves through fixed shares of the start. A counted stream fills its
 
 The main bar never reaches 100% before the first frame. Hold it just below full, then fill it when `engine.firstFrame` and `engine.texturesResident` resolve.
 
-A later group's textures reach the GPU after the loader has gone. The demos count them in a small bar under the demo's title. The bar reads the `texture-upload` reports whose `group` is not `'first-view'`. It holds its figure while a model that lands raises the total, and it hides once the later groups' textures are all on the GPU.
+A later group's textures reach the GPU after the loader has gone. The demos count them in a small bar under the demo's title. The bar reads the `fraction` of the texture reports whose `group` is not `'first-view'`. The fraction never falls, so the bar never moves back, and it hides once the later groups' textures are all on the GPU.
 
 Each stream holds one sub-bar at a time. A new phase in a stream replaces the old one, so a finished bar never stays on the card. A phase carries a key, the text, an optional detail line such as the bytes, and an optional value. A new key starts a new measure.
 
@@ -396,7 +412,7 @@ await engine.settled;
 loader.hide();
 ```
 
-Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, fill that share at the first frame, and let the later stages fill the rest: the later groups' `texture-upload` counts and the sketch's own counted messages. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
+Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
 
 The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A product page or a game that should be usable at once reveals at the first frame instead.
 
@@ -479,9 +495,9 @@ The later-groups test page's group is nearer than the farthest receiver in its v
 
 On the CPU-culled paths, which are WebGL2 and a software GPU, a group's shadow pipelines are requested while the group stands hidden. Their shader files arrive on first use, so a pipeline can wait parked before it starts, and the live loading state marks it building. A page that must show the group without a build waits while the group stands hidden until two measurement windows in a row build no pipeline, nothing builds or waits on a shader file, and the build count stands still; it checks again just before showing. A parked pipeline would otherwise start to build at the reveal and skip its draws. `scene.warmUp()` also follows the layout rebuilds that can come after the frame it recorded, when a skin's pipelines finish, until a built frame starts no pipeline. `tests/pages/later-groups.ts` shows the wait.
 
-The engine's quality governor lowers a preset's settings when frames fall below its target. A software GPU can run a scene far below it, so a reveal's slow frames can step the quality down.
+The engine's quality governor, which phones and tablets run by default, lowers a preset's settings when frames fall below its target. A reveal's slow frames can step the quality down there.
 
-The shadow steps short of the lowest tier change a uniform and a schedule and rebuild no pipeline. The lowest tier clears the sun's cast shadows, and bloom, and on WebGL2 the depth prepass. The pipelines those changes ask for build then, and their draws skip while they build. A page whose reveal must build nothing keeps the tier out with `?tier=off`, as the later-groups test page does. The Creek showcase keeps its shadows at the display's target; on a device slow enough to enter the tier, its garden reveal rebuilds when the tier takes the shadows, and its picture references come from the settled scene.
+The shadow steps short of the lowest tier change a uniform and a schedule and rebuild no pipeline. The lowest tier changes the render scale, bloom, the reflection passes' share and, on WebGL2, the depth prepass. The pipelines that those changes ask for build then, and their draws skip while they build. A page whose reveal must build nothing keeps the tier out with `?tier=off`, as the later-groups test page does. The Creek showcase's garden reveal draws from the settled scene, so its picture references stay unchanged.
 
 A group's load names the group, so start the load when the stage begins. A page that records its shader words follows the groups it names: a live recording waits for every group, and shows a group that arrives after the first frame in its list. A held recording warns about the groups that its held frame could not make resident. [shaders record](../cli/null3d.md#shaders-record) gives the command.
 

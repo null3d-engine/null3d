@@ -6,6 +6,27 @@ Engine docs: `guides/testing`, `guides/debugging`, `errors/index`, `cli/null3d`.
 
 Before you call a scene done, check frame rate, memory and looks on `?gpu=webgpu&direct=off`, `?gpu=webgpu&direct=on`, `?gpu=compat` and `?gpu=webgl2`, at each `?preset=`. Measure the whole camera path, never a part. Repeat each run, since one run misleads. Record a live camera and look at the frames, since a held frame shows no popping, flicker or lag. Ask the user to test on real phones and tablets of different form factors, and on large and small screens. Read the average and the slowest second, and check the overlay's render scale, since the governor lowers it to keep the time. `docs/guides/testing.md` gives the detail.
 
+## Check the console and the network
+
+Open every page or demo you add or change and read its console and its network log. Treat each warning and each error as a defect: find its cause and fix it before you call the work done. The page is clean when the console holds no warning and no error, and the network log shows no failed request.
+
+Examples of what to look for:
+
+- The dev server warns when a page draws a shader permutation word that the project's list lacks. Record the list again, add the word, or fix the material (`guides/shader-builds`).
+- A browser warns that audio needs a user gesture. Call the sound add-on's `start()` in a click, tap or key handler, not in the setup (`api/sound`).
+- W1443 warns that a mesh's light map reads texture coordinates that the mesh lacks. Give the mesh the set, or, when the bake used the first set, load the map with `uvSet: 0` (`api/assets`).
+- A GPU validation message that names a rejected command, buffer, texture or shader is E1305, or E1304 when memory ran out. The engine reports it once per device and keeps drawing without the failed objects. Correct the call it names, or report an engine bug with the message. A descriptor that the browser's validation refuses, a refused pass of the frame's own, or an engine thread trap ends the frames with E1404. Report the bug and restart the run (`errors/E1304`, `errors/E1305`, `errors/E1404`, `guides/debugging`).
+
+The only exception is a notice that the browser or driver raises and the page cannot avoid, such as a browser-policy or device-loss notice. Record why it stays beside the code, and list it as allowed in the browser suite's console check.
+
+Check every page the change touches, and the demos that share its code. A warning in another page can come from the same engine path, so one clean page proves nothing.
+
+Read the console and the network in one of these ways:
+
+- In Orca's embedded browser, create a blank headless tab with `orca tab create --headless`, and start capture with `orca capture start`. Open the page with `orca goto --url <url>`; capture is not retroactive. Read the logs with `orca console --page <id>` and `orca network --page <id>`; a failed request shows its status or error. The console names the cause, such as CORS, a 404, or a missing worker or shader file; fix the host, the address or the plugin (`getting-started/hosting`).
+- In a Playwright suite, collect console errors and warnings, page errors and failed requests. Fail each test that holds one unless the message is on the test's list of allowed notices (`references/e2e-testing.md` section 8).
+- On the command line, `bunx @null3d/cli shot` writes the page's console `errors` and `warnings` to `shot.json`, and `bunx @null3d/cli lighting-report` fails on W1443, W1446 and W1447 from the scene's own report (`cli/null3d`). Neither reads the network; use Orca or the Playwright handler for a failed request.
+
 ## Contents
 
 1. Commands
@@ -261,6 +282,7 @@ The rows below give each cause and fix.
 | Lighting much brighter or darker than expected | Light units (candela and lux) or exposure | Retune intensities; check `post.set({ exposure })` | `concepts/lighting` |
 | The background differs from the page's CSS color | Exposure and tone mapping change the background too | `post.set({ toneMapping: 'none' })`, or `createEngine({ transparent: true })` over a CSS background. A see-through canvas makes the browser blend it over the page in every frame, and a still view keeps drawing | `concepts/color-management` |
 | Shadows missing | A light or object not casting, a receiver not receiving, or out of range; a caster on a layer that the light lacks; a spot or point light without a tile, past the preset's `shadowTiles`; point lights on a preset without `pointLightShadows` | `castShadows` on light and caster, `receiveShadows` on the receiver, the caster's layer in the light's `layers`, `shadowTiles`, `pointLightShadows` | `concepts/shadows`, `concepts/render-layers` |
+| A light shines through a wall or a floor, or a wall vanishes when the camera goes behind it | The wall is a flat plane whose material draws one side. Its back is culled, and shadow maps hold only the faces that point away from the light, so it casts nothing while it faces the light | A thin box in place of the plane, with `castShadows` on the wall and the light; `doubleSided: true` on the plane works too, but can show faint lines of its own shadow. Limit the orbit controls with `minAzimuthAngle`, `maxAzimuthAngle`, `minPolarAngle` and `maxPolarAngle` | `concepts/shadows`, `api/controls` |
 | The whole scene goes dark in one frame and bright again in one frame while a shadowed light moves through an object | The light passes inside a closed mesh that casts shadows. Its shadow views then meet the mesh's inner faces in every direction, and a `diffuseTransmission` material still casts its whole shape | Keep the light out of every closed caster (close outside a one-sided caster is safe); give a lantern's shell or its lamp no `castShadows` | `concepts/shadows` |
 | Shadows vanish as the camera zooms out, and come back as it zooms in | A fixed shadow `distance` that the whole subject leaves at once | `distance: 'auto'`, or set the distance each frame from the camera's distance to the subject, on steps that hold | `concepts/shadows` |
 | The sun's shadows and the light shafts in the fog stand still, then jump, every few frames as the time of day moves | The sketch rounds the hour, or calls `timeOfDay` and sets the sun only when the hour has moved on a few minutes | Move the hour in every frame and fill one object: `const day = emptyTimeOfDay()` once, then `timeOfDay(hour, options, day)` and set the sun from `day` each frame | `concepts/environment` |
@@ -276,7 +298,7 @@ The rows below give each cause and fix.
 | A console warning that the browser took the GPU away, then the scene draws again | A driver reset or a GPU crash; the engine started a new device and drew the whole scene again | Nothing, unless it repeats. `gpuLosses` in `engine.measure()` counts them. Test your page's handling with `engine.simulateGpuLoss()` | `api/engine` |
 | `engine.onFailure` reports E1302 and the canvas stops changing | The GPU did not come back, or it was lost more than twice within a minute | Destroy the engine, put a new canvas in place of the old one and start again; lower the preset; report reproducible cases | `errors/E1302` |
 | Stutter every few seconds | Garbage collection | Remove per-frame allocations | `guides/performance` |
-| A frame-by-frame recording of a live page shows a one-frame jump in brightness that seems tied to the hour, the camera or another scene event | The frame-budget governor stepped the render scale: a captured frame waits for its screenshot, so frames run long in real time even on a stepped clock | Turn the governor off for the capture with `quality.set({ governor: false })`, or log `quality.renderScale` beside each frame | `guides/testing`, `api/quality` |
+| A frame-by-frame recording of a live page shows a one-frame jump in brightness that seems tied to the hour, the camera or another scene event | The frame-budget governor stepped the render scale: a captured frame waits for its screenshot, so frames run long in real time even on a stepped clock | Phones and tablets run it by default: turn the governor off for the capture with `quality.set({ governor: false })`, or log `quality.renderScale` beside each frame | `guides/testing`, `api/quality` |
 | Something appears late, or a hitch when it appears | Its pipeline was building | Create it hidden, `await scene.warmUp()`, then show it | `guides/loading-screens` |
 | Tab reloads or crashes on a phone | Memory limit | Fewer and smaller assets, and textures destroyed when unused. The next start runs one preset lower (`engine.mode.crashedStarts`) | `guides/phones` |
 | A replaying engine's scan refuses a game's simulation that imports null3D's math: `Math.sin`, `Math.cos`, `Math.acos`, `Math.exp`, `Math.random`, `**`, `Atomics`, `document`, `navigator`, `requestAnimationFrame` or `FinalizationRegistry`, or `Could not resolve` for a shader module | The simulation imports `@null3d/engine`, whose bundle holds the engine's page code and the helpers that use the browser's `Math` | Import the exact helpers from `@null3d/engine/math/vec3`, `/quat`, `/mat4` and `/math`, and build the angle helpers with `createMath` on an exact math library. Draw random numbers from the simulation's own generator | `guides/deterministic-simulation` |
@@ -298,7 +320,7 @@ Work through this list before a release, on the production build (`bunx vite bui
 
 Rendering:
 
-- The page renders with `?gpu=webgpu` and with `?gpu=webgl2`, and the console shows no errors and no warnings.
+- The page renders with `?gpu=webgpu` and with `?gpu=webgl2`, and the console and network are clean ([Check the console and the network](#check-the-console-and-the-network)).
 - The image stays right after a window resize, at phone width, and at a pixel ratio of 3. Where the scene follows the page's color theme, it stays right after a change of theme too.
 - On a real phone, a ten-minute run holds its frame rate as the phone warms up (`guides/phones`).
 - Run the scene where it misses its frame rate, such as at a heavier `?preset=` than the device starts at. Then `quality.renderScale` and `quality.governor.steps` fall to their lowest and climb back. No frame stays black or stuck, and your `quality.onChange` handlers run both ways.

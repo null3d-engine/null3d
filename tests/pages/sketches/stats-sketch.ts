@@ -25,6 +25,9 @@ export default defineSketch(({ scene, geometry, materials, debug, page, quality,
 		material: materials.standard({ color: '#4e8ae8' }),
 	});
 	scene.setActiveCamera(scene.createPerspectiveCamera({ position: [2, 2, 3], target: [0, 0, 0] }));
+	// The tests read the overlay and the figures at one render scale: a loaded software GPU would
+	// otherwise step it down and the scale would differ.
+	void quality.set({ governor: false });
 	/** The feature's resolved values and budget, as the sketch reads them. */
 	const reading = () => ({
 		samples: feature?.settings.samples,

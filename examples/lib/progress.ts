@@ -4,7 +4,7 @@
 // arrived, against the bytes that the files announced. A scene that builds without files names the
 // phase it is in, and the overlay holds its bar moving while it waits. `examples/lib/run.ts` draws
 // all of them, with the engine's own start stages in the engine's lane.
-import type { SketchContext, StartupProgress, StartupStage } from '@null3d/engine';
+import type { SketchContext, StartupProgress } from '@null3d/engine';
 
 /** What a loading bar shows for one phase of a start. */
 export interface LoadPhase {
@@ -278,7 +278,9 @@ export class LoadMeter {
 		}
 		if (phase.value === undefined || !Number.isFinite(phase.value))
 			return { ...phase, value: undefined };
-		const percent = Math.round(Math.min(1, Math.max(0, phase.value)) * 100);
+		// The percent rounds down, so a measure shows 100 only once it is whole. A tiny margin keeps
+		// a share such as 0.29, which floating point holds just below, at its own percent.
+		const percent = Math.floor(Math.min(1, Math.max(0, phase.value)) * 100 + 1e-9);
 		// A measure that reached its whole is over, so a figure below it under the same label is a
 		// new measure, as a later file starts after the first ones have arrived.
 		if (this.percent >= 100 && percent < 100) this.percent = -1;
@@ -325,40 +327,43 @@ export function percentOf(done: number, total: number): number {
 }
 
 /**
- * The texture counts of a scene's later residency groups, every group but the first view's, from
- * the start's texture stages. Each group's loads count their textures as they decode, and its upload
- * stage counts those on the GPU, so the share is the uploaded textures of every counted one. A total
- * that grows as a model's file arrives never lowers the share that the bar shows.
+ * The texture progress of a scene's later residency groups, every group but the first view's, from
+ * the start's texture stages. Each report gives its group's share of done work, which follows the
+ * texel bytes through every full chain and never falls, so the bar weighs each group's share by
+ * the textures that it counts.
  */
 export class LaterTextures {
-	/** Each later group's counted textures and its textures on the GPU. */
-	private readonly groups = new Map<string, { counted: number; uploaded: number }>();
-	/** The highest share given since the work began, which a growing total does not lower. */
+	/** Each later group's counted textures and its share of done work. */
+	private readonly groups = new Map<string, { counted: number; fraction: number }>();
+	/** The highest share given since the work began, which a new group does not lower. */
 	private shown = 0;
 
 	/** Takes a stage's report. Returns true when it counts a later group's textures. */
-	note(stage: StartupStage, progress: StartupProgress | undefined): boolean {
+	note(progress: StartupProgress | undefined): boolean {
 		const group = progress?.group;
 		// The first view's group is the default: the loading overlay counts its textures.
 		if (progress?.unit !== 'textures' || group === undefined || group === 'first-view')
 			return false;
-		const counts = this.groups.get(group) ?? { counted: 0, uploaded: 0 };
+		const counts = this.groups.get(group) ?? { counted: 0, fraction: 0 };
 		counts.counted = Math.max(counts.counted, progress.total);
-		if (stage === 'texture-upload') counts.uploaded = progress.done;
+		const fraction = progress.fraction ?? 0;
+		// A group that settled and starts a new wave measures that wave from 0.
+		counts.fraction =
+			counts.fraction >= 1 && fraction < 1 ? fraction : Math.max(counts.fraction, fraction);
 		this.groups.set(group, counts);
 		return true;
 	}
 
-	/** The uploaded share of the later groups' textures in whole percent, or undefined for none. */
+	/** The done share of the later groups' texture work in whole percent, or undefined for none. */
 	share(): number | undefined {
 		let counted = 0;
-		let uploaded = 0;
+		let done = 0;
 		for (const group of this.groups.values()) {
 			counted += group.counted;
-			uploaded += group.uploaded;
+			done += group.fraction * group.counted;
 		}
 		if (counted === 0) return undefined;
-		const share = percentOf(uploaded, counted);
+		const share = Math.floor((done / counted) * 100);
 		// A finished count lets go of the share that it held, so a later wave of loads shows its own.
 		this.shown = share >= 100 ? 0 : Math.max(this.shown, share);
 		return share >= 100 ? share : this.shown;

@@ -23,16 +23,39 @@ import {
 /**
  * How far each part's freest tips move in a wind of one meter a second, in meters, how stiff it is
  * near its root, how far its leaves flutter, and how fast it swings back after a long gust, in
- * hertz. A tree bends as a stiff cantilever, and its wood and its leaf or needle cards share the
- * bend and the swing so the cards stay on their twigs through a gust; the cards flutter on top,
- * a maple's leaves more than a pine's needles. The ground cover bends from its foot and springs
- * back fast.
+ * hertz. The bend grows with each copy's size, so a wide maple leans farther than a narrow one. A
+ * tree bends as a cantilever, and its wood and its leaf or needle cards share the bend and the
+ * swing so the cards stay on their twigs through a gust. The stiffness is the cantilever's own
+ * curve, which keeps the trunk firm and lets the crown ride the wind. The cards only ripple about
+ * that lean, a maple's leaves more than a pine's needles, so a gust reads as a lean rather than a
+ * shake. The ground cover bends from its foot and springs back fast.
  */
 const SWAY = {
-	wood: { sway: 0.024, stiffness: 2.2, rustle: 0, roughness: 1, spring: 0.4 },
-	needles: { sway: 0.024, stiffness: 2.2, rustle: 0.012, roughness: 0.7, spring: 0.4 },
-	leaves: { sway: 0.024, stiffness: 2.2, rustle: 0.02, roughness: 0.7, spring: 0.4 },
-	plant: { sway: 0.018, stiffness: 1.4, rustle: 0.01, roughness: 0.7, spring: 1.1 },
+	wood: { sway: 0.05, stiffness: 1.7, rustle: 0, roughness: 1, spring: 0.4, perSize: true },
+	needles: {
+		sway: 0.05,
+		stiffness: 1.7,
+		rustle: 0.0025,
+		roughness: 0.7,
+		spring: 0.4,
+		perSize: true,
+	},
+	leaves: {
+		sway: 0.05,
+		stiffness: 1.7,
+		rustle: 0.004,
+		roughness: 0.7,
+		spring: 0.4,
+		perSize: true,
+	},
+	plant: {
+		sway: 0.018,
+		stiffness: 1.4,
+		rustle: 0.0015,
+		roughness: 0.7,
+		spring: 1.1,
+		perSize: true,
+	},
 } as const;
 
 /**
@@ -150,9 +173,9 @@ export function createPlants(
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/** One batch of a part over the spots that stand it. */
-	const stand = (part: Part, spots: readonly Spot[], material: Material) => {
+	const stand = (part: Part, spots: readonly Spot[], material: Material, shadows = true) => {
 		if (spots.length === 0) return;
-		const batch = standPart(ctx, part, spots, material);
+		const batch = standPart(ctx, part, spots, material, shadows);
 		batch.markDirty();
 	};
 	/** One batch of a part over the spots that stand it, each copy with a color of its own. */
@@ -161,11 +184,12 @@ export function createPlants(
 		spots: readonly Spot[],
 		material: Material,
 		colorOf: (spot: Spot) => readonly number[],
+		shadows = true,
 	) => {
 		if (spots.length === 0) return;
 		const batch = ctx.scene.createInstances(part.mesh, spots.length, {
 			material,
-			castShadows: true,
+			castShadows: shadows,
 			receiveShadows: true,
 			colors: true,
 		});
@@ -219,24 +243,34 @@ export function createPlants(
 		}
 		if (kind === 'clipped-shrub') {
 			// The clipped shrubs take a cool grey tint over their own dark map: darker than the
-			// model draws and a little toward green, as the concept's clipped shrubs read.
+			// model draws and a little toward green, as the concept's clipped shrubs read. Their
+			// tufts blend, as the garden's ground cover does: the shrubs stand far from the camera
+			// and their cut-out leaves cover few pixels, where a masked edge flickers as the camera
+			// moves. A blended tuft draws every card, so it keeps no card levels of its own, and it
+			// casts no shadow of its own, since a blended caster would draw each card's whole quad.
 			parts.forEach((part, k) => {
 				tinted(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0),
+					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
 					() => [0.7, 0.69, 0.74],
+					k === 0,
 				);
 			});
 			continue;
 		}
 		if (GARDEN_PLANTS.includes(kind)) {
-			// The garden's plants carry their own colors: a body, and tufts cut from their cards.
+			// The garden's plants carry their own colors: an opaque body, and tufts cut from their
+			// cards. The tufts blend rather than test a cutoff: the shrubs' cut-out leaves cover a
+			// few pixels at the camera's distance, where a masked edge flickers as the camera moves.
+			// They draw every card, so the ground cover keeps no card levels; the trees keep theirs.
+			// They cast no shadow of their own, where a blended caster would draw each whole card.
 			parts.forEach((part, k) => {
 				stand(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0),
+					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
+					k === 0,
 				);
 			});
 			continue;

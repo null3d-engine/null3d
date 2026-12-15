@@ -312,7 +312,7 @@ describe('presetSettings', () => {
 	it("gives a sketch each preset's values", () => {
 		const full = {
 			maxRenderScale: 1,
-			governor: true,
+			governor: false,
 			governorLevels: true,
 			depthPrepass: false,
 			momentTransparency: false,
@@ -697,12 +697,12 @@ describe('lowered', () => {
 });
 
 describe('the lowest quality tier', () => {
-	it("fixes the render scale at a third and turns the sun's cast shadows and bloom off on every GPU path", () => {
+	it("fixes the render scale at a third and turns bloom off on every GPU path, and keeps the sun's shadows", () => {
 		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const) {
 			const settings = lowestTierSettings(tier);
 			expect([tier, settings.minRenderScale]).toEqual([tier, LOWEST_TIER_SCALE]);
 			expect([tier, settings.maxRenderScale]).toEqual([tier, LOWEST_TIER_SCALE]);
-			expect([tier, settings.castShadows]).toEqual([tier, false]);
+			expect([tier, settings.castShadows]).toEqual([tier, undefined]);
 			expect([tier, settings.bloom]).toEqual([tier, false]);
 		}
 	});
@@ -710,7 +710,7 @@ describe('the lowest quality tier', () => {
 	it('cuts the settings without raising a floor that is lower than its own', () => {
 		const cuts = lowestTierCuts('webgl2', 0.4);
 		expect(cuts.minRenderScale).toBe(LOWEST_TIER_SCALE);
-		expect(cuts.castShadows).toBe(false);
+		expect(cuts.castShadows).toBeUndefined();
 		expect(cuts.bloom).toBe(false);
 		expect(cuts.reflectionScale).toBe(LOWEST_TIER_REFLECTION);
 		expect(cuts.depthPrepass).toBe(false);
@@ -723,7 +723,6 @@ describe('the lowest quality tier', () => {
 		expect(tierRestoreSettings(settings)).toEqual({
 			minRenderScale: settings.minRenderScale,
 			maxRenderScale: settings.maxRenderScale,
-			castShadows: settings.castShadows,
 			bloom: settings.bloom,
 			reflectionScale: settings.reflectionScale,
 			depthPrepass: settings.depthPrepass,
@@ -748,7 +747,7 @@ describe('the lowest quality tier', () => {
 		const settings = presetSettings('low', tier, 'webgl2');
 		expect(settings.minRenderScale).toBe(LOWEST_TIER_SCALE);
 		expect(settings.maxRenderScale).toBe(LOWEST_TIER_SCALE);
-		expect(settings.castShadows).toBe(false);
+		expect(settings.castShadows).toBe(true);
 		expect(settings.bloom).toBe(false);
 		expect(settings.depthPrepass).toBe(false);
 		expect(checkedSettings('low', 'low', tier, 'webgl2')).toEqual(settings);

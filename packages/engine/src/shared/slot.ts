@@ -164,6 +164,12 @@ export const PipelinesBuilding = 69;
  */
 export const PipelinesStarted = 70;
 /**
+ * The pipelines that the thread that draws is building now, parked ones whose shader file has not
+ * arrived included. With the count of those that started, the page reports how many of the
+ * pipelines that started are built.
+ */
+export const PipelinesPending = 72;
+/**
  * Nonzero where the page turns the still-camera accumulation off, such as in hold mode, a replay
  * and the image tests: a still view then draws every frame as it moves.
  */

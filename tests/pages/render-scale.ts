@@ -1,8 +1,9 @@
 // Starts the engine with the render scale sketch in the mode and on the GPU path that the switches
-// ask for. After the first frame, it measures play at the start's render scale, then measures
-// again while the sketch fixes a new render scale in each of several frames in a row, and once
-// more after a new canvas size, which makes new targets. It reports the GPU objects that each
-// measurement made, and the scale that each of the scaled frames drew at. ?bloom draws with bloom.
+// ask for, at Medium, which every GPU path takes. Once the scene settles, it measures play at the
+// start's render scale, then measures again while the sketch fixes a new render scale in each of
+// several frames in a row, and once more after a new canvas size, which makes new targets. It
+// reports the GPU objects that each measurement made, and the scale that each of the scaled frames
+// drew at. ?bloom draws with bloom.
 import { createEngine } from '@null3d/engine';
 import { SCALES } from './lib/render-scale';
 import { run } from './lib/result';
@@ -25,12 +26,16 @@ run('render-scale', async () => {
 	const engine = await createEngine({
 		canvas,
 		sketch,
+		// A named preset skips the preset check, whose choice follows the machine's speed. A fast
+		// desktop ends at Ultra, whose render scale never leaves the whole canvas in play, so its
+		// first lower scale makes the upscale's objects.
+		preset: 'medium',
 		maxPixelRatio: 1,
 	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(error.code));
 	await engine.firstFrame;
-	await engine.presetChecked;
+	await engine.settled;
 	const steady = await engine.measure(SECONDS);
 	const drawn = new Promise<number[]>((resolve) => {
 		const off = engine.onSketchMessage((name, data) => {

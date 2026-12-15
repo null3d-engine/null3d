@@ -1,9 +1,8 @@
 // A model whose second texture coordinates collapse every triangle onto one point samples a
-// single texel of its light map. The sketch loads the same glTF twice: once with
-// lightMapUvCheck: 'error', which must refuse it, and once to draw. It gives that box a light map
-// whose lit island lies away from the point, so the point is in the unlit space. With the default
-// padding the ring reaches it and the box draws the island's color; a map loaded with padding 0
-// leaves it black. The page reads both frames.
+// single texel of its light map. The file carries no light map: the sketch gives the box one that
+// it loads in code, whose lit island lies away from the point, so the point is in the unlit space.
+// With the default padding the ring reaches it and the box draws the island's color; a map loaded
+// with padding 0 leaves it black. The page reads both frames.
 import { defineSketch, type Texture } from '@null3d/engine';
 import { boxPrimitive, GltfBuilder } from '../lib/gltf-files';
 import { blobUrl, lightMapUrl } from '../lib/light-map-files';
@@ -49,12 +48,6 @@ export default defineSketch(
 		});
 		scene.setActiveCamera(camera);
 		const url = modelUrl();
-		let refused: string | undefined;
-		try {
-			await assets.loadGltf(url, { lightMapUvCheck: 'error' });
-		} catch (error) {
-			refused = (error as { code?: string }).code ?? String(error);
-		}
 		const model = await assets.loadGltf(url);
 		scene.instantiate(model);
 		const mapUrl = lightMapUrl({ width: SIZE, height: SIZE, radiance: radiance() });
@@ -71,7 +64,7 @@ export default defineSketch(
 			}
 			page.post('settled', name);
 		});
-		page.post('ready', { refused });
+		page.post('ready', {});
 	},
 	{ serialLoadWarning: false },
 );

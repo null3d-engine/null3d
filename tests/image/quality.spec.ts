@@ -9,6 +9,11 @@
 // a setting that the engine does not take is refused. A sketch changes the preset, and no frame
 // draws without the pipelines of the new preset.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { recordedWords } from '../../packages/cli/src/shader-words.js';
+import {
+	PERMUTATION_LOD_FADE,
+	PERMUTATION_UPSCALE,
+} from '../../packages/engine/src/generated/gpu.ts';
 import type { PresetCheck } from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
@@ -19,7 +24,7 @@ import {
 } from '../../packages/engine/src/quality/presets.ts';
 import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
-import { pageResult } from '../lib/page-result.ts';
+import { pageResult, pageResultWhileProgressing } from '../lib/page-result.ts';
 import {
 	HEAVY_SPHERES,
 	HEAVY_SPHERES_SOFTWARE,
@@ -75,10 +80,19 @@ function settingsOf(report: SketchReport): QualitySettings {
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
 
-/** Opens the quality page with these switches, and returns its result. */
+/** The longest that the quality page may go without reporting a new step. */
+const STALL_MS = 30_000;
+
+/**
+ * Opens the quality page with these switches, and returns its result. The preset check takes many
+ * seconds on a slow GPU, so the wait goes on for as long as the page reports new steps. Each page
+ * gives its test the time of two more waits, so a stuck page fails with its last steps before the
+ * test's own limit ends it.
+ */
 async function openQuality(page: Page, query: string): Promise<QualityResult> {
+	test.setTimeout(test.info().timeout + 2 * STALL_MS);
 	await page.goto(`quality.html?${query}`);
-	const result = await pageResult<QualityResult>(page, 30_000);
+	const result = await pageResultWhileProgressing<QualityResult>(page, STALL_MS);
 	expect(result.error).toBeUndefined();
 	return result;
 }
@@ -132,7 +146,30 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 	expect(webgpu.notesAtFirstFrame).toHaveLength(1);
 	const webgl2 = await openQuality(page, 'gpu=webgl2');
 	expect(chosen(webgl2)).toBe('medium');
+	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
+	expect(webgpu.sketch.settings.governor).toBe(false);
+	expect(webgl2.sketch.settings.governor).toBe(false);
 });
+
+test("a recording on a desktop lists the shader that scales a phone's picture", async ({
+	page,
+}) => {
+	// No object casts a shadow here, because a caster's shader can have the same word.
+	await page.goto('quality.html?gpu=webgpu&preset=high&permutations=record&hold=0');
+	expect(await recordedWords(page)).toContain(PERMUTATION_UPSCALE);
+});
+
+for (const gpu of ['webgpu', 'webgl2'])
+	test(`a recording on a desktop lists the shaders that a phone's governor fades levels with on ${gpu}`, async ({
+		page,
+	}) => {
+		const sketch = encodeURIComponent('/tests/pages/sketches/asset-levels-sketch.ts?scene=grid');
+		await page.goto(
+			`image.html?gpu=${gpu}&preset=high&permutations=record&hold=0&size=320x180&sketch=${sketch}`,
+		);
+		const words = (await recordedWords(page)) as number[];
+		expect(words.filter((word) => (word & PERMUTATION_LOD_FADE) !== 0)).not.toEqual([]);
+	});
 
 test.describe('on a phone', () => {
 	test.use({
@@ -152,6 +189,14 @@ test.describe('on a phone', () => {
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
 		// No preset is lighter than Low, so the engine does not check it.
 		expect(result.mode.presetCheck).toBeNull();
+	});
+
+	test('the governor runs on a phone at every preset (D-474)', async ({ page }) => {
+		for (const preset of ['low', 'high'])
+			expect([
+				preset,
+				(await openQuality(page, `gpu=webgpu&preset=${preset}`)).sketch.settings.governor,
+			]).toEqual([preset, true]);
 	});
 });
 
@@ -194,6 +239,8 @@ test('each start that crashed the tab makes the next start lighter', async ({ co
 		2,
 		'webgl2',
 	]);
+	// This start is in the lowest tier, which only the governor can leave, so it runs here too.
+	expect(afterTwo.sketch.settings.governor).toBe(true);
 	await third.close();
 
 	// The third start closed the page normally, so the next start is a normal one again.
@@ -256,26 +303,27 @@ test('the preset check measures during play by default, and before play with ?pr
 	expect(stored.presetCheckAtStart?.reused).toBe(true);
 });
 
-test('a start goes on from the rounds of a check that never ended, at the preset they lowered to', async ({
+test('a confirmed check that never ended runs the preset it lowered to, and this start goes on from its rounds', async ({
 	page,
 }) => {
 	const measured = await openQuality(page, 'gpu=webgpu');
 	const from = measured.mode.presetCheck?.from;
 	if (!from) throw new Error('the engine did not check the preset');
 	// The page closed after the check's first round missed the target and lowered the preset by
-	// one: the store holds that round alone. The round is written here, so the test does not depend
-	// on the speed of the GPU. Its rate misses the target, but not by the share that goes straight
-	// to Low.
+	// one, and a second start measured the same lowering, so the store holds that round alone and
+	// marks it confirmed. The round is written here, so the test does not depend on the GPU's speed.
 	const missed = { preset: from, presentedFps: 40, completedFps: 40 };
 	await page.evaluate((round) => {
 		const key = Object.keys(localStorage).find((name) => name.startsWith('null3d.check:'));
 		if (!key) throw new Error('the page stored no check');
 		const stored = JSON.parse(localStorage.getItem(key) as string);
 		stored.check.rounds = [round];
+		delete stored.check.endedAt;
+		stored.confirmed = true;
 		localStorage.setItem(key, JSON.stringify(stored));
 	}, missed);
 	const resumed = await openQuality(page, 'gpu=webgpu');
-	// The start runs the lower preset from its setup on, and its own check goes on from there.
+	// The start runs the lower preset from its setup on, and its own check goes on from the round.
 	expect(resumed.presetCheckAtStart).toBeNull();
 	expect(resumed.sketch.preset).toBe(lowered(from, 1));
 	const merged = resumed.mode.presetCheck;
@@ -283,10 +331,10 @@ test('a start goes on from the rounds of a check that never ended, at the preset
 	expect(merged?.reused).toBe(false);
 	expect(merged?.rounds[0]).toEqual(missed);
 	expect(merged?.rounds[1]?.preset).toBe(lowered(from, 1));
-	expect(resumed.mode.preset).toBe(merged?.rounds.at(-1)?.preset);
+	expect(resumed.mode.preset).toBe(merged?.endedAt ?? merged?.rounds.at(-1)?.preset);
 	// The check that went on stores its result for the next start.
 	const later = await openQuality(page, 'gpu=webgpu');
-	expect(later.mode.presetCheck).toEqual({ ...merged, reused: true } as PresetCheck);
+	expect(later.mode.presetCheck).toEqual({ ...merged, reused: true });
 });
 
 // The sketch's thread hands the change to the page, which sizes the canvas: through a message

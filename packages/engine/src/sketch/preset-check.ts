@@ -1,30 +1,35 @@
 // The preset check, which the sketch runner loads after the first frame when the engine chose the
-// preset itself. Once the first frame's pipelines are built and the GPU draws at play's rate, it
-// draws the scene for a grace time, then for a measured window, and reads the rates at which the
-// thread that draws presented frames and the GPU finished them. When the lower rate misses the
-// target, it lowers the preset by one, or straight to Low when the rate is far below the target,
-// waits for the new preset's first frame, and measures again. It ends at a preset that holds the
-// target, or at Low, so the engine runs only a preset that the check measured. A round during which the page was hidden or
-// paused measures again: a hidden page draws no frames, and the first frame after it carries the
-// hidden time as its interval. The target starts at the refresh rate that the meter read before
-// the check's frames began: a GPU that falls behind slows the frame callbacks, which then read as
-// a slower display. A check can go on from the rounds that an earlier start measured before its
+// preset itself. It first lets the scene settle: no texture loads, uploads or pipeline builds,
+// for a short quiet time, so the setup seconds never fall inside a measurement. Then it warms the
+// settled scene up, and measures a sustained window of the frames at which the thread that draws
+// presented them and the GPU finished them. When the lower rate misses the target, it lowers the
+// preset by one step, at most one step from the preset that the check started with, waits for the
+// new preset's first frame, and measures again. A step that does not improve the frame rate
+// meaningfully is taken back, so a loaded device does not lose picture quality for no gain. On a
+// desktop with core WebGPU, a High that holds comfortably trials Ultra, and keeps it only when it
+// holds; otherwise the check takes High back. A check that takes a preset back ends once that
+// preset draws at play's rate again. A round during which the page was hidden or paused
+// measures again: a hidden page draws no frames, and the first frame after it carries the hidden
+// time as its interval. The target starts at the refresh rate that the meter read before the
+// check's frames began: a GPU that falls behind slows the frame callbacks, which then read as a
+// slower display. A check can go on from the rounds that an earlier start measured before its
 // check ended. The rules and the thresholds live in quality/check.ts.
 
 import {
-	CHECK_GRACE_MS,
 	CHECK_SETTLE_FRAMES,
 	CHECK_SETTLE_INTERVAL_MS,
 	CHECK_SETTLE_WAIT_MS,
-	CHECK_UPLOAD_WAIT_MS,
-	CHECK_WINDOW_MS,
+	CHECK_TIMING,
+	type CheckTiming,
 	frameRate,
+	holdsComfortably,
 	holdsTarget,
+	improved,
 	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
 } from '../quality/check';
-import { presetAfterMiss, type QualityPreset } from '../quality/presets';
+import { lowered, presetAfterMiss, presetIndex, type QualityPreset } from '../quality/presets';
 import { RingSums, Role, refreshRate, SUM_INTERVAL_MS, SUM_RECORDS } from '../shared/metrics';
 
 /** What the check needs from the sketch runner. */
@@ -33,11 +38,28 @@ export interface CheckHost {
 	metrics: ArrayBufferLike;
 	/** The preset that runs. */
 	readonly preset: QualityPreset;
+	/** The time now, in ms, which tests can stand in for. */
+	now(): number;
+	/** True when the scene has settled: nothing loads, uploads or builds. */
+	settled(): boolean;
+	/** The heaviest preset that the GPU path allows. */
+	readonly highest: QualityPreset;
+	/** True when the device is a desktop, where an upward trial may run. */
+	readonly desktop: boolean;
+	/** True when the visitor chose the preset, which an upward trial never goes above. */
+	readonly userChosen: boolean;
+	/** The check's times, where a test shortens them; without it, the constants apply. */
+	readonly timing?: Partial<CheckTiming>;
 	/**
 	 * Switches to the lighter preset `to`, and resolves once its first frame is on screen. `check`
 	 * is the check's rounds so far, whose last missed its target, for the page to keep.
 	 */
 	lower(check: PresetCheck, to: QualityPreset): Promise<void>;
+	/**
+	 * Switches back to the heavier preset `to`, and resolves once its first frame is on screen.
+	 * `check` is the check's rounds so far, for the page to keep a lowering that may come back.
+	 */
+	restore(check: PresetCheck, to: QualityPreset): Promise<void>;
 	/**
 	 * Draws a frame of the scene as it stands, and resolves once the thread that draws has taken
 	 * it: with false when the engine stopped.
@@ -57,17 +79,41 @@ async function drawWhile(host: CheckHost, until: () => boolean): Promise<boolean
 	return true;
 }
 
+/** Draws frames for `ms`; resolves false when the engine stopped. */
+async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
+	const end = host.now() + ms;
+	return drawWhile(host, () => host.now() < end);
+}
+
 /**
- * Draws frames after the first frame, and after a lowering, until the GPU has finished enough
+ * Draws frames until the scene has settled for a quiet time, so a load which starts as soon as
+ * the last one ends does not start the warm-up. Resolves false when the engine stopped. A scene
+ * that has not settled within `settleLimitMs` is measured anyway, so a busy page still gets a
+ * check.
+ */
+async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolean> {
+	const deadline = host.now() + timing.settleLimitMs;
+	let quietSince = -1;
+	while (host.now() < deadline) {
+		if (!host.settled()) quietSince = -1;
+		else if (quietSince < 0) quietSince = host.now();
+		else if (host.now() - quietSince >= timing.quietMs) return true;
+		if (!(await host.drawFrame())) return false;
+	}
+	return true;
+}
+
+/**
+ * Draws frames after the first frame, and after a switch, until the GPU has finished enough
  * frames at play's rate. So the frame that carries the first frame's long finish, or the new
  * preset's pipelines and remade shadow map, does not fall inside the next measured window.
  * Resolves false when the engine stopped.
  */
 async function settle(host: CheckHost): Promise<boolean> {
 	const completed = new RingSums(host.metrics, Role.Completion);
-	const end = performance.now() + CHECK_SETTLE_WAIT_MS;
+	const end = host.now() + CHECK_SETTLE_WAIT_MS;
 	let settled = 0;
-	while (performance.now() < end) {
+	while (host.now() < end) {
 		if (!(await host.drawFrame())) return false;
 		const frames = completed.sums[SUM_RECORDS] as number;
 		const interval = completed.sums[SUM_INTERVAL_MS] as number;
@@ -113,54 +159,104 @@ export function checkStart(
 }
 
 /**
- * Measures the preset that runs, and lowers it until one holds the target or the preset is Low.
- * Each round starts once the GPU draws at play's rate. `begin` is where the check starts, as
- * `checkStart` gives it; without it, the check starts from the preset that runs, with no target
- * until the meter reads one. Resolves with what the check measured, or undefined when the engine
- * stopped first.
+ * Measures one sustained window of the preset that runs, after a short grace and while textures
+ * upload. A round during which the page was hidden measures again. Undefined when the engine
+ * stopped.
+ */
+async function measure(
+	host: CheckHost,
+	timing: CheckTiming,
+): Promise<PresetCheckRound | undefined> {
+	for (;;) {
+		const resumes = host.resumes();
+		const graceEnd = host.now() + timing.graceMs;
+		const uploadEnd = graceEnd + timing.uploadWaitMs;
+		const grace = () => host.now() < graceEnd || (host.now() < uploadEnd && host.uploading());
+		if (!(await drawWhile(host, grace))) return undefined;
+		const presented = new RingSums(host.metrics, Role.Render);
+		const completed = new RingSums(host.metrics, Role.Completion);
+		const windowEnd = host.now() + timing.windowMs;
+		if (!(await drawWhile(host, () => host.now() < windowEnd))) return undefined;
+		presented.add();
+		completed.add();
+		if (host.resumes() !== resumes) continue;
+		return {
+			preset: host.preset,
+			presentedFps: rateOf(presented),
+			completedFps: rateOf(completed),
+		};
+	}
+}
+
+/**
+ * Measures the preset that runs, lowers it at most one step, and takes that step back when it
+ * gains too little. On a desktop with core WebGPU, a High that holds comfortably trials Ultra.
+ * `begin` is where the check starts, as `checkStart` gives it; without it, the check starts from
+ * the preset that runs, with no target until the meter reads one. Resolves with what the check
+ * measured, or undefined when the engine stopped first.
  */
 export async function checkPreset(
 	host: CheckHost,
 	begin: CheckStart = { from: host.preset, targetFps: 0, rounds: [] },
 ): Promise<PresetCheck | undefined> {
 	const { from } = begin;
+	const timing: CheckTiming = { ...CHECK_TIMING, ...host.timing };
 	const rounds: PresetCheckRound[] = [...begin.rounds];
 	let targetFps = begin.targetFps;
-	if (!(await settle(host))) return undefined;
-	let start = performance.now();
-	for (;;) {
-		const resumes = host.resumes();
-		const graceEnd = start + CHECK_GRACE_MS;
-		const uploadEnd = graceEnd + CHECK_UPLOAD_WAIT_MS;
-		const grace = () => {
-			const now = performance.now();
-			return now < graceEnd || (now < uploadEnd && host.uploading());
-		};
-		if (!(await drawWhile(host, grace))) return undefined;
-		const presented = new RingSums(host.metrics, Role.Render);
-		const completed = new RingSums(host.metrics, Role.Completion);
-		const windowEnd = performance.now() + CHECK_WINDOW_MS;
-		if (!(await drawWhile(host, () => performance.now() < windowEnd))) return undefined;
-		presented.add();
-		completed.add();
-		if (host.resumes() !== resumes) {
-			start = performance.now();
-			continue;
-		}
-		targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
-		const round = {
-			preset: host.preset,
-			presentedFps: rateOf(presented),
-			completedFps: rateOf(completed),
-		};
-		rounds.push(round);
-		if (host.preset === 'low' || holdsTarget(round, targetFps)) break;
-		await host.lower(
-			{ from, targetFps, rounds: [...rounds], reused: false },
-			presetAfterMiss(round, targetFps),
-		);
+	// The preset that this check starts with, which it may lower by one step at most.
+	const base = host.preset;
+	const floor = lowered(base, 1);
+	/** The rounds so far, as the page keeps them should the check never end. */
+	const pass = (): PresetCheck => ({ from, targetFps, rounds: [...rounds], reused: false });
+	/** A result that the check ends with at `preset`, for a switch that is the check's last. */
+	const ended = (preset: QualityPreset): PresetCheck => ({ ...pass(), endedAt: preset });
+	/** The result that the check ends with, at the preset that the engine runs. */
+	const keep = (): PresetCheck => ended(host.preset);
+	if (!(await waitSettled(host, timing))) return undefined;
+	if (!(await drawFor(host, timing.warmUpMs))) return undefined;
+	const first = await measure(host, timing);
+	if (!first) return undefined;
+	targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
+	rounds.push(first);
+	/**
+	 * Ends the check back at the first round's preset. The preset makes its targets and pipelines
+	 * again, so the check ends once that preset draws at play's rate. A page that waits for the
+	 * check then measures steady play. Undefined when the engine stopped.
+	 */
+	const takeBack = async (): Promise<PresetCheck | undefined> => {
+		await host.restore(ended(first.preset), first.preset);
+		return (await settle(host)) ? keep() : undefined;
+	};
+	// A first High that holds comfortably trials the next preset above it, where the GPU path and
+	// the device allow. The visitor's own choice is never trialled above.
+	const trialsUp =
+		begin.rounds.length === 0 &&
+		first.preset === 'high' &&
+		host.highest === 'ultra' &&
+		host.desktop &&
+		!host.userChosen &&
+		holdsComfortably(first, targetFps);
+	if (trialsUp) {
+		const above = host.highest;
+		await host.restore(pass(), above);
 		if (!(await settle(host))) return undefined;
-		start = performance.now();
+		const trial = await measure(host, timing);
+		if (!trial) return undefined;
+		targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
+		rounds.push(trial);
+		if (holdsTarget(trial, targetFps)) return keep();
+		// Ultra missed, so the check takes High back and keeps it for this start.
+		return takeBack();
 	}
-	return { from, targetFps, rounds, reused: false };
+	if (holdsTarget(first, targetFps)) return keep();
+	if (presetIndex(first.preset) <= presetIndex(floor)) return keep();
+	const to = presetAfterMiss(first);
+	await host.lower(pass(), to);
+	if (!(await settle(host))) return undefined;
+	const lowerRound = await measure(host, timing);
+	if (!lowerRound) return undefined;
+	targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
+	rounds.push(lowerRound);
+	// A step that gains too little costs picture quality for nothing, so the check takes it back.
+	return improved(first, lowerRound) ? keep() : takeBack();
 }

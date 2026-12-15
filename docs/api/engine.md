@@ -112,7 +112,7 @@ A load that starts after the setup counts only when it starts before the promise
 
 In the sketch, `ctx.engine.resident(group)` reads the group as it is at the call. It resolves at the first frame after the call where the group is resident. So a call after a new wave of loads waits for that wave ([The engine field](sketch.md#the-engine-field)).
 
-The `texture-decode` and `texture-upload` stages of `onProgress` give their group in `group`, and each group counts its own loads. The first view's stages report while the setup runs. A later group's stages also report after the setup. So a page can show a bar for the group after the loading screen has gone ([Report the start's progress](#report-the-starts-progress)).
+The `texture-decode` and `texture-upload` stages of `onProgress` give their group in `group`, and each group counts its own loads. The first view's stages count the loads that start before `engine.texturesResident` resolves. A later group's stages count its loads at any time. So a page can show a bar for the group after the loading screen has gone ([Report the start's progress](#report-the-starts-progress)).
 
 A development build warns once of a wait for a group that no load or texture names, on the page or in the sketch. The warning comes after 30 seconds of the scene's time. The count starts at the first frame, or at the wait when the wait comes later. Without the warning, a misspelled name would wait for ever.
 
@@ -170,38 +170,69 @@ A texture that the loads of two groups share joins the earlier group. It keeps t
   length that the server announced;
 - `core`, once the engine core is compiled and the GPU paths are tested;
 - `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play`;
-- `texture-decode` and `texture-upload`, while the setup's texture loads decode and reach the GPU;
+- `texture-decode` and `texture-upload`, while each residency group's texture loads decode and reach the GPU;
+- `pipelines`, from `core` until the scene has settled, while the GPU builds the pipelines that the scene needs;
 - `first-frame`, once the GPU has finished the first frame after the setup. It does not wait for a preset check during play.
 
-The texture stages report as the loads progress, so a decode can come before `sketch`.
+The texture stages report as the loads progress, so a decode can come before `sketch`. The setup's `scene.warmUp()` and the first frame build most of the pipelines, so `pipelines` fills the wait after the last upload.
 
 The handler's second argument carries a stage's figures: `done` and `total`, in bytes, for
-`core-download`, and in textures for `texture-decode` and `texture-upload`. For `first-frame`, both
-are the pipelines that the GPU built up to and including the first frame, with the unit `pipelines`.
-That is the count of `load.firstFramePipelines`. The handler gets the figures only while the stage
-has them.
+`core-download`, and in textures for `texture-decode` and `texture-upload`. For `pipelines`, they
+are the pipelines that are built out of those that started to build since `core`. For `first-frame`,
+both are the pipelines that the GPU built up to and including the first frame, with the unit
+`pipelines`. That is the count of `load.firstFramePipelines`. The handler gets the figures only while
+the stage has them.
 
-The total is 0 when the response announced no length, so a page shows no fraction then. For
-`texture-decode`, `done` counts the loads that finished decoding or failed, and
-`total` counts the loads that started, which grows as the sketch starts more. The upload stage can
-report after `createEngine` resolves, because textures upload over the frames that follow the setup.
-A page that shows these stages on a secondary bar draws "Decoding textures 37 of 69" without counting
-the sketch's loads itself.
+The total is 0 when the response announced no length, so a page shows no fraction then.
 
-A texture stage also gives `perSecond`, `etaSeconds`, `texelBytesDone`, `texelBytesTotal` and
-`current`. `perSecond` is the textures that the stage finished each second. It comes from the
-stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
+Both texture stages count against the textures that the group's loads started. For
+`texture-decode`, `done` counts the textures that finished decoding or failed. For `texture-upload`,
+`done` counts the first maps that the GPU holds, and the failed textures. A total grows only when a
+load starts or a model names its images, never as decodes land.
 
-The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds now, and
-`texelBytesTotal` is the full-level bytes of the textures that decoded so far. The memory budget can
-drop levels, and a texture destroyed before its upload holds nothing, so the done bytes can stay
-below the total. `current` names the texture that the stage waits for now: its `address`, the
-`seconds` that it has waited, and `stalled`. `stalled` is true when that stage's finished count has
-not moved for 30 seconds. Progress in one stage does not clear the other's stall.
+The upload stage can report after `createEngine` resolves, because textures upload over the frames
+that follow the setup. A page that shows these stages on a secondary bar draws "Decoding textures 37
+of 69" without counting the sketch's loads itself.
 
-The address is a file's address, or a label such as `<gltf> image 3` for an image that a model
-embeds. A running stage reports once a second while work remains. The wait then grows, and the stall
-appears without another count change.
+A texture stage also gives `perSecond`, `etaSeconds`, `fraction` and `current`. `perSecond` is the
+textures that the stage finished each second. It comes from the stage's recent reports.
+`etaSeconds` is the time that its known work needs at that rate.
+
+`fraction` is the group's share of done work, from 0 to 1, for a bar. Each texture weighs its texel
+bytes, and its full chain counts. A texture that has not decoded, or a load that runs, weighs the
+mean of the textures that decoded. The fraction never falls, and it is 1 only once no load of the
+group runs and every texture of it holds its full chain. A bar that follows it never fills while
+a texture uploads or a model still loads.
+
+The upload stage counts texel bytes too. `texelBytesTotal` is the full-level bytes of the textures
+that decoded so far. `texelBytesDone` counts a texture's full-level bytes once its full chain is on
+the GPU, or once it was destroyed. While a reduced first map waits for its full chain, it counts the
+reduced chain's bytes. The done bytes reach the total once the group has settled.
+
+`current` names the item that the stage waits for: its `address`, its `reason`, the `seconds` that it
+has waited, and `stalled`. The address is a file's address, or a label such as `<gltf> image 3` for
+an image that a model embeds. A load that names no texture yet gives its own file's address. The
+reason is one of these:
+
+| Reason | The item waits for |
+| --- | --- |
+| `turn` | The groups before its own, which must have no load running and hold their full chains. A later group's files download only then. |
+| `load` | Its file, which downloads and parses before the load names its textures, or the rest of the load after them. |
+| `decode` | Its data, which downloads, decodes or transcodes. |
+| `upload` | Its first map's share of the frame upload budget. |
+| `first-frame` | The first frame, before the full chain of a reduced first map uploads. |
+| `full-chain` | The full chain's share of the frame upload budget. |
+
+`stalled` is true when the stage has made no progress for 30 seconds. A wait for a turn or for the
+first frame is by design, so it never stalls. Progress in one stage does not clear the other's stall.
+
+A group reports once a second while any of its work remains: a load that runs, a decode, a first map
+or a full chain. The wait then grows, and the stall appears without another count change.
+
+The page warns in the console when no report arrives for 30 seconds while a group has work left.
+The warning names the last item and its reason, because the thread that loads is then blocked. A
+group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
+start does not warn.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 

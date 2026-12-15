@@ -48,18 +48,24 @@ export function heavyCheckProblems(mode: PresetMode, chosen: QualityPreset): str
 	if (check.from !== chosen) problems.push(`the check started from ${check.from}, not ${chosen}`);
 	const last = check.rounds.at(-1);
 	if (!last) return [...problems, 'the check measured no preset'];
-	if (mode.preset !== last.preset)
-		problems.push(
-			`the engine runs ${mode.preset}, not ${last.preset}, which the check measured last`,
-		);
+	// A trial that gained too little is taken back, so the engine runs the recorded end, which can
+	// be a preset above the last round.
+	const ended = check.endedAt ?? last.preset;
+	if (mode.preset !== ended)
+		problems.push(`the engine runs ${mode.preset}, not ${ended}, where the check ended`);
 	const target = check.targetFps * CHECK_HOLD_SHARE;
 	for (const round of check.rounds.slice(0, -1))
 		if (Math.min(round.presentedFps, round.completedFps) >= target)
 			problems.push(
 				`the check lowered ${roundText(round)}, which held the target of ${check.targetFps}`,
 			);
-	if (presetIndex(mode.preset) >= presetIndex(chosen))
-		problems.push(`the check kept ${mode.preset} for a scene too heavy for the GPU`);
+	if (presetIndex(mode.preset) > presetIndex(chosen))
+		problems.push(`the check raised ${chosen} to ${mode.preset}`);
+	if (
+		ended === chosen &&
+		!check.rounds.some((round) => presetIndex(round.preset) < presetIndex(chosen))
+	)
+		problems.push(`the check kept ${chosen} without trying a lighter preset`);
 	return problems;
 }
 
@@ -124,6 +130,8 @@ export function presetChangeProblems(
 	for (const name of SKETCH_SETTINGS) if (!LIVE_SETTINGS.includes(name)) start[name] = first[name];
 	const settings = presetSettings(to, start as Partial<QualitySettings>, result.tier);
 	for (const [name, value] of Object.entries(settings)) {
+		// The kind of device sets the governor, and not the preset.
+		if (name === 'governor') continue;
 		// JSON gives Infinity as null.
 		const reported = result.sketch?.settings[name] ?? Number.POSITIVE_INFINITY;
 		if (reported !== value) problems.push(`${name} is ${reported}, not ${value}`);

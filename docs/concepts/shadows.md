@@ -189,7 +189,7 @@ A cascade that waits keeps the box it drew with. When the camera moves or turns,
 
 A camera that moves smoothly, as S4's does, keeps the far cascades to their turns: the boxes hold its view until their next turns.
 
-When frames run long, the [frame-budget governor](quality-presets.md#the-frame-budget-governor) also lowers shadow settings during play.
+When frames run long on a phone or a tablet, the [frame-budget governor](quality-presets.md#the-frame-budget-governor) also lowers shadow settings during play.
 
 ## Filtering
 
@@ -474,7 +474,7 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 
 - Only one directional light casts shadows: the first one you created among those that are visible and share a layer with the camera. It casts them when it has `castShadows`. Up to three more directional lights light surfaces as fill and rim lights, and cast none. A fifth directional light lights nothing.
 - Rectangle and tube lights cast no shadows. Put a shadowed spot light beside one.
-- The lowest quality tier turns the sun's cast shadows off. The engine clears every directional light's flag while the tier applies, and gives each light's own choice back when it leaves ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
+- The lowest quality tier keeps the sun's cast shadows on, and takes its savings from the render scale, bloom and reflections. A sketch or page that sets the quality setting `castShadows` to false still draws none ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
 - Each spot light with `castShadows` casts shadows while it holds a tile of the atlas. Each point light with `castShadows` casts them while it holds six, where the preset's `pointLightShadows` is on.
 - A caster draws into every cascade whose box it reaches, however far toward the light it stands.
 - The light's layers choose the casters: an object casts only when its layer mask shares a bit with the light's. The light still lights every object in a view that it shares a layer with. So an object with `castShadows` on a layer that the light lacks casts nothing, with no warning, and the light shines through it. Give the light that layer too ([Layers and shadows](render-layers.md#layers-and-shadows)).
@@ -483,6 +483,7 @@ Keep a hero in scenes where it stands alone: a showroom floor, a starting grid, 
 - A spot or point light with `castShadows` inside a closed mesh that casts lights nothing outside that mesh. Each view of its tiles meets the mesh's inner faces. A material that lets light through, with `diffuseTransmission`, still casts its whole shape. For a lamp inside a shell, such as a paper lantern, give the shell or the lamp no `castShadows`.
 - A shadowed light that moves through a closed caster darkens the scene in one frame as it enters. It lights the scene again in one frame as it leaves. So keep a shadowed light out of every closed caster. Close outside a caster that draws one side is safe: only its far side goes into the tiles.
 - The tiles clip surfaces nearer the light than a thousandth of its range, and those parts cast nothing. A closed caster still casts from its far side, whether it draws one side or both. An open sheet, such as a `doubleSided` leaf, shows a hole in its shadow where the light comes that close. So does a shell thinner than that distance.
+- A flat sheet that draws one side, such as a wall made with `geometry.plane`, casts nothing while it faces the light. The shadow maps hold only the faces that point away from the light. The light passes through the sheet, and the sheet vanishes when the camera goes behind it. Build a wall as a thin box, such as `geometry.box` with a depth of 0.2. `doubleSided: true` on the sheet's material works too, but the sheet can then show faint lines of its own shadow.
 - A masked surface cuts the holes of its mask into its shadow, so leaves and fences cast leaf and fence shapes. The shadow tests the surface's opacity, vertex alpha and base color map's alpha against its `alphaCutoff`. A hashed surface casts a hashed shadow, which the filter turns into a partial shadow as dense as its alpha. A blended surface casts its whole shape.
 - A custom material whose WGSL sets or reads the surface's alpha casts that shape: its shadow caster runs the surface function, with the scene camera's values and the face that the caster draws, and tests its alpha at the cutoff. A material that declares `fn coverage` casts that function's shape instead, in the light's view. WGSL that never names the alpha or the coverage casts the mesh's whole shape.
 - `setCastShadows` and `setReceiveShadows` rebuild the engine's tables of what it draws, as `setMaterial` does. Set them at setup rather than in every frame.

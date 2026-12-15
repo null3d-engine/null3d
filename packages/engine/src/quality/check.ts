@@ -1,12 +1,15 @@
 // The preset check's rules, apart from the code that runs it (sketch/preset-check.ts). When the
-// engine chooses the preset itself, the device hints only suggest it, so after the first frame the
-// engine measures the frame rate for a moment: of play, or of the scene that the setup built
-// before play starts, as the page's choice of timing says. It reads the lower of the presented and
-// completed rates, so frames that queue on the GPU cannot pass for a healthy rate. A preset holds
-// when that rate reaches most of the target. Otherwise the engine lowers the preset by one and
-// measures again, down to Low. A preset far below the target goes straight to Low. These
-// functions are pure, so tests call them with any rates, and the docs generator reads the
-// constants.
+// engine chooses the preset itself, the device hints only suggest it, so after the first frame and
+// once the scene has settled, the engine warms the scene up and measures the frame rate over a
+// sustained window: of play, or of the scene that the setup built before play starts, as the
+// page's choice of timing says. It reads the lower of the presented and completed rates, so frames
+// that queue on the GPU cannot pass for a healthy rate. A preset holds when that rate reaches most
+// of the target. Otherwise the engine lowers the preset by one step, and measures again. A step
+// that does not improve the frame rate meaningfully is taken back, so a loaded device does not
+// lose picture quality for no gain. A check lowers at most one step from the preset it started
+// with. On a desktop with core WebGPU, a High that holds comfortably trials Ultra, and keeps it
+// only when it holds. These functions are pure, so tests call them with any rates, and the docs
+// generator reads the constants.
 
 import type { QualityPreset } from './presets';
 
@@ -19,23 +22,46 @@ export const CHECK_MAX_FPS = 60;
 /** A preset holds its target when the measured rate reaches this share of it. */
 export const CHECK_HOLD_SHARE = 0.9;
 /**
- * A preset is far below its target when the measured rate stays under this share of it. The
- * check then lowers it straight to Low, and the presets between could not close such a gap.
+ * A preset holds its target comfortably when the measured rate reaches this share of it, which
+ * an upward trial needs before it tries a heavier preset.
  */
-export const CHECK_FAR_SHARE = 0.25;
+export const CHECK_COMFORT_SHARE = 0.98;
 /**
- * How long the check draws before it measures, in ms: after the first frame, and after each lower
- * preset's first frame. The first frames after a warm-up can run slower than play, and a new
- * pixel ratio reaches the canvas a frame or two after the change.
+ * A lowering improves the frame rate meaningfully when the lowered preset reaches this share more
+ * than the preset before it. A step that gains less is taken back, so a device that cannot gain
+ * from a lighter preset keeps its picture.
  */
-export const CHECK_GRACE_MS = 250;
+export const CHECK_GAIN_SHARE = 0.1;
+/**
+ * How long in ms the scene must stay settled before the check warms it up: nothing loads,
+ * uploads or builds. The setup seconds can run far slower than play, so the check never measures
+ * them.
+ */
+export const CHECK_SETTLE_QUIET_MS = 300;
+/**
+ * The longest time in ms that the check waits for the scene to settle. A scene that has not
+ * settled by then is measured anyway, so a busy page still gets a check: the warm-up and the
+ * window follow the wait as they do after a settled scene.
+ */
+export const CHECK_SETTLE_LIMIT_MS = 30_000;
+/**
+ * How long the check draws the settled scene before its first measurement, in ms. Shaders compile
+ * and models upload during the setup, and the frames after that can still run slower than play.
+ */
+export const CHECK_WARM_UP_MS = 3000;
+/**
+ * How long the check draws before it measures after a switch to another preset, in ms. The first
+ * frames after a switch can carry a rebuilt shadow map, and a new pixel ratio reaches the canvas
+ * a frame or two after the change.
+ */
+export const CHECK_GRACE_MS = 500;
 /**
  * The longest time in ms that the grace grows while textures wait to upload: uploads slow the
  * frames that carry them, and play does not pay for them.
  */
 export const CHECK_UPLOAD_WAIT_MS = 2000;
-/** How long the check measures each preset, in ms. */
-export const CHECK_WINDOW_MS = 500;
+/** How long the check measures each preset, in ms: a sustained window, not a moment. */
+export const CHECK_WINDOW_MS = 1500;
 /**
  * The longest completion interval, in ms, that the check takes as the new preset settled. A lower
  * preset that remakes its shadow map and pipelines draws a frame far longer than play does, and
@@ -46,6 +72,29 @@ export const CHECK_SETTLE_INTERVAL_MS = 100;
 export const CHECK_SETTLE_FRAMES = 2;
 /** The longest time in ms that the check waits after a lowering for the new preset to settle. */
 export const CHECK_SETTLE_WAIT_MS = 4000;
+
+/**
+ * The check's times, which the engine uses as the constants above give them. A test that drives the
+ * check with real time shortens them, so it covers the same rules without the wait.
+ */
+export interface CheckTiming {
+	quietMs: number;
+	settleLimitMs: number;
+	warmUpMs: number;
+	graceMs: number;
+	uploadWaitMs: number;
+	windowMs: number;
+}
+
+/** The check's times, from its constants. */
+export const CHECK_TIMING: CheckTiming = {
+	quietMs: CHECK_SETTLE_QUIET_MS,
+	settleLimitMs: CHECK_SETTLE_LIMIT_MS,
+	warmUpMs: CHECK_WARM_UP_MS,
+	graceMs: CHECK_GRACE_MS,
+	uploadWaitMs: CHECK_UPLOAD_WAIT_MS,
+	windowMs: CHECK_WINDOW_MS,
+};
 
 /**
  * What the preset check measured at one preset.
@@ -75,8 +124,8 @@ export interface PresetCheck {
 	 */
 	targetFps: number;
 	/**
-	 * Each preset that the check measured, from `from` down. The last is the preset that the engine
-	 * runs.
+	 * Each preset that the check measured, from `from` down, or above it for an upward trial. The
+	 * preset that the engine runs is `endedAt`; a last round can be a trial that the check took back.
 	 */
 	rounds: PresetCheckRound[];
 	/**
@@ -86,6 +135,12 @@ export interface PresetCheck {
 	 * lists those rounds first.
 	 */
 	reused: boolean;
+	/**
+	 * The preset that the engine runs when the check ended, when the check ended: the last round's
+	 * preset, or the preset that a failed trial took back. Absent while the check runs, and in a
+	 * result from an earlier build, whose rounds alone say where it ended.
+	 */
+	endedAt?: QualityPreset;
 }
 
 /**
@@ -143,12 +198,28 @@ export function frameRate(frames: number, ms: number): number {
 	return frames > 0 && ms > 0 ? (frames * 1000) / ms : 0;
 }
 
-/** True when the lower of a round's two rates reaches the share of the target that holds it. */
-export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean {
-	return Math.min(round.presentedFps, round.completedFps) >= targetFps * CHECK_HOLD_SHARE;
+/** The rate that a round reports: the lower of the rates that it presented and completed. */
+export function roundRate(round: PresetCheckRound): number {
+	return Math.min(round.presentedFps, round.completedFps);
 }
 
-/** True when the lower of a round's two rates stays under the share of the target that is far below it. */
-export function farBelowTarget(round: PresetCheckRound, targetFps: number): boolean {
-	return Math.min(round.presentedFps, round.completedFps) < targetFps * CHECK_FAR_SHARE;
+/** True when the lower of a round's two rates reaches the share of the target that holds it. */
+export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean {
+	return roundRate(round) >= targetFps * CHECK_HOLD_SHARE;
+}
+
+/**
+ * True when the lower of a round's two rates reaches the share of the target that holds it
+ * comfortably, which an upward trial needs.
+ */
+export function holdsComfortably(round: PresetCheckRound, targetFps: number): boolean {
+	return roundRate(round) >= targetFps * CHECK_COMFORT_SHARE;
+}
+
+/**
+ * True when `next` reaches the share more than `previous` that makes a lowering worth its picture
+ * cost.
+ */
+export function improved(previous: PresetCheckRound, next: PresetCheckRound): boolean {
+	return roundRate(next) >= roundRate(previous) * (1 + CHECK_GAIN_SHARE);
 }

@@ -32,9 +32,11 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`a material that opts out of reflection probes takes no probe light and keeps its blend, on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(120_000);
+		// The page starts an engine for each of its five rooms, which a software GPU draws slowly, so
+		// the waits leave room for a slow machine.
+		test.setTimeout(180_000);
 		await page.goto(`probe-noreflect.html?gpu=${gpu}`);
-		const result = await pageResult<ProbeRoom>(page, 60_000);
+		const result = await pageResult<ProbeRoom>(page, 120_000);
 		expect(result.error).toBeUndefined();
 		console.log(
 			`probe opt-out on ${gpu}: ball ${result.withProbe.ball.toFixed(1)} with the probe, ${result.without.ball.toFixed(1)} without; floor ${result.withProbe.floor.toFixed(1)}`,

@@ -2,18 +2,22 @@
 
 Status: decided and built. The owner approved the tier. The settings surface, the page's start
 switch, and the governor's entry, exit and cooldown are built, with their tests. The depth prepass is
-a live setting in the core. The engine applies the sun's shadow and bloom cuts to its own drawing.
-The further cuts are measured on the Galaxy Tab S8 and ranked below. Code: the quality presets, the
-governor, the quality settings, the page's settings bridge, the engine's scene and post settings, the
-Creek scene's feature flags, the tests and the docs. The governor alone enters the tier during play:
-the preset check stops at Low
-([D-392](D-392-check-fast-exit-and-governor-target.md)).
+a live setting in the core. The engine applies the bloom cut to its own drawing. The further cuts are
+measured on the Galaxy Tab S8 and ranked below. Code: the quality presets, the governor, the quality
+settings, the page's settings bridge, the engine's scene and post settings, the Creek scene's feature
+flags, the tests and the docs. The governor alone enters the tier during play: the preset check stops
+at Low ([D-392](D-392-check-fast-exit-and-governor-target.md)). The tier keeps the sun's cast
+shadows on, and it does not enter where the render-scale floor is the whole canvas
+([D-472](D-472-preset-check-trials-and-shadows.md)). Desktops leave the governor off by
+default, so the tier is for phones and tablets, and for a start in the tier
+([D-474](D-474-governor-on-phones-and-tablets.md)).
 
 Summary: A live lowest tier below the quality presets. The tier is entered when the render scale has
-sat at the preset's floor, and the judged frames still miss. In the tier the scale floor falls to a
-third. The sun's cast shadows go off, and the engine clears them on every directional light. Bloom
-goes off, and the engine keeps the glow off even when the sketch's `post.set` turns it on. On WebGL2
-the depth prepass goes off. The tier leaves when the frames have room for the governor's sustained
+sat at the preset's floor, the judged frames still miss, and that floor is below the whole render
+size. In the tier the scale floor falls to a third. The sun's cast shadows stay on, so the HUD and
+the picture agree. Bloom goes off, and the engine keeps the glow off even when the sketch's
+`post.set` turns it on. The reflection passes draw at a quarter of the render size. On WebGL2 the
+depth prepass goes off. The tier leaves when the frames have room for the governor's sustained
 window.
 
 The further cuts sit behind flags that only the tier changes. They are the water reflection, the
@@ -69,26 +73,28 @@ planting level would be the next lever, and it waits for the owner.
 1. **The tier is a governor state, not a preset.** It exists only below the active preset. The
    entry reuses the governor's failed-raise and lower-trial hysteresis. The governor enters the tier
    after the scale has held at the preset's floor through the sustained window, while the judged
-   frames still miss. It exits only on the sustained-room window that raises a step. One cooldown,
-   equal to that window, follows an exit so a device cannot flap. It is reversible.
+   frames still miss, and only where that floor is below the whole render size. It exits only on the
+   sustained-room window that raises a step. One cooldown, equal to that window, follows an exit so a
+   device cannot flap. It is reversible.
 2. **The tier is also an explicit start choice.** A page switch pins it, so tests and devices can
    measure it. The chooser starts a known weak class in it. The governor stays the default path for
    everyone else. The four presets' behavior is unchanged.
-3. **The mandatory cuts are four.** In the tier the scale floor falls from the preset's to a third.
-   The sun's cast shadows go off. Bloom goes off. On WebGL2 the depth prepass goes off. The first
-   three are live settings. The engine applies the shadow cut to every directional light, and the
-   bloom cut to the sketch's glow, so neither draws against the tier even when the sketch asks for
-   it. The prepass is fixed when the frame builder starts today, so this decision makes it live. The
-   core exposes the prepass as a live setting. The frame graph's `set_depth_prepass` follows it each
-   frame. The tier flips it. A page that starts in the tier gets the prepass off from its first
-   frame.
-4. **The settings surface** has two new live flags, `castShadows` and `bloom`. `depthPrepass` becomes
+3. **The mandatory cuts are three.** In the tier the scale floor falls from the preset's to a third.
+   Bloom goes off. On WebGL2 the depth prepass goes off. Bloom is a live setting. The engine applies
+   the bloom cut to the sketch's glow, so the glow does not draw against the tier even when the
+   sketch asks for it. The sun's cast shadows stay on: switching them off and on with the tier read
+   as a flash in the picture, so the tier takes its savings from the render scale, bloom and
+   reflections ([D-472](D-472-preset-check-trials-and-shadows.md)). The prepass is fixed when the
+   frame builder starts today, so this decision makes it live. The core exposes the prepass as a
+   live setting. The frame graph's `set_depth_prepass` follows it each frame. The tier flips it. A
+   page that starts in the tier gets the prepass off from its first frame.
+4. **The settings surface** has the live flags `castShadows` and `bloom`, and `depthPrepass` becomes
    live. Every preset's row equals today's behavior, so no other preset changes. The owner keeps two
    further cuts, and both use what exists. One is the reflection passes' share, `reflectionScale`, at
    a quarter. The other is the maple leaves beyond 60 m, which the scene hides with the leaves mesh's
    own level switch. No new flag is needed for them. A sketch reads the cuts through the settings and
-   `quality.governor.lowest`. The governor writes the settings, and the engine applies the shadow and
-   bloom cuts itself. A sketch that sets either setting also moves the engine's cut.
+   `quality.governor.lowest`. The governor writes the settings, and the engine applies the bloom cut
+   itself. A sketch that sets the setting also moves the engine's cut.
 5. **The further cuts are measured one at a time, and the owner keeps two.** Each was measured alone
    on the S8, in the tier's state, and ranked below by gain. A cut is kept only when its gain is
    above the run's noise, and its look loss is acceptable to the owner. The kept cuts are the
@@ -117,14 +123,15 @@ planting level would be the next lever, and it waits for the owner.
 - `packages/engine/src/quality/governor.ts`: the tier's entry, exit and cooldown, and their trials.
 - `packages/engine/src/page/engine.ts` and `packages/engine/src/sketch/runner.ts`: the start switch,
   and the bridge that applies the tier's cuts and gives the settings back.
-- `packages/engine/src/scene/scene.ts` and `packages/engine/src/scene/post.ts`: the cuts that the
-  engine holds on its own drawing, the sun's shadows and bloom, while the tier applies.
+- `packages/engine/src/scene/scene.ts` and `packages/engine/src/scene/post.ts`: the bloom cut that the
+  engine holds on its own drawing while the tier applies, and the sun's cast shadows, which the
+  `castShadows` setting holds off.
 - `crates/null3d-*`: the live prepass in the frame builder.
-- `examples/showcase/creek/`: the scene reads the tier's flags for the shadows, bloom, reflection,
+- `examples/showcase/creek/`: the scene reads the settings for the shadows, bloom, reflections,
   particles, cloud sea and plant detail, and its controls follow them.
 - `packages/water/`: the reflection's off and quarter-size values where the cheap path needs them.
 - Tests: the preset rows equal the old behavior. The governor enters and leaves the tier. The live
-  prepass changes the passes without a restart. The engine applies the shadow and bloom cuts on
-  entry and gives them back on exit. The sketch applies the reflection and leaves cuts. The docs and
-  the preset docs list the tier.
+  prepass changes the passes without a restart. The engine applies the bloom cut on entry and gives
+  it back on exit. The sketch applies the reflection and leaves cuts. The docs and the preset docs
+  list the tier.
 - The ranking table and the kept-cut list fill as the S8's measurements land.

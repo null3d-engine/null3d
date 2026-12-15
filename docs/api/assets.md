@@ -105,7 +105,7 @@ A worker parses the file outside the sketch's frames, and decodes the images tha
 | `maxLevels` | The most levels of detail to load, counting the file's own. A band of a cluster tree counts as a level. | Every level |
 | `decodedMemoryMiB` | The most memory that one file may decode to, a whole number from 64 to 16384 MiB | 1024 |
 | `rewriteUrl` | A function that checks or changes each address the file names, and returns null to refuse the file. [Models that users upload](#models-that-users-upload) shows it. | None |
-| `lightMapUvCheck` | What the load does when a mesh's second texture coordinates collapse triangles: `'warn'` logs one warning with the node names and counts, `'error'` refuses the file with E1416, and `'off'` skips the check. A development build checks; `'error'` checks in either build. | `'warn'` |
+| `lightMapUvCheck` | What the load does when the second texture coordinates of a node that draws a light map collapse triangles: `'warn'` logs one warning with the node names and counts, `'error'` refuses the file with E1416, and `'off'` skips the check. A node with no light map is not checked. A development build checks; `'error'` checks in either build. | `'warn'` |
 
 <details>
 <summary>Technical details: what the first load downloads</summary>
@@ -443,7 +443,7 @@ A download that fails counts as finished too, so a loading bar reaches its end. 
 
 `onProgress` counts every download that a loading call makes. That covers images, KTX2 files, environments, color grading tables, cube maps, glTF files and the files a model names. It also covers a baked light metadata file and each of its parts, JSON files, binary files, the `preload` list and the download list. A host that shows a byte bar therefore counts the whole load, not one kind of file.
 
-`onProgress` counts downloads, not decodes. The engine also reports a setup's texture decodes and uploads through `createEngine`'s `onProgress`, as `texture-decode` and `texture-upload` with counts in textures. A page that shows "Decoding textures 37 of 69" needs no counter of its own.
+`onProgress` counts downloads, not decodes. The engine also reports the start's texture decodes and uploads through `createEngine`'s `onProgress`, as `texture-decode` and `texture-upload` with counts in textures and each group's `fraction` of done work. A page that shows "Decoding textures 37 of 69" needs no counter of its own.
 
 Each texture report gives its residency group, and a later group also reports after the setup ([Residency groups](engine.md#residency-groups)). The same counts arrive during a scene swap through `engine.swapScene`'s `onProgress`.
 

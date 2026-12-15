@@ -7,6 +7,7 @@ import {
 	crashTier,
 	type DeviceHints,
 	deviceKind,
+	governorRuns,
 	gpuOcclusionChoice,
 	hintedPreset,
 	MOBILE_TEXTURE_MEMORY_MIB,
@@ -15,6 +16,7 @@ import {
 	presetCapped,
 	TABLET_MIN_EDGE,
 	textureMemoryCap,
+	visitorPreset,
 	withinTier,
 } from './chooser';
 import type { QualityPreset } from './presets';
@@ -112,6 +114,19 @@ describe('gpuOcclusionChoice', () => {
 	});
 });
 
+describe('governorRuns', () => {
+	it('guards phones and tablets during play, and keeps a desktop on its picture (D-474)', () => {
+		expect(governorRuns('phone', false)).toBe(true);
+		expect(governorRuns('tablet', false)).toBe(true);
+		expect(governorRuns('desktop', false)).toBe(false);
+	});
+
+	it('runs on every device that starts in the lowest tier, which only the governor can leave', () => {
+		for (const kind of ['phone', 'tablet', 'desktop'] as const)
+			expect(governorRuns(kind, true)).toBe(true);
+	});
+});
+
 describe('choosePreset', () => {
 	it("caps the preset at each GPU path's highest", () => {
 		const tiers: [Tier, QualityPreset][] = [
@@ -164,6 +179,20 @@ describe('choosePreset', () => {
 		];
 		for (const [name, device, tier, preset] of cases)
 			expect([name, choosePreset(request({ hints: device }), tier)]).toEqual([name, preset]);
+	});
+});
+
+describe('visitorPreset', () => {
+	it('leaves the engine choice alone when the visitor picked nothing', () => {
+		expect(visitorPreset(undefined, 'webgpu', 0)).toBeUndefined();
+	});
+
+	it('caps the visitor pick by the GPU path, and lowers it after crashed starts', () => {
+		expect(visitorPreset('ultra', 'webgpu', 0)).toBe('ultra');
+		expect(visitorPreset('ultra', 'webgl2', 0)).toBe('medium');
+		expect(visitorPreset('high', 'webgpu', 1)).toBe('medium');
+		expect(visitorPreset('high', 'webgpu', 2)).toBe('low');
+		expect(visitorPreset('low', 'webgpu', 0)).toBe('low');
 	});
 });
 

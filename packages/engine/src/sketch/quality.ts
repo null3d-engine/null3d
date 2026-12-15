@@ -11,7 +11,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
-import type { PresetCheck, PresetCheckTiming } from '../quality/check';
+import type { CheckTiming, PresetCheck, PresetCheckTiming } from '../quality/check';
 import {
 	antialiasRank,
 	capTextureMemory,
@@ -54,10 +54,25 @@ export interface QualityStart {
 	 */
 	check?: PresetCheckTiming;
 	/**
+	 * The check's times, where a test shortens them so it covers the same rules without the wait.
+	 * The engine leaves it out, and the check's constants apply.
+	 */
+	checkTiming?: Partial<CheckTiming>;
+	/**
 	 * The rounds that an earlier start of the sketch measured before its check ended, as the page
 	 * stored them. The start runs the preset that they lowered to, and its check goes on from them.
 	 */
 	resume?: PresetCheck;
+	/**
+	 * True when the device is a desktop, where the check may trial a heavier preset after High
+	 * holds comfortably. False keeps the check from trying a heavier preset on a phone or tablet.
+	 */
+	desktop?: boolean;
+	/**
+	 * True when the visitor chose the preset in the page's controls, which a later start runs
+	 * without a check. The check then never trials a heavier preset than that choice.
+	 */
+	userChosen?: boolean;
 	/**
 	 * True when the page started in the lowest quality tier, through its start switch. The
 	 * governor then gives the tier's settings back when the frames have room for its window.
@@ -94,6 +109,11 @@ export interface QualityUpdate {
 	settings: QualitySettings;
 	check?: PresetCheck;
 	checked?: true;
+	/**
+	 * The preset that the sketch asked for with `setPreset`, where it did. The page keeps it for the
+	 * sketch's next start, as the visitor's own choice.
+	 */
+	choice?: QualityPreset;
 }
 
 /**
@@ -105,7 +125,8 @@ export type ApplyQuality = (update: QualityUpdate, changed: readonly QualitySett
 /**
  * What the frame-budget governor has lowered, in `quality.governor`. It lowers a sketch's budgets
  * and the render scale in turn, a budget's step first, which `quality.renderScale` reports, then
- * the settings here, and last the volumetric fog's slices, which have no member here.
+ * the settings here, and last the volumetric fog's slices, which have no member here. The
+ * `governor` setting turns it on: by default it is on for phones and tablets, and off for desktops.
  *
  * @category api/quality
  */
@@ -159,10 +180,11 @@ export interface QualityGovernor {
 	readonly farAnimationInterval: number;
 	/**
 	 * True while the lowest quality tier applies: the render scale's floor has fallen to a third,
-	 * the sun's cast shadows and bloom are off, reflections draw at a quarter of the render size, and
-	 * WebGL2 draws no depth prepass. The governor enters the tier when the scale has held at the
-	 * preset's floor through its sustained window and the frames still miss. It leaves the tier
-	 * when the frames keep room through the window that raises a step.
+	 * bloom is off, reflections draw at a quarter of the render size, and WebGL2 draws no depth
+	 * prepass. The sun's cast shadows stay on. The governor enters the tier when the scale has held
+	 * at the preset's floor through its sustained window and the frames still miss, and only where
+	 * that floor is below the whole render size. It leaves the tier when the frames keep room
+	 * through the window that raises a step.
 	 */
 	readonly lowest: boolean;
 }
@@ -239,7 +261,8 @@ export interface Quality {
 	 * The render scale that the engine draws the scene at: the part of the canvas's width and
 	 * height, from `minRenderScale` to `maxRenderScale`. The engine lowers it when frames take too
 	 * long and raises it again when they have time to spare. A change of the range applies to the
-	 * frame being drawn.
+	 * frame being drawn. The first change below the whole canvas draws the whole canvas for a few
+	 * frames more, until the engine has built the shader that scales the picture up.
 	 */
 	readonly renderScale: number;
 	/**
@@ -247,7 +270,8 @@ export interface Quality {
 	 * governor lowers the render scale, then the levels of detail, the shadow settings, the effects'
 	 * settings and the far characters' updates, one step at a time, in the order that the quality
 	 * presets page lists. The `onChange` handlers run after each of those steps, but not after a
-	 * step of the render scale. Hold mode has no governor, so it draws with the settings as set.
+	 * step of the render scale. While `settings.governor` is false, as on desktops by default,
+	 * and in hold mode, the frames draw with the settings as set.
 	 */
 	readonly governor: QualityGovernor;
 	/**
@@ -527,7 +551,7 @@ export class SketchQuality implements Quality {
 		const next = presetIndex(wanted) > presetIndex(this.highest) ? this.highest : wanted;
 		this.requests++;
 		this.owned.clear();
-		return this.update(next, this.presetValues(next, this.options));
+		return this.update(next, this.presetValues(next, this.options), undefined, next);
 	}
 
 	/**
@@ -574,6 +598,20 @@ export class SketchQuality implements Quality {
 			// keeps it too, and the settings never name a mode that the canvas is not drawing.
 			this.options.antialias = wanted;
 		}
+		return this.update(next, this.presetValues(next, kept as Partial<QualitySettings>), check);
+	}
+
+	/**
+	 * The preset check's return to a heavier preset after a trial gained too little, or to the
+	 * start preset after a heavier trial missed. The settings that the page's options give, and
+	 * those that the sketch chose itself, keep their values. The anti-aliasing mode never grows
+	 * heavier than the one that the device draws. `check` is the check's rounds so far, which the
+	 * page hears of with the restored preset.
+	 */
+	restore(check: PresetCheck | undefined, next: QualityPreset): Promise<void> {
+		const kept: Record<string, unknown> = { ...this.options };
+		const current = this.settings as unknown as Record<string, unknown>;
+		for (const name of this.owned) kept[name] = current[name];
 		return this.update(next, this.presetValues(next, kept as Partial<QualitySettings>), check);
 	}
 
@@ -644,6 +682,7 @@ export class SketchQuality implements Quality {
 		preset: QualityPreset,
 		settings: Partial<QualitySettings>,
 		check?: PresetCheck,
+		choice?: QualityPreset,
 	): Promise<void> {
 		const current = this.settings as unknown as Record<string, unknown>;
 		const changed: QualitySettingName[] = [];
@@ -654,11 +693,24 @@ export class SketchQuality implements Quality {
 			changed.push(name as QualitySettingName);
 			if (!LIVE_SETTINGS.includes(name as QualitySettingName)) restart = true;
 		}
-		if (!restart && changed.length === 0) return Promise.resolve();
+		if (!restart && changed.length === 0) {
+			// A pick of the preset that already runs changes no setting, but it is still the
+			// visitor's choice, which the page keeps for the next start.
+			if (choice !== undefined) this.apply({ preset, settings: { ...this.settings }, choice }, []);
+			return Promise.resolve();
+		}
 		this.preset = preset;
 		this.change = restart ? RESTART_CHANGE : Math.max(this.change, LIVE_CHANGE);
 		if (restart) this.restart = true;
-		this.apply({ preset, settings: { ...this.settings }, ...(check && { check }) }, changed);
+		this.apply(
+			{
+				preset,
+				settings: { ...this.settings },
+				...(check && { check }),
+				...(choice !== undefined && { choice }),
+			},
+			changed,
+		);
 		return restart ? this.settle() : Promise.resolve();
 	}
 }

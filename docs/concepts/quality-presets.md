@@ -26,7 +26,9 @@ flowchart TD
     sketch --> play["Play from the first frame"]
     play --> check{"Preset check in the first frames:<br/>does the scene hold its frame rate?"}
     check -- "no: one preset lower,<br/>then measure again" --> check
-    check -- "yes, or Low" --> governor["The governor starts"]
+    check -- "yes, or Low" --> governor{"Phone or tablet?"}
+    governor -- "yes" --> guard["The governor starts"]
+    governor -- "no, a desktop" --> fixed["The picture stays as it is"]
     play -- "quality.setPreset" --> play
 ```
 
@@ -108,11 +110,13 @@ Device hints only suggest a preset. A laptop with a weak GPU and a desktop with 
 
 1. The sketch's setup runs at the chosen preset and builds its scene. `createEngine` resolves.
 2. The engine draws the first frame, with every pipeline built, and play starts: the sketch's `onUpdate`, its input and its animations run as usual.
-3. The engine waits until the GPU has finished the first frame and draws at play's rate, for up to 4 seconds. Then, for a moment, it measures two rates: the frames that it presented, and the frames that the GPU finished. It reads the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate.
-4. When that rate misses the target, the engine lowers the preset by one, waits for the new preset's first frame, and measures again. It stops at a preset that holds the target, or at Low. A rate under a quarter of the target is far below it: the engine then lowers the preset straight to Low, and measures Low.
+3. The engine waits for the scene to settle: nothing loads, uploads or builds for a short quiet time. It then warms the settled scene up for about 3 seconds, so the setup's own slow frames and the first frames after it never fall inside a measurement. Then it measures a sustained window of two rates: the frames that it presented, and the frames that the GPU finished. It reads the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate.
+4. When that rate misses the target, the engine lowers the preset by one step, waits for the new preset's first frame, and measures the same sustained window again. A check lowers at most one step from the preset that it started with, so one check never falls from High to Low. When the lighter preset does not gain at least 10% more frames per second, the step cost picture quality for no gain: the engine takes it back, and stops lowering for this start. A step that gains that much is kept.
 
    The sketch's `quality.onChange` handlers hear of each lighter preset in the next frame. A setting that the sketch changed with `quality.set` keeps its value on the lighter preset. The lighter preset also gives the anti-aliasing mode, which the device moves its canvas to before it draws that preset's first frame. Every other setting that a device fixes at start keeps the value it started with.
-5. The check ends, and `engine.presetChecked` resolves. The [frame-budget governor](#the-frame-budget-governor) waits until then, so the check measures each preset at the full render scale.
+
+   On a desktop with core WebGPU, a High that holds the target comfortably (within 2% of it) trials Ultra. Ultra is kept, and stored, only when it holds the target through the same window. Otherwise the engine takes High back and stops. The trial never goes above a preset that the visitor picked, and phones and tablets never trial a heavier preset.
+5. When the engine took a preset back, it waits until that preset draws at play's rate again. The check then ends, and `engine.presetChecked` resolves. The [frame-budget governor](#the-frame-budget-governor) waits until then, so the check measures each preset at the full render scale.
 
 The viewer sees the scene from its first frame, so a lighter preset applies in front of the viewer. A sketch that asks for a preset itself with `quality.setPreset` while the check runs ends the check. The sketch's choice then stands, and `engine.mode.presetCheck` stays null.
 
@@ -132,6 +136,8 @@ The [rules of the preset check](quality-preset-tables.md#rules-of-the-preset-che
 
 The preset check and the [frame-budget governor](#the-frame-budget-governor) defend one target frame rate. By default it is the display's refresh rate, at most 60 frames per second. The engine still draws at the display's full rate when the GPU allows it. So a 120 Hz display can show 120 frames per second, and the engine lowers the quality only when frames fall below 60.
 
+On desktops the governor is off by default, so only the preset check defends the target there.
+
 A preset that holds 60 plays smoothly on a faster display. A higher target would push 120 Hz tablets and laptops to lighter presets.
 
 A game on a fast display can defend the display's full rate instead. The `targetFps` option of `createEngine` sets the target:
@@ -141,13 +147,13 @@ A game on a fast display can defend the display's full rate instead. The `target
 const engine = await createEngine({ canvas, sketch, targetFps: 'display' });
 ```
 
-A whole number, such as `targetFps: 90`, caps the target at that rate. The target never goes above the display's rate. A higher target costs quality: the check picks a lighter preset where the GPU cannot hold it, and the governor lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
+A whole number, such as `targetFps: 90`, caps the target at that rate. The target never goes above the display's rate. A higher target costs quality: the check picks a lighter preset where the GPU cannot hold it, and the governor, where it runs, lowers the render scale sooner. The `?target-fps=display` or `?target-fps=90` switch sets the target from the page's address, and wins over the option.
 
 Until the engine has measured the display's rate, the target is 60, or the option's rate when that is lower. The [stats overlay](../api/stats.md#stats-overlay-and-frame-figures) shows the display's rate beside the target.
 
 The preset check starts its target at the display's rate that the engine measured before the check's first frame. It never lowers its target during the check. A GPU that falls behind slows the frame callbacks, so the rate measured under the check's own load can read as a slower display. On a Galaxy Tab A9 Plus with a 90 Hz display, that rate read 30 to 45 while the [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) drew.
 
-The engine checks only a preset that it chose itself, when a lighter preset exists. A preset that the page names, the `?preset=` switch, and hold mode skip the check. So does Low, as on phones. The check takes at least three quarters of a second for each preset that it measures.
+The engine checks only a preset that it chose itself, when a lighter preset exists. A preset that the page names, the `?preset=` switch, hold mode, and a preset that the visitor picked in the sketch's controls skip the check. So does Low, as on phones. The check measures the scene's steady frames, not its setup: it waits for the scene to settle, warms it up for about 3 seconds, and measures a sustained window of about 1.5 seconds at each preset.
 
 During play, neither `createEngine` nor the first frame waits for it. Before play, `createEngine` waits for it, so keep the loading screen until `createEngine` has resolved and `engine.firstFrame` has too.
 
@@ -155,10 +161,12 @@ During play, neither `createEngine` nor the first frame waits for it. Before pla
 
 The engine stores the check's result in the page's `localStorage`, one for each sketch module ([check-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/check-store.ts)). A later start of the sketch in the same browser on the same device takes that result and skips the check. [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. Its setup already runs at the preset that the check chose, so it plays at that preset from its first frame, and `engine.presetChecked` resolves with `createEngine`.
 
+A result that held the preset that the engine chose applies at once. A result that lowered the preset applies only after a second start measured the same lowering. The first lowering starts a new check on the next start, so one slow or loaded start, such as another tab that draws or a shader build, cannot hold the device at a lower preset for a week.
+
 <details>
 <summary>Technical details: first and repeat visit times</summary>
 
-In the engine's warm-up time test on an 11-inch iPad Pro, the check took about a second for each preset that it measured. With the check before play, the benchmark scenes and demos there showed their first frame after 1 to 2.4 seconds on a first visit. A repeat visit took 0.25 to 0.52 seconds.
+The check waits for the scene to settle, then warms up for 3 seconds and measures a 1.5 second window for each preset. A first visit therefore spends several seconds in the check before play, and a repeat visit with a stored result starts at once.
 
 </details>
 
@@ -175,7 +183,9 @@ Otherwise the engine measures again and stores the new result. It stores no resu
 
 When the browser refuses the storage, each start measures. The `?check=fresh` switch makes the engine measure again too.
 
-The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. The next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
+A preset that the visitor picks in the sketch's controls, through `quality.setPreset`, is kept as that visitor's choice for the sketch, in the same storage, and capped by the GPU path's highest preset. The next start runs that preset from its setup, and the check never measures it: the visitor's choice stands. A crashed start can still lower it, as it lowers any named preset. Picking another preset replaces the choice, and the choice has no expiry. The page's `preset` option and the `?preset=` switch win over it, and `?check=fresh` measures the engine's own choice again.
+
+The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. A first such lowering is not reused: the next start checks the preset again. A second start that measures the same lowering confirms it. From then on the next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
 
 The check measures the scene from its first frame. So build the first view in the setup, and load its textures there: the check waits while textures upload. A scene that the setup leaves empty passes the check on any GPU.
 
@@ -368,7 +378,9 @@ The engine can draw the scene at a render scale below the canvas's size. Its fin
 
 Most of a frame's GPU work grows with the pixels that it fills. So a lower scale keeps the frame rate on a GPU that falls behind, and the image gets softer.
 
-During play, the engine moves the scale between the `minRenderScale` and `maxRenderScale` settings:
+The [frame-budget governor](#the-frame-budget-governor) moves the scale, so by default it moves on phones and tablets only. A desktop draws at `maxRenderScale`, the whole canvas, until a sketch turns the governor on.
+
+While the governor runs, the engine moves the scale between the `minRenderScale` and `maxRenderScale` settings:
 
 - It watches how often frames reach the screen and how often the GPU finishes one. It also watches how long the GPU takes to finish each frame.
 - A second of frames is over budget when its frame rate, on average, is under 95% of the target rate. At a target of 60, that is under 57 frames per second. After a second over budget, the scale drops by 0.05. The engine then waits a second, so it judges frames at the new scale.
@@ -397,7 +409,7 @@ The controller's rules are in [governor.ts](https://github.com/null3d-engine/nul
 
 </details>
 
-The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
+The scene's render targets keep the canvas's size at every scale, and the scene draws into their top-left corner. So a new scale makes no GPU object and allocates no memory. The exception is a page whose render scale cannot drop, as on desktops by default and at Ultra. There the engine makes the objects that scale the picture up when the scale can first drop: when a sketch turns the governor on, or sets a lower scale. `engine.measure()` counts the GPU objects that the engine made, in `gpuObjects`.
 
 A sketch reads the scale in `quality.renderScale`, and changes the range with `quality.set`:
 
@@ -429,6 +441,33 @@ Some GPU paths draw the scene's color in 8 bits: WebGPU's compatibility mode, an
 
 ## The frame-budget governor
 
+The governor lowers the quality during play when frames take too long, and raises it again when they have time to spare. Its default follows the kind of device, whatever preset runs:
+
+| Device | Governor | When the device falls behind during play |
+| --- | --- | --- |
+| Phone, tablet | On | The quality drops step by step, and the frame rate holds |
+| Desktop | Off | The picture stays the same, and the frame rate drops |
+
+Phones and tablets slow down as they heat up, long after the [preset check](#the-preset-check) has ended, so they need a guard during play. Low also has no lighter preset to fall to. On a desktop, the preset check settles the preset in the first seconds. After that, a computer that gets busy for a moment drops some frames, and the player never sees the graphics get worse.
+
+A sketch changes the default with one line in its setup:
+
+```ts
+// Guard the frame rate on every device, and let the quality drop when the device falls behind.
+quality.set({ governor: true });
+```
+
+`quality.set({ governor: false })` turns the governor off on phones and tablets too. Keep it on there, unless you have tested the page on a warm phone for 10 minutes. The choice holds while the preset check changes the preset.
+
+`quality.setPreset` gives the governor the device's default again. If your page lets the player switch presets, set the governor again after each switch:
+
+```ts
+quality.onChange(() => {
+  // The test stops the handler from calling itself again and again.
+  if (!quality.settings.governor) quality.set({ governor: true });
+});
+```
+
 ```mermaid
 flowchart LR
     over["1 s over budget"] --> budgets["Sketch budgets: 0.25 lower, and<br/>render scale: 0.05 lower, in turn,<br/>down to minRenderScale"]
@@ -456,21 +495,21 @@ Each step follows the rules of dynamic resolution. Frames must stay over budget 
 
 The governor raises the settings in the reverse order, so the render scale comes back last. The far cascades' step needs a directional light that casts shadows, and the filter's step needs any light that casts shadows. A lower render scale picks coarser levels of detail too, as the render height counts in each level's error in pixels. It never changes the preset, nor a setting that is fixed while the preset runs, such as the shadow map's size.
 
-Phones slow down as they heat up, often after a few minutes of play. The governor responds as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
+The governor responds to heat as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls.
 
 The target falls with it, as long as the GPU keeps up with the frames.
 
-`quality.governor` reports what the governor lowered, and the `quality.onChange` handlers run after each shadow step. So a sketch can lighten its own work at the same time: [Quality API](../api/quality.md#the-frame-budget-governor) shows how. `quality.set({ governor: false })` turns the governor off. The scene then draws at `maxRenderScale`, with the shadow settings as set, as a benchmark or a recorded video needs.
+`quality.governor` reports what the governor lowered, and the `quality.onChange` handlers run after each shadow step. So a sketch can lighten its own work at the same time: [Quality API](../api/quality.md#the-frame-budget-governor) shows how. With the governor off, the scene draws at `maxRenderScale`, every budget runs at full scale, and the shadow settings apply as set, as a benchmark or a recorded video needs.
 
 Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
-The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns the sun's shadows and bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier.
+The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
 
-The engine applies the shadow and bloom cuts to its own drawing. While the tier applies, every directional light draws no shadow. Bloom stays off even when `post.set` turns it on.
+The engine applies the bloom cut to its own drawing. Bloom stays off even when `post.set` turns it on, and the sketch's `quality.onChange` handler hears of it.
 
 <details>
 <summary>Technical details: the measurements behind the tier</summary>
@@ -479,7 +518,7 @@ On a Galaxy Tab S8, the four cuts took a scene from 4.5 to 5.3 frames a second t
 
 </details>
 
-The tier changes live settings that a sketch can read. These are `minRenderScale`, `castShadows`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
+The tier changes live settings that a sketch can read. These are `minRenderScale`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
 
 A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
 
@@ -490,7 +529,7 @@ The entry goes on trial as a step down does. Frames that come clearly slower aft
 
 </details>
 
-`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor stays the default path to the tier.
+`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
 

@@ -22,6 +22,7 @@ import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from
 function fakeBackend() {
 	return {
 		building: false,
+		pendingBuilds: 0,
 		replayed: 0,
 		prepared: [] as number[],
 		replayedFrom: [] as number[],

@@ -421,9 +421,15 @@ fn check_scaling_switch<B: FrameBuilder>(mut world: World<B>) {
     world.renderer.settings_mut().set_render_scaling(true);
     // The frame that lets the scale drop makes the second step's pipeline, the final pass's only
     // build with the upscale, and draws the whole canvas until it is built.
+    // What the frame works out from its render size, such as the size that shaders read, follows
+    // the scale that it draws at.
+    let half = RenderScale::from_thousandths(500);
+    let drawn = |world: &World<B>| world.renderer.drawn_scale(half, world.frame + 1);
+    assert_eq!(drawn(&world), RenderScale::FULL);
     let commands = frame_at(&mut world, &mut device, 500);
     assert_eq!(render_areas(&commands), [None, None]);
     assert_eq!(common::count(&commands, Op::CreateRenderPipeline), 1);
+    assert_eq!(drawn(&world), half);
     let commands = frame_at(&mut world, &mut device, 500);
     let corner = Some([0, 0, 320, 180]);
     assert_eq!(render_areas(&commands), [corner, corner, None]);

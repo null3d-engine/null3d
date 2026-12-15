@@ -1404,7 +1404,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74]
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       # Its tests read no production build, so the run builds none (tests/playwright.config.ts).
@@ -1664,7 +1664,11 @@ jobs:
     name: browser (the production build, ${{ matrix.part }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The preset check waits for the scene to settle, warms up for 3 seconds and measures a
+    # 1.5 second window before a page plays, so every page of these parts starts several seconds
+    # later than it did. The engine part passed 20 minutes on a loaded runner, so the limit keeps
+    # room above the added time.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { COMPARISONS } from '../examples/compare/comparisons.ts';
 import { DEMOS } from '../examples/demos.ts';
-import { RECORD_GPUS, RECORD_PRESETS } from '../packages/cli/src/shader-record.js';
+import { LIVE_PRESETS, RECORD_GPUS, RECORD_PRESETS } from '../packages/cli/src/shader-record.js';
 import { exampleTargets } from './example-record-targets.ts';
 
 const targets = exampleTargets('/');
@@ -10,7 +10,7 @@ const params = targets.map((target) => ({
 	query: new URLSearchParams(target.path.slice(target.path.indexOf('?') + 1)),
 }));
 
-test('the recording holds every demo at each preset on each GPU path, and live', () => {
+test('the recording holds every demo at each preset on each GPU path, and live at each preset', () => {
 	for (const demo of DEMOS)
 		for (const gpu of RECORD_GPUS) {
 			const pages = params.filter(
@@ -21,10 +21,11 @@ test('the recording holds every demo at each preset on each GPU path, and live',
 					pages.some(({ live, query }) => !live && query.get('preset') === preset),
 					`${demo.name} held at ${preset} on ${gpu}`,
 				).toBe(true);
-			expect(
-				pages.some(({ live }) => live),
-				`${demo.name} live on ${gpu}`,
-			).toBe(true);
+			for (const preset of LIVE_PRESETS)
+				expect(
+					pages.some(({ live, query }) => live && query.get('preset') === preset),
+					`${demo.name} live at ${preset} on ${gpu}`,
+				).toBe(true);
 		}
 });
 
@@ -33,7 +34,7 @@ test('the recording holds every demo at each preset on each GPU path, and live',
 test("the recording runs every comparison's null3D half at each preset on each GPU path", () => {
 	for (const comparison of COMPARISONS)
 		for (const gpu of RECORD_GPUS)
-			for (const preset of RECORD_PRESETS)
+			for (const preset of LIVE_PRESETS)
 				expect(
 					params.some(
 						({ live, query }) =>

@@ -57,7 +57,7 @@ const engine = await createEngine({
   maxLabels: 4096,                       // the default; labels that ui.trackLabel holds at once, 1 to 65,536
   maxLabels3d: 256,                      // the default; labels that are planes of the scene, 0 to 65,536
   expectedObjects: 22000,                // the scene starts with room for this many objects (default 1,023) and never grows in play; it grows on its own past it
-  onProgress: (stage, progress) => {},   // 'core-download' with progress { done, total, unit: 'bytes' }, 'core', 'sketch' after the setup (and the preset check with presetCheck: 'before-play'), 'texture-decode' and 'texture-upload' with { done, total, unit: 'textures' } while the setup's textures decode and reach the GPU (a decode can come before 'sketch'), then 'first-frame' with { done, total, unit: 'pipelines' }, the count of load.firstFramePipelines; 'memory-wait' before 'core' if the browser refuses memory for 10 s. A texture stage also gives perSecond, etaSeconds, texelBytesDone/texelBytesTotal (upload), and current { address, seconds, stalled }; stalled turns true after that stage's finished count has not moved for 30 s, and a running stage reports once a second
+  onProgress: (stage, progress) => {},   // 'core-download' with progress { done, total, unit: 'bytes' }, 'core', 'sketch' after the setup (and the preset check with presetCheck: 'before-play'), 'texture-decode' and 'texture-upload' with { done, total, unit: 'textures', group } while each group's textures decode and reach the GPU, both out of the textures that the group's loads started (a decode can come before 'sketch'), 'pipelines' with { done, total, unit: 'pipelines' } from 'core' until the scene settles, then 'first-frame' with { done, total, unit: 'pipelines' }, the count of load.firstFramePipelines; 'memory-wait' before 'core' if the browser refuses memory for 10 s. A texture stage also gives perSecond, etaSeconds, texelBytesDone/texelBytesTotal (upload), fraction (the group's share of done work, 0 to 1, by texel bytes with full chains, never falls, 1 only once settled: draw a bar from it), and current { address, reason, seconds, stalled } with reason 'turn' | 'load' | 'decode' | 'upload' | 'first-frame' | 'full-chain'; stalled turns true after that stage has made no progress for 30 s, never for a turn or the first frame, and a group reports once a second while any of its work remains
   onSketchMessage: (type, data) => {},     // sketch messages from the start of setup, such as load progress
   onSketchError: (error) => {},            // each distinct error the sketch's own code threw in a frame; the engine keeps drawing
   debug: { view: 'lightmap-zero', lightMaps: true, lightMapDirections: false, metalEnvironment: 'off' },  // development only: the view and light-map switches from before the setup; ?view=, ?lightmaps=, ?lightmap-direction= and ?metal-env= win field by field
@@ -816,8 +816,9 @@ quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next o
 quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), distance band fades
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
-quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, the sun's shadows and bloom off
-quality.set({ governor: false });       // no governor: maxRenderScale, and the shadow settings as set
+quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, and bloom off; the sun's shadows stay on
+quality.set({ governor: true });        // the governor on every device; by default phones and tablets run it, desktops do not
+quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
 quality.settings.shadowCascades;        // cascades of lights that name none; fixed at the start, with shadowMapSize
 quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; fixed at the start
 quality.set({ textureMemoryMiB: 512 }); // texture GPU memory budget; past it, textures from files drop mip levels
@@ -825,7 +826,7 @@ quality.textureMemory;                  // { bytes, budgetBytes, droppedLevels, 
 await quality.setPreset('low');         // the live settings take Low's values; start-time ones stay; resolves once its frame is on screen
 const PARTICLES = { low: 500, medium: 2000, high: 5000, ultra: 10000 };  // your values per preset, in one table
 quality.onChange(() => { particles.setActiveCount(PARTICLES[quality.preset]); });
-const ai = quality.setBudget({ name: 'ai', ms: 2, min: 0.25, onScale: (scale) => { aiRate = scale; } });  // the governor lowers it in steps of 0.25 before each render-scale step; ai.ms = 2 x scale; ai.remove()
+const ai = quality.setBudget({ name: 'ai', ms: 2, min: 0.25, onScale: (scale) => { aiRate = scale; } });  // the governor, where it runs, lowers it in steps of 0.25 before each render-scale step; ai.ms = 2 x scale; ai.remove()
 engine.mode.preset;                     // on the page: the preset, crashedStarts and memoryMaximumMiB
 await engine.presetChecked;             // the preset check has ended: engine.mode.preset holds its choice
 engine.mode.presetCheck;                // what the preset check measured: { from, targetFps, rounds, reused }, or null (also while a check during play runs)

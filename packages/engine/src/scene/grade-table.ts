@@ -10,11 +10,15 @@ export class GradeTable {
 
 	constructor(private readonly textures: Textures) {}
 
-	/** Writes the table's texels, makes the texture the first time, and returns its handle. */
+	/**
+	 * Writes the table's texels, makes the texture when it has none or a scene's teardown freed the
+	 * one it had, and returns its handle.
+	 */
 	write(texels: Float32Array): number {
 		// The bake writes four numbers per texel of a table that is as long as it is wide.
 		const side = Math.round((texels.length / 4) ** (1 / 3));
-		if (!this.texture) {
+		// The store frees the table with the scene, so a table whose texture is gone makes another.
+		if (!this.texture?.live) {
 			this.texture = this.textures.fromVolumeData(
 				side,
 				side,

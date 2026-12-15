@@ -39,8 +39,8 @@ export default defineSketch(async (context) => {
 	const { scene, materials, geometry, assets, time, input, debug } = context;
 	const demo = new URL(import.meta.url).searchParams.has('demo');
 	// S5 measures how a preset holds its frame rate with a crowd, so it keeps the preset's render
-	// scale range and the quality governor, as S4 does. A comparison of two builds turns the
-	// governor off.
+	// scale range and the engine's choice of the quality governor, as S4 does. A comparison of two
+	// builds turns the governor off.
 	// The sun names its shadow distance, so it matches the three.js twin's cascades, which the
 	// benchmark compares this page with, instead of following the automatic distance from R10.
 	const camera = setUpView(context, S5_VIEW_LIGHTS, S5_BACKGROUND, {

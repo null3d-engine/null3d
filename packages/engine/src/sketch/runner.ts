@@ -888,7 +888,7 @@ export class SketchRunner {
 	private budgetChanges = 0;
 	/** The sketch's post-processing settings, which say whether bloom is on. */
 	private readonly post: Post;
-	/** The sketch's scene, whose lights follow the tier's shadow cut. */
+	/** The sketch's scene, whose lights follow the quality setting's shadow hold. */
 	private readonly scene: Scene;
 	private readonly render: Render;
 	/** True while the sketch has bloom on, as the governor knows it. */
@@ -1084,6 +1084,7 @@ export class SketchRunner {
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
+		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
 		// Directional lights that name no cascades, map size or hero tile size take the preset's.
 		const values = this.core.callValues();
@@ -1640,6 +1641,9 @@ export class SketchRunner {
 		this.swapPrefabs.clear();
 		this.context.geometry.destroyAll('geometry.destroy');
 		this.context.materials.destroyAllForSwap();
+		// The post chain's table textures go with the scene, so the core stops naming them before
+		// the store frees them, and the next setup sets its own.
+		this.post.resetSceneResources();
 		this.textures.destroyAll();
 		this.context.scene.stopPicks();
 		this.render.stopReads();
@@ -1782,7 +1786,14 @@ export class SketchRunner {
 				get preset() {
 					return quality.preset;
 				},
+				now: () => performance.now(),
+				settled: () => this.sceneSettled(),
+				highest: quality.highest,
+				desktop: this.sketch.quality.desktop === true,
+				userChosen: this.sketch.quality.userChosen === true,
+				timing: this.sketch.quality.checkTiming,
 				lower: (check, to) => quality.lower(check, to),
+				restore: (check, to) => quality.restore(check, to),
 				drawFrame,
 				uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
 				maxTargetFps,
@@ -1809,6 +1820,7 @@ export class SketchRunner {
 		this.firstFramePending = false;
 		// The first frame has drawn its reduced maps, so the hidden full chains may upload now.
 		this.sketch.glue.setTextureFullChains(false);
+		this.residency.fullChainsHeld = false;
 		if (DEV) this.firstFrameAt = this.clock.now;
 		this.firstFrameResolve();
 	}
@@ -1826,6 +1838,28 @@ export class SketchRunner {
 			if (scene === this.settleScene) this.settleHolds--;
 		};
 		Promise.resolve(work).then(release, release);
+	}
+
+	/**
+	 * True when the scene has settled for the preset check: nothing loads, uploads or builds, and
+	 * no work that the sketch named runs. Before play, work that the sketch named can wait for the
+	 * first frame, and the full texture chains wait for it too, so the check waits only for the
+	 * first maps. During play it waits for the named work and every full chain. The check itself is
+	 * not part of this: it asks before it measures, and `engine.settled` waits for the check to end.
+	 */
+	private sceneSettled(): boolean {
+		if (
+			this.residency.loads !== 0 ||
+			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0
+		)
+			return false;
+		if (!this.setUp) return this.textures.waitingGroups === 0;
+		return (
+			this.settleHolds === 0 &&
+			!this.firstFramePending &&
+			this.allFullResident &&
+			this.textures.waitingFullGroups === 0
+		);
 	}
 
 	/**
@@ -1859,6 +1893,7 @@ export class SketchRunner {
 		this.residency.holdsFrames = this.holdsFrames;
 		// The first frame draws the reduced first maps; the full chains follow it.
 		this.sketch.glue.setTextureFullChains(true);
+		this.residency.fullChainsHeld = true;
 		this.residentGroups = 0;
 		this.residentFullGroups = 0;
 		this.allFullResident = false;
@@ -1972,6 +2007,8 @@ export class SketchRunner {
 			this.allFullResident = true;
 			if (now < 0) now = performance.now();
 			this.record.markTexturesResident(now);
+			// The start's wait ends here, so the first view's counts take no later load.
+			groups.closeFirstView();
 			this.sketch.texturesResident?.();
 		}
 	}

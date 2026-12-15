@@ -59,6 +59,7 @@ function loadOf(progress: TextureLoadProgress): TextureLoad {
 		groups.scene,
 		'assets.loadGltf',
 		undefined,
+		'/model.glb',
 	);
 }
 
@@ -270,8 +271,12 @@ test('a texture that fails destroys the textures made before it and closes the u
 });
 
 test('a caught download failure still settles the progress', async () => {
-	const progress = new TextureLoadProgress(() => {});
+	const reports: { phase: string; done: number; total: number }[] = [];
+	const progress = new TextureLoadProgress((phase, done, total) =>
+		reports.push({ phase, done, total }),
+	);
 	progress.begin();
+	const load = loadOf(progress);
 	const context = {
 		textures: {
 			share: new TextureShare(),
@@ -284,7 +289,7 @@ test('a caught download failure still settles the progress', async () => {
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureLoad: loadOf(progress),
+		textureLoad: load,
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -297,15 +302,26 @@ test('a caught download failure still settles the progress', async () => {
 	await expect(
 		makeTextures(context, data, [], new URL('https://example.com/model.gltf'), 'assets.loadGltf'),
 	).rejects.toThrow('E1411');
+	// The loader ends its load whether the model loaded or not.
+	load.end();
 	progress.end();
 	progress.poll();
 	// The sketch caught the failure and carried on, so the resident gate must still open.
 	expect(progress.settled).toBe(true);
+	// No texture was made, so the upload stage never started.
+	const upload = reports.filter((report) => report.phase === 'upload').at(-1);
+	expect(upload).toBeUndefined();
+	const decode = reports.filter((report) => report.phase === 'decode').at(-1);
+	expect(decode).toMatchObject({ done: 3, total: 3 });
 });
 
 test('a caught texture failure still settles the progress', async () => {
-	const progress = new TextureLoadProgress(() => {});
+	const reports: { phase: string; done: number; total: number }[] = [];
+	const progress = new TextureLoadProgress((phase, done, total) =>
+		reports.push({ phase, done, total }),
+	);
 	progress.begin();
+	const load = loadOf(progress);
 	let made = 0;
 	const context = {
 		textures: {
@@ -319,7 +335,7 @@ test('a caught texture failure still settles the progress', async () => {
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureLoad: loadOf(progress),
+		textureLoad: load,
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -332,10 +348,17 @@ test('a caught texture failure still settles the progress', async () => {
 	await expect(
 		makeTextures(context, data, [], new URL('https://example.com/model.gltf'), 'assets.loadGltf'),
 	).rejects.toThrow('E1208');
+	// The loader ends its load whether the model loaded or not.
+	load.end();
 	progress.end();
 	progress.poll();
 	// The sketch caught the failure and carried on, so the resident gate must still open.
 	expect(progress.settled).toBe(true);
+	// The decoded textures that the failed model never made count as done, so the bars fill.
+	const upload = reports.filter((report) => report.phase === 'upload').at(-1);
+	expect(upload).toMatchObject({ done: 3, total: 3 });
+	const decode = reports.filter((report) => report.phase === 'decode').at(-1);
+	expect(decode).toMatchObject({ done: 3, total: 3 });
 });
 
 test('labels each glTF texture by its file or its place in the model', async () => {

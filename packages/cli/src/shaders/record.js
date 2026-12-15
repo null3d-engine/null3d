@@ -2,7 +2,8 @@
 // adds them to a list. The Vite plugin's `shaders.list` option names the list, and a production
 // build then copies only the shader builds of those words, rather than every build of the engine's
 // shader set. The pages load in a headless browser with the engine's recording switch: each held
-// page at the low and high presets on each GPU path, and each live page on each GPU path. With
+// page at the low and high presets on each GPU path, and each live page at every preset on each GPU
+// path, because a page can switch between the presets while it runs. With
 // `--manual`, one page opens in a browser window for a person to play through, and its words are
 // saved when they say so.
 import { resolve } from 'node:path';
@@ -60,8 +61,9 @@ shader builds of those words. Without a list, it copies the engine's whole shade
 thousands of files and gigabytes.
 
 Each page loads with the engine's recording switch. A held page loads in hold mode at the low and
-high quality presets, on WebGPU, in its compatibility mode and on WebGL2. A live page loads on each
-GPU path and draws until its word set stops growing: at least 15 seconds, and until 5 seconds pass
+high quality presets, on WebGPU, in its compatibility mode and on WebGL2. A live page loads at every
+quality preset on each GPU path, because a page can switch between the presets while it runs, and
+draws until its word set stops growing: at least 15 seconds, and until 5 seconds pass
 with no new word, within 60 seconds. The recorder presses every button of its controls HUD, when it has one. Without --page
 or --live, it records / both ways. The words join those that the list holds already, so each level
 or mode can be recorded in a run of its own.
@@ -104,7 +106,7 @@ Options:
   --manual                  Open the --live page, or /, in a browser window, for you to play
                             through its menus, settings and levels by hand. Press Enter here to
                             save its words. Ctrl-C asks before it discards them. Record by hand on
-                            each GPU path at the low and high presets, as the automatic run does
+                            each GPU path at every preset, as the automatic run does for a live page
   --gpu <path>              With --manual: webgpu, compat or webgl2 (the engine's own choice)
   --preset <name>           With --manual: low, medium, high or ultra (the engine's own choice)
 
@@ -191,7 +193,7 @@ export function parseRecordArgs(args) {
 		throw new UsageError('--live-ms times the live pages, and no --live page is named');
 	if (!manual && (gpu !== undefined || preset !== undefined))
 		throw new UsageError(
-			'--gpu and --preset go with --manual: the automatic run records each GPU path at the low and high presets',
+			'--gpu and --preset go with --manual: the automatic run records held pages at the low and high presets and live pages at every preset',
 		);
 	if (gpu !== undefined && !RECORD_GPUS.includes(/** @type {never} */ (gpu)))
 		throw new UsageError(`--gpu takes ${RECORD_GPUS.join(', ')}, not "${gpu}"`);

@@ -327,9 +327,9 @@ export interface Switches {
 	preset: QualityPreset | undefined;
 	/**
 	 * `'lowest'` when ?tier=lowest starts the page in the lowest quality tier: the render scale at
-	 * a third, the sun's shadows and bloom off, and WebGL2's depth prepass off. The tier exists for
-	 * tests, devices and a known weak class, while the governor is the default path to it. Undefined
-	 * for any other name, or without the switch.
+	 * a third, bloom off, and WebGL2's depth prepass off. The tier exists for tests, devices and a
+	 * known weak class, while the governor is the default path to it. Undefined for any other name,
+	 * or without the switch.
 	 */
 	lowestTier: LowestTier | undefined;
 	/**
@@ -412,9 +412,10 @@ export interface Switches {
 	gpuSamples: 'every' | undefined;
 	/**
 	 * `record` for `?permutations=record`, which collects the permutation words that the scene's
-	 * pipelines ask for and publishes them on `window.__null3dPermutations` once the drawing thread
-	 * answers. The words found so far grow on `window.__null3dPermutationsHeard`, so a tool can wait
-	 * for the set to stop growing without taking a partial set for the answer.
+	 * pipelines ask for, and those that the governor would add, and publishes them on
+	 * `window.__null3dPermutations` once the drawing thread answers. The words found so far grow on
+	 * `window.__null3dPermutationsHeard`, so a tool can wait for the set to stop growing without
+	 * taking a partial set for the answer.
 	 */
 	permutations: 'record' | undefined;
 	/**

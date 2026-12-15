@@ -13,7 +13,6 @@ import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '../../quality/se
 import { EngineError } from '../errors/engine-error';
 import type { Tier } from '../shared/tier';
 import {
-	farBelowTarget,
 	PRESET_CHECK_TIMINGS,
 	type PresetCheckRound,
 	type PresetCheckTiming,
@@ -149,8 +148,8 @@ export const QUALITY_SETTINGS = {
 		values: { min: 0, max: 0.5 },
 	},
 	// The sun's cast shadows, which a sketch gives its directional lights' `castShadows` option.
-	// Every preset starts them on. The lowest quality tier turns them off when the frames still
-	// miss with the render scale at the preset's floor (D-382).
+	// Every preset starts them on. The lowest quality tier keeps them on, and takes its savings
+	// elsewhere: switching them off and on with the tier read as a flash (D-472).
 	castShadows: {
 		presets: [true, true, true, true],
 		changes: 'live',
@@ -343,9 +342,11 @@ export const QUALITY_SETTINGS = {
 		values: 'flag',
 	},
 	// The frame-budget governor (governor.ts), which lowers the live settings above when frames take
-	// too long and raises them again when they have time to spare.
+	// too long and raises them again when they have time to spare. No preset turns it on: the page
+	// does on phones and tablets, which slow down as they heat up (chooser.ts). A desktop keeps the
+	// picture that the preset check settled on, so a busy moment costs frames and not quality (D-474).
 	governor: {
-		presets: [true, true, true, true],
+		presets: [false, false, false, false],
 		changes: 'live',
 		values: 'flag',
 	},
@@ -536,9 +537,8 @@ export interface QualitySettings {
 	/**
 	 * True while the engine draws the sun's cast shadows, which a sketch gives its directional
 	 * lights' `castShadows` option. The engine holds every directional light's own choice to this
-	 * setting, so a light draws none while it is false. Every preset starts it on. The lowest
-	 * quality tier turns it off when the frames still miss with the render scale at the preset's
-	 * floor. It changes during play.
+	 * setting, so a light draws none while it is false. Every preset starts it on, and the lowest
+	 * quality tier keeps it on. It changes during play.
 	 */
 	castShadows: boolean;
 	/**
@@ -708,8 +708,9 @@ export interface QualitySettings {
 	 * draws, the scale of screen-space reflections while they draw, the steps of contact shadows,
 	 * how often far characters' poses update, and the volumetric fog's slices while it draws. It
 	 * raises them again, in the reverse order, once frames have time to spare.
-	 * `quality.governor` reports its steps. False keeps the render scale at `maxRenderScale` and the
-	 * other settings as set, as benchmarks and captures need. It changes during play.
+	 * `quality.governor` reports its steps. False keeps the render scale at `maxRenderScale`, every
+	 * budget at full scale and the other settings as set, as benchmarks and captures need. It is on
+	 * by default on phones and tablets, and off on desktops, at every preset. It changes during play.
 	 */
 	governor: boolean;
 	/**
@@ -855,11 +856,11 @@ export function lowered(preset: QualityPreset, steps: number): QualityPreset {
 }
 
 /**
- * The preset that the preset check lowers to after `round` missed `targetFps`: Low when the round
- * fell far below the target, or else the next lighter preset.
+ * The preset that the preset check lowers to after `round` missed its target: the next lighter
+ * preset. A check lowers at most one step from the preset it started with.
  */
-export function presetAfterMiss(round: PresetCheckRound, targetFps: number): QualityPreset {
-	return farBelowTarget(round, targetFps) ? 'low' : lowered(round.preset, 1);
+export function presetAfterMiss(round: PresetCheckRound): QualityPreset {
+	return lowered(round.preset, 1);
 }
 
 /** A setting's value on a preset, on the GPU path `tier`, or on WebGPU without it. */
@@ -887,9 +888,11 @@ export const LOWEST_TIER_REFLECTION = 0.25;
 
 /**
  * The cuts that the lowest quality tier applies, on the GPU path `tier`: the render scale's floor
- * at the tier's, unless the settings' floor is lower, the sun's cast shadows and bloom off, the
- * reflection passes' textures at a quarter of the render size, and WebGL2's depth prepass off. A
- * sketch that reads the settings sees them while the tier applies (D-382).
+ * at the tier's, unless the settings' floor is lower, bloom off, the reflection passes' textures
+ * at a quarter of the render size, and WebGL2's depth prepass off. The sun's cast shadows stay on:
+ * switching them off and on with the tier read as a flash in the picture, so the tier takes its
+ * savings from the render scale, bloom and reflections instead (D-472). A sketch that reads the
+ * settings sees the cuts while the tier applies (D-382).
  */
 export function lowestTierCuts(
 	tier: Tier,
@@ -897,7 +900,6 @@ export function lowestTierCuts(
 ): Partial<QualitySettings> {
 	return {
 		minRenderScale: Math.min(min, LOWEST_TIER_SCALE),
-		castShadows: false,
 		bloom: false,
 		reflectionScale: LOWEST_TIER_REFLECTION,
 		...(tier === 'webgl2' ? { depthPrepass: false } : {}),
@@ -915,14 +917,12 @@ export function lowestTierSettings(tier: Tier): Partial<QualitySettings> {
 
 /**
  * The settings that the lowest quality tier replaces, for a frame loop to give back when it
- * leaves: the render scale's range, the sun's cast shadows, bloom, the reflection passes' share and the
- * depth prepass.
+ * leaves: the render scale's range, bloom, the reflection passes' share and the depth prepass.
  */
 export function tierRestoreSettings(settings: QualitySettings): Partial<QualitySettings> {
 	return {
 		minRenderScale: settings.minRenderScale,
 		maxRenderScale: settings.maxRenderScale,
-		castShadows: settings.castShadows,
 		bloom: settings.bloom,
 		reflectionScale: settings.reflectionScale,
 		depthPrepass: settings.depthPrepass,

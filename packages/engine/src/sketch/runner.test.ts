@@ -510,6 +510,8 @@ interface FakeDrawing {
 	overwritten?: number[];
 	refreshHz?: number;
 	loadedHz?: number;
+	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
+	onPreset?: (preset: string) => void;
 }
 
 /**
@@ -586,12 +588,28 @@ function darkMesh(scene: SketchContext['scene']) {
 	return scene.createMesh({ name: 'Crate', mesh, material });
 }
 
-/** The quality that the tests' page chose: Medium, with no check. */
+/** The option that the page gives on a phone or a tablet, where the frame-budget governor runs. */
+const GOVERNED = { governor: true };
+
+/** The quality that the tests' page chose on a tablet: Medium, with no check. */
 const MEDIUM: QualityStart = {
 	preset: 'medium',
-	settings: presetSettings('medium'),
-	options: {},
+	settings: presetSettings('medium', GOVERNED),
+	options: GOVERNED,
 	highest: 'ultra',
+};
+
+/**
+ * The check's times in these tests: short enough to cover the same rules within a test's budget,
+ * while the frames keep their recorded intervals.
+ */
+const TEST_CHECK_TIMING = {
+	quietMs: 10,
+	settleLimitMs: 1000,
+	warmUpMs: 100,
+	graceMs: 10,
+	uploadWaitMs: 10,
+	windowMs: 200,
 };
 
 /**
@@ -749,14 +767,19 @@ async function start(
 				derivedCache: true,
 				occlusionBuffer: 0,
 				occlusionCheck: true,
+				recordsShaders: false,
 				...device,
 			},
 			loadFrames,
 			capabilities: CAPABILITIES,
-			quality,
+			quality:
+				quality.check === undefined || quality.checkTiming !== undefined
+					? quality
+					: { ...quality, checkTiming: TEST_CHECK_TIMING },
 			applyQuality: (update) => {
 				updates.push(update);
 				log.push(`page ${JSON.stringify(update.settings)}`);
+				drawing?.onPreset?.(update.preset);
 			},
 			sendImage: () => {},
 			sendShader: () => {},
@@ -1968,6 +1991,39 @@ describe('SketchRunner', () => {
 		}
 	});
 
+	it('clears the post tables that a swap frees before the textures go', async () => {
+		const cleared: string[] = [];
+		const { runner, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+			answers: {
+				setGrade: (texture: number) => {
+					cleared.push(`grade ${texture}`);
+					return 0;
+				},
+				setLut: (texture: number) => {
+					cleared.push(`lut ${texture}`);
+					return 0;
+				},
+			},
+		});
+		try {
+			await runner.swap(
+				defineSketch(() => ({})),
+				'http://localhost/swapped.ts',
+				undefined,
+				{
+					stage: () => {},
+				},
+			);
+			// The setup's grading and lookup tables go with the scene, so the core names none before
+			// the store frees their textures.
+			expect(cleared).toContain('grade 0');
+			expect(cleared).toContain('lut 0');
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('warns once, from the first frame in which the grid cells ran out', async () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => {});
 		try {
@@ -2299,7 +2355,7 @@ describe('SketchRunner', () => {
 		});
 		runner.step(0);
 		expect(context.quality.governor.lowest).toBe(true);
-		expect(context.quality.settings.castShadows).toBe(false);
+		expect(context.quality.settings.castShadows).toBe(true);
 		expect(context.quality.settings.bloom).toBe(false);
 		expect(context.quality.settings.minRenderScale).toBe(LOWEST_TIER_SCALE);
 		expect(calls.find((call) => call[0] === 'recordFrame')?.[4]).toBe(333);
@@ -2326,7 +2382,7 @@ describe('SketchRunner', () => {
 		runner.step(1000 / 60);
 		// The tier's cuts stay, and the sketch's floor wins over its cap of the scale.
 		expect(context.quality.governor.lowest).toBe(true);
-		expect(context.quality.settings.castShadows).toBe(false);
+		expect(context.quality.settings.castShadows).toBe(true);
 		expect(context.quality.settings.minRenderScale).toBe(1);
 		expect(calls.filter((call) => call[0] === 'recordFrame').at(-1)?.[4]).toBe(1000);
 	});
@@ -2344,7 +2400,7 @@ describe('SketchRunner', () => {
 		await context.quality.set({ minRenderScale: 1 });
 		runner.step(1000 / 60);
 		expect(context.quality.governor.lowest).toBe(true);
-		expect(context.quality.settings.castShadows).toBe(false);
+		expect(context.quality.settings.castShadows).toBe(true);
 		expect(context.quality.settings.minRenderScale).toBe(1);
 		expect(calls.filter((call) => call[0] === 'recordFrame').at(-1)?.[4]).toBe(1000);
 		governor.exitLowest(0);
@@ -2380,7 +2436,7 @@ describe('SketchRunner', () => {
 		runner.step(0);
 		expect(context.quality.governor.lowest).toBe(true);
 		expect(context.quality.preset).toBe('medium');
-		expect(context.quality.settings.castShadows).toBe(false);
+		expect(context.quality.settings.castShadows).toBe(true);
 		expect(context.quality.settings.bloom).toBe(false);
 		expect(context.quality.settings.minRenderScale).toBe(LOWEST_TIER_SCALE);
 		expect(context.quality.settings.depthPrepass).toBe(false);
@@ -2393,7 +2449,7 @@ describe('SketchRunner', () => {
 		expect(context.quality.settings.depthPrepass).toBe(true);
 	});
 
-	it("cuts the sun's shadows and bloom that the engine draws in the lowest tier", async () => {
+	it("keeps the sun's shadows and cuts bloom in the lowest tier", async () => {
 		const { runner, context } = await start(
 			({ scene, post }) => {
 				scene.createDirectionalLight({ castShadows: true, name: 'sun' });
@@ -2414,7 +2470,8 @@ describe('SketchRunner', () => {
 		).governor;
 		governor.enterLowest(0);
 		runner.step(0);
-		expect(casts()).toBeFalsy();
+		// Switching the shadows off and on read as a flash, so the tier keeps them on.
+		expect(casts()).toBeTruthy();
 		expect(context.post.bloomOn).toBe(false);
 		governor.exitLowest(0);
 		runner.step(0);
@@ -2442,7 +2499,7 @@ describe('SketchRunner', () => {
 			},
 		);
 		runner.step(0);
-		expect((context.scene.find('sun')?.flags ?? 0) & C.FLAG_CAST_SHADOWS).toBeFalsy();
+		expect((context.scene.find('sun')?.flags ?? 0) & C.FLAG_CAST_SHADOWS).toBeTruthy();
 		expect(context.post.bloomOn).toBe(false);
 	});
 
@@ -2529,7 +2586,7 @@ describe('SketchRunner', () => {
 			ctx.textures.setUploadBudget(2048);
 			return {};
 		});
-		const medium = presetSettings('medium');
+		const medium = presetSettings('medium', GOVERNED);
 		expect(log).toEqual([
 			textureOption(C.TEXTURE_OPTION_UPLOAD_BUDGET, medium.uploadBytesPerFrame),
 			textureOption(C.TEXTURE_OPTION_MAX_ANISOTROPY, medium.maxAnisotropy),
@@ -3284,7 +3341,7 @@ describe('SketchRunner and the download list', () => {
 		const fetches = recordFetches(['/a.glb', '/b.glb']);
 		try {
 			let atSetup: string[] = [];
-			const { context } = await start((ctx) => {
+			const { context } = await start(() => {
 				atSetup = fetches.fetched.map(([path]) => path);
 				return {};
 			}, LIST);
@@ -3760,22 +3817,50 @@ describe('SketchRunner and quality presets', () => {
 		expect(check?.rounds).toEqual([{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 }]);
 	});
 
+	it('settles before play without waiting for the check’s settle limit', async () => {
+		// The scene has nothing to load, so the check settles at once during the setup, before the
+		// runner marks the start. Work that waits for the first frame cannot run before play, so it
+		// must not hold the check either.
+		const began = performance.now();
+		const { stopDrawing } = await start(
+			(ctx) => {
+				ctx.engine.settleAfter(ctx.engine.firstFrame);
+				return {};
+			},
+			undefined,
+			{
+				quality: {
+					...MEDIUM,
+					check: 'before-play',
+					checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 5000 },
+				},
+				drawing: { presentedMs: 16, completedMs: 16 },
+			},
+		);
+		stopDrawing();
+		expect(performance.now() - began).toBeLessThan(2000);
+	});
+
 	it(
-		'lowers the preset when the GPU finishes too few frames, down to Low',
+		'lowers the preset when the GPU finishes too few frames, and keeps a lowering that gains',
 		async () => {
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
+			// The lighter preset draws at 60 frames a second here, so its step gains enough to keep.
+			drawing.onPreset = (preset) => {
+				if (preset === 'low') drawing.completedMs = 16;
+			};
 			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
 				quality: { ...MEDIUM, check: 'before-play' },
-				drawing: { presentedMs: 16, completedMs: 40 },
+				drawing,
 			});
 			stopDrawing();
 			expect(context.quality.preset).toBe('low');
 			expect(context.quality.settings.maxPixelRatio).toBe(1.5);
 			const last = updates.at(-1);
 			expect(last?.preset).toBe('low');
-			expect(last?.check?.rounds.map((round) => [round.preset, round.completedFps])).toEqual([
-				['medium', 25],
-				['low', 25],
-			]);
+			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
+			expect(last?.check?.rounds[0]?.completedFps).toBe(25);
+			expect(last?.check?.rounds[1]?.completedFps).toBeGreaterThan(50);
 			// The lowering tells the page of the rounds so far, so a page that closes keeps them.
 			const lowering = updates.filter((update) => update.check && !update.checked);
 			expect(lowering.map((update) => update.preset)).toEqual(['low']);
@@ -3787,6 +3872,10 @@ describe('SketchRunner and quality presets', () => {
 	it(
 		"keeps the settings that the sketch's setup chose when the check lowers the preset",
 		async () => {
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
+			drawing.onPreset = (preset) => {
+				if (preset === 'low') drawing.completedMs = 16;
+			};
 			const { context, log, stopDrawing } = await start(
 				(ctx, log) => {
 					ctx.textures.setUploadBudget(2048);
@@ -3797,7 +3886,7 @@ describe('SketchRunner and quality presets', () => {
 				undefined,
 				{
 					quality: { ...MEDIUM, check: 'before-play' },
-					drawing: { presentedMs: 16, completedMs: 40 },
+					drawing,
 				},
 			);
 			stopDrawing();
@@ -3817,10 +3906,10 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
-		"ends the check at Low when Low too draws far below the target, with Low's own settings",
+		'takes a lowering back when the lighter preset gains nothing, and keeps the start preset',
 		async () => {
-			// Eleven frames a second: under a quarter of the target, on Medium and then on Low. The
-			// lowest tier is the governor's step, during play.
+			// Eleven frames a second on Medium and on Low: the step costs picture quality and gains
+			// nothing, so the check takes it back. The lowest tier stays the governor's step.
 			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
 				quality: { ...MEDIUM, check: 'before-play' },
 				drawing: { presentedMs: 16, completedMs: 90 },
@@ -3828,13 +3917,15 @@ describe('SketchRunner and quality presets', () => {
 			stopDrawing();
 			const check = updates.at(-1)?.check;
 			expect(check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
+			expect(context.quality.preset).toBe('medium');
+			expect(check?.endedAt).toBe('medium');
 			expect(context.quality.governor.lowest).toBe(false);
 			const { settings } = context.quality;
-			const low = presetSettings('low');
+			const medium = presetSettings('medium');
 			expect([settings.maxRenderScale, settings.castShadows, settings.bloom]).toEqual([
-				low.maxRenderScale,
-				low.castShadows,
-				low.bloom,
+				medium.maxRenderScale,
+				medium.castShadows,
+				medium.bloom,
 			]);
 			// A sketch can still set a floor of its own after the check.
 			expect(() => context.quality.set({ minRenderScale: 1 })).not.toThrow();
@@ -3923,6 +4014,11 @@ describe('SketchRunner and quality presets', () => {
 		'lowers the preset during play, and the sketch hears of it in a frame of play',
 		async () => {
 			const heard: string[] = [];
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
+			// The lower preset draws faster here, so its step gains enough to keep.
+			drawing.onPreset = (preset) => {
+				if (preset === 'low') drawing.completedMs = 16;
+			};
 			const { runner, control, context, updates, stopDrawing } = await start(
 				({ quality }) => {
 					quality.onChange(() => heard.push(quality.preset));
@@ -3931,7 +4027,7 @@ describe('SketchRunner and quality presets', () => {
 				undefined,
 				{
 					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 40 },
+					drawing,
 				},
 			);
 			try {

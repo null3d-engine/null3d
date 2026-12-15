@@ -231,6 +231,12 @@ export interface CoreDevice {
 	occlusionBuffer: number;
 	/** False to hold GPU occlusion culling's passes on in every frame, without its check. */
 	occlusionCheck: boolean;
+	/**
+	 * True while the page records its shader list: the frames then also ask for the shaders that
+	 * measured levels of detail fade with, so one list serves a device whose governor turns those
+	 * fades on.
+	 */
+	recordsShaders: boolean;
 }
 
 /**
@@ -288,6 +294,7 @@ export type DeviceOptions = Pick<
 	| 'derivedCache'
 	| 'occlusionBuffer'
 	| 'occlusionCheck'
+	| 'permutations'
 > & {
 	/** The anti-aliasing mode. */
 	antialias: AntialiasMode;
@@ -541,6 +548,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		derivedCache: options.derivedCache,
 		occlusionBuffer: options.occlusionBuffer ?? 0,
 		occlusionCheck: options.occlusionCheck,
+		recordsShaders: options.permutations === 'record',
 	};
 	if (tier !== 'webgl2') {
 		return {

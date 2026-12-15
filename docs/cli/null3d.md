@@ -877,7 +877,7 @@ An atlas holds at most 4,096 texels on a side. It exits with 1 when the model ca
 
 `--check-light-uvs` measures one set of each base mesh, before the steps and after them. It measures `TEXCOORD_1`, or `TEXCOORD_0` with `--light-uv-set 0`. A light map reads its coordinates as the file stores them, so the check applies no texture transform. For each mesh it gives these figures:
 
-- The triangles whose coordinates have no area, in the input and in the output. The test is the engine's light map check, which the [`lightMapUvCheck`](../api/assets.md) option of a load runs. A triangle has no area when the cross product of two edges is at most 1e-5 of its longest edge, squared.
+- The triangles whose coordinates have no area, in the input and in the output. The area test is the one that the [`lightMapUvCheck`](../api/assets.md) option of a load applies, to every mesh here. A triangle has no area when the cross product of two edges is at most 1e-5 of its longest edge, squared.
 - The corners that moved more than one 16-bit step, 1/65,535, and the largest move.
 - Whether the set is bit-identical to the input, within one step of it, or moved past it, and how the output stores it.
 
@@ -1627,7 +1627,7 @@ The JSON file holds the same figures, with each file, texture and model. The com
 
 ```mermaid
 flowchart LR
-    record["bunx @null3d/cli<br/>shaders record"] --> pages["Each page with<br/>?permutations=record:<br/>held at low and high,<br/>and live, on each GPU path"]
+    record["bunx @null3d/cli<br/>shaders record"] --> pages["Each page with<br/>?permutations=record:<br/>held at low and high,<br/>and live at every preset,<br/>on each GPU path"]
     pages --> list["shader-permutations.txt:<br/>one word on each line"]
     list --> plugin["null3d({ shaders:<br/>{ list } })"]
     plugin --> build["A production build that<br/>copies only those builds"]
@@ -1648,7 +1648,7 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 | --- | --- | --- |
 | `--base <url>` | The address of a server that serves the pages with a development build of the engine | The command starts the project's own Vite dev server in the current folder |
 | `--page <path>` | A page to record in hold mode, at the low and high presets on WebGPU, in its compatibility mode and on WebGL2. Repeat it for each page. A path that names its own `hold=` time keeps it | `/`, when no `--live` page is named either |
-| `--live <path>` | A page to record live on each GPU path. It draws until its word set stops growing, and the recorder presses every button of its controls HUD. Repeat it for each page | `/`, when no `--page` is named either |
+| `--live <path>` | A page to record live at every quality preset on each GPU path, because a page can switch between them while it runs. It draws until its word set stops growing, and the recorder presses every button of its controls HUD. Repeat it for each page | `/`, when no `--page` is named either |
 | `--live-ms <ms>` | The least time each live page draws, in milliseconds. A state that arrives with time, such as an idle camera turning a mesh into a fading band, needs a longer time. It does not reach a state that waits for a visitor's action, which `--manual`, `--steps` or a browser test does | 15000 |
 | `--settle-ms <ms>` | How long the word set and the pipeline builds must stay unchanged before the recorder stops the page | 5000 |
 | `--max-ms <ms>` | The longest time a live page draws before the recorder stops it. It is at least `--live-ms` | 60000 |
@@ -1683,7 +1683,7 @@ So each level or mode can be recorded in a run of its own into one list. The lis
 0x00000020
 ```
 
-With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on each GPU path at the low and high presets, as the automatic run records them. A reload starts a new recording, so record each page in a run of its own.
+With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on each GPU path at every preset, as the automatic run records a live page. A held page records at the low and high presets. A reload starts a new recording, so record each page in a run of its own.
 
 A project's browser tests can write the list too, with `saveRecordedWords` from `@null3d/cli/shaders`, as [Record from your browser tests](../guides/shader-builds.md#record-from-your-browser-tests) shows.
 

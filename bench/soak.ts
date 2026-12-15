@@ -222,7 +222,9 @@ async function main(): Promise<void> {
 		page.on('console', (message) => {
 			if (message.type() === 'error') pageErrors.push(message.text());
 		});
-		const url = `${server.url}${pagePath(options.scene, `null3d-${options.gpu}`, `keep&n=${options.n}`)}`;
+		// The governor runs, as it does on a phone, so the soak covers its frame code in the scenes
+		// that let it.
+		const url = `${server.url}${pagePath(options.scene, `null3d-${options.gpu}`, `keep&governor=on&n=${options.n}`)}`;
 		await page.goto(url);
 		const started = await pageResult<KeptResult>(page, START_TIMEOUT_MS);
 		if (!started.ok) throw new Error(`the page did not start the engine: ${started.error}`);

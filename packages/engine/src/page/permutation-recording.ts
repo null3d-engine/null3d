@@ -1,9 +1,12 @@
-// A recording run of a page: the permutation words that the thread that draws asked for, gathered
-// from its start until the page says it has shown every state that it offers, then published on the
-// page where the tool that writes a narrowed build's list reads them. A thread that never answers
-// publishes nothing, so the tool refuses to write a partial list rather than let a page fail at run
-// time. The words found so far go on a global of their own while the page runs, so a tool can wait
-// for a live page's set to stop growing without taking a partial set for the answer.
+// A recording run of a page: the permutation words that the thread that draws asked for, with the
+// word of the build that scales the picture up, gathered from its start until the page says it has
+// shown every state that it offers, then published on the page where the tool that writes a narrowed
+// build's list reads them. A thread that never answers publishes nothing, so the tool refuses to
+// write a partial list rather than let a page fail at run time. The words found so far go on a
+// global of their own while the page runs, so a tool can wait for a live page's set to stop growing
+// without taking a partial set for the answer.
+
+import { PERMUTATION_UPSCALE } from '../generated/gpu';
 
 /** The thread that draws in this mode: a worker, the sketch worker, or the page itself. */
 export type DrawingThread = 'render' | 'sketch' | 'page';
@@ -44,10 +47,16 @@ export class PermutationRecording {
 		if (this.add(word)) window.__null3dPermutationsHeard = this.sorted();
 	}
 
-	/** Adds a word, and says whether it was new. */
+	/**
+	 * Adds a word, and says whether it was new. The build that scales the picture up to the canvas
+	 * joins the first word. The governor lowers the render scale on phones and tablets, so a page
+	 * recorded on a desktop may never ask for that build, and one list serves every device. A
+	 * recording that heard no word stays empty, so its tool sees that it judged nothing.
+	 */
 	private add(word: number): boolean {
 		const held = this.words.has(word >>> 0);
 		this.words.add(word >>> 0);
+		this.words.add(PERMUTATION_UPSCALE);
 		return !held;
 	}
 

@@ -228,7 +228,7 @@ describe('assets uv-audit', () => {
 		expect((await audit(path1, '--strict')).code).toBe(1);
 	});
 
-	it("counts the triangles without area as the engine's light map check does", async () => {
+	it("counts the triangles without area as the engine's parser counts them", async () => {
 		// Two quads that one strip draws, stitched by joins that name a vertex twice; a fan; and
 		// points and lines whose corners lie on one line.
 		const path = await model('engine', {
@@ -295,7 +295,10 @@ describe('assets uv-audit', () => {
 			undefined,
 			true,
 		);
-		expect(data.lightMapUv?.total).toBe(json.totals.collapsed);
+		const collapsed = data.meshes
+			.flatMap((mesh) => mesh.primitives)
+			.reduce((sum, primitive) => sum + (primitive.collapsedUv1 ?? 0), 0);
+		expect(collapsed).toBe(json.totals.collapsed);
 	});
 
 	it('reads a 16-bit set as the file stores it, so a triangle on the edge of the test counts as the engine counts it', async () => {
@@ -340,7 +343,7 @@ describe('assets uv-audit', () => {
 			undefined,
 			true,
 		);
-		expect(data.lightMapUv?.total).toBe(1);
+		expect(data.meshes[0]?.primitives[0]?.collapsedUv1).toBe(1);
 	});
 
 	it('finds no overlap in a grid whose triangles share corners, read through shuffled indices', async () => {

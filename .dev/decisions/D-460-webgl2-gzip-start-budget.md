@@ -44,3 +44,11 @@ in every lit build, about 600 bytes gzip per grid-carrying program, and the scen
 ## The own-face shadow move: 457 KB
 
 The move off a receiver's own face, for spot, point and sun lights ([D-16](D-16-moving-casters-and-bias.md#a-triangle-that-faces-away-from-the-sun)), adds code to every lit build. After it joined main at 1adf082a8, the pipelined WebGL2 start measured 465,646 bytes after gzip, 750 bytes over 454 KB, and the start that draws on the main thread 464,633. The figure rises to 457 KB (467,968), which leaves about 2 KB for another machine's build, under the owner's standing ruling that a start budget rises without waiting for the owner. No trim pays it back yet; the trims of [D-14](D-14-js-budget.md#trims-still-owed) are the place for one.
+
+## The texture load's progress: 460 KB
+
+The texture stages count each residency group against the textures that its loads started. They follow every load and full chain, and give a share of done work with the reason for each wait ([D-426](D-426-texture-load-progress.md)). The page also counts the start's pipeline builds. The sketch worker's start file grew by 959 bytes after Brotli and the page's by 393. Against main at e439efe7f, the pipelined WebGL2 start grew from 466,534 to 468,136 bytes after gzip, 168 bytes over 457 KB.
+
+The pipeline count cannot load on first use. Every page that passes `onProgress` reads it from the core's start, the engine test page among them. A browser test refuses a first-call part on that page. Under the owner's standing ruling, the figure rises to 460 KB (471,040), which leaves about 2.8 KB for another machine's build. No trim pays it back yet; the trims of [D-14](D-14-js-budget.md#trims-still-owed) are the place for one.
+
+How the data was produced: `bun tools/build-wasm.ts --check-size --base origin/main` on this branch, reading the start table and the growth table of both builds.

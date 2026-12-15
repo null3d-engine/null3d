@@ -116,18 +116,18 @@ function topBand({ width, height }: SkyFrame, pixels: Uint8Array): Band {
 	return { r: r / count, g: g / count, b: b / count, black: black / count };
 }
 
-// Each test starts a scene of its own, so they run side by side.
-test.describe.configure({ mode: 'parallel' });
+// Each test starts a scene of its own, so they run side by side. The group's timeout covers the
+// browser context's setup as well as the body: a software GPU builds every pipeline of a showcase
+// scene before its first frame, which takes minutes on a busy runner.
+test.describe.configure({ mode: 'parallel', timeout: 780_000 });
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const sky of OPENED) {
 		const named = sky.mood ? `${sky.demo} at ${sky.mood}` : sky.demo;
 		test(`the ${named} demo draws its sky live, on ${gpu}`, async ({ page }, testInfo) => {
-			// A software GPU builds every pipeline of a showcase scene before its first frame, which
-			// takes minutes on a busy runner, and then draws a frame in seconds. The page waits for
-			// the first frame and a few more, not for the scene to settle: the fault shows from the
-			// first frame that draws, and a showcase's later loads would take minutes more.
-			test.setTimeout(600_000);
+			// The page waits for the first frame and a few more, not for the scene to settle: the
+			// fault shows from the first frame that draws, and a showcase's later loads would take
+			// minutes more.
 			const mood = sky.mood ? `&mood=${sky.mood}` : '';
 			const preset = sky.preset ?? PRESET;
 			await page.goto(`demo-sky.html?demo=${sky.demo}${mood}&gpu=${gpu}&preset=${preset}`);

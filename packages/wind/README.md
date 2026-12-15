@@ -53,9 +53,9 @@ Call `update` once in each frame. The add-on makes no object of its own; a sketc
 
 The field is one `rgba16float` texture over a box of ground that follows the camera. One pass keeps
 two states of it: the air of the frame before, and the air it steps toward. The preset sets the
-time between steps, the pressure iterations of a cycle and the grid's size. The frame-budget
-governor lightens them when frames take too long. A wake therefore lasts after the body that made
-it has gone.
+time between steps, the pressure iterations of a cycle and the grid's size. Where it runs, by
+default on phones and tablets, the frame-budget governor lightens them when frames take too long. A
+wake therefore lasts after the body that made it has gone.
 
 A reader samples it with one texture read at each vertex. The shader build resolves only the
 engine's library, so a reader's WGSL holds copies of two blocks: the steady field and the sampling

@@ -106,7 +106,8 @@ const pageTrail = (page: Page): Promise<string[]> =>
  * Waits until the page publishes its result, for as long as the page keeps noting steps in its
  * trail. Each wait lasts `stallMs`, and a wait in which the page noted no new step throws, with the
  * trail's last steps, the page's start reading and the tests that ran beside it. A page whose work
- * takes longer on a busy machine gets the time it needs, and a stuck page still fails after one wait.
+ * takes longer on a busy machine gets the time it needs. A stuck page fails at the end of the first
+ * whole wait without a new step, so at most two waits after its last one.
  */
 export async function pageResultWhileProgressing<T>(page: Page, stallMs: number): Promise<T> {
 	let steps = -1;

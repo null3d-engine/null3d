@@ -2289,6 +2289,7 @@ export interface PrefabUnlitMaterialValues extends PrefabFileMaterial {
 }
 
 export interface PresetCheck {
+	endedAt?: QualityPreset;
 	from: QualityPreset;
 	reused: boolean;
 	rounds: PresetCheckRound[];
@@ -3014,6 +3015,7 @@ export interface StartupProgress {
 	current?: TextureProgressCurrent;
 	done: number;
 	etaSeconds?: number;
+	fraction?: number;
 	group?: string;
 	perSecond?: number;
 	texelBytesDone?: number;
@@ -3022,7 +3024,7 @@ export interface StartupProgress {
 	unit: 'bytes' | 'pipelines' | 'textures';
 }
 
-export type StartupStage = 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'sketch' | 'texture-decode' | 'texture-upload';
+export type StartupStage = 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'pipelines' | 'sketch' | 'texture-decode' | 'texture-upload';
 export type StatsCorner = 'bottom-right' | 'top-right';
 
 export interface StatsOverlayOptions {
@@ -3140,6 +3142,7 @@ export interface TextureOptions extends UploadOrderOptions, ProgressiveOptions {
 
 export interface TextureProgressCurrent {
 	address: string;
+	reason: TextureWaitReason;
 	seconds: number;
 	stalled: boolean;
 }
@@ -3154,6 +3157,7 @@ export type TextureValues<Wgsl> = string extends WgslTextures<Wgsl> ? {
 	readonly [Name in WgslTextures<Wgsl>]?: Texture;
 };
 
+export type TextureWaitReason = 'decode' | 'first-frame' | 'full-chain' | 'load' | 'turn' | 'upload';
 export type TextureWrap = 'clamp' | 'mirror' | 'repeat';
 
 declare class Textures {

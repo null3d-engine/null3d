@@ -68,6 +68,16 @@ export function gpuOcclusionChoice(
 	return kind === 'desktop' ? undefined : false;
 }
 
+/**
+ * Whether the frame-budget governor runs by default on a kind of device. Phones and tablets slow
+ * down as they heat up, long after the preset check has ended, so they need a guard during play. A
+ * desktop keeps the picture that the check settled on (D-474). A start in the lowest quality tier
+ * runs it on every device, because only the governor can leave the tier.
+ */
+export function governorRuns(kind: DeviceKind, startsLowest: boolean): boolean {
+	return kind !== 'desktop' || startsLowest;
+}
+
 /** A memory reading under this many GB lowers the preset by one. */
 export const LOW_MEMORY_GB = 4;
 
@@ -150,6 +160,19 @@ export function memoryPreset(request: PresetRequest): QualityPreset {
  */
 export function choosePreset(request: PresetRequest, tier: Tier): QualityPreset {
 	return afterCrashes(withinTier(wantedPreset(request), tier), request.crashedStarts);
+}
+
+/**
+ * The preset that a visitor picked in the sketch's controls, within the GPU path's ceiling and
+ * lowered after crashed starts, or undefined when the visitor made no pick. A pick replaces the
+ * engine's own choice and is never measured by the check (D-472).
+ */
+export function visitorPreset(
+	pick: QualityPreset | undefined,
+	tier: Tier,
+	crashedStarts: number,
+): QualityPreset | undefined {
+	return pick === undefined ? undefined : afterCrashes(withinTier(pick, tier), crashedStarts);
 }
 
 /**
