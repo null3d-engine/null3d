@@ -436,9 +436,11 @@ the state and returns it in the next `hud` message. The overlay covers the camer
 and hour sliders, mood, effect toggles and quality preset. Capture, hold, load-probe, steady-probe
 and TypeScript-replay runs keep input and the overlay off. The overlay and label layers route each
 pointer to the view that owns it: `Null3dSceneView` sends each target a subset of the pointer
-events, so a finger on a control, a label or the scene acts independently of the others. JVM tests
-cover the HUD parser and action mapping and the per-pointer ownership map; the label probe checks
-two touchable labels receiving separate pointers.
+events, so a finger on a control, a label or the scene acts independently of the others. A pointer
+whose control or label becomes hidden, disabled or removed is cancelled and never reassigned to the
+scene. JVM tests cover the HUD parser and action mapping and the per-pointer ownership map; the
+label probe checks two touchable labels receiving separate pointers and a label hidden mid-gesture
+receiving cancel.
 
 `bun tools/native/creek-interaction-android.ts --serial <device>` starts `CreekActivity` with the
 `interaction_probe` extra and checks the overlay controls, scene touch orbit and pinch, wheel,
