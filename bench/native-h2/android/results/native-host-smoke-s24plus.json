@@ -1,0 +1,13 @@
+{
+	"commit": "44ab042ad569a3b90dabdc4e0c29eeb26d78bf81",
+	"dirty": false,
+	"apk": "platforms/android/app/build/outputs/apk/debug/app-debug.apk",
+	"apkBytes": 63841197,
+	"apkSha256": "6ada75e38b5efc8b461d71a6d9b3e17dad8462717ce3457e33fbcf14fd327116",
+	"serial": "R3CX50GPLMR",
+	"model": "SM-S926B",
+	"apiLevel": 37,
+	"pageSize": 4096,
+	"result": "12-15 23:56:21.627 11581 11630 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2340",
+	"log": "--------- beginning of main\n12-15 23:56:20.287 11581 11581 I Null3DSmoke: NULL3D_ANDROID_SMOKE_START\n12-15 23:56:20.768 11581 11630 I null3d  : configureSurface: no Android native window is attached\n12-15 23:56:20.768 11581 11630 I null3d  : configureSurface: surface width and height must be positive\n12-15 23:56:20.768 11581 11630 I null3d  : configureSurface: no Android native window is attached\n12-15 23:56:20.775 11581 11637 I null3d  : [info] Android smoke hooks ok\n12-15 23:56:21.364 11581 11630 I null3d  : configureSurface: the Android surface cannot be configured while paused\n12-15 23:56:21.426 11581 11630 I null3d  : configureSurface: no Android native window is attached\n12-15 23:56:21.627 11581 11630 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2340"
+}
