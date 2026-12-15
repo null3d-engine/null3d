@@ -1,13 +1,13 @@
 {
-	"commit": "94bc4c99caae527469fbbd9864b9372c83c981d8",
+	"commit": "7af8d6c5d7e005693614ae56a861b927b1619386",
 	"dirty": false,
 	"apk": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
-	"apkBytes": 149927813,
-	"apkSha256": "673ca14fe253ee3c734b8950a5662749a96b8c7e001eb6e6b1588a4aa56d5794",
+	"apkBytes": 149927925,
+	"apkSha256": "bcda43f2f6222037e58e281a36f896fcfa11653ed7e5a1a8461bc68d03f9fb78",
 	"serial": "emulator-5554",
 	"model": "sdk_gphone16k_arm64",
 	"apiLevel": 36,
 	"pageSize": 16384,
-	"result": "12-15 17:04:03.085 15848 15848 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK",
-	"log": "--------- beginning of main\n12-15 17:04:03.085 15848 15848 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK"
+	"result": "12-15 17:19:44.038 18552 18552 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK",
+	"log": "--------- beginning of main\n12-15 17:19:44.038 18552 18552 I Null3DLabelProbe: NULL3D_LABEL_PROBE_OK"
 }
