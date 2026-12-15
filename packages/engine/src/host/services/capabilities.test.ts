@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { adoptNativeSceneCanvas } from '../canvas.ts';
+import { adoptNativeSceneCanvas, NativeCanvas } from '../canvas.ts';
 import { createNativeHost } from '../native.ts';
 import type { NativeHostHooks } from '../types.ts';
 import { createWebHost } from '../web.ts';
@@ -252,12 +252,12 @@ describe('host service wiring', () => {
 		expect(sneaky.hostToken).toBeGreaterThan(1);
 		expect(() => native.view.info(sneaky)).toThrow(/scene canvas/);
 		const scene = native.createCanvas();
-		adoptNativeSceneCanvas(scene, 1);
-		expect(scene.hostToken).toBe(1);
+		adoptNativeSceneCanvas(scene, 3_000_001);
+		expect(scene.hostToken).toBe(3_000_001);
 		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
 		expect(native.input.pointerLocked(scene)).toBe(false);
 		const extraAfter = native.createCanvas();
-		expect(extraAfter.hostToken).not.toBe(1);
+		expect(extraAfter.hostToken).not.toBe(3_000_001);
 		expect(() => native.view.info(extraAfter)).toThrow(/scene canvas/);
 	});
 
@@ -283,5 +283,18 @@ describe('host service wiring', () => {
 		expect(extra.hostToken).not.toBe(1000);
 		expect(extra.hostToken).toBeGreaterThan(1);
 		expect(() => native.view.info(extra)).toThrow(/scene canvas/);
+	});
+
+	test('hides adoption and rejects duplicate or colliding scene tokens', () => {
+		const first = new NativeCanvas(() => ({}) as NativeHostHooks);
+		const second = new NativeCanvas(() => ({}) as NativeHostHooks);
+		const token = 4_000_001;
+		adoptNativeSceneCanvas(first, token);
+		expect(() => adoptNativeSceneCanvas(second, token)).toThrow(/already allocated/);
+		expect(() => adoptNativeSceneCanvas(first, token + 1)).toThrow(/already has a scene token/);
+		const extra = new NativeCanvas(() => ({}) as NativeHostHooks);
+		const other = new NativeCanvas(() => ({}) as NativeHostHooks);
+		expect(() => adoptNativeSceneCanvas(other, extra.hostToken)).toThrow(/already allocated/);
+		expect((first as unknown as { adoptSceneToken?: unknown }).adoptSceneToken).toBeUndefined();
 	});
 });

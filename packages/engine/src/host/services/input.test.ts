@@ -88,7 +88,7 @@ function fakeCanvas(hostToken?: number) {
 	};
 }
 
-let nextSceneToken = 1;
+let nextSceneToken = 2_000_001;
 
 function nativeSceneCanvas(token?: number): HostCanvasLike {
 	if (token !== undefined && token >= nextSceneToken) nextSceneToken = token + 1;
@@ -251,7 +251,7 @@ describe('native input service', () => {
 		const hooks: NativeHostHooks = {
 			input: {
 				observeScene(token: number, handler: (event: HostInputEvent) => void) {
-					expect(token).toBe(2);
+					expect(token).toBe(2_000_001);
 					scene.push({
 						kind: 'pointerdown',
 						pointerId: 1,
@@ -282,7 +282,7 @@ describe('native input service', () => {
 					resolve: () => void,
 					reject: (error: string) => void,
 				) {
-					expect(token).toBe(2);
+					expect(token).toBe(2_000_001);
 					if (options?.unadjustedMovement === true) reject('not supported');
 					else resolve();
 				},
@@ -311,7 +311,7 @@ describe('native input service', () => {
 		} as unknown as NativeHostHooks;
 		GLOBALS.__null3dHost = hooks;
 		const input = createNativeInputService();
-		const canvas = nativeSceneCanvas(2);
+		const canvas = nativeSceneCanvas(2_000_001);
 		const seen: HostInputEvent[] = [];
 		const off = input.observeScene(canvas, (event) => seen.push(event));
 		expect(seen).toEqual(scene);
@@ -324,7 +324,7 @@ describe('native input service', () => {
 		);
 		expect(input.pointerLocked(canvas)).toBe(true);
 		input.exitPointerLock(canvas);
-		expect(exited).toBe(2);
+		expect(exited).toBe(2_000_001);
 		const locks: boolean[] = [];
 		const offLock = input.observePointerLock(canvas, (locked) => locks.push(locked));
 		lockHandler?.(true);
