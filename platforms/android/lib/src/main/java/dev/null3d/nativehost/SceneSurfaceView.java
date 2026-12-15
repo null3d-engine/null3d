@@ -132,6 +132,7 @@ public final class SceneSurfaceView extends SurfaceView
         if (current == null) return;
         if (input != null) input.releaseAll();
         releaseCapture(current);
+        releaseGamepads(current);
         current.emitLifecycle(NativeHost.LIFECYCLE_HIDDEN);
         refreshMetrics();
     }
@@ -152,6 +153,7 @@ public final class SceneSurfaceView extends SurfaceView
         if (current != null) {
             if (input != null) input.releaseAll();
             releaseCapture(current);
+            releaseGamepads(current);
         }
         super.onDetachedFromWindow();
         refreshMetrics();
@@ -177,6 +179,7 @@ public final class SceneSurfaceView extends SurfaceView
             if (current != null) {
                 if (input != null) input.releaseAll();
                 releaseCapture(current);
+                releaseGamepads(current);
             }
         }
         refreshMetrics();
@@ -190,10 +193,23 @@ public final class SceneSurfaceView extends SurfaceView
             if (!hasFocus) {
                 if (input != null) input.releaseAll();
                 releaseCapture(current);
+                releaseGamepads(current);
                 current.emitLifecycle(NativeHost.LIFECYCLE_FOCUS_LOST);
             } else {
                 current.emitLifecycle(NativeHost.LIFECYCLE_FOCUS_GAINED);
             }
+        }
+        refreshMetrics();
+    }
+
+    @Override
+    protected void onFocusChanged(
+            boolean gainFocus, int direction, android.graphics.Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (!gainFocus) {
+            final NativeHost current = host;
+            if (input != null) input.releaseAll();
+            if (current != null) releaseCapture(current);
         }
         refreshMetrics();
     }
@@ -460,6 +476,27 @@ public final class SceneSurfaceView extends SurfaceView
         }
     }
 
+    private void releaseGamepads(NativeHost current) {
+        if (gamepadSlots.isEmpty()) return;
+        boolean changed = false;
+        for (Map.Entry<Integer, Integer> entry : gamepadSlots.entrySet()) {
+            final GamepadState state = gamepadStates.get(entry.getKey());
+            if (state == null) continue;
+            java.util.Arrays.fill(state.buttons, 0f);
+            java.util.Arrays.fill(state.axes, 0f);
+            try {
+                current.setGamepad(entry.getValue(), true, state.buttons, state.axes);
+                changed = true;
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (!changed) return;
+        try {
+            current.emitGamepadChange();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     private void disconnectGamepads(NativeHost current) {
         if (!gamepadSlots.isEmpty()) {
             final float[] zerosButtons = new float[GAMEPAD_BUTTON_COUNT];
@@ -564,8 +601,8 @@ public final class SceneSurfaceView extends SurfaceView
         }
         state.axes[0] = clampAxis(event.getAxisValue(MotionEvent.AXIS_X));
         state.axes[1] = clampAxis(event.getAxisValue(MotionEvent.AXIS_Y));
-        state.axes[2] = clampAxis(event.getAxisValue(MotionEvent.AXIS_RX));
-        state.axes[3] = clampAxis(event.getAxisValue(MotionEvent.AXIS_RY));
+        state.axes[2] = clampAxis(gamepadAxis(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX));
+        state.axes[3] = clampAxis(gamepadAxis(event, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY));
         final float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
         final float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
         state.buttons[12] = hatY < -0.5f ? 1f : 0f;
@@ -652,6 +689,14 @@ public final class SceneSurfaceView extends SurfaceView
             default:
                 return -1;
         }
+    }
+
+    private static float gamepadAxis(MotionEvent event, int primary, int fallback) {
+        final InputDevice device = event.getDevice();
+        if (device != null && device.getMotionRange(primary) != null) {
+            return event.getAxisValue(primary);
+        }
+        return event.getAxisValue(fallback);
     }
 
     private static float clampAxis(float value) {
