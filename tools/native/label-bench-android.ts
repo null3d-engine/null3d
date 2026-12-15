@@ -150,7 +150,7 @@ for (;;) {
 					presenter:
 						'NativeLabelPresenter.update over changed synthetic frames with a no-op sink, using two prebuilt alternating label regions. The loop reuses the previous completion timestamp, so each sample makes one host.now() call. view.clockCallUs records the measured cost of one host.now() call. 0-binding snapshots are 32-byte headers crafted for the host/JNI/Android stages because the presenter sends no empty frame.',
 					changed:
-						'Presenter service path per frame: read/encode, validateLabelSnapshot, and __null3dHost.ui.sendLabelFrame; ten changed frames are delivered one per turn with JNI timing. Each single-frame step brackets one update with two host.now() calls because it is a separate host turn.',
+						'Presenter service path per frame: read/encode, validateLabelSnapshot, and __null3dHost.ui.sendLabelFrame; twenty changed frames are delivered one per turn with JNI timing. Each single-frame step brackets one update with two host.now() calls because it is a separate host turn.',
 					validate: 'validateLabelSnapshot on the captured snapshot buffer.',
 					hostSend:
 						'__null3dHost.ui.sendLabelFrame on a view-token-0 copy of the captured buffer; covers JS-to-C++ copy, header validation and pending-frame coalescing. Each sample makes one host.now() call by reusing the previous timestamp.',
