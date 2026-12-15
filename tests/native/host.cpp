@@ -1872,6 +1872,10 @@ if (!rejects(() => inputHooks.view.observe(2, () => {})))
 			return 1;
 		}
 
+		std::atomic<bool> block_started{false};
+		platform.SetLogLineHandler([&](const std::string& line) {
+			if (line == "[info] block-start") block_started.store(true, std::memory_order_release);
+		});
 		if (!host.RunScript(
 				R"JS(globalThis.__drainBlock = { started: false, frame: 40, events: [] };
 __null3dHost.input.observeScene(1, (event) => {
@@ -1879,7 +1883,8 @@ __null3dHost.input.observeScene(1, (event) => {
 });
 __null3dHost.setTimeout(() => {
   __drainBlock.started = true;
-  const deadline = Date.now() + 600;
+  __null3dHost.log('info', 'block-start');
+  const deadline = Date.now() + 500;
   while (Date.now() < deadline) {}
   __drainBlock.frame = 41;
 }, 0);
@@ -1888,7 +1893,10 @@ __null3dHost.setTimeout(() => {
 			std::fprintf(stderr, "blocked JS drain setup failed: %s\n", error.c_str());
 			return 1;
 		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(150));
+		if (!WaitUntil([&] { return block_started.load(std::memory_order_acquire); }, 2000)) {
+			std::fprintf(stderr, "the blocked JS timer did not start\n");
+			return 1;
+		}
 		null3d::host::InputEvent blocked_down;
 		blocked_down.type = null3d::host::InputEventType::KeyDown;
 		blocked_down.key = "KeyBlocked";
@@ -1910,6 +1918,7 @@ __null3dHost.setTimeout(() => {
 			std::fprintf(stderr, "blocked JS input drain failed: %s\n", error.c_str());
 			return 1;
 		}
+		platform.SetLogLineHandler({});
 		if (!host.RunScript(
 				R"JS(globalThis.__lockRejected = false;
 globalThis.__lockResolved = false;
