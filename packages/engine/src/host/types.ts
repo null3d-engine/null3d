@@ -44,8 +44,6 @@ export interface HostCanvasConfiguration {
 
 /** What the native host installs for createCanvasContext. */
 export interface NativeCanvasContextHooks {
-	/** The host-reported scene canvas token, when this context belongs to the attached scene. */
-	readonly canvasToken?: number;
 	resize(width: number, height: number): void;
 	configure(configuration: HostCanvasConfiguration): void;
 	unconfigure(): void;

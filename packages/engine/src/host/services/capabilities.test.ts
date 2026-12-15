@@ -262,28 +262,28 @@ describe('host service wiring', () => {
 		expect(() => native.view.info(extraAfter)).toThrow(/scene canvas/);
 	});
 
-	test('adopts a host-reported scene token only after the WebGPU context succeeds', () => {
-		const raw = {
-			canvasToken: 1000,
-			resize() {},
-			configure() {},
-			unconfigure() {},
-			getCurrentTexture: () => null,
-		};
+	test('ignores a raw context token and adopts only through the scene canvas service', () => {
 		GLOBALS.__null3dHost = {
-			createCanvasContext: () => raw,
+			createCanvasContext: () => ({
+				canvasToken: 1000,
+				resize() {},
+				configure() {},
+				unconfigure() {},
+				getCurrentTexture: () => null,
+			}),
 			log: () => {},
 		} as unknown as NativeHostHooks;
 		const native = createNativeHost();
 		const scene = native.createCanvas();
-		expect(scene.hostToken).toBeGreaterThan(1);
+		const token = scene.hostToken;
+		expect(token).toBeGreaterThan(1);
+		if (token === undefined) throw new Error('missing scene token');
 		scene.getContext('webgpu');
-		expect(scene.hostToken).toBe(1000);
+		expect(scene.hostToken).toBe(token);
+		expect(() => native.view.info(scene)).toThrow(/scene canvas/);
+		adoptNativeSceneCanvas(scene, token);
+		expect(scene.hostToken).toBe(token);
 		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
-		const extra = native.createCanvas();
-		expect(extra.hostToken).not.toBe(1000);
-		expect(extra.hostToken).toBeGreaterThan(1);
-		expect(() => native.view.info(extra)).toThrow(/scene canvas/);
 	});
 
 	test('adopts the engine scene canvas with the host token in either creation order', () => {
@@ -343,6 +343,10 @@ describe('host service wiring', () => {
 		const extra = new NativeCanvas(() => ({}) as NativeHostHooks);
 		const other = new NativeCanvas(() => ({}) as NativeHostHooks);
 		expect(() => adoptNativeSceneCanvas(other, extra.hostToken)).toThrow(/already allocated/);
+		const self = new NativeCanvas(() => ({}) as NativeHostHooks);
+		const selfToken = self.hostToken;
+		adoptNativeSceneCanvas(self, selfToken);
+		expect(self.hostToken).toBe(selfToken);
 		expect((first as unknown as { adoptSceneToken?: unknown }).adoptSceneToken).toBeUndefined();
 	});
 });
