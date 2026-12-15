@@ -1089,6 +1089,11 @@ The run fails when the two canvases have different pixel or CSS sizes. The repor
 and mean native-to-web frame-time ratios and their standard deviation. It applies the 1.05 median
 rule as a development check only.
 
+A clean run from commit `90ab9e7be` over two 10 s pairs at 960 x 540 recorded a median
+native-to-web ratio of 1.0067. The record holds the APK hash, device facts, probe fields and
+memory deltas in `bench/native-h2/creek-frame/results/emulator-paired-frame-time.json`. This is a
+development check, not a phone pass.
+
 The emulator display rate can cap both runs near 60 Hz. A ratio near 1 at the cap proves parity
 only. Use the CPU, replay, slow-frame and memory figures to judge headroom. Choose a workload below
 the display rate when one is available.
