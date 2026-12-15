@@ -1,18 +1,24 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
+	cachesStore as nativeCachesStore,
 	cryptoDigest as nativeCryptoDigest,
+	fileSystemFileHandleSyncAvailable as nativeFileSystemFileHandleSyncAvailable,
 	indexedDb as nativeIndexedDb,
 	localStorage as nativeLocalStorage,
 	randomUuid as nativeRandomUuid,
 	storageEstimate as nativeStorageEstimate,
+	storageManager as nativeStorageManager,
 	webStorage as nativeWebStorage,
 } from './storage.native.ts';
 import {
+	cachesStore,
 	cryptoDigest,
+	fileSystemFileHandleSyncAvailable,
 	indexedDb,
 	localStorage,
 	randomUuid,
 	storageEstimate,
+	storageManager,
 	webStorage,
 } from './storage.ts';
 
@@ -63,6 +69,24 @@ describe('the storage host service helpers', () => {
 		expect(indexedDb()).toEqual({ name: 'db' });
 		expect(randomUuid()).toBe('uuid-1');
 		expect(await storageEstimate()).toEqual({ quota: 99, usage: 1 });
+		const root = { kind: 'directory' } as unknown as FileSystemDirectoryHandle;
+		const directory = () => Promise.resolve(root);
+		const estimate = async () => ({ quota: 20, usage: 5 });
+		stub('navigator', { storage: { getDirectory: directory, estimate } });
+		const manager = storageManager();
+		expect(manager).toBeDefined();
+		expect(await manager?.getDirectory()).toBe(root);
+		expect(await manager?.estimate()).toEqual({ quota: 20, usage: 5 });
+		const cacheStore = { name: 'caches' } as unknown as CacheStorage;
+		stub('caches', cacheStore);
+		expect(cachesStore()).toBe(cacheStore);
+		class WithSync {
+			createSyncAccessHandle() {}
+		}
+		stub('FileSystemFileHandle', { prototype: WithSync.prototype });
+		expect(fileSystemFileHandleSyncAvailable()).toBe(true);
+		stub('FileSystemFileHandle', { prototype: {} });
+		expect(fileSystemFileHandleSyncAvailable()).toBe(false);
 		const digest = cryptoDigest();
 		const bytes = new Uint8Array([1, 2]).buffer;
 		expect(await digest?.(bytes)).toBe(bytes);
@@ -74,6 +98,9 @@ describe('the storage host service helpers', () => {
 		expect(nativeIndexedDb()).toBeUndefined();
 		expect(nativeRandomUuid()).toBeUndefined();
 		expect(nativeStorageEstimate()).toBeUndefined();
+		expect(nativeStorageManager()).toBeUndefined();
+		expect(nativeCachesStore()).toBeUndefined();
+		expect(nativeFileSystemFileHandleSyncAvailable()).toBe(false);
 		expect(nativeCryptoDigest()).toBeUndefined();
 	});
 });

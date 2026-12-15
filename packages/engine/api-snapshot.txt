@@ -14,6 +14,7 @@
 //   @null3d/engine/early-core
 //   @null3d/engine/host/services/blob
 //   @null3d/engine/host/services/canvas2d
+//   @null3d/engine/host/services/clone
 //   @null3d/engine/host/services/device
 //   @null3d/engine/host/services/images
 //   @null3d/engine/host/services/log
@@ -3695,6 +3696,12 @@ export declare function createOffscreenCanvas(width: number, height: number): Of
 export declare function createProbeCanvas(): HTMLCanvasElement | OffscreenCanvas;
 export declare function offscreenCanvasAvailable(): boolean;
 export declare function transferControlToOffscreenAvailable(): boolean;
+
+// Entry point @null3d/engine/host/services/clone
+
+export declare function clone<T>(value: T, options?: {
+	transfer?: ArrayBuffer[];
+}): T;
 
 // Entry point @null3d/engine/host/services/device
 

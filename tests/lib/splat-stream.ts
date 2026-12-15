@@ -5,9 +5,10 @@
 // The cloud is made on the first request for a splat count, and kept in memory for the run. The
 // files are not written to disk, and git holds none of them.
 import type { ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import type { Connect, Plugin } from 'vite';
 import { chunkSplats } from '../../packages/splats/src/chunks.ts';
-import { encodeSpz } from '../../packages/splats/src/spz-write.ts';
+import { encodeSpzBytes } from '../../packages/splats/src/spz-encode.ts';
 import { splatCloud } from './splat-cloud.ts';
 
 /** The address prefix of a generated stream. */
@@ -38,7 +39,7 @@ export function streamOf(count: number): Promise<GeneratedStream> {
 /** Cuts a cloud into chunks, writes each as an SPZ file, and names them in an index. */
 async function makeStream(count: number): Promise<GeneratedStream> {
 	const { chunks } = await chunkSplats(splatCloud(count));
-	const files = await Promise.all(chunks.map((chunk) => encodeSpz(chunk)));
+	const files = chunks.map((chunk) => new Uint8Array(gzipSync(encodeSpzBytes(chunk))));
 	const index = {
 		format: STREAM_FORMAT,
 		version: 1,

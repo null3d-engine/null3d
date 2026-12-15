@@ -33,9 +33,14 @@
 // browser that never answers costs one wait per thread. Writes start after the call that asks for
 // them returns, and wait in memory up to a limit; a write past it is dropped.
 //
-// This module imports only the host text service and engine types, so the loaders that use it keep
-// it in their own files.
+// This module imports only host services and engine types, so the loaders that use it keep it in
+// their own files.
 
+import {
+	cachesStore,
+	fileSystemFileHandleSyncAvailable,
+	storageManager,
+} from '../host/services/storage';
 import { utf8Encode } from '../host/services/text';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 
@@ -173,15 +178,13 @@ export interface StorageHost {
 
 /** The browser's storage, or undefined where the page has no origin private file system. */
 function browserHost(): StorageHost | undefined {
-	const storage = globalThis.navigator?.storage;
-	if (typeof storage?.getDirectory !== 'function') return undefined;
-	const file = (globalThis as { FileSystemFileHandle?: { prototype: object } })
-		.FileSystemFileHandle;
+	const storage = storageManager();
+	if (!storage) return undefined;
 	return {
 		root: () => storage.getDirectory(),
 		estimate: () => storage.estimate(),
-		sync: !!file && 'createSyncAccessHandle' in file.prototype,
-		caches: globalThis.caches,
+		sync: fileSystemFileHandleSyncAvailable(),
+		caches: cachesStore(),
 		now: () => Date.now(),
 	};
 }

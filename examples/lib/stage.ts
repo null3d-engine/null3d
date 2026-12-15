@@ -15,6 +15,7 @@ import {
 	type SketchContext,
 	timeOfDay,
 } from '@null3d/engine';
+import { clone } from '@null3d/engine/host/services/clone';
 
 /** The moods, as the HUD names them. `Auto` eases through the hours and loops. */
 export const MOODS = [
@@ -421,7 +422,7 @@ export function createMoods(
 		clouds: cloudCoverage,
 		lamps: 0,
 	};
-	const target = structuredClone(current);
+	const target = clone(current);
 	/** The main light that `light` gives, written in place. */
 	const shining = { toward: [0, 1, 0] as Vec3, color: [0, 0, 0] as Vec3 };
 	/** The two moods whose looks the target's hour lies between, written in place. */
