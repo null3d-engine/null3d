@@ -140,6 +140,17 @@ public final class NativeHost implements AutoCloseable {
      */
     public synchronized boolean startSketch(
             int token, String entry, String urlOptions, String preset, boolean input) {
+        return startSketch(token, entry, urlOptions, preset, input, "");
+    }
+
+    /** Starts the sketch and runs an optional asset script instead of the built-in start call. */
+    public synchronized boolean startSketch(
+            int token,
+            String entry,
+            String urlOptions,
+            String preset,
+            boolean input,
+            String startScript) {
         requireOpen();
         if (token < 0) throw new IllegalArgumentException("the start token must be non-negative");
         return nativeStartSketch(
@@ -148,7 +159,8 @@ public final class NativeHost implements AutoCloseable {
                 entry == null ? "" : entry,
                 urlOptions == null ? "" : urlOptions,
                 preset == null ? "" : preset,
-                input);
+                input,
+                startScript == null ? "" : startScript);
     }
 
     /** Runs a classic script. Returns null on success, or the error text. */
@@ -371,6 +383,12 @@ public final class NativeHost implements AutoCloseable {
         nativeRecordLabelSnapshotsDropped(handle, count);
     }
 
+    /** Counts a label bind rejected because the view reached its binding limit. */
+    public synchronized void recordLabelBindingCapacityDropped(int count) {
+        if (handle == 0 || count <= 0) return;
+        nativeRecordLabelBindingCapacityDropped(handle, count);
+    }
+
     /**
      * Exercises the native platform services on the device: surface handle and configuration,
      * input queue, Choreographer frame clock, helper thread, asset path checks, the image
@@ -502,7 +520,8 @@ public final class NativeHost implements AutoCloseable {
             String entry,
             String urlOptions,
             String preset,
-            boolean input);
+            boolean input,
+            String startScript);
 
     private static native String nativeRunScript(long handle, String source, String name);
 
@@ -606,6 +625,8 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativeRecordLabelStaleDropped(long handle, int count);
 
     private static native void nativeRecordLabelSnapshotsDropped(long handle, int count);
+
+    private static native void nativeRecordLabelBindingCapacityDropped(long handle, int count);
 
     private static native void nativeDestroy(long handle);
 }

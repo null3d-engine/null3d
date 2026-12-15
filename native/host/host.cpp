@@ -229,12 +229,6 @@ Host::~Host() {
 	platform_.SetGamepadChangeListener({});
 	platform_.SetUiMessageListener({});
 	platform_.SetLabelBindListener({});
-	pending_ui_messages_.clear();
-	pending_label_frames_.clear();
-	{
-		std::lock_guard<std::mutex> lock(label_binding_mutex_);
-		pending_label_bindings_.clear();
-	}
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
 		frame_hub_->Close();
@@ -242,6 +236,12 @@ Host::~Host() {
 	if (main_loop_) {
 		main_loop_->Stop();
 		main_loop_.reset();
+	}
+	pending_ui_messages_.clear();
+	pending_label_frames_.clear();
+	{
+		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		pending_label_bindings_.clear();
 	}
 	webgpu_.reset();
 	frame_hub_.reset();
@@ -430,25 +430,10 @@ JSValueRef Host::LifecycleObserveHook(
 }
 
 void Host::NotifyViewObservers(const ViewInfo& info) {
-	uint32_t previous_token = 0;
-	size_t dropped_label_bindings = 0;
-	{
-		std::lock_guard<std::mutex> lock(label_binding_mutex_);
-		previous_token =
-			active_view_token_.exchange(info.view_token, std::memory_order_acq_rel);
-		if (info.view_token == 0 ||
-			(previous_token != 0 && previous_token != info.view_token)) {
-			dropped_label_bindings = pending_label_bindings_.size();
-			pending_label_bindings_.clear();
-			label_binding_flush_scheduled_ = false;
-		}
-	}
-	if (dropped_label_bindings > 0) RecordLabelBindingEarlyDropped(dropped_label_bindings);
-	if (info.view_token == 0 ||
-		(previous_token != 0 && previous_token != info.view_token)) {
-		ClearPendingUiMessages();
-		ClearPendingLabelFrames();
-	}
+	const uint32_t current_token = platform_.View().view_token;
+	DropPendingLabelBindingsExcept(current_token);
+	DropPendingUiMessagesExcept(current_token);
+	DropPendingLabelFramesExcept(current_token);
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
 	JSContextRef context = main_loop_->context();
 	JSValueRef failure = nullptr;
@@ -982,6 +967,8 @@ JSValueRef Host::UiStatsHook(JSContextRef context, JSValueRef* exception) {
 		{"labelBindingsStale", ui_label_bindings_stale_.load(std::memory_order_relaxed)},
 		{"labelBindingsEarlyDropped",
 		 ui_label_bindings_early_dropped_.load(std::memory_order_relaxed)},
+		{"labelBindingsCapacityDropped",
+		 ui_label_bindings_capacity_dropped_.load(std::memory_order_relaxed)},
 		{"labelSnapshotsDropped", ui_label_snapshots_dropped_.load(std::memory_order_relaxed)},
 		{"labelSnapshotsStale", snapshots_stale},
 		{"labelMalformed", ui_label_malformed_.load(std::memory_order_relaxed)},
@@ -1041,6 +1028,9 @@ JSValueRef Host::ReportStartHook(
 }
 
 JSValueRef Host::ReportSketchStoppedHook(JSContextRef context) {
+	ClearPendingUiMessages();
+	ClearPendingLabelBindings();
+	ClearPendingLabelFrames();
 	platform_.ReportSketchStopped();
 	return JSValueMakeUndefined(context);
 }
@@ -1085,6 +1075,25 @@ void Host::ClearPendingUiMessages() {
 	if (pending_ui_messages_.empty()) return;
 	RecordMessageDroppedPreStart(pending_ui_messages_.size());
 	pending_ui_messages_.clear();
+}
+
+void Host::DropPendingUiMessagesExcept(uint32_t view_token) {
+	if (pending_ui_messages_.empty()) {
+		ui_message_flush_scheduled_ = false;
+		return;
+	}
+	size_t dropped = 0;
+	std::deque<PendingUiMessage> kept;
+	for (PendingUiMessage& message : pending_ui_messages_) {
+		if (message.view_token == view_token) {
+			kept.push_back(std::move(message));
+		} else {
+			++dropped;
+		}
+	}
+	pending_ui_messages_.swap(kept);
+	if (pending_ui_messages_.empty()) ui_message_flush_scheduled_ = false;
+	if (dropped > 0) RecordMessageDroppedPreStart(dropped);
 }
 
 bool Host::EnqueueLabelBinding(
@@ -1184,6 +1193,14 @@ bool Host::EnqueueLabelBinding(
 
 void Host::NotifyLabelBindingOnMain(const LabelBindCommand& command) {
 	const uint32_t active = platform_.View().view_token;
+	if (command.op == LabelBindCommand::Op::Detach) {
+		if (active != 0 && command.view_token != active) {
+			RecordLabelBindingStale();
+			return;
+		}
+		NotifyLabelBindingObservers(command);
+		return;
+	}
 	if (command.view_token == 0 || command.view_token != active) {
 		RecordLabelBindingStale();
 		return;
@@ -1222,6 +1239,23 @@ void Host::ClearPendingLabelBindings() {
 	pending_label_bindings_.clear();
 }
 
+void Host::DropPendingLabelBindingsExcept(uint32_t view_token) {
+	size_t dropped = 0;
+	{
+		std::lock_guard<std::mutex> lock(label_binding_mutex_);
+		for (auto it = pending_label_bindings_.begin(); it != pending_label_bindings_.end();) {
+			if (it->view_token == view_token) {
+				++it;
+			} else {
+				++dropped;
+				it = pending_label_bindings_.erase(it);
+			}
+		}
+		if (pending_label_bindings_.empty()) label_binding_flush_scheduled_ = false;
+	}
+	if (dropped > 0) RecordLabelBindingEarlyDropped(dropped);
+}
+
 void Host::FlushPendingLabelFrame(uint32_t view_token) {
 	auto found = pending_label_frames_.find(view_token);
 	if (found == pending_label_frames_.end()) return;
@@ -1234,6 +1268,20 @@ void Host::ClearPendingLabelFrames() {
 	if (pending_label_frames_.empty()) return;
 	RecordLabelSnapshotsDropped(pending_label_frames_.size());
 	pending_label_frames_.clear();
+}
+
+void Host::DropPendingLabelFramesExcept(uint32_t view_token) {
+	if (pending_label_frames_.empty()) return;
+	size_t dropped = 0;
+	for (auto it = pending_label_frames_.begin(); it != pending_label_frames_.end();) {
+		if (it->first == view_token) {
+			++it;
+		} else {
+			++dropped;
+			it = pending_label_frames_.erase(it);
+		}
+	}
+	if (dropped > 0) RecordLabelSnapshotsDropped(dropped);
 }
 
 void Host::NotifyUiMessageObservers(const std::string& name, const std::string& json) {
@@ -1317,6 +1365,10 @@ void Host::RecordLabelBindingStale(uint64_t count) {
 
 void Host::RecordLabelBindingEarlyDropped(uint64_t count) {
 	ui_label_bindings_early_dropped_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void Host::RecordLabelBindingCapacityDropped(uint64_t count) {
+	ui_label_bindings_capacity_dropped_.fetch_add(count, std::memory_order_relaxed);
 }
 
 void Host::RecordLabelSnapshotsDropped(uint64_t count) {
@@ -1833,25 +1885,27 @@ bool Host::RestartScriptContext(std::string* error) {
 
 bool Host::StartSketchAsync(
 	uint32_t token, const std::string& entry, const std::string& start_options,
-	const std::string& preset, bool input, std::string* error) {
+	const std::string& preset, bool input, const std::string& start_script,
+	std::string* error) {
 	std::shared_ptr<EventLoop> loop = main_loop_;
 	if (!loop) {
 		if (error != nullptr) *error = "the host is not initialized";
 		return false;
 	}
 	std::weak_ptr<EventLoop> weak_loop = loop->weak_from_this();
-	const bool posted = loop->Post(
-		[weak_loop, token, entry, start_options, preset, input]() {
-			if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-				target->host().StartSketchOnMain(token, entry, start_options, preset, input);
-		});
+	const bool posted = loop->Post([weak_loop, token, entry, start_options, preset, input,
+									start_script]() {
+		if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+			target->host().StartSketchOnMain(
+				token, entry, start_options, preset, input, start_script);
+	});
 	if (!posted && error != nullptr) *error = "the host is stopping";
 	return posted;
 }
 
 void Host::StartSketchOnMain(
 	uint32_t token, const std::string& entry, const std::string& start_options,
-	const std::string& preset, bool input) {
+	const std::string& preset, bool input, const std::string& start_script) {
 	if (context_ == nullptr || main_loop_ == nullptr) {
 		platform_.ReportStartResult(token, false, "the host is not initialized");
 		return;
@@ -1869,9 +1923,25 @@ void Host::StartSketchOnMain(
 	}
 	const ViewInfo view = platform_.View();
 	const double ratio = view.pixel_ratio > 0.0 ? view.pixel_ratio : 1.0;
-	const double surface_width = view.width * ratio;
-	const double surface_height = view.height * ratio;
-	if (surface_width >= 1.0 && surface_height >= 1.0) {
+	double surface_width = std::round(view.width * ratio);
+	double surface_height = std::round(view.height * ratio);
+	const bool view_surface = surface_width >= 1.0 && surface_height >= 1.0;
+	if (!view_surface) {
+		surface_width = static_cast<double>(configured_surface_width_.load(std::memory_order_acquire));
+		surface_height = static_cast<double>(configured_surface_height_.load(std::memory_order_acquire));
+	}
+	JSStringRef surface_key = MakeJsString("__null3dSurface", 17);
+	JSValueRef existing_surface =
+		surface_key == nullptr ? nullptr
+							   : JSObjectGetProperty(context_, global, surface_key, &failure);
+	if (surface_key != nullptr) JSStringRelease(surface_key);
+	const bool has_existing_surface =
+		failure == nullptr && existing_surface != nullptr &&
+		JSValueIsObject(context_, existing_surface);
+	failure = nullptr;
+	const bool use_surface =
+		(view_surface || !has_existing_surface) && surface_width >= 1.0 && surface_height >= 1.0;
+	if (use_surface) {
 		JSObjectRef surface = JSObjectMake(context_, nullptr, nullptr);
 		if (surface != nullptr &&
 			SetJsProperty(
@@ -1895,6 +1965,31 @@ void Host::StartSketchOnMain(
 	if (!RunScriptOnMain(source, entry, &error)) {
 		platform_.ReportStartResult(
 			token, false, error.empty() ? "the native sketch entry failed" : error);
+		return;
+	}
+	failure = nullptr;
+	if (!SetJsProperty(
+			context_, global, "__null3dStartToken",
+			JSValueMakeNumber(context_, static_cast<double>(token)), &failure) ||
+		failure != nullptr) {
+		platform_.ReportStartResult(token, false, "cannot set the native start token");
+		return;
+	}
+	if (!start_script.empty()) {
+		std::vector<uint8_t> script_bytes;
+		std::string script_error;
+		if (!platform_.ReadAsset(start_script, &script_bytes, &script_error)) {
+			platform_.ReportStartResult(
+				token, false,
+				script_error.empty() ? "cannot read the native start script" : script_error);
+			return;
+		}
+		const std::string script_source(script_bytes.begin(), script_bytes.end());
+		if (!RunScriptOnMain(script_source, start_script, &script_error)) {
+			platform_.ReportStartResult(
+				token, false,
+				script_error.empty() ? "the native start script failed" : script_error);
+		}
 		return;
 	}
 	JSStringRef name = MakeJsString("__null3dNativeStart", 19);
@@ -2051,6 +2146,8 @@ bool Host::ConfigureSurface(
 		return false;
 	}
 	if (!platform_.ConfigureSurface(selection.configuration, error)) return false;
+	configured_surface_width_.store(selection.configuration.width, std::memory_order_release);
+	configured_surface_height_.store(selection.configuration.height, std::memory_order_release);
 	if (chosen != nullptr) *chosen = selection.configuration;
 	return true;
 }

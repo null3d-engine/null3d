@@ -236,4 +236,62 @@ describe('createNativePageEngine', () => {
 		expect(reports[1]?.[1]).toBe(false);
 		expect(reports[1]?.[2]).toContain('setup failed');
 	});
+	test('reports an engine stop through the host hook once the native sketch is ready', async () => {
+		const reports: Array<[number, boolean, string | null]> = [];
+		let stopped = 0;
+		const hooks = {
+			log() {},
+			reportStart(token: number, ok: boolean, error: string | null) {
+				reports.push([token, ok, error]);
+			},
+			reportSketchStopped() {
+				stopped++;
+			},
+			ui: {
+				sendMessage() {},
+				onMessage() {
+					return () => {};
+				},
+				observeLabelBindings() {
+					return () => {};
+				},
+				sendLabelFrame() {},
+				clearLabels() {},
+			},
+			view: {
+				info: () => viewInfo(3, 1),
+				viewToken: () => 3,
+				observe() {
+					return () => {};
+				},
+			},
+		} as unknown as NativeHostHooks;
+		GLOBALS.__null3dHost = hooks;
+		const canvas = { fake: 'canvas' };
+		GLOBALS.document = { createElement: (tag: string) => (tag === 'canvas' ? canvas : {}) };
+		const stopHandlers = new Set<() => void>();
+		const engine = {
+			firstFrame: Promise.resolve(),
+			postToSketch() {},
+			onStop(handler: () => void) {
+				stopHandlers.add(handler);
+				return () => {
+					stopHandlers.delete(handler);
+				};
+			},
+		} as unknown as Engine;
+		const wrapped = createNativePageEngine(async () => engine);
+		GLOBALS.Null3dSketch = {
+			async createEngine(options: unknown) {
+				return wrapped(options as EngineOptions);
+			},
+		};
+		await startFunction()(9, 'sketch.js', 'low', false);
+		expect(reports).toEqual([[9, true, null]]);
+		expect(stopped).toBe(0);
+		for (const handler of [...stopHandlers]) handler();
+		expect(stopped).toBe(1);
+		for (const handler of [...stopHandlers]) handler();
+		expect(stopped).toBe(1);
+	});
 });

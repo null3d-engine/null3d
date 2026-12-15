@@ -400,10 +400,13 @@ surface. The native sketch entry imports the shared TypeScript native page boots
 worker over the host hooks before the sketch runs. The app passes the surface size in
 `__null3dSurface`, loads `sketch.js` to register the built sketch, and runs `boot.js` to create the
 canvas, start `createEngine`, await the first frame and then `engine.settled` for the garden and
-plant loads. It forwards surface changes and pause and resume to the native host through
-`SceneSurfaceView`, remembers a pause or destroy that arrives before the host starts, refuses to
-restore a cleared surface, logs surface configuration failures, and closes the host off the UI
-thread on destroy. The generated
+plant loads. `CreekActivity` and `CiActivity` host their scene in `Null3dSceneView`: the view
+starts the built sketch asynchronously with its boot asset as the start script, owns the label and
+overlay layers above the surface, forwards surface changes and pause and resume to the native host,
+remembers a pause or destroy that arrives before the host starts, refuses to restore a cleared
+surface, logs surface configuration failures, stops the sketch before closing the host off the UI
+thread on destroy, and reports start and stop results through the host bridge. The smoke app keeps
+`SceneSurfaceView` for its platform self-check. The generated
 sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
 `target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
 `:live:assembleDebug` Gradle task with the library properties above. It logs
@@ -414,6 +417,29 @@ surface, binds a host to its view, then runs the pause and resume handlers and r
 lifecycle to stay hidden with no shown event. `--evidence <path>` writes the run record with
 commit, APK hash, device facts and logcat; the 16 KB emulator result is recorded in
 `bench/native-h2/android/results/native-host-lifecycle.json`.
+
+`bun tools/native/label-probe-android.ts --serial <device>` starts `LabelProbeActivity` in the live
+app and waits for `NULL3D_LABEL_PROBE_OK` in logcat tag `Null3DLabelProbe`; `--evidence <path>`
+writes the same commit, APK, device and logcat record, stored for the 16 KB emulator run in
+`bench/native-h2/android/results/native-host-label-probe.json`. The probe binds labels before a
+script observer registers and checks the host early binding queue over JNI, tests the two-argument
+message overload against the active view token, sends coalesced full-state snapshots through the
+host UI hook and JNI with stale-frame filtering and counting, checks screen and perspective 3D
+placement, crossing hiding, orthographic depth order, touchable screen and 3D labels, clears labels
+through the production hook, rejects a bind past the 1024-binding capacity and checks its counter,
+tests strict JNI surrogate errors across message, start, asset and script entry points, triggers
+the internal stop hook through the host hook and JNI, rejects a start on the stopped context,
+exercises the asynchronous start/stop state machine, and checks that `bindHost(null)` drops late
+callbacks. The JS `NativeLabelPresenter` remains covered by the shared TypeScript tests and the
+live Creek build; the probe sends the same snapshot bytes that presenter produces but does not run
+the presenter itself.
+
+The label sink's API 29 verification gate is still open. The emulator available for this work is
+API 36, and BrowserStack App Automate time is exhausted, so no Android 10 device or emulator run
+was made for the perspective `setAnimationMatrix` result, clipping, `setTranslationZ` draw and
+touch order, or the 1024-binding capacity and state machine on API 29. The 16 KB API 36 emulator
+run covers those paths on a later system; API 29 must be checked when a device or emulator and
+BrowserStack time are available.
 
 Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
 out a 960 x 540 SurfaceView, sets the page's canvas to the same size, starts the host with a device

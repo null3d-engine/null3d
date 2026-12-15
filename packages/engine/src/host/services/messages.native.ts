@@ -75,7 +75,7 @@ export class NativeMessageBridge {
 		this.ui = ui;
 		this.report = report;
 		this.queueLimit = queueLimit;
-		this.unsubscribeUi = ui.onMessage((name, json) => this.fromHost(name, json));
+		this.subscribeUi();
 	}
 
 	/** The attached view token, or 0 while detached. */
@@ -93,6 +93,7 @@ export class NativeMessageBridge {
 		if (!Number.isInteger(viewToken) || viewToken <= 0)
 			throw new RangeError('a view token must be a positive integer.');
 		if (this.disposed) throw new Error('the message bridge is disposed.');
+		this.subscribeUi();
 		if (this.attached && this.viewToken === viewToken) {
 			this.stopped = false;
 			this.flush();
@@ -123,12 +124,15 @@ export class NativeMessageBridge {
 		this.unobserve = undefined;
 		this.unsubscribeStop?.();
 		this.unsubscribeStop = undefined;
+		this.unsubscribeUi?.();
+		this.unsubscribeUi = undefined;
 		this.target = undefined;
 	}
 
 	/** Registers the sketch message observer before an engine starts. */
 	observe(observe: SketchMessageObserverRegistrar): void {
 		if (this.disposed) throw new Error('the message bridge is disposed.');
+		this.subscribeUi();
 		this.unobserve?.();
 		this.unobserve = observe((name, data) => this.fromSketch(name, data));
 		this.stopped = false;
@@ -137,6 +141,7 @@ export class NativeMessageBridge {
 	/** Attaches the sketch target, optionally registering its observer, then delivers queued messages. */
 	attachEngine(target: SketchMessageTarget, observe?: SketchMessageObserverRegistrar): void {
 		if (this.disposed) throw new Error('the message bridge is disposed.');
+		this.subscribeUi();
 		if (observe !== undefined) this.observe(observe);
 		this.unsubscribeStop?.();
 		this.unsubscribeStop = undefined;
@@ -211,6 +216,11 @@ export class NativeMessageBridge {
 			messageDroppedPreStart: this.messageDroppedPreStart,
 			queued: this.queue.length,
 		};
+	}
+
+	private subscribeUi(): void {
+		if (this.disposed || this.unsubscribeUi !== undefined) return;
+		this.unsubscribeUi = this.ui.onMessage((name, json) => this.fromHost(name, json));
 	}
 
 	private flush(): void {

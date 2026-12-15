@@ -193,7 +193,17 @@ export class NativeLabelPresenter {
 	 * ignored.
 	 */
 	applyBinding(change: HostLabelBindingChange): boolean {
-		if (this.viewToken === 0 || change.viewToken !== this.viewToken) {
+		if (change.viewToken !== this.viewToken) {
+			if (change.op === 'detach' && this.viewToken === 0) {
+				this.clearBindings();
+				this.bindingsDirty = false;
+				return true;
+			}
+			this.staleBindings++;
+			this.recordBindingStale?.();
+			return false;
+		}
+		if (this.viewToken === 0) {
 			this.staleBindings++;
 			this.recordBindingStale?.();
 			return false;

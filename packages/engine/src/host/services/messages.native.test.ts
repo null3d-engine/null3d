@@ -112,6 +112,7 @@ describe('NativeMessageBridge', () => {
 		bridge.stop();
 		expect(observer).toBeUndefined();
 		expect(unobserved).toBe(1);
+		expect(fake.handlerCount()).toBe(0);
 		// A new engine can observe again after a stop.
 		bridge.observe((handler) => {
 			observer = handler;
@@ -119,6 +120,7 @@ describe('NativeMessageBridge', () => {
 				observer = undefined;
 			};
 		});
+		expect(fake.handlerCount()).toBe(1);
 		bridge.attach(6);
 		observer?.('again', { n: 3 });
 		expect(fake.sent.at(-1)).toEqual(['again', '{"n":3}']);
@@ -317,5 +319,8 @@ describe('NativeMessageBridge', () => {
 		stopTarget?.();
 		expect(bridge.ready).toBe(false);
 		expect(unobserved).toBe(1);
+		expect(fake.handlerCount()).toBe(0);
+		bridge.attachEngine(fakeSketch().target, () => () => {});
+		expect(fake.handlerCount()).toBe(1);
 	});
 });

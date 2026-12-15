@@ -120,6 +120,7 @@ public:
 	void PostLabelFrame(LabelFrame frame) override;
 	void ClearUiBindings(uint32_t view_token) override;
 	void ReportStartResult(uint32_t token, bool ok, const std::string& error) override;
+	void ReportSketchStopped() override;
 
 	// Test helpers: stores a view snapshot and notifies the listener, or emits a lifecycle event.
 	void SetViewInfo(const ViewInfo& info);
@@ -132,6 +133,7 @@ public:
 	std::vector<std::pair<std::string, std::string>> PostedUiMessages() const;
 	std::vector<LabelFrame> PostedLabelFrames() const;
 	std::vector<uint32_t> ClearedUiBindings() const;
+	uint32_t SketchStoppedCount() const;
 	struct StartResult {
 		uint32_t token = 0;
 		bool ok = false;
@@ -204,6 +206,7 @@ private:
 	std::vector<LabelFrame> posted_label_frames_;
 	std::vector<uint32_t> cleared_ui_bindings_;
 	std::vector<StartResult> start_results_;
+	uint32_t sketch_stopped_count_ = 0;
 	UiCounters ui_counters_;
 };
 

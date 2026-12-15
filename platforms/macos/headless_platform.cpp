@@ -764,6 +764,11 @@ void HeadlessPlatform::ReportStartResult(
 	start_results_.push_back(StartResult{token, ok, error});
 }
 
+void HeadlessPlatform::ReportSketchStopped() {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	++sketch_stopped_count_;
+}
+
 void HeadlessPlatform::EmitUiMessage(const std::string& name, const std::string& json) {
 	uint32_t view_token = 0;
 	{
@@ -810,6 +815,11 @@ std::vector<LabelFrame> HeadlessPlatform::PostedLabelFrames() const {
 std::vector<uint32_t> HeadlessPlatform::ClearedUiBindings() const {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
 	return cleared_ui_bindings_;
+}
+
+uint32_t HeadlessPlatform::SketchStoppedCount() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return sketch_stopped_count_;
 }
 
 std::vector<HeadlessPlatform::StartResult> HeadlessPlatform::StartResults() const {
