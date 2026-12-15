@@ -74,7 +74,6 @@ public final class SceneSurfaceView extends SurfaceView
         if (host == null) return;
         captured = false;
         captureRequestPending = false;
-        captureReleasePending = false;
         captureRequestId = -1;
         density = hostPixelRatio(host);
         input = new SceneInput(host, density);
