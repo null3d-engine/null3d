@@ -584,17 +584,21 @@ longest interval, percentiles and intervals of at least 50 ms. It also starts a 
 `NULL3D_CREEK_LOAD_MEASURE_SLOW` with the load slow frames and their main-thread phases. With the
 `inline_workers` boolean extra, it sets the test-only `__null3dTestInlineWorkers` global so helper
 workers run on the main event loop's thread. With the `steady_probe` boolean extra, once the scene
-has settled it runs `engine.measure` for 10 s, or for the `steady_seconds` integer extra, and logs
-`NULL3D_CREEK_STEADY` with the inline worker and input probe flags, frame time, frame counts,
-presented intervals, fps, CPU and GPU time, main-thread phases, slow frames, the canvas and view
-metrics, document visibility changes, and observed input latency when the `input_probe` boolean
-extra is on. It also logs `NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and
-work-done times from the page and native submit, present and event-processing timings from
+has settled it runs `engine.measure` for 10 s, or for the `steady_seconds` integer extra, at the
+quality preset named by the `preset` string extra (`low` when absent, or `medium`, `high` or
+`ultra`), and logs `NULL3D_CREEK_STEADY` with the inline worker and input probe flags, frame time,
+frame counts, presented intervals, fps, CPU and GPU time, main-thread phases, slow frames, the
+canvas and view metrics, document visibility changes, an input probe error when the probe could
+not start, and observed input latency when the `input_probe` boolean extra is on. It also logs
+`NULL3D_CREEK_REPLAY_PROFILE` with recording, queue-submit, finish and work-done times from the
+page and native submit, present and event-processing timings from
 test-only host hooks, and `NULL3D_CREEK_PROBE_MEMORY` with PSS, RSS, native heap, GC count and
 time, and Java allocation and free deltas across the window. The memory snapshots bracket only
 `engine.measure`, and the input probe drains events still pending when the measurement ends.
-`CreekActivity` logs `NULL3D_CREEK_STEADY_PROBE_OK` when the probe finishes. The extras default off; shipped behavior,
-the web build and its sizes do not change. `bun tools/native/build-host.ts` builds the host test binary, and
+The probe fails if the page does not confirm a memory snapshot within 30 s, instead of measuring
+outside the snapshots. `CreekActivity` logs `NULL3D_CREEK_STEADY_PROBE_OK` when the probe
+finishes. The extras default off; shipped behavior, the web build and its sizes do not change.
+`bun tools/native/build-host.ts` builds the host test binary, and
 `target/native-host/null3d-host --live platforms/android/live/src/main/assets` runs the built live
 sketch and boot scripts headlessly on the macOS headless Dawn Metal platform.
 

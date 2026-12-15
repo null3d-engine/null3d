@@ -197,6 +197,38 @@ describe('the WebGPU completion tracker', () => {
 		expect(sums.sums[SUM_RECORDS]).toBe(1);
 	});
 
+	it('uses one native work-done observation and no queue promises per frame', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		let observer: (() => void) | undefined;
+		let requests = 0;
+		let promises = 0;
+		const queue = {
+			observeWorkDone(callback: () => void) {
+				observer = callback;
+			},
+			requestWorkDone() {
+				requests++;
+			},
+			onSubmittedWorkDone() {
+				promises++;
+				return Promise.resolve();
+			},
+		};
+		const completions = new QueueCompletion(queue as unknown as GPUQueue, metrics);
+		expect(observer).toBeFunction();
+		completions.afterSubmit(1);
+		completions.afterSubmit(2);
+		expect(requests).toBe(2);
+		expect(promises).toBe(0);
+		expect(completions.unfinished()).toBe(2);
+		now = 10;
+		observer?.();
+		expect(completions.unfinished()).toBe(1);
+		now = 20;
+		observer?.();
+		expect(completions.unfinished()).toBe(0);
+	});
+
 	it('tracks every frame it lets through, and skips the promises of frames it forgot', async () => {
 		const metrics = createMetricsBuffer(false, 0);
 		const sums = new RingSums(metrics, Role.Completion);

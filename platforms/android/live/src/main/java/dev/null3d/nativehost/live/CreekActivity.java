@@ -74,6 +74,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean tsReplay;
     private boolean steadyProbe;
     private int steadySeconds = 10;
+    private String steadyPreset = "low";
     private boolean inputProbe;
     private boolean interactionProbe;
     private boolean interactive;
@@ -95,6 +96,15 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         steadyProbe = getIntent().getBooleanExtra("steady_probe", false);
         steadySeconds = getIntent().getIntExtra("steady_seconds", 10);
         if (steadySeconds <= 0) steadySeconds = 10;
+        if (steadyProbe) {
+            final String requested = getIntent().getStringExtra("preset");
+            if ("low".equals(requested)
+                    || "medium".equals(requested)
+                    || "high".equals(requested)
+                    || "ultra".equals(requested)) {
+                steadyPreset = requested;
+            }
+        }
         inputProbe = getIntent().getBooleanExtra("input_probe", false);
         interactionProbe = getIntent().getBooleanExtra("interaction_probe", false);
         interactive = !captureMode && !loadProbe && !steadyProbe && !tsReplay;
@@ -443,7 +453,9 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + steadySeconds
                                 + ", inputProbe: "
                                 + inputProbe
-                                + " };";
+                                + ", preset: \""
+                                + steadyPreset
+                                + "\" };";
             }
             if (interactionProbe) setup += "\nglobalThis.__null3dCreekProbe = { enabled: true };";
             String error = created.runScript(setup, "creek-surface.js");
@@ -460,7 +472,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 }
                 final Null3dSceneView.StartOptions options = new Null3dSceneView.StartOptions();
                 options.entry = "sketch.js";
-                options.preset = "low";
+                options.preset = steadyPreset;
                 options.input = interactive;
                 options.startScript = "boot.js";
                 sceneView.start(options, new Null3dSceneView.StartCallback() {

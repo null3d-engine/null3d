@@ -250,8 +250,8 @@ class FakeSession implements NativeGpuReplaySession {
 		this.executeCalls.push({ words, start, end, memory, control, draws, capture });
 		if (this.throwOnExecute) throw new Error('execute failed');
 	}
-	stats(): NativeGpuReplayStats {
-		return this.statsValue;
+	statsInto(target: NativeGpuReplayStats): void {
+		Object.assign(target, this.statsValue);
 	}
 	resetStats(): void {
 		this.resets++;

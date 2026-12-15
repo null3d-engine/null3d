@@ -175,9 +175,15 @@ class InFlight {
 	}
 }
 
+interface NativeQueueWorkDone {
+	observeWorkDone(callback: () => void): void;
+	requestWorkDone(): void;
+}
+
 /** WebGPU: the queue resolves one promise per frame, in submit order. */
 export class QueueCompletion {
 	private readonly frames: InFlight;
+	private readonly nativeQueue: NativeQueueWorkDone | undefined;
 	/**
 	 * Frames that the tracker forgot whose promises have not settled. They are the oldest, and the
 	 * queue settles promises in submit order, so the next promises to settle are theirs.
@@ -193,11 +199,21 @@ export class QueueCompletion {
 		metrics: ArrayBufferLike,
 	) {
 		this.frames = new InFlight(new FrameRecorder(metrics, Role.Completion));
+		const queueWithNative = this.queue as GPUQueue & Partial<NativeQueueWorkDone>;
+		if (
+			typeof queueWithNative.observeWorkDone === 'function' &&
+			typeof queueWithNative.requestWorkDone === 'function'
+		) {
+			this.nativeQueue = queueWithNative as NativeQueueWorkDone;
+			this.nativeQueue.observeWorkDone(this.onDone);
+		}
 	}
 
 	/** Tracks the frame just submitted. */
 	afterSubmit(frame: number): void {
-		if (this.frames.push(frame)) this.queue.onSubmittedWorkDone().then(this.onDone, this.onDone);
+		if (!this.frames.push(frame)) return;
+		if (this.nativeQueue) this.nativeQueue.requestWorkDone();
+		else this.queue.onSubmittedWorkDone().then(this.onDone, this.onDone);
 	}
 
 	/** Frames submitted that the GPU has not finished, apart from those given up. */

@@ -179,17 +179,17 @@ export interface NativeKtx2TranscodeOptions {
 
 /** The counters that a native replay session reports after its replays. */
 export interface NativeGpuReplayStats {
-	readonly uploadBytes: number;
-	readonly drawCalls: number;
-	readonly dispatches: number;
-	readonly pipelines: number;
-	readonly objects: number;
-	readonly skippedDraws: number;
-	readonly triangles: number;
-	readonly instances: number;
-	readonly submits: number;
-	readonly bufferBytes: number;
-	readonly textureBytes: number;
+	uploadBytes: number;
+	drawCalls: number;
+	dispatches: number;
+	pipelines: number;
+	objects: number;
+	skippedDraws: number;
+	triangles: number;
+	instances: number;
+	submits: number;
+	bufferBytes: number;
+	textureBytes: number;
 }
 
 /** The synchronous host callbacks that a native replay session invokes during execution. */
@@ -244,7 +244,7 @@ export interface NativeGpuReplaySession {
 		draws: boolean,
 		capture: boolean,
 	): void;
-	stats(): NativeGpuReplayStats;
+	statsInto(target: NativeGpuReplayStats): void;
 	resetStats(): void;
 	startTimer(): void;
 	beginTimerFrame(frame: number): boolean;

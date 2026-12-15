@@ -790,6 +790,14 @@ void QueueWorkDoneCallback(
 	if (request->done) request->done(status, FromStringView(message));
 }
 
+void QueueWorkDoneChannelCallback(
+	WGPUQueueWorkDoneStatus status, WGPUStringView message, void* userdata1, void* userdata2) {
+	(void)status;
+	(void)message;
+	(void)userdata2;
+	if (auto* channel = static_cast<QueueWorkDoneChannel*>(userdata1)) channel->Notify();
+}
+
 bool FillTimestampWrites(
 	Device* device, const std::optional<PassTimestampWritesDesc>& source,
 	WGPUPassTimestampWrites* out, std::string* error) {
@@ -1229,6 +1237,7 @@ void Bridge::Stop() {
 		pending_present_.reset();
 		present_scheduled_ = false;
 		defer_ = nullptr;
+		present_task_ = nullptr;
 	}
 	if (instance_ == nullptr && surface_ == nullptr) return;
 	if (instance_ != nullptr) wgpuInstanceProcessEvents(instance_);
@@ -1261,7 +1270,7 @@ void Bridge::KeepAlive(std::shared_ptr<void> box) {
 	boxes_.push_back(std::move(box));
 }
 
-void Bridge::SetDefer(std::function<bool(std::function<void()>)> defer) {
+void Bridge::SetDefer(std::function<bool(const std::function<void()>&)> defer) {
 	std::lock_guard<std::mutex> lock(present_mutex_);
 	defer_ = std::move(defer);
 }
@@ -1273,19 +1282,26 @@ void Bridge::MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& can
 }
 
 void Bridge::ScheduleCanvasPresent() {
-	std::function<bool(std::function<void()>)> defer;
+	std::function<bool(const std::function<void()>&)> defer;
+	std::function<void()> task;
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
 		if (present_scheduled_ || pending_present_.expired()) return;
 		present_scheduled_ = true;
+		if (!present_task_) {
+			std::weak_ptr<Bridge> weak = weak_from_this();
+			present_task_ = [weak]() {
+				if (std::shared_ptr<Bridge> self = weak.lock()) self->FlushCanvasPresent();
+			};
+		}
 		defer = defer_;
+		task = present_task_;
 	}
 	if (!defer) {
 		FlushCanvasPresent();
 		return;
 	}
-	auto self = shared_from_this();
-	if (!defer([self] { self->FlushCanvasPresent(); })) {
+	if (!defer(task)) {
 		std::lock_guard<std::mutex> lock(present_mutex_);
 		present_scheduled_ = false;
 	}
@@ -1523,11 +1539,14 @@ Device::Device(
 	CompatibilityLimits compatibility_limits, std::shared_ptr<void> box)
 	: bridge_(std::move(bridge)), adapter_(std::move(adapter)), handle_(handle),
 	  features_(std::move(features)), limits_(limits),
-	  compatibility_limits_(compatibility_limits), box_(std::move(box)) {
+	  compatibility_limits_(compatibility_limits), box_(std::move(box)),
+	  work_done_(std::make_shared<QueueWorkDoneChannel>()) {
+	if (bridge_) bridge_->KeepAlive(work_done_);
 	if (handle_ != nullptr) queue_ = wgpuDeviceGetQueue(handle_);
 }
 
 Device::~Device() {
+	if (work_done_) work_done_->SetHandler({});
 	if (queue_ != nullptr) {
 		wgpuQueueRelease(queue_);
 		queue_ = nullptr;
@@ -1966,6 +1985,51 @@ void Device::OnSubmittedWorkDone(
 	wgpuQueueOnSubmittedWorkDone(queue_, callback);
 }
 
+void QueueWorkDoneChannel::SetHandler(std::function<void()> handler) {
+	std::shared_ptr<std::function<void()>> next;
+	if (handler) {
+		next = std::make_shared<std::function<void()>>(std::move(handler));
+	}
+	std::shared_ptr<std::function<void()>> previous;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		previous = std::move(handler_);
+		handler_ = std::move(next);
+	}
+}
+
+bool QueueWorkDoneChannel::HasHandler() const {
+	std::lock_guard<std::mutex> lock(mutex_);
+	return static_cast<bool>(handler_);
+}
+
+void QueueWorkDoneChannel::Notify() {
+	std::shared_ptr<std::function<void()>> handler;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		handler = handler_;
+	}
+	if (handler && *handler) (*handler)();
+}
+
+void Device::SetWorkDoneHandler(std::function<void()> handler) {
+	if (work_done_) work_done_->SetHandler(std::move(handler));
+}
+
+void Device::RequestWorkDoneNotification(std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || queue_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	if (!work_done_ || !work_done_->HasHandler()) return;
+	WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
+	callback.callback = &QueueWorkDoneChannelCallback;
+	callback.userdata1 = work_done_.get();
+	wgpuQueueOnSubmittedWorkDone(queue_, callback);
+}
+
 std::shared_ptr<CommandEncoder> Device::CreateCommandEncoder(
 	const std::string& label, std::string* error) {
 	if (error != nullptr) error->clear();
@@ -2029,16 +2093,34 @@ void Device::Submit(
 		}
 		handles.push_back(command->handle());
 	}
+	SubmitHandles(handles.data(), handles.size(), !commands.empty());
+}
+
+void Device::Submit(const std::shared_ptr<CommandBuffer>& command, std::string* error) {
+	if (error != nullptr) error->clear();
+	if (handle_ == nullptr || queue_ == nullptr) {
+		if (error != nullptr) *error = "the device is released";
+		return;
+	}
+	if (!command || command->handle() == nullptr) {
+		if (error != nullptr) *error = "a submitted command buffer is not valid";
+		return;
+	}
+	const WGPUCommandBuffer handle = command->handle();
+	SubmitHandles(&handle, 1, true);
+}
+
+void Device::SubmitHandles(const WGPUCommandBuffer* handles, size_t count, bool any_commands) {
 	if (bridge_ && bridge_->replay_profile_enabled()) {
 		const auto start = std::chrono::steady_clock::now();
-		wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
+		wgpuQueueSubmit(queue_, count, count == 0 ? nullptr : handles);
 		const double elapsed = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - start).count();
 		bridge_->RecordReplaySubmit(elapsed);
 	} else {
-		wgpuQueueSubmit(queue_, handles.size(), handles.empty() ? nullptr : handles.data());
+		wgpuQueueSubmit(queue_, count, count == 0 ? nullptr : handles);
 	}
-	if (bridge_ && !commands.empty()) bridge_->ScheduleCanvasPresent();
+	if (bridge_ && any_commands) bridge_->ScheduleCanvasPresent();
 }
 
 void Device::PushErrorScope(WGPUErrorFilter filter, std::string* error) {
@@ -2860,15 +2942,15 @@ bool RenderPassEncoder::SetPipeline(
 
 bool RenderPassEncoder::SetBindGroup(
 	uint32_t index, const std::shared_ptr<BindGroup>& group,
-	const std::vector<uint32_t>& dynamic_offsets, std::string* error) {
+	const uint32_t* dynamic_offsets, uint32_t dynamic_offset_count, std::string* error) {
 	if (!CheckOpen(error)) return false;
 	if (group && group->handle() == nullptr) {
 		if (error != nullptr) *error = "the bind group is not valid";
 		return false;
 	}
 	wgpuRenderPassEncoderSetBindGroup(
-		handle_, index, group ? group->handle() : nullptr, dynamic_offsets.size(),
-		dynamic_offsets.empty() ? nullptr : dynamic_offsets.data());
+		handle_, index, group ? group->handle() : nullptr, dynamic_offset_count,
+		dynamic_offset_count == 0 ? nullptr : dynamic_offsets);
 	return true;
 }
 
@@ -3011,15 +3093,15 @@ bool ComputePassEncoder::SetPipeline(
 
 bool ComputePassEncoder::SetBindGroup(
 	uint32_t index, const std::shared_ptr<BindGroup>& group,
-	const std::vector<uint32_t>& dynamic_offsets, std::string* error) {
+	const uint32_t* dynamic_offsets, uint32_t dynamic_offset_count, std::string* error) {
 	if (!CheckOpen(error)) return false;
 	if (group && group->handle() == nullptr) {
 		if (error != nullptr) *error = "the bind group is not valid";
 		return false;
 	}
 	wgpuComputePassEncoderSetBindGroup(
-		handle_, index, group ? group->handle() : nullptr, dynamic_offsets.size(),
-		dynamic_offsets.empty() ? nullptr : dynamic_offsets.data());
+		handle_, index, group ? group->handle() : nullptr, dynamic_offset_count,
+		dynamic_offset_count == 0 ? nullptr : dynamic_offsets);
 	return true;
 }
 
@@ -3100,8 +3182,12 @@ bool CommandEncoder::CheckOpen(std::string* error) const {
 std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 	const RenderPassDesc& descriptor, std::string* error) {
 	if (!CheckOpen(error)) return nullptr;
-	std::vector<WGPURenderPassColorAttachment> colors;
-	colors.reserve(descriptor.color_attachments.size());
+	if (descriptor.color_attachments.size() > kMaxRenderPassColorAttachments) {
+		if (error != nullptr) *error = "a render pass has too many color attachments";
+		return nullptr;
+	}
+	WGPURenderPassColorAttachment colors[kMaxRenderPassColorAttachments];
+	size_t color_count = 0;
 	for (const RenderPassColorAttachmentDesc& source : descriptor.color_attachments) {
 		if (source.view && source.view->handle() == nullptr) {
 			if (error != nullptr) *error = "a color attachment view is not valid";
@@ -3111,7 +3197,8 @@ std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 			if (error != nullptr) *error = "a resolve target view is not valid";
 			return nullptr;
 		}
-		WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+		WGPURenderPassColorAttachment& attachment = colors[color_count++];
+		attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
 		attachment.view = source.view ? source.view->handle() : nullptr;
 		attachment.resolveTarget =
 			source.resolve_target ? source.resolve_target->handle() : nullptr;
@@ -3120,7 +3207,6 @@ std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 		attachment.clearValue = WGPUColor{
 			source.clear_r, source.clear_g, source.clear_b, source.clear_a};
 		attachment.depthSlice = source.depth_slice;
-		colors.push_back(attachment);
 	}
 	WGPURenderPassDepthStencilAttachment depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
 	if (descriptor.depth_stencil.has_value()) {
@@ -3145,8 +3231,8 @@ std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 	}
 	WGPURenderPassDescriptor raw = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 	raw.label = ToStringView(descriptor.label);
-	raw.colorAttachmentCount = colors.size();
-	raw.colorAttachments = colors.empty() ? nullptr : colors.data();
+	raw.colorAttachmentCount = color_count;
+	raw.colorAttachments = color_count == 0 ? nullptr : colors;
 	raw.depthStencilAttachment =
 		descriptor.depth_stencil.has_value() ? &depth : nullptr;
 	raw.timestampWrites =
