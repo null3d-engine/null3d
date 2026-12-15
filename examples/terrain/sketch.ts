@@ -9,13 +9,14 @@
 // meet. Boulders made in code stand on the ground, placed with `terrain.heightAt`, and the camera
 // flies a slow circle over the valley. The terrain carries no collision of its own.
 import { defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createTerrain, terrainTextures } from '@null3d/terrain';
 import { interact } from '../lib/interact';
 
 // A cost page spells one change at a time on the sketch's address, as the split page does:
 // ?morph=off leaves every block at its own surface, ?still holds the camera at one point of its
 // orbit, and ?follow=off keeps the far shadow cascades to their turns.
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 const STILL = params.has('still');
 
 /** The ground's width and depth, in meters, and how many boulders stand on it. */

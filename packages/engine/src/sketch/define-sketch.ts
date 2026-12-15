@@ -8,7 +8,10 @@
 import type { Debug } from '../debug/debug';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
+import { setModuleAddress } from '../host/module-address';
+import { log } from '../host/services/log';
 import { setTimeout } from '../host/services/timers';
+import { url as hostUrl, locationHref } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
 import type { Assets } from '../scene/assets';
 import type { CacheStore } from '../scene/derived-cache';
@@ -396,6 +399,12 @@ export interface SketchLoadOptions {
 	retryWaitMs?: number;
 }
 
+/** Resolves a sketch address against the page address, or alone when the page has none. */
+function sketchAddress(address: string): URL {
+	const base = locationHref();
+	return base === '' ? hostUrl(address) : hostUrl(address, base);
+}
+
 /**
  * Imports a sketch module and returns its sketch. A module that the page's policy blocks, or one
  * of its imports from the same origin, fails with E1422. A module that does not load is imported
@@ -409,12 +418,13 @@ export async function loadSketch(
 ): Promise<SketchDefinition> {
 	const load = options.importModule ?? importModule;
 	let module: { default?: unknown };
+	setModuleAddress(sketchAddress(url).href);
 	watchPolicy();
 	try {
 		module = await load(url);
 	} catch (e) {
 		if (e instanceof EngineError) throw e;
-		const violation = await violationFor(new URL(url, globalThis.location?.href));
+		const violation = await violationFor(sketchAddress(url));
 		if (violation && SCRIPT_DIRECTIVES.test(violation.directive))
 			throw new EngineError(
 				'E1422',
@@ -448,7 +458,7 @@ async function importAgain(
 			? e
 			: new EngineError('E1410', `the sketch module ${url} did not load: ${reason}.`);
 	const note = (text: string) => {
-		console.warn(`null3D: ${text}`);
+		log('warn', `null3D: ${text}`);
 		step?.(text);
 	};
 	note(`the sketch module ${url} did not load (${reason}), so the engine imports it once more`);
@@ -456,7 +466,7 @@ async function importAgain(
 	try {
 		return await load(url);
 	} catch (second) {
-		const address = new URL(url, globalThis.location?.href);
+		const address = sketchAddress(url);
 		if (second === first || second instanceof EngineError || !/^https?:$/.test(address.protocol))
 			throw failed(second);
 		address.searchParams.set(RETRY_PARAM, '1');

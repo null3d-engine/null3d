@@ -3,7 +3,8 @@
 // the floor. A fixed count in both engines hides the gap between them, so this count is each
 // comparison's headline figure.
 // Also here: the device classes, which fix the pixel ratio and the ramp, and the count slider's
-// log scale. Nothing here imports an engine, so the unit tests drive the ramp with a fake one.
+// log scale. It uses only the host timer service, so the unit tests drive the ramp with a fake one.
+import { now, setTimeout } from '@null3d/engine/host/services/timers';
 
 /** The kinds of device that a comparison tells apart, by feature tests alone. */
 export type DeviceClass = 'desktop' | 'tablet' | 'phone';
@@ -244,7 +245,7 @@ export interface RampOptions {
 }
 
 const realWait = (seconds: number) =>
-	new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+	new Promise<void>((resolve) => setTimeout(() => resolve(), seconds * 1000));
 
 /**
  * Runs the ramp on a running comparison: each step sets the count, lets it settle, and measures the
@@ -291,7 +292,7 @@ export async function runRamp(
 export const FLOW_LIMIT_SECONDS = 30;
 
 /** The clock that the flow wait reads, in milliseconds; tests pass a fake one. */
-const realNow = () => performance.now();
+const realNow = () => now();
 
 /**
  * Measures a second at a time until a measurement has frames, the signal aborts, or the limit's

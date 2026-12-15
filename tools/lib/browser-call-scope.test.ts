@@ -39,6 +39,10 @@ describe('browser-call scope', () => {
 		expect(problems[0]).toContain('remove the entry');
 	});
 
+	test('never allowlists a shared sketch file', () => {
+		expect([...WEB_ONLY_FILES.keys()].filter((file) => file.endsWith('/sketch.ts'))).toEqual([]);
+	});
+
 	test('keeps allowlist entries exact paths with reasons', () => {
 		for (const [file, reason] of WEB_ONLY_FILES) {
 			expect(file).not.toContain('*');

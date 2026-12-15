@@ -3,6 +3,9 @@
 
 import type { NativeHostHooks } from './types.ts';
 
+/** The base address that native builds serve app assets from when the host gives none. */
+export const NATIVE_ASSET_BASE = 'https://appassets.androidplatform.net/';
+
 /** The hooks that the native host installed, or undefined on a web context. */
 export function nativeHostHooks(): NativeHostHooks | undefined {
 	const hooks = (globalThis as { __null3dHost?: unknown }).__null3dHost;

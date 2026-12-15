@@ -24,6 +24,8 @@ import {
 	type QualityPreset,
 	type SketchContext,
 } from '@null3d/engine';
+import { log } from '@null3d/engine/host/services/log';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import {
 	createUnderwater,
 	createWater,
@@ -131,7 +133,7 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 };
 
 const { smoothstep } = math;
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 
 /** The effects that the Creek's HUD offers, which its controls answer. */
 export const SUPPORTED = {
@@ -216,7 +218,7 @@ function fixedView(text: string | null): readonly number[] | undefined {
 	if (text === null) return undefined;
 	const values = text.split(',').map(Number);
 	if (values.length === 6 && values.every(Number.isFinite)) return values;
-	console.warn(`creek: view= takes six numbers, the camera's x,y,z then its target's; got ${text}`);
+	log('warn', `creek: view= takes six numbers, the camera's x,y,z then its target's; got ${text}`);
 	return undefined;
 }
 /**
@@ -442,7 +444,7 @@ export default defineSketch(async (ctx) => {
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
 	const failed = (error: unknown): void =>
-		console.error('creek: a model file did not load, so its part of the garden stays bare', error);
+		log('error', 'creek: a model file did not load, so its part of the garden stays bare', error);
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;

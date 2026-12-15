@@ -7,6 +7,8 @@
 // the site. `?grown` waits for every chunk that the first view asks for, as a held frame does, so a
 // page that measures live frames samples the whole scan from its first frame on.
 import { defineSketch } from '@null3d/engine';
+import { clearInterval, setInterval } from '@null3d/engine/host/services/timers';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createSplats } from '@null3d/splats';
 import { interact } from '../lib/interact';
 import { sampleUrl } from '../lib/samples';
@@ -30,7 +32,7 @@ const CORNERS = [
 	[1, 1],
 ] as const;
 /** True when the page asks for the whole first view before the first frame. */
-const GROWN = new URL(import.meta.url).searchParams.has('grown');
+const GROWN = hostUrl(importMetaUrl()).searchParams.has('grown');
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, post, page, time } = ctx;

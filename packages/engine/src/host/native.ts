@@ -27,7 +27,7 @@ import {
 	NativeWorker,
 	normalizeTransfer,
 } from './messages.ts';
-import { requireNativeHostHooks } from './native-hooks.ts';
+import { NATIVE_ASSET_BASE, requireNativeHostHooks } from './native-hooks.ts';
 import { createNativeAudioService } from './services/audio.native.ts';
 import { createNativeDebugService } from './services/debug.native.ts';
 import { sceneInput } from './services/input.native.ts';
@@ -47,7 +47,7 @@ import {
 	setTimeout,
 } from './services/timers.native.ts';
 import { createNativeUiService } from './services/ui.native.ts';
-import { url } from './services/url.native.ts';
+import { importMetaUrl, url } from './services/url.native.ts';
 import { createNativeViewService } from './services/view.native.ts';
 import type {
 	Host,
@@ -72,8 +72,6 @@ import type {
 	NativeImageDecodeOptions,
 } from './types.ts';
 import { HostURLSearchParams } from './url.ts';
-
-const DEFAULT_ASSET_BASE = 'https://appassets.androidplatform.net/';
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
 	avif: 'image/avif',
@@ -146,7 +144,7 @@ interface ResolvedAddress extends AssetAddress {
 
 function resolveUrlAddress(hooks: NativeHostHooks, address: string | URL): ResolvedAddress {
 	const facts = deviceFactsFrom(hooks);
-	const baseHref = facts.locationHref || DEFAULT_ASSET_BASE;
+	const baseHref = facts.locationHref || NATIVE_ASSET_BASE;
 	let resolved: URL;
 	try {
 		resolved = url(String(address), baseHref);
@@ -311,7 +309,7 @@ export function createNativeHost(): Host {
 	const network = createNativeNetworkService();
 	const facts = (): HostDeviceFacts => deviceFactsFrom(requireNativeHostHooks());
 	const locationLike = (): HostLocationLike => {
-		const locationUrl = url(facts().locationHref || DEFAULT_ASSET_BASE);
+		const locationUrl = url(facts().locationHref || NATIVE_ASSET_BASE);
 		return {
 			get href() {
 				return locationUrl.href;
@@ -371,15 +369,7 @@ export function createNativeHost(): Host {
 				init as ConstructorParameters<typeof HostURLSearchParams>[0],
 			) as unknown as URLSearchParams;
 		},
-		importMetaUrl(): string {
-			const meta = (globalThis as { __null3dImportMetaUrl?: unknown }).__null3dImportMetaUrl;
-			if (typeof meta === 'string') return meta;
-			const href = facts().locationHref || DEFAULT_ASSET_BASE;
-			const options = (globalThis as { __null3dStartOptions?: unknown }).__null3dStartOptions;
-			if (typeof options !== 'string' || options === '') return href;
-			const suffix = options.startsWith('?') ? options : `?${options}`;
-			return `${href}${href.includes('?') ? `&${suffix.slice(1)}` : suffix}`;
-		},
+		importMetaUrl,
 		async readAsset(address: string | URL): Promise<ArrayBuffer> {
 			const hooks = requireNativeHostHooks();
 			const { path } = resolveAssetAddress(hooks, address);
@@ -524,7 +514,7 @@ export function createNativeHost(): Host {
 				typeof hooks.terminateWorker !== 'function'
 			)
 				throw new Error('null3D: the native host cannot start workers in this context.');
-			const baseHref = facts().locationHref || DEFAULT_ASSET_BASE;
+			const baseHref = facts().locationHref || NATIVE_ASSET_BASE;
 			const workerUrl = url(String(script), baseHref);
 			const key = workerUrl.searchParams.get('worker');
 			if (key === null || key === '')

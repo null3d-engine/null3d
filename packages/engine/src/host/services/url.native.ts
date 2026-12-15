@@ -1,7 +1,8 @@
 // The URL and location host service, native side. URL parsing uses the host's TypeScript URL
 // implementation, and the base address comes from the device facts hook.
 
-import { requireNativeHostHooks } from '../native-hooks.ts';
+import { moduleAddress } from '../module-address.ts';
+import { NATIVE_ASSET_BASE, requireNativeHostHooks } from '../native-hooks.ts';
 import { HostURL } from '../url.ts';
 
 export function url(input: string | URL, base?: string | URL): URL {
@@ -13,4 +14,17 @@ export function url(input: string | URL, base?: string | URL): URL {
 
 export function locationHref(): string {
 	return requireNativeHostHooks().deviceFacts().locationHref;
+}
+
+/** The address of the current module, or the app address with its start options when none is set. */
+export function importMetaUrl(): string {
+	const address = moduleAddress();
+	if (address !== undefined) return address;
+	const globals = globalThis as { __null3dImportMetaUrl?: unknown; __null3dStartOptions?: unknown };
+	if (typeof globals.__null3dImportMetaUrl === 'string') return globals.__null3dImportMetaUrl;
+	const href = requireNativeHostHooks().deviceFacts().locationHref || NATIVE_ASSET_BASE;
+	const options = globals.__null3dStartOptions;
+	if (typeof options !== 'string' || options === '') return href;
+	const suffix = options.startsWith('?') ? options : `?${options}`;
+	return `${href}${href.includes('?') ? `&${suffix.slice(1)}` : suffix}`;
 }

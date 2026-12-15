@@ -24,6 +24,7 @@ import {
 	type StandardValues,
 	type Texture,
 } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import {
 	effectsFromText,
 	gradeTable,
@@ -120,7 +121,7 @@ interface Cells {
 
 export default defineSketch(
 	async ({ scene, geometry, materials, textures, assets, post, quality, page }) => {
-		const params = new URL(import.meta.url).searchParams;
+		const params = hostUrl(importMetaUrl()).searchParams;
 		const capacity = factoryCells(Number(params.get('capacity') ?? FACTORY_HOLD.count));
 		const effects = effectsFromText(params.get('effects'));
 		const state = createFactory(capacity);

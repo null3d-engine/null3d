@@ -8,6 +8,7 @@
 // own camera (Manual). A tap on the tablet changes the paint, the wheels, the trim or the lights,
 // and the car takes the change at once. The scene shows no controls panel: the route plays alone.
 import { defineSketch } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { routeStart } from '../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../lib/layers';
 import type { ShadowReach } from '../lib/shadow-range';
@@ -33,7 +34,7 @@ const TARGET: [number, number, number] = [0, 0.9, STUDIO_Z];
 /** The studio's core, which keeps its shadows as the camera moves between the studio and the street. */
 const SHADOW_REACH: ShadowReach = { distance: 38, center: [0, 2, 8], radius: 17 };
 
-const params = new URL(import.meta.url).searchParams;
+const params = hostUrl(importMetaUrl()).searchParams;
 /** The parts of the scene that the address leaves out, for a cost measurement. */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
 /** The render scale that the address fixes, or undefined to leave the scale to the governor. */

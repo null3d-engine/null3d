@@ -9,13 +9,34 @@ export const HOST_DIR = 'packages/engine/src/host/';
  * are exact repository paths: no directories or patterns, so a shared source cannot be hidden.
  */
 export const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
+	['examples/compare-page.ts', 'comparison page entry: page DOM, controls and URL switching'],
 	[
-		'packages/sound/src/page.ts',
-		'the sound add-on web page entry until the native audio service lands in A3',
+		'examples/compare/comparisons.ts',
+		'comparison manifest: Vite module-URL graph for the comparison page, not imported by a sketch',
 	],
 	[
-		'packages/sound/src/mixer-worklet.ts',
-		'the sound add-on web audio worklet until the native mixer lands in A3',
+		'examples/demos.ts',
+		'example demo manifest: Vite module-URL graph for the examples page, not imported by a sketch',
+	],
+	['examples/index.ts', 'examples page entry: page DOM and demo list layout'],
+	[
+		'examples/lib/compare.ts',
+		'comparison page harness: browser timing, DOM canvas and worker start',
+	],
+	['examples/lib/drive-pad.ts', 'example touch drive control harness: page DOM and media query'],
+	['examples/lib/hud.ts', 'example HUD harness: page DOM controls and timers'],
+	['examples/lib/run.ts', 'example demo runner harness: page DOM, loading overlay and demo start'],
+	['examples/lib/sound-button.ts', 'example sound button harness: page DOM and browser storage'],
+	[
+		'examples/lib/three-worker.ts',
+		'three.js comparison worker harness: worker globals and GPU probe',
+	],
+	['examples/lib/toast.ts', 'example toast harness: page DOM element and timer'],
+	['examples/lib/walkthrough.ts', 'example comparison walkthrough harness: page session storage'],
+	['examples/replay/page.ts', 'replay demo page part: page DOM binding and input'],
+	[
+		'examples/showcase/island/write-layout.ts',
+		'Bun-only island layout tool: reads and writes repository files',
 	],
 	[
 		'packages/cli/templates/empty/src/page.ts',
@@ -28,6 +49,14 @@ export const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
 	[
 		'packages/cli/templates/product/src/page.ts',
 		'template web page entry: canvas lookup and engine start only',
+	],
+	[
+		'packages/sound/src/mixer-worklet.ts',
+		'the sound add-on web audio worklet until the native mixer lands in A3',
+	],
+	[
+		'packages/sound/src/page.ts',
+		'the sound add-on web page entry until the native audio service lands in A3',
 	],
 ]);
 

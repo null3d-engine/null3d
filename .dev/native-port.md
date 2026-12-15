@@ -110,9 +110,10 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 `bun tools/browser-calls.ts` finds the calls in `packages/*/src`, `packages/cli/templates/*/src`
 and `examples/`, and prints the files that use each group. It leaves out tests, generated files, and
 the command-line tool's own source and the Vite plugin, which run on the developer's computer. The
-sound add-on's page file and worklet and the templates' `src/page.ts` entries are the named web-only
-files; the check fails when such an entry is stale. Shared template and example sources follow the
-same baseline as the packages. `bun run check` runs it, and fails when a new global, or a new member
+sound add-on's page file and worklet, the templates' `src/page.ts` entries and the example page and
+harness files are the named web-only files; each exact path and reason is in
+`tools/lib/browser-call-scope.ts`, and the check fails when such an entry is stale. Shared template
+and example sketches follow the same baseline as the packages. `bun run check` runs it, and fails when a new global, or a new member
 of `navigator`, has no group or a group has no row here. It cannot see a new method of an object that
 a group already holds, so the first run on a phone can still find a missing one.
 

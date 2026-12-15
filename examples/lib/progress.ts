@@ -5,6 +5,7 @@
 // phase it is in, and the overlay holds its bar moving while it waits. `examples/lib/run.ts` draws
 // all of them, with the engine's own start stages in the engine's lane.
 import type { SketchContext, StartupProgress, StartupStage } from '@null3d/engine';
+import { now as clockNow } from '@null3d/engine/host/services/timers';
 
 /** What a loading bar shows for one phase of a start. */
 export interface LoadPhase {
@@ -170,19 +171,19 @@ export class StartMeter {
 	 * The share that the main bar shows at `now`, from 0 to 1. It stays below a whole bar in whole
 	 * percent until the scene has settled.
 	 */
-	value(now = performance.now()): number {
+	value(now = clockNow()): number {
 		if (this.settled) return 1;
 		if (!this.drawn) return FIRST_FRAME_SHARE * this.start.value(now);
 		return Math.min(ALMOST, FIRST_FRAME_SHARE + (1 - FIRST_FRAME_SHARE) * this.after.value(now));
 	}
 
 	/** True while uncounted work still has a stretch of bar to ease through. */
-	moving(now = performance.now()): boolean {
+	moving(now = clockNow()): boolean {
 		return this.drawn ? this.after.moving(now) : this.start.moving(now);
 	}
 
 	/** The overlay is up and the page begins its start. */
-	begin(now = performance.now()): void {
+	begin(now = clockNow()): void {
 		this.start.easeTo(0.1, now);
 	}
 
@@ -190,23 +191,23 @@ export class StartMeter {
 	 * The engine's download reached `share` of its bytes, or reports no total, which eases toward
 	 * the share that the download fills.
 	 */
-	engine(share: number | undefined, now = performance.now()): void {
+	engine(share: number | undefined, now = clockNow()): void {
 		if (share === undefined || !Number.isFinite(share)) this.start.easeTo(ENGINE_SHARE, now);
 		else this.start.raise(ENGINE_SHARE * shareOf(share));
 	}
 
 	/** The engine waits for the memory that its core needs. */
-	waitForMemory(now = performance.now()): void {
+	waitForMemory(now = clockNow()): void {
 		this.start.easeTo(0.32, now);
 	}
 
 	/** The engine's core starts, which it reports no count of. */
-	core(now = performance.now()): void {
+	core(now = clockNow()): void {
 		this.start.easeTo(0.45, now);
 	}
 
 	/** The engine's workers start, which it reports no count of. */
-	workers(now = performance.now()): void {
+	workers(now = clockNow()): void {
 		this.start.easeTo(0.6, now);
 	}
 
@@ -214,18 +215,18 @@ export class StartMeter {
 	 * The scene's file downloads reached `share` of their bytes. A completed count leaves the bar
 	 * easing through the build that follows, which reports no count of its own.
 	 */
-	files(share: number, now = performance.now()): void {
+	files(share: number, now = clockNow()): void {
 		this.start.raise(FILES_FROM + (FILES_TO - FILES_FROM) * shareOf(share));
 		if (share >= 1) this.start.easeTo(0.9, now);
 	}
 
 	/** A scene phase begins that reports no count, so the bar eases through it. */
-	scene(now = performance.now()): void {
+	scene(now = clockNow()): void {
 		this.start.easeOn(0.08, 0.92, now);
 	}
 
 	/** The scene's counted build reached `share` of its work. A completed build eases toward the frame. */
-	build(share: number, now = performance.now()): void {
+	build(share: number, now = clockNow()): void {
 		this.start.raise(BUILD_FROM + (BUILD_TO - BUILD_FROM) * shareOf(share));
 		if (share >= 1) this.start.easeTo(ALMOST, now);
 	}
@@ -234,7 +235,7 @@ export class StartMeter {
 	 * The first frame is drawn: the start's part of the bar is whole, and the work after the frame
 	 * eases through the rest until the scene counts it or settles.
 	 */
-	frameDrawn(now = performance.now()): void {
+	frameDrawn(now = clockNow()): void {
 		if (this.drawn) return;
 		this.start.finish();
 		this.drawn = true;
@@ -246,7 +247,7 @@ export class StartMeter {
 	 * most of the stretch, and the uncounted work that ends the settle, such as the last uploads
 	 * and pipelines, eases through the rest.
 	 */
-	settling(share: number, now = performance.now()): void {
+	settling(share: number, now = clockNow()): void {
 		this.after.raise(COUNTED_AFTER * shareOf(share));
 		if (share >= 1) this.after.easeTo(ALMOST, now);
 	}
