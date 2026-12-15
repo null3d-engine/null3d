@@ -15,6 +15,14 @@
 	const buffer = kit.createControlBuffer(false, 1024, 1024);
 	const region = kit.controlLabels(buffer);
 	if (!region) throw new Error('the synthetic label region is missing');
+	const noopRegions = [
+		kit.controlLabels(kit.createControlBuffer(false, 1024, 1024)),
+		kit.controlLabels(kit.createControlBuffer(false, 1024, 1024)),
+	];
+	if (!noopRegions[0] || !noopRegions[1]) {
+		throw new Error('the synthetic no-op label regions are missing');
+	}
+	let activeNoopRegion = null;
 	const state = (t.LABEL_SHOWN | ((1 << t.GENERATION_SHIFT) >>> 0)) >>> 0;
 	const now = () => host.now();
 	let sinkMode = 'noop';
@@ -68,7 +76,7 @@
 
 	const presenter = new kit.NativeLabelPresenter({
 		slots,
-		labelRegion: () => region,
+		labelRegion: () => activeNoopRegion ?? region,
 		sendLabelFrame: (snapshot) => {
 			sentCount++;
 			if (sinkMode === 'capture') {
@@ -102,10 +110,10 @@
 		return [1, 0, 0, dx * h8, 0, 1, 0, -dy * h8, 0, 0, 1, tz];
 	};
 
-	function writeFrame(frame, count, all3D, step) {
+	function writeFrameTo(target, frame, count, all3D, step) {
 		const parity = frame & 1;
-		const screenBase = kit.parityTable(region, parity);
-		const threeDBase = kit.parityTable3d(region, parity);
+		const screenBase = kit.parityTable(target, parity);
+		const threeDBase = kit.parityTable3d(target, parity);
 		let screenCount = 0;
 		let threeDCount = 0;
 		const spanW = Math.max(1, Math.floor(W - 40));
@@ -119,24 +127,24 @@
 				const tz = all3D ? -10 - ((i + step * 37) % 1024) * 0.01 : -20 - (i % 5) * 0.2;
 				const matrix = worldAt(x, y, tz);
 				const at = threeDBase + slot * t.LABEL3D_WORDS;
-				for (let k = 0; k < 12; k++) region.floats[at + t.LABEL3D_MATRIX + k] = matrix[k];
-				region.ints[at + t.LABEL3D_STATE] = state;
+				for (let k = 0; k < 12; k++) target.floats[at + t.LABEL3D_MATRIX + k] = matrix[k];
+				target.ints[at + t.LABEL3D_STATE] = state;
 				threeDCount++;
 			} else {
 				const slot = i >> 1;
 				const x = 20 + ((i * 17 + step * 5) % spanW);
 				const y = 20 + ((i * 29 + step * 3) % spanH);
 				const at = screenBase + slot * t.LABEL_WORDS;
-				region.floats[at + t.LABEL_X] = (x / W) * 2 - 1;
-				region.floats[at + t.LABEL_Y] = 1 - (y / H) * 2;
-				region.floats[at + t.LABEL_DEPTH] = 0;
-				region.ints[at + t.LABEL_STATE] = state;
+				target.floats[at + t.LABEL_X] = (x / W) * 2 - 1;
+				target.floats[at + t.LABEL_Y] = 1 - (y / H) * 2;
+				target.floats[at + t.LABEL_DEPTH] = 0;
+				target.ints[at + t.LABEL_STATE] = state;
 				screenCount++;
 			}
 		}
-		kit.setParityCount(region, parity, screenCount);
-		kit.setParityCount3d(region, parity, threeDCount);
-		const camera = region.parityCameras[parity];
+		kit.setParityCount(target, parity, screenCount);
+		kit.setParityCount3d(target, parity, threeDCount);
+		const camera = target.parityCameras[parity];
 		camera.fill(0);
 		camera[0] = 1;
 		camera[4] = 1;
@@ -147,7 +155,11 @@
 		camera[t.CAMERA_CENTER_Y] = 0;
 		camera[t.CAMERA_SHIFT_X] = 0;
 		camera[t.CAMERA_SHIFT_Y] = 0;
-		kit.presentLabels(region, frame);
+		kit.presentLabels(target, frame);
+	}
+
+	function writeFrame(frame, count, all3D, step) {
+		writeFrameTo(region, frame, count, all3D, step);
 	}
 
 	function nextFrame() {
@@ -169,7 +181,9 @@
 			else if ((i & 1) === 0) slots.set('bench' + i, 0, i >> 1, 1);
 			else slots.set('bench' + i, 1, i >> 1, 1);
 		}
-		seq += 1;
+		writeFrameTo(noopRegions[0], 1, count, currentAll3D, seq);
+		writeFrameTo(noopRegions[1], 2, count, currentAll3D, seq + 1);
+		seq += 2;
 	}
 
 	function toBase64(bytes) {
@@ -282,16 +296,24 @@
 		const sentBefore = sentCount;
 		resetSamples();
 		let totalMs = 0;
+		let frame = frameCounter;
+		let regionIndex = 0;
+		let mark = now();
 		for (let i = 0; i < iterations; i++) {
-			const frame = nextFrame();
-			writeFrame(frame, currentCount, currentAll3D, seq++);
-			const start = now();
+			const selected = noopRegions[regionIndex];
+			regionIndex ^= 1;
+			activeNoopRegion = selected;
+			frame++;
+			selected.ints[1] = frame;
 			presenter.update();
 			const end = now();
-			const delta = end - start;
+			const delta = end - mark;
+			mark = end;
 			totalMs += delta;
 			recordSampleMs(delta);
 		}
+		frameCounter = frame;
+		activeNoopRegion = null;
 		const spread = sampleSpread();
 		const sentDelta = sentCount - sentBefore;
 		sinkMode = 'service';
@@ -316,11 +338,12 @@
 		if (!hostSendBuffer) throw new Error('no snapshot buffer for validation');
 		resetSamples();
 		let totalMs = 0;
+		let mark = now();
 		for (let i = 0; i < iterations; i++) {
-			const start = now();
 			kit.validateLabelSnapshot(hostSendBuffer);
 			const end = now();
-			const delta = end - start;
+			const delta = end - mark;
+			mark = end;
 			totalMs += delta;
 			recordSampleMs(delta);
 		}
@@ -345,11 +368,12 @@
 		const before = host.ui.stats();
 		resetSamples();
 		let totalMs = 0;
+		let mark = now();
 		for (let i = 0; i < iterations; i++) {
-			const start = now();
 			host.ui.sendLabelFrame(hostSendBuffer);
 			const end = now();
-			const delta = end - start;
+			const delta = end - mark;
+			mark = end;
 			totalMs += delta;
 			recordSampleMs(delta);
 		}
@@ -423,17 +447,25 @@
 		const hostBefore = host.ui.stats();
 		resetSamples();
 		let totalMs = 0;
+		let frame = frameCounter;
+		let regionIndex = 0;
+		let mark = now();
 		for (let i = 0; i < frames; i++) {
-			const frame = nextFrame();
-			writeFrame(frame, currentCount, all3D === undefined ? currentAll3D : all3D === true, seq++);
-			const start = now();
+			const selected = noopRegions[regionIndex];
+			regionIndex ^= 1;
+			activeNoopRegion = selected;
+			frame++;
+			selected.ints[1] = frame;
 			const sent = presenter.update();
 			const end = now();
 			if (!sent) throw new Error('the presenter sent no snapshot for coalescing');
-			const delta = end - start;
+			const delta = end - mark;
+			mark = end;
 			totalMs += delta;
 			recordSampleMs(delta);
 		}
+		frameCounter = frame;
+		activeNoopRegion = null;
 		const spread = sampleSpread();
 		const presenterAfter = presenter.stats();
 		const hostAfter = host.ui.stats();
