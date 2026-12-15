@@ -323,7 +323,7 @@ export async function startDemo({
 				}
 				// A later residency group's textures reach the GPU after the first frame. The bar under
 				// the title and the overlay both count them.
-				if (laterTextures.note(stage, progress)) {
+				if (laterTextures.note(progress)) {
 					const share = laterTextures.share();
 					showTitleBar('demo-detail', share);
 					if (share !== undefined) loader.laterTextures(share);
@@ -784,7 +784,13 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 					key: 'textures',
 					text: stage === 'texture-decode' ? 'Decoding textures' : 'Uploading textures',
 					detail: total > 0 ? `${done} of ${total}` : undefined,
-					value: total > 0 ? done / total : undefined,
+					// The upload's share of done work follows the texel bytes through the full chains.
+					value:
+						stage === 'texture-upload' && progress?.fraction !== undefined
+							? progress.fraction
+							: total > 0
+								? done / total
+								: undefined,
 				});
 				return;
 			}

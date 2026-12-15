@@ -443,7 +443,7 @@ A download that fails counts as finished too, so a loading bar reaches its end. 
 
 `onProgress` counts every download that a loading call makes. That covers images, KTX2 files, environments, color grading tables, cube maps, glTF files and the files a model names. It also covers a baked light metadata file and each of its parts, JSON files, binary files, the `preload` list and the download list. A host that shows a byte bar therefore counts the whole load, not one kind of file.
 
-`onProgress` counts downloads, not decodes. The engine also reports a setup's texture decodes and uploads through `createEngine`'s `onProgress`, as `texture-decode` and `texture-upload` with counts in textures. A page that shows "Decoding textures 37 of 69" needs no counter of its own.
+`onProgress` counts downloads, not decodes. The engine also reports the start's texture decodes and uploads through `createEngine`'s `onProgress`, as `texture-decode` and `texture-upload` with counts in textures and each group's `fraction` of done work. A page that shows "Decoding textures 37 of 69" needs no counter of its own.
 
 Each texture report gives its residency group, and a later group also reports after the setup ([Residency groups](engine.md#residency-groups)). The same counts arrive during a scene swap through `engine.swapScene`'s `onProgress`.
 

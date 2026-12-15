@@ -85,6 +85,7 @@ import {
 	RESIDENT_WAIT,
 	type TextureProgressCurrent,
 	type TextureProgressFigures,
+	type TextureWaitReason,
 } from '../shared/texture-progress';
 import { type GpuPath, pathOfTier } from '../shared/tier';
 import {
@@ -169,6 +170,7 @@ import {
 	takeWhenFree,
 } from './ownership';
 import { PermutationRecording } from './permutation-recording';
+import { PipelineProgress } from './pipeline-progress';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
@@ -459,14 +461,24 @@ export interface EngineOptions {
 	 * stage's figures while it has some: the bytes of a download, measured against the length that
 	 * the server announced, and for `first-frame` the GPU pipelines that the first frame built.
 	 *
-	 * While the sketch's setup loads textures, `texture-decode` reports how many of its loads have
-	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
-	 * textures. They report as their loads progress, so a decode can come before `sketch`, and an
-	 * upload can come after it, because uploads finish over the frames that follow the setup. Their
-	 * totals grow as the sketch starts more loads, and a load that fails still counts as done. A
-	 * texture stage also gives its speed and estimate, the upload stage's texel bytes, and the
-	 * texture that it waits for. A stage that makes no progress for 30 seconds marks that wait as
-	 * stalled, and names the texture.
+	 * While the start loads textures, each residency group reports two stages that count
+	 * textures. `texture-decode` reports how many of the group's texture loads have decoded or
+	 * failed, and `texture-upload` how many first maps the GPU holds, both out of the textures that
+	 * the group's loads started. A decode can come before `sketch`, and an upload after it, because
+	 * uploads finish over the frames that follow the setup. A total grows only when a load starts or
+	 * a model names its images, and a load that fails still counts as done. The first view's group
+	 * counts the loads that start until `engine.texturesResident` resolves, and a later group counts
+	 * its loads at any time.
+	 *
+	 * A texture stage also gives its speed and estimate, the upload stage's texel bytes, the group's
+	 * `fraction` of done work, and the item that it waits for with the reason. The fraction never
+	 * falls, follows texel bytes through each full chain, and is 1 only once the group has settled.
+	 * A group reports once a second while any of its work remains. A stage that makes no progress
+	 * for 30 seconds marks its wait as stalled, unless the item waits by design for its turn or for
+	 * the first frame.
+	 *
+	 * `pipelines` reports, from `core` until the scene has settled, how many of the pipelines that
+	 * started to build are built: the setup's warm-up and the first frame build most of them.
 	 */
 	onProgress?: (stage: StartupStage, progress?: StartupProgress) => void;
 	/**
@@ -584,6 +596,7 @@ export type StartupStage =
 	| 'sketch'
 	| 'texture-decode'
 	| 'texture-upload'
+	| 'pipelines'
 	| 'first-frame';
 
 /**
@@ -600,8 +613,9 @@ export interface StartupProgress {
 	 */
 	total: number;
 	/**
-	 * What `done` and `total` count. `first-frame` counts the pipelines that the first frame built,
-	 * as `load.firstFramePipelines` gives them, with `done` equal to `total`.
+	 * What `done` and `total` count. `pipelines` counts the pipelines that are built out of those
+	 * that started to build. `first-frame` counts the pipelines that the first frame built, as
+	 * `load.firstFramePipelines` gives them, with `done` equal to `total`.
 	 */
 	unit: 'bytes' | 'textures' | 'pipelines';
 	/**
@@ -615,13 +629,27 @@ export interface StartupProgress {
 	 */
 	etaSeconds?: number;
 	/**
-	 * Texel bytes that the GPU holds now, for `texture-upload`. The total holds the full decoded
-	 * bytes, so dropped levels and destroyed textures leave this below it. Absent on other stages.
+	 * The texel bytes that the upload stage has put on the GPU, for `texture-upload`: a texture's
+	 * full-level bytes once its full chain is up, or once it was destroyed, and its reduced chain's
+	 * bytes while a reduced first map waits for its full chain. It reaches the total once the group
+	 * has settled. Absent on other stages.
 	 */
 	texelBytesDone?: number;
 	/** The full-level texel bytes of the textures that decoded so far, for `texture-upload`. */
 	texelBytesTotal?: number;
-	/** The texture that a texture stage waits for now. Absent when the stage waits for none. */
+	/**
+	 * The share of the residency group's texture work that is done, from 0 to 1, for the texture
+	 * stages. Each texture weighs its texel bytes, and a texture that has not decoded or a load that
+	 * runs weighs the mean of those that decoded. It never falls while the group loads, and it is 1
+	 * only once no load of the group runs and every texture of it holds its full chain. A bar that
+	 * follows it never reaches its end while a texture uploads or a load waits. Absent on other
+	 * stages.
+	 */
+	fraction?: number;
+	/**
+	 * The item that a texture stage waits for now, with the reason. Absent when the stage waits for
+	 * none.
+	 */
 	current?: TextureProgressCurrent;
 	/**
 	 * The residency group whose textures a texture stage counts: `'first-view'` for the textures
@@ -631,7 +659,7 @@ export interface StartupProgress {
 	group?: string;
 }
 
-export type { TextureProgressCurrent };
+export type { TextureProgressCurrent, TextureWaitReason };
 
 /**
  * A stage of a scene swap, as `engine.swapScene`'s `onProgress` reports it. `prepare` loads the new
@@ -1681,6 +1709,7 @@ export class EngineWorker {
 								etaSeconds: reply.etaSeconds,
 								texelBytesDone: reply.texelBytesDone,
 								texelBytesTotal: reply.texelBytesTotal,
+								fraction: reply.fraction,
 								current: reply.current,
 							},
 							reply.group,
@@ -2770,6 +2799,16 @@ async function startEngine(
 	 */
 	const textureWatch = new TextureLoadWatch();
 	textureWatch.begin();
+	/** Reports the start's pipeline builds, for a page that follows the start's progress. */
+	let pipelineProgress: PipelineProgress | undefined;
+	/** Starts to report the pipeline builds once the core has loaded, except in hold mode. */
+	const startPipelines = () => {
+		if (!options.onProgress || hold !== undefined) return;
+		pipelineProgress = new PipelineProgress(slots, (done, total) =>
+			onProgress('pipelines', { done, total, unit: 'pipelines' }),
+		);
+		pipelineProgress.start();
+	};
 	/** The metrics' header, where the thread that draws writes when the GPU finished the first frame. */
 	let header: MetricsReader | undefined;
 	/** True once the GPU has finished the first frame. */
@@ -2819,6 +2858,7 @@ async function startEngine(
 		sceneSettled.stopped(failure);
 		residentGroups.stopped(failure);
 		textureWatch.destroy();
+		pipelineProgress?.stop();
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
@@ -2940,7 +2980,7 @@ async function startEngine(
 		assetProgress: (phase, done, total, figures, group) => {
 			const stage = phase === 'decode' ? 'texture-decode' : 'texture-upload';
 			const progress: StartupProgress = { done, total, unit: 'textures', ...figures, group };
-			textureWatch.report(figures?.current);
+			textureWatch.report(group ?? 'first-view', figures?.fraction, figures?.current);
 			if (swapProgress) swapProgress(stage, progress);
 			else onProgress(stage, progress);
 		},
@@ -2963,6 +3003,7 @@ async function startEngine(
 		},
 		settled: () => {
 			marks.mark('settled', performance.now());
+			pipelineProgress?.finish();
 			sceneSettled.reached();
 		},
 		textureStall: (error) => {
@@ -3738,6 +3779,7 @@ async function startEngine(
 		coreMemory = core.memory;
 		memoryKey = core.memoryKey;
 		onProgress('core');
+		startPipelines();
 		wasmMemory = core.memory;
 		const capabilities: EngineCapabilities = {
 			tier,
@@ -4332,9 +4374,16 @@ async function startEngine(
 			worker.send({ type: 'swap', id, url, data });
 			await settled;
 		};
-		/** Runs swaps one at a time, so a second call waits for the first. */
+		/**
+		 * Runs swaps one at a time, so a second call waits for the first. A swap that fails loads
+		 * nothing more, so it ends the texture watch that it armed.
+		 */
 		const swapScene = (swap: SceneSwapOptions): Promise<void> => {
-			const run = () => runSwap(swap);
+			const run = () =>
+				runSwap(swap).catch((error: unknown) => {
+					textureWatch.resident();
+					throw error;
+				});
 			const next = swapChain.then(run, run);
 			swapChain = next.then(
 				() => {},

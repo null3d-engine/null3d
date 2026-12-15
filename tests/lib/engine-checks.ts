@@ -203,11 +203,11 @@ const MIN_FRAME_SHARE = 0.5;
 const REFRESH_HZ_RANGE = [20, 500] as const;
 /**
  * The stages that a start reports besides its own four: a texture load's decode and upload, with the
- * counts of the textures that decoded and reached the GPU, and the memory wait that a browser's
- * refusal of the engine's memory adds before the core. They come among the start's own stages, not at
- * a place of their own.
+ * counts of the textures that decoded and reached the GPU, the pipeline builds after the core, and
+ * the memory wait that a browser's refusal of the engine's memory adds before the core. They come
+ * among the start's own stages, not at a place of their own.
  */
-const OPTIONAL_STAGES = new Set(['texture-decode', 'texture-upload', 'memory-wait']);
+const OPTIONAL_STAGES = new Set(['texture-decode', 'texture-upload', 'pipelines', 'memory-wait']);
 /**
  * A clean stop takes milliseconds. A stop that takes longer ran into the engine's time limit, which
  * means a job worker never left the job system and was stopped inside its wait.
@@ -322,9 +322,10 @@ export function engineProblems(
 		problems.push('the time the GPU finished the first frame is missing');
 	if (!(stats.load.probeMs > 0 && stats.load.coreMs > 0))
 		problems.push('the probe or core load time is missing');
-	// The texture and memory-wait stages report while a load decodes or the browser refuses memory,
-	// so they sit among the start's own stages: the texture stages after the core, and the memory
-	// wait before it. The upload stage can come after the start resolves.
+	// The texture, pipeline and memory-wait stages report while a load decodes, a pipeline builds or
+	// the browser refuses memory, so they sit among the start's own stages: the texture and pipeline
+	// stages after the core, and the memory wait before it. The upload and pipeline stages can come
+	// after the start resolves.
 	const startStages = result.stages.filter((stage) => !OPTIONAL_STAGES.has(stage));
 	const at = (stage: string) => result.stages.indexOf(stage);
 	const core = at('core');
@@ -332,7 +333,8 @@ export function engineProblems(
 		core >= 0 &&
 		((at('memory-wait') >= 0 && at('memory-wait') > core) ||
 			(at('texture-decode') >= 0 && at('texture-decode') < core) ||
-			(at('texture-upload') >= 0 && at('texture-upload') < core));
+			(at('texture-upload') >= 0 && at('texture-upload') < core) ||
+			(at('pipelines') >= 0 && at('pipelines') < core));
 	if (startStages.join(',') !== 'core-download,core,sketch,first-frame' || misplaced)
 		problems.push(`the start reported the stages ${result.stages.join(', ')}`);
 	if (result.messages.join(',') !== 'setup,count')

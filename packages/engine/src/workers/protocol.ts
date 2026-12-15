@@ -298,8 +298,8 @@ export type WorkerReply =
 	/**
 	 * How many of a residency group's texture loads finished decoding or failed, or have reached
 	 * the GPU, out of the loads that started. The counts move as loads start and finish, coalesced
-	 * to a few messages a second. The other figures give the stage's speed, estimate, texel bytes
-	 * and the texture it waits for.
+	 * to a few messages a second. The other figures give the stage's speed, estimate, texel bytes,
+	 * the group's share of done work, and the item it waits for.
 	 */
 	| {
 			type: 'asset-progress';
@@ -311,6 +311,7 @@ export type WorkerReply =
 			etaSeconds?: number;
 			texelBytesDone?: number;
 			texelBytesTotal?: number;
+			fraction?: number;
 			current?: TextureProgressCurrent;
 	  }
 	/**
