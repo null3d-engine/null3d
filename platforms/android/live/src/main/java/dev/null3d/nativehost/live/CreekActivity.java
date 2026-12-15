@@ -35,7 +35,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * invalid WebGPU call and requires a validation error count above zero. With the load_probe extra
  * it records frame intervals and an engine measurement during engine start and scene loading. With
  * the inline_workers extra it sets the test-only native switch that runs helper workers on the main
- * event loop thread. With the steady_probe extra it measures a fixed window after the scene settles.
+ * event loop thread. With the ts_replay extra it keeps the TypeScript replay instead of the native
+ * replay for parity runs. With the steady_probe extra it measures a fixed window after the scene
+ * settles.
  */
 public final class CreekActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCreek";
@@ -63,6 +65,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean invalidCallControl;
     private boolean loadProbe;
     private boolean inlineWorkers;
+    private boolean tsReplay;
     private boolean steadyProbe;
     private final Runnable startLive = this::startPendingLive;
 
@@ -74,6 +77,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         invalidCallControl = captureMode && getIntent().getBooleanExtra("invalid_call", false);
         loadProbe = getIntent().getBooleanExtra("load_probe", false);
         inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
+        tsReplay = getIntent().getBooleanExtra("ts_replay", false);
         steadyProbe = getIntent().getBooleanExtra("steady_probe", false);
         view = new SurfaceView(this);
         view.getHolder().setFormat(PixelFormat.RGBA_8888);
@@ -319,6 +323,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + " };";
             }
             if (inlineWorkers) setup += "\nglobalThis.__null3dTestInlineWorkers = true;";
+            if (tsReplay) setup += "\nglobalThis.__null3dGpuReplay = 'ts';";
+            Log.i(TAG, "NULL3D_CREEK_REPLAY " + (tsReplay ? "ts" : "native"));
             if (steadyProbe) {
                 setup +=
                         "\nglobalThis.__null3dSteadyProbe = { enabled: true, inlineWorkers: "
