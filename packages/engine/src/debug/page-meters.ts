@@ -20,6 +20,14 @@
 // for each holder but the first. A thread holds it when its figure is at least the shared memory's
 // size, since no thread's own heap comes near the engine's memory.
 
+import {
+	type HostMemoryMeasure,
+	type HostMemoryMeasurement,
+	heapMemoryBytes,
+	memoryMeasure,
+	observePerformance,
+	performanceObserverSupported,
+} from '../host/services/performance';
 import { clearTimeout, now as hostNow, setTimeout } from '../host/services/timers';
 import { measureWithEveryThread } from '../shared/page-measurement';
 import type { StatsMainThread } from './stats-text';
@@ -96,12 +104,12 @@ const browser = {
  * The request in flight, or a new one, or undefined once the page has stopped asking. The first
  * request starts the wait for the browser's first answer.
  */
-function requestMeasurement(measure: MeasureMemory): Promise<MemoryMeasurement> | undefined {
+function requestMeasurement(measure: HostMemoryMeasure): Promise<MemoryMeasurement> | undefined {
 	if (browser.silent) return undefined;
 	if (browser.pending) return browser.pending;
 	// Some builds of Chromium, such as its headless shell, throw at once in place of a rejection,
 	// which the call turns into one. Every engine's job workers run the measurement as it waits.
-	const pending = measureWithEveryThread(() => measure.call(performance));
+	const pending = measureWithEveryThread(() => measure());
 	browser.pending = pending;
 	const limit = browser.answered
 		? undefined
@@ -236,9 +244,8 @@ export class PageMemorySampler {
 }
 
 /** The browser's measurement of the page's memory, where it offers one. */
-function measureOf(): MeasureMemory | undefined {
-	return (performance as { measureUserAgentSpecificMemory?: MeasureMemory })
-		.measureUserAgentSpecificMemory;
+function measureOf(): HostMemoryMeasure | undefined {
+	return memoryMeasure();
 }
 
 /**
@@ -248,12 +255,7 @@ function measureOf(): MeasureMemory | undefined {
  * @category api/stats
  */
 export function pageHeapBytes(): number | null {
-	const memory = (performance as { memory?: { usedJSHeapSize: number } }).memory;
-	return memory ? memory.usedJSHeapSize : null;
-}
-
-interface EventTimingEntry extends PerformanceEntry {
-	processingStart: number;
+	return heapMemoryBytes() ?? null;
 }
 
 /**
@@ -264,7 +266,7 @@ interface EventTimingEntry extends PerformanceEntry {
  * @category api/stats
  */
 export class MainThreadWindow {
-	private readonly observers: PerformanceObserver[] = [];
+	private readonly stops: (() => void)[] = [];
 	private readonly supported: boolean;
 	private start = hostNow();
 	private longTasks = 0;
@@ -273,24 +275,30 @@ export class MainThreadWindow {
 
 	/** Starts watching. */
 	constructor() {
-		const types = globalThis.PerformanceObserver?.supportedEntryTypes ?? [];
-		this.supported = types.includes('longtask');
+		this.supported = performanceObserverSupported(['longtask']);
 		if (!this.supported) return;
-		const longTasks = new PerformanceObserver((list) => {
-			for (const entry of list.getEntries()) {
-				this.longTasks++;
-				this.longestTask = Math.max(this.longestTask, entry.duration);
-			}
-		});
-		longTasks.observe({ type: 'longtask' });
-		this.observers.push(longTasks);
-		if (!types.includes('event')) return;
-		const events = new PerformanceObserver((list) => {
-			for (const entry of list.getEntries() as EventTimingEntry[])
-				this.delay = Math.max(this.delay, entry.processingStart - entry.startTime);
-		});
-		events.observe({ type: 'event', durationThreshold: 16 } as PerformanceObserverInit);
-		this.observers.push(events);
+		this.stops.push(
+			observePerformance('longtask', (entries) => {
+				for (const entry of entries) {
+					this.longTasks++;
+					this.longestTask = Math.max(this.longestTask, entry.duration);
+				}
+			}),
+		);
+		if (!performanceObserverSupported(['event'])) return;
+		this.stops.push(
+			observePerformance(
+				'event',
+				(entries) => {
+					for (const entry of entries)
+						this.delay = Math.max(
+							this.delay,
+							(entry.processingStart ?? entry.startTime) - entry.startTime,
+						);
+				},
+				16,
+			),
+		);
 	}
 
 	/**
@@ -315,6 +323,6 @@ export class MainThreadWindow {
 
 	/** Stops watching. */
 	stop(): void {
-		for (const observer of this.observers) observer.disconnect();
+		for (const stop of this.stops.splice(0)) stop();
 	}
 }

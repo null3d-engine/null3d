@@ -4,6 +4,12 @@
 import { messageOf } from '../errors/message';
 import { CORE_NOT_COUNTED } from '../generated/core';
 import { PASS_ROLE_NAMES, PASS_ROLE_PLACE_SHIFT, PASS_ROLE_PLACES } from '../generated/gpu';
+import {
+	type HostMemoryMeasurement,
+	heapMemoryBytes,
+	memoryMeasure,
+	resourceEntries,
+} from '../host/services/performance';
 import { now as hostNow, timeOrigin as hostTimeOrigin, setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
 import { commonStep, stepMs } from '../shared/gpu-clock';
@@ -809,13 +815,6 @@ export function timerStep(ticksNs: readonly number[] | undefined): number | null
 	return ticksNs ? stepMs(commonStep(ticksNs)) : null;
 }
 
-interface MemoryMeasurement {
-	bytes: number;
-	breakdown: { bytes: number; attribution: { url?: string; scope?: string }[] }[];
-}
-
-type MeasureMemory = () => Promise<MemoryMeasurement>;
-
 /** Time from one heap sample's arrival to the request for the next. */
 const HEAP_SAMPLE_GAP_MS = 5000;
 
@@ -828,14 +827,13 @@ const HEAP_SAMPLE_GAP_MS = 5000;
  */
 export class HeapSampler {
 	private readonly samples: MemoryStats['jsHeapSamples'] = [];
-	private last: MemoryMeasurement | undefined;
+	private last: HostMemoryMeasurement | undefined;
 	private running = false;
 	private supported = false;
 	private failure: string | null = null;
 
 	start(): void {
-		const measure = (performance as { measureUserAgentSpecificMemory?: MeasureMemory })
-			.measureUserAgentSpecificMemory;
+		const measure = memoryMeasure();
 		// The browser offers the measurement only on a cross-origin isolated page.
 		if (!measure) return;
 		this.supported = true;
@@ -843,7 +841,7 @@ export class HeapSampler {
 		const started = hostNow();
 		const sample = async () => {
 			while (this.running) {
-				const result = await measureWithEveryThread(() => measure.call(performance));
+				const result = await measureWithEveryThread(() => measure());
 				if (!this.running) return;
 				this.last = result;
 				this.samples.push({ atSeconds: (hostNow() - started) / 1000, bytes: result.bytes });
@@ -885,16 +883,14 @@ export class HeapSampler {
 
 /** The page's own heap, in browsers that report it (Chrome). */
 function pageHeap(): MemoryStats['jsHeap'] {
-	const memory = (performance as { memory?: { usedJSHeapSize: number } }).memory;
-	return memory
-		? { bytes: memory.usedJSHeapSize, byScope: { Window: memory.usedJSHeapSize } }
-		: null;
+	const bytes = heapMemoryBytes();
+	return bytes === undefined ? null : { bytes, byScope: { Window: bytes } };
 }
 
 /** Bytes of WebAssembly the page downloaded, from the browser's resource timing entries. */
 export function wasmDownloadBytes(): number | null {
 	let bytes = 0;
-	for (const entry of performance.getEntriesByType('resource') as PerformanceResourceTiming[]) {
+	for (const entry of resourceEntries()) {
 		if (hostUrl(entry.name).pathname.endsWith('.wasm')) bytes += entry.encodedBodySize;
 	}
 	return bytes > 0 ? bytes : null;
