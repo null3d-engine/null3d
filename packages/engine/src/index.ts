@@ -520,4 +520,4 @@ export type {
 } from './sketch/quality';
 export type { LabelOptions, LabelTransform, Ui } from './sketch/ui';
 export type { WorkerProbe } from './workers/probe-worker';
-export type { TaskModule, TaskResult, TaskStage } from './workers/tasks';
+export type { TaskHost, TaskModule, TaskResult, TaskStage } from './workers/tasks';

@@ -118,7 +118,10 @@ function compare(
 	const expected = runSelection(reference);
 	const numbers = new Float64Array([budget, eye[0], eye[1], eye[2]]);
 	const input: SelectInput = selectInput({ id, version, chunks, numbers, view });
-	const answer = run(input, () => module).output;
+	const answer = run(input, () => module, {
+		createInstance: (m: WebAssembly.Module, imports?: WebAssembly.Imports) =>
+			new WebAssembly.Instance(m, imports),
+	}).output;
 	if (shared) {
 		// The module writes the counts into the caller's buffer, and answers no copy.
 		expect(answer).toEqual([expected]);
@@ -152,14 +155,24 @@ describe.skipIf(!built)('the built module against the TypeScript reference', () 
 			asked++;
 			return module;
 		};
-		expect(run(['start'], modules).output).toEqual([0]);
+		expect(
+			run(['start'], modules, {
+				createInstance: (m: WebAssembly.Module, imports?: WebAssembly.Imports) =>
+					new WebAssembly.Instance(m, imports),
+			}).output,
+		).toEqual([0]);
 		expect(asked).toBe(1);
 		const view = buffer(8, 25_000, 2);
 		view[BUDGET] = 50_000;
 		const expected = runSelection(new Float32Array(view));
 		const numbers = new Float64Array([50_000, 0, 0, 0]);
 		const input = selectInput({ id: 40, version: 0, chunks: 8, numbers, view });
-		expect(run(input, modules).output[ANSWER_TOTAL]).toBe(expected);
+		expect(
+			run(input, modules, {
+				createInstance: (m: WebAssembly.Module, imports?: WebAssembly.Imports) =>
+					new WebAssembly.Instance(m, imports),
+			}).output[ANSWER_TOTAL],
+		).toBe(expected);
 		expect(asked).toBe(1);
 	});
 
@@ -207,7 +220,12 @@ describe.skipIf(!built)('the built module against the TypeScript reference', () 
 		compare(module, buffer(3, 1000, 8, true), 3, 400, [0, 0, 0], 70, true, 1);
 		compare(module, buffer(5, 1000, 9, true), 5, 400, [0, 0, 0], 70, true, 2);
 		// A drop frees that selector's arrays, and a later cloud takes them for its own.
-		expect(run(['drop', 70], () => module).output).toEqual([0]);
+		expect(
+			run(['drop', 70], () => module, {
+				createInstance: (m: WebAssembly.Module, imports?: WebAssembly.Imports) =>
+					new WebAssembly.Instance(m, imports),
+			}).output,
+		).toEqual([0]);
 		compare(module, buffer(3, 1000, 10, true), 3, 400, [0, 0, 0], 71, true, 3);
 	});
 });

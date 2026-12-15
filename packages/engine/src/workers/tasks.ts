@@ -6,6 +6,7 @@
 // task comes by the address of its module.
 
 import { now } from '../host/services/timers';
+import { createInstance } from '../host/services/wasm';
 import { resolveWorkerModule } from '../host/services/worker-wasm';
 import { TaskLoadError } from '../shared/task-load-error';
 import { moduleKey, TASK_WAKE } from '../shared/task-modules';
@@ -53,12 +54,36 @@ export type TaskAnswer =
  *
  * @category api/tasks
  */
+/**
+ * The WebAssembly helpers that the task worker gives a task, so a task script needs no engine
+ * import of its own.
+ *
+ * @category api/tasks
+ */
+export interface TaskHost {
+	/** Makes an instance of a compiled module synchronously. */
+	createInstance(
+		module: WebAssembly.Module,
+		imports?: Record<string, Record<string, unknown>>,
+	): WebAssembly.Instance;
+}
+
+/**
+ * A task's module, which the worker imports at the address that the task names. The module keeps
+ * its state between tasks, and the engine imports it once in each worker that runs the task.
+ *
+ * @category api/tasks
+ */
 export interface TaskModule {
 	/**
-	 * Runs the task on `input`, with the compiled modules the loader sent by name. Throws a
-	 * `TaskLoadError` when its code or WebAssembly cannot start.
+	 * Runs the task on `input`, with the compiled modules the loader sent by name and the worker's
+	 * WebAssembly helpers. Throws a `TaskLoadError` when its code or WebAssembly cannot start.
 	 */
-	run(input: unknown, wasm: (name: string) => WebAssembly.Module): TaskResult | Promise<TaskResult>;
+	run(
+		input: unknown,
+		wasm: (name: string) => WebAssembly.Module,
+		host: TaskHost,
+	): TaskResult | Promise<TaskResult>;
 }
 
 /**
@@ -100,6 +125,7 @@ export interface TaskServer {
  * until it has run every task that it was called for.
  */
 export function serveTasks(source: TaskSource, finished: () => void = () => {}): TaskServer {
+	const taskHost: TaskHost = { createInstance };
 	const modules = new Map<string, WebAssembly.Module>();
 	const loaded = new Map<string, Promise<TaskModule>>();
 	let waiters: (() => void)[] = [];
@@ -147,7 +173,7 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 			const task = await load(request[1], script);
 			stage = 'run';
 			const started = now();
-			const { output, transfer = [] } = await task.run(request[2], wasmOf(script));
+			const { output, transfer = [] } = await task.run(request[2], wasmOf(script), taskHost);
 			source.postMessage([id, output, now() - started], transfer);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
