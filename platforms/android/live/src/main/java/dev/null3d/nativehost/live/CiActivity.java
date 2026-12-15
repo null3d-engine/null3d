@@ -86,6 +86,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
 
     private void handleResume() {
         boolean pausedHere = false;
+        final SceneSurfaceView.ResumeAction action;
         synchronized (hostLock) {
             activityPaused = false;
             if (!destroyed) {
@@ -110,14 +111,14 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                     pausedHere = true;
                 }
             }
-        }
-        if (view != null) {
-            final SceneSurfaceView.ResumeAction action =
+            action =
                     SceneSurfaceView.resumeAction(
                             destroyed,
                             host != null,
                             surface != null && surface.isValid(),
                             pausedHere);
+        }
+        if (view != null) {
             if (action == SceneSurfaceView.ResumeAction.SHOW) view.onActivityResumed();
             else if (action == SceneSurfaceView.ResumeAction.PAUSE) view.onActivityPaused();
         }
