@@ -5,11 +5,11 @@
 // over chunks runs in TypeScript in a frame.
 //
 // The worker keeps the chunk table and the scratch between calls, so a call copies only the few
-// numbers that changed and the counts. The module imports only the engine's WebAssembly helper.
+// numbers that changed and the counts. The module uses the WebAssembly instance directly so the built task
+// script carries no imports.
 //
 // The buffer holds a header of `HEADER` floats, then `STRIDE` floats for each chunk, then one float
 // for each chunk's chosen count.
-import { createInstance } from '@null3d/engine/host/services/wasm';
 
 /** The floats before the chunks: the count, the budget, the camera, and the answer's total. */
 export const HEADER = 8;
@@ -193,10 +193,18 @@ function loadError(message: string): Error {
 	return error;
 }
 
+/** The WebAssembly helper that the task worker passes to a task. */
+interface TaskHost {
+	createInstance(
+		module: WebAssembly.Module,
+		imports?: Record<string, Record<string, unknown>>,
+	): WebAssembly.Instance;
+}
+
 /** Starts the module on its first task in this worker, or fails the task at the load stage. */
-function start(module: WebAssembly.Module): SplatWasm {
+function start(module: WebAssembly.Module, host: TaskHost): SplatWasm {
 	try {
-		wasm = createInstance(module).exports as unknown as SplatWasm;
+		wasm = host.createInstance(module).exports as unknown as SplatWasm;
 	} catch (e) {
 		throw loadError(`the splat selector could not start: ${(e as Error).message}`);
 	}
@@ -307,6 +315,7 @@ function select(module: SplatWasm, state: SelectState, input: SelectInput): Sele
 export function run(
 	input: unknown,
 	modules: (name: string) => WebAssembly.Module,
+	host: TaskHost,
 ): { output: SelectAnswer } {
 	const request = input as SelectInput | DropInput | StartInput;
 	if (request[INPUT_OP] === 'drop') {
@@ -318,7 +327,7 @@ export function run(
 		}
 		return { output: [0] };
 	}
-	const module = wasm ?? start(modules('splats'));
+	const module = wasm ?? start(modules('splats'), host);
 	if (request[INPUT_OP] === 'start') return { output: [0] };
 	const state = stateFor(request);
 	return { output: select(module, state, request) };

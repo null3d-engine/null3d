@@ -3,9 +3,8 @@
 // memory, calls its exports, and copies the result back. The worker keeps each terrain's static
 // arrays between calls, so only the changing numbers and the result cross a call.
 //
-// The module imports only the engine's WebAssembly helper. An input holds only a string, typed
+// The task worker supplies the WebAssembly helper, so the built task script carries no imports. An input holds only a string, typed
 // arrays and arrays, so it crosses to the worker as it is.
-import { createInstance } from '@null3d/engine/host/services/wasm';
 
 /** The module's exports, as the build writes them. */
 interface TerrainWasm {
@@ -224,10 +223,18 @@ function loadError(message: string): Error {
 	return error;
 }
 
+/** The WebAssembly helper that the task worker passes to a task. */
+interface TaskHost {
+	createInstance(
+		module: WebAssembly.Module,
+		imports?: Record<string, Record<string, unknown>>,
+	): WebAssembly.Instance;
+}
+
 /** Starts the module on its first task in this worker, or fails the task at the load stage. */
-function start(module: WebAssembly.Module): TerrainWasm {
+function start(module: WebAssembly.Module, host: TaskHost): TerrainWasm {
 	try {
-		wasm = createInstance(module).exports as unknown as TerrainWasm;
+		wasm = host.createInstance(module).exports as unknown as TerrainWasm;
 	} catch (e) {
 		throw loadError(`the terrain builder could not start: ${(e as Error).message}`);
 	}
@@ -401,6 +408,7 @@ function buildBlocks(
 export function run(
 	input: unknown,
 	modules: (name: string) => WebAssembly.Module,
+	host: TaskHost,
 ): { output: TerrainAnswer } {
 	const request = input as TerrainInput;
 	const op = request[INPUT_OP];
@@ -408,7 +416,7 @@ export function run(
 		states.delete(request[INPUT_NUMBERS][ID] as number);
 		return { output: [0] };
 	}
-	const module = wasm ?? start(modules('terrain'));
+	const module = wasm ?? start(modules('terrain'), host);
 	const state = stateFor(request);
 	const answer =
 		op === 'select' ? selectLeaves(module, state, request) : buildBlocks(module, state, request);

@@ -3129,12 +3129,16 @@ export declare class TaskFailure extends Error {
 	readonly stage: 'stopped' | TaskStage;
 }
 
+export interface TaskHost {
+	createInstance(module: WebAssembly.Module, imports?: Record<string, Record<string, unknown>>): WebAssembly.Instance;
+}
+
 export declare class TaskLoadError extends Error {
 	name: string;
 }
 
 export interface TaskModule {
-	run(input: unknown, wasm: (name: string) => WebAssembly.Module): Promise<TaskResult> | TaskResult;
+	run(input: unknown, wasm: (name: string) => WebAssembly.Module, host: TaskHost): Promise<TaskResult> | TaskResult;
 }
 
 export interface TaskResult {

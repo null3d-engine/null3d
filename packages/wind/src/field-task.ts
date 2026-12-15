@@ -3,14 +3,12 @@
 // the worker, copies the request into it, and gives back three numbers for each place: the air's
 // velocity across the ground and its rise, which is zero.
 //
-// The module runs on its own in the worker: it imports the layout, the URL helper that the bundler
-// rewrites to a literal address, and the engine's WebAssembly helper. Its WebAssembly sits beside
-// the package's build, and the task names it.
+// The module runs on its own in the worker: the asset URL helper is rewritten at build time and
+// the task worker supplies the WebAssembly helper, so the emitted task script carries no imports.
+// Its WebAssembly sits beside the package's build, and the task names it.
 
 import type { Task } from '@null3d/engine';
 import { assetUrl } from '@null3d/engine/host/services/url';
-import { createInstance } from '@null3d/engine/host/services/wasm';
-import { COUNT, MAX_PLACES } from './field-layout';
 
 /**
  * The task that a page's ask runs. Its module is this one, which the build emits as the worker
@@ -27,6 +25,11 @@ export const FIELD_TASK: Task = {
 		},
 	],
 };
+
+// Mirrors the layout constants in field-layout.ts; a test keeps the two in step. Kept inline so
+// the emitted task script carries no imports.
+export const COUNT = 0;
+export const MAX_PLACES = 5_400;
 
 /** What the add-on's WebAssembly exports. */
 interface FieldExports {
@@ -61,10 +64,21 @@ interface FieldOutput {
 /** The module, started once in each worker that runs the task. */
 let started: { exports: FieldExports; floats: Float32Array } | undefined;
 
+/** The WebAssembly helper that the task worker passes to a task. */
+interface TaskHost {
+	createInstance(
+		module: WebAssembly.Module,
+		imports?: Record<string, Record<string, unknown>>,
+	): WebAssembly.Instance;
+}
+
 /** Starts the add-on's WebAssembly, or gives the one that this worker already started. */
-function start(module: WebAssembly.Module): { exports: FieldExports; floats: Float32Array } {
+function start(
+	module: WebAssembly.Module,
+	host: TaskHost,
+): { exports: FieldExports; floats: Float32Array } {
 	if (started) return started;
-	const instance = createInstance(module, {});
+	const instance = host.createInstance(module, {});
 	const exports = instance.exports as unknown as FieldExports;
 	started = { exports, floats: new Float32Array(exports.memory.buffer) };
 	return started;
@@ -74,10 +88,11 @@ function start(module: WebAssembly.Module): { exports: FieldExports; floats: Flo
 export function run(
 	input: unknown,
 	wasm: (name: string) => WebAssembly.Module,
+	host: TaskHost,
 ): FieldOutput | Promise<FieldOutput> {
 	const request = (input as FieldInput)[INPUT_REQUEST];
 	const answer = (input as FieldInput)[INPUT_ANSWER];
-	const field = start(wasm('field'));
+	const field = start(wasm('field'), host);
 	const { exports } = field;
 	// The module keeps its buffers and never grows its memory, so its view stays valid. A newer
 	// view answers anyway, so a module that grows is read rather than written past.

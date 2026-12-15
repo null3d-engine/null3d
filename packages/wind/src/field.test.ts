@@ -200,7 +200,10 @@ describe('the field in WebAssembly', () => {
 		const time = 1.25;
 		const { ring, slots } = ringOf(time, [[1, 2, 3]], undefined);
 		fillRequest(request, places, createReading(settings), ring, askNumbers(settings, time));
-		const result = run([request, answer], () => module);
+		const result = run([request, answer], () => module, {
+			createInstance: (m, imports) =>
+				new WebAssembly.Instance(m, imports as WebAssembly.Imports | undefined),
+		});
 		expect(result).toBeDefined();
 		if (!(result instanceof Promise)) {
 			expect(result.output).toBe(answer);
@@ -223,7 +226,14 @@ function deferringWorker(module: WebAssembly.Module): {
 			new Promise((resolve) => {
 				// The task reads `input` when the worker runs it, not when the page sends it, which is
 				// what a shared request buffer does.
-				queue.push(() => resolve(run(input, () => module)));
+				queue.push(() =>
+					resolve(
+						run(input, () => module, {
+							createInstance: (m, imports) =>
+								new WebAssembly.Instance(m, imports as WebAssembly.Imports | undefined),
+						}),
+					),
+				);
 			}),
 		flush(): void {
 			(queue.shift() as () => void)();

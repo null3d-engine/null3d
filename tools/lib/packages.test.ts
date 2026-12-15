@@ -175,6 +175,26 @@ describe('rewriteAddresses', () => {
 		expect(unresolved).toEqual([]);
 	});
 
+	it('keeps add-on task entries free of runtime imports except the rewritten assetUrl helper', () => {
+		const tasks = [
+			'packages/splats/src/select-task.ts',
+			'packages/terrain/src/terrain-task.ts',
+			'packages/wind/src/field-task.ts',
+		];
+		for (const file of tasks) {
+			const code = readFileSync(join(ROOT, file), 'utf8');
+			const imports = [...code.matchAll(/^\s*import\s+([^;]+);/gm)].map((m) => m[0].trim());
+			const runtime = imports.filter(
+				(line) =>
+					!/^import\s+type\b/.test(line) &&
+					!/^import\s*\{\s*assetUrl\s*\}\s*from\s*['"]@null3d\/engine\/host\/services\/url['"];/.test(
+						line,
+					),
+			);
+			expect({ file, runtime }).toEqual({ file, runtime: [] });
+		}
+	});
+
 	it('rewrites the scripts a module passes by address, and keeps their queries', () => {
 		const code = [
 			"new Worker(new URL('../workers/sketch-worker.ts', import.meta.url));",
