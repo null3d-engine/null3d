@@ -1,0 +1,13 @@
+{
+	"commit": "5f8245b177a192ae98b4653d2876a773b390fa30",
+	"dirty": false,
+	"apk": "platforms/android/app/build/outputs/apk/debug/app-debug.apk",
+	"apkBytes": 63648893,
+	"apkSha256": "0307ce6c070acbee922394961d39bf2560093bff5fe499e0d57b77dd77526db1",
+	"serial": "emulator-5554",
+	"model": "sdk_gphone16k_arm64",
+	"apiLevel": 36,
+	"pageSize": 16384,
+	"result": "12-15 12:47:21.532  7567  7589 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400",
+	"log": "--------- beginning of main\n12-15 12:47:20.767  7567  7567 I Null3DSmoke: NULL3D_ANDROID_SMOKE_START\n12-15 12:47:21.226  7567  7589 I null3d  : configureSurface: no Android native window is attached\n12-15 12:47:21.226  7567  7589 I null3d  : configureSurface: surface width and height must be positive\n12-15 12:47:21.226  7567  7589 I null3d  : configureSurface: no Android native window is attached\n12-15 12:47:21.231  7567  7593 I null3d  : [info] Android smoke hooks ok\n12-15 12:47:21.428  7567  7589 I null3d  : configureSurface: the Android surface cannot be configured while paused\n12-15 12:47:21.473  7567  7589 I null3d  : configureSurface: no Android native window is attached\n12-15 12:47:21.532  7567  7589 I Null3DSmoke: NULL3D_ANDROID_SMOKE_OK width=1080 height=2400"
+}
