@@ -28,6 +28,11 @@ export function locationHref(): string {
 	return requireNativeHostHooks().deviceFacts().locationHref;
 }
 
+/** The address of a file beside the calling module; native builds rewrite calls before running. */
+export function assetUrl(address: string): URL {
+	return url(address, importMetaUrl());
+}
+
 /** The address of the current module, or the app address with its start options when none is set. */
 export function importMetaUrl(): string {
 	const address = moduleAddress();

@@ -101,6 +101,7 @@ describe('loadSketch', () => {
 			expect(setupSeen).toEqual([`${first}?which=first`]);
 			await b.setup({ seen: setupSeen } as never);
 			expect(setupSeen).toEqual([`${first}?which=first`, `${second}?which=second`]);
+			// Once setup ends, non-sketch callers see the host's fallback address again.
 			const after = await import(`../host/services/url.ts`);
 			expect(after.importMetaUrl()).not.toContain('?which=');
 		} finally {

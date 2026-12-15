@@ -63,8 +63,8 @@ without waiting for the owner. Trims beyond the new modules remain owed at
 
 The stage 4 migration moves network fetch and streaming, blob and object-URL use, shared URL
 helpers, worker script resolution and sketch module-address scoping behind host services. The
-pipelined WebGL2 start measured 471,530 bytes after gzip, 405 bytes over the 460 KB figure, and
-the start that draws on the main thread 467,018. The figure rises to 463 KB (474,112), which leaves
-about 2.6 KB for another machine's build under the owner's standing ruling that a start budget
+pipelined WebGL2 start measured 471,533 bytes after gzip, 493 bytes over the 460 KB figure, and
+the start that draws on the main thread 467,021. The figure rises to 463 KB (474,112), which leaves
+about 2.5 KB for another machine's build under the owner's standing ruling that a start budget
 rises without waiting for the owner. No trim pays it back yet; the trims of
 [D-14](D-14-js-budget.md#trims-still-owed) remain owed.

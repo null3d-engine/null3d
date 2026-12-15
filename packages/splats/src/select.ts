@@ -5,6 +5,7 @@
 // the counts. The task writes the counts into the buffer, which the sketch reads straight from it,
 // so no count crosses a message on a page with shared memory and a call allocates no array.
 import { runTask, type Task } from '@null3d/engine';
+import { assetUrl } from '@null3d/engine/host/services/url';
 import type { SplatChunk } from './chunks';
 import {
 	BUDGET,
@@ -29,11 +30,11 @@ export type ChunkBounds = Pick<SplatChunk, 'center' | 'radius' | 'count'>;
 /** The task that chooses the splats: its module, and the WebAssembly module that it calls. */
 export const SELECT_TASK: Task = {
 	name: 'splats-select',
-	script: new URL('./select-task.ts', import.meta.url),
+	script: assetUrl('./select-task.ts'),
 	wasm: [
 		{
 			name: 'splats',
-			url: new URL('../dist/splats.wasm', import.meta.url),
+			url: assetUrl('../dist/splats.wasm'),
 			what: 'the splat selector',
 		},
 	],

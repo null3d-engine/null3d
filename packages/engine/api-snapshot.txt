@@ -3717,6 +3717,7 @@ export declare function timeOrigin(): number;
 
 // Entry point @null3d/engine/host/services/url
 
+export declare function assetUrl(address: string): URL;
 export declare function importMetaUrl(): string;
 export declare function locationHref(): string;
 export declare function url(input: URL | string, base?: URL | string): URL;
