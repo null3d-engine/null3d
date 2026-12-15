@@ -3392,6 +3392,17 @@ async function runWebGpuTests() {
 		hooks.createCanvasContext() === canvasContext,
 		'createCanvasContext returned a second context',
 	);
+	check(
+		canvasContext.canvasToken === 1,
+		'createCanvasContext did not report the scene canvas token',
+	);
+	const tokenDescriptor = Object.getOwnPropertyDescriptor(canvasContext, 'canvasToken');
+	check(
+		tokenDescriptor !== undefined &&
+			tokenDescriptor.writable === false &&
+			tokenDescriptor.configurable === false,
+		'the scene canvas token is not read-only',
+	);
 	expectThrow(() => canvasContext.getCurrentTexture(), Error, 'not configured');
 	expectThrow(() => canvasContext.configure({ device, format: 'bogus' }), TypeError, 'format');
 	expectThrow(

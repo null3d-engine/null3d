@@ -518,7 +518,7 @@ bool Host::Initialize(std::string* error) {
 			return fail("cannot initialize WebGPU: " + webgpu_error);
 		}
 		exception = nullptr;
-		if (!InstallWebGpuHooks(loop, controls, webgpu_, &exception)) {
+		if (!InstallWebGpuHooks(loop, controls, webgpu_, scene_canvas_token_, &exception)) {
 			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
 		}
 		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
