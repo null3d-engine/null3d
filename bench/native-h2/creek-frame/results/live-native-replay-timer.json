@@ -1,0 +1,264 @@
+{
+	"generatedAt": "2026-12-15T04:20:00.000Z",
+	"commit": "d0fee72d8902171711d711fe9f45c5834e3c5ed2",
+	"apk": {
+		"path": "platforms/android/live/build/outputs/apk/debug/live-debug.apk",
+		"sha256": "b05233f67bdefc3fb8ee14bab90d2aa3321489f598d5812373c11a9b7557f8fb"
+	},
+	"host": {
+		"path": "target/native-host/null3d-host",
+		"sha256": "e055a01c81d9a9179d87a1c88944be00e39018dd97ec02d53bb9a5fd7cb250e1"
+	},
+	"device": {
+		"avd": "h2-jsc-16k",
+		"androidApi": 36,
+		"androidRelease": "16",
+		"pageSize": 16384,
+		"abi": "arm64-v8a",
+		"emulatorArgs": [
+			"-avd",
+			"h2-jsc-16k",
+			"-read-only",
+			"-no-window",
+			"-no-audio",
+			"-no-boot-anim",
+			"-no-snapshot",
+			"-gpu",
+			"host",
+			"-memory",
+			"6144",
+			"-port",
+			"5582"
+		],
+		"serial": "emulator-5582",
+		"wmSize": "960x540",
+		"wmDensity": 160
+	},
+	"conditions": {
+		"preset": "low",
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"steadyProbeSeconds": 10
+	},
+	"emulatorNativeReplay": {
+		"replay": "native",
+		"inlineWorkers": false,
+		"seconds": 10.004,
+		"frames": 591,
+		"presentedFrames": 591,
+		"presentedFps": 59.1,
+		"updatedFps": 59.1,
+		"slowFrames": 1,
+		"cpuMs": {
+			"count": 591,
+			"median": 2.7217501401901245,
+			"p95": 3.690999537706375,
+			"p99": 4.1589542806148545,
+			"max": 153.7110800743103,
+			"min": 1.995375007390976,
+			"mean": 3.0542277313025066
+		},
+		"replayMs": {
+			"count": 591,
+			"median": 2.0737080574035645,
+			"p95": 2.968271017074585,
+			"p99": 3.331612825393677,
+			"max": 6.933166980743408,
+			"min": 1.5658750534057617,
+			"mean": 2.201197482002568
+		},
+		"gpuMs": {
+			"count": 54,
+			"median": 6.42252779006958,
+			"p95": 8.178892707824705,
+			"p99": 8.735293312072754,
+			"max": 8.978431701660156,
+			"min": 4.587520122528076,
+			"mean": 6.565736329113996
+		},
+		"gpuLatencyMs": {
+			"count": 591,
+			"median": 7.377292156219482,
+			"p95": 8.988374710083008,
+			"p99": 9.601608467102052,
+			"max": 10.813875198364258,
+			"min": 5.362374782562256,
+			"mean": 7.475502486156328
+		},
+		"drawCalls": {
+			"count": 591,
+			"median": 774,
+			"p95": 781,
+			"p99": 783,
+			"max": 784,
+			"min": 759,
+			"mean": 773.668358714044
+		},
+		"triangles": {
+			"count": 591,
+			"median": 505750,
+			"p95": 506298,
+			"p99": 506300,
+			"max": 506300,
+			"min": 498962,
+			"mean": 504535.13028764806
+		},
+		"uploadBytes": {
+			"count": 591,
+			"median": 83760,
+			"p95": 465792,
+			"p99": 465856,
+			"max": 465856,
+			"min": 83440,
+			"mean": 152876.77834179357
+		},
+		"profile": {
+			"inlineWorkers": false,
+			"jsWrapped": true,
+			"error": null,
+			"recording": {
+				"count": 0
+			},
+			"finish": {
+				"count": 0
+			},
+			"submitCall": {
+				"count": 0
+			},
+			"onSubmittedWorkDone": {
+				"count": 590,
+				"totalMs": 4406.82,
+				"medianMs": 7.37,
+				"p95Ms": 8.986,
+				"maxMs": 10.807
+			},
+			"native": {
+				"submitCalls": 645,
+				"submitMs": 711.6431220000003,
+				"presentCalls": 592,
+				"presentMs": 167.88428400000004,
+				"processEventsCalls": 2040,
+				"processEventsMs": 2748.826877000002
+			}
+		},
+		"log": "bench/native-h2/creek-frame/results/live-native-replay-timer-emulator-steady-log.txt"
+	},
+	"macNativeReplay": {
+		"replay": null,
+		"inlineWorkers": false,
+		"seconds": 10,
+		"frames": 515,
+		"presentedFrames": 515,
+		"presentedFps": 51.502,
+		"updatedFps": 51.502,
+		"slowFrames": 1,
+		"cpuMs": {
+			"count": 515,
+			"median": 1.2612910270690918,
+			"p95": 1.628746235370636,
+			"p99": 1.8976765334606178,
+			"max": 137.70763206481934,
+			"min": 1.0795409977436066,
+			"mean": 1.5854096719940889
+		},
+		"replayMs": {
+			"count": 515,
+			"median": 0.8573330044746399,
+			"p95": 1.048854410648346,
+			"p99": 1.2152888894081122,
+			"max": 1.3589999675750732,
+			"min": 0.7406669855117798,
+			"mean": 0.8815846363317619
+		},
+		"gpuMs": {
+			"count": 47,
+			"median": 5.111807823181152,
+			"p95": 6.140723371505737,
+			"p99": 6.367477750778198,
+			"max": 6.488063812255859,
+			"min": 4.25984001159668,
+			"mean": 5.150850722130309
+		},
+		"gpuLatencyMs": {
+			"count": 515,
+			"median": 7.883541107177734,
+			"p95": 10.207753467559813,
+			"p99": 11.005685825347902,
+			"max": 11.807708740234375,
+			"min": 4.628582954406738,
+			"mean": 7.780934918042526
+		},
+		"drawCalls": {
+			"count": 515,
+			"median": 773,
+			"p95": 781,
+			"p99": 783,
+			"max": 785,
+			"min": 761,
+			"mean": 773.6388349514563
+		},
+		"triangles": {
+			"count": 515,
+			"median": 505758,
+			"p95": 506298,
+			"p99": 506300,
+			"max": 506300,
+			"min": 498962,
+			"mean": 504555.786407767
+		},
+		"uploadBytes": {
+			"count": 515,
+			"median": 83792,
+			"p95": 465824,
+			"p99": 465888,
+			"max": 465920,
+			"min": 83472,
+			"mean": 163110.02718446602
+		},
+		"profile": {
+			"inlineWorkers": false,
+			"jsWrapped": true,
+			"error": null,
+			"recording": {
+				"count": 0
+			},
+			"finish": {
+				"count": 0
+			},
+			"submitCall": {
+				"count": 0
+			},
+			"onSubmittedWorkDone": {
+				"count": 514,
+				"totalMs": 3994.152,
+				"medianMs": 7.843,
+				"p95Ms": 10.216,
+				"maxMs": 11.8
+			},
+			"native": {
+				"submitCalls": 562,
+				"submitMs": 259.34533400000015,
+				"presentCalls": 0,
+				"presentMs": 0,
+				"processEventsCalls": 2088,
+				"processEventsMs": 14.005861000000088
+			}
+		},
+		"log": "bench/native-h2/creek-frame/results/live-native-replay-timer-mac-steady-log.txt"
+	},
+	"capture": {
+		"log": "bench/native-h2/creek-frame/results/live-native-replay-timer-capture-log.txt",
+		"pngSha256": "d00daf1fc7a13a7b6cb17d01014f6f10a73a9cb2bb1d48ecdb93546021f55538",
+		"rgbaSha256": "3c587d2dc28a478276fb6625f6a9249e90e06ac68f7282d0c64e33af1c566933",
+		"judge": {
+			"mean": 0.3305,
+			"max": 62,
+			"pastThresholdShare": 1e-5,
+			"meanPastThreshold": 0.441,
+			"tilesPastLimits": 0,
+			"passed": true
+		}
+	}
+}
