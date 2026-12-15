@@ -756,6 +756,12 @@ void HeadlessPlatform::ClearUiBindings(uint32_t view_token) {
 	cleared_ui_bindings_.push_back(view_token);
 }
 
+void HeadlessPlatform::ReportStartResult(
+	uint32_t token, bool ok, const std::string& error) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	start_results_.push_back(StartResult{token, ok, error});
+}
+
 void HeadlessPlatform::EmitUiMessage(const std::string& name, const std::string& json) {
 	std::function<void(const std::string&, const std::string&)> listener;
 	{
@@ -792,6 +798,11 @@ std::vector<LabelFrame> HeadlessPlatform::PostedLabelFrames() const {
 std::vector<uint32_t> HeadlessPlatform::ClearedUiBindings() const {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
 	return cleared_ui_bindings_;
+}
+
+std::vector<HeadlessPlatform::StartResult> HeadlessPlatform::StartResults() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return start_results_;
 }
 
 void HeadlessPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {

@@ -2366,6 +2366,64 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 		platform.SetViewInfo(saved_view);
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
 	}
+	{
+		if (!host.RunScript(
+				"__null3dHost.reportStart(21, true, null);\n"
+				"__null3dHost.reportStart(22, false, 'boom');\n"
+				"let rejectedStart = false;\n"
+				"try { __null3dHost.reportStart(-1, true, null); } catch (_) { rejectedStart = true; }\n"
+				"if (!rejectedStart) throw new Error('a negative start token was accepted');",
+				"report-start-hook.js", &error)) {
+			std::fprintf(stderr, "reportStart hook test failed: %s\n", error.c_str());
+			return 1;
+		}
+		const auto starts = platform.StartResults();
+		if (starts.size() != 2 || starts[0].token != 21 || !starts[0].ok ||
+			starts[1].token != 22 || starts[1].ok || starts[1].error != "boom") {
+			std::fprintf(stderr, "reportStart results differ\n");
+			return 1;
+		}
+		std::string start_error;
+		if (!host.StartSketchAsync(
+				31, "fixtures/native-start-entry.js", "?mood=Night", "low", true,
+				&start_error)) {
+			std::fprintf(stderr, "asynchronous sketch start was not posted: %s\n", start_error.c_str());
+			return 1;
+		}
+		if (!WaitUntil([&] { return platform.StartResults().size() >= 3; }, 2000)) {
+			std::fprintf(stderr, "asynchronous sketch start gave no result\n");
+			return 1;
+		}
+		if (!host.RunScript(
+				"if (globalThis.__nativeStartCalls.length !== 1) throw new Error('start count');\n"
+				"const call = __nativeStartCalls[0];\n"
+				"if (call[0] !== 31 || call[1] !== 'fixtures/native-start-entry.js' || "
+				"call[2] !== 'low' || call[3] !== true || call[4] !== '?mood=Night' || "
+				"!call[5] || call[5].width !== 1420 || call[5].height !== 600) "
+				"throw new Error('start arguments differ: ' + JSON.stringify(call));",
+				"report-start-args.js", &error)) {
+			std::fprintf(stderr, "asynchronous sketch start arguments failed: %s\n", error.c_str());
+			return 1;
+		}
+		const auto after_start = platform.StartResults();
+		if (after_start.back().token != 31 || !after_start.back().ok) {
+			std::fprintf(stderr, "asynchronous sketch start result differs\n");
+			return 1;
+		}
+		if (!host.StartSketchAsync(32, "fixtures/missing-entry.js", "", "", false, &start_error)) {
+			std::fprintf(stderr, "missing entry start was not posted: %s\n", start_error.c_str());
+			return 1;
+		}
+		if (!WaitUntil([&] { return platform.StartResults().size() >= 4; }, 2000)) {
+			std::fprintf(stderr, "missing entry start gave no result\n");
+			return 1;
+		}
+		const auto missing = platform.StartResults().back();
+		if (missing.token != 32 || missing.ok || missing.error.empty()) {
+			std::fprintf(stderr, "missing entry start result differs\n");
+			return 1;
+		}
+	}
 	if (!host.RunScript(
 			"globalThis.__oldContext = 7;"
 			"globalThis.__oldTimer = 0;"

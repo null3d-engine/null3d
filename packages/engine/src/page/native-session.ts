@@ -33,6 +33,8 @@ export interface NativeViewSessionOptions {
 	readonly onView?: (info: HostViewInfo) => void;
 	/** Called after input is released for a hidden event, or when shown. */
 	readonly onVisibility?: (hidden: boolean) => void;
+	/** Called after each binding change has been applied to the presenter. */
+	readonly onBindingApplied?: () => void;
 }
 
 /**
@@ -49,6 +51,7 @@ export class NativeViewSession {
 	private readonly releaseInput: (() => void) | undefined;
 	private readonly onView: ((info: HostViewInfo) => void) | undefined;
 	private readonly onVisibility: ((hidden: boolean) => void) | undefined;
+	private readonly onBindingApplied: (() => void) | undefined;
 	private current: HostViewInfo | undefined;
 	private activeToken = 0;
 	private hiddenState = false;
@@ -67,6 +70,7 @@ export class NativeViewSession {
 		this.releaseInput = options.releaseInput;
 		this.onView = options.onView;
 		this.onVisibility = options.onVisibility;
+		this.onBindingApplied = options.onBindingApplied;
 		this.hiddenState = options.lifecycle?.hidden() === true;
 		// View registration comes first so the current view token exists before early bind commands
 		// are delivered on subscribe.
@@ -133,6 +137,7 @@ export class NativeViewSession {
 	private applyBinding(change: HostLabelBindingChange): void {
 		if (this.disposed) return;
 		this.labels.applyBinding(change);
+		this.onBindingApplied?.();
 	}
 
 	private applyVisibility(hidden: boolean): void {

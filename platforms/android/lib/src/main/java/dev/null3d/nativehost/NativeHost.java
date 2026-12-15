@@ -133,6 +133,23 @@ public final class NativeHost implements AutoCloseable {
         return nativeRestartScriptContext(handle);
     }
 
+    /**
+     * Starts the built sketch entry asynchronously on the host loop. Returns false when the task
+     * could not be posted; the result arrives later through the view's UI bridge.
+     */
+    public synchronized boolean startSketch(
+            int token, String entry, String urlOptions, String preset, boolean input) {
+        requireOpen();
+        if (token < 0) throw new IllegalArgumentException("the start token must be non-negative");
+        return nativeStartSketch(
+                handle,
+                token,
+                entry == null ? "" : entry,
+                urlOptions == null ? "" : urlOptions,
+                preset == null ? "" : preset,
+                input);
+    }
+
     /** Runs a classic script. Returns null on success, or the error text. */
     public synchronized String runScript(String source, String name) {
         requireOpen();
@@ -322,6 +339,24 @@ public final class NativeHost implements AutoCloseable {
         nativeRecordLabelMalformed(handle, count);
     }
 
+    /** Counts labels hidden because their plane crosses behind the camera. */
+    public synchronized void recordLabelCrossingHidden(int count) {
+        if (handle == 0 || count <= 0) return;
+        nativeRecordLabelCrossingHidden(handle, count);
+    }
+
+    /** Counts snapshots dropped as stale by the UI label sink. */
+    public synchronized void recordLabelStaleDropped(int count) {
+        if (handle == 0 || count <= 0) return;
+        nativeRecordLabelStaleDropped(handle, count);
+    }
+
+    /** Counts snapshots replaced by a newer pending snapshot before UI application. */
+    public synchronized void recordLabelSnapshotsDropped(int count) {
+        if (handle == 0 || count <= 0) return;
+        nativeRecordLabelSnapshotsDropped(handle, count);
+    }
+
     /**
      * Exercises the native platform services on the device: surface handle and configuration,
      * input queue, Choreographer frame clock, helper thread, asset path checks, the image
@@ -446,6 +481,14 @@ public final class NativeHost implements AutoCloseable {
 
     private static native String nativeRestartScriptContext(long handle);
 
+    private static native boolean nativeStartSketch(
+            long handle,
+            int token,
+            String entry,
+            String urlOptions,
+            String preset,
+            boolean input);
+
     private static native String nativeRunScript(long handle, String source, String name);
 
     private static native String nativeRunAssetScript(long handle, String path);
@@ -541,6 +584,12 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativeRecordMessageDroppedPreStart(long handle, int count);
 
     private static native void nativeRecordLabelMalformed(long handle, int count);
+
+    private static native void nativeRecordLabelCrossingHidden(long handle, int count);
+
+    private static native void nativeRecordLabelStaleDropped(long handle, int count);
+
+    private static native void nativeRecordLabelSnapshotsDropped(long handle, int count);
 
     private static native void nativeDestroy(long handle);
 }

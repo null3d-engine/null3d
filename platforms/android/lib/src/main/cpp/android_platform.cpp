@@ -437,6 +437,21 @@ void AndroidPlatform::SetUiBridgeCallbacks(
 	clear_labels_handler_ = std::move(clear);
 }
 
+void AndroidPlatform::SetStartResultHandler(StartResultHandler handler) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	start_result_handler_ = std::move(handler);
+}
+
+void AndroidPlatform::ReportStartResult(
+	uint32_t token, bool ok, const std::string& error) {
+	StartResultHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		handler = start_result_handler_;
+	}
+	if (handler) handler(token, ok, error);
+}
+
 void AndroidPlatform::PostUiMessage(const std::string& name, const std::string& json) {
 	UiMessagePostHandler handler;
 	{

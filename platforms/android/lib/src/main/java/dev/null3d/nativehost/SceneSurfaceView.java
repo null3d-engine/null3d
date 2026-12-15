@@ -143,6 +143,12 @@ public final class SceneSurfaceView extends SurfaceView
         setViewMetricsDetached(current);
     }
 
+    /** Releases held keys, buttons and pointers for an engine stop. */
+    void releaseInput() {
+        requireMainThread();
+        if (input != null) input.releaseAll();
+    }
+
     public void onActivityResumed() {
         requireMainThread();
         activityPaused = false;

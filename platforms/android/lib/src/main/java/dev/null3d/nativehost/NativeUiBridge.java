@@ -13,4 +13,7 @@ public interface NativeUiBridge {
 
     /** Clears the label state of a view. */
     void clearLabels(int viewToken);
+
+    /** Delivers the result of an asynchronous sketch start to its view. */
+    void onStartResult(int token, boolean ok, String error);
 }

@@ -7,11 +7,31 @@ import type { NativeHostHooks, NativeViewInfo } from './types.ts';
 
 const GLOBALS = globalThis as unknown as Record<string, unknown>;
 const PREVIOUS_HOST = GLOBALS.__null3dHost;
+const PREVIOUS_DOCUMENT = GLOBALS.document;
+const PREVIOUS_SKETCH = GLOBALS.Null3dSketch;
 
 afterEach(() => {
 	if (PREVIOUS_HOST === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
 	else GLOBALS.__null3dHost = PREVIOUS_HOST;
+	if (PREVIOUS_DOCUMENT === undefined) Reflect.deleteProperty(GLOBALS, 'document');
+	else GLOBALS.document = PREVIOUS_DOCUMENT;
+	if (PREVIOUS_SKETCH === undefined) Reflect.deleteProperty(GLOBALS, 'Null3dSketch');
+	else GLOBALS.Null3dSketch = PREVIOUS_SKETCH;
 });
+
+function startFunction(): (
+	token: number,
+	entry: string,
+	preset: string,
+	input: boolean,
+) => Promise<void> {
+	return GLOBALS.__null3dNativeStart as (
+		token: number,
+		entry: string,
+		preset: string,
+		input: boolean,
+	) => Promise<void>;
+}
 
 function viewInfo(viewToken: number, serial: number): NativeViewInfo {
 	return {
@@ -159,5 +179,61 @@ describe('createNativePageEngine', () => {
 		});
 		await retry({ canvas: secondCanvas } as unknown as EngineOptions);
 		expect(sent.at(-1)).toEqual(['after-failure', '{"n":6}']);
+	});
+	test('starts the native sketch entry and reports ready or the failure', async () => {
+		const reports: Array<[number, boolean, string | null]> = [];
+		const hooks = {
+			log() {},
+			reportStart(token: number, ok: boolean, error: string | null) {
+				reports.push([token, ok, error]);
+			},
+			ui: {
+				sendMessage() {},
+				onMessage() {
+					return () => {};
+				},
+				observeLabelBindings() {
+					return () => {};
+				},
+				sendLabelFrame() {},
+				clearLabels() {},
+			},
+			view: {
+				info: () => viewInfo(3, 1),
+				viewToken: () => 3,
+				observe() {
+					return () => {};
+				},
+			},
+		} as unknown as NativeHostHooks;
+		GLOBALS.__null3dHost = hooks;
+		const canvas = { fake: 'canvas' };
+		GLOBALS.document = { createElement: (tag: string) => (tag === 'canvas' ? canvas : {}) };
+		let seen: unknown;
+		GLOBALS.Null3dSketch = {
+			async createEngine(options: unknown) {
+				seen = options;
+				return { firstFrame: Promise.resolve() };
+			},
+		};
+		createNativePageEngine(async () => ({}) as unknown as Engine);
+		await startFunction()(5, 'sketch.js', 'low', true);
+		expect(seen).toMatchObject({
+			canvas,
+			sketch: 'https://appassets.androidplatform.net/sketch.js',
+			preset: 'low',
+			input: true,
+		});
+		expect(reports).toEqual([[5, true, null]]);
+		GLOBALS.Null3dSketch = {
+			async createEngine() {
+				throw new Error('setup failed');
+			},
+		};
+		await startFunction()(6, 'other.js', '', false);
+		expect(reports).toHaveLength(2);
+		expect(reports[1]?.[0]).toBe(6);
+		expect(reports[1]?.[1]).toBe(false);
+		expect(reports[1]?.[2]).toContain('setup failed');
 	});
 });

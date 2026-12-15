@@ -90,6 +90,11 @@ export class NativeMessageBridge {
 		if (!Number.isInteger(viewToken) || viewToken <= 0)
 			throw new RangeError('a view token must be a positive integer.');
 		if (this.disposed) throw new Error('the message bridge is disposed.');
+		if (this.attached && this.viewToken === viewToken) {
+			this.stopped = false;
+			this.flush();
+			return;
+		}
 		this.dropQueue();
 		this.viewToken = viewToken;
 		this.attached = true;

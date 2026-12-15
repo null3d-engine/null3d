@@ -272,4 +272,16 @@ describe('NativeMessageBridge', () => {
 		expect(bridge.stats()).toEqual({ messageErrors: 0, messageDroppedPreStart: 1, queued: 0 });
 		expect(logs).toEqual([]);
 	});
+	test('attaching the same active view token keeps its queued messages', () => {
+		const fake = fakeUi();
+		const sketch = fakeSketch();
+		const bridge = new NativeMessageBridge(fake.ui);
+		bridge.attach(9);
+		bridge.fromHost('early', '1');
+		bridge.attach(9);
+		expect(bridge.stats().queued).toBe(1);
+		expect(bridge.stats().messageDroppedPreStart).toBe(0);
+		bridge.attachEngine(sketch.target, () => () => {});
+		expect(sketch.received).toEqual([['early', 1]]);
+	});
 });

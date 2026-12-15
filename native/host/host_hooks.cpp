@@ -1032,6 +1032,16 @@ JSValueRef HostInputObserveGamepads(
 	return loop->host().InputObserveGamepadsHook(*loop, context, argc, argv, exception);
 }
 
+JSValueRef HostReportStart(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().ReportStartHook(context, argc, argv, exception);
+}
+
 JSValueRef HostUiSendMessage(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1162,6 +1172,7 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"broadcastPost", &HostBroadcastPost},
 		{"broadcastClose", &HostBroadcastClose},
 		{"sceneCanvasToken", &HostSceneCanvasToken},
+		{"reportStart", &HostReportStart},
 		{"displayIntervalMs", &HostDisplayIntervalMs},
 		{"thermal", &HostThermal},
 	};
