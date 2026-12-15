@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import type { HostCanvasLike } from '../host/types';
+import { adoptNativeSceneCanvas, NativeCanvas } from '../host/canvas.ts';
+import { createNativeInputService } from '../host/services/input.native.ts';
+import type { HostCanvasLike, NativeHostHooks } from '../host/types';
 import { requestPointerLock } from './pointer-lock';
 
 /** A document that sends the pointer lock's events, as browsers do, and a canvas on it. */
@@ -85,5 +87,39 @@ describe('requestPointerLock', () => {
 		document.pointerLockElement = canvas;
 		await requestPointerLock(canvas);
 		expect(canvas.asked).toEqual([]);
+	});
+});
+
+describe('native pointer lock refusal', () => {
+	it('reports the platform reason with one host-neutral E1425 prefix', async () => {
+		const globals = globalThis as unknown as Record<string, unknown>;
+		const previous = globals.__null3dHost;
+		const hooks = {
+			input: {
+				requestPointerLock(
+					_token: number,
+					_options: unknown,
+					_resolve: () => void,
+					reject: (error: string) => void,
+				) {
+					reject('pointer lock is not supported');
+				},
+			},
+		} as unknown as NativeHostHooks;
+		globals.__null3dHost = hooks;
+		try {
+			const canvas = new NativeCanvas(() => hooks);
+			adoptNativeSceneCanvas(canvas, 7_000_001);
+			const error = await requestPointerLock(canvas, {}, createNativeInputService()).catch(
+				(failure: Error) => failure,
+			);
+			expect((error as Error).message).toStartWith(
+				'E1425: the host refused the pointer lock: pointer lock is not supported. ',
+			);
+			expect((error as Error).message).not.toContain('Error: pointer lock');
+		} finally {
+			if (previous === undefined) Reflect.deleteProperty(globals, '__null3dHost');
+			else globals.__null3dHost = previous;
+		}
 	});
 });

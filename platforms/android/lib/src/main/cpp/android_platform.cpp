@@ -363,15 +363,16 @@ void AndroidPlatform::SetViewMetrics(
 	uint32_t view_token, double width, double height, double pixel_ratio, double inset_top,
 	double inset_right, double inset_bottom, double inset_left, bool landscape, bool visible,
 	bool focused) {
+	auto clean = [](double value) { return std::isfinite(value) && value >= 0.0 ? value : 0.0; };
 	ViewInfo next;
 	next.view_token = view_token;
-	next.width = width;
-	next.height = height;
+	next.width = clean(width);
+	next.height = clean(height);
 	next.pixel_ratio = pixel_ratio > 0.0 && std::isfinite(pixel_ratio) ? pixel_ratio : 1.0;
-	next.insets.top = inset_top;
-	next.insets.right = inset_right;
-	next.insets.bottom = inset_bottom;
-	next.insets.left = inset_left;
+	next.insets.top = clean(inset_top);
+	next.insets.right = clean(inset_right);
+	next.insets.bottom = clean(inset_bottom);
+	next.insets.left = clean(inset_left);
 	next.landscape = landscape;
 	next.visible = visible;
 	next.focused = focused;
@@ -379,7 +380,7 @@ void AndroidPlatform::SetViewMetrics(
 	{
 		std::lock_guard<std::mutex> lock(view_mutex_);
 		const ViewInfo& current = view_info_;
-		if (current.view_token == next.view_token && current.width == next.width &&
+		if (has_view_info_ && current.view_token == next.view_token && current.width == next.width &&
 			current.height == next.height && current.pixel_ratio == next.pixel_ratio &&
 			current.insets.top == next.insets.top && current.insets.right == next.insets.right &&
 			current.insets.bottom == next.insets.bottom &&
@@ -387,6 +388,7 @@ void AndroidPlatform::SetViewMetrics(
 			current.visible == next.visible && current.focused == next.focused) {
 			return;
 		}
+		has_view_info_ = true;
 		next.serial = ++view_serial_;
 		view_info_ = next;
 		listener = view_listener_;

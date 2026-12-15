@@ -3,7 +3,7 @@
 
 import { createWebAudioService } from './services/audio.ts';
 import { createWebDebugService } from './services/debug.ts';
-import { createWebInputService } from './services/input.ts';
+import { sceneInput } from './services/input.ts';
 import { createWebLifecycleService } from './services/lifecycle.ts';
 import { log } from './services/log.ts';
 import { createWebMediaService } from './services/media.ts';
@@ -376,7 +376,7 @@ export function createWebHost(): Host {
 				: undefined;
 		},
 		view: createWebViewService(),
-		input: createWebInputService(),
+		input: sceneInput,
 		lifecycle: createWebLifecycleService(),
 		ui: createWebUiService(),
 		network: createWebNetworkService(),

@@ -489,12 +489,16 @@ JSValueRef Host::MakeInputEventValue(
 	const char* pointer_kind = "mouse";
 	if (event.pointer.kind == PointerKind::Pen) pointer_kind = "pen";
 	else if (event.pointer.kind == PointerKind::Touch) pointer_kind = "touch";
+	const bool locked = event.type == InputEventType::PointerLock
+		? event.locked
+		: (pointer_event && (event.locked || pointer_locked_.load(std::memory_order_acquire)));
+	const bool movement_position = pointer_event && event.type != InputEventType::PointerLock && locked;
 	set("kind", MakeJsStringValue(context, kind, std::strlen(kind)));
 	set("pointerId", JSValueMakeNumber(context, event.pointer_id));
 	set("pointerType", MakeJsStringValue(context, pointer_kind, std::strlen(pointer_kind)));
 	set("primary", JSValueMakeBoolean(context, event.pointer.primary));
-	set("x", JSValueMakeNumber(context, event.x));
-	set("y", JSValueMakeNumber(context, event.y));
+	set("x", JSValueMakeNumber(context, movement_position ? event.pointer.movement_x : event.x));
+	set("y", JSValueMakeNumber(context, movement_position ? event.pointer.movement_y : event.y));
 	set("movementX", JSValueMakeNumber(context, event.pointer.movement_x));
 	set("movementY", JSValueMakeNumber(context, event.pointer.movement_y));
 	set("button", JSValueMakeNumber(context, event.pointer.button));
@@ -504,9 +508,6 @@ JSValueRef Host::MakeInputEventValue(
 	set("wheelDeltaY", JSValueMakeNumber(context, event.wheel_y));
 	set("key", MakeJsStringValue(context, event.key.data(), event.key.size()));
 	set("repeat", JSValueMakeBoolean(context, event.key_repeat));
-	const bool locked = event.type == InputEventType::PointerLock
-		? event.locked
-		: (pointer_event && (event.locked || pointer_locked_.load(std::memory_order_acquire)));
 	set("locked", JSValueMakeBoolean(context, locked));
 	if (failure != nullptr) {
 		if (exception != nullptr && *exception == nullptr) *exception = failure;
