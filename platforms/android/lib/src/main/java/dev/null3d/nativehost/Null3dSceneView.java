@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -192,6 +193,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private final SceneSurfaceView sceneView;
     private final LabelLayer labelLayer;
     private final TouchableOverlayLayer overlayLayer;
+    private final PointerOwnership<View> touchOwners = new PointerOwnership<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final NativeMessageQueue messages = new NativeMessageQueue();
     private final Set<String> loggedErrors = new HashSet<>();
@@ -871,6 +873,107 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        final int action = event.getActionMasked();
+        final int actionIndex = event.getActionIndex();
+        final int pointerCount = event.getPointerCount();
+        final int actionPointerId = event.getPointerId(actionIndex);
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            final float x = event.getX(actionIndex);
+            final float y = event.getY(actionIndex);
+            final View[] candidates = new View[] {overlayLayer, labelLayer, sceneView};
+            for (View candidate : candidates) {
+                if (candidate == overlayLayer && !overlayLayer.acceptsTouchAt(x, y)) continue;
+                if (candidate == labelLayer && !labelLayer.acceptsTouchAt(x, y)) continue;
+                if (candidate == sceneView && !pointInView(candidate, x, y)) continue;
+                final ArrayList<Integer> indexList = new ArrayList<>();
+                for (int index = 0; index < pointerCount; index++) {
+                    if (index == actionIndex
+                            || touchOwners.ownerOf(event.getPointerId(index)) == candidate) {
+                        indexList.add(index);
+                    }
+                }
+                if (indexList.isEmpty()) continue;
+                final int[] indices = toIndices(indexList);
+                final boolean ownedBefore = touchOwners.idBitsFor(candidate) != 0;
+                if (dispatchToChild(candidate, event, indices, actionIndex, ownedBefore)) {
+                    touchOwners.claim(actionPointerId, candidate);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (action == MotionEvent.ACTION_MOVE
+                || action == MotionEvent.ACTION_POINTER_UP
+                || action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            final LinkedHashMap<View, ArrayList<Integer>> groups = new LinkedHashMap<>();
+            for (int index = 0; index < pointerCount; index++) {
+                final View owner = touchOwners.ownerOf(event.getPointerId(index));
+                if (owner == null) continue;
+                ArrayList<Integer> indices = groups.get(owner);
+                if (indices == null) {
+                    indices = new ArrayList<>();
+                    groups.put(owner, indices);
+                }
+                indices.add(index);
+            }
+            if (groups.isEmpty()) return false;
+            boolean anyDispatched = false;
+            for (Map.Entry<View, ArrayList<Integer>> group : groups.entrySet()) {
+                dispatchToChild(
+                        group.getKey(), event, toIndices(group.getValue()), actionIndex, true);
+                anyDispatched = true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                touchOwners.clear();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                touchOwners.release(actionPointerId);
+            }
+            return anyDispatched;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean dispatchToChild(
+            View child, MotionEvent event, int[] indices, int actionIndex, boolean ownedBefore) {
+        final MotionEvent copy;
+        if (indices.length == event.getPointerCount()) {
+            copy = MotionEvent.obtain(event);
+        } else {
+            copy =
+                    TouchSubset.create(
+                            event,
+                            indices,
+                            actionIndex,
+                            event.getActionMasked(),
+                            ownedBefore);
+        }
+        copy.offsetLocation(-child.getLeft(), -child.getTop());
+        try {
+            return child.dispatchTouchEvent(copy);
+        } finally {
+            copy.recycle();
+        }
+    }
+
+    private static int[] toIndices(List<Integer> indices) {
+        final int[] array = new int[indices.size()];
+        for (int k = 0; k < array.length; k++) array[k] = indices.get(k);
+        return array;
+    }
+
+    private static boolean pointInView(View view, float x, float y) {
+        if (view.getVisibility() != VISIBLE) return false;
+        final float localX = x - view.getLeft();
+        final float localY = y - view.getTop();
+        return localX >= 0f
+                && localY >= 0f
+                && localX < view.getWidth()
+                && localY < view.getHeight();
+    }
+
+    @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         runPendingStartIfReady();
@@ -1291,6 +1394,22 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             return binding != null && binding.touchable;
         }
 
+        boolean acceptsTouchAt(float x, float y) {
+            final float[] local = new float[2];
+            for (int index = getChildCount() - 1; index >= 0; index--) {
+                final View child = getChildAt(index);
+                final ActiveLabelBinding binding = owners.get(child);
+                if (binding == null
+                        || !binding.touchable
+                        || !canReceive(child)
+                        || !pointInLabel(binding, child, x, y, local)) {
+                    continue;
+                }
+                return true;
+            }
+            return false;
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
             final int action = event.getActionMasked();
@@ -1388,10 +1507,11 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
 
     private static final class TouchableOverlayLayer extends FrameLayout {
         private final IdentityHashMap<View, Boolean> touchableViews = new IdentityHashMap<>();
-        private View activeTarget;
+        private final PointerOwnership<View> pointerOwners = new PointerOwnership<>();
 
         TouchableOverlayLayer(Context context) {
             super(context);
+            setMotionEventSplittingEnabled(true);
         }
 
         void setTouchable(View view, boolean touchable) {
@@ -1413,41 +1533,140 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             return false;
         }
 
+        boolean acceptsTouchAt(float x, float y) {
+            return findTouchableChild(x, y) != null;
+        }
+
+        private View findTouchableChild(float x, float y) {
+            for (int index = getChildCount() - 1; index >= 0; index--) {
+                final View child = getChildAt(index);
+                if (!canReceive(child) || !isTouchable(child) || !pointInChild(child, x, y)) {
+                    continue;
+                }
+                return child;
+            }
+            return null;
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
             final int action = event.getActionMasked();
-            if (activeTarget != null) {
-                final View target = activeTarget;
-                final MotionEvent copy = transformEvent(event, target);
-                target.dispatchTouchEvent(copy);
-                copy.recycle();
-                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                    activeTarget = null;
-                }
-                return true;
+            final int actionIndex = event.getActionIndex();
+            final int pointerCount = event.getPointerCount();
+            final int actionPointerId = event.getPointerId(actionIndex);
+            final boolean downAction =
+                    action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
+            final LinkedHashMap<View, ArrayList<Integer>> groups = new LinkedHashMap<>();
+            View downTarget = null;
+            if (downAction) {
+                downTarget =
+                        findTouchableChild(event.getX(actionIndex), event.getY(actionIndex));
             }
-            if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) {
+            for (int index = 0; index < pointerCount; index++) {
+                final View target;
+                if (downAction && index == actionIndex) {
+                    target = downTarget;
+                } else {
+                    target = pointerOwners.ownerOf(event.getPointerId(index));
+                }
+                if (target == null) continue;
+                ArrayList<Integer> indices = groups.get(target);
+                if (indices == null) {
+                    indices = new ArrayList<>();
+                    groups.put(target, indices);
+                }
+                indices.add(index);
+            }
+            if (groups.isEmpty() && action != MotionEvent.ACTION_UP
+                    && action != MotionEvent.ACTION_POINTER_UP
+                    && action != MotionEvent.ACTION_CANCEL) {
                 return false;
             }
-            for (int index = getChildCount() - 1; index >= 0; index--) {
-                final View child = getChildAt(index);
-                if (!canReceive(child) || !isTouchable(child) || !pointInChild(child, event)) {
-                    continue;
+
+            boolean dispatched = false;
+            boolean downHandled = false;
+            if (action == MotionEvent.ACTION_CANCEL) {
+                for (Map.Entry<View, ArrayList<Integer>> group : groups.entrySet()) {
+                    dispatchSubset(
+                            event,
+                            group.getKey(),
+                            toIndices(group.getValue()),
+                            actionIndex,
+                            true);
+                    dispatched = true;
                 }
-                final MotionEvent copy = transformEvent(event, child);
-                final boolean handled = child.dispatchTouchEvent(copy);
-                copy.recycle();
-                if (handled) {
-                    activeTarget = child;
-                    return true;
+                pointerOwners.clear();
+                return dispatched;
+            }
+
+            if (action == MotionEvent.ACTION_DOWN
+                    || action == MotionEvent.ACTION_POINTER_DOWN
+                    || action == MotionEvent.ACTION_MOVE
+                    || action == MotionEvent.ACTION_POINTER_UP
+                    || action == MotionEvent.ACTION_UP) {
+                for (Map.Entry<View, ArrayList<Integer>> group : groups.entrySet()) {
+                    final View target = group.getKey();
+                    final List<Integer> groupIndices = group.getValue();
+                    final boolean includesAction = groupIndices.contains(actionIndex);
+                    if (action == MotionEvent.ACTION_POINTER_DOWN && !includesAction) {
+                        continue;
+                    }
+                    final boolean ownedBefore = pointerOwners.idBitsFor(target) != 0;
+                    final boolean handled =
+                            dispatchSubset(
+                                    event,
+                                    target,
+                                    toIndices(groupIndices),
+                                    actionIndex,
+                                    ownedBefore);
+                    dispatched = true;
+                    if (downAction && includesAction && handled) {
+                        pointerOwners.claim(actionPointerId, target);
+                        downHandled = true;
+                    }
                 }
             }
-            return false;
+
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+                pointerOwners.release(actionPointerId);
+            }
+            if (downAction && downTarget == null) return false;
+            if (downAction && groups.size() == 1 && groups.containsKey(downTarget)) {
+                return downHandled;
+            }
+            return dispatched;
         }
 
-        private boolean pointInChild(View child, MotionEvent event) {
-            float x = event.getX() + getScrollX() - child.getLeft();
-            float y = event.getY() + getScrollY() - child.getTop();
+        private boolean dispatchSubset(
+                MotionEvent event,
+                View child,
+                int[] indices,
+                int actionIndex,
+                boolean ownedBefore) {
+            final int action = event.getActionMasked();
+            final MotionEvent copy;
+            if (indices.length == event.getPointerCount()) {
+                copy = MotionEvent.obtain(event);
+            } else {
+                copy = TouchSubset.create(event, indices, actionIndex, action, ownedBefore);
+            }
+            final Matrix matrix = child.getMatrix();
+            copy.offsetLocation(
+                    getScrollX() - child.getLeft(), getScrollY() - child.getTop());
+            if (!matrix.isIdentity()) {
+                final Matrix inverse = new Matrix();
+                if (matrix.invert(inverse)) copy.transform(inverse);
+            }
+            try {
+                return child.dispatchTouchEvent(copy);
+            } finally {
+                copy.recycle();
+            }
+        }
+
+        private boolean pointInChild(View child, float x, float y) {
+            x += getScrollX() - child.getLeft();
+            y += getScrollY() - child.getTop();
             final Matrix matrix = child.getMatrix();
             if (!matrix.isIdentity()) {
                 final Matrix inverse = new Matrix();
@@ -1458,18 +1677,6 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                 y = point[1];
             }
             return x >= 0f && y >= 0f && x < child.getWidth() && y < child.getHeight();
-        }
-
-        private MotionEvent transformEvent(MotionEvent event, View child) {
-            final MotionEvent copy = MotionEvent.obtain(event);
-            copy.offsetLocation(
-                    getScrollX() - child.getLeft(), getScrollY() - child.getTop());
-            final Matrix matrix = child.getMatrix();
-            if (!matrix.isIdentity()) {
-                final Matrix inverse = new Matrix();
-                if (matrix.invert(inverse)) copy.transform(inverse);
-            }
-            return copy;
         }
     }
 }

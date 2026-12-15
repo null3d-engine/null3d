@@ -427,6 +427,25 @@ limit. The 16 KB emulator records are
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
 `bench/native-h2/android/results/native-host-creek-frame.json`.
 
+A normal live `CreekActivity` enables host input and adds a native control overlay for the sketch's
+`hud` message. `CreekHud` parses the groups, buttons, extras and sliders in that message, and
+`CreekControlsView` draws them in a tabbed panel beside the scene. A control sends the group's or
+button's existing message name and JSON value back through `Null3dSceneView`, so the sketch keeps
+the state and returns it in the next `hud` message. The overlay covers the camera modes, the route
+and hour sliders, mood, effect toggles and quality preset. Capture, hold, load-probe, steady-probe
+and TypeScript-replay runs keep input and the overlay off. The overlay and label layers route each
+pointer to the view that owns it: `Null3dSceneView` sends each target a subset of the pointer
+events, so a finger on a control and a finger on the scene act independently. JVM tests cover the
+HUD parser and action mapping and the per-pointer ownership map.
+
+`bun tools/native/creek-interaction-android.ts --serial <device>` starts `CreekActivity` with the
+`interaction_probe` extra and checks the overlay controls, scene touch orbit and pinch, wheel,
+keyboard, gamepad, a multi-touch split between control and scene, portrait and landscape rotation,
+Home and resume, and focus loss with synthetic events and frame comparisons. It waits for
+`NULL3D_CREEK_INTERACTION_OK` in logcat tag `Null3DCreekProbe`; `--evidence <path>` writes the run
+record. The API 36 host-GPU emulator run is stored in
+`bench/native-h2/android/results/native-host-creek-interaction.json`.
+
 `bun tools/native/label-probe-android.ts --serial <device>` starts `LabelProbeActivity` in the live
 app and waits for `NULL3D_LABEL_PROBE_OK` in logcat tag `Null3DLabelProbe`; `--evidence <path>`
 writes the same commit, APK, device and logcat record. The API 36 and API 29 emulator results are
