@@ -224,12 +224,14 @@ Each setting has a default, and `setShadow` changes only the settings you give i
 | `cascades` | The preset's `shadowCascades` | The cascades, from 1 to 4. More cascades keep shadows sharp further from the camera, and each draws the casters once more. |
 | `mapSize` | The preset's `shadowMapSize` | Texels on each side of each cascade's layer: 256, 512, 1,024, 2,048 or 4,096. |
 | `distance` | `'auto'` | How far from the camera, in meters along its view, shadows fall, or `'auto'` to follow the farthest visible receiver. `'auto'` is at least 1 m, and 200 m until a receiver comes into view. The camera's far plane ends them sooner. Shadows fade out over the last tenth of the distance. A camera under a scaled parent keeps the distance in meters. |
-| `bias` | 0.01 | How far each receiving surface moves toward the light before its test, in meters, up to one texel of its cascade, scaled by its angle to the light. |
-| `normalBias` | 0.02 | How far each receiving surface moves along its mesh normal, before a normal map bends it, in meters, up to one texel of its cascade, scaled by its angle to the light. |
+| `bias` | 0.01 | How far each receiving surface moves toward the light before its test, in world units. One texel of its cascade caps it, and its angle to the light scales it. |
+| `normalBias` | 0.02 | How far each receiving surface moves along its mesh normal, before a normal map bends it, in world units. One texel of its cascade caps it, and its angle to the light scales it. |
 | `intensity` | 1 | How much of the light's shadow it draws, from 0 for none to 1 for all of it. The shader mixes each lookup toward full light by the rest, so shadows thin out without a new shader variant. |
-| `contactDistance` | 0.3 | How far [contact shadows](../concepts/shadows.md#contact-shadows) reach from each surface toward the light, in meters. 0 turns them off for this light. |
+| `contactDistance` | 0.3 | How far [contact shadows](../concepts/shadows.md#contact-shadows) reach from each surface toward the light, in world units. 0 turns them off for this light. |
 | `hero` | None | The object that gets a [hero shadow](../concepts/shadows.md#a-hero-shadow) of its own, or `null` for none. |
 | `heroTileSize` | The preset's `heroTileSize` | Texels on each side of the hero's tile: 1,024, 2,048 or 4,096. A larger tile keeps a larger object's shadow sharp. |
+
+The biases and `contactDistance` are lengths in world units, and their defaults assume that a unit is a meter. In a scene built in another unit, such as inches, scale the models to meters or scale these values, as [Scene units](../concepts/shadows.md#scene-units) shows.
 
 The `distance` default is `'auto'`. The engine follows the farthest surface that receives shadows in the camera's view, rounded up on a ladder. A small scene then gets sharper shadows without naming a distance.
 
@@ -250,7 +252,7 @@ const lamp = scene.createSpotLight({
 
 Point lights cast them where the quality preset's `pointLightShadows` is on, as on High and Ultra.
 
-The directional light also draws contact shadows: short shadows from the camera's depth where small objects touch the ground. `contactDistance` sets how far they reach in meters, 0.3 by default, and 0 turns them off. They draw where the quality setting `contactShadowSteps` is above 0. That is on High and Ultra, and on Medium on WebGL2.
+The directional light also draws contact shadows: short shadows from the camera's depth where small objects touch the ground. Their reach is `contactDistance`, in world units: 0.3 by default, and 0 turns them off. They draw where the quality setting `contactShadowSteps` is above 0. That is on High and Ultra, and on Medium on WebGL2.
 
 One object can get a shadow map of its own, fitted tightly to it, at several times the cascades' texel density. Name it with the `hero` option or `setHeroShadow`:
 

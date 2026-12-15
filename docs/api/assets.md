@@ -100,12 +100,21 @@ The budget caps two groups apart: each image that a material uses, at 4 bytes a 
 
 A worker parses the file outside the sketch's frames, and decodes the images that the file holds there. The files that a `.gltf` file names download through `assets`, so `preload` and `onProgress` cover them too.
 
+A glTF sampler gives each texture its wrap modes and filters, but glTF has no field for anisotropic filtering. So a model's textures sample with none unless the load asks for it. Set `anisotropy` to keep floors, roads and walls sharp at a slant.
+
+The option applies to every texture of the model: image files, images that the file holds and KTX2 textures. The quality preset's `maxAnisotropy` caps it, as it caps every texture, and a texture with a nearest filter takes none.
+
+```ts
+const street = await assets.loadGltf('/models/street.glb', { anisotropy: 8 });
+```
+
 | Option | Values | Default |
 | --- | --- | --- |
 | `maxLevels` | The most levels of detail to load, counting the file's own. A band of a cluster tree counts as a level. | Every level |
 | `decodedMemoryMiB` | The most memory that one file may decode to, a whole number from 64 to 16384 MiB | 1024 |
 | `rewriteUrl` | A function that checks or changes each address the file names, and returns null to refuse the file. [Models that users upload](#models-that-users-upload) shows it. | None |
 | `lightMapUvCheck` | What the load does when the second texture coordinates of a node that draws a light map collapse triangles: `'warn'` logs one warning with the node names and counts, `'error'` refuses the file with E1416, and `'off'` skips the check. A node with no light map is not checked. A development build checks; `'error'` checks in either build. | `'warn'` |
+| `anisotropy` | The anisotropic filtering of every texture of the model, a whole number from 1 to 16. The quality preset's `maxAnisotropy` caps it. Any other value throws E1208 before the file downloads. | 1, which is off |
 
 <details>
 <summary>Technical details: what the first load downloads</summary>
@@ -166,7 +175,9 @@ if (floor) {
 
 Models that name one texture file share one texture. The levels of detail of one model are the usual case, when [the asset tool](../guides/assets-pipeline.md#models-that-share-a-picture) optimized them in one run. Three such levels then take the GPU memory of one texture set. The [shared textures demo](../../examples/shared-textures/sketch.ts) loads three levels of one pot and shows the texture memory with one shared texture and with one texture per level.
 
-The texture is shared when the address that the file downloads from and the texture's options match. The address is the one after `rewriteUrl`. The options are color space, texture coordinate set, wrap modes, filter and mip levels.
+The texture is shared when the address that the file downloads from and the texture's options match. The address is the one after `rewriteUrl`. The options are color space, texture coordinate set, wrap modes, filter, mip levels, anisotropy and the progressive first map.
+
+Two loads of one file with other `anisotropy` values each make their own texture. A load without the option shares with a load that gives 1. A texture with a nearest filter takes no anisotropy, so its loads share it whatever the value.
 
 The first load makes the texture. A load that starts meanwhile waits for that texture alone, so the file downloads once. It does not wait for the first load's other files. The first load then makes the shared texture as soon as its image is ready, before its other textures.
 
@@ -584,7 +595,7 @@ Each call rejects with an engine error that says how to fix the problem:
 | --- | --- |
 | [E1411](../errors/E1411.md) | The file did not download: the server answered with an error, such as 404, or the network failed |
 | [E1412](../errors/E1412.md) | The file downloaded, but the browser could not decode the image, the file was not a KTX2 file that the engine loads, the file was not valid JSON, it held no color grading table that the engine reads, or it was not an environment map of `bunx @null3d/cli assets env`. A KTX2 file also fails before it transcodes when it passes a limit, such as a side larger than `textures.maxSize` |
-| [E1208](../errors/E1208.md) | An option with a value that the call does not take, such as a `decodedMemoryMiB` outside 64 to 16,384. A texture option that the engine does not know, or one that a KTX2 file cannot take. Also numbers that `lutFromData` cannot make a table from |
+| [E1208](../errors/E1208.md) | An option value that the call does not take, such as a `decodedMemoryMiB` outside 64 to 16,384 or an `anisotropy` outside 1 to 16. A texture option that the engine does not know, or one that a KTX2 file cannot take. Also numbers that `lutFromData` cannot make a table from |
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |

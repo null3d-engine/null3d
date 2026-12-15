@@ -34,7 +34,7 @@ Reads the scene's lighting report from the project's page in a headless browser,
 settles, and reports the faults that the engine's lighting check names:
   W1446  a visible mesh that no light path reaches, so it draws black;
   W1443  a mesh whose light map reads a set of texture coordinates that the mesh lacks;
-  W1447  a shadow-casting spot or point light that stands within 1 m of a large shadow receiver.
+  W1447  a shadow-casting spot or point light that stands within 1 world unit of a large shadow receiver.
 It starts the project's own Vite dev server in the current folder, so the page must start the
 engine as it loads, with no click.
 

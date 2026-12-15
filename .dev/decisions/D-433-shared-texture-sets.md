@@ -65,7 +65,13 @@ A PNG's key is the hash of its decoded pixels, so models that each hold their ow
 
 After the models, the report prints `texture <file> shared by N models: ...` for each file that several models read. The JSON report lists them in `sharedTextures`.
 
-**The engine.** `Textures.share` keys a texture by the address that its image file downloads from, after the load's `rewriteUrl`. The key also holds the options: color space, texture coordinate set, wrap modes, filter and mip levels.
+**The engine.** `Textures.share` keys a texture by the address that its image file downloads from, after the load's `rewriteUrl`. The key also holds the options: color space, texture coordinate set, wrap modes, filter, mip levels, anisotropy and the progressive first map.
+
+glTF's samplers have no anisotropy field, so a load's `anisotropy` option gives it to every texture of the model. The key holds the value that the load asked for. A load without the option keys as 1, the texture's default, so it shares with a load that gives 1.
+
+A use with a nearest filter keys as 1 too, because the core samples it with none. The load's upload priority stays out of the key: it orders the upload and does not change the texture.
+
+The key holds the request, not the sampler's value under the preset's `maxAnisotropy`. The cap changes during play, and a texture made under a low cap samples at its own request once the cap rises.
 
 Each load claims the keys of all its uses before it waits for any. A load waits only on loads that claimed before it, so no two loads wait on each other.
 

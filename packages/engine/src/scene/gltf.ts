@@ -102,7 +102,7 @@ import type {
 	UnlitValues,
 } from './resources';
 import type { Scene } from './scene';
-import type { ProgressiveOptions, SharedTextureClaim, Texture, Textures } from './textures';
+import type { SharedTextureClaim, Texture, Textures } from './textures';
 
 /**
  * The illuminance, in lux, below which a point or spot light without a range in its file adds
@@ -1441,12 +1441,22 @@ type UseSource = TextureSource | { shared: Texture } | { same: number };
 /** The texels that the KTX2 loader transcodes a file into. */
 type Ktx2Texels = Awaited<ReturnType<typeof import('./ktx2')['transcodeKtx2']>>;
 
+/** The options of a model's load that each of its textures takes, beside each use's own. */
+type ModelTextureOptions = Pick<
+	LoadGltfOptions,
+	'progressive' | 'holdBackLevels' | 'anisotropy' | 'priority'
+>;
+
 /**
  * The key under which models share the texture of an image file: the address that it downloads
- * from, after the load's address rewrite, and every option that shapes the texture.
+ * from, after the load's address rewrite, and every option that shapes the texture. An
+ * anisotropy left out is the default of 1, and a nearest filter samples with none, so both key as
+ * 1. The upload priority orders the texture's upload only, so it stays out of the key.
  */
-const sharedKey = (url: string, use: TextureUse, progressive?: ProgressiveOptions): string =>
-	`${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${url} ${progressive?.progressive ? `first-map ${progressive.holdBackLevels ?? 1}` : ''}`;
+const sharedKey = (url: string, use: TextureUse, load: ModelTextureOptions): string => {
+	const anisotropy = use.filter === 'nearest' ? 1 : (load.anisotropy ?? 1);
+	return `${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${anisotropy} ${url} ${load.progressive ? `first-map ${load.holdBackLevels ?? 1}` : ''}`;
+};
 
 /**
  * One texture for each texture use: from a bitmap the worker decoded, an image file, or KTX2 data.
@@ -1468,21 +1478,20 @@ export async function makeTextures(
 	bitmaps: (ImageBitmap | undefined)[],
 	address: URL,
 	call: string,
-	progressive?: ProgressiveOptions,
+	load: ModelTextureOptions = {},
 ): Promise<(Texture | undefined)[]> {
 	const files = new Map<string, Promise<Blob>>();
-	/**
-	 * The decoded image or the transcoded texels of one use, and for a progressive image the
-	 * smaller copy that its first map uploads.
-	 */
+	/** A decoded image, with the smaller copy that its first map uploads when the load is progressive. */
+	const imageSource = async (use: TextureUse, image: ImageBitmap): Promise<TextureSource> => {
+		const reduced =
+			load.progressive && use.mipmaps && context.reduceImage
+				? await context.reduceImage(image, load.holdBackLevels ?? 1)
+				: undefined;
+		return reduced ? { image, ...reduced } : { image };
+	};
+	/** The decoded image or the transcoded texels of one use. */
 	const sourceOf = async (use: TextureUse, bitmap?: ImageBitmap): Promise<TextureSource> => {
-		if (bitmap) {
-			const reduced =
-				progressive?.progressive && use.mipmaps && context.reduceImage
-					? await context.reduceImage(bitmap, progressive.holdBackLevels ?? 1)
-					: undefined;
-			return reduced ? { image: bitmap, ...reduced } : { image: bitmap };
-		}
+		if (bitmap) return imageSource(use, bitmap);
 		const image = data.images[use.image];
 		let bytes = image?.bytes;
 		let source = address;
@@ -1495,14 +1504,8 @@ export async function makeTextures(
 			}
 			const blob = await file;
 			const head = new Uint8Array(await blob.slice(0, KTX2_IDENTIFIER.length).arrayBuffer());
-			if (!isKtx2(head)) {
-				const decoded = await context.decode(blob, source, use.colorSpace, call);
-				const reduced =
-					progressive?.progressive && use.mipmaps && context.reduceImage
-						? await context.reduceImage(decoded, progressive.holdBackLevels ?? 1)
-						: undefined;
-				return reduced ? { image: decoded, ...reduced } : { image: decoded };
-			}
+			if (!isKtx2(head))
+				return imageSource(use, await context.decode(blob, source, use.colorSpace, call));
 			bytes = new Uint8Array(await blob.arrayBuffer());
 		}
 		if (!bytes) return undefined;
@@ -1532,7 +1535,7 @@ export async function makeTextures(
 	const firstView = context.textureLoad?.group === 0;
 	for (const [k, use] of data.textures.entries()) {
 		const url = sharedUrl(use, k);
-		const key = url === undefined ? undefined : sharedKey(url, use, progressive);
+		const key = url === undefined ? undefined : sharedKey(url, use, load);
 		const first = key === undefined ? undefined : firstUses.get(key);
 		keys.push(key);
 		repeats.push(first);
@@ -1571,7 +1574,7 @@ export async function makeTextures(
 		use: TextureUse,
 		source: { image: ImageBitmap; reduced?: ImageBitmap; held?: number } | { texels: Ktx2Texels },
 	) => {
-		const options = { ...textureOptions(use), group: progress?.groupName, ...progressive };
+		const options = { ...textureOptions(use, load), group: progress?.groupName };
 		if ('image' in source) {
 			const image = { ...options, mipmaps: use.mipmaps };
 			return source.reduced !== undefined && source.held !== undefined
@@ -1742,13 +1745,20 @@ async function ktx2Texels(
 	);
 }
 
-/** A texture use's options for its texture, apart from its mipmaps, which an image takes. */
-function textureOptions(use: TextureUse) {
+/**
+ * A texture use's options for its texture under its load's options, apart from its mipmaps, which
+ * an image takes.
+ */
+function textureOptions(use: TextureUse, load: ModelTextureOptions = {}) {
 	return {
 		colorSpace: use.colorSpace,
 		wrap: use.wrap,
 		filter: use.filter,
 		uvSet: use.uvSet,
+		anisotropy: load.anisotropy,
+		progressive: load.progressive,
+		holdBackLevels: load.holdBackLevels,
+		priority: load.priority,
 	} as const;
 }
 

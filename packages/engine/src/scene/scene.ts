@@ -702,16 +702,18 @@ export interface DirectionalShadowOptions {
 	 */
 	mapSize?: number;
 	/**
-	 * How far each receiving surface moves toward the light before its shadow test, in meters, at
-	 * least 0. One texel of the surface's cascade caps it. A surface takes this times the tangent of
-	 * its angle to the light, up to twice it. Raise it when surfaces show stripes of shadow on
-	 * themselves. The default is 0.01.
+	 * How far each receiving surface moves toward the light before its shadow test, in world units,
+	 * at least 0. One texel of the surface's cascade caps it. A surface takes this times the tangent
+	 * of its angle to the light, up to twice it. Raise it when surfaces show stripes of shadow on
+	 * themselves. The default is 0.01, 1 cm when a world unit is a meter, as the engine takes it. A
+	 * scene in another unit, such as inches, scales it or scales its models to meters.
 	 */
 	bias?: number;
 	/**
-	 * How far each receiving surface moves along its normal before its shadow test, in meters, at
-	 * least 0. One texel of the surface's cascade caps it. A surface takes this times the sine of its
-	 * angle to the light. The default is 0.02.
+	 * How far each receiving surface moves along its normal before its shadow test, in world units,
+	 * at least 0. One texel of the surface's cascade caps it. A surface takes this times the sine of
+	 * its angle to the light. The default is 0.02, 2 cm when a world unit is a meter. A scene in
+	 * another unit scales it or scales its models to meters.
 	 */
 	normalBias?: number;
 	/**
@@ -725,10 +727,11 @@ export interface DirectionalShadowOptions {
 	 */
 	distance?: number | 'auto';
 	/**
-	 * How far contact shadows reach from each surface toward the light, in meters, at least 0. They
-	 * are short shadows found in the camera's depth, which show where small objects touch the
+	 * How far contact shadows reach from each surface toward the light, in world units, at least 0.
+	 * They are short shadows found in the camera's depth, which show where small objects touch the
 	 * ground: stones, feet, wheels, crates. 0 turns them off for this light. The quality preset's
-	 * `contactShadowSteps` decides whether they draw. The default is 0.3.
+	 * `contactShadowSteps` decides whether they draw. The default is 0.3, 30 cm when a world unit is
+	 * a meter. A scene in another unit scales it or scales its models to meters.
 	 */
 	contactDistance?: number;
 	/**
@@ -793,16 +796,19 @@ export interface PointLightOptions extends LightOptions {
  */
 export interface LightShadowOptions {
 	/**
-	 * How far each receiving surface moves toward the light before its shadow test, in meters, at
-	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * How far each receiving surface moves toward the light before its shadow test, in world units,
+	 * at least 0. A spot or point light applies it in full, however fine its tile's texels are. A
 	 * surface takes this times the tangent of its angle to the light, up to twice it. Raise it when
-	 * surfaces show stripes of shadow on themselves. The default is 0.01.
+	 * surfaces show stripes of shadow on themselves. The default is 0.01, 1 cm when a world unit is
+	 * a meter, as the engine takes it. A scene in another unit, such as inches, scales it or scales
+	 * its models to meters.
 	 */
 	bias?: number;
 	/**
-	 * How far each receiving surface moves along its normal before its shadow test, in meters, at
-	 * least 0. A spot or point light applies it in full, however fine its tile's texels are. A
-	 * surface takes this times the sine of its angle to the light. The default is 0.02.
+	 * How far each receiving surface moves along its normal before its shadow test, in world units,
+	 * at least 0. A spot or point light applies it in full, however fine its tile's texels are. A
+	 * surface takes this times the sine of its angle to the light. The default is 0.02, 2 cm when a
+	 * world unit is a meter. A scene in another unit scales it or scales its models to meters.
 	 */
 	normalBias?: number;
 	/**

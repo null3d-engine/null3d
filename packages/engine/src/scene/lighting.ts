@@ -296,7 +296,7 @@ const CAMERA_DIRECTIONAL = 1;
 const CAMERA_FILL = 2;
 
 /**
- * The distance in meters from a shadow-casting spot or point light to a large surface within which
+ * The distance in world units from a shadow-casting spot or point light to a large surface within which
  * the light's tile can show the surface's own shadow: a surface that the light does not reach from
  * the far side, such as a double-sided or concave one, compares its lit side with its own depth.
  * The reproduction measured the fault at this distance and nearer with the default biases. The gap
@@ -960,8 +960,8 @@ export class SceneLighting {
 	/** The text of W1447 for the light `lamp`, the surface `surface` that it stands near and `gap`. */
 	private nearText(lamp: Light, surface: string, gap: number): string {
 		// Show only a measured distance: a gap below the shown precision says so rather than reading 0.
-		const shown = gap < 0.01 ? 'less than 0.01 m' : `${gap.toFixed(2)} m`;
-		return `the shadow-casting light "${objectName(lamp)}" stands ${shown} from ${surface}, within ${NEAR_SHADOW} m of a large surface that receives shadows, where its shadow tile can show that surface's own shadow as stripes or speckles. Raise the light's bias and normalBias, or move the light further from the surface. ?view=shadows-local shows the surface's shadow.`;
+		const shown = gap < 0.01 ? 'less than 0.01 world units' : `${gap.toFixed(2)} world units`;
+		return `the shadow-casting light "${objectName(lamp)}" stands ${shown} from ${surface}, within ${NEAR_SHADOW} world unit of a large surface that receives shadows, where its shadow tile can show that surface's own shadow as stripes or speckles. Raise the light's bias and normalBias, or move the light further from the surface. ?view=shadows-local shows the surface's shadow.`;
 	}
 
 	/** The text of a warning, which an error of the check repeats. */

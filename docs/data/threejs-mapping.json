@@ -579,7 +579,7 @@
       "status": "direct",
       "target": "scene.createSpotLight({ position, direction | target, angle, penumbra, range, decay, intensity, map, castShadows, shadow, intensityUnit })",
       "notes": "`distance` becomes `range`, which every spot light needs, and `intensity` stays in candela. `light.power` in lumens becomes `intensity` with `intensityUnit: 'lumen'`, and `target` is a point. `shadow.camera` has no equivalent: call `light.lookAt(x, y, z)` when the target moves. The quality preset sets the tile size in place of `shadow.mapSize`. A texture that changes every frame, a `VideoTexture` included, throws E1112. The engine keeps the picture's detail up to 512 texels a side, and reduces a larger texture to that. Up to 32 lights show a map at once.",
-      "details": "`intensityUnit: 'lumen'` divides by π at any cone angle, as `power` does. `castShadow` becomes `castShadows`, and `shadow` takes `bias` and `normalBias` in meters. `light.map` becomes `map`: sRGB pixels as `{ width, height, data }`, or an engine texture. `setMap` takes the same. The light projects it over its cone as three.js projects it. Its top row follows the world's up, as three.js aims its map's camera. So a light rolled about its axis shows the same map. The engine copies a texture into its own light image once. three.js samples the texture itself.",
+      "details": "`intensityUnit: 'lumen'` divides by π at any cone angle, as `power` does. `castShadow` becomes `castShadows`, and `shadow` takes `bias` and `normalBias` in world units, taken as meters. `light.map` becomes `map`: sRGB pixels as `{ width, height, data }`, or an engine texture. `setMap` takes the same. The light projects it over its cone as three.js projects it. Its top row follows the world's up, as three.js aims its map's camera. So a light rolled about its axis shows the same map. The engine copies a texture into its own light image once. three.js samples the texture itself.",
       "docs": "api/lights",
       "detect": "\\bSpotLight\\b"
     },
@@ -685,7 +685,7 @@
       "three": "SSSNode / sss() (screen-space shadows)",
       "status": "changed",
       "target": "Contact shadows of the directional light: scene.createDirectionalLight({ castShadows: true, shadow: { contactDistance } })",
-      "notes": "Both search the camera's depth toward the main light for short shadows where objects touch. `shadow.contactDistance` sets their reach in meters, 0.3 by default. Only the first directional light draws them, while it casts shadows.",
+      "notes": "Both search the camera's depth toward the main light for short shadows where objects touch. `shadow.contactDistance` sets their reach in world units, 0.3 by default. Only the first directional light draws them, while it casts shadows.",
       "details": "They draw where the quality setting `contactShadowSteps` is above 0: on High and Ultra, and on Medium on WebGL2.",
       "docs": "api/lights",
       "detect": "\\bSSSNode\\b"
@@ -696,7 +696,7 @@
       "three": "light.shadow.mapSize / bias / normalBias / intensity / radius / camera",
       "status": "changed",
       "target": "shadow: { mapSize, bias, normalBias, intensity, cascades, distance } in the directional light's options, or light.setShadow()",
-      "notes": "`mapSize` is one number, the texels on each side. `bias` and `normalBias` are in meters, where three.js gives `bias` in depth units, so start from the defaults. `shadow.camera` has no equivalent, and `shadowSide` has no option.",
+      "notes": "`mapSize` is one number, the texels on each side. `bias` and `normalBias` are in world units, taken as meters, where three.js gives `bias` in depth units. Start from the defaults, scaled to the scene's unit. `shadow.camera` has no equivalent, and `shadowSide` has no option.",
       "details": "`intensity` is 0 to 1 and carries over as it stands. The directional light's map stores 16-bit depth. In each cascade, `bias` covers at least 1.5 of its depth steps. That is about 2 cm in a far cascade 200 m out.\n\n`radius` and `blurSamples` become the `shadowFilter` quality setting, 3 or 5 texels on each side. `shadow.camera` has no equivalent: the cascades fit the camera's view. The shader mixes each shadow lookup toward full light by the rest, at no cost to the frame.\n\nCasters draw only the faces that point away from the light, as three.js's default `shadowSide` does. Double-sided materials draw both.",
       "docs": "concepts/shadows",
       "detect": "\\.shadow\\.(mapSize|bias|normalBias|intensity|camera|radius|blurSamples)\\b"
@@ -1255,7 +1255,7 @@
       "three": "minFilter / magFilter / generateMipmaps / anisotropy",
       "status": "changed",
       "target": "filter: 'linear' | 'nearest', mipmaps, anisotropy (capped by the preset)",
-      "notes": "",
+      "notes": "A glTF model's textures take `anisotropy` from the options of `assets.loadGltf`, because glTF's samplers carry none. It replaces a loop that sets `anisotropy` on each texture that `GLTFLoader` made.",
       "docs": "api/textures",
       "detect": "\\.(minFilter|magFilter|generateMipmaps|anisotropy)\\s*=|\\bNearest(Mipmap\\w*)?Filter\\b|getMaxAnisotropy"
     },

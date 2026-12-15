@@ -9,7 +9,11 @@ import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EngineError } from '../errors/engine-error';
+import { TEXTURE_OPTION_MAX_ANISOTROPY, TEXTURE_STAT_MAX_SIZE } from '../generated/core';
+import { presetValue, type QualitySettings } from '../quality/presets';
+import type { CoreGlue } from '../shared/core';
 import type { CacheStore } from './derived-cache';
+import { withCallValues } from './fake-call-values';
 import {
 	FileMaterials,
 	fileLevelMeasure,
@@ -32,7 +36,8 @@ import {
 	type TextureUse,
 	type VertexData,
 } from './gltf-parse';
-import type { CoreMemory } from './memory';
+import { readKtx2Header, transcodedBytes } from './ktx2-file';
+import { CoreMemory } from './memory';
 import type { PrefabMaterialValues } from './prefab';
 import { ResidencyGroups, TextureLoad } from './residency';
 import type { Material, MeshGeometry } from './resources';
@@ -762,6 +767,205 @@ test('an address that the rewrite refuses is not shared, and its failed load lea
 	const [atlas] = (await load(['atlas.png'])) as Texture[];
 	expect(atlas).toBe(made[0] as unknown as Texture);
 	expect(made).toHaveLength(1);
+});
+
+/** A KTX2 file of ETC1S data from the test page, 64 x 64 texels with a full mip chain. */
+const KTX2_FILE = new Uint8Array(
+	readFileSync(
+		join(import.meta.dir, '../../../../tests/pages/assets/textures/quarters-etc1s.ktx2'),
+	),
+);
+
+/**
+ * The engine's own textures over a stand-in core, which records the codes that each texture asks
+ * the core for: its size and layers, its format, whether the GPU makes its mip levels, its levels
+ * of texels, its wraps and filters, and last its anisotropy. A texture's handle is its place in
+ * that record, counted from 1. The cache of derived data answers each KTX2 file with texels of the
+ * size that the file transcodes to on a device without compressed formats, so a KTX2 image takes
+ * the KTX2 path without the transcoder.
+ */
+function engineTextures() {
+	const memory = new WebAssembly.Memory({ initial: 4, maximum: 4 });
+	const created: number[][] = [];
+	const progressive: number[] = [];
+	const settings: [number, number][] = [];
+	const priorities: [number, number][] = [];
+	let images = 0;
+	const glue = {
+		createTexture: (...codes: (number | boolean)[]) => created.push(codes.map(Number)),
+		setTextureImage: () => ++images,
+		setTextureData: () => 65_536,
+		setTextureProgressive: (handle: number) => {
+			progressive.push(handle);
+			return 0;
+		},
+		setTextureOption: (option: number, value: number) => settings.push([option, value]),
+		setTexturePriority: (handle: number, priority: number) => {
+			priorities.push([handle, priority]);
+			return 0;
+		},
+		textureStat: (field: number) => (field === TEXTURE_STAT_MAX_SIZE ? 4096 : 0),
+		lastErrorCode: () => 0,
+		lastErrorDetail: () => 0,
+	};
+	const core = new CoreMemory(withCallValues(glue, memory) as unknown as CoreGlue, memory);
+	const textures = new Textures(core, () => {}, { frame: 1, now: 0 }, 0);
+	const { width, height, levels, layers } = readKtx2Header(KTX2_FILE);
+	const texels = transcodedBytes('rgba8unorm', width, height, levels, layers);
+	textures.setCacheStore({
+		namespace: (name: string, version: string) => ({
+			name,
+			version,
+			get: async () => new Uint8Array(texels),
+			put: async () => {},
+		}),
+		clear: async () => {},
+	});
+	/** The codes that a texture asked the core for. */
+	const codesOf = (texture: Texture | undefined) => created[(texture?.handle ?? 0) - 1] ?? [];
+	/** The anisotropy that a texture asked the core for. */
+	const anisotropyOf = (texture: Texture | undefined) => codesOf(texture).at(-1);
+	/** The levels of texels that a texture asked the core for: 1 for an image, the file's for KTX2. */
+	const levelsOf = (texture: Texture | undefined) => codesOf(texture)[5];
+	return { textures, created, progressive, settings, priorities, anisotropyOf, levelsOf };
+}
+
+/**
+ * The loader's context around `textures`. Each address downloads 16 bytes, which decode to a 4 x 4
+ * image, or the KTX2 file when it ends in `.ktx2`.
+ */
+function engineContext(textures: Textures): GltfContext {
+	const picture = () => ({ width: 4, height: 4, close: () => {} });
+	return {
+		textures,
+		download: async (address: URL) =>
+			new Blob([address.pathname.endsWith('.ktx2') ? KTX2_FILE : new Uint8Array(16)]),
+		decode: async () => picture(),
+		reduceImage: async (_image: ImageBitmap, held: number) => ({ held, reduced: picture() }),
+		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
+		error: (code: string, message: string) => new EngineError(code as 'E1208', message),
+	} as unknown as GltfContext;
+}
+
+/**
+ * A model of four textures: an image file, a KTX2 file, an image that the file holds, which the
+ * worker decoded, and KTX2 data that the file holds.
+ */
+function fourImages(): { data: GltfData; bitmaps: (ImageBitmap | undefined)[] } {
+	const held = { width: 4, height: 4, close: () => {} } as unknown as ImageBitmap;
+	return {
+		data: {
+			textures: [use(0), use(1), use(2), use(3)],
+			images: [
+				{ url: 'https://example.com/wall.png' },
+				{ url: 'https://example.com/floor.ktx2' },
+				{},
+				{ bytes: KTX2_FILE },
+			],
+		} as unknown as GltfData,
+		bitmaps: [undefined, undefined, held, undefined],
+	};
+}
+
+const MODEL = new URL('https://example.com/model.gltf');
+
+test("a glTF load's anisotropy reaches the texture of every image, and the preset's cap reaches the core", async () => {
+	const { textures, settings, anisotropyOf, levelsOf } = engineTextures();
+	const { data, bitmaps } = fourImages();
+	const made = await makeTextures(
+		engineContext(textures),
+		data,
+		bitmaps,
+		MODEL,
+		'assets.loadGltf',
+		{
+			anisotropy: 8,
+		},
+	);
+	expect(made.map(anisotropyOf)).toEqual([8, 8, 8, 8]);
+	// The KTX2 file and data take the file's 7 levels, so each took the KTX2 path.
+	expect(made.map(levelsOf)).toEqual([1, 7, 1, 7]);
+	// The preset's cap goes to the same core, which samples each texture at the lower of the two:
+	// the core's test of its samplers under the cap checks that step.
+	textures.applyQuality(
+		{ maxAnisotropy: presetValue('maxAnisotropy', 'medium') } as QualitySettings,
+		['maxAnisotropy'],
+	);
+	expect(settings).toEqual([[TEXTURE_OPTION_MAX_ANISOTROPY, 4]]);
+});
+
+test('a glTF load without an anisotropy gives every texture the default of 1', async () => {
+	const { textures, anisotropyOf } = engineTextures();
+	const { data, bitmaps } = fourImages();
+	const made = await makeTextures(engineContext(textures), data, bitmaps, MODEL, 'assets.loadGltf');
+	expect(made.map(anisotropyOf)).toEqual([1, 1, 1, 1]);
+});
+
+test("a progressive glTF load's textures keep its anisotropy, from an image file and from KTX2", async () => {
+	const { textures, progressive, anisotropyOf } = engineTextures();
+	const { data, bitmaps } = fourImages();
+	const made = await makeTextures(
+		engineContext(textures),
+		data,
+		bitmaps,
+		MODEL,
+		'assets.loadGltf',
+		{
+			anisotropy: 4,
+			progressive: true,
+			holdBackLevels: 2,
+		},
+	);
+	expect(made.map(anisotropyOf)).toEqual([4, 4, 4, 4]);
+	// Every texture holds back its first map: the images through their reduced copies, and the
+	// KTX2 file and data through their own levels.
+	expect(progressive.sort()).toEqual(made.map((texture) => texture!.handle).sort());
+});
+
+test('loads of one image file with other anisotropies make their own textures, and one of 1 shares with the default', async () => {
+	const { textures, created, anisotropyOf } = engineTextures();
+	const context = engineContext(textures);
+	// The third use reads the first image with a nearest filter, which samples with no anisotropy.
+	const files = {
+		textures: [use(0), use(1), { ...use(0), filter: 'nearest' }],
+		images: [{ url: 'https://example.com/wall.png' }, { url: 'https://example.com/floor.ktx2' }],
+	} as unknown as GltfData;
+	const load = (anisotropy?: number) =>
+		makeTextures(context, files, [], MODEL, 'assets.loadGltf', { anisotropy });
+	const [sharp, sharper, plain, one] = await Promise.all([load(8), load(16), load(), load(1)]);
+	expect([sharp, sharper, plain].map((made) => made.slice(0, 2).map(anisotropyOf))).toEqual([
+		[8, 8],
+		[16, 16],
+		[1, 1],
+	]);
+	for (const k of [0, 1]) {
+		expect(sharper[k]).not.toBe(sharp[k]);
+		expect(plain[k]).not.toBe(sharp[k]);
+		expect(one[k]).toBe(plain[k]);
+	}
+	// Every load shares the one nearest-filter texture, whatever its anisotropy.
+	expect(new Set([sharp[2], sharper[2], plain[2], one[2]]).size).toBe(1);
+	// A later load that asks for 8 takes the first load's textures, and makes none.
+	const again = await load(8);
+	expect(again).toEqual(sharp);
+	expect(created).toHaveLength(7);
+});
+
+test("a glTF load's upload priority reaches each texture as the engine makes it", async () => {
+	const { textures, priorities } = engineTextures();
+	const { data, bitmaps } = fourImages();
+	const made = await makeTextures(
+		engineContext(textures),
+		data,
+		bitmaps,
+		MODEL,
+		'assets.loadGltf',
+		{
+			priority: -50,
+		},
+	);
+	expect(priorities).toEqual(made.map((texture) => [texture!.handle, -50]));
 });
 
 /** The accessors that a primitive of four vertices names, as the parser reads them. */
