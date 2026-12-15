@@ -109,7 +109,10 @@ export interface HostStorageManagerLike {
 	estimate(): Promise<{ quota?: number; usage?: number }>;
 }
 
-/** The browser's storage manager, when it gives access to the origin private file system. */
+/**
+ * The browser's storage manager, when it gives both the origin private file system and storage
+ * estimate. A manager that lacks either function returns undefined.
+ */
 export function storageManager(): HostStorageManagerLike | undefined {
 	const storage = (
 		globalThis as {

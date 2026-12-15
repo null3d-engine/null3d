@@ -8,7 +8,10 @@ interface CloneGlobals {
 	) => unknown;
 }
 
-/** Copies `value` as structuredClone does, moving the buffers in `options.transfer`. */
+/**
+ * Copies `value` as structuredClone does, moving the buffers in `options.transfer`. The transfer
+ * list holds ArrayBuffer values only, because the native clone helper moves only those.
+ */
 export function clone<T>(value: T, options?: { transfer?: ArrayBuffer[] }): T {
 	const cloneFunction = (globalThis as unknown as CloneGlobals).structuredClone;
 	if (typeof cloneFunction !== 'function')

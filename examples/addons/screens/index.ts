@@ -170,7 +170,15 @@ export function createScreen(ctx: SketchContext, options: ScreenOptions = {}): S
 	if (!(across > 0) || !(down > 0))
 		throw new Error(`${call}() got the size ${across} x ${down}. Give two lengths above 0.`);
 
-	const { canvas, context } = create2dCanvas(width, height, { willReadFrequently: true });
+	let canvas: OffscreenCanvas;
+	let context: OffscreenCanvasRenderingContext2D;
+	try {
+		({ canvas, context } = create2dCanvas(width, height, { willReadFrequently: true }));
+	} catch (error) {
+		throw new Error(
+			`${call}() could not make its 2D canvas: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
 	// The first picture uploads with the texture, before a refresh rate can hold it back.
 	options.draw?.(context);
 	const texture = ctx.textures.fromCanvas(canvas, { refreshHz });

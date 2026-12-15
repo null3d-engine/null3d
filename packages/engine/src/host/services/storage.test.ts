@@ -77,6 +77,10 @@ describe('the storage host service helpers', () => {
 		expect(manager).toBeDefined();
 		expect(await manager?.getDirectory()).toBe(root);
 		expect(await manager?.estimate()).toEqual({ quota: 20, usage: 5 });
+		stub('navigator', { storage: { getDirectory: directory } });
+		expect(storageManager()).toBeUndefined();
+		stub('navigator', { storage: { estimate } });
+		expect(storageManager()).toBeUndefined();
 		const cacheStore = { name: 'caches' } as unknown as CacheStorage;
 		stub('caches', cacheStore);
 		expect(cachesStore()).toBe(cacheStore);
