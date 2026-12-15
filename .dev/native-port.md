@@ -379,6 +379,9 @@ pressed key releases and pointer releases on pause and focus loss, and refuses u
 movement. The smoke checks drive the view's touches, pointer lock and exit, view pause and
 resume, and a gamepad key, while direct `SceneInput` records cover multi-pointer splits,
 historical samples, cancel, hover, scroll, key repeat and release, and captured movement.
+The view refreshes density and insets on configuration and inset changes, the smoke test
+restarts the script context through JNI and rejects the old scene token, and host pause and
+resume keep the hidden state in step.
 JVM tests in `:lib` cover key, modifier, button and wheel conversions, and
 `tools/native/android-key-codes.test.ts` checks the Android key map against the shared key
 codes except the F13 to F24 keys that Android does not have.

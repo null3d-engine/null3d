@@ -436,6 +436,16 @@ Java_dev_null3d_nativehost_NativeHost_nativeResume(JNIEnv*, jclass, jlong handle
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRestartScriptContext(
+	JNIEnv* env, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return ToJava(env, "the native host is closed");
+	std::string error;
+	if (host->host.RestartScriptContext(&error)) return nullptr;
+	return ToJava(env, error);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeRunScript(
 	JNIEnv* env, jclass, jlong handle, jstring source_text, jstring name_text) {
 	AndroidHost* host = FromHandle(handle);

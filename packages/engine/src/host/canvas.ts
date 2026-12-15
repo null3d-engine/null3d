@@ -84,7 +84,6 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 }
 
 /** A canvas's scene token, or its unique extra-canvas token from 2 up. */
-const adoptedSceneTokens = new Set<number>();
 const sceneTokens = new WeakMap<NativeCanvas, number>();
 const tokenOwners = new Map<number, WeakRef<NativeCanvas>>();
 let nextExtraCanvasToken = 2;
@@ -97,9 +96,16 @@ function tokenOwner(token: number): NativeCanvas | undefined {
 	return owner;
 }
 
+function pruneTokenOwners(): void {
+	for (const [token, ref] of tokenOwners) {
+		if (ref.deref() === undefined) tokenOwners.delete(token);
+	}
+}
+
 function allocateExtraToken(canvas: NativeCanvas): number {
+	pruneTokenOwners();
 	let token = nextExtraCanvasToken;
-	while (adoptedSceneTokens.has(token) || tokenOwner(token) !== undefined) {
+	while (tokenOwner(token) !== undefined) {
 		token = token >= 0xffff_ffff ? 2 : token + 1;
 	}
 	nextExtraCanvasToken = token >= 0xffff_ffff ? 2 : token + 1;
@@ -300,18 +306,15 @@ export function adoptNativeSceneCanvas(canvas: HostCanvasLike, token: number): v
 		throw new Error('this native canvas already has a scene token.');
 	}
 	// A token may equal this canvas's own preallocated extra token, as when a fresh context starts
-	// at token 2. A token owned by another canvas or already adopted by one is a collision.
+	// at token 2. A token owned by another live canvas is a collision.
 	const owner = tokenOwner(normalized);
 	if (owner !== undefined && owner !== canvas)
-		throw new RangeError(`the canvas token ${normalized} is already allocated to another canvas.`);
-	if (adoptedSceneTokens.has(normalized))
 		throw new RangeError(`the canvas token ${normalized} is already allocated to another canvas.`);
 	const previous = (canvas as unknown as { extraToken?: number }).extraToken;
 	if (previous !== undefined && previous !== normalized && tokenOwner(previous) === canvas)
 		tokenOwners.delete(previous);
-	if (owner === canvas) tokenOwners.delete(normalized);
+	if (owner === undefined) tokenOwners.set(normalized, new WeakRef(canvas));
 	sceneTokens.set(canvas, normalized);
-	adoptedSceneTokens.add(normalized);
 }
 
 /** True when `canvas` was adopted through the internal scene-canvas path. */

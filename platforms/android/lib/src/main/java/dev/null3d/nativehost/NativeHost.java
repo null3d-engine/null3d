@@ -105,6 +105,12 @@ public final class NativeHost implements AutoCloseable {
         nativeResume(handle);
     }
 
+    /** Starts a fresh script context and scene canvas token. Returns null on success, or the error text. */
+    public synchronized String restartScriptContext() {
+        requireOpen();
+        return nativeRestartScriptContext(handle);
+    }
+
     /** Runs a classic script. Returns null on success, or the error text. */
     public synchronized String runScript(String source, String name) {
         requireOpen();
@@ -372,6 +378,8 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativePause(long handle);
 
     private static native void nativeResume(long handle);
+
+    private static native String nativeRestartScriptContext(long handle);
 
     private static native String nativeRunScript(long handle, String source, String name);
 

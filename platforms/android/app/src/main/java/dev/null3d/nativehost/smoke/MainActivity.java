@@ -399,6 +399,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             captured.recycle();
 
             checkRecords(recorder);
+            checkCancelReleasesKeys(downTime);
             final NativeHost inputHost = host;
             expectIllegalArgument(
                     () -> inputHost.sendInputEvent(
@@ -475,6 +476,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             check(error == null, "the platform self check failed: " + error);
 
             host.pause();
+            error = host.runScript(
+                    "if (__null3dHost.lifecycle.hidden() !== true) throw new Error('host pause did not hide');",
+                    "smoke-pause-hidden.js");
+            check(error == null, "the host pause hidden check failed: " + error);
             error = host.runPlatformPausedCheck();
             check(error == null, "the paused lifecycle check failed: " + error);
             check(!host.configureSurface(width, height, false),
@@ -483,6 +488,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             check(error == null, "the paused canvas script failed: " + error);
             waitFor(host, "globalThis.__smokePausedReady === true", 3000);
             host.resume();
+            error = host.runScript(
+                    "if (__null3dHost.lifecycle.hidden() !== false) throw new Error('host resume did not show');",
+                    "smoke-resume-shown.js");
+            check(error == null, "the host resume shown check failed: " + error);
             check(!host.configureSurface(width, height, false),
                     "configure succeeded after resume before attaching a surface");
             check(host.attachSurface(surface), "reattachSurface failed");
@@ -494,6 +503,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             error = host.runAssetScript("smoke-finish.js");
             check(error == null, "the finish script failed: " + error);
             waitFor(host, "globalThis.__smokeAfterResumeReady === true", 3000);
+
+            error = host.restartScriptContext();
+            check(error == null, "the script context restart failed: " + error);
+            error = host.runScript(
+                    "const hooks = __null3dHost;\n"
+                            + "if (hooks.sceneCanvasToken() !== 2) throw new Error('restart token ' + hooks.sceneCanvasToken());\n"
+                            + "if (typeof globalThis.__smokeInput !== 'undefined') throw new Error('old global stayed');\n"
+                            + "let rejected = false;\n"
+                            + "try { hooks.view.info(1); } catch (error) { rejected = true; }\n"
+                            + "if (!rejected) throw new Error('old scene token stayed accepted');\n"
+                            + "if (!(hooks.view.info(2).width > 0)) throw new Error('new scene token has no view');",
+                    "smoke-restart-check.js");
+            check(error == null, "the restarted context check failed: " + error);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
         } catch (Throwable failure) {
@@ -721,6 +743,42 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 0,
                 InputDevice.SOURCE_MOUSE,
                 0);
+    }
+
+    private static void checkCancelReleasesKeys(long now) {
+        final Recorder recorder = new Recorder();
+        final SceneInput input = new SceneInput(recorder, 2.0f);
+        final MotionEvent down =
+                pointerEvent(
+                        now,
+                        now,
+                        MotionEvent.ACTION_DOWN,
+                        new int[] {5},
+                        new int[] {MotionEvent.TOOL_TYPE_FINGER},
+                        new float[] {20f},
+                        new float[] {40f});
+        check(input.onTouchEvent(down), "cancel setup pointer down was refused");
+        down.recycle();
+        final KeyEvent key =
+                new KeyEvent(now, now + 1, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_C, 0);
+        check(input.onKeyEvent(key), "cancel setup key down was refused");
+        final MotionEvent cancel =
+                pointerEvent(
+                        now,
+                        now + 2,
+                        MotionEvent.ACTION_CANCEL,
+                        new int[] {5},
+                        new int[] {MotionEvent.TOOL_TYPE_FINGER},
+                        new float[] {20f},
+                        new float[] {40f});
+        check(input.onTouchEvent(cancel), "cancel was refused");
+        cancel.recycle();
+        check(recorder.events.size() == 4, "cancel event count is " + recorder.events.size());
+        check(recorder.events.get(0).type == 2 && recorder.events.get(1).type == 4
+                        && "KeyC".equals(recorder.events.get(1).key)
+                        && recorder.events.get(2).type == 3 && recorder.events.get(3).type == 5
+                        && "KeyC".equals(recorder.events.get(3).key),
+                "cancel did not release the held key");
     }
 
     private interface ThrowingAction {
