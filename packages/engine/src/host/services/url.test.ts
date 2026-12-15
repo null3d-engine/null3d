@@ -2,12 +2,14 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { setModuleAddress } from '../module-address.ts';
 import {
 	importMetaUrl as nativeImportMetaUrl,
+	isUrl as nativeIsUrl,
 	locationHref as nativeLocationHref,
 	urlSearchParams as nativeSearchParams,
 	url as nativeUrl,
 } from './url.native.ts';
 import {
 	importMetaUrl as webImportMetaUrl,
+	isUrl as webIsUrl,
 	locationHref as webLocationHref,
 	urlSearchParams as webSearchParams,
 	url as webUrl,
@@ -64,6 +66,13 @@ describe('url host service', () => {
 			expect(make([['k', 'v']]).get('k')).toBe('v');
 			expect(make({ k: 'v' }).get('k')).toBe('v');
 		}
+	});
+
+	test('recognizes URL objects on each side', () => {
+		expect(webIsUrl(new URL('https://example.com/a'))).toBe(true);
+		expect(webIsUrl('https://example.com/a')).toBe(false);
+		expect(nativeIsUrl(nativeUrl('https://example.com/a'))).toBe(true);
+		expect(nativeIsUrl('https://example.com/a')).toBe(false);
 	});
 
 	test('uses the published sketch address when one is set', () => {

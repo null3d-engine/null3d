@@ -47,7 +47,7 @@ import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../
 import { logError, logInfo, logWarn } from '../host/services/log';
 import { fetch as hostFetch } from '../host/services/network';
 import { now as hostNow, setTimeout } from '../host/services/timers';
-import { url as hostUrl } from '../host/services/url';
+import { url as hostUrl, isUrl } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
 import type {
 	HoldDump,
@@ -395,7 +395,7 @@ function listedAddresses(list: unknown, base: string): URL[] {
 	const addresses = new Map<string, URL>();
 	for (const entry of list) {
 		let address: URL | undefined;
-		if (entry instanceof URL || (typeof entry === 'string' && entry.trim() !== '')) {
+		if (isUrl(entry) || (typeof entry === 'string' && entry.trim() !== '')) {
 			try {
 				address = hostUrl(entry, base);
 			} catch {}

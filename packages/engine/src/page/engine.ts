@@ -21,6 +21,12 @@ import {
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
+import {
+	crossOriginIsolated as hostCrossOriginIsolated,
+	devicePixelRatio as hostDevicePixelRatio,
+	hardwareConcurrency as hostHardwareConcurrency,
+	userAgent as hostUserAgent,
+} from '../host/services/device';
 import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
 import { logError, logWarn } from '../host/services/log';
 import { createAbortController, fetch as hostFetch } from '../host/services/network';
@@ -2076,7 +2082,7 @@ interface EngineWorkers {
 /** The two-step probe's line: the answers, the compile state, and the browser. */
 function twoStepText(answers: readonly number[], compiling: number, parallel: boolean): string {
 	const [wanted, declared, built, runs, scale] = answers;
-	return `two-step probe: ${navigator.userAgent} | wanted ${wanted} declared ${declared} built ${built} runs ${runs} scale ${scale} | compiling ${compiling} parallel ${parallel ? 1 : 0}`;
+	return `two-step probe: ${hostUserAgent()} | wanted ${wanted} declared ${declared} built ${built} runs ${runs} scale ${scale} | compiling ${compiling} parallel ${parallel ? 1 : 0}`;
 }
 
 /**
@@ -2501,7 +2507,7 @@ interface Placement {
 export function placement(options: EngineOptions, switches: Switches): Placement {
 	const threaded =
 		!isNativeHost() &&
-		globalThis.crossOriginIsolated === true &&
+		hostCrossOriginIsolated() &&
 		typeof SharedArrayBuffer === 'function' &&
 		switches.threads;
 	const main = !threaded || (switches.sketchThread ?? options.sketchThread) === 'main';
@@ -2548,8 +2554,7 @@ function capturedPixel(
 	y: number,
 	canvas: HTMLCanvasElement,
 ): [number, number, number, number] {
-	const across =
-		canvas.clientWidth > 0 ? frame.width / canvas.clientWidth : (globalThis.devicePixelRatio ?? 1);
+	const across = canvas.clientWidth > 0 ? frame.width / canvas.clientWidth : hostDevicePixelRatio();
 	const down = canvas.clientHeight > 0 ? frame.height / canvas.clientHeight : across;
 	const px = Math.min(frame.width - 1, Math.max(0, Math.floor(x * across)));
 	const py = Math.min(frame.height - 1, Math.max(0, Math.floor(y * down)));
@@ -3062,9 +3067,7 @@ async function startEngine(
 	/** The page's video calls, which load the video support's code at their first call. */
 	let videos: PageVideoCalls | undefined;
 
-	const jobWorkers = threaded
-		? jobWorkerCount(switches.jobs, navigator.hardwareConcurrency ?? 1)
-		: 0;
+	const jobWorkers = threaded ? jobWorkerCount(switches.jobs, hostHardwareConcurrency()) : 0;
 	const control = createControlBuffer(
 		threaded,
 		labelCapacity(options.maxLabels),

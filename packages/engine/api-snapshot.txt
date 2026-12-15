@@ -13,6 +13,7 @@
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
 //   @null3d/engine/host/services/blob
+//   @null3d/engine/host/services/device
 //   @null3d/engine/host/services/log
 //   @null3d/engine/host/services/network
 //   @null3d/engine/host/services/streams
@@ -3671,6 +3672,16 @@ export declare function createObjectUrl(blob: HostBlobLike): string;
 export declare function isBlob(value: unknown): value is HostBlobLike;
 export declare function revokeObjectUrl(url: string): void;
 
+// Entry point @null3d/engine/host/services/device
+
+export declare function crossOriginIsolated(): boolean;
+export declare function deviceMemory(): number | undefined;
+export declare function devicePixelRatio(): number;
+export declare function hardwareConcurrency(): number;
+export declare function mediaQuery(query: string): HostMediaQueryListLike;
+export declare function screenMinEdge(): number;
+export declare function userAgent(): string;
+
 // Entry point @null3d/engine/host/services/log
 
 export declare function log(level: HostLogLevel, ...args: unknown[]): void;
@@ -3730,6 +3741,7 @@ export declare function timeOrigin(): number;
 
 export declare function assetUrl(address: string): URL;
 export declare function importMetaUrl(): string;
+export declare function isUrl(value: unknown): value is URL;
 export declare function locationHref(): string;
 export declare function url(input: URL | string, base?: URL | string): URL;
 export declare function urlSearchParams(init?: SearchParamsInit): URLSearchParams;
@@ -4592,6 +4604,19 @@ interface HostHeadersLike {
 }
 
 type HostLogLevel = 'debug' | 'error' | 'info' | 'warn';
+
+interface HostMediaQueryListLike {
+	addEventListener(type: 'change', listener: () => void): void;
+	addListener(listener: () => void): void;
+	readonly matches: boolean;
+	readonly media: string;
+	onchange: ((event: {
+		matches: boolean;
+		media: string;
+	}) => void) | null;
+	removeEventListener(type: 'change', listener: () => void): void;
+	removeListener(listener: () => void): void;
+}
 
 interface HostNetwork {
 	available(): boolean;

@@ -32,6 +32,11 @@ export function assetUrl(address: string): URL {
 	return new URL(address, import.meta.url);
 }
 
+/** True when `value` is a URL object. */
+export function isUrl(value: unknown): value is URL {
+	return value instanceof URL;
+}
+
 /** The address of the current module, with the sketch loader's address taking precedence. */
 export function importMetaUrl(): string {
 	return moduleAddress() ?? import.meta.url;

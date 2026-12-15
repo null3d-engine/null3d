@@ -13,6 +13,7 @@
 // can show the fault without hanging the GPU, so the user agent decides.
 
 import * as G from '../../generated/gpu';
+import { userAgent } from '../../host/services/device';
 import { isAppleWebKit, webKitVersion } from '../../shared/webkit';
 import { GpuMemory } from '../memory';
 
@@ -55,7 +56,7 @@ export class IndirectArguments {
 	constructor(
 		private readonly device: GPUDevice,
 		private readonly memory = new GpuMemory(),
-		readonly copying = needsOwnArguments(globalThis.navigator?.userAgent ?? ''),
+		readonly copying = needsOwnArguments(userAgent()),
 	) {}
 
 	/**

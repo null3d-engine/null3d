@@ -33,6 +33,11 @@ export function assetUrl(address: string): URL {
 	return url(address, importMetaUrl());
 }
 
+/** True when `value` is a URL object. */
+export function isUrl(value: unknown): value is URL {
+	return value instanceof HostURL;
+}
+
 /** The address of the current module, or the app address with its start options when none is set. */
 export function importMetaUrl(): string {
 	const address = moduleAddress();
