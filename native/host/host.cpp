@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <system_error>
 #include <utility>
@@ -53,6 +54,20 @@ JSValueRef HostLifecycleUnsubscribe(
 		return JSValueMakeUndefined(context);
 	}
 	return loop->host().LifecycleUnsubscribeHook(*loop, function, context);
+}
+
+JSValueRef HostInputUnsubscribe(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = EventLoop::Current();
+	if (loop == nullptr) {
+		ThrowError(context, exception, "the JavaScript host thread is not active");
+		return JSValueMakeUndefined(context);
+	}
+	return loop->host().InputUnsubscribeHook(*loop, function, context);
 }
 
 JSValueRef HostSetJobWorkersYielded(
@@ -183,6 +198,8 @@ Host::Host(Platform& platform) : platform_(platform) {}
 Host::~Host() {
 	platform_.SetViewListener({});
 	platform_.SetLifecycleListener({});
+	platform_.SetInputNotify({});
+	platform_.SetGamepadChangeListener({});
 	ClearObservers();
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
@@ -243,12 +260,49 @@ JSValueRef Host::MakeViewInfoValue(
 	return object;
 }
 
-JSValueRef Host::ViewInfoHook(JSContextRef context, JSValueRef* exception) {
+bool Host::ValidateSceneToken(
+	JSContextRef context, size_t argc, const JSValueRef argv[], size_t index, bool optional,
+	JSValueRef* exception) {
+	if (index >= argc) {
+		if (optional) return true;
+		ThrowTypeError(context, exception, "the scene canvas token is required");
+		return false;
+	}
+	const JSValueRef value = argv[index];
+	if (optional && JSValueIsUndefined(context, value)) return true;
+	if (!JSValueIsNumber(context, value)) {
+		ThrowTypeError(context, exception, "the scene canvas token must be a number");
+		return false;
+	}
+	JSValueRef failure = nullptr;
+	const double token = JSValueToNumber(context, value, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return false;
+	}
+	if (!std::isfinite(token) || token < 1 || std::floor(token) != token ||
+		token != static_cast<double>(scene_canvas_token_)) {
+		ThrowError(
+			context, exception,
+			"the native host supports view and input only for the scene canvas");
+		return false;
+	}
+	return true;
+}
+
+JSValueRef Host::ViewInfoHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (!ValidateSceneToken(context, argc, argv, 0, true, exception)) {
+		return JSValueMakeUndefined(context);
+	}
 	return MakeViewInfoValue(context, platform_.View(), exception);
 }
 
-JSValueRef Host::ViewTokenHook(JSContextRef context, JSValueRef* exception) {
-	(void)exception;
+JSValueRef Host::ViewTokenHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (!ValidateSceneToken(context, argc, argv, 0, true, exception)) {
+		return JSValueMakeUndefined(context);
+	}
 	return JSValueMakeNumber(context, static_cast<double>(platform_.View().view_token));
 }
 
@@ -272,21 +326,11 @@ JSValueRef Host::ViewObserveHook(
 	JSValueRef* exception) {
 	if (!main_loop_ || context == nullptr)
 		return ThrowError(context, exception, "the host is not initialized");
-	const size_t handler_index = argc >= 2 ? 1 : 0;
-	if (argc >= 2 && !JSValueIsUndefined(context, argv[0])) {
-		double token = 0;
-		JSValueRef failure = nullptr;
-		token = JSValueToNumber(context, argv[0], &failure);
-		if (failure != nullptr) {
-			if (exception != nullptr && *exception == nullptr) *exception = failure;
-			return JSValueMakeUndefined(context);
-		}
-		(void)token;
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception)) {
+		return JSValueMakeUndefined(context);
 	}
 	JSObjectRef handler = ToCallable(
-		context,
-		handler_index < argc ? argv[handler_index] : JSValueMakeUndefined(context),
-		exception);
+		context, argc > 1 ? argv[1] : JSValueMakeUndefined(context), exception);
 	if (handler == nullptr) return JSValueMakeUndefined(context);
 	JSValueRef initial = MakeViewInfoValue(context, platform_.View(), exception);
 	if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context);
@@ -404,6 +448,426 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 	}
 }
 
+JSValueRef Host::MakeInputEventValue(
+	JSContextRef context, const InputEvent& event, JSValueRef* exception) {
+	const char* kind = nullptr;
+	bool pointer_event = false;
+	switch (event.type) {
+	case InputEventType::PointerDown: kind = "pointerdown"; pointer_event = true; break;
+	case InputEventType::PointerMove: kind = "pointermove"; pointer_event = true; break;
+	case InputEventType::PointerUp: kind = "pointerup"; pointer_event = true; break;
+	case InputEventType::PointerLeave: kind = "pointerleave"; pointer_event = true; break;
+	case InputEventType::PointerLock: kind = "pointerlock"; pointer_event = true; break;
+	case InputEventType::Wheel: kind = "wheel"; break;
+	case InputEventType::KeyDown: kind = "keydown"; break;
+	case InputEventType::KeyUp: kind = "keyup"; break;
+	default: return nullptr;
+	}
+	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
+	if (object == nullptr)
+		return ThrowError(context, exception, "cannot make an input event object");
+	JSValueRef failure = nullptr;
+	auto set = [&](const char* name, JSValueRef value) {
+		if (failure != nullptr) return;
+		if (value == nullptr || !SetJsProperty(context, object, name, value, &failure)) {
+			if (failure == nullptr) failure = ThrowError(context, &failure, "cannot set input event");
+		}
+	};
+	const char* pointer_kind = "mouse";
+	if (event.pointer.kind == PointerKind::Pen) pointer_kind = "pen";
+	else if (event.pointer.kind == PointerKind::Touch) pointer_kind = "touch";
+	set("kind", MakeJsStringValue(context, kind, std::strlen(kind)));
+	set("pointerId", JSValueMakeNumber(context, event.pointer_id));
+	set("pointerType", MakeJsStringValue(context, pointer_kind, std::strlen(pointer_kind)));
+	set("primary", JSValueMakeBoolean(context, event.pointer.primary));
+	set("x", JSValueMakeNumber(context, event.x));
+	set("y", JSValueMakeNumber(context, event.y));
+	set("movementX", JSValueMakeNumber(context, event.pointer.movement_x));
+	set("movementY", JSValueMakeNumber(context, event.pointer.movement_y));
+	set("button", JSValueMakeNumber(context, event.pointer.button));
+	set("buttons", JSValueMakeNumber(context, event.pointer.buttons));
+	set("modifiers", JSValueMakeNumber(context, event.pointer.modifiers));
+	set("wheelDeltaX", JSValueMakeNumber(context, event.wheel_x));
+	set("wheelDeltaY", JSValueMakeNumber(context, event.wheel_y));
+	set("key", MakeJsStringValue(context, event.key.data(), event.key.size()));
+	set("repeat", JSValueMakeBoolean(context, event.key_repeat));
+	const bool locked = event.type == InputEventType::PointerLock
+		? event.locked
+		: (pointer_event && (event.locked || pointer_locked_.load(std::memory_order_acquire)));
+	set("locked", JSValueMakeBoolean(context, locked));
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return JSValueMakeUndefined(context);
+	}
+	return object;
+}
+
+JSValueRef Host::MakeGamepadValue(
+	JSContextRef context, const GamepadReading& pad, JSValueRef* exception) {
+	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
+	if (object == nullptr)
+		return ThrowError(context, exception, "cannot make a gamepad object");
+	JSValueRef failure = nullptr;
+	auto set = [&](const char* name, JSValueRef value) {
+		if (failure != nullptr) return;
+		if (value == nullptr || !SetJsProperty(context, object, name, value, &failure)) {
+			if (failure == nullptr) failure = ThrowError(context, &failure, "cannot set gamepad");
+		}
+	};
+	set("slot", JSValueMakeNumber(context, static_cast<double>(pad.slot)));
+	set("connected", JSValueMakeBoolean(context, pad.connected));
+	JSValueRef buttons[17];
+	for (size_t index = 0; index < 17; index++) {
+		const float value = std::isfinite(pad.buttons[index]) ? pad.buttons[index] : 0.0f;
+		buttons[index] = JSValueMakeNumber(context, static_cast<double>(value));
+	}
+	JSObjectRef button_array = JSObjectMakeArray(context, 17, buttons, &failure);
+	if (button_array == nullptr && failure == nullptr)
+		failure = ThrowError(context, &failure, "cannot make the gamepad buttons");
+	set("buttons", button_array);
+	JSValueRef axes[4];
+	for (size_t index = 0; index < 4; index++) {
+		const float value = std::isfinite(pad.axes[index]) ? pad.axes[index] : 0.0f;
+		axes[index] = JSValueMakeNumber(context, static_cast<double>(value));
+	}
+	JSObjectRef axis_array = JSObjectMakeArray(context, 4, axes, &failure);
+	if (axis_array == nullptr && failure == nullptr)
+		failure = ThrowError(context, &failure, "cannot make the gamepad axes");
+	set("axes", axis_array);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return JSValueMakeUndefined(context);
+	}
+	return object;
+}
+
+JSValueRef Host::InputObserveSceneHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception))
+		return JSValueMakeUndefined(context);
+	JSObjectRef handler = ToCallable(
+		context, argc > 1 ? argv[1] : JSValueMakeUndefined(context), exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostInputUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	input_observers_[id] = ObserverEntry{handler, unsubscribe};
+	input_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	return unsubscribe;
+}
+
+JSValueRef Host::InputObservePointerLockHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception))
+		return JSValueMakeUndefined(context);
+	JSObjectRef handler = ToCallable(
+		context, argc > 1 ? argv[1] : JSValueMakeUndefined(context), exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostInputUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	pointer_lock_observers_[id] = ObserverEntry{handler, unsubscribe};
+	pointer_lock_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	const bool locked = pointer_locked_.load(std::memory_order_acquire);
+	JSValueRef argument = JSValueMakeBoolean(context, locked);
+	loop.InvokeCallback(handler, 1, &argument, "pointer lock observer");
+	return unsubscribe;
+}
+
+JSValueRef Host::InputObserveGamepadsHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception))
+		return JSValueMakeUndefined(context);
+	JSObjectRef handler = ToCallable(
+		context, argc > 1 ? argv[1] : JSValueMakeUndefined(context), exception);
+	if (handler == nullptr) return JSValueMakeUndefined(context);
+	JSStringRef name = MakeJsString("unsubscribe", 11);
+	if (name == nullptr) return ThrowError(context, exception, "cannot make the unsubscribe function");
+	JSObjectRef unsubscribe =
+		JSObjectMakeFunctionWithCallback(context, name, &HostInputUnsubscribe);
+	JSStringRelease(name);
+	if (unsubscribe == nullptr)
+		return ThrowError(context, exception, "cannot make the unsubscribe function");
+	const uint32_t id = next_observer_id_++;
+	gamepad_observers_[id] = ObserverEntry{handler, unsubscribe};
+	gamepad_unsubscribe_ids_[unsubscribe] = id;
+	loop.ProtectTracked(handler);
+	loop.ProtectTracked(unsubscribe);
+	return unsubscribe;
+}
+
+JSValueRef Host::InputUnsubscribeHook(
+	EventLoop& loop, JSObjectRef function, JSContextRef context) {
+	auto remove = [&](std::map<uint32_t, ObserverEntry>& observers,
+					  std::map<JSObjectRef, uint32_t>& ids) -> bool {
+		auto found = ids.find(function);
+		if (found == ids.end()) return false;
+		const uint32_t id = found->second;
+		ids.erase(found);
+		auto entry = observers.find(id);
+		if (entry != observers.end()) {
+			loop.UnprotectTracked(entry->second.handler);
+			loop.UnprotectTracked(entry->second.unsubscribe);
+			observers.erase(entry);
+		}
+		return true;
+	};
+	if (!remove(input_observers_, input_unsubscribe_ids_) &&
+		!remove(pointer_lock_observers_, pointer_lock_unsubscribe_ids_) &&
+		!remove(gamepad_observers_, gamepad_unsubscribe_ids_)) {
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::InputPointerLockedHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeBoolean(
+		context, pointer_locked_.load(std::memory_order_acquire));
+}
+
+JSValueRef Host::InputRequestPointerLockHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception))
+		return JSValueMakeUndefined(context);
+	bool unadjusted = false;
+	if (argc > 1 && !JSValueIsUndefined(context, argv[1]) && !JSValueIsNull(context, argv[1])) {
+		if (!JSValueIsObject(context, argv[1])) {
+			ThrowTypeError(context, exception, "pointer lock options must be an object");
+			return JSValueMakeUndefined(context);
+		}
+		JSObjectRef options = JSValueToObject(context, argv[1], exception);
+		if (options == nullptr) return JSValueMakeUndefined(context);
+		JSStringRef name = JSStringCreateWithUTF8CString("unadjustedMovement");
+		JSValueRef failure = nullptr;
+		JSValueRef value = JSObjectGetProperty(context, options, name, &failure);
+		JSStringRelease(name);
+		if (failure != nullptr) {
+			if (exception != nullptr && *exception == nullptr) *exception = failure;
+			return JSValueMakeUndefined(context);
+		}
+		unadjusted = value != nullptr && JSValueToBoolean(context, value);
+	}
+	JSObjectRef resolve = ToCallable(
+		context, argc > 2 ? argv[2] : JSValueMakeUndefined(context), exception);
+	if (resolve == nullptr) return JSValueMakeUndefined(context);
+	JSObjectRef reject = ToCallable(
+		context, argc > 3 ? argv[3] : JSValueMakeUndefined(context), exception);
+	if (reject == nullptr) return JSValueMakeUndefined(context);
+	auto waiter = std::make_shared<PointerLockWaiter>();
+	waiter->resolve = resolve;
+	waiter->reject = reject;
+	loop.ProtectTracked(resolve);
+	loop.ProtectTracked(reject);
+	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	platform_.RequestPointerLock(
+		true, unadjusted, [weak_loop, waiter](bool ok, const std::string& error) {
+			if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
+				target->Post([weak_loop, waiter, ok, error]() {
+					if (std::shared_ptr<EventLoop> loop_target = weak_loop.lock()) {
+						loop_target->host().FinishPointerLock(
+							*loop_target, waiter, true, ok, error);
+					}
+				});
+			}
+		});
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::InputExitPointerLockHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	if (!ValidateSceneToken(context, argc, argv, 0, false, exception))
+		return JSValueMakeUndefined(context);
+	if (!pointer_locked_.load(std::memory_order_acquire)) return JSValueMakeUndefined(context);
+	std::weak_ptr<EventLoop> weak_loop = main_loop_->weak_from_this();
+	platform_.RequestPointerLock(false, false, [weak_loop](bool ok, const std::string&) {
+		if (!ok) return;
+		if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
+			target->Post([weak_loop]() {
+				if (std::shared_ptr<EventLoop> loop_target = weak_loop.lock()) {
+					loop_target->host().FinishPointerLock(
+						*loop_target, nullptr, false, true, "");
+				}
+			});
+		}
+	});
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef Host::InputGamepadsHook(JSContextRef context, JSValueRef* exception) {
+	std::vector<GamepadReading> readings;
+	platform_.ReadGamepads(&readings);
+	std::vector<GamepadReading> pads(4);
+	for (uint32_t slot = 0; slot < 4; slot++) pads[slot].slot = slot;
+	for (const GamepadReading& reading : readings) {
+		if (reading.slot < 4) pads[reading.slot] = reading;
+	}
+	JSValueRef values[4];
+	for (uint32_t slot = 0; slot < 4; slot++) {
+		values[slot] = MakeGamepadValue(context, pads[slot], exception);
+		if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context);
+	}
+	JSValueRef failure = nullptr;
+	JSObjectRef array = JSObjectMakeArray(context, 4, values, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return JSValueMakeUndefined(context);
+	}
+	if (array == nullptr)
+		return ThrowError(context, exception, "cannot make the gamepad array");
+	return array;
+}
+
+void Host::NotifyGamepadObservers() {
+	if (!main_loop_ || main_loop_->context() == nullptr) return;
+	std::vector<uint32_t> ids;
+	ids.reserve(gamepad_observers_.size());
+	for (const auto& entry : gamepad_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = gamepad_observers_.find(id);
+		if (found == gamepad_observers_.end()) continue;
+		main_loop_->InvokeCallback(found->second.handler, 0, nullptr, "gamepad observer");
+	}
+}
+
+void Host::DrainInput(
+	const std::weak_ptr<EventLoop>& weak_loop,
+	const std::shared_ptr<std::atomic<bool>>& pending) {
+	std::shared_ptr<EventLoop> loop = weak_loop.lock();
+	if (!loop) {
+		pending->store(false, std::memory_order_release);
+		return;
+	}
+	for (;;) {
+		InputEvent event;
+		while (platform_.PollInput(&event)) {
+			if (main_loop_ && loop->context() != nullptr) DeliverInputEvent(*loop, event);
+		}
+		pending->store(false, std::memory_order_release);
+		if (!platform_.PollInput(&event)) break;
+		pending->store(true, std::memory_order_release);
+		if (main_loop_ && loop->context() != nullptr) DeliverInputEvent(*loop, event);
+	}
+}
+
+void Host::DeliverInputEvent(EventLoop& loop, const InputEvent& event) {
+	if (event.type == InputEventType::PointerLock) {
+		SetPointerLock(loop, event.locked);
+		return;
+	}
+	if (event.type == InputEventType::GamepadButton ||
+		event.type == InputEventType::GamepadAxis) {
+		return;
+	}
+	JSContextRef context = loop.context();
+	if (context == nullptr) return;
+	JSValueRef failure = nullptr;
+	JSValueRef value = MakeInputEventValue(context, event, &failure);
+	if (failure != nullptr) {
+		loop.ReportException(context, failure, "input event");
+		return;
+	}
+	if (value == nullptr) return;
+	std::vector<uint32_t> ids;
+	ids.reserve(input_observers_.size());
+	for (const auto& entry : input_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = input_observers_.find(id);
+		if (found == input_observers_.end()) continue;
+		loop.InvokeCallback(found->second.handler, 1, &value, "input observer");
+	}
+}
+
+void Host::SetPointerLock(EventLoop& loop, bool locked) {
+	if (pointer_locked_.load(std::memory_order_acquire) == locked) return;
+	pointer_locked_.store(locked, std::memory_order_release);
+	JSContextRef context = loop.context();
+	if (context == nullptr) return;
+	JSValueRef bool_value = JSValueMakeBoolean(context, locked);
+	std::vector<uint32_t> lock_ids;
+	lock_ids.reserve(pointer_lock_observers_.size());
+	for (const auto& entry : pointer_lock_observers_) lock_ids.push_back(entry.first);
+	for (const uint32_t id : lock_ids) {
+		auto found = pointer_lock_observers_.find(id);
+		if (found == pointer_lock_observers_.end()) continue;
+		loop.InvokeCallback(found->second.handler, 1, &bool_value, "pointer lock observer");
+	}
+	InputEvent event;
+	event.type = InputEventType::PointerLock;
+	event.locked = locked;
+	JSValueRef failure = nullptr;
+	JSValueRef value = MakeInputEventValue(context, event, &failure);
+	if (failure != nullptr) {
+		loop.ReportException(context, failure, "pointer lock event");
+		return;
+	}
+	if (value == nullptr) return;
+	std::vector<uint32_t> ids;
+	ids.reserve(input_observers_.size());
+	for (const auto& entry : input_observers_) ids.push_back(entry.first);
+	for (const uint32_t id : ids) {
+		auto found = input_observers_.find(id);
+		if (found == input_observers_.end()) continue;
+		loop.InvokeCallback(found->second.handler, 1, &value, "pointer lock event");
+	}
+}
+
+void Host::FinishPointerLock(
+	EventLoop& loop, const std::shared_ptr<PointerLockWaiter>& waiter, bool locked,
+	bool ok, const std::string& error) {
+	if (ok) SetPointerLock(loop, locked);
+	if (waiter == nullptr) return;
+	JSContextRef context = loop.context();
+	if (ok) {
+		loop.InvokeCallback(waiter->resolve, 0, nullptr, "pointer lock resolve");
+	} else {
+		const std::string message = error.empty() ? "pointer lock refused" : error;
+		JSValueRef args[2] = {
+			MakeJsStringValue(context, "Error", 5),
+			MakeJsStringValue(context, message.data(), message.size()),
+		};
+		JSValueRef failure = nullptr;
+		JSValueRef value = loop.CallHelper("newError", 2, args, &failure);
+		if (value == nullptr || failure != nullptr || !JSValueIsObject(context, value)) {
+			value = MakeJsStringValue(context, message.data(), message.size());
+		}
+		loop.InvokeCallback(waiter->reject, 1, &value, "pointer lock reject");
+	}
+	loop.UnprotectTracked(waiter->resolve);
+	loop.UnprotectTracked(waiter->reject);
+}
+
 void Host::ClearObservers() {
 	auto clear = [this](std::map<uint32_t, ObserverEntry>& observers,
 						 std::map<JSObjectRef, uint32_t>& ids) {
@@ -418,6 +882,9 @@ void Host::ClearObservers() {
 	};
 	clear(view_observers_, view_unsubscribe_ids_);
 	clear(lifecycle_observers_, lifecycle_unsubscribe_ids_);
+	clear(input_observers_, input_unsubscribe_ids_);
+	clear(pointer_lock_observers_, pointer_lock_unsubscribe_ids_);
+	clear(gamepad_observers_, gamepad_unsubscribe_ids_);
 }
 
 bool Host::Initialize(std::string* error) {
@@ -460,6 +927,29 @@ bool Host::Initialize(std::string* error) {
 			loop->Post([weak_loop, event]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
 					target->host().NotifyLifecycleObservers(event);
+			});
+		}
+	});
+	auto input_pending = std::make_shared<std::atomic<bool>>(false);
+	platform_.SetInputNotify([weak_loop, input_pending]() {
+		if (input_pending->exchange(true, std::memory_order_acq_rel)) return;
+		std::shared_ptr<EventLoop> loop = weak_loop.lock();
+		if (!loop || !loop->Post([weak_loop, input_pending]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
+					target->host().DrainInput(weak_loop, input_pending);
+				} else {
+					input_pending->store(false, std::memory_order_release);
+				}
+			})) {
+			input_pending->store(false, std::memory_order_release);
+		}
+	});
+	platform_.SetGamepadChangeListener([weak_loop]() {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
+					target->host().NotifyGamepadObservers();
+				}
 			});
 		}
 	});
@@ -540,6 +1030,8 @@ bool Host::Initialize(std::string* error) {
 	if (!main_loop_->Start(std::move(setup), &start_error)) {
 		platform_.SetViewListener({});
 		platform_.SetLifecycleListener({});
+		platform_.SetInputNotify({});
+		platform_.SetGamepadChangeListener({});
 		frame_hub_->Close();
 		platform_.SetFrameCallback(nullptr);
 		webgpu_.reset();
@@ -564,6 +1056,9 @@ void Host::RequestPlatformFrame() {
 void Host::CleanupMainJs() {
 	platform_.SetViewListener({});
 	platform_.SetLifecycleListener({});
+	platform_.SetInputNotify({});
+	platform_.SetGamepadChangeListener({});
+	pointer_locked_.store(false, std::memory_order_release);
 	ClearObservers();
 	if (main_loop_) CloseBroadcastEndpointsForLoop(*main_loop_);
 	ShutdownWorkersOnMainThread();

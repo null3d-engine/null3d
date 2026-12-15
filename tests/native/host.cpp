@@ -1662,6 +1662,218 @@ if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts
 		}
 	}
 
+	{
+		null3d::host::GamepadReading pad0;
+		pad0.slot = 0;
+		pad0.connected = true;
+		pad0.buttons[0] = 1.0f;
+		pad0.axes[1] = -0.5f;
+		null3d::host::GamepadReading pad2;
+		pad2.slot = 2;
+		pad2.connected = true;
+		pad2.axes[0] = 0.75f;
+		platform.SetGamepads({pad0, pad2});
+		if (!host.RunScript(
+				R"JS(const inputHooks = __null3dHost;
+if (!inputHooks.input || typeof inputHooks.input !== 'object')
+  throw new Error('input hooks are missing');
+const pads = inputHooks.input.gamepads();
+if (!Array.isArray(pads) || pads.length !== 4)
+  throw new Error('gamepads did not return four slots');
+if (!pads[0].connected || pads[0].buttons.length !== 17 || pads[0].axes.length !== 4 ||
+    pads[0].buttons[0] !== 1 || pads[0].axes[1] !== -0.5)
+  throw new Error('slot 0 reading differs: ' + JSON.stringify(pads[0]));
+if (pads[1].connected || pads[1].slot !== 1 || pads[1].buttons.length !== 17 ||
+    pads[1].axes.length !== 4)
+  throw new Error('slot 1 reading differs: ' + JSON.stringify(pads[1]));
+if (!pads[2].connected || pads[2].axes[0] !== 0.75)
+  throw new Error('slot 2 reading differs: ' + JSON.stringify(pads[2]));
+if (pads[3].connected) throw new Error('slot 3 should be empty');
+globalThis.__inputEvents = [];
+globalThis.__inputOff = inputHooks.input.observeScene(1, (event) => { __inputEvents.push(event); });
+globalThis.__padChanges = 0;
+globalThis.__padOff = inputHooks.input.observeGamepads(1, () => { __padChanges++; });
+globalThis.__lockEvents = [];
+globalThis.__lockOff = inputHooks.input.observePointerLock(1, (locked) => { __lockEvents.push(locked); });
+if (__lockEvents.length !== 1 || __lockEvents[0] !== false)
+  throw new Error('pointer lock observer lacks the immediate false state');
+if (inputHooks.input.pointerLocked(1) !== false)
+  throw new Error('pointerLocked starts true');
+let rejected = false;
+try { inputHooks.input.observeScene(2, () => {}); } catch { rejected = true; }
+if (!rejected) throw new Error('input accepted a non-scene canvas token');
+rejected = false;
+try { inputHooks.input.requestPointerLock(2, undefined, () => {}, () => {}); } catch { rejected = true; }
+if (!rejected) throw new Error('pointer lock accepted a non-scene canvas token');
+rejected = false;
+try { inputHooks.view.info(2); } catch { rejected = true; }
+if (!rejected) throw new Error('view.info accepted a non-scene canvas token');
+)JS",
+				"input-hooks-setup.js", &error)) {
+			std::fprintf(stderr, "input hook setup script failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.EmitGamepadsChanged();
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__padChanges !== 1) throw new Error('pending');\n"
+				"if (globalThis.__null3dHost.input.gamepads()[0].axes[1] !== -0.5) "
+				"throw new Error('gamepad reading changed');",
+				2000, &error)) {
+			std::fprintf(stderr, "gamepad change hook failed: %s\n", error.c_str());
+			return 1;
+		}
+
+		null3d::host::InputEvent pointer_down;
+		pointer_down.type = null3d::host::InputEventType::PointerDown;
+		pointer_down.x = 10;
+		pointer_down.y = 20;
+		pointer_down.pointer_id = 3;
+		pointer_down.pointer.button = 0;
+		pointer_down.pointer.buttons = 1;
+		pointer_down.pointer.kind = null3d::host::PointerKind::Touch;
+		pointer_down.pointer.primary = true;
+		pointer_down.pointer.modifiers = 5;
+		platform.PushInput(pointer_down);
+		null3d::host::InputEvent key_down;
+		key_down.type = null3d::host::InputEventType::KeyDown;
+		key_down.key = "KeyA";
+		key_down.pointer.modifiers = 1;
+		platform.PushInput(key_down);
+		null3d::host::InputEvent wheel;
+		wheel.type = null3d::host::InputEventType::Wheel;
+		wheel.wheel_x = 2;
+		wheel.wheel_y = 3;
+		platform.PushInput(wheel);
+		null3d::host::InputEvent pointer_up;
+		pointer_up.type = null3d::host::InputEventType::PointerUp;
+		pointer_up.x = 15;
+		pointer_up.y = 25;
+		pointer_up.pointer_id = 3;
+		pointer_up.pointer.kind = null3d::host::PointerKind::Touch;
+		pointer_up.pointer.primary = true;
+		platform.PushInput(pointer_up);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__inputEvents || globalThis.__inputEvents.length !== 4) "
+				"throw new Error('pending');\n"
+				"const e = globalThis.__inputEvents;\n"
+				"if (e[0].kind !== 'pointerdown' || e[0].pointerId !== 3 || e[0].pointerType !== 'touch' || "
+				"!e[0].primary || e[0].x !== 10 || e[0].y !== 20 || e[0].button !== 0 || e[0].buttons !== 1 || "
+				"e[0].modifiers !== 5 || e[0].locked !== false) "
+				"throw new Error('pointer down fields differ: ' + JSON.stringify(e[0]));\n"
+				"if (e[1].kind !== 'keydown' || e[1].key !== 'KeyA' || e[1].repeat !== false || "
+				"e[1].modifiers !== 1) throw new Error('key fields differ: ' + JSON.stringify(e[1]));\n"
+				"if (e[2].kind !== 'wheel' || e[2].wheelDeltaX !== 2 || e[2].wheelDeltaY !== 3) "
+				"throw new Error('wheel fields differ: ' + JSON.stringify(e[2]));\n"
+				"if (e[3].kind !== 'pointerup' || e[3].x !== 15 || e[3].y !== 25 || e[3].pointerId !== 3) "
+				"throw new Error('pointer up fields differ: ' + JSON.stringify(e[3]));",
+				2000, &error)) {
+			std::fprintf(stderr, "input event hook failed: %s\n", error.c_str());
+			return 1;
+		}
+
+		if (!host.RunScript(
+				R"JS(globalThis.__lockRejected = false;
+globalThis.__lockResolved = false;
+__null3dHost.input.requestPointerLock(
+  1,
+  undefined,
+  () => { globalThis.__lockResolved = true; },
+  (reason) => {
+    if (!(reason instanceof Error) || !String(reason.message).includes('pointer lock is not supported'))
+      globalThis.__lockRejected = 'wrong reason: ' + String(reason);
+    else globalThis.__lockRejected = true;
+  },
+);
+)JS",
+				"pointer-lock-refuse.js", &error)) {
+			std::fprintf(stderr, "pointer lock refusal script failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__lockRejected === false) throw new Error('pending');\n"
+				"if (globalThis.__lockRejected !== true) throw new Error(String(globalThis.__lockRejected));\n"
+				"if (globalThis.__lockResolved) throw new Error('refused pointer lock resolved');\n"
+				"if (__null3dHost.input.pointerLocked(1)) throw new Error('refused pointer lock set locked');",
+				2000, &error)) {
+			std::fprintf(stderr, "pointer lock refusal failed: %s\n", error.c_str());
+			return 1;
+		}
+		platform.SetPointerLockAllowed(true);
+		if (!host.RunScript(
+				R"JS(globalThis.__lockResolved = false;
+globalThis.__lockError = null;
+__null3dHost.input.requestPointerLock(
+  1,
+  { unadjustedMovement: true },
+  () => { globalThis.__lockResolved = true; },
+  (reason) => { globalThis.__lockError = String(reason); },
+);
+)JS",
+				"pointer-lock-grant.js", &error)) {
+			std::fprintf(stderr, "pointer lock grant script failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__lockError !== null) throw new Error(globalThis.__lockError);\n"
+				"if (!globalThis.__lockResolved) throw new Error('pending');\n"
+				"if (!__null3dHost.input.pointerLocked(1)) throw new Error('grant did not lock');\n"
+				"if (globalThis.__lockEvents.length !== 2 || globalThis.__lockEvents[1] !== true) "
+				"throw new Error('pointer lock observer did not see true');\n"
+				"const lastGrant = globalThis.__inputEvents[globalThis.__inputEvents.length - 1];\n"
+				"if (!lastGrant || lastGrant.kind !== 'pointerlock' || lastGrant.locked !== true) "
+				"throw new Error('pointer lock event differs: ' + JSON.stringify(lastGrant));",
+				2000, &error)) {
+			std::fprintf(stderr, "pointer lock grant failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!host.RunScript(
+				"__null3dHost.input.exitPointerLock(1);",
+				"pointer-lock-exit.js", &error)) {
+			std::fprintf(stderr, "pointer lock exit script failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!WaitForScript(
+				host,
+				"if (__null3dHost.input.pointerLocked(1)) throw new Error('pending');\n"
+				"if (globalThis.__lockEvents.length !== 3 || globalThis.__lockEvents[2] !== false) "
+				"throw new Error('pointer lock observer did not see false');\n"
+				"const lastExit = globalThis.__inputEvents[globalThis.__inputEvents.length - 1];\n"
+				"if (!lastExit || lastExit.kind !== 'pointerlock' || lastExit.locked !== false) "
+				"throw new Error('pointer lock unlock event differs: ' + JSON.stringify(lastExit));",
+				2000, &error)) {
+			std::fprintf(stderr, "pointer lock exit failed: %s\n", error.c_str());
+			return 1;
+		}
+		const size_t count_before_unsubscribe = 0;
+		(void)count_before_unsubscribe;
+		if (!host.RunScript(
+				"globalThis.__inputOff(); globalThis.__inputOff(); globalThis.__lockOff(); "
+				"globalThis.__padOff(); globalThis.__inputBefore = __inputEvents.length;",
+				"input-unsubscribe.js", &error)) {
+			std::fprintf(stderr, "input unsubscribe script failed: %s\n", error.c_str());
+			return 1;
+		}
+		null3d::host::InputEvent after_unsubscribe;
+		after_unsubscribe.type = null3d::host::InputEventType::KeyDown;
+		after_unsubscribe.key = "KeyUnused";
+		platform.PushInput(after_unsubscribe);
+		platform.EmitGamepadsChanged();
+		std::this_thread::sleep_for(std::chrono::milliseconds(40));
+		if (!host.RunScript(
+				"if (globalThis.__inputEvents.length !== globalThis.__inputBefore) "
+				"throw new Error('input observer ran after unsubscribe');\n"
+				"if (globalThis.__padChanges !== 1) "
+				"throw new Error('gamepad observer ran after unsubscribe');",
+				"input-unsubscribe-check.js", &error)) {
+			std::fprintf(stderr, "input unsubscribe check failed: %s\n", error.c_str());
+			return 1;
+		}
+	}
+
 	std::printf(
 		"host ok: %zu core calls, %zu memory wraps, %u peak job workers, "
 		"%u worker threads started and stopped, %u yields, %u worker calls\n",

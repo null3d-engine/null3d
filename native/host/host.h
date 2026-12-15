@@ -109,8 +109,10 @@ public:
 	static Host* Current();
 
 	// A2 view, lifecycle and display hooks (section 3.3 of the platform design).
-	JSValueRef ViewInfoHook(JSContextRef context, JSValueRef* exception);
-	JSValueRef ViewTokenHook(JSContextRef context, JSValueRef* exception);
+	JSValueRef ViewInfoHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+	JSValueRef ViewTokenHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
 	JSValueRef ViewObserveHook(
 		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
 		JSValueRef* exception);
@@ -124,6 +126,25 @@ public:
 		EventLoop& loop, JSObjectRef function, JSContextRef context);
 	void NotifyViewObservers(const ViewInfo& info);
 	void NotifyLifecycleObservers(LifecycleEvent event);
+	// A2 input, pointer lock and gamepad hooks.
+	JSValueRef InputObserveSceneHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef InputRequestPointerLockHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef InputExitPointerLockHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+	JSValueRef InputPointerLockedHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+	JSValueRef InputObservePointerLockHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef InputGamepadsHook(JSContextRef context, JSValueRef* exception);
+	JSValueRef InputObserveGamepadsHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef InputUnsubscribeHook(EventLoop& loop, JSObjectRef function, JSContextRef context);
 
 	// Posts a frame request to the platform frame clock.
 	void RequestPlatformFrame();
@@ -179,8 +200,27 @@ private:
 		JSObjectRef handler = nullptr;
 		JSObjectRef unsubscribe = nullptr;
 	};
+	struct PointerLockWaiter {
+		JSObjectRef resolve = nullptr;
+		JSObjectRef reject = nullptr;
+	};
 	JSValueRef MakeViewInfoValue(
 		JSContextRef context, const ViewInfo& info, JSValueRef* exception);
+	JSValueRef MakeInputEventValue(
+		JSContextRef context, const InputEvent& event, JSValueRef* exception);
+	JSValueRef MakeGamepadValue(
+		JSContextRef context, const GamepadReading& pad, JSValueRef* exception);
+	void DrainInput(const std::weak_ptr<EventLoop>& weak_loop,
+		const std::shared_ptr<std::atomic<bool>>& pending);
+	void DeliverInputEvent(EventLoop& loop, const InputEvent& event);
+	void SetPointerLock(EventLoop& loop, bool locked);
+	void NotifyGamepadObservers();
+	void FinishPointerLock(
+		EventLoop& loop, const std::shared_ptr<PointerLockWaiter>& waiter, bool locked,
+		bool ok, const std::string& error);
+	bool ValidateSceneToken(
+		JSContextRef context, size_t argc, const JSValueRef argv[], size_t index, bool optional,
+		JSValueRef* exception);
 	void ClearObservers();
 	bool RunScriptOnMain(
 		const std::string& source, const std::string& filename, std::string* error);
@@ -219,9 +259,16 @@ private:
 	std::atomic<uint32_t> worker_calls_completed_{0};
 	std::map<uint32_t, ObserverEntry> view_observers_;
 	std::map<uint32_t, ObserverEntry> lifecycle_observers_;
+	std::map<uint32_t, ObserverEntry> input_observers_;
+	std::map<uint32_t, ObserverEntry> pointer_lock_observers_;
+	std::map<uint32_t, ObserverEntry> gamepad_observers_;
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
+	std::map<JSObjectRef, uint32_t> input_unsubscribe_ids_;
+	std::map<JSObjectRef, uint32_t> pointer_lock_unsubscribe_ids_;
+	std::map<JSObjectRef, uint32_t> gamepad_unsubscribe_ids_;
 	uint32_t next_observer_id_ = 1;
+	std::atomic<bool> pointer_locked_{false};
 	uint32_t scene_canvas_token_ = 1;
 	std::atomic<bool> lifecycle_hidden_{false};
 };
