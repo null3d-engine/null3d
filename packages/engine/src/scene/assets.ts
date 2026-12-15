@@ -34,7 +34,7 @@ import type {
 	Textures,
 	UploadOrderOptions,
 } from './textures';
-import { checkProgressiveOptions, reduceImageForFirstMap } from './textures';
+import { checkAnisotropy, checkProgressiveOptions, reduceImageForFirstMap } from './textures';
 
 /**
  * @internal The thread that runs a live sketch makes the downloads of its list from this module,
@@ -182,6 +182,14 @@ export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
 	 * the file's own coordinates, never a light map's contents, and it runs on the glTF worker.
 	 */
 	lightMapUvCheck?: 'warn' | 'error' | 'off';
+	/**
+	 * The anisotropic filtering of every texture that the model uses: a whole number from 1 to 16,
+	 * as the `anisotropy` of a texture. glTF's samplers carry no anisotropy, so the load sets it.
+	 * It keeps textures sharp on surfaces seen at a slant, such as floors and roads. The quality
+	 * preset's `maxAnisotropy` caps it, and a texture with a `nearest` filter takes none. The
+	 * default is 1, which is off. Throws E1208 for another value, before the file downloads.
+	 */
+	anisotropy?: number;
 }
 
 /**
@@ -464,9 +472,11 @@ export class Assets {
 	 */
 	async loadGltf(url: string | URL, options: LoadGltfOptions = {}): Promise<Prefab> {
 		const call = 'assets.loadGltf';
-		// A model with no texture makes no texture to check its progressive options, so the load
-		// checks them here, before it reads the file.
+		// A model with no texture makes no texture to check its texture options, and a texture checks
+		// its anisotropy only in development builds. So the load checks them here, in every build,
+		// before it reads the file.
 		checkProgressiveOptions(options, call);
+		if (options.anisotropy !== undefined) checkAnisotropy(options.anisotropy, call);
 		// Every build checks the mode here, and the glTF loader takes it as given.
 		const uvFault = checkModeFault(options.lightMapUvCheck ?? 'warn', call, 'lightMapUvCheck');
 		if (uvFault) throw new EngineError('E1208', uvFault);

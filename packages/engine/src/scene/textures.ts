@@ -453,6 +453,16 @@ function requestedHoldBack(options: ProgressiveOptions): number {
 }
 
 /**
+ * @internal Refuses an anisotropy that is not a whole number from 1 to 16. A texture checks it as
+ * it is made, in development builds; a model's load checks it in every build, before it downloads.
+ */
+export function checkAnisotropy(anisotropy: unknown, call: string): void {
+	const value = anisotropy as number;
+	if (!(Number.isInteger(value) && value >= 1 && value <= 16))
+		throw invalid(call, `got the anisotropy ${quote(value)}: give a whole number from 1 to 16.`);
+}
+
+/**
  * @internal Refuses a progressive option that the engine cannot use, in every build. A texture
  * checks it as it is made; a model's load checks it too, because a model with no texture makes no
  * texture to check.
@@ -1781,8 +1791,7 @@ export class Textures {
 				throw invalid(call, `got colorSpace 'srgb' for ${format} texels, which are linear.`);
 			if (format === 'rgba16float' && mipmaps)
 				throw invalid(call, 'got mipmaps: true for rgba16float data, which has no mip levels.');
-			if (!(Number.isInteger(anisotropy) && anisotropy >= 1 && anisotropy <= 16))
-				throw invalid(call, `got the anisotropy ${anisotropy}: give a whole number from 1 to 16.`);
+			checkAnisotropy(anisotropy, call);
 			if (uvSet !== 0 && uvSet !== 1) throw invalid(call, `got the uvSet ${uvSet}: give 0 or 1.`);
 			checkName(WRAPS, wrapU, 'wrap', call);
 			checkName(WRAPS, wrapV, 'wrap', call);

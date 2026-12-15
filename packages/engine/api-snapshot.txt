@@ -1560,6 +1560,7 @@ export interface LoadFigures {
 }
 
 export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
+	anisotropy?: number;
 	decodedMemoryMiB?: number;
 	lightMapUvCheck?: 'error' | 'off' | 'warn';
 	maxLevels?: number;

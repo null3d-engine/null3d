@@ -713,7 +713,7 @@ The command judges three codes:
 
 - W1446: a visible mesh that no light path reaches, so it draws black.
 - W1443: a mesh whose light map reads a set of texture coordinates that the mesh lacks.
-- W1447: a shadow-casting spot or point light that stands within 1 m of a large shadow receiver.
+- W1447: a shadow-casting spot or point light that stands within 1 world unit of a large shadow receiver.
 
 | Option | Effect | Without it |
 | --- | --- | --- |

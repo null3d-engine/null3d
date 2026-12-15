@@ -1,7 +1,7 @@
 ---
 id: concepts/shadows
 title: Shadows
-summary: "Cascades that stay still as the camera turns and blend where they meet; contact shadows where small objects touch the ground; the shadow atlas of spot and point lights; update rates and filtering per preset; bias settings."
+summary: "Cascades that stay still as the camera turns and blend where they meet; contact shadows where small objects touch the ground; the shadow atlas of spot and point lights; update rates and filtering per preset; bias settings and the scene units they assume."
 ---
 
 # Shadows
@@ -100,7 +100,7 @@ if (next !== held) {
 
 A new cascade count or map size makes the shadow map again, so set them at setup. The other settings cost nothing to change, so a sketch can change them in any frame.
 
-The `shadow` option and `setShadow` of spot and point lights take `bias`, `normalBias` and `intensity` alone, with the same defaults. The biases are in meters, and a spot or point light applies them in full. The preset sets the tile size.
+The `shadow` option and `setShadow` of spot and point lights take `bias`, `normalBias` and `intensity` alone, with the same defaults. The biases are lengths in world units, as [Scene units](#scene-units) says, and a spot or point light applies them in full. The preset sets the tile size.
 
 ## Where the cascades split
 
@@ -205,7 +205,7 @@ More texels per meter remove them. For the directional light, use a shorter `dis
 
 ## Bias
 
-A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in meters:
+A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:
 
 - `bias` moves the surface toward the light. The move is the setting times the tangent of the angle between the surface and the light, up to twice the setting.
 - `normalBias` moves the surface along its mesh normal, before a normal map bends it, by the setting times the sine of that angle.
@@ -214,9 +214,9 @@ A surface that faces the light takes little of either. A surface at a steep angl
 
 A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne.
 
-A bias in meters keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 2 cm.
+A bias in world units keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 0.02 world units, 2 cm in a scene in meters.
 
-The biases of spot and point lights work the same way, in meters. Their tiles' texels do not cap them.
+The biases of spot and point lights work the same way, in world units. Their tiles' texels do not cap them.
 
 A finer tile does not need a smaller bias. The tile compares depths without the sun's receiver plane, so each bias applies in full, scaled by the angle.
 
@@ -224,7 +224,7 @@ A receiver of a spot or point light also moves half a texel toward the light wha
 
 A light close to a large surface is the riskiest for acne. Its tile's texels are fine, and the surface's depth changes quickly across them.
 
-The lighting check names such a light with W1447. It applies when the light stands within 1 m of a mesh that receives shadows. The gap is measured to the mesh's world bounding sphere, so its bounds must reach at least as far as the light stands from them, and a light that lies inside those bounds is not named.
+The lighting check names such a light with W1447. It applies when the light stands within 1 world unit of a mesh that receives shadows, which is 1 m in a scene in meters. The gap is measured to the mesh's world bounding sphere, so its bounds must reach at least as far as the light stands from them. A light that lies inside those bounds is not named.
 
 `?view=shadows-local` shows the shadow coverage of every spot and point light on each surface. Rings and speckles then show where a surface that nothing else shadows darkens itself. Raise the light's `bias` and `normalBias`, or move the light further from the surface.
 
@@ -281,6 +281,20 @@ The filter reads four texels at once and compares each with its own depth. So it
 The tiles of spot and point lights compare each read with the depth at the surface's own point. Their views are not orthographic, so a surface's plane is not a plane in the tile. The [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) shader holds the receiver's reads.
 
 </details>
+
+## Scene units
+
+The biases, `contactDistance` and the distance at which the lighting check names W1447 are lengths in world units. The engine takes one world unit as one meter, as glTF does, and their defaults assume it. So `bias` 0.01 is 1 cm, `normalBias` 0.02 is 2 cm, `contactDistance` 0.3 is 30 cm, and W1447 names a light within 1 m. No engine setting rescales them: the physical sky's `metersPerUnit` scales only the sky's own air.
+
+In a scene built in another unit, the defaults are the wrong size. In a scene in inches, the default `bias` moves a surface 0.01 inches, about a quarter of a millimeter. W1447 then names only a light within 1 inch. Do one of these:
+
+- Scale the models to meters. Give each model's copy, or the group that holds the models, the scale that turns its unit into meters, such as 0.0254 for inches. Every shadow default then holds. Give lights, cameras and other settings in meters too, because a parent's scale moves a light but changes neither its range nor its size.
+- Keep the scene's unit, and give each length in it. Multiply each value in meters by the units in a meter, 39.37 for inches: `bias: 0.39`, `normalBias: 0.79` and `contactDistance: 11.8`. The lighting check's distance stays one world unit, so look for acne near close lights with `?view=shadows-local`. A point or spot light fades with the square of the distance in world units, so in inches it needs about 1,550 times the candela.
+
+```ts
+// A model built in inches, scaled to meters, keeps every shadow default.
+scene.instantiate(room, { scale: [0.0254, 0.0254, 0.0254] });
+```
 
 ## Spot and point light shadows
 
@@ -364,7 +378,7 @@ The cascades cannot hold the smallest shadows. Their texels are a few centimeter
 
 Contact shadows on and off, cropped and enlarged.
 
-From each surface, a short ray goes toward the light, `contactDistance` meters long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow.
+From each surface, a short ray goes toward the light, `contactDistance` world units long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow.
 
 The shadow fades over the second half of the ray, so it ends softly. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws them in the ambient occlusion step, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) traces the rays.
 
@@ -390,7 +404,7 @@ They follow these rules:
 - Every opaque object in the depth can block a ray, whether it casts shadows or not. Blended objects, sprites and particles block none.
 - A masked surface draws no depth in the prepass. It takes contact shadows only where a texel lies at its own depth. A petal in front of grass does not take the grass's contact shadows.
 - They come from what the camera sees. An object off the screen, or hidden behind another, casts no contact shadow. They fade out at the screen's edges.
-- A longer `contactDistance` finds larger contacts, with the same steps further apart. Keep it short, under a meter, and use the cascades for long shadows.
+- A longer `contactDistance` finds larger contacts, with the same steps further apart. Keep it short, under one world unit, and use the cascades for long shadows.
 
 The rays run at ambient occlusion's scale while it draws, and at half the render size otherwise. They draw in the same full-screen step as [ambient occlusion](post-processing.md#ambient-occlusion), and read its copy of the depth prepass.
 
