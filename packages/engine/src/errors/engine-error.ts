@@ -148,7 +148,8 @@ export function errorOfMessage(message: string): EngineError | undefined {
 	const docs = `See ${DOCS_BASE}${code}.md`;
 	// A whole message from another thread holds its detail and, if that thread had them, its fix.
 	// The error reads both from the text, so a fix that the other thread lacked comes from this one.
-	if (!message.endsWith(docs)) return new EngineError(code, detail);
-	const body = message.slice(code.length + 2, -docs.length).trimEnd();
+	const body = message.endsWith(docs)
+		? message.slice(code.length + 2, -docs.length).trimEnd()
+		: detail;
 	return new EngineError(code, body);
 }
