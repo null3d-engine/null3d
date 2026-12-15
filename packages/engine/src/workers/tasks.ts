@@ -49,12 +49,6 @@ export type TaskAnswer =
 	| [id: number, output: undefined, stage: TaskStage, message: string];
 
 /**
- * A task's module, which the worker imports at the address that the task names. The module keeps
- * its state between tasks, and the engine imports it once in each worker that runs the task.
- *
- * @category api/tasks
- */
-/**
  * The WebAssembly helpers that the task worker gives a task, so a task script needs no engine
  * import of its own.
  *
