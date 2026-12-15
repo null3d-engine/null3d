@@ -471,6 +471,19 @@ export interface DecalValues extends Omit<StandardValues, 'alphaCutoff' | 'atten
 	edgeFade?: number;
 }
 
+export interface DefinedMessages<S extends MessageSchemaMap> {
+	engine(engine: EngineMessagePage): MessageEndpoint<S>;
+	readonly names: readonly (keyof S & string)[];
+	readonly schema: S;
+	send<K extends keyof S & string>(sender: {
+		post(name: string, data?: unknown): void;
+	} | {
+		postToSketch(name: string, data?: unknown): void;
+	}, name: K, data: MessageValue<S[K]>): void;
+	sketch(page: SketchMessagePage): MessageEndpoint<S>;
+	validate(name: string, value: unknown): boolean;
+}
+
 export interface DepthBias {
 	constant?: number;
 	slopeScale?: number;
@@ -621,6 +634,11 @@ export declare class EngineError extends Error {
 
 export interface EngineLabels {
 	bind(id: string, element: HTMLElement): () => void;
+}
+
+export interface EngineMessagePage {
+	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
+	postToSketch(name: string, data?: unknown, transfer?: Transferable[]): void;
 }
 
 export interface EngineMode {
@@ -1282,6 +1300,11 @@ export interface InstantiateOptions extends NodeOptions {
 }
 
 export type IntegerArray = Int16Array | Int8Array | Uint16Array | Uint8Array;
+
+export type JsonValue = JsonValue[] | boolean | null | number | string | {
+	readonly [key: string]: JsonValue;
+};
+
 export declare const LEAST_LEVEL_DISTANCE = 0.001;
 
 export interface LabelOptions {
@@ -1770,6 +1793,39 @@ export interface MeshOptions extends NodeOptions {
 	occluder?: boolean;
 	receiveShadows?: boolean;
 }
+
+export interface MessageEndpoint<S extends MessageSchemaMap> {
+	on(handler: (event: MessageEvent<S>) => void): () => void;
+	on<K extends keyof S & string>(name: K, handler: (data: MessageValue<S[K]>) => void): () => void;
+	send<K extends keyof S & string>(name: K, data: MessageValue<S[K]>): void;
+}
+
+export type MessageEvent<S extends MessageSchemaMap> = {
+	[K in keyof S & string]: {
+		readonly data: MessageValue<S[K]>;
+		readonly name: K;
+	};
+}[keyof S & string];
+
+export type MessageSchema = 'boolean' | 'json' | 'null' | 'number' | 'string' | {
+	readonly fields: Readonly<Record<string, MessageSchema>>;
+	readonly kind: 'object';
+} | {
+	readonly items?: MessageSchema;
+	readonly kind: 'array';
+};
+
+export type MessageSchemaMap = Readonly<Record<string, MessageSchema>>;
+
+export type MessageValue<S extends MessageSchema> = S extends 'null' ? null : S extends 'boolean' ? boolean : S extends 'number' ? number : S extends 'string' ? string : S extends 'json' ? JsonValue : S extends {
+	readonly items: infer I;
+	readonly kind: 'array';
+} ? I extends MessageSchema ? MessageValue<I>[] : JsonValue[] : S extends {
+	readonly fields: infer F;
+	readonly kind: 'object';
+} ? F extends Readonly<Record<string, MessageSchema>> ? {
+	-readonly [K in keyof F]: MessageValue<F[K]>;
+} : never : never;
 
 export interface MorphTargets {
 	colors?: readonly (Float32Array | readonly number[])[];
@@ -2758,6 +2814,11 @@ export interface SketchEngine {
 	readonly viewport: SketchViewport;
 }
 
+export interface SketchMessagePage {
+	onMessage(handler: (name: string, data: unknown) => void): () => void;
+	post(name: string, data?: unknown, transfer?: Transferable[]): void;
+}
+
 export interface SketchOptions {
 	cache?: CacheStore | false;
 	downloads?: readonly (URL | string)[];
@@ -3465,6 +3526,7 @@ export declare namespace color {
 export declare function createEngine(options: EngineOptions): Promise<Engine>;
 export declare function declareAddonNamespace(description: AddonNamespace): AddonNamespace;
 export declare function defineFeature(description: FeatureDescription): FeatureDescription;
+export declare function defineMessages<const S extends MessageSchemaMap>(schema: S): DefinedMessages<S>;
 export declare function defineSketch<Data = unknown>(setup: SketchSetup<Data>, options?: SketchOptions): SketchDefinition<Data>;
 export declare function deviceKind(hints: DeviceHints): DeviceKind;
 export declare function emptyTimeOfDay(): TimeOfDay;

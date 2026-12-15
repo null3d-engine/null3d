@@ -59,6 +59,18 @@ export * as quat from './math/namespaces/quat';
 export * as vec3 from './math/namespaces/vec3';
 export type { EulerOrder, Mat4Like, QuatLike, Vec2Like, Vec3Like } from './math/types';
 export type {
+	DefinedMessages,
+	EngineMessagePage,
+	JsonValue,
+	MessageEndpoint,
+	MessageEvent,
+	MessageSchema,
+	MessageSchemaMap,
+	MessageValue,
+	SketchMessagePage,
+} from './messages';
+export { defineMessages } from './messages';
+export type {
 	CapabilityReport,
 	WebGL2Report,
 	WebGPUReport,

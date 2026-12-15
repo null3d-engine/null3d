@@ -192,6 +192,7 @@ import {
 } from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
+import { SketchMessageRouter } from './sketch-messages';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
@@ -1232,8 +1233,6 @@ const FAILURES_THAT_END_DRAWING: ReadonlySet<string> = new Set([
 	'E1424',
 	'E1438',
 ]);
-/** How many sketch messages the page keeps while no handler listens. */
-const MAX_EARLY_MESSAGES = 256;
 /**
  * The longest that a request may wait for a worker's answer, in milliseconds. The slowest answer is
  * a capture: the thread that draws waits for a frame's pipelines for up to `BUILD_WAIT_LIMIT_MS`
@@ -2736,15 +2735,11 @@ async function startEngine(
 		);
 	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
 
-	const messageHandlers = new Set<(name: string, data: unknown) => void>();
-	if (options.onSketchMessage) messageHandlers.add(options.onSketchMessage);
+	const messages = new SketchMessageRouter(options.onSketchMessage);
 	// The add-on features' figures, which the stats overlay shows beside the engine's own. Each
 	// add-on keeps its list, so two add-ons show side by side and one that stops leaves the other's.
 	const featureLists = new Map<string, readonly FeatureStats[]>();
 	let features: readonly FeatureStats[] = [];
-	// Messages sent before the page listens wait for the first handler. The newest are kept when a
-	// sketch sends many.
-	let earlyMessages: [string, unknown][] | undefined = options.onSketchMessage ? undefined : [];
 	const onSketchMessage = (name: string, data: unknown) => {
 		if (name === FEATURE_STATS_MESSAGE) {
 			features = mergeFeatureStats(featureLists, data);
@@ -2755,11 +2750,7 @@ async function startEngine(
 			if (typeof message?.name === 'string') videos?.follow(message.name, message.follow === true);
 			return;
 		}
-		if (earlyMessages) {
-			if (earlyMessages.push([name, data]) > MAX_EARLY_MESSAGES) earlyMessages.shift();
-			return;
-		}
-		for (const handler of messageHandlers) handler(name, data);
+		messages.deliver(name, data);
 	};
 	const failureHandlers = new Set<(error: EngineError) => void>();
 	/** Ends hold mode's read-back of its frame, while it reads the frame back. */
@@ -4382,11 +4373,7 @@ async function startEngine(
 			registerVideo: (video, videoOptions) =>
 				(videos as PageVideoCalls).register(video, videoOptions),
 			onSketchMessage(handler) {
-				messageHandlers.add(handler);
-				const early = earlyMessages;
-				earlyMessages = undefined;
-				if (early) for (const [name, data] of early) handler(name, data);
-				return () => messageHandlers.delete(handler);
+				return messages.onSketchMessage(handler);
 			},
 			onFailure(handler) {
 				failureHandlers.add(handler);
