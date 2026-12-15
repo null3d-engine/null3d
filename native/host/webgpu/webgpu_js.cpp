@@ -77,9 +77,6 @@ struct CanvasContextHolder;
 struct GpuHolder {
 	std::shared_ptr<Bridge> bridge;
 	EventLoop* loop = nullptr;
-	JSObjectRef canvas_context = nullptr;
-	uint32_t scene_canvas_token = 0;
-	~GpuHolder();
 };
 
 struct AdapterHolder {
@@ -178,13 +175,6 @@ struct ComputePassEncoderHolder {
 	EventLoop* loop = nullptr;
 	std::shared_ptr<ComputePassEncoder> pass;
 };
-
-GpuHolder::~GpuHolder() {
-	if (canvas_context != nullptr && loop != nullptr) {
-		loop->UnprotectTracked(canvas_context);
-		canvas_context = nullptr;
-	}
-}
 
 void DetachMappedRanges(BufferHolder& holder) {
 	if (holder.loop != nullptr) {
@@ -4179,22 +4169,10 @@ JSValueRef CanvasFactoryCall(
 		ThrowError(context, exception, "the WebGPU bridge is not active");
 		return JSValueMakeUndefined(context);
 	}
-	if (holder->canvas_context == nullptr) {
-		auto canvas = std::make_shared<CanvasContext>(holder->bridge);
-		JSObjectRef object = MakeCanvasContextObject(*holder->loop, canvas, exception);
-		if (object == nullptr) return JSValueMakeUndefined(context);
-		if (holder->scene_canvas_token != 0) {
-			JSStringRef name = JSStringCreateWithUTF8CString("canvasToken");
-			JSObjectSetProperty(
-				context, object, name, JSValueMakeNumber(context, holder->scene_canvas_token),
-				kJSPropertyAttributeReadOnly | kJSPropertyAttributeDontDelete, exception);
-			JSStringRelease(name);
-			if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context);
-		}
-		holder->loop->ProtectTracked(object);
-		holder->canvas_context = object;
-	}
-	return holder->canvas_context;
+	auto canvas = std::make_shared<CanvasContext>(holder->bridge);
+	JSObjectRef object = MakeCanvasContextObject(*holder->loop, canvas, exception);
+	if (object == nullptr) return JSValueMakeUndefined(context);
+	return object;
 }
 
 JSValueRef CanvasConfigure(
@@ -7315,7 +7293,7 @@ bool InstallConstants(JSContextRef context, JSValueRef* exception) {
 
 bool InstallWebGpuHooks(
 	EventLoop& loop, JSObjectRef controls, std::shared_ptr<Bridge> bridge,
-	uint32_t scene_canvas_token, JSValueRef* exception) {
+	JSValueRef* exception) {
 	JSContextRef context = loop.context();
 	if (!bridge) {
 		ThrowError(context, exception, "the WebGPU bridge is missing");
@@ -7335,7 +7313,6 @@ bool InstallWebGpuHooks(
 	auto holder = std::make_shared<GpuHolder>();
 	holder->bridge = std::move(bridge);
 	holder->loop = &loop;
-	holder->scene_canvas_token = scene_canvas_token;
 	JSObjectRef gpu = MakeObject(
 		context, GpuClass(),
 		new ObjectHolder<std::shared_ptr<GpuHolder>>(HolderKind::Gpu, holder));

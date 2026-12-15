@@ -340,6 +340,7 @@ export interface NativeHostHooks {
 	ui?: NativeUiHooks;
 	network?: NativeNetworkHooks;
 	reportStart?(token: number, ok: boolean, error: string | null): void;
+	sceneCanvasToken?(): number;
 	displayIntervalMs?(): number;
 	thermal?(): string;
 }

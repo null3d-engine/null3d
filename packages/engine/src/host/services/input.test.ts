@@ -349,6 +349,27 @@ describe('native input service', () => {
 		expect(gamepadHandler).toBeUndefined();
 	});
 
+	test('passes the host pointer lock refusal string without an Error prefix', async () => {
+		const hooks: NativeHostHooks = {
+			input: {
+				requestPointerLock(
+					_token: number,
+					_options: HostPointerLockOptions | undefined,
+					_resolve: () => void,
+					reject: (error: string) => void,
+				) {
+					reject('the platform refused the lock');
+				},
+			},
+		} as unknown as NativeHostHooks;
+		GLOBALS.__null3dHost = hooks;
+		const input = createNativeInputService();
+		const canvas = nativeSceneCanvas(2_100_001);
+		const error = await input.requestPointerLock(canvas).catch((failure: Error) => failure);
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).toBe('the platform refused the lock');
+	});
+
 	test('uses neutral defaults without the input hooks', async () => {
 		GLOBALS.__null3dHost = {} as unknown as NativeHostHooks;
 		const input = createNativeInputService();
@@ -459,6 +480,38 @@ describe('web input edge cases', () => {
 		expect(locked).toEqual([true, false]);
 		for (const listener of listeners.get('pointerlockchange') ?? []) listener();
 		expect(locked).toEqual([true, false]);
+		off();
+	});
+
+	test('emits pointerlock scene events on lock changes', () => {
+		const fake = fakeCanvas();
+		const listeners = new Map<string, Set<() => void>>();
+		const doc = {
+			pointerLockElement: null as unknown,
+			addEventListener(type: string, listener: () => void) {
+				let set = listeners.get(type);
+				if (set === undefined) {
+					set = new Set();
+					listeners.set(type, set);
+				}
+				set.add(listener);
+			},
+			removeEventListener(type: string, listener: () => void) {
+				listeners.get(type)?.delete(listener);
+			},
+		};
+		setGlobal('document', doc);
+		const input = createWebInputService();
+		const events: HostInputEvent[] = [];
+		const off = input.observeScene(fake.canvas, (event) => events.push(event));
+		doc.pointerLockElement = fake.canvas as unknown;
+		for (const listener of listeners.get('pointerlockchange') ?? []) listener();
+		for (const listener of listeners.get('pointerlockchange') ?? []) listener();
+		doc.pointerLockElement = null;
+		for (const listener of listeners.get('pointerlockchange') ?? []) listener();
+		expect(events).toHaveLength(2);
+		expect(events[0]).toMatchObject({ kind: 'pointerlock', locked: true });
+		expect(events[1]).toMatchObject({ kind: 'pointerlock', locked: false });
 		off();
 	});
 

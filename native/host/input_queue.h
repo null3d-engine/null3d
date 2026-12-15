@@ -87,8 +87,9 @@ private:
 		switch (event.type) {
 		case InputEventType::PointerMove:
 		case InputEventType::Wheel:
-		case InputEventType::GamepadAxis:
 			return true;
+		case InputEventType::GamepadAxis:
+			return !event.gamepad_release;
 		case InputEventType::KeyDown:
 			return event.key_repeat;
 		default:
@@ -105,6 +106,8 @@ private:
 			return !event.locked;
 		case InputEventType::GamepadButton:
 			return event.gamepad_axis <= 0;
+		case InputEventType::GamepadAxis:
+			return event.gamepad_release;
 		default:
 			return false;
 		}
@@ -120,6 +123,7 @@ private:
 		case InputEventType::PointerLock:
 			return true;
 		case InputEventType::GamepadButton:
+		case InputEventType::GamepadAxis:
 			return first.gamepad_slot == second.gamepad_slot &&
 				first.gamepad_button == second.gamepad_button;
 		default:
@@ -140,7 +144,8 @@ private:
 			return existing.type == incoming.type && existing.key_repeat &&
 				incoming.key_repeat && existing.key == incoming.key;
 		case InputEventType::GamepadAxis:
-			return existing.type == incoming.type &&
+			return existing.type == incoming.type && !existing.gamepad_release &&
+				!incoming.gamepad_release &&
 				existing.gamepad_slot == incoming.gamepad_slot &&
 				existing.gamepad_button == incoming.gamepad_button;
 		default:
@@ -186,12 +191,17 @@ private:
 			return;
 		}
 		if (IsRelease(incoming)) {
-			for (auto it = queue_.begin(); it != queue_.end(); ++it) {
-				if (!IsRelease(*it) || !SameReleaseFamily(*it, incoming)) continue;
-				queue_.erase(it);
+			bool removed = false;
+			for (auto it = queue_.begin(); it != queue_.end();) {
+				if (!IsRelease(*it) || !SameReleaseFamily(*it, incoming)) {
+					++it;
+					continue;
+				}
+				it = queue_.erase(it);
 				++dropped_discrete_;
-				return;
+				removed = true;
 			}
+			if (removed) return;
 		}
 		// Every queued event is a release and no repeated release matches. The oldest release makes
 		// room; releases still keep their order for the events that remain.

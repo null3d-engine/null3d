@@ -1032,6 +1032,18 @@ JSValueRef HostInputObserveGamepads(
 	return loop->host().InputObserveGamepadsHook(*loop, context, argc, argv, exception);
 }
 
+JSValueRef HostSceneCanvasToken(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return JSValueMakeNumber(context, static_cast<double>(loop->host().scene_canvas_token()));
+}
+
 JSValueRef HostDisplayIntervalMs(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1087,6 +1099,7 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"broadcastOpen", &HostBroadcastOpen},
 		{"broadcastPost", &HostBroadcastPost},
 		{"broadcastClose", &HostBroadcastClose},
+		{"sceneCanvasToken", &HostSceneCanvasToken},
 		{"displayIntervalMs", &HostDisplayIntervalMs},
 		{"thermal", &HostThermal},
 	};

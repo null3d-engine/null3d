@@ -83,18 +83,17 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 	}
 }
 
-const adoptedSceneTokens = new Set<number>();
+const allocatedCanvasTokens = new Set<number>();
 const sceneTokens = new WeakMap<NativeCanvas, number>();
-const canvasTokenOwners = new Map<number, NativeCanvas>();
 let nextExtraCanvasToken = 2;
 
-function allocateExtraToken(canvas: NativeCanvas): number {
+function allocateExtraToken(): number {
 	let token = nextExtraCanvasToken;
-	while (adoptedSceneTokens.has(token) || canvasTokenOwners.has(token)) {
+	while (allocatedCanvasTokens.has(token)) {
 		token = token >= 0xffff_ffff ? 2 : token + 1;
 	}
 	nextExtraCanvasToken = token >= 0xffff_ffff ? 2 : token + 1;
-	canvasTokenOwners.set(token, canvas);
+	allocatedCanvasTokens.add(token);
 	return token;
 }
 
@@ -124,7 +123,7 @@ export class NativeCanvas implements HostCanvasLike {
 			options.width === undefined ? DEFAULT_WIDTH : normalizeSize(options.width, 'width');
 		this.heightValue =
 			options.height === undefined ? DEFAULT_HEIGHT : normalizeSize(options.height, 'height');
-		this.extraToken = allocateExtraToken(this);
+		this.extraToken = allocateExtraToken();
 		this.style = { ...(options.style ?? {}) };
 	}
 
@@ -286,16 +285,17 @@ export function createNativeCanvas(
 export function adoptNativeSceneCanvas(canvas: HostCanvasLike, token: number): void {
 	if (!(canvas instanceof NativeCanvas))
 		throw new TypeError('Only a native canvas can be adopted as the scene canvas.');
-	if (sceneTokens.has(canvas)) throw new Error('this native canvas already has a scene token.');
 	const normalized = normalizeHostToken(token);
-	const owner = canvasTokenOwners.get(normalized);
+	if (sceneTokens.has(canvas)) {
+		if (sceneTokens.get(canvas) === normalized) return;
+		throw new Error('this native canvas already has a scene token.');
+	}
 	// A late host-reported token can equal one already allocated to an extra canvas. The host must
 	// report the scene token before creating extra canvases, or choose one that is not in use.
-	if (owner !== undefined && owner !== canvas)
+	if (allocatedCanvasTokens.has(normalized))
 		throw new RangeError(`the canvas token ${normalized} is already allocated to another canvas.`);
 	sceneTokens.set(canvas, normalized);
-	adoptedSceneTokens.add(normalized);
-	canvasTokenOwners.set(normalized, canvas);
+	allocatedCanvasTokens.add(normalized);
 }
 
 /** True when `canvas` was adopted through the internal scene-canvas path. */

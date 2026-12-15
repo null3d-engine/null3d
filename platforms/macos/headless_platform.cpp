@@ -714,8 +714,26 @@ void HeadlessPlatform::SetViewListener(std::function<void(const ViewInfo&)> list
 }
 
 void HeadlessPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
+	std::function<void(LifecycleEvent)> notify;
+	bool pending = false;
+	LifecycleEvent event = LifecycleEvent::Hidden;
+	{
+		std::lock_guard<std::mutex> lock(view_mutex_);
+		lifecycle_listener_ = std::move(listener);
+		if (lifecycle_listener_ && has_lifecycle_on_listen_) {
+			pending = true;
+			event = lifecycle_on_listen_;
+			has_lifecycle_on_listen_ = false;
+		}
+		notify = lifecycle_listener_;
+	}
+	if (pending && notify) notify(event);
+}
+
+void HeadlessPlatform::SetLifecycleOnListen(LifecycleEvent event) {
 	std::lock_guard<std::mutex> lock(view_mutex_);
-	lifecycle_listener_ = std::move(listener);
+	has_lifecycle_on_listen_ = true;
+	lifecycle_on_listen_ = event;
 }
 
 void HeadlessPlatform::SetViewInfo(const ViewInfo& info) {
