@@ -37,7 +37,7 @@ public final class LabelBenchmarkActivity extends Activity {
     private static final int SCENE_WIDTH = 900;
     private static final int SCENE_HEIGHT = 800;
     private static final int[] COUNTS = {0, 1, 100, 256, 1024};
-    private static final int PRODUCTION_FRAMES = 10;
+    private static final int PRODUCTION_FRAMES = 20;
     private static final int COALESCE_FRAMES = 32;
     private static final int JAVA_COALESCE_FRAMES = 8;
     private static final long FRAME_WAIT_MS = 150;
