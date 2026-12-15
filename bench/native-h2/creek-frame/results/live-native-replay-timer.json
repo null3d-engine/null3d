@@ -276,5 +276,39 @@
 			"diff": "bench/native-h2/creek-frame/results/live-native-replay-timer-vs-accepted-diff.png",
 			"note": "The RGBA hashes differ because 100 pixels differ slightly (max 11 levels, mean 0.000156 of 255), not because of PNG metadata; both pictures pass the judge against the Chrome reference."
 		}
+	},
+	"fixedFrameParity": {
+		"conditions": {
+			"holdSeconds": 1,
+			"frame": 61,
+			"width": 960,
+			"height": 540,
+			"preset": "low"
+		},
+		"logs": {
+			"nativeMatched": "bench/native-h2/creek-frame/results/live-native-replay-timer-fixed-frame-native-log.txt",
+			"typescript": "bench/native-h2/creek-frame/results/live-native-replay-timer-fixed-frame-ts-log.txt",
+			"nativeVariant": "bench/native-h2/creek-frame/results/live-native-replay-timer-fixed-frame-native-variant-log.txt"
+		},
+		"compare": "bench/native-h2/creek-frame/results/live-native-replay-timer-fixed-frame-compare.txt",
+		"nativeMatchedTs": {
+			"pngSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
+			"rgbaSha256": "5f5c4819047717658c8881be863caddc23ad78a7849104dc496b36df8151e64c",
+			"byteIdentical": true
+		},
+		"nativeVariantVsTs": {
+			"mean": 0.0048,
+			"max": 20,
+			"differShare": 0.00522,
+			"judgePassed": true,
+			"note": "The same frame and time draw slightly different pixels because the Creek GPU culling order picks equal-depth surfaces; this is the recorded normal replay variance below the calls, not a different capture time."
+		},
+		"earlierTimerCaptureVsTs": {
+			"pngSha256": "d00daf1fc7a13a7b6cb17d01014f6f10a73a9cb2bb1d48ecdb93546021f55538",
+			"mean": 0.0002,
+			"max": 11,
+			"differShare": 0.0001929,
+			"judgePassed": true
+		}
 	}
 }
