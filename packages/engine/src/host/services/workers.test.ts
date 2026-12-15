@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { sketchWorker } from './sketch-worker.ts';
 import {
 	gltfWorker,
 	jobWorker,
 	panoramaWorker,
 	probeWorker,
 	renderWorker,
-	sketchWorker,
 	taskWorker,
 } from './workers.ts';
 

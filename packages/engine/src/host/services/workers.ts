@@ -33,14 +33,6 @@ export function taskWorker(): Worker {
 	});
 }
 
-/** Constructs the page's sketch worker. */
-export function sketchWorker(): Worker {
-	return new Worker(new URL('../../workers/sketch-worker.ts', import.meta.url), {
-		type: 'module',
-		name: 'null3d-sketch',
-	});
-}
-
 /** Constructs the page's render worker. */
 export function renderWorker(): Worker {
 	return new Worker(new URL('../../workers/render-worker.ts', import.meta.url), {
