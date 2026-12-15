@@ -522,6 +522,7 @@
 			globalThis.__creekSteadyError = null;
 			let jsProfile = null;
 			let profileError = null;
+			let restoreProfile = null;
 			if (hooks.gpu && typeof hooks.gpu.setReplayProfile === 'function') {
 				hooks.gpu.setReplayProfile(true);
 			}
@@ -546,6 +547,13 @@
 					const createEncoder = device.createCommandEncoder;
 					const originalSubmit = queue.submit;
 					const originalDone = queue.onSubmittedWorkDone;
+					let profiling = true;
+					restoreProfile = () => {
+						profiling = false;
+						device.createCommandEncoder = createEncoder;
+						queue.submit = originalSubmit;
+						queue.onSubmittedWorkDone = originalDone;
+					};
 					device.createCommandEncoder = (...args) => {
 						const encoder = createEncoder.apply(device, args);
 						try {
@@ -556,8 +564,10 @@
 									const finishStart = clock();
 									const result = finish.apply(encoder, finishArgs);
 									const finishEnd = clock();
-									samples.recording.push(finishStart - started);
-									samples.finish.push(finishEnd - finishStart);
+									if (profiling) {
+										samples.recording.push(finishStart - started);
+										samples.finish.push(finishEnd - finishStart);
+									}
 									return result;
 								};
 							}
@@ -569,7 +579,7 @@
 					queue.submit = (...args) => {
 						const started = clock();
 						const result = originalSubmit.apply(queue, args);
-						samples.submit.push(clock() - started);
+						if (profiling) samples.submit.push(clock() - started);
 						return result;
 					};
 					queue.onSubmittedWorkDone = (...args) => {
@@ -578,11 +588,11 @@
 						if (!promise || typeof promise.then !== 'function') return promise;
 						return promise.then(
 							(value) => {
-								samples.workDone.push(clock() - started);
+								if (profiling) samples.workDone.push(clock() - started);
 								return value;
 							},
 							(error) => {
-								samples.workDone.push(clock() - started);
+								if (profiling) samples.workDone.push(clock() - started);
 								throw error;
 							},
 						);
@@ -598,9 +608,6 @@
 					hooks.gpu && typeof hooks.gpu.replayProfile === 'function'
 						? hooks.gpu.replayProfile()
 						: null;
-				if (hooks.gpu && typeof hooks.gpu.setReplayProfile === 'function') {
-					hooks.gpu.setReplayProfile(false);
-				}
 				log(
 					'info',
 					'NULL3D_CREEK_STEADY ' +
@@ -639,13 +646,22 @@
 				);
 				globalThis.__creekSteadyDone = true;
 			} catch (error) {
-				if (hooks.gpu && typeof hooks.gpu.setReplayProfile === 'function') {
-					hooks.gpu.setReplayProfile(false);
-				}
 				const message = formatValue(error);
 				globalThis.__creekSteadyError = message;
 				log('warn', 'NULL3D_CREEK_STEADY_FAIL ' + message);
 				globalThis.__creekSteadyDone = true;
+			} finally {
+				if (restoreProfile) {
+					restoreProfile();
+					restoreProfile = null;
+				}
+				if (jsProfile) {
+					for (const values of Object.values(jsProfile)) values.length = 0;
+				}
+				jsProfile = null;
+				if (hooks.gpu && typeof hooks.gpu.setReplayProfile === 'function') {
+					hooks.gpu.setReplayProfile(false);
+				}
 			}
 		}
 	} catch (error) {
