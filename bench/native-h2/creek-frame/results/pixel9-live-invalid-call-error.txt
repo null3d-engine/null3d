@@ -4,15 +4,15 @@ app: bs://4310e7047ea35cf7a09a79da2f82f0f691784369
 engine: commit 40773d9605212af7fe8d66d03e8d11624965f137, core sha256 0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a
 accepted picture: bench/native-h2/creek-frame/results/pixel9-live-app-low.png
 intent arguments: --ez capture true --ez invalid_call true (capture file creek-live.png)
-file:///Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/runner/lib/appium.mjs:50
+file://bench/native-h2/runner/lib/appium.mjs:50
 			throw new AppiumError(code, redact(`${method} ${path}: ${code}: ${message}`));
 			      ^
 
 AppiumError: POST /session: App Automate testing time has expired. Contact BrowserStack Support at https://www.browserstack.com/contact for extending your Free Trial.: App Automate testing time has expired. Contact BrowserStack Support at https://www.browserstack.com/contact for extending your Free Trial.
-    at call (file:///Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/runner/lib/appium.mjs:50:10)
+    at call (file://bench/native-h2/runner/lib/appium.mjs:50:10)
     at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
-    at async Object.newSession (file:///Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/runner/lib/appium.mjs:57:18)
-    at async file:///Users/ram/orca/workspaces/null3d/cuskeel/bench/native-h2/creek-frame/web/pixel9-live-app.mjs:430:14 {
+    at async Object.newSession (file://bench/native-h2/runner/lib/appium.mjs:57:18)
+    at async file://bench/native-h2/creek-frame/web/pixel9-live-app.mjs:430:14 {
   code: 'App Automate testing time has expired. Contact BrowserStack Support at https://www.browserstack.com/contact for extending your Free Trial.'
 }
 
