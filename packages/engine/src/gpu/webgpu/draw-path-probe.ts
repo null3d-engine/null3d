@@ -20,6 +20,7 @@
 // script, not a file that loads on demand: every page starts that worker, so a file of its own
 // would load on every page and count outside the start's budget.
 
+import { now as hostNow } from '../../host/services/timers';
 import { softwareRendererName } from '../../shared/software';
 import { appleGpuInWebKit } from '../../shared/webkit';
 
@@ -192,18 +193,18 @@ async function measure(device: GPUDevice, own: boolean): Promise<DrawPathProbe> 
 	};
 	/** One timing run of an arm, in milliseconds a frame, or infinity when the device is slow. */
 	const time = async (arm: Arm): Promise<number> => {
-		const warm = performance.now();
+		const warm = hostNow();
 		const first = device.createCommandEncoder();
 		frame(first, arm);
 		device.queue.submit([first.finish()]);
 		await device.queue.onSubmittedWorkDone();
-		if (performance.now() - warm > LIMIT_MS) return Number.POSITIVE_INFINITY;
-		const start = performance.now();
+		if (hostNow() - warm > LIMIT_MS) return Number.POSITIVE_INFINITY;
+		const start = hostNow();
 		const encoder = device.createCommandEncoder();
 		for (let f = 0; f < FRAMES; f++) frame(encoder, arm);
 		device.queue.submit([encoder.finish()]);
 		await device.queue.onSubmittedWorkDone();
-		return (performance.now() - start) / FRAMES;
+		return (hostNow() - start) / FRAMES;
 	};
 	const fastest = async (arm: Arm): Promise<number> => {
 		let best = Number.POSITIVE_INFINITY;

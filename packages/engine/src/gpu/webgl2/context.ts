@@ -2,6 +2,7 @@
 // act out a loss, wait for the GPU, give the context up, and take back a context that an earlier
 // engine gave up.
 
+import { setTimeout } from '../../host/services/timers';
 import type { PowerPreference } from '../../page/capabilities';
 
 /** How long a simulated loss keeps the context away. */

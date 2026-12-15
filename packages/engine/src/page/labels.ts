@@ -4,6 +4,7 @@
 // first bind, so a page without labels never downloads it. Binds made while it loads wait for it.
 
 import { EngineError } from '../errors/engine-error';
+import { logWarn } from '../host/services/log';
 import type { ControlViews } from '../shared/control';
 import { DEFAULT_MAX_LABELS, DEFAULT_MAX_LABELS_3D, MAX_LABELS_LIMIT } from '../shared/labels';
 import type { LabelLoop } from './label-loop';
@@ -113,7 +114,7 @@ export class PageLabels implements EngineLabels {
 					for (const [waitingId, waitingElement] of this.waiting.splice(0))
 						made.bind(waitingId, waitingElement);
 				},
-				(error: unknown) => console.warn(`null3D could not load the label code: ${String(error)}`),
+				(error: unknown) => logWarn(`null3D could not load the label code: ${String(error)}`),
 			);
 		}
 		return () => {

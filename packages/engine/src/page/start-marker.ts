@@ -6,7 +6,12 @@
 // Storage that cannot be read or written counts as a normal start. Each note names the page load
 // that wrote it, so the engines of one page never count each other's starts as crashes.
 
-import { clearTimeout, setTimeout } from '../host/services/timers';
+import {
+	clearTimeout,
+	now as hostNow,
+	timeOrigin as hostTimeOrigin,
+	setTimeout,
+} from '../host/services/timers';
 import type { Tier } from '../shared/tier';
 
 /** How long the engine draws after its first frame before the page removes the note. */
@@ -21,7 +26,7 @@ interface StartNote {
 	crashed: number;
 	/** The GPU path of the start under way. */
 	tier: Tier;
-	/** The page load that wrote the note: its `performance.timeOrigin`. */
+	/** The page load that wrote the note: its `hostTimeOrigin()`. */
 	page: number;
 }
 
@@ -86,7 +91,7 @@ export class StartMarker {
 	 */
 	constructor(
 		sketchUrl: string,
-		private readonly page: number = globalThis.performance?.timeOrigin ?? 0,
+		private readonly page: number = hostTimeOrigin(),
 		private readonly storage: Storage | undefined = pageStorage(),
 	) {
 		this.key = KEY_PREFIX + sketchUrl;

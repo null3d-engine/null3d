@@ -38,16 +38,9 @@
 		"createImageBitmap": 3,
 		"OffscreenCanvas": 3
 	},
-	"packages/engine/src/debug/draw.ts": {
-		"console": 1
-	},
 	"packages/engine/src/debug/inspector.ts": {
-		"clearInterval": 1,
-		"clearTimeout": 2,
 		"CSSStyleSheet": 1,
-		"document": 5,
-		"setInterval": 1,
-		"setTimeout": 1
+		"document": 5
 	},
 	"packages/engine/src/debug/overlay-look.ts": {
 		"CSSStyleSheet": 1,
@@ -57,9 +50,6 @@
 		"performance": 3,
 		"PerformanceObserver": 3
 	},
-	"packages/engine/src/debug/sketch-debug.ts": {
-		"console": 1
-	},
 	"packages/engine/src/debug/stats-panel.ts": {
 		"document": 3,
 		"innerHeight": 1,
@@ -67,64 +57,36 @@
 		"scrollY": 1,
 		"visualViewport": 1
 	},
-	"packages/engine/src/errors/warn.ts": {
-		"console": 1
-	},
 	"packages/engine/src/gpu/canvas-release.ts": {
-		"clearTimeout": 1,
-		"requestAnimationFrame": 3,
-		"setTimeout": 1
-	},
-	"packages/engine/src/gpu/completion.ts": {
-		"performance": 3
-	},
-	"packages/engine/src/gpu/early-builds.ts": {
-		"clearTimeout": 1,
-		"setTimeout": 1
+		"requestAnimationFrame": 3
 	},
 	"packages/engine/src/gpu/effect-join.ts": {
 		"BroadcastChannel": 2
 	},
 	"packages/engine/src/gpu/readback.ts": {
-		"clearTimeout": 1,
 		"GPUBufferUsage": 2,
 		"GPUMapMode": 1,
-		"GPUTextureUsage": 2,
-		"setTimeout": 1
-	},
-	"packages/engine/src/gpu/webgl2/backend.ts": {
-		"console": 1,
-		"performance": 2
+		"GPUTextureUsage": 2
 	},
 	"packages/engine/src/gpu/webgl2/call-timing.ts": {
-		"BroadcastChannel": 1,
-		"performance": 2
+		"BroadcastChannel": 1
 	},
 	"packages/engine/src/gpu/webgl2/context.ts": {
-		"AbortController": 1,
-		"setTimeout": 2
-	},
-	"packages/engine/src/gpu/webgl2/programs.ts": {
-		"setTimeout": 1
+		"AbortController": 1
 	},
 	"packages/engine/src/gpu/webgpu/backend.ts": {
-		"console": 2,
-		"GPUBufferUsage": 3,
-		"performance": 10
+		"GPUBufferUsage": 3
 	},
 	"packages/engine/src/gpu/webgpu/buffer-reads.ts": {
-		"console": 1,
 		"GPUMapMode": 1
 	},
 	"packages/engine/src/gpu/webgpu/culled-counts.ts": {
-		"console": 1,
 		"GPUBufferUsage": 2,
 		"GPUMapMode": 1
 	},
 	"packages/engine/src/gpu/webgpu/draw-path-probe.ts": {
 		"GPUBufferUsage": 8,
-		"GPUTextureUsage": 1,
-		"performance": 4
+		"GPUTextureUsage": 1
 	},
 	"packages/engine/src/gpu/webgpu/environment.ts": {
 		"GPUBufferUsage": 8,
@@ -149,12 +111,10 @@
 		"GPUShaderStage": 1
 	},
 	"packages/engine/src/gpu/webgpu/scene-color-rounding.ts": {
-		"console": 4,
 		"GPUBufferUsage": 2,
 		"GPUMapMode": 1,
 		"GPUShaderStage": 1,
-		"GPUTextureUsage": 4,
-		"setTimeout": 1
+		"GPUTextureUsage": 4
 	},
 	"packages/engine/src/gpu/webgpu/staging.ts": {
 		"GPUBufferUsage": 2,
@@ -203,7 +163,6 @@
 	"packages/engine/src/page/engine.ts": {
 		"AbortController": 1,
 		"addEventListener": 4,
-		"console": 17,
 		"crossOriginIsolated": 1,
 		"CustomEvent": 2,
 		"devicePixelRatio": 1,
@@ -212,20 +171,17 @@
 		"fetch": 2,
 		"FileReader": 1,
 		"import.meta.url": 8,
-		"location": 4,
+		"location": 1,
 		"MessageChannel": 2,
 		"navigator.hardwareConcurrency": 1,
 		"navigator.userAgent": 1,
-		"performance": 2,
 		"removeEventListener": 4,
 		"requestAnimationFrame": 5,
-		"URL": 13,
+		"URL": 9,
 		"Worker": 6
 	},
 	"packages/engine/src/page/frame-stats.ts": {
-		"performance": 7,
-		"setTimeout": 1,
-		"URL": 1
+		"performance": 4
 	},
 	"packages/engine/src/page/gamepads.ts": {
 		"cancelAnimationFrame": 1,
@@ -238,9 +194,6 @@
 	"packages/engine/src/page/label-loop.ts": {
 		"document": 2,
 		"requestAnimationFrame": 3
-	},
-	"packages/engine/src/page/labels.ts": {
-		"console": 1
 	},
 	"packages/engine/src/page/live-loading.ts": {
 		"requestAnimationFrame": 3
@@ -264,35 +217,24 @@
 		"matchMedia": 1
 	},
 	"packages/engine/src/page/readiness-marks.ts": {
-		"performance": 2
+		"performance": 1
 	},
 	"packages/engine/src/page/record-button.ts": {
 		"Blob": 1,
 		"document": 3,
-		"setTimeout": 1,
 		"URL": 2
 	},
 	"packages/engine/src/page/start-marker.ts": {
 		"addEventListener": 1,
 		"localStorage": 1,
-		"performance": 1,
 		"removeEventListener": 1
 	},
-	"packages/engine/src/page/stats-switch.ts": {
-		"console": 1
-	},
-	"packages/engine/src/page/switches.ts": {
-		"URLSearchParams": 2
-	},
 	"packages/engine/src/page/texture-watch.ts": {
-		"console": 1,
 		"document": 5
 	},
 	"packages/engine/src/page/videos.ts": {
 		"cancelAnimationFrame": 1,
-		"console": 1,
 		"createImageBitmap": 1,
-		"performance": 1,
 		"requestAnimationFrame": 2
 	},
 	"packages/engine/src/quality/device-hints.ts": {
@@ -304,44 +246,21 @@
 		"requestAnimationFrame": 2
 	},
 	"packages/engine/src/render/loop.ts": {
-		"clearTimeout": 5,
 		"document": 1,
-		"performance": 4,
-		"requestAnimationFrame": 6,
-		"setTimeout": 3
+		"requestAnimationFrame": 6
 	},
 	"packages/engine/src/render/loss.ts": {
-		"clearTimeout": 1,
-		"console": 2,
-		"GPUOutOfMemoryError": 2,
-		"setTimeout": 2
-	},
-	"packages/engine/src/render/recovery.ts": {
-		"console": 1,
-		"performance": 1
+		"GPUOutOfMemoryError": 2
 	},
 	"packages/engine/src/render/renderer.ts": {
 		"AbortController": 1,
 		"navigator.gpu": 1
 	},
-	"packages/engine/src/render/scene-renderer.ts": {
-		"performance": 4,
-		"setTimeout": 1
-	},
-	"packages/engine/src/render/shader-salt.ts": {
-		"performance": 2
-	},
 	"packages/engine/src/render/webgl2-renderers.ts": {
-		"AbortController": 2,
-		"performance": 4
+		"AbortController": 2
 	},
 	"packages/engine/src/render/webgpu-renderers.ts": {
-		"console": 1,
-		"navigator.gpu": 2,
-		"performance": 4
-	},
-	"packages/engine/src/scene/animation.ts": {
-		"console": 1
+		"navigator.gpu": 2
 	},
 	"packages/engine/src/scene/area-light-tables.ts": {
 		"DecompressionStream": 1,
@@ -351,24 +270,17 @@
 		"URL": 1
 	},
 	"packages/engine/src/scene/assets.ts": {
-		"console": 1,
 		"createImageBitmap": 1,
-		"fetch": 1,
-		"URL": 2
+		"fetch": 1
 	},
 	"packages/engine/src/scene/derived-cache.ts": {
 		"caches": 1,
-		"clearTimeout": 2,
 		"FileSystemFileHandle": 1,
-		"navigator.storage": 1,
-		"setTimeout": 3
+		"navigator.storage": 1
 	},
 	"packages/engine/src/scene/downloads.ts": {
 		"Blob": 1,
-		"console": 1,
-		"fetch": 2,
-		"setTimeout": 2,
-		"URL": 1
+		"fetch": 2
 	},
 	"packages/engine/src/scene/gltf-cache.ts": {
 		"crypto": 1
@@ -384,18 +296,15 @@
 		"URL": 1
 	},
 	"packages/engine/src/scene/gltf.ts": {
-		"console": 12,
 		"import.meta.url": 3,
 		"MessageChannel": 1,
 		"postMessage": 1,
-		"setTimeout": 2,
-		"URL": 12,
+		"URL": 3,
 		"Worker": 1
 	},
 	"packages/engine/src/scene/indexed-db-cache.ts": {
 		"indexedDB": 1,
-		"navigator.storage": 1,
-		"setTimeout": 1
+		"navigator.storage": 1
 	},
 	"packages/engine/src/scene/ktx2-cache.ts": {
 		"crypto": 1
@@ -429,44 +338,18 @@
 		"URL": 1,
 		"Worker": 1
 	},
-	"packages/engine/src/scene/post.ts": {
-		"console": 7
-	},
-	"packages/engine/src/scene/probes.ts": {
-		"console": 1
-	},
-	"packages/engine/src/scene/resources.ts": {
-		"console": 3,
-		"performance": 2,
-		"setTimeout": 1
-	},
-	"packages/engine/src/scene/scene.ts": {
-		"console": 4
-	},
-	"packages/engine/src/scene/serial-loads.ts": {
-		"console": 1
-	},
 	"packages/engine/src/scene/stale-calls-scenario.ts": {
 		"WebAssembly": 1
 	},
 	"packages/engine/src/scene/texel-copy-scenario.ts": {
 		"WebAssembly": 1
 	},
-	"packages/engine/src/scene/texture-progress.ts": {
-		"clearTimeout": 3,
-		"console": 1,
-		"performance": 1,
-		"setTimeout": 2
-	},
 	"packages/engine/src/scene/textures.ts": {
-		"console": 1,
 		"createImageBitmap": 1,
-		"ImageData": 1,
-		"queueMicrotask": 2
+		"ImageData": 1
 	},
 	"packages/engine/src/scene/unread-extensions-scenario.ts": {
-		"console": 3,
-		"URL": 1
+		"console": 3
 	},
 	"packages/engine/src/shared/core.ts": {
 		"import.meta.url": 4,
@@ -476,20 +359,13 @@
 		"ImageData": 1,
 		"OffscreenCanvas": 1
 	},
-	"packages/engine/src/shared/metrics.ts": {
-		"performance": 13
-	},
 	"packages/engine/src/shared/policy.ts": {
 		"addEventListener": 2,
-		"origin": 1,
-		"performance": 2,
-		"setTimeout": 1
+		"origin": 1
 	},
 	"packages/engine/src/shared/tasks.ts": {
 		"import.meta.url": 1,
-		"performance": 2,
 		"postMessage": 1,
-		"setTimeout": 1,
 		"URL": 1,
 		"Worker": 1
 	},
@@ -507,23 +383,14 @@
 		"URL": 4,
 		"Worker": 6
 	},
-	"packages/engine/src/sketch/input-off.ts": {
-		"console": 1
-	},
 	"packages/engine/src/sketch/runner.ts": {
-		"console": 14,
 		"fetch": 1,
-		"performance": 13,
-		"setTimeout": 2,
-		"URL": 2
+		"URL": 1
 	},
 	"packages/engine/src/workers/gltf-worker.ts": {
 		"Blob": 1,
 		"createImageBitmap": 1,
 		"onmessage": 1
-	},
-	"packages/engine/src/workers/job-worker.ts": {
-		"setTimeout": 1
 	},
 	"packages/engine/src/workers/panorama-worker.ts": {
 		"onmessage": 1

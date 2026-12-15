@@ -27,6 +27,7 @@
 // never end.
 
 import { nativeDecoderModule } from '../host/services/decoders';
+import { now as hostNow, setTimeout } from '../host/services/timers';
 import { moduleForWorker } from '../host/services/worker-wasm';
 import type { WorkerReply } from '../workers/protocol';
 import type { TaskAnswer, TaskRequest, TaskWasmModule } from '../workers/tasks';
@@ -532,9 +533,9 @@ class Runners {
 
 	/** Waits for the page's word on which job workers run. */
 	private async announce(host: JobTaskHost): Promise<void> {
-		const deadline = performance.now() + ANNOUNCE_WAIT_MS;
-		while (host.running === undefined && !this.ended && performance.now() < deadline)
-			await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_POLL_MS));
+		const deadline = hostNow() + ANNOUNCE_WAIT_MS;
+		while (host.running === undefined && !this.ended && hostNow() < deadline)
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), ANNOUNCE_POLL_MS));
 	}
 
 	/** The least busy worker that takes tasks, once the runners have started. */

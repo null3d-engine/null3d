@@ -10,6 +10,8 @@
 // remains, so a host sees the wait grow, and a load that makes no progress for the stall period
 // marks its wait as stalled.
 
+import { logError } from '../host/services/log';
+import { clearTimeout, now as hostNow, setTimeout } from '../host/services/timers';
 import {
 	TEXTURE_HEARTBEAT_MS,
 	TEXTURE_STALL_SECONDS,
@@ -227,7 +229,7 @@ export class TextureLoadProgress {
 	}
 
 	/**
-	 * When the last load that started decoded or failed, on the `performance.now()` clock, or -1
+	 * When the last load that started decoded or failed, on the `hostNow()` clock, or -1
 	 * where no load finished. Once the decodes are settled, it is the moment that they settled.
 	 */
 	get decodesSettledAt(): number {
@@ -357,7 +359,7 @@ export class TextureLoadProgress {
 			try {
 				this.report(phase, latest.done, latest.total, this.figures(phase, now));
 			} catch (error) {
-				console.error(error);
+				logError(error);
 			}
 		}
 	}
@@ -466,6 +468,6 @@ export class TextureLoadProgress {
 
 	/** The clock that measures a wait, in milliseconds. */
 	private now(): number {
-		return performance.now();
+		return hostNow();
 	}
 }

@@ -11,6 +11,7 @@
 // the running engine.
 
 import { messageOf } from '../errors/message';
+import { setTimeout } from '../host/services/timers';
 import { controlViews, Slot } from '../shared/control';
 import { type CoreGlue, JOB_LOOP_STOPPED, JOB_LOOP_YIELDED } from '../shared/core';
 import { MemoryViews } from '../shared/memory-views';
@@ -116,7 +117,7 @@ const YIELD_WAIT_MS = 4;
  */
 function nextFrameJob(views: MemoryViews | undefined, wake: number): Promise<unknown> {
 	if (!views || wake === 0 || typeof Atomics.waitAsync !== 'function') {
-		return new Promise((resolve) => setTimeout(resolve, YIELD_WAIT_MS));
+		return new Promise((resolve) => setTimeout(() => resolve(undefined), YIELD_WAIT_MS));
 	}
 	// Return the wait itself, so no suspended function keeps this view across a memory growth.
 	const words = views.i32(wake, 1);

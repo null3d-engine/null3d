@@ -18,6 +18,7 @@
 // This module imports no engine module but the errors and the cache's own helpers.
 
 import { EngineError } from '../errors/engine-error';
+import { setTimeout } from '../host/services/timers';
 import {
 	budgetOf,
 	type CacheStore,

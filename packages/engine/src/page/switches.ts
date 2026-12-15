@@ -35,6 +35,7 @@ import {
 	METAL_ENVIRONMENT_MODES,
 } from '../debug/view-names';
 import { EngineError } from '../errors/engine-error';
+import { urlSearchParams } from '../host/services/url';
 import { PRESET_CHECK_TIMINGS, type PresetCheckTiming, type TargetFps } from '../quality/check';
 import { QUALITY_PRESETS, QUALITY_SETTINGS, type QualityPreset } from '../quality/presets';
 import { DEV } from '../shared/dev';
@@ -560,7 +561,7 @@ const REFUSED_DEBUG = `which takes an object with a view's name as view, true or
 
 /** The engine's switches in `search`, the query of a page's address. */
 export function parseSwitches(search: string): Switches {
-	return readSwitches(new URLSearchParams(search));
+	return readSwitches(urlSearchParams(search));
 }
 
 /**
@@ -568,7 +569,7 @@ export function parseSwitches(search: string): Switches {
  * them. The reader names them as it reads, so the list never names a word that it ignores.
  */
 export function switchNames(search: string): string[] {
-	const params = new URLSearchParams(search);
+	const params = urlSearchParams(search);
 	const names: string[] = [];
 	const note = (name: string) => {
 		if (params.has(name) && !names.includes(name)) names.push(name);

@@ -4,6 +4,8 @@
 import { messageOf } from '../errors/message';
 import { CORE_NOT_COUNTED } from '../generated/core';
 import { PASS_ROLE_NAMES, PASS_ROLE_PLACE_SHIFT, PASS_ROLE_PLACES } from '../generated/gpu';
+import { now as hostNow, timeOrigin as hostTimeOrigin, setTimeout } from '../host/services/timers';
+import { url as hostUrl } from '../host/services/url';
 import { commonStep, stepMs } from '../shared/gpu-clock';
 import * as MemoryFigure from '../shared/memory-figure';
 import {
@@ -469,7 +471,7 @@ export interface DrawingStart {
 export function drawingStartFigures(reader: MetricsReader): DrawingStart {
 	const at = (step: DrawingStep) => {
 		const epoch = reader.drawingStep(step);
-		return epoch > 0 ? epoch - performance.timeOrigin : null;
+		return epoch > 0 ? epoch - hostTimeOrigin() : null;
 	};
 	return {
 		requestMs: at('request'),
@@ -838,14 +840,14 @@ export class HeapSampler {
 		if (!measure) return;
 		this.supported = true;
 		this.running = true;
-		const started = performance.now();
+		const started = hostNow();
 		const sample = async () => {
 			while (this.running) {
 				const result = await measureWithEveryThread(() => measure.call(performance));
 				if (!this.running) return;
 				this.last = result;
-				this.samples.push({ atSeconds: (performance.now() - started) / 1000, bytes: result.bytes });
-				await new Promise((resolve) => setTimeout(resolve, HEAP_SAMPLE_GAP_MS));
+				this.samples.push({ atSeconds: (hostNow() - started) / 1000, bytes: result.bytes });
+				await new Promise((resolve) => setTimeout(() => resolve(undefined), HEAP_SAMPLE_GAP_MS));
 			}
 		};
 		sample().catch((error: unknown) => {
@@ -893,7 +895,7 @@ function pageHeap(): MemoryStats['jsHeap'] {
 export function wasmDownloadBytes(): number | null {
 	let bytes = 0;
 	for (const entry of performance.getEntriesByType('resource') as PerformanceResourceTiming[]) {
-		if (new URL(entry.name).pathname.endsWith('.wasm')) bytes += entry.encodedBodySize;
+		if (hostUrl(entry.name).pathname.endsWith('.wasm')) bytes += entry.encodedBodySize;
 	}
 	return bytes > 0 ? bytes : null;
 }

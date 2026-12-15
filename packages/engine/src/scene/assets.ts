@@ -12,7 +12,9 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { raiseWarning } from '../errors/warn';
 import type { EngineWarning } from '../errors/warnings';
+import { logWarn } from '../host/services/log';
 import { utf8Encode } from '../host/services/text';
+import { url as hostUrl } from '../host/services/url';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
@@ -1068,7 +1070,7 @@ export class Assets {
 			this.downloads.noteText(address, text);
 			if (blob.size > LARGE_JSON_BYTES && !this.largeJsonWarned?.has(address.href)) {
 				this.largeJsonWarned?.add(address.href);
-				console.warn(largeJsonWarning(address, blob.size, call));
+				logWarn(largeJsonWarning(address, blob.size, call));
 			}
 		}
 		try {
@@ -1136,7 +1138,7 @@ export class Assets {
 	}
 
 	private resolve(url: string | URL): URL {
-		return new URL(url, this.base);
+		return hostUrl(url, this.base);
 	}
 }
 
@@ -1233,7 +1235,7 @@ function rewritten(at: URL, file: URL, options: LoadGltfOptions, call: string): 
 			'E1416',
 			`${call}() could not read ${file}: it names ${at}, which the rewriteUrl option refused.`,
 		);
-	return new URL(answer, at);
+	return hostUrl(answer, at);
 }
 
 /** The ends of the addresses of Radiance and OpenEXR files. */

@@ -7,6 +7,8 @@
 // and shows a blank frame before its context gives it up.
 
 /** What the release needs of a renderer: its canvas, a blank frame and a way to free the GPU. */
+import { clearTimeout, setTimeout } from '../host/services/timers';
+
 export interface CanvasHolder {
 	readonly canvas: { width: number; height: number };
 	/** Clears the canvas, at its current size, in a frame that the browser shows. */
@@ -21,7 +23,7 @@ const SHOW_TIMEOUT_MS = 100;
 /** Resolves after the browser's next two frames, or after the time limit when they do not come. */
 function shown(): Promise<void> {
 	return new Promise((resolve) => {
-		const timer = setTimeout(resolve, SHOW_TIMEOUT_MS);
+		const timer = setTimeout(() => resolve(undefined), SHOW_TIMEOUT_MS);
 		if (typeof requestAnimationFrame !== 'function') return;
 		requestAnimationFrame(() =>
 			requestAnimationFrame(() => {

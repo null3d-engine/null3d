@@ -28,7 +28,7 @@ import {
 	CAPABILITY_TEXTURE_BC,
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
-import { log } from '../host/services/log';
+import { logWarn } from '../host/services/log';
 import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
@@ -226,8 +226,7 @@ export async function transcodeKtx2(
 			? CAPABILITY_TEXTURE_BC
 			: CAPABILITY_TEXTURE_ASTC | CAPABILITY_TEXTURE_BC | CAPABILITY_TEXTURE_ETC2;
 	if (DEV && (target === RGBA8 || target === RGB9E5) && textures.capabilities & compressed)
-		log(
-			'warn',
+		logWarn(
 			`${call}() loads ${address} as uncompressed ${target.format}, which takes ${Math.ceil(transcodedBytes(target.format, width, height, levels, layers) / 1024)} KB: its size, ${width} x ${height}, is not a whole number of 4 x 4 blocks. Save it at a size whose sides are multiples of 4, as the asset tool does.`,
 		);
 	const expected = transcodedBytes(target.format, width, height, levels, layers);

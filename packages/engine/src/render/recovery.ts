@@ -7,6 +7,8 @@
 
 import { messageOf } from '../errors/message';
 import { type CanvasHolder, releaseCanvas } from '../gpu/canvas-release';
+import { logWarn } from '../host/services/log';
+import { now as hostNow } from '../host/services/timers';
 import { Slot } from '../shared/control';
 import { nextFrameTaken } from './loop';
 
@@ -87,7 +89,7 @@ export class Drawing<R extends Recoverable> {
 			this.fail(`${reason}, in hold mode, which draws on one device only`);
 			return;
 		}
-		const now = performance.now();
+		const now = hostNow();
 		this.losses = this.losses.filter((at) => now - at < RECOVERY_WINDOW_MS);
 		this.losses.push(now);
 		if (this.losses.length > MAX_RECOVERIES) {
@@ -95,7 +97,7 @@ export class Drawing<R extends Recoverable> {
 			return;
 		}
 		if (await this.restart(reason))
-			console.warn(
+			logWarn(
 				`null3D: the browser took the GPU away (${reason}); the engine started a new device.`,
 			);
 	}

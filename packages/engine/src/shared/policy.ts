@@ -3,6 +3,8 @@
 // never through the failure itself, and it may send the event a moment after the failure.
 
 /** A request that the page's policy blocked. */
+import { now as hostNow, setTimeout } from '../host/services/timers';
+
 export interface Violation {
 	/** The directive that blocked it, such as `worker-src` or `connect-src`. */
 	directive: string;
@@ -43,11 +45,11 @@ export async function violationFor(target: URL | 'blob'): Promise<Violation | un
 		target === 'blob'
 			? blocked === 'blob' || blocked.startsWith('blob:')
 			: blocked === target.origin || blocked.startsWith(`${target.origin}/`);
-	const deadline = performance.now() + REPORT_WAIT_MS;
+	const deadline = hostNow() + REPORT_WAIT_MS;
 	for (;;) {
 		const found = seen.findLast(matches);
-		if (found || performance.now() >= deadline) return found;
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		if (found || hostNow() >= deadline) return found;
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), 10));
 	}
 }
 

@@ -15,6 +15,7 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
 import * as C from '../generated/core';
+import { logWarn } from '../host/services/log';
 import { hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
 import { importOnce } from '../shared/import-once';
@@ -890,7 +891,7 @@ export class Post implements ViewHolder {
 		const on = this.bloom && this.bloomAllowed;
 		if (DEV && on && !this.hdrEffects && !this.warnedNoBloom) {
 			this.warnedNoBloom = true;
-			console.warn(
+			logWarn(
 				'null3D: bloom stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
 			);
 		}
@@ -940,7 +941,7 @@ export class Post implements ViewHolder {
 				.catch((thrown: unknown) => {
 					if (DEV && !this.warnedNoGrade) {
 						this.warnedNoGrade = true;
-						console.warn(
+						logWarn(
 							`null3D: the grading values could not bake, so the picture keeps its colors: ${thrown instanceof Error ? thrown.message : String(thrown)}.`,
 						);
 					}
@@ -990,7 +991,7 @@ export class Post implements ViewHolder {
 		}
 		if (DEV && this.dof && !this.hdrEffects && !this.warnedNoDof) {
 			this.warnedNoDof = true;
-			console.warn(
+			logWarn(
 				'null3D: depth of field stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
 			);
 		}
@@ -1018,7 +1019,7 @@ export class Post implements ViewHolder {
 		}
 		if (DEV && this.autoExposure && !this.hdrEffects && !this.warnedNoExposure) {
 			this.warnedNoExposure = true;
-			console.warn(
+			logWarn(
 				'null3D: automatic exposure stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
 			);
 		}
@@ -1070,7 +1071,7 @@ export class Post implements ViewHolder {
 		if (on) this.shaders.need('ao');
 		if (DEV && this.ao && !this.occlusionTargets && !this.warnedNoAo) {
 			this.warnedNoAo = true;
-			console.warn(
+			logWarn(
 				'null3D: ambient occlusion stays off on this device: it needs float render targets, and the device has none. See the post-processing concepts page.',
 			);
 		}
@@ -1096,7 +1097,7 @@ export class Post implements ViewHolder {
 		}
 		if (DEV && this.ssr && !this.occlusionTargets && !this.warnedNoSsr) {
 			this.warnedNoSsr = true;
-			console.warn(
+			logWarn(
 				'null3D: screen-space reflections stay off on this device: they need float render targets, and the device has none. Shiny surfaces keep the environment light. See the post-processing concepts page.',
 			);
 		}
@@ -1156,7 +1157,7 @@ export class Post implements ViewHolder {
 	private warnWithoutHdr(): void {
 		if (!DEV || this.hdrEffects || this.warnedNoHdr) return;
 		this.warnedNoHdr = true;
-		console.warn(
+		logWarn(
 			'null3D: custom effects and custom tone curves stay off on this device: they need HDR color, and the device has no HDR target. See the post-processing concepts page.',
 		);
 	}

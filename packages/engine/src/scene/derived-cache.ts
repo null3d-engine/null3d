@@ -37,6 +37,7 @@
 // it in their own files.
 
 import { utf8Encode } from '../host/services/text';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 
 /**
  * A namespace of the cache of derived data, which `assets.cache` gives: bytes by key, kept in the

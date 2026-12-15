@@ -1,12 +1,11 @@
 // Showroom to street: a new car under the softboxes of a dark studio, on a mirror floor, with a
-// configurator tablet beside it, and then the car drives out into a short wet street. The studio's
-// reflection probe gives the paint its softbox highlights, and one planar reflection across the
-// ground carries the car, the lamps and the neon into both floors. The camera runs a route made for
-// the scene: it opens on the configurator with the car beside it, turns around the car while it
-// waits, follows it out through the opening, watches it turn at the far end, and comes back in front
-// of it to settle on the view it opened with. `c` switches between the route (Auto) and the user's
-// own camera (Manual). A tap on the tablet changes the paint, the wheels, the trim or the lights,
-// and the car takes the change at once. The scene shows no controls panel: the route plays alone.
+// configurator tablet beside it, and then the car drives out into a wet street. The studio's
+// reflection probe gives the paint its softbox highlights, and one planar reflection carries the
+// car, the lamps and the neon into both floors. The camera runs a route made for the scene: it
+// opens on the configurator, turns around the car, follows it out through the opening, watches it
+// turn at the far end, and comes back in front of it to settle on the view it opened with. `c`
+// switches between Auto and the user's own camera (Manual). A tap on the tablet changes the paint,
+// wheels, trim or lights, and the car takes the change at once. No controls panel shows.
 import { defineSketch } from '@null3d/engine';
 import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { routeStart } from '../lib/cinematic';

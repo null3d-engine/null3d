@@ -7,6 +7,7 @@
 // textures are resident. A scene swap therefore leaves the start's marks, and a new engine on the
 // same canvas removes the marks of the engine before it.
 
+import { now as hostNow, timeOrigin as hostTimeOrigin } from '../host/services/timers';
 import type { MetricsReader } from '../shared/metrics';
 
 /**
@@ -52,7 +53,7 @@ export class ReadinessMarks {
 	private countWritten = false;
 
 	/**
-	 * Takes the canvas for a start that began at `startedAt`, on the page's `performance.now()`
+	 * Takes the canvas for a start that began at `startedAt`, on the page's `hostNow()`
 	 * clock. The marks of an engine before on the same canvas go first, so no mark of an older start
 	 * stays beside the new start's.
 	 */
@@ -66,7 +67,7 @@ export class ReadinessMarks {
 	}
 
 	/**
-	 * Writes a mark at `at`, on the page's `performance.now()` clock, unless this start wrote it
+	 * Writes a mark at `at`, on the page's `hostNow()` clock, unless this start wrote it
 	 * already.
 	 */
 	mark(name: ReadinessMark, at: number): void {
@@ -116,6 +117,6 @@ export class ReadinessMarks {
 
 	/** Writes a mark from an epoch time in milliseconds, which 0 leaves unset. */
 	private epoch(name: ReadinessMark, epochMs: number): void {
-		if (epochMs > 0) this.mark(name, epochMs - performance.timeOrigin);
+		if (epochMs > 0) this.mark(name, epochMs - hostTimeOrigin());
 	}
 }

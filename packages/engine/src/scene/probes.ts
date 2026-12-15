@@ -8,6 +8,7 @@
 import { checkLayers, checkLive, DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import { logWarn } from '../host/services/log';
 import type { CoreMemory } from './memory';
 import type { Vec3 } from './scene';
 
@@ -164,7 +165,7 @@ export class ReflectionProbes {
 	/** Makes a probe with `options` in the first free slot. */
 	create(options: ReflectionProbeOptions, call: string): ReflectionProbe {
 		if (DEV && !this.host.floatTargets && this.slots.length === 0)
-			console.warn(
+			logWarn(
 				`${call}(): this device draws into no half-float targets, so reflection probes light nothing here and the environment lights the scene.`,
 			);
 		let slot = this.slots.indexOf(undefined);

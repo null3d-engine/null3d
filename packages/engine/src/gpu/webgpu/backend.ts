@@ -6,6 +6,8 @@ import { messageOf } from '../../errors/message';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import { logError } from '../../host/services/log';
+import { now as hostNow } from '../../host/services/timers';
 import { DeviceLossState, GpuLostError } from '../../render/loss';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
@@ -1017,9 +1019,9 @@ export class WebGPUBackend {
 			this.timer?.markStart(this.encoder);
 		}
 		if (this.staging.pending) {
-			const start = this.routes.timing ? performance.now() : 0;
+			const start = this.routes.timing ? hostNow() : 0;
 			this.staging.flush(this.encoder);
-			if (this.routes.timing) this.routes.ringWork(performance.now() - start);
+			if (this.routes.timing) this.routes.ringWork(hostNow() - start);
 		}
 		return this.encoder;
 	}
@@ -1032,9 +1034,9 @@ export class WebGPUBackend {
 		submitOne(this.device.queue, encoder.finish());
 		if (this.retiredCopyBuffers.length > 0) this.destroyRetired();
 		if (this.retiredTextures.length > 0) this.destroyRetiredTextures();
-		const start = this.routes.timing ? performance.now() : 0;
+		const start = this.routes.timing ? hostNow() : 0;
 		this.staging.afterSubmit();
-		if (this.routes.timing) this.routes.ringWork(performance.now() - start);
+		if (this.routes.timing) this.routes.ringWork(hostNow() - start);
 		this.routes.submitted(this.staging.takeMadeBuffer());
 		this.encoder = undefined;
 		this.timer?.afterSubmit();
@@ -1266,7 +1268,7 @@ export class WebGPUBackend {
 				this.running++;
 				this.counts.pipelines++;
 				const keep = (error: unknown) =>
-					console.error(
+					logError(
 						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${messageOf(error)}`,
 					);
 				Promise.resolve()
@@ -1572,12 +1574,12 @@ export class WebGPUBackend {
 		this.renderPipelines[id] = null;
 		this.builds++;
 		this.running++;
-		const start = performance.now();
+		const start = hostNow();
 		device.createRenderPipelineAsync(descriptor).then(
 			(pipeline) => {
 				this.pipelines.release(descriptor);
 				this.running--;
-				if (joined) this.joins.built(template, performance.now() - start);
+				if (joined) this.joins.built(template, hostNow() - start);
 				this.built(this.renderPipelines, id, pipeline);
 			},
 			(error: unknown) => {
@@ -1821,7 +1823,7 @@ export class WebGPUBackend {
 				detail = `command ${op} at word ${word}`;
 		}
 		const limits = this.device.limits;
-		console.error(
+		logError(
 			`null3D: the GPU rejected ${detail}. The device reports maxBufferSize ${limits.maxBufferSize}, maxStorageBufferBindingSize ${limits.maxStorageBufferBindingSize}, maxTextureDimension2D ${limits.maxTextureDimension2D}, maxTextureArrayLayers ${limits.maxTextureArrayLayers}: ${messageOf(error)}`,
 		);
 	}
@@ -1891,16 +1893,16 @@ export class WebGPUBackend {
 					const covered = UploadRoutes.covers(size);
 					const timed = covered && this.routes.timing;
 					let staged = false;
-					let start = timed ? performance.now() : 0;
+					let start = timed ? hostNow() : 0;
 					if (covered && !pass && !computePass && this.routes.takesRing(size)) {
 						staged = this.staging.write(target, offset, memory, source, size);
-						if (staged && timed) this.routes.wroteToRing(size, performance.now() - start);
-						else if (timed) start = performance.now();
+						if (staged && timed) this.routes.wroteToRing(size, hostNow() - start);
+						else if (timed) start = hostNow();
 					}
 					if (staged) this.counts.stagedBytes += size;
 					else {
 						device.queue.writeBuffer(target, offset, memory, source, size);
-						if (timed) this.routes.wroteDirect(size, performance.now() - start);
+						if (timed) this.routes.wroteDirect(size, hostNow() - start);
 					}
 					this.counts.uploadBytes += size;
 					break;

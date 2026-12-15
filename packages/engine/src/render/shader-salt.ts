@@ -2,10 +2,11 @@
 // used, so the browser cannot reuse a program or module that it compiled from the same text before,
 // in this page or in its shader cache on disk. Warm-up tests then time the compiles of a first visit.
 import type { FirstUseShaders, GlslStage, ShaderVariant } from '../generated/shaders';
+import { now as hostNow, timeOrigin as hostTimeOrigin } from '../host/services/timers';
 
 /** A comment text that differs on every call. */
 export const freshSalt = () =>
-	`fresh ${Math.round(performance.timeOrigin + performance.now()).toString(36)} ${Math.random().toString(36).slice(2)}`;
+	`fresh ${Math.round(hostTimeOrigin() + hostNow()).toString(36)} ${Math.random().toString(36).slice(2)}`;
 
 /** A GLSL shader with the comment after its first line, which must stay the `#version` line. */
 function saltGlsl(stage: GlslStage, salt: string): GlslStage {

@@ -5,6 +5,8 @@
 // frames. The page loads this module on first use, when the `?inspect` switch asks for it.
 
 /** The calls that the panel makes, as the engine's inspection channel takes them. */
+import { clearInterval, clearTimeout, setInterval, setTimeout } from '../host/services/timers';
+
 export interface InspectorBridge {
 	inspect(call: string, args?: unknown): Promise<unknown>;
 	/** The canvas that the engine draws on. */

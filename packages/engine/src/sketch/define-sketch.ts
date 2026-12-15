@@ -9,7 +9,7 @@ import type { Debug } from '../debug/debug';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
 import { setModuleAddress } from '../host/module-address';
-import { log } from '../host/services/log';
+import { logWarn } from '../host/services/log';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl, locationHref } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
@@ -458,11 +458,11 @@ async function importAgain(
 			? e
 			: new EngineError('E1410', `the sketch module ${url} did not load: ${reason}.`);
 	const note = (text: string) => {
-		log('warn', `null3D: ${text}`);
+		logWarn(`null3D: ${text}`);
 		step?.(text);
 	};
 	note(`the sketch module ${url} did not load (${reason}), so the engine imports it once more`);
-	await new Promise((resolve) => setTimeout(resolve, retryWaitMs));
+	await new Promise((resolve) => setTimeout(() => resolve(undefined), retryWaitMs));
 	try {
 		return await load(url);
 	} catch (second) {

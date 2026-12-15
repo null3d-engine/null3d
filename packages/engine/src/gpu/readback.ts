@@ -2,6 +2,7 @@
 // images, so they never depend on browser screenshots or on encoding through a page canvas.
 
 import { messageOf } from '../errors/message';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { MemoryViews } from '../shared/memory-views';
 
 const BYTES_PER_PIXEL = 4;

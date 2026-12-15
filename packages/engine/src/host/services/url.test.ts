@@ -3,11 +3,13 @@ import { setModuleAddress } from '../module-address.ts';
 import {
 	importMetaUrl as nativeImportMetaUrl,
 	locationHref as nativeLocationHref,
+	urlSearchParams as nativeSearchParams,
 	url as nativeUrl,
 } from './url.native.ts';
 import {
 	importMetaUrl as webImportMetaUrl,
 	locationHref as webLocationHref,
+	urlSearchParams as webSearchParams,
 	url as webUrl,
 } from './url.ts';
 
@@ -48,6 +50,20 @@ describe('url host service', () => {
 		expect(() => webUrl('https://example.com:bad/p')).toThrow(TypeError);
 		expect(typeof webLocationHref()).toBe('string');
 		expect(typeof webImportMetaUrl()).toBe('string');
+	});
+
+	test('builds search parameters with the browser and native implementations', () => {
+		for (const make of [webSearchParams, nativeSearchParams]) {
+			const params = make('?a=1&a=2&b=hi+there');
+			expect(params.get('a')).toBe('1');
+			expect(params.getAll('a')).toEqual(['1', '2']);
+			expect(params.get('b')).toBe('hi there');
+			params.append('c', '!');
+			expect(params.toString()).toBe('a=1&a=2&b=hi+there&c=%21');
+			expect(make().toString()).toBe('');
+			expect(make([['k', 'v']]).get('k')).toBe('v');
+			expect(make({ k: 'v' }).get('k')).toBe('v');
+		}
 	});
 
 	test('uses the published sketch address when one is set', () => {

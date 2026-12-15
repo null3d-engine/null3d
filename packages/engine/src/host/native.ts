@@ -47,7 +47,7 @@ import {
 	setTimeout,
 } from './services/timers.native.ts';
 import { createNativeUiService } from './services/ui.native.ts';
-import { importMetaUrl, url } from './services/url.native.ts';
+import { importMetaUrl, url, urlSearchParams } from './services/url.native.ts';
 import { createNativeViewService } from './services/view.native.ts';
 import type {
 	Host,
@@ -71,7 +71,6 @@ import type {
 	NativeHostHooks,
 	NativeImageDecodeOptions,
 } from './types.ts';
-import { HostURLSearchParams } from './url.ts';
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
 	avif: 'image/avif',
@@ -364,11 +363,7 @@ export function createNativeHost(): Host {
 		queueMicrotask,
 		log,
 		url,
-		urlSearchParams(init?): URLSearchParams {
-			return new HostURLSearchParams(
-				init as ConstructorParameters<typeof HostURLSearchParams>[0],
-			) as unknown as URLSearchParams;
-		},
+		urlSearchParams,
 		importMetaUrl,
 		async readAsset(address: string | URL): Promise<ArrayBuffer> {
 			const hooks = requireNativeHostHooks();

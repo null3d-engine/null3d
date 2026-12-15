@@ -5,7 +5,7 @@
 // The call keeps one request buffer, so a frame's ask allocates nothing but the task's promise. The
 // buffer grows when a page first asks for more places than it held before.
 import { runTask, type Task } from '@null3d/engine';
-import { log } from '@null3d/engine/host/services/log';
+import { logError } from '@null3d/engine/host/services/log';
 import type { WindReading } from './analytic';
 import { fillRequest, MAX_PLACES, POINTS, STEP } from './field-layout';
 import { FIELD_TASK, type FieldInput, INPUT_ANSWER, INPUT_REQUEST } from './field-task';
@@ -140,8 +140,7 @@ export class WindProbes {
 	private reportDrop(): void {
 		if (this.dropReported) return;
 		this.dropReported = true;
-		log(
-			'error',
+		logError(
 			"wind: a read arrived while one already waited for its answer, so the newest ask replaced it and the earlier answer's array keeps its numbers. Keep one read in a frame, and read its answer in the next frame's update.",
 		);
 	}
@@ -152,8 +151,7 @@ export class WindProbes {
 		this.queued = false;
 		if (this.reported) return;
 		this.reported = true;
-		log(
-			'error',
+		logError(
 			`wind: the field's job worker did not answer, so the air at a page's own places stays as it was. ${error instanceof Error ? error.message : String(error)}`,
 		);
 	};

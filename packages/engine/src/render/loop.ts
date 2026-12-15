@@ -8,6 +8,7 @@
 // draw nothing while the frames run slower than the display, so the interval between them measures
 // the display.
 
+import { clearTimeout, now as hostNow, setTimeout } from '../host/services/timers';
 import { controlLabels, controlViews, frameAfter, frameLoadsOnly, Slot } from '../shared/control';
 import { type LabelRegion, presentLabels } from '../shared/labels';
 import { Counter, FrameRecorder, Role } from '../shared/metrics';
@@ -491,7 +492,7 @@ export class Presenter {
 			this.rested = true;
 			return;
 		}
-		const start = performance.now();
+		const start = hostNow();
 		const loadsOnly = frameLoadsOnly(this.slots, frame);
 		this.drew = !loadsOnly;
 		this.record.begin(frame);
@@ -502,19 +503,19 @@ export class Presenter {
 		if (loadsOnly) {
 			this.rested = true;
 			this.record.count(Counter.LoadOnly, 1);
-			this.record.commit(performance.now() - start);
+			this.record.commit(hostNow() - start);
 			return;
 		}
 		Atomics.store(this.slots, Slot.FramePresented, frame);
 		if (this.labels) presentLabels(this.labels, frame);
 		this.presented?.();
 		const lastPresented = this.lastPresented[0] as number;
-		if (lastPresented < 0) this.markFirstFrame(performance.now() - start);
+		if (lastPresented < 0) this.markFirstFrame(hostNow() - start);
 		// The first frame after a rest records no interval: the time the view rested is no frame's.
 		else if (!this.rested) this.record.interval(timestamp - lastPresented);
 		this.rested = false;
 		this.lastPresented[0] = timestamp;
-		this.record.commit(performance.now() - start);
+		this.record.commit(hostNow() - start);
 	}
 
 	/**

@@ -8,6 +8,8 @@
 // off for the other cases. Every call into this module sits behind DEV, so a production build
 // leaves it out.
 
+import { logWarn } from '../host/services/log';
+
 /** The warning for a load of `after` that started only once the load that `before` names ended. */
 export function serialLoadWarning(call: string, before: string, after: URL): string {
 	return `null3D: ${call}() started to download ${after} only after ${before}, while no other file downloaded, during the setup. The two could run together. Start both before you await either one, or name the files in the downloads option of defineSketch(). If the address of the second file comes from the contents of the first, the order is needed: pass serialLoadWarning: false to defineSketch() to turn this warning off.`;
@@ -31,7 +33,9 @@ export class SerialLoads {
 	private json: { address: string; text: string } | undefined;
 	private warned = false;
 
-	constructor(private readonly say: (warning: string) => void = console.warn) {}
+	constructor(
+		private readonly say: (warning: string) => void = (warning: string) => logWarn(warning),
+	) {}
 
 	/** Counts a download while it runs. */
 	begin(download: Promise<unknown>): void {

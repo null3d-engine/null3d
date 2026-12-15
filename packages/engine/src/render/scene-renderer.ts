@@ -9,6 +9,7 @@ import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
+import { now as hostNow, setTimeout } from '../host/services/timers';
 import { controlViews, frameAfter, frameReached, Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
@@ -214,8 +215,8 @@ export class FrameReplay {
 		const delay = Atomics.load(this.slots, Slot.ReplayDelayMs);
 		if (delay > 0) {
 			// The test switch's wait: the sketch thread steps the next frame meanwhile.
-			const until = performance.now() + delay;
-			while (performance.now() < until);
+			const until = hostNow() + delay;
+			while (hostNow() < until);
 		}
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
@@ -305,7 +306,7 @@ export class FrameReplay {
 	 * the other parity's list and names that frame, the one before the taken frame.
 	 */
 	async builtTaken(): Promise<CaptureList> {
-		const deadline = performance.now() + BUILD_WAIT_LIMIT_MS;
+		const deadline = hostNow() + BUILD_WAIT_LIMIT_MS;
 		for (;;) {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
@@ -314,11 +315,11 @@ export class FrameReplay {
 				const list = this.captureRange(frame);
 				if (list) return list;
 			}
-			if (performance.now() >= deadline)
+			if (hostNow() >= deadline)
 				throw new Error(
 					`the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`,
 				);
-			await new Promise((resolve) => setTimeout(resolve, BUILD_POLL_MS));
+			await new Promise((resolve) => setTimeout(() => resolve(undefined), BUILD_POLL_MS));
 		}
 	}
 
