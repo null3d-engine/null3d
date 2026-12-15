@@ -229,6 +229,40 @@ describe('the WebGPU completion tracker', () => {
 		expect(completions.unfinished()).toBe(0);
 	});
 
+	it('gives each tracker on a shared queue only its own completions', () => {
+		let observer: (() => void) | undefined;
+		let observes = 0;
+		let requests = 0;
+		const queue = {
+			observeWorkDone(callback: () => void) {
+				observes++;
+				observer = callback;
+			},
+			requestWorkDone() {
+				requests++;
+			},
+			onSubmittedWorkDone() {
+				throw new Error('a shared native queue used a promise');
+			},
+		};
+		const first = new QueueCompletion(queue as unknown as GPUQueue, createMetricsBuffer(false, 0));
+		const second = new QueueCompletion(queue as unknown as GPUQueue, createMetricsBuffer(false, 0));
+		expect(observes).toBe(1);
+		first.afterSubmit(1);
+		second.afterSubmit(2);
+		expect(requests).toBe(2);
+		expect(first.unfinished()).toBe(1);
+		expect(second.unfinished()).toBe(1);
+		now = 10;
+		observer?.();
+		expect(first.unfinished()).toBe(0);
+		expect(second.unfinished()).toBe(1);
+		now = 20;
+		observer?.();
+		expect(first.unfinished()).toBe(0);
+		expect(second.unfinished()).toBe(0);
+	});
+
 	it('tracks every frame it lets through, and skips the promises of frames it forgot', async () => {
 		const metrics = createMetricsBuffer(false, 0);
 		const sums = new RingSums(metrics, Role.Completion);

@@ -2023,6 +2023,8 @@ void Device::RequestWorkDoneNotification(std::string* error) {
 		return;
 	}
 	if (!work_done_ || !work_done_->HasHandler()) return;
+	// AllowProcessEvents callbacks fire only inside Bridge::ProcessEvents, which the event loop
+	// calls; the JavaScript handler still checks the loop thread and posts if it differs.
 	WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &QueueWorkDoneChannelCallback;

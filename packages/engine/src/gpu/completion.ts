@@ -5,7 +5,8 @@
 // waits on, so a fence's time rounds up to that callback. Tracking runs on every frame, all the
 // time: the thread that draws holds back new frames while too many are unfinished, and the quality
 // governor and the warm-up benchmark read the records during play. Each frame costs one browser
-// object: the queue's promise on WebGPU, or the fence on WebGL2.
+// object at most: a queue promise on browser WebGPU, or a fence on WebGL2. The native host's queue
+// reports completions through one persistent callback, so its frames allocate neither.
 
 import { now as hostNow } from '../host/services/timers';
 import { FrameRecorder, Role } from '../shared/metrics';
@@ -180,13 +181,56 @@ interface NativeQueueWorkDone {
 	requestWorkDone(): void;
 }
 
-/** WebGPU: the queue resolves one promise per frame, in submit order. */
+/**
+ * One native work-done observation for a queue, shared by every tracker on it. Each request and
+ * callback keeps submit order, so a callback finishes the tracker that made its request.
+ */
+class NativeWorkDone {
+	private pending: Array<(() => void) | undefined> = [];
+	private head = 0;
+	private count = 0;
+
+	constructor(private readonly queue: NativeQueueWorkDone) {
+		queue.observeWorkDone(this.onDone);
+	}
+
+	request(done: () => void): void {
+		if (this.count === this.pending.length) this.grow();
+		this.pending[(this.head + this.count) % this.pending.length] = done;
+		this.count++;
+		this.queue.requestWorkDone();
+	}
+
+	private readonly onDone = () => {
+		if (this.count === 0) return;
+		const slot = this.head;
+		const done = this.pending[slot];
+		this.pending[slot] = undefined;
+		this.head = (slot + 1) % this.pending.length;
+		this.count--;
+		if (done) done();
+	};
+
+	private grow(): void {
+		const capacity = this.pending.length === 0 ? SLOTS : this.pending.length * 2;
+		const next: Array<(() => void) | undefined> = new Array(capacity);
+		for (let i = 0; i < this.count; i++) {
+			next[i] = this.pending[(this.head + i) % this.pending.length];
+		}
+		this.pending = next;
+		this.head = 0;
+	}
+}
+
+const nativeWorkDone = new WeakMap<GPUQueue, NativeWorkDone>();
+
+/** WebGPU: the queue settles frames in submit order, through promises or the native callback. */
 export class QueueCompletion {
 	private readonly frames: InFlight;
-	private readonly nativeQueue: NativeQueueWorkDone | undefined;
+	private readonly nativeWorkDone: NativeWorkDone | undefined;
 	/**
-	 * Frames that the tracker forgot whose promises have not settled. They are the oldest, and the
-	 * queue settles promises in submit order, so the next promises to settle are theirs.
+	 * Frames that the tracker forgot whose completions have not arrived. They are the oldest, and
+	 * the queue settles completions in submit order, so the next completions to arrive are theirs.
 	 */
 	private forgotten = 0;
 	private readonly onDone = () => {
@@ -204,15 +248,19 @@ export class QueueCompletion {
 			typeof queueWithNative.observeWorkDone === 'function' &&
 			typeof queueWithNative.requestWorkDone === 'function'
 		) {
-			this.nativeQueue = queueWithNative as NativeQueueWorkDone;
-			this.nativeQueue.observeWorkDone(this.onDone);
+			let shared = nativeWorkDone.get(this.queue);
+			if (shared === undefined) {
+				shared = new NativeWorkDone(queueWithNative as NativeQueueWorkDone);
+				nativeWorkDone.set(this.queue, shared);
+			}
+			this.nativeWorkDone = shared;
 		}
 	}
 
 	/** Tracks the frame just submitted. */
 	afterSubmit(frame: number): void {
 		if (!this.frames.push(frame)) return;
-		if (this.nativeQueue) this.nativeQueue.requestWorkDone();
+		if (this.nativeWorkDone) this.nativeWorkDone.request(this.onDone);
 		else this.queue.onSubmittedWorkDone().then(this.onDone, this.onDone);
 	}
 

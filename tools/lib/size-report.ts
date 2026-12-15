@@ -1226,8 +1226,8 @@ export function downloadSizes(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 196,291 bytes of WebGL2's
- * pipelined start, the largest, it leaves 65,853 bytes of room. The figure is not a target, and the
+ * for a crossing while the trims run beside it. At the measured 255,677 bytes of WebGL2's
+ * pipelined start, the largest, it leaves 6,467 bytes of room. The figure is not a target, and the
  * first trim that wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
@@ -1241,8 +1241,10 @@ export function downloadSizes(
  * input services raise the pipelined WebGL2 start to 468,907 bytes after gzip once the new input
  * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.1 KB of room
  * for another machine's build under the owner's standing ruling (D-460). The stage 4 host services
- * raise the pipelined WebGL2 start to 474,704 bytes after gzip. The figure rises to 466 KB
- * (477,184), which leaves about 2.4 KB for another machine's build; the D-14 trims remain owed.
+ * and later native host services raise the pipelined WebGL2 start to 474,957 bytes after gzip
+ * and 255,677 bytes after Brotli, and the main-thread start to 470,122 bytes after gzip. The
+ * gzip figure rises to 466 KB (477,184), which leaves 2,227 bytes for another machine's build;
+ * the Brotli figure leaves 6,467 bytes under 256 KB. The D-14 trims remain owed.
  */
 export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 466 * 1024, brotli: 256 * 1024 };
 
