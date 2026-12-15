@@ -8,7 +8,7 @@
 import type { Debug } from '../debug/debug';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
-import { setModuleAddress } from '../host/module-address';
+import { moduleAddress, setModuleAddress } from '../host/module-address';
 import { logWarn } from '../host/services/log';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl, locationHref } from '../host/services/url';
@@ -364,7 +364,24 @@ export function defineSketch<Data = unknown>(
 	setup: SketchSetup<Data>,
 	options: SketchOptions = {},
 ): SketchDefinition<Data> {
-	return { [SKETCH_MARKER]: true, setup, options };
+	const address = moduleAddress();
+	const scoped: SketchSetup<Data> =
+		address === undefined
+			? setup
+			: (context) => {
+					const restore = setModuleAddress(address);
+					try {
+						const result = setup(context);
+						if (result && typeof (result as Promise<unknown>).then === 'function')
+							return Promise.resolve(result).finally(restore);
+						restore();
+						return result;
+					} catch (error) {
+						restore();
+						throw error;
+					}
+				};
+	return { [SKETCH_MARKER]: true, setup: scoped, options };
 }
 
 function isSketchDefinition(value: unknown): value is SketchDefinition {
@@ -417,24 +434,41 @@ export async function loadSketch(
 	options: SketchLoadOptions = {},
 ): Promise<SketchDefinition> {
 	const load = options.importModule ?? importModule;
-	let module: { default?: unknown };
-	setModuleAddress(sketchAddress(url).href);
-	watchPolicy();
-	try {
-		module = await load(url);
-	} catch (e) {
-		if (e instanceof EngineError) throw e;
-		const violation = await violationFor(sketchAddress(url));
-		if (violation && SCRIPT_DIRECTIVES.test(violation.directive))
-			throw new EngineError(
-				'E1422',
-				`the page's Content-Security-Policy blocks the sketch module ${url}: its ${violation.directive} does not allow ${violation.blocked}.`,
-			);
-		module = await importAgain(url, e, load, options);
-	}
-	if (!isSketchDefinition(module.default))
-		throw new EngineError('E1401', `${url} must export default defineSketch(...).`);
-	return module.default;
+	return inLoadOrder(async () => {
+		const restore = setModuleAddress(sketchAddress(url).href);
+		let module: { default?: unknown };
+		watchPolicy();
+		try {
+			try {
+				module = await load(url);
+			} catch (e) {
+				if (e instanceof EngineError) throw e;
+				const violation = await violationFor(sketchAddress(url));
+				if (violation && SCRIPT_DIRECTIVES.test(violation.directive))
+					throw new EngineError(
+						'E1422',
+						`the page's Content-Security-Policy blocks the sketch module ${url}: its ${violation.directive} does not allow ${violation.blocked}.`,
+					);
+				module = await importAgain(url, e, load, options);
+			}
+			if (!isSketchDefinition(module.default))
+				throw new EngineError('E1401', `${url} must export default defineSketch(...).`);
+			return module.default;
+		} finally {
+			restore();
+		}
+	});
+}
+
+/** Runs each sketch load in order, so the published module address belongs to one load at a time. */
+let loadQueue: Promise<unknown> = Promise.resolve();
+function inLoadOrder<T>(run: () => Promise<T>): Promise<T> {
+	const next = loadQueue.then(run, run);
+	loadQueue = next.then(
+		() => undefined,
+		() => undefined,
+	);
+	return next;
 }
 
 /**

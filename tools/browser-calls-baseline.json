@@ -71,9 +71,6 @@
 	"packages/engine/src/gpu/webgl2/call-timing.ts": {
 		"BroadcastChannel": 1
 	},
-	"packages/engine/src/gpu/webgl2/context.ts": {
-		"AbortController": 1
-	},
 	"packages/engine/src/gpu/webgpu/backend.ts": {
 		"GPUBufferUsage": 3
 	},
@@ -150,7 +147,6 @@
 		"requestAnimationFrame": 2
 	},
 	"packages/engine/src/page/engine.ts": {
-		"AbortController": 1,
 		"addEventListener": 4,
 		"crossOriginIsolated": 1,
 		"CustomEvent": 2,
@@ -238,11 +234,7 @@
 		"GPUOutOfMemoryError": 2
 	},
 	"packages/engine/src/render/renderer.ts": {
-		"AbortController": 1,
 		"navigator.gpu": 1
-	},
-	"packages/engine/src/render/webgl2-renderers.ts": {
-		"AbortController": 2
 	},
 	"packages/engine/src/render/webgpu-renderers.ts": {
 		"navigator.gpu": 2
@@ -313,10 +305,7 @@
 		"WebAssembly": 3
 	},
 	"packages/engine/src/shared/worker-start.ts": {
-		"Blob": 1,
 		"ErrorEvent": 1,
-		"location": 2,
-		"URL": 4,
 		"Worker": 6
 	},
 	"packages/engine/src/sketch/runner.ts": {

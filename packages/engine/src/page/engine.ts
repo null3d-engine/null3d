@@ -22,7 +22,7 @@ import {
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
 import { logError, logWarn } from '../host/services/log';
-import { fetch as hostFetch } from '../host/services/network';
+import { createAbortController, fetch as hostFetch } from '../host/services/network';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
 import {
 	clearInterval,
@@ -2824,7 +2824,7 @@ async function startEngine(
 	 * started. A thread that fails then, such as the one that draws, leaves the start waiting for
 	 * frames that never come, and the page could never stop the engine that it never got.
 	 */
-	const start = new AbortController();
+	const start = createAbortController();
 	let starting = true;
 	const cancelStart = () => start.abort(signal?.reason);
 	signal?.addEventListener('abort', cancelStart, { once: true });

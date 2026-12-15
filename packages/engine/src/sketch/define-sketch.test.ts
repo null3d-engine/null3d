@@ -72,6 +72,42 @@ describe('loadSketch', () => {
 		expect(typeof (await loadSketch(`${url}?mood=Night`)).setup).toBe('function');
 	});
 
+	it('scopes the module address to each load and its setup, then restores it', async () => {
+		const seen: string[] = [];
+		const globals = globalThis as unknown as Record<string, unknown>;
+		globals.__null3dTestAddressSeen = seen;
+		try {
+			const write = (name: string) =>
+				writeModule(
+					name,
+					`import { defineSketch } from '${engineModule('define-sketch.ts')}';
+					import { importMetaUrl } from '${engineModule('../host/services/url.ts')}';
+					globalThis.__null3dTestAddressSeen.push(importMetaUrl());
+					export default defineSketch(async (ctx) => {
+						await Promise.resolve();
+						ctx.seen.push(importMetaUrl());
+						return {};
+					});`,
+				);
+			const first = write('address-first.js');
+			const second = write('address-second.js');
+			const [a, b] = await Promise.all([
+				loadSketch(`${first}?which=first`),
+				loadSketch(`${second}?which=second`),
+			]);
+			expect(seen).toEqual([`${first}?which=first`, `${second}?which=second`]);
+			const setupSeen: string[] = [];
+			await a.setup({ seen: setupSeen } as never);
+			expect(setupSeen).toEqual([`${first}?which=first`]);
+			await b.setup({ seen: setupSeen } as never);
+			expect(setupSeen).toEqual([`${first}?which=first`, `${second}?which=second`]);
+			const after = await import(`../host/services/url.ts`);
+			expect(after.importMetaUrl()).not.toContain('?which=');
+		} finally {
+			delete globals.__null3dTestAddressSeen;
+		}
+	});
+
 	it('refuses a module that exports no sketch, with E1401', async () => {
 		const url = writeModule('not-a-sketch.js', 'export const sketch = {};');
 		const error = await failure(url);

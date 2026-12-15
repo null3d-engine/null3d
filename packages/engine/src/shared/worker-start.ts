@@ -13,6 +13,8 @@
 // script's origin needs it.
 
 import type { EngineError } from '../errors/engine-error';
+import { createBlob, createObjectUrl, revokeObjectUrl } from '../host/services/blob';
+import { url as hostUrl, locationHref } from '../host/services/url';
 import { isCrossOrigin, type Violation, violationFor, watchPolicy } from './policy';
 import type { WasmError } from './wasm';
 
@@ -123,6 +125,12 @@ export function startedWorkerScript(): URL | undefined {
 	return lastScript;
 }
 
+/** Resolves a worker script address against the page address, or alone when the page has none. */
+function scriptUrl(address: string | URL): URL {
+	const base = locationHref();
+	return base === '' ? hostUrl(String(address)) : hostUrl(String(address), base);
+}
+
 /**
  * A stand-in for `Worker` that starts a script of another origin through the bootstrap module. It
  * is a plain constructor that returns the thread's own workers, not a subclass: a subclass's
@@ -132,16 +140,16 @@ export function startedWorkerScript(): URL | undefined {
 function bootstrappingWorker(Native: typeof Worker): typeof Worker {
 	// An arrow function cannot stand in for a class: `new` refuses it.
 	function BootstrappedWorker(script: string | URL, options: WorkerOptions = {}): Worker {
-		const url = new URL(String(script), globalThis.location?.href);
+		const url = scriptUrl(script);
 		lastScript = url;
 		if (!isCrossOrigin(url)) return new Native(script, options);
 		watchPolicy();
-		const address = URL.createObjectURL(
-			new Blob([bootstrapSource(url.href)], { type: 'text/javascript' }),
+		const address = createObjectUrl(
+			createBlob([bootstrapSource(url.href)], { type: 'text/javascript' }),
 		);
 		const worker = new Native(address, { ...options, type: 'module' });
 		// The constructor has read the address, so the worker no longer needs it.
-		URL.revokeObjectURL(address);
+		revokeObjectUrl(address);
 		const error = errorOfCall as WasmError;
 		const what = `the ${(options.name ?? 'engine').replace(/^null3d-/, '')} worker`;
 		let started = false;
@@ -183,7 +191,7 @@ export function workerScriptOf(start: () => Worker): URL | undefined {
 	// A plain constructor, as `new` refuses an arrow function. It returns an object, which `new` gives
 	// back in place of the stand-in's own.
 	function NotingWorker(address: string | URL): Worker {
-		script = new URL(String(address), globalThis.location?.href);
+		script = scriptUrl(address);
 		return {} as Worker;
 	}
 	globalThis.Worker = NotingWorker as unknown as typeof Worker;

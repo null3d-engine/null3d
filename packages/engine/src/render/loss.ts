@@ -7,6 +7,7 @@
 import { LOST_EVENTS, RESTORED_EVENTS } from '../gpu/webgl2/context';
 import { logError, logWarn } from '../host/services/log';
 import { clearTimeout, setTimeout } from '../host/services/timers';
+import type { HostAbortSignalLike } from '../host/types';
 import { DEV } from '../shared/dev';
 
 /** How long a lost WebGL2 context may take to come back before the engine gives up on it. */
@@ -90,7 +91,7 @@ export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise
  */
 export function contextLoss(
 	canvas: OffscreenCanvas | HTMLCanvasElement,
-	released: AbortSignal,
+	released: HostAbortSignalLike,
 ): Promise<string> {
 	return new Promise((resolve) => {
 		const onLost = (event: Event) => {
@@ -99,7 +100,9 @@ export function contextLoss(
 			resolve('the WebGL2 context was lost');
 		};
 		for (const name of LOST_EVENTS)
-			(canvas as EventTarget).addEventListener(name, onLost, { signal: released });
+			(canvas as EventTarget).addEventListener(name, onLost, {
+				signal: released as unknown as AbortSignal,
+			});
 	});
 }
 
