@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.1 - 2026-12-15
+
+### Features
+
+#### @null3d/engine
+
+- Add an anisotropy option to glTF loads and state shadow lengths in world units ([#853](https://github.com/null3d-engine/null3d/pull/853), [522c186bc](https://github.com/null3d-engine/null3d/commit/522c186bcc22d634def9d5c61e657fb8586d9898))
+
+### Tests
+
+#### Repository and tooling
+
+- Give the sea-of-cloud demo's picture test 420 seconds ([#854](https://github.com/null3d-engine/null3d/pull/854), [7e37ead51](https://github.com/null3d-engine/null3d/commit/7e37ead51dc0090cc19dc00d5872e27f74c46855))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.3.0...0.3.1
+
 ## 0.3.0 - 2026-12-15
 
 ### Features
