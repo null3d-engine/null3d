@@ -46,9 +46,9 @@ public:
 		bool focused);
 	// Notifies lifecycle observers of an activity or surface change.
 	void EmitLifecycle(LifecycleEvent event);
-	// Sends a pointer capture request to the Java view bridge and settles it later.
+	// Sends a pointer capture request to the Java view bridge and returns false if it was not posted.
 	using PointerLockRequestHandler =
-		std::function<void(bool locked, bool unadjusted_movement, uint64_t request_id)>;
+		std::function<bool(bool locked, bool unadjusted_movement, uint64_t request_id)>;
 	void SetPointerLockHandler(PointerLockRequestHandler handler);
 	void FinishPointerLock(uint64_t request_id, bool ok, const std::string& error);
 	void RequestPointerLock(
