@@ -152,6 +152,12 @@ public:
 	// Replaces the JavaScript context and its host hooks for a new script context generation.
 	// Must run outside the main JavaScript thread. The core host registration and platform live on.
 	bool RestartScriptContext(std::string* error);
+#ifdef NULL3D_HOST_TEST_FAILURE
+	// Test builds can make the next main-loop start fail to exercise restart recovery.
+	void FailNextScriptStartForTest(std::string reason) {
+		next_start_failure_ = std::move(reason);
+	}
+#endif
 
 	// Posts a frame request to the platform frame clock.
 	void RequestPlatformFrame();
@@ -293,6 +299,9 @@ private:
 	JSStringRef gamepad_axes_key_ = nullptr;
 	uint32_t scene_canvas_token_ = 1;
 	std::atomic<bool> lifecycle_hidden_{false};
+#ifdef NULL3D_HOST_TEST_FAILURE
+	std::string next_start_failure_;
+#endif
 };
 
 } // namespace null3d::host

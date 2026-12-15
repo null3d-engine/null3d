@@ -349,4 +349,25 @@ describe('host service wiring', () => {
 		expect(self.hostToken).toBe(selfToken);
 		expect((first as unknown as { adoptSceneToken?: unknown }).adoptSceneToken).toBeUndefined();
 	});
+
+	test('releases an adopted scene token when its canvas is collected', () => {
+		const token = 4_600_001;
+		(() => {
+			const scene = new NativeCanvas(() => ({}) as NativeHostHooks);
+			adoptNativeSceneCanvas(scene, token);
+		})();
+		const next = new NativeCanvas(() => ({}) as NativeHostHooks);
+		let adopted = false;
+		for (let attempt = 0; attempt < 10 && !adopted; attempt++) {
+			Bun.gc(true);
+			try {
+				adoptNativeSceneCanvas(next, token);
+				adopted = true;
+			} catch {
+				// The collected canvas may still be waiting for the next collection pass.
+			}
+		}
+		expect(adopted).toBe(true);
+		expect(next.hostToken).toBe(token);
+	});
 });

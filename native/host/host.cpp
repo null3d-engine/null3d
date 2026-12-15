@@ -1064,6 +1064,14 @@ bool Host::Initialize(std::string* error) {
 }
 
 bool Host::StartMainLoop(std::string* error) {
+#ifdef NULL3D_HOST_TEST_FAILURE
+	if (!next_start_failure_.empty()) {
+		std::string message = next_start_failure_;
+		next_start_failure_.clear();
+		if (error != nullptr) *error = message;
+		return false;
+	}
+#endif
 	main_loop_ = std::make_shared<EventLoop>(*this, "main");
 	std::weak_ptr<EventLoop> weak_loop = main_loop_;
 	auto setup = [this](std::string* setup_error) -> bool {

@@ -1873,6 +1873,44 @@ if (!rejects(() => inputHooks.view.observe(2, () => {})))
 		}
 
 		if (!host.RunScript(
+				R"JS(globalThis.__drainBlock = { started: false, frame: 40, events: [] };
+__null3dHost.input.observeScene(1, (event) => {
+  __drainBlock.events.push({ kind: event.kind, key: event.key, frame: __drainBlock.frame });
+});
+__null3dHost.setTimeout(() => {
+  __drainBlock.started = true;
+  const deadline = Date.now() + 600;
+  while (Date.now() < deadline) {}
+  __drainBlock.frame = 41;
+}, 0);
+)JS",
+				"blocked-js-drain-setup.js", &error)) {
+			std::fprintf(stderr, "blocked JS drain setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(150));
+		null3d::host::InputEvent blocked_down;
+		blocked_down.type = null3d::host::InputEventType::KeyDown;
+		blocked_down.key = "KeyBlocked";
+		platform.PushInput(blocked_down);
+		null3d::host::InputEvent blocked_up;
+		blocked_up.type = null3d::host::InputEventType::KeyUp;
+		blocked_up.key = "KeyBlocked";
+		platform.PushInput(blocked_up);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__drainBlock.started) throw new Error('pending');\n"
+				"if (globalThis.__drainBlock.events.length !== 2) throw new Error('pending');\n"
+				"const events = globalThis.__drainBlock.events;\n"
+				"if (__drainBlock.frame !== 41) throw new Error('blocked frame differs: ' + __drainBlock.frame);\n"
+				"if (events[0].kind !== 'keydown' || events[0].key !== 'KeyBlocked' || events[0].frame !== 41 || "
+				"events[1].kind !== 'keyup' || events[1].key !== 'KeyBlocked' || events[1].frame !== 41) "
+				"throw new Error('blocked drain events differ: ' + JSON.stringify(events));",
+				3000, &error)) {
+			std::fprintf(stderr, "blocked JS input drain failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (!host.RunScript(
 				R"JS(globalThis.__lockRejected = false;
 globalThis.__lockResolved = false;
 __null3dHost.input.requestPointerLock(
@@ -2055,6 +2093,35 @@ if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !
 	}
 	if (!host.CheckMemoryBridge(&error)) {
 		std::fprintf(stderr, "restarted memory bridge failed: %s\n", error.c_str());
+		return 1;
+	}
+	host.FailNextScriptStartForTest("injected restart failure");
+	std::string failed_restart;
+	if (host.RestartScriptContext(&failed_restart)) {
+		std::fprintf(stderr, "injected restart failure was not reported\n");
+		return 1;
+	}
+	if (failed_restart.find("injected restart failure") == std::string::npos) {
+		std::fprintf(stderr, "injected restart error differs: %s\n", failed_restart.c_str());
+		return 1;
+	}
+	if (host.RunScript("1;", "no-loop.js", &error)) {
+		std::fprintf(stderr, "a script ran after a failed restart\n");
+		return 1;
+	}
+	if (!host.RestartScriptContext(&error)) {
+		std::fprintf(stderr, "restart retry failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.RunScript(
+			R"JS(const hooks = __null3dHost;
+if (hooks.sceneCanvasToken() !== 4)
+  throw new Error('retry scene token differs: ' + hooks.sceneCanvasToken());
+if (typeof globalThis.__oldContext !== 'undefined')
+  throw new Error('the retry context kept old globals');
+)JS",
+			"post-retry-script.js", &error)) {
+		std::fprintf(stderr, "restart retry context failed: %s\n", error.c_str());
 		return 1;
 	}
 	if (!host.RunScript(
