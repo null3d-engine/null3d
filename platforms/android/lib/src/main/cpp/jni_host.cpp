@@ -111,9 +111,33 @@ struct ExpectedInput {
 };
 
 bool SameInput(const null3d::host::InputEvent& first, const null3d::host::InputEvent& second) {
-	return first.type == second.type && first.frame == second.frame && first.x == second.x &&
-		first.y == second.y && first.code == second.code && first.id == second.id &&
-		first.buttons == second.buttons && first.flags == second.flags;
+	return first.type == second.type && first.x == second.x && first.y == second.y &&
+		first.pointer_id == second.pointer_id &&
+		first.pointer.movement_x == second.pointer.movement_x &&
+		first.pointer.movement_y == second.pointer.movement_y &&
+		first.pointer.button == second.pointer.button &&
+		first.pointer.buttons == second.pointer.buttons &&
+		first.pointer.kind == second.pointer.kind &&
+		first.pointer.primary == second.pointer.primary &&
+		first.pointer.modifiers == second.pointer.modifiers && first.key == second.key &&
+		first.key_repeat == second.key_repeat && first.locked == second.locked &&
+		first.wheel_x == second.wheel_x && first.wheel_y == second.wheel_y &&
+		first.gamepad_slot == second.gamepad_slot &&
+		first.gamepad_button == second.gamepad_button &&
+		first.gamepad_axis == second.gamepad_axis;
+}
+
+null3d::host::InputEvent TestInput(
+	int type, float x, float y, int button, int pointer_id, int buttons, int modifiers) {
+	null3d::host::InputEvent event;
+	event.type = static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
+	event.x = x;
+	event.y = y;
+	event.pointer_id = static_cast<uint32_t>(pointer_id);
+	event.pointer.button = static_cast<uint32_t>(button);
+	event.pointer.buttons = static_cast<uint32_t>(buttons);
+	event.pointer.modifiers = static_cast<uint32_t>(modifiers);
+	return event;
 }
 
 std::string SelfCheck(
@@ -150,17 +174,10 @@ std::string SelfCheck(
 		while (platform.PollInput(&stale)) {
 		}
 	}
-	InputEvent sent{};
-	sent.type = InputEventType::PointerDown;
-	sent.frame = 7;
-	sent.x = 12.5f;
-	sent.y = 34.5f;
-	sent.code = 3;
-	sent.id = 4;
-	sent.buttons = 5;
-	sent.flags = 6;
+	InputEvent sent = TestInput(2, 12.5f, 34.5f, 3, 4, 5, 6);
 	platform.PushInput(sent);
 	if (!platform.PollInput(&polled)) return "the input queue did not return the queued event";
+	if (polled.sequence == 0) return "the input queue did not assign a sequence number";
 	if (!SameInput(polled, sent)) return "the input queue changed the event fields";
 	if (platform.PollInput(&polled)) return "the input queue kept the event after polling it";
 
@@ -440,24 +457,15 @@ Java_dev_null3d_nativehost_NativeHost_nativeReadAssetRange(
 
 extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeSendInput(
-	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint code, jint id,
-	jint buttons, jint flags, jint frame) {
+	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint button,
+	jint pointer_id, jint buttons, jint modifiers) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return;
 	if (type < 1 || type > 10) {
 		ThrowIllegalArgument(env, "the input event type is not one of the control block's kinds");
 		return;
 	}
-	null3d::host::InputEvent event;
-	event.type = static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
-	event.frame = static_cast<uint32_t>(frame);
-	event.x = x;
-	event.y = y;
-	event.code = static_cast<uint32_t>(code);
-	event.id = static_cast<uint32_t>(id);
-	event.buttons = static_cast<uint32_t>(buttons);
-	event.flags = static_cast<uint32_t>(flags);
-	host->platform.PushInput(event);
+	host->platform.PushInput(TestInput(type, x, y, button, pointer_id, buttons, modifiers));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -471,8 +479,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeSelfCheck(JNIEnv* env, jclass, jlong
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeSelfCheckInput(
-	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint code, jint id,
-	jint buttons, jint flags, jint frame) {
+	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint button,
+	jint pointer_id, jint buttons, jint modifiers) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return ToJava(env, "the native host is closed");
 	if (type < 1 || type > 10) {
@@ -481,15 +489,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeSelfCheckInput(
 	}
 	ExpectedInput expected;
 	expected.present = true;
-	expected.event.type =
-		static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
-	expected.event.frame = static_cast<uint32_t>(frame);
-	expected.event.x = x;
-	expected.event.y = y;
-	expected.event.code = static_cast<uint32_t>(code);
-	expected.event.id = static_cast<uint32_t>(id);
-	expected.event.buttons = static_cast<uint32_t>(buttons);
-	expected.event.flags = static_cast<uint32_t>(flags);
+	expected.event = TestInput(type, x, y, button, pointer_id, buttons, modifiers);
 	const std::string failure = SelfCheck(host->platform, &expected);
 	if (failure.empty()) return nullptr;
 	return ToJava(env, failure);
