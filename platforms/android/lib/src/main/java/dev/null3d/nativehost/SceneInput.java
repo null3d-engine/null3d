@@ -41,15 +41,74 @@ public final class SceneInput {
         boolean primary;
     }
 
-    private final NativeHost host;
+    /** Receives translated scene input records. */
+    public interface Sink {
+        void sendInputEvent(
+                int type,
+                float x,
+                float y,
+                int pointerId,
+                int button,
+                int buttons,
+                int modifiers,
+                int pointerKind,
+                boolean primary,
+                boolean locked,
+                String key,
+                boolean repeat,
+                float wheelX,
+                float wheelY,
+                float movementX,
+                float movementY);
+
+        default void sendInputEvent(
+                int type,
+                float x,
+                float y,
+                int pointerId,
+                int button,
+                int buttons,
+                int modifiers,
+                int pointerKind,
+                boolean primary,
+                boolean locked,
+                String key,
+                boolean repeat,
+                float wheelX,
+                float wheelY) {
+            sendInputEvent(
+                    type,
+                    x,
+                    y,
+                    pointerId,
+                    button,
+                    buttons,
+                    modifiers,
+                    pointerKind,
+                    primary,
+                    locked,
+                    key,
+                    repeat,
+                    wheelX,
+                    wheelY,
+                    0f,
+                    0f);
+        }
+    }
+
+    private final Sink host;
     private final float density;
     private final Map<Integer, HeldPointer> held = new HashMap<>();
     private final Map<Integer, String> heldKeys = new HashMap<>();
     private int primaryPointerId = -1;
 
     public SceneInput(NativeHost host, float density) {
-        if (host == null) throw new IllegalArgumentException("host is null");
-        this.host = host;
+        this(host == null ? null : host::sendInputEvent, density);
+    }
+
+    public SceneInput(Sink sink, float density) {
+        if (sink == null) throw new IllegalArgumentException("host is null");
+        this.host = sink;
         this.density = density > 0f && Float.isFinite(density) ? density : 1f;
     }
 
@@ -107,8 +166,8 @@ public final class SceneInput {
         if (event.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
         final float horizontal = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
         final float vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
-        final float wheelX = horizontal * WHEEL_PIXELS_PER_UNIT;
-        final float wheelY = -vertical * WHEEL_PIXELS_PER_UNIT;
+        final float wheelX = wheelDeltaX(horizontal);
+        final float wheelY = wheelDeltaY(vertical);
         if (wheelX == 0f && wheelY == 0f) return false;
         host.sendInputEvent(
                 EVENT_WHEEL,
@@ -126,6 +185,103 @@ public final class SceneInput {
                 wheelX,
                 wheelY);
         return true;
+    }
+
+    /** True while any pointer contact is still held by the scene. */
+    public boolean hasPointers() {
+        return !held.isEmpty();
+    }
+
+    /** Handles relative mouse movement and buttons while the view holds pointer capture. */
+    public boolean onCapturedPointerEvent(MotionEvent event) {
+        final int action = event.getActionMasked();
+        final float dx = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X) / density;
+        final float dy = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y) / density;
+        final int modifiers = modifiersOf(event.getMetaState());
+        final int buttons = event.getButtonState();
+        switch (action) {
+            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_HOVER_MOVE:
+                host.sendInputEvent(
+                        EVENT_POINTER_MOVE,
+                        0f,
+                        0f,
+                        0,
+                        0,
+                        buttons,
+                        modifiers,
+                        POINTER_MOUSE,
+                        true,
+                        true,
+                        "",
+                        false,
+                        0f,
+                        0f,
+                        dx,
+                        dy);
+                return true;
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_BUTTON_PRESS: {
+                final int button = webButton(event.getActionButton());
+                HeldPointer state = held.get(0);
+                if (state == null) {
+                    state = new HeldPointer();
+                    held.put(0, state);
+                    primaryPointerId = 0;
+                }
+                state.x = 0f;
+                state.y = 0f;
+                state.button = button;
+                state.buttons = buttons;
+                state.modifiers = modifiers;
+                state.kind = POINTER_MOUSE;
+                state.primary = true;
+                host.sendInputEvent(
+                        EVENT_POINTER_DOWN,
+                        0f,
+                        0f,
+                        0,
+                        button,
+                        buttons,
+                        modifiers,
+                        POINTER_MOUSE,
+                        true,
+                        true,
+                        "",
+                        false,
+                        0f,
+                        0f,
+                        dx,
+                        dy);
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_BUTTON_RELEASE: {
+                final int button = webButton(event.getActionButton());
+                held.remove(0);
+                if (primaryPointerId == 0) primaryPointerId = -1;
+                host.sendInputEvent(
+                        EVENT_POINTER_UP,
+                        0f,
+                        0f,
+                        0,
+                        button,
+                        buttons,
+                        modifiers,
+                        POINTER_MOUSE,
+                        true,
+                        true,
+                        "",
+                        false,
+                        0f,
+                        0f,
+                        dx,
+                        dy);
+                return true;
+            }
+            default:
+                return false;
+        }
     }
 
     /** Handles mouse and pen hover movement and leaving the scene. */
@@ -347,7 +503,17 @@ public final class SceneInput {
                 0f);
     }
 
-    private static int modifiersOf(int metaState) {
+    /** Converts Android's horizontal scroll axis, where right is positive, to pixels. */
+    static float wheelDeltaX(float horizontal) {
+        return horizontal * WHEEL_PIXELS_PER_UNIT;
+    }
+
+    /** Converts Android's vertical scroll axis, where up is positive, to web wheel pixels. */
+    static float wheelDeltaY(float vertical) {
+        return -vertical * WHEEL_PIXELS_PER_UNIT;
+    }
+
+    static int modifiersOf(int metaState) {
         int flags = 0;
         if ((metaState & KeyEvent.META_SHIFT_ON) != 0) flags |= FLAG_SHIFT;
         if ((metaState & KeyEvent.META_CTRL_ON) != 0) flags |= FLAG_CONTROL;
@@ -356,7 +522,7 @@ public final class SceneInput {
         return flags;
     }
 
-    private static int pointerKindOf(int toolType) {
+    static int pointerKindOf(int toolType) {
         if (toolType == MotionEvent.TOOL_TYPE_MOUSE) return POINTER_MOUSE;
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
             return POINTER_PEN;
@@ -364,7 +530,7 @@ public final class SceneInput {
         return POINTER_TOUCH;
     }
 
-    private static int webButton(int androidButton) {
+    static int webButton(int androidButton) {
         switch (androidButton) {
             case MotionEvent.BUTTON_PRIMARY:
                 return 0;

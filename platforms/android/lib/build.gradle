@@ -75,6 +75,10 @@ def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
     into(generatedAbiLibs)
 }
 
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
+
 android {
     namespace 'dev.null3d.nativehost'
     compileSdk 36

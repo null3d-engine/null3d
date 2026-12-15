@@ -23,6 +23,11 @@ public final class NativeHost implements AutoCloseable {
         System.loadLibrary("native_host");
     }
 
+    /** Receives pointer capture requests from the host and settles them on the UI thread. */
+    public interface PointerLockHandler {
+        void onPointerLockRequest(boolean locked, boolean unadjustedMovement, long requestId);
+    }
+
     /** Lifecycle event kinds that the native host accepts from the view or activity. */
     public static final int LIFECYCLE_HIDDEN = 0;
     public static final int LIFECYCLE_SHOWN = 1;
@@ -152,6 +157,43 @@ public final class NativeHost implements AutoCloseable {
             boolean repeat,
             float wheelX,
             float wheelY) {
+        sendInputEvent(
+                type,
+                x,
+                y,
+                pointerId,
+                button,
+                buttons,
+                modifiers,
+                pointerKind,
+                primary,
+                locked,
+                key,
+                repeat,
+                wheelX,
+                wheelY,
+                0f,
+                0f);
+    }
+
+    /** Queues one scene input event with pointer movement for a captured pointer. */
+    public synchronized void sendInputEvent(
+            int type,
+            float x,
+            float y,
+            int pointerId,
+            int button,
+            int buttons,
+            int modifiers,
+            int pointerKind,
+            boolean primary,
+            boolean locked,
+            String key,
+            boolean repeat,
+            float wheelX,
+            float wheelY,
+            float movementX,
+            float movementY) {
         requireOpen();
         nativeSendInputEvent(
                 handle,
@@ -168,7 +210,45 @@ public final class NativeHost implements AutoCloseable {
                 key == null ? "" : key,
                 repeat,
                 wheelX,
-                wheelY);
+                wheelY,
+                movementX,
+                movementY);
+    }
+
+    /** Reports a pointer capture change made outside a lock request, such as focus loss. */
+    public synchronized void sendPointerLockChange(boolean locked) {
+        sendInputEvent(
+                10,
+                0f,
+                0f,
+                0,
+                0,
+                0,
+                0,
+                0,
+                false,
+                locked,
+                "",
+                false,
+                0f,
+                0f,
+                0f,
+                0f);
+    }
+
+    /**
+     * Registers the view that answers pointer capture requests. The handler is called from a host
+     * thread and must post work to the UI thread, then call finishPointerLock.
+     */
+    public synchronized void setPointerLockHandler(PointerLockHandler handler) {
+        requireOpen();
+        nativeSetPointerLockHandler(handle, handler);
+    }
+
+    /** Settles a pointer capture request started by the registered handler. */
+    public synchronized void finishPointerLock(long requestId, boolean ok, String reason) {
+        requireOpen();
+        nativeFinishPointerLock(handle, requestId, ok, reason == null ? "" : reason);
     }
 
     /**
@@ -327,7 +407,9 @@ public final class NativeHost implements AutoCloseable {
             String key,
             boolean repeat,
             float wheelX,
-            float wheelY);
+            float wheelY,
+            float movementX,
+            float movementY);
 
     private static native String nativeSelfCheck(long handle);
 
@@ -361,6 +443,11 @@ public final class NativeHost implements AutoCloseable {
             long handle, int slot, boolean connected, float[] buttons, float[] axes);
 
     private static native void nativeEmitGamepadChange(long handle);
+
+    private static native void nativeSetPointerLockHandler(long handle, PointerLockHandler handler);
+
+    private static native void nativeFinishPointerLock(
+            long handle, long requestId, boolean ok, String reason);
 
     private static native String nativePausedCheck(long handle);
 

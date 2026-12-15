@@ -371,6 +371,17 @@ buffer and reads it back, clears a canvas frame and presents it, and reads back 
 target. While paused, a second script draws and reads back the canvas offscreen texture without a
 surface present. After resume, a canvas frame presents through the window surface again. The test
 also checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
+The smoke activity uses `SceneSurfaceView`, which binds to one `NativeHost`, reports view
+metrics, forwards activity and window-focus lifecycle events, routes scene-owned touch, hover,
+wheel and key events through `SceneInput`, tracks gamepads from `InputDeviceListener` and their
+motion and key events, and settles pointer capture requests on the UI thread. It forwards
+pressed key releases and pointer releases on pause and focus loss, and refuses unadjusted
+movement. The smoke checks drive the view's touches, pointer lock and exit, view pause and
+resume, and a gamepad key, while direct `SceneInput` records cover multi-pointer splits,
+historical samples, cancel, hover, scroll, key repeat and release, and captured movement.
+JVM tests in `:lib` cover key, modifier, button and wheel conversions, and
+`tools/native/android-key-codes.test.ts` checks the Android key map against the shared key
+codes except the F13 to F24 keys that Android does not have.
 
 `platforms/android/live/` builds a second app that runs the live engine's sketch on the window
 surface. The native sketch entry imports the shared TypeScript native page bootstrap
@@ -378,9 +389,10 @@ surface. The native sketch entry imports the shared TypeScript native page boots
 worker over the host hooks before the sketch runs. The app passes the surface size in
 `__null3dSurface`, loads `sketch.js` to register the built sketch, and runs `boot.js` to create the
 canvas, start `createEngine`, await the first frame and then `engine.settled` for the garden and
-plant loads. It forwards surface changes and pause and resume to the native host, remembers a
-pause or destroy that arrives before the host starts, refuses to restore a cleared surface, logs
-surface configuration failures, and closes the host off the UI thread on destroy. The generated
+plant loads. It forwards surface changes and pause and resume to the native host through
+`SceneSurfaceView`, remembers a pause or destroy that arrives before the host starts, refuses to
+restore a cleared surface, logs surface configuration failures, and closes the host off the UI
+thread on destroy. The generated
 sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
 `target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
 `:live:assembleDebug` Gradle task with the library properties above. It logs

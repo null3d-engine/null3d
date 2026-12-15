@@ -12,7 +12,9 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <unordered_map>
 
 struct AAssetManager;
 struct ANativeWindow;
@@ -44,6 +46,13 @@ public:
 		bool focused);
 	// Notifies lifecycle observers of an activity or surface change.
 	void EmitLifecycle(LifecycleEvent event);
+	// Sends a pointer capture request to the Java view bridge and settles it later.
+	using PointerLockRequestHandler =
+		std::function<void(bool locked, bool unadjusted_movement, uint64_t request_id)>;
+	void SetPointerLockHandler(PointerLockRequestHandler handler);
+	void FinishPointerLock(uint64_t request_id, bool ok, const std::string& error);
+	void RequestPointerLock(
+		bool locked, bool unadjusted_movement, PointerLockCallback done) override;
 	// Stores one gamepad slot reading and notifies observers when asked.
 	void SetGamepad(const GamepadReading& pad);
 	void EmitGamepadsChanged();
@@ -138,6 +147,10 @@ private:
 	mutable std::mutex gamepad_mutex_;
 	std::vector<GamepadReading> gamepads_;
 	std::function<void()> gamepad_listener_;
+	mutable std::mutex pointer_lock_mutex_;
+	PointerLockRequestHandler pointer_lock_handler_;
+	std::unordered_map<uint64_t, PointerLockCallback> pointer_lock_callbacks_;
+	uint64_t next_pointer_lock_request_ = 1;
 
 	using ThermalAcquireFn = void* (*)();
 	using ThermalStatusFn = int (*)(void*);

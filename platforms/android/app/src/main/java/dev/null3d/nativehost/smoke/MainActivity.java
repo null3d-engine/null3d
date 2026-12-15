@@ -1,24 +1,28 @@
 package dev.null3d.nativehost.smoke;
 
 import android.app.Activity;
-import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.SceneInput;
+import dev.null3d.nativehost.SceneSurfaceView;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Runs the Android platform smoke test once the window has a surface: loads the native host through
@@ -30,6 +34,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private SceneSurfaceView view;
     private Surface pendingSurface;
     private int pendingWidth;
     private int pendingHeight;
@@ -39,8 +44,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        SurfaceView view = new SurfaceView(this);
-        view.getHolder().setFormat(PixelFormat.RGBA_8888);
+        view = new SceneSurfaceView(this);
         view.getHolder().addCallback(this);
         setContentView(view);
         Log.i(TAG, "NULL3D_ANDROID_SMOKE_START");
@@ -91,6 +95,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             check(host.configureSurface(width, height, true), "transparent configure failed");
             check(host.configureSurface(width, height, false),
                     "opaque configure after transparent failed");
+            final NativeHost created = host;
+            onMain(() -> {
+                view.bindHost(created);
+                view.requestFocus();
+            });
 
             final String startScript = "smoke-start.js";
             byte[] source = host.readAsset(startScript);
@@ -148,6 +157,29 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "input.pointerId !== 2 || input.button !== 1 || input.buttons !== 3 || input.modifiers !== 4) "
                             + "throw new Error('INPUTERR ' + JSON.stringify(input));\n"
                             + "  return true;\n"
+                            + "};\n"
+                            + "globalThis.__smokePointerLock = 'idle';\n"
+                            + "globalThis.__smokePointerLockError = '';\n"
+                            + "globalThis.__smokeRequestPointerLock = () => {\n"
+                            + "  __smokePointerLock = 'pending';\n"
+                            + "  __null3dHost.input.requestPointerLock(1, undefined, () => {\n"
+                            + "    __smokePointerLock = 'locked';\n"
+                            + "  }, (error) => {\n"
+                            + "    __smokePointerLock = 'failed';\n"
+                            + "    __smokePointerLockError = String(error);\n"
+                            + "  });\n"
+                            + "};\n"
+                            + "globalThis.__smokeExitPointerLock = () => {\n"
+                            + "  __null3dHost.input.exitPointerLock(1);\n"
+                            + "};\n"
+                            + "globalThis.__smokeRequestUnadjusted = () => {\n"
+                            + "  __smokePointerLock = 'pending';\n"
+                            + "  __null3dHost.input.requestPointerLock(1, { unadjustedMovement: true }, () => {\n"
+                            + "    __smokePointerLock = 'locked-unadjusted';\n"
+                            + "  }, (error) => {\n"
+                            + "    __smokePointerLock = 'refused';\n"
+                            + "    __smokePointerLockError = String(error);\n"
+                            + "  });\n"
                             + "};\n";
             error = host.runScript(hookSetup, "smoke-hooks-setup.js");
             check(error == null, "the hook setup script failed: " + error);
@@ -168,17 +200,25 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "__smokeLifecycle[1] === 'shown' && "
                             + "__null3dHost.lifecycle.hidden() === false",
                     3000);
-            SceneInput sceneInput = new SceneInput(host, 2.0f);
+            final float density = getResources().getDisplayMetrics().density;
             final long now = SystemClock.uptimeMillis();
-            MotionEvent downEvent =
-                    MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 20f, 40f, 0);
-            MotionEvent moveEvent =
-                    MotionEvent.obtain(now, now + 1, MotionEvent.ACTION_MOVE, 30f, 50f, 0);
-            MotionEvent upEvent =
-                    MotionEvent.obtain(now, now + 2, MotionEvent.ACTION_UP, 30f, 50f, 0);
-            check(sceneInput.onTouchEvent(downEvent), "the scene input refused pointer down");
-            check(sceneInput.onTouchEvent(moveEvent), "the scene input refused pointer move");
-            check(sceneInput.onTouchEvent(upEvent), "the scene input refused pointer up");
+            final MotionEvent downEvent =
+                    MotionEvent.obtain(
+                            now, now, MotionEvent.ACTION_DOWN, 10f * density, 20f * density, 0);
+            final MotionEvent moveEvent =
+                    MotionEvent.obtain(
+                            now, now + 1, MotionEvent.ACTION_MOVE, 15f * density, 25f * density, 0);
+            final MotionEvent upEvent =
+                    MotionEvent.obtain(
+                            now, now + 2, MotionEvent.ACTION_UP, 15f * density, 25f * density, 0);
+            downEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            moveEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            upEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            onMain(() -> {
+                check(view.dispatchTouchEvent(downEvent), "the view refused pointer down");
+                check(view.dispatchTouchEvent(moveEvent), "the view refused pointer move");
+                check(view.dispatchTouchEvent(upEvent), "the view refused pointer up");
+            });
             downEvent.recycle();
             moveEvent.recycle();
             upEvent.recycle();
@@ -187,11 +227,226 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "globalThis.__smokeInput.length === 4 && "
                             + "__smokeInput[1].kind === 'pointerdown' && "
                             + "__smokeInput[1].pointerType === 'touch' && "
-                            + "__smokeInput[1].x === 10 && __smokeInput[1].y === 20 && "
+                            + "Math.abs(__smokeInput[1].x - 10) < 0.001 && "
+                            + "Math.abs(__smokeInput[1].y - 20) < 0.001 && "
                             + "__smokeInput[2].kind === 'pointermove' && "
-                            + "__smokeInput[2].x === 15 && __smokeInput[2].y === 25 && "
+                            + "Math.abs(__smokeInput[2].x - 15) < 0.001 && "
+                            + "Math.abs(__smokeInput[2].y - 25) < 0.001 && "
                             + "__smokeInput[3].kind === 'pointerup'",
                     3000);
+            error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-lock.js");
+            check(error == null, "the pointer lock request script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokePointerLock === 'locked' && "
+                            + "__null3dHost.input.pointerLocked(1) === true",
+                    3000);
+            error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-unlock.js");
+            check(error == null, "the pointer lock exit script failed: " + error);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            error = host.runScript("globalThis.__smokeRequestUnadjusted();", "smoke-lock-raw.js");
+            check(error == null, "the raw pointer lock script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokePointerLock === 'refused' && "
+                            + "__smokePointerLockError.includes('unadjusted')",
+                    3000);
+            Recorder recorder = new Recorder();
+            SceneInput extraInput = new SceneInput(recorder, 2.0f);
+            final long downTime = SystemClock.uptimeMillis();
+            MotionEvent down0 =
+                    pointerEvent(
+                            downTime,
+                            downTime,
+                            MotionEvent.ACTION_DOWN,
+                            new int[] {0},
+                            new int[] {MotionEvent.TOOL_TYPE_FINGER},
+                            new float[] {20f},
+                            new float[] {40f});
+            MotionEvent down1 =
+                    pointerEvent(
+                            downTime,
+                            downTime + 1,
+                            MotionEvent.ACTION_POINTER_DOWN
+                                    | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                            new int[] {0, 1},
+                            new int[] {MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_FINGER},
+                            new float[] {20f, 60f},
+                            new float[] {40f, 80f});
+            MotionEvent history =
+                    pointerEvent(
+                            downTime,
+                            downTime + 1,
+                            MotionEvent.ACTION_MOVE,
+                            new int[] {0, 1},
+                            new int[] {MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_FINGER},
+                            new float[] {30f, 70f},
+                            new float[] {50f, 90f});
+            MotionEvent.PointerCoords[] currentCoords = new MotionEvent.PointerCoords[2];
+            currentCoords[0] = new MotionEvent.PointerCoords();
+            currentCoords[0].x = 40f;
+            currentCoords[0].y = 60f;
+            currentCoords[1] = new MotionEvent.PointerCoords();
+            currentCoords[1].x = 80f;
+            currentCoords[1].y = 100f;
+            history.addBatch(downTime + 2, currentCoords, 0);
+            MotionEvent cancel =
+                    pointerEvent(
+                            downTime,
+                            downTime + 3,
+                            MotionEvent.ACTION_CANCEL,
+                            new int[] {0, 1},
+                            new int[] {MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_FINGER},
+                            new float[] {40f, 80f},
+                            new float[] {60f, 100f});
+            check(extraInput.onTouchEvent(down0), "extra touch down0 was refused");
+            check(extraInput.onTouchEvent(down1), "extra touch down1 was refused");
+            check(extraInput.onTouchEvent(history), "extra touch history was refused");
+            check(extraInput.onTouchEvent(cancel), "extra touch cancel was refused");
+            down0.recycle();
+            down1.recycle();
+            history.recycle();
+            cancel.recycle();
+
+            MotionEvent hover =
+                    pointerEvent(
+                            downTime,
+                            downTime + 4,
+                            MotionEvent.ACTION_HOVER_MOVE,
+                            new int[] {3},
+                            new int[] {MotionEvent.TOOL_TYPE_MOUSE},
+                            new float[] {100f},
+                            new float[] {200f});
+            MotionEvent leave =
+                    pointerEvent(
+                            downTime,
+                            downTime + 5,
+                            MotionEvent.ACTION_HOVER_EXIT,
+                            new int[] {3},
+                            new int[] {MotionEvent.TOOL_TYPE_MOUSE},
+                            new float[] {100f},
+                            new float[] {200f});
+            check(extraInput.onHoverEvent(hover), "extra hover was refused");
+            check(extraInput.onHoverEvent(leave), "extra hover leave was refused");
+            hover.recycle();
+            leave.recycle();
+
+            MotionEvent scroll =
+                    axisEvent(
+                            downTime,
+                            downTime + 6,
+                            MotionEvent.ACTION_SCROLL,
+                            4,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            100f,
+                            200f,
+                            new int[] {MotionEvent.AXIS_HSCROLL, MotionEvent.AXIS_VSCROLL},
+                            new float[] {1f, -1f});
+            check(extraInput.onGenericMotionEvent(scroll), "extra scroll was refused");
+            scroll.recycle();
+
+            KeyEvent keyDown =
+                    new KeyEvent(
+                            downTime,
+                            downTime + 7,
+                            KeyEvent.ACTION_DOWN,
+                            KeyEvent.KEYCODE_A,
+                            0,
+                            KeyEvent.META_SHIFT_ON);
+            KeyEvent keyRepeat =
+                    new KeyEvent(
+                            downTime,
+                            downTime + 8,
+                            KeyEvent.ACTION_DOWN,
+                            KeyEvent.KEYCODE_A,
+                            1,
+                            KeyEvent.META_SHIFT_ON);
+            KeyEvent keyUp =
+                    new KeyEvent(
+                            downTime,
+                            downTime + 9,
+                            KeyEvent.ACTION_UP,
+                            KeyEvent.KEYCODE_A,
+                            0,
+                            KeyEvent.META_SHIFT_ON);
+            KeyEvent keyB =
+                    new KeyEvent(
+                            downTime,
+                            downTime + 10,
+                            KeyEvent.ACTION_DOWN,
+                            KeyEvent.KEYCODE_B,
+                            0);
+            check(extraInput.onKeyEvent(keyDown), "extra key down was refused");
+            check(extraInput.onKeyEvent(keyRepeat), "extra key repeat was refused");
+            check(extraInput.onKeyEvent(keyUp), "extra key up was refused");
+            check(extraInput.onKeyEvent(keyB), "extra key B was refused");
+            extraInput.releaseAll();
+
+            MotionEvent captured =
+                    axisEvent(
+                            downTime,
+                            downTime + 11,
+                            MotionEvent.ACTION_MOVE,
+                            0,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            0f,
+                            0f,
+                            new int[] {
+                                MotionEvent.AXIS_RELATIVE_X, MotionEvent.AXIS_RELATIVE_Y
+                            },
+                            new float[] {6f, 8f});
+            check(extraInput.onCapturedPointerEvent(captured), "extra captured move was refused");
+            captured.recycle();
+
+            checkRecords(recorder);
+
+            error = host.runScript("globalThis.__smokeLifecycle.length = 0;", "smoke-view-life.js");
+            check(error == null, "the view lifecycle reset failed: " + error);
+            onMain(() -> view.onActivityPaused());
+            waitFor(host, "globalThis.__smokeLifecycle.length === 1 && __smokeLifecycle[0] === 'hidden'", 3000);
+            onMain(() -> view.onActivityResumed());
+            waitFor(
+                    host,
+                    "globalThis.__smokeLifecycle.length === 2 && __smokeLifecycle[1] === 'shown'",
+                    3000);
+
+            error = host.runScript(
+                    "globalThis.__smokePadKey = () => { const p = __null3dHost.input.gamepads()[0]; return [p.connected, p.buttons[0]]; };",
+                    "smoke-view-pad.js");
+            check(error == null, "the view gamepad setup failed: " + error);
+            onMain(() -> {
+                KeyEvent padDown =
+                        new KeyEvent(
+                                downTime,
+                                downTime + 12,
+                                KeyEvent.ACTION_DOWN,
+                                KeyEvent.KEYCODE_BUTTON_A,
+                                0);
+                padDown.setSource(InputDevice.SOURCE_GAMEPAD);
+                check(view.onKeyDown(KeyEvent.KEYCODE_BUTTON_A, padDown),
+                        "the view refused the gamepad button");
+            });
+            waitFor(
+                    host,
+                    "(() => { const pad = __smokePadKey(); return pad[0] === true && pad[1] === 1; })()",
+                    3000);
+            onMain(() -> {
+                KeyEvent padUp =
+                        new KeyEvent(
+                                downTime,
+                                downTime + 13,
+                                KeyEvent.ACTION_UP,
+                                KeyEvent.KEYCODE_BUTTON_A,
+                                0);
+                padUp.setSource(InputDevice.SOURCE_GAMEPAD);
+                check(view.onKeyUp(KeyEvent.KEYCODE_BUTTON_A, padUp),
+                        "the view refused the gamepad release");
+            });
+            waitFor(
+                    host,
+                    "(() => { const pad = __smokePadKey(); return pad[0] === true && pad[1] === 0; })()",
+                    3000);
+
             error = host.runPlatformSelfCheck();
             check(error == null, "the platform self check failed: " + error);
 
@@ -220,7 +475,251 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         } catch (Throwable failure) {
             Log.e(TAG, "NULL3D_ANDROID_SMOKE_FAIL: " + Log.getStackTraceString(failure));
         } finally {
-            if (host != null) host.close();
+            if (host != null) {
+                final NativeHost closing = host;
+                try {
+                    onMain(() -> view.unbindHost());
+                } catch (Throwable ignored) {
+                }
+                closing.close();
+            }
+        }
+    }
+
+    private static final class Record {
+        int type;
+        float x;
+        float y;
+        int pointerId;
+        int button;
+        int buttons;
+        int modifiers;
+        int pointerKind;
+        boolean primary;
+        boolean locked;
+        String key;
+        boolean repeat;
+        float wheelX;
+        float wheelY;
+        float movementX;
+        float movementY;
+    }
+
+    private static final class Recorder implements SceneInput.Sink {
+        final java.util.List<Record> events = new java.util.ArrayList<>();
+
+        @Override
+        public void sendInputEvent(
+                int type,
+                float x,
+                float y,
+                int pointerId,
+                int button,
+                int buttons,
+                int modifiers,
+                int pointerKind,
+                boolean primary,
+                boolean locked,
+                String key,
+                boolean repeat,
+                float wheelX,
+                float wheelY,
+                float movementX,
+                float movementY) {
+            final Record record = new Record();
+            record.type = type;
+            record.x = x;
+            record.y = y;
+            record.pointerId = pointerId;
+            record.button = button;
+            record.buttons = buttons;
+            record.modifiers = modifiers;
+            record.pointerKind = pointerKind;
+            record.primary = primary;
+            record.locked = locked;
+            record.key = key;
+            record.repeat = repeat;
+            record.wheelX = wheelX;
+            record.wheelY = wheelY;
+            record.movementX = movementX;
+            record.movementY = movementY;
+            events.add(record);
+        }
+    }
+
+    private static String describe(Record event) {
+        return "type=" + event.type + " x=" + event.x + " y=" + event.y
+                + " id=" + event.pointerId + " button=" + event.button
+                + " buttons=" + event.buttons + " modifiers=" + event.modifiers
+                + " kind=" + event.pointerKind + " primary=" + event.primary
+                + " locked=" + event.locked + " key=" + event.key
+                + " repeat=" + event.repeat + " wheel=" + event.wheelX + "," + event.wheelY
+                + " movement=" + event.movementX + "," + event.movementY;
+    }
+
+    private static void checkRecords(Recorder recorder) {
+        final java.util.List<Record> events = recorder.events;
+        check(events.size() == 17, "scene input record count is " + events.size());
+        Record event = events.get(0);
+        check(event.type == 2 && event.pointerId == 0 && event.pointerKind == 2 && event.primary,
+                "pointer down 0 record differs");
+        check(event.x == 10f && event.y == 20f && event.buttons == 1, "pointer down 0 coords differ");
+        event = events.get(1);
+        check(event.type == 2 && event.pointerId == 1 && !event.primary
+                        && event.x == 30f && event.y == 40f && event.buttons == 1,
+                "pointer down 1 record differs");
+        event = events.get(2);
+        check(event.type == 1 && event.pointerId == 0 && event.x == 15f && event.y == 25f,
+                "historical move 0 record differs: " + describe(event));
+        event = events.get(3);
+        check(event.type == 1 && event.pointerId == 1 && event.x == 35f && event.y == 45f,
+                "historical move 1 record differs: " + describe(event));
+        event = events.get(4);
+        check(event.type == 1 && event.pointerId == 0 && event.x == 20f && event.y == 30f,
+                "current move 0 record differs: " + describe(event));
+        event = events.get(5);
+        check(event.type == 1 && event.pointerId == 1 && event.x == 40f && event.y == 50f,
+                "current move 1 record differs: " + describe(event));
+        int pointerUps = 0;
+        boolean up0 = false;
+        boolean up1 = false;
+        for (int index = 6; index < 8; index++) {
+            event = events.get(index);
+            if (event.type != 3 || event.buttons != 0 || event.pointerKind != 2) continue;
+            pointerUps++;
+            if (event.pointerId == 0 && event.primary
+                    && event.x == 20f && event.y == 30f) up0 = true;
+            if (event.pointerId == 1 && !event.primary
+                    && event.x == 40f && event.y == 50f) up1 = true;
+        }
+        check(pointerUps == 2 && up0 && up1, "cancel pointer up records differ");
+        event = events.get(8);
+        check(event.type == 1 && event.pointerId == 3 && event.pointerKind == 0
+                        && event.x == 50f && event.y == 100f,
+                "hover move record differs");
+        event = events.get(9);
+        check(event.type == 9 && event.pointerId == 3 && event.x == 50f && event.y == 100f,
+                "hover leave record differs");
+        event = events.get(10);
+        check(event.type == 6 && event.wheelX == 100f && event.wheelY == 100f,
+                "wheel record differs");
+        event = events.get(11);
+        check(event.type == 4 && "KeyA".equals(event.key) && event.modifiers == 1 && !event.repeat,
+                "key down record differs");
+        event = events.get(12);
+        check(event.type == 4 && "KeyA".equals(event.key) && event.repeat,
+                "key repeat record differs");
+        event = events.get(13);
+        check(event.type == 5 && "KeyA".equals(event.key) && event.modifiers == 1,
+                "key up record differs");
+        event = events.get(14);
+        check(event.type == 4 && "KeyB".equals(event.key) && !event.repeat,
+                "held key down record differs");
+        event = events.get(15);
+        check(event.type == 5 && "KeyB".equals(event.key), "released held key record differs");
+        event = events.get(16);
+        check(event.type == 1 && event.locked && event.x == 0f && event.y == 0f
+                        && event.movementX == 3f && event.movementY == 4f,
+                "captured pointer move record differs: " + describe(event));
+    }
+
+    private static MotionEvent pointerEvent(
+            long downTime,
+            long eventTime,
+            int action,
+            int[] ids,
+            int[] tools,
+            float[] xs,
+            float[] ys) {
+        final MotionEvent.PointerProperties[] properties =
+                new MotionEvent.PointerProperties[ids.length];
+        final MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[ids.length];
+        for (int index = 0; index < ids.length; index++) {
+            properties[index] = new MotionEvent.PointerProperties();
+            properties[index].id = ids[index];
+            properties[index].toolType = tools[index];
+            coords[index] = new MotionEvent.PointerCoords();
+            coords[index].x = xs[index];
+            coords[index].y = ys[index];
+        }
+        final int source =
+                tools[0] == MotionEvent.TOOL_TYPE_MOUSE
+                        ? InputDevice.SOURCE_MOUSE
+                        : InputDevice.SOURCE_TOUCHSCREEN;
+        return MotionEvent.obtain(
+                downTime,
+                eventTime,
+                action,
+                ids.length,
+                properties,
+                coords,
+                0,
+                0,
+                1f,
+                1f,
+                0,
+                0,
+                source,
+                0);
+    }
+
+    private static MotionEvent axisEvent(
+            long downTime,
+            long eventTime,
+            int action,
+            int id,
+            int tool,
+            float x,
+            float y,
+            int[] axes,
+            float[] values) {
+        final MotionEvent.PointerProperties property = new MotionEvent.PointerProperties();
+        property.id = id;
+        property.toolType = tool;
+        final MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+        coords.x = x;
+        coords.y = y;
+        for (int index = 0; index < axes.length; index++) {
+            coords.setAxisValue(axes[index], values[index]);
+        }
+        return MotionEvent.obtain(
+                downTime,
+                eventTime,
+                action,
+                1,
+                new MotionEvent.PointerProperties[] {property},
+                new MotionEvent.PointerCoords[] {coords},
+                0,
+                0,
+                1f,
+                1f,
+                0,
+                0,
+                InputDevice.SOURCE_MOUSE,
+                0);
+    }
+
+    private interface MainAction {
+        void run() throws Exception;
+    }
+
+    private void onMain(MainAction action) throws Exception {
+        final CountDownLatch done = new CountDownLatch(1);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        handler.post(() -> {
+            try {
+                action.run();
+            } catch (Throwable error) {
+                failure.set(error);
+            } finally {
+                done.countDown();
+            }
+        });
+        check(done.await(2, TimeUnit.SECONDS), "the main thread action timed out");
+        final Throwable error = failure.get();
+        if (error != null) {
+            if (error instanceof Exception) throw (Exception) error;
+            throw new IllegalStateException(error);
         }
     }
 

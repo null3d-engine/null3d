@@ -1,7 +1,6 @@
 package dev.null3d.nativehost.live;
 
 import android.app.Activity;
-import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,11 +8,13 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
+import dev.null3d.nativehost.SceneSurfaceView;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -30,6 +31,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Object hostLock = new Object();
     private NativeHost host;
+    private SceneSurfaceView view;
     private Surface surface;
     private boolean destroyed;
     private boolean activityPaused;
@@ -42,8 +44,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        SurfaceView view = new SurfaceView(this);
-        view.getHolder().setFormat(PixelFormat.RGBA_8888);
+        view = new SceneSurfaceView(this);
         view.getHolder().addCallback(this);
         setContentView(view);
         Log.i(TAG, "NULL3D_CI_START width=" + WIDTH + " height=" + HEIGHT);
@@ -51,6 +52,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     protected void onPause() {
+        if (view != null) view.onActivityPaused();
         synchronized (hostLock) {
             activityPaused = true;
             handler.removeCallbacks(startCi);
@@ -69,29 +71,29 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
         super.onResume();
         synchronized (hostLock) {
             activityPaused = false;
-            if (destroyed) return;
-            final NativeHost current = host;
-            if (current == null) {
-                if (surface != null && surface.isValid()) {
-                    handler.removeCallbacks(startCi);
-                    handler.post(startCi);
+            if (!destroyed) {
+                final NativeHost current = host;
+                if (current == null) {
+                    if (surface != null && surface.isValid()) {
+                        handler.removeCallbacks(startCi);
+                        handler.post(startCi);
+                    }
+                } else if (surface != null && surface.isValid()) {
+                    if (hostPaused) {
+                        current.resume();
+                        hostPaused = false;
+                    }
+                    if (!surfaceAttached) {
+                        surfaceAttached = attachAndConfigureLocked(current, surface);
+                    }
+                } else if (!hostPaused) {
+                    current.pause();
+                    hostPaused = true;
+                    surfaceAttached = false;
                 }
-                return;
-            }
-            if (surface != null && surface.isValid()) {
-                if (hostPaused) {
-                    current.resume();
-                    hostPaused = false;
-                }
-                if (!surfaceAttached) {
-                    surfaceAttached = attachAndConfigureLocked(current, surface);
-                }
-            } else if (!hostPaused) {
-                current.pause();
-                hostPaused = true;
-                surfaceAttached = false;
             }
         }
+        if (view != null) view.onActivityResumed();
     }
 
     @Override
@@ -108,6 +110,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             surfaceAttached = false;
         }
         super.onDestroy();
+        if (view != null) view.unbindHost();
         if (closing != null) {
             new Thread(() -> {
                 try {
@@ -230,6 +233,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                     surfaceAttached = true;
                 }
             }
+            bindSceneView(created);
             String error = created.runScript(
                     "globalThis.__null3dSurface = { width: " + WIDTH + ", height: " + HEIGHT + " };",
                     "ci-surface.js");
@@ -273,6 +277,22 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                     }
                 }
             }
+        }
+    }
+
+    private void bindSceneView(NativeHost target) {
+        final CountDownLatch bound = new CountDownLatch(1);
+        handler.post(() -> {
+            if (!destroyed && host == target && view != null) {
+                view.bindHost(target);
+                if (activityPaused) view.onActivityPaused();
+            }
+            bound.countDown();
+        });
+        try {
+            bound.await(1, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
