@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	allowedFileCalls,
 	type BrowserCalls,
 	HOST_DIR,
 	isDirectOutsideHost,
@@ -41,6 +42,31 @@ describe('browser-call scope', () => {
 
 	test('never allowlists a shared sketch file', () => {
 		expect([...WEB_ONLY_FILES.keys()].filter((file) => file.endsWith('/sketch.ts'))).toEqual([]);
+	});
+
+	test('reports allowed files apart from the baseline', () => {
+		const used = callsOf({
+			document: {
+				'examples/index.ts': 3,
+				'examples/lib/run.ts': 1,
+				'packages/engine/src/page/engine.ts': 2,
+			},
+			URL: { 'examples/index.ts': 1 },
+		});
+		const allowed = allowedFileCalls(used);
+		expect(allowed.map((entry) => entry.file)).toEqual([...WEB_ONLY_FILES.keys()]);
+		const index = allowed.find((entry) => entry.file === 'examples/index.ts');
+		expect(index).toMatchObject({
+			uses: 4,
+			calls: { URL: 1, document: 3 },
+			reason: WEB_ONLY_FILES.get('examples/index.ts'),
+		});
+		expect(allowed.find((entry) => entry.file === 'examples/lib/run.ts')?.uses).toBe(1);
+		expect(allowed.some((entry) => entry.file.endsWith('/page/engine.ts'))).toBe(false);
+		const unused = allowed.find((entry) => entry.file === 'examples/lib/run.ts');
+		expect(unused?.uses).toBe(1);
+		const stale = allowed.filter((entry) => entry.uses === 0);
+		expect(stale.length).toBe(WEB_ONLY_FILES.size - 2);
 	});
 
 	test('keeps allowlist entries exact paths with reasons', () => {
