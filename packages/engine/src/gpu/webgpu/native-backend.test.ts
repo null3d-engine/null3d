@@ -383,6 +383,40 @@ describe('NativeWebGPUBackend', () => {
 		await settle();
 	});
 
+	it('passes the native canvas context beneath the page wrapper to the session', () => {
+		const session = new FakeSession();
+		const contexts: unknown[] = [];
+		const hooks: NativeGpuReplayHooks = {
+			abi: 1,
+			create: (_device, context) => {
+				contexts.push(context);
+				return session;
+			},
+		};
+		const raw = { configure() {}, unconfigure() {} };
+		const context = { nativeContext: raw } as unknown as GPUCanvasContext;
+		new NativeWebGPUBackend(
+			fakeDevice(),
+			context,
+			'rgba8unorm',
+			SHADERS,
+			undefined,
+			new ArrayBuffer(8),
+			hooks,
+		);
+		expect(contexts[0]).toBe(raw);
+		new NativeWebGPUBackend(
+			fakeDevice(),
+			undefined,
+			'rgba8unorm',
+			SHADERS,
+			undefined,
+			new ArrayBuffer(8),
+			hooks,
+		);
+		expect(contexts[1]).toBeNull();
+	});
+
 	it('keeps one wrapper object per texture id for generators and forgets it on release', () => {
 		const session = new FakeSession();
 		const texture = fakeTexture(16, 16, 'rgba8unorm', 3);
