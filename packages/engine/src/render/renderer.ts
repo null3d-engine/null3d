@@ -18,6 +18,7 @@ import type { CanvasHolder } from '../gpu/canvas-release';
 import type { Completion } from '../gpu/completion';
 import { DeviceShaderSet, filesFor } from '../gpu/device-shaders';
 import { reclaimContext, webgl2Context } from '../gpu/webgl2/context';
+import { createAbortController } from '../host/services/network';
 import type { PowerPreference } from '../page/capabilities';
 import { type CoreDevice, TEXTURE_COMPRESSION } from '../page/limits';
 import type { GlTimingMode } from '../page/switches';
@@ -332,7 +333,7 @@ export async function createRenderer(
 		const gl = webgl2Context(canvas, options.powerPreference, device.transparent);
 		// Until the renderer listens for a loss itself, this listener asks the browser to offer the
 		// context back after one. Without it, a loss while the shaders download would never end.
-		const starting = new AbortController();
+		const starting = createAbortController();
 		void contextLoss(canvas, starting.signal);
 		try {
 			// After a loss, the context must come back before the engine can draw with it again. A

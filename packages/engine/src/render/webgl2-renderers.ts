@@ -8,6 +8,7 @@ import { readbackWebGL2 } from '../gpu/readback';
 import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
+import { createAbortController } from '../host/services/network';
 import { now as hostNow } from '../host/services/timers';
 import type { CoreDevice } from '../page/limits';
 import { frameLoadsOnly, Slot } from '../shared/control';
@@ -61,7 +62,7 @@ class WebGL2Renderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent = false;
 	readonly completions: FenceCompletion | undefined;
-	private readonly release = new AbortController();
+	private readonly release = createAbortController();
 	readonly lost: Promise<string>;
 
 	constructor(
@@ -148,7 +149,7 @@ class WebGL2SceneRenderer implements Renderer {
 	private readonly timer: WebGL2GpuTimer | undefined;
 	private readonly backend: WebGL2Backend;
 	private readonly frames: FrameReplay;
-	private readonly release = new AbortController();
+	private readonly release = createAbortController();
 	/** The control block's slots, where a development build reports the compile state of this path. */
 	private readonly slots: Int32Array;
 

@@ -12,6 +12,7 @@
 // memory of a new engine.
 
 import { setTimeout } from '../host/services/timers';
+import type { HostAbortSignalLike } from '../host/types';
 import { abortable } from './abortable';
 
 /** An engine's hold on a canvas or on the page's core, from its start until it has stopped. */
@@ -67,7 +68,7 @@ export async function takeWhenFree(
 	current: () => Holder | undefined,
 	take: () => void,
 	refuse: () => Error,
-	signal?: AbortSignal,
+	signal?: HostAbortSignalLike,
 ): Promise<void> {
 	for (;;) {
 		signal?.throwIfAborted();
