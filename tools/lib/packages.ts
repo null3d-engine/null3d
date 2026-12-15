@@ -404,6 +404,79 @@ function assetUrlImports(source: ts.SourceFile): AssetUrlImport[] {
 	return imports;
 }
 
+/** True when the binding name `binding` declares `name`. */
+function bindingDeclares(binding: ts.BindingName, name: string): boolean {
+	if (ts.isIdentifier(binding)) return binding.text === name;
+	return binding.elements.some((element) =>
+		ts.isOmittedExpression(element) ? false : bindingDeclares(element.name, name),
+	);
+}
+
+/** True when the node's own lexical scope declares `name`. */
+function scopeDeclares(node: ts.Node, name: string): boolean {
+	const variableStatement = (statement: ts.Statement): boolean => {
+		if (!ts.isVariableStatement(statement)) return false;
+		if ((statement.declarationList.flags & ts.NodeFlags.BlockScoped) === 0) return false;
+		return statement.declarationList.declarations.some((decl) => bindingDeclares(decl.name, name));
+	};
+	if (ts.isBlock(node) || ts.isModuleBlock(node)) {
+		return node.statements.some(
+			(statement) =>
+				variableStatement(statement) ||
+				((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+					statement.name?.text === name),
+		);
+	}
+	if (
+		ts.isFunctionDeclaration(node) ||
+		ts.isFunctionExpression(node) ||
+		ts.isArrowFunction(node) ||
+		ts.isMethodDeclaration(node)
+	) {
+		if (node.parameters.some((parameter) => bindingDeclares(parameter.name, name))) return true;
+		if (
+			(ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) &&
+			node.name?.text === name
+		)
+			return true;
+		let found = false;
+		const scan = (child: ts.Node): void => {
+			if (found || (child !== node && ts.isFunctionLike(child))) return;
+			if (ts.isVariableStatement(child)) {
+				for (const declaration of child.declarationList.declarations) {
+					if (bindingDeclares(declaration.name, name)) {
+						found = true;
+						return;
+					}
+				}
+			}
+			ts.forEachChild(child, scan);
+		};
+		if (node.body) ts.forEachChild(node.body, scan);
+		return found;
+	}
+	if (ts.isCaseBlock(node)) {
+		return node.clauses.some((clause) => clause.statements.some(variableStatement));
+	}
+	if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+		const initializer = node.initializer;
+		if (initializer && ts.isVariableDeclarationList(initializer))
+			return initializer.declarations.some((decl) => bindingDeclares(decl.name, name));
+	}
+	if (ts.isCatchClause(node) && node.variableDeclaration)
+		return bindingDeclares(node.variableDeclaration.name, name);
+	return false;
+}
+
+/** True when `node` sits inside a scope that shadows the top-level import `name`. */
+function isShadowed(name: string, node: ts.Node): boolean {
+	for (let parent = node.parent; parent !== undefined; parent = parent.parent) {
+		if (ts.isSourceFile(parent)) break;
+		if (scopeDeclares(parent, name)) return true;
+	}
+	return false;
+}
+
 /**
  * Rewrites the relative module addresses in the built file `path`, with text `text`, to the built
  * files they mean: its imports, exports, `import()` calls and import types, and the scripts it
@@ -429,7 +502,8 @@ export function rewriteAddresses(
 			ts.isCallExpression(node) &&
 			ts.isIdentifier(node.expression) &&
 			assetNames.has(node.expression.text) &&
-			node.arguments.length === 1
+			node.arguments.length === 1 &&
+			!isShadowed(node.expression.text, node)
 		) {
 			const argument = node.arguments[0];
 			if (argument && ts.isStringLiteralLike(argument)) {

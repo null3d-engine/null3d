@@ -1184,7 +1184,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			},
 			async handler(code, id) {
 				const file = id.split('?')[0] ?? id;
-				const rewritten = mayCallAssetUrl(code) ? rewriteAssetUrlCalls(code) : undefined;
+				const rewritten = mayCallAssetUrl(code) ? rewriteAssetUrlCalls(code, file) : undefined;
 				const source = rewritten ?? code;
 				let out: MagicString | undefined;
 				if (!PACKAGE_MODULE.test(id) && SCRIPT_FILE.test(file) && WGSL_TAG.test(source)) {

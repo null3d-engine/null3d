@@ -202,6 +202,12 @@ describe('rewriteAddresses', () => {
 		const kept =
 			"import { assetUrl } from '@null3d/engine/host/services/url';\nconst x = assetUrl;";
 		expect(rewriteAddresses('index.js', kept, exists).text).toBe(kept);
+		const shadowed = [
+			"import { assetUrl } from '@null3d/engine/host/services/url';",
+			"function local(assetUrl) { return assetUrl('./select-task.ts'); }",
+			"function block() { const assetUrl = () => 1; return assetUrl('./select-task.ts'); }",
+		].join('\n');
+		expect(rewriteAddresses('index.js', shadowed, exists).text).toBe(shadowed);
 	});
 
 	it('keeps addresses in strings and comments, and reports imports that answer no file', () => {
