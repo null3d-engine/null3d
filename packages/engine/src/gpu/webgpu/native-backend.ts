@@ -21,6 +21,16 @@ const IMAGE_FORMAT_BGRA8 = 3;
  */
 const OP_RELEASE_GENERATOR_TEXTURE = 60;
 
+/**
+ * The context that the host hook unwraps: the page covers the native canvas context with a
+ * TypeScript wrapper that exposes the host context as `nativeContext`.
+ */
+function replayCanvasContext(context: GPUCanvasContext | undefined): GPUCanvasContext | null {
+	if (!context) return null;
+	const native = (context as unknown as { nativeContext?: unknown }).nativeContext;
+	return (native ?? context) as GPUCanvasContext;
+}
+
 /** The decoded pixels of an image that the native host holds, as `UploadImage` reads them. */
 interface DecodedImage {
 	readonly width?: number;
@@ -49,7 +59,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 	) {
 		super(device, context, canvasFormat, shaders, undefined, images);
 		this.control = control;
-		this.session = replay.create(device, context ?? null, canvasFormat);
+		this.session = replay.create(device, replayCanvasContext(context), canvasFormat);
 		this.session.setCallbacks({
 			pipeline: (op, operands) => {
 				this.pipelineCommand(op, operands);

@@ -57,29 +57,29 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 
 	constructor(
 		canvas: NativeCanvas,
-		private readonly raw: NativeCanvasContextHooks,
+		readonly nativeContext: NativeCanvasContextHooks,
 	) {
 		this.canvas = canvas;
 	}
 
 	configure(configuration: HostCanvasConfiguration): void {
 		// The platform surface needs the canvas size before the context configures it.
-		this.raw.resize(this.canvas.width, this.canvas.height);
-		this.raw.configure(configuration);
+		this.nativeContext.resize(this.canvas.width, this.canvas.height);
+		this.nativeContext.configure(configuration);
 	}
 
 	unconfigure(): void {
-		this.raw.unconfigure();
+		this.nativeContext.unconfigure();
 	}
 
 	getCurrentTexture(): unknown {
-		return this.raw.getCurrentTexture();
+		return this.nativeContext.getCurrentTexture();
 	}
 
 	getConfiguration(): HostCanvasConfiguration | null {
-		if (typeof this.raw.getConfiguration !== 'function')
+		if (typeof this.nativeContext.getConfiguration !== 'function')
 			throw new Error('null3D: the native host canvas context does not provide getConfiguration.');
-		return this.raw.getConfiguration();
+		return this.nativeContext.getConfiguration();
 	}
 }
 
