@@ -114,11 +114,17 @@ public final class NativeHost implements AutoCloseable {
         return nativeReadAssetRange(handle, path, offset, length);
     }
 
-    /** Queues one input event with the control block's kind and fields. */
+    /** Queues one test input event with the control block's kind and pointer fields. */
     public synchronized void sendInput(
-            int type, float x, float y, int code, int id, int buttons, int flags, int frame) {
+            int type,
+            float x,
+            float y,
+            int button,
+            int pointerId,
+            int buttons,
+            int modifiers) {
         requireOpen();
-        nativeSendInput(handle, type, x, y, code, id, buttons, flags, frame);
+        nativeSendInput(handle, type, x, y, button, pointerId, buttons, modifiers);
     }
 
     /**
@@ -136,22 +142,20 @@ public final class NativeHost implements AutoCloseable {
             int inputType,
             float inputX,
             float inputY,
-            int inputCode,
-            int inputId,
+            int inputButton,
+            int inputPointerId,
             int inputButtons,
-            int inputFlags,
-            int inputFrame) {
+            int inputModifiers) {
         requireOpen();
         return nativeSelfCheckInput(
                 handle,
                 inputType,
                 inputX,
                 inputY,
-                inputCode,
-                inputId,
+                inputButton,
+                inputPointerId,
                 inputButtons,
-                inputFlags,
-                inputFrame);
+                inputModifiers);
     }
 
     /**
@@ -211,11 +215,10 @@ public final class NativeHost implements AutoCloseable {
             int type,
             float x,
             float y,
-            int code,
-            int id,
+            int button,
+            int pointerId,
             int buttons,
-            int flags,
-            int frame);
+            int modifiers);
 
     private static native String nativeSelfCheck(long handle);
 
@@ -224,11 +227,10 @@ public final class NativeHost implements AutoCloseable {
             int inputType,
             float inputX,
             float inputY,
-            int inputCode,
-            int inputId,
+            int inputButton,
+            int inputPointerId,
             int inputButtons,
-            int inputFlags,
-            int inputFrame);
+            int inputModifiers);
 
     private static native String nativePausedCheck(long handle);
 

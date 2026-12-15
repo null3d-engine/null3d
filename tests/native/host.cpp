@@ -1485,6 +1485,183 @@ if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts
 		}
 	}
 
+	{
+		null3d::host::HeadlessPlatform input_platform;
+		std::atomic<int> notify_count{0};
+		input_platform.SetInputNotify([&notify_count] { notify_count.fetch_add(1); });
+		auto push = [&input_platform](null3d::host::InputEvent event) {
+			input_platform.PushInput(event);
+		};
+		using Type = null3d::host::InputEventType;
+		null3d::host::InputEvent down;
+		down.type = Type::PointerDown;
+		down.x = 12;
+		down.y = 34;
+		down.pointer_id = 2;
+		down.pointer.button = 1;
+		down.pointer.buttons = 1;
+		push(down);
+		null3d::host::InputEvent key;
+		key.type = Type::KeyDown;
+		key.key = "KeyA";
+		push(key);
+		null3d::host::InputEvent up;
+		up.type = Type::PointerUp;
+		up.pointer_id = 2;
+		push(up);
+		null3d::host::InputEvent polled;
+		if (!input_platform.PollInput(&polled) || polled.type != Type::PointerDown ||
+			polled.sequence != 1 || polled.pointer_id != 2 || polled.pointer.button != 1 ||
+			polled.x != 12 || polled.y != 34) {
+			std::fprintf(stderr, "input queue lost the first ordered event\n");
+			return 1;
+		}
+		if (!input_platform.PollInput(&polled) || polled.type != Type::KeyDown ||
+			polled.sequence != 2 || polled.key != "KeyA") {
+			std::fprintf(stderr, "input queue lost the second ordered event\n");
+			return 1;
+		}
+		if (!input_platform.PollInput(&polled) || polled.type != Type::PointerUp ||
+			polled.sequence != 3) {
+			std::fprintf(stderr, "input queue lost the third ordered event\n");
+			return 1;
+		}
+		if (input_platform.PollInput(&polled)) {
+			std::fprintf(stderr, "input queue kept an event after polling it\n");
+			return 1;
+		}
+		if (notify_count.load() != 3) {
+			std::fprintf(stderr, "input notify count differs: %d\n", notify_count.load());
+			return 1;
+		}
+
+		null3d::host::InputEvent move;
+		move.type = Type::PointerMove;
+		move.pointer_id = 7;
+		move.x = 1;
+		move.y = 2;
+		push(move);
+		move.x = 30;
+		move.y = 40;
+		push(move);
+		null3d::host::InputEvent blocked;
+		blocked.type = Type::KeyDown;
+		blocked.key = "KeyB";
+		push(blocked);
+		move.x = 50;
+		move.y = 60;
+		push(move);
+		if (!input_platform.PollInput(&polled) || polled.x != 30 || polled.y != 40 ||
+			polled.sequence != 5) {
+			std::fprintf(stderr, "input queue did not keep the latest coalesced move\n");
+			return 1;
+		}
+		if (!input_platform.PollInput(&polled) || polled.type != Type::KeyDown ||
+			polled.key != "KeyB") {
+			std::fprintf(stderr, "input queue reordered a discrete event around a move\n");
+			return 1;
+		}
+		if (!input_platform.PollInput(&polled) || polled.x != 50 || polled.y != 60 ||
+			polled.sequence != 7) {
+			std::fprintf(stderr, "input queue merged a move across a discrete event\n");
+			return 1;
+		}
+
+		null3d::host::InputEvent locked;
+		locked.type = Type::PointerMove;
+		locked.pointer_id = 8;
+		locked.locked = true;
+		locked.pointer.movement_x = 3;
+		locked.pointer.movement_y = 4;
+		push(locked);
+		locked.pointer.movement_x = 5;
+		locked.pointer.movement_y = 6;
+		push(locked);
+		null3d::host::InputEvent wheel;
+		wheel.type = Type::Wheel;
+		wheel.wheel_x = 2;
+		wheel.wheel_y = 3;
+		push(wheel);
+		wheel.wheel_x = 7;
+		wheel.wheel_y = 11;
+		push(wheel);
+		null3d::host::InputEvent repeat;
+		repeat.type = Type::KeyDown;
+		repeat.key = "KeyC";
+		repeat.key_repeat = true;
+		push(repeat);
+		repeat.key = "KeyC";
+		push(repeat);
+		if (!input_platform.PollInput(&polled) || polled.x != 0 ||
+			polled.pointer.movement_x != 8 || polled.pointer.movement_y != 10) {
+			std::fprintf(stderr, "locked pointer movements did not sum: type=%u x=%f mx=%f my=%f seq=%llu\n",
+				static_cast<unsigned>(polled.type), polled.x, polled.pointer.movement_x,
+				polled.pointer.movement_y, static_cast<unsigned long long>(polled.sequence));
+			return 1;
+		}
+		if (!input_platform.PollInput(&polled) || polled.wheel_x != 9 || polled.wheel_y != 14) {
+			std::fprintf(stderr, "wheel deltas did not sum\n");
+			return 1;
+		}
+		if (!input_platform.PollInput(&polled) || !polled.key_repeat || polled.key != "KeyC") {
+			std::fprintf(stderr, "key repeats did not collapse\n");
+			return 1;
+		}
+
+		null3d::host::InputQueue full_queue;
+		null3d::host::InputEvent coalescable_move;
+		coalescable_move.type = Type::PointerMove;
+		coalescable_move.pointer_id = 100;
+		full_queue.Push(coalescable_move);
+		for (int index = 0; index < 1023; index++) {
+			null3d::host::InputEvent discrete;
+			discrete.type = Type::GamepadButton;
+			discrete.gamepad_slot = static_cast<uint32_t>(index / 17);
+			discrete.gamepad_button = static_cast<uint32_t>(index % 17);
+			discrete.gamepad_axis = 1;
+			full_queue.Push(discrete);
+		}
+		null3d::host::InputEvent overflow;
+		overflow.type = Type::GamepadButton;
+		overflow.gamepad_axis = 1;
+		full_queue.Push(overflow);
+		auto stats = full_queue.stats();
+		if (stats.dropped_coalescable != 1 || stats.dropped_discrete != 0 ||
+			stats.queued != null3d::host::InputQueue::kCapacity) {
+			std::fprintf(stderr, "input queue overflow did not drop the coalescable event first\n");
+			return 1;
+		}
+		if (!full_queue.Poll(&polled) || polled.type != Type::GamepadButton) {
+			std::fprintf(stderr, "input queue lost a discrete event after overflow\n");
+			return 1;
+		}
+
+		null3d::host::InputQueue release_queue;
+		null3d::host::InputEvent release;
+		release.type = Type::KeyUp;
+		release.key = "KeyRelease";
+		release_queue.Push(release);
+		null3d::host::InputEvent press;
+		press.type = Type::GamepadButton;
+		press.gamepad_axis = 1;
+		release_queue.Push(press);
+		for (int index = 0; index < 1022; index++) {
+			null3d::host::InputEvent key_up;
+			key_up.type = Type::KeyUp;
+			key_up.key = "Key" + std::to_string(index);
+			release_queue.Push(key_up);
+		}
+		null3d::host::InputEvent overflow_press;
+		overflow_press.type = Type::GamepadButton;
+		overflow_press.gamepad_axis = 1;
+		release_queue.Push(overflow_press);
+		if (!release_queue.Poll(&polled) || polled.type != Type::KeyUp ||
+			polled.key != "KeyRelease") {
+			std::fprintf(stderr, "input queue dropped a release while a non-release was queued\n");
+			return 1;
+		}
+	}
+
 	std::printf(
 		"host ok: %zu core calls, %zu memory wraps, %u peak job workers, "
 		"%u worker threads started and stopped, %u yields, %u worker calls\n",
