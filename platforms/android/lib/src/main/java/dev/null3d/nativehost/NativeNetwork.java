@@ -400,7 +400,10 @@ public final class NativeNetwork {
         synchronized (lock) {
             if (closed) return;
         }
-        callSink(outcome);
+        try {
+            cancellations.execute(() -> callSink(outcome));
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     private void deliver(RequestState state, Outcome outcome) {
