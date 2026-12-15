@@ -142,6 +142,7 @@ struct QueueHolder : public std::enable_shared_from_this<QueueHolder> {
 		if (device) device->SetWorkDoneHandler({});
 	}
 
+	/** Runs on the event loop thread. */
 	void NotifyWorkDone() {
 		if (loop != nullptr && work_done_callback != nullptr) {
 			loop->InvokeCallback(work_done_callback, 0, nullptr, "queue completion");
@@ -889,8 +890,17 @@ JSValueRef QueueObserveWorkDone(
 	holder->work_done_callback = callback;
 	loop.ProtectTracked(callback);
 	std::weak_ptr<QueueHolder> weak = holder;
-	holder->device->SetWorkDoneHandler([weak]() {
-		if (std::shared_ptr<QueueHolder> target = weak.lock()) target->NotifyWorkDone();
+	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	holder->device->SetWorkDoneHandler([weak, weak_loop]() {
+		std::shared_ptr<EventLoop> target_loop = weak_loop.lock();
+		if (!target_loop) return;
+		if (target_loop->OnThread()) {
+			if (std::shared_ptr<QueueHolder> target = weak.lock()) target->NotifyWorkDone();
+			return;
+		}
+		target_loop->Post([weak]() {
+			if (std::shared_ptr<QueueHolder> target = weak.lock()) target->NotifyWorkDone();
+		});
 	});
 	return JSValueMakeUndefined(context);
 }

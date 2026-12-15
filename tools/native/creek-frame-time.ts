@@ -16,8 +16,10 @@ const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/l
 const PACKAGE = 'dev.null3d.nativehost.live';
 const ACTIVITY = `${PACKAGE}/.CreekActivity`;
 const WEB_STEADY = join(ROOT, 'bench/native-h2/creek-frame/web/steady.mjs');
-const DEFAULT_QUERY =
-	'demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off';
+const PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
+type CreekPreset = (typeof PRESETS)[number];
+const DEFAULT_QUERY = (preset: CreekPreset) =>
+	`demo=creek&ui=off&preset=${preset}&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off`;
 const FAILURE_MARKERS = [
 	'NULL3D_CREEK_FAIL',
 	'NULL3D_CREEK_BOOT_FAIL',
@@ -43,10 +45,14 @@ if (!existsSync(apk)) {
 		`missing ${apk}; stage the sketch and run bun tools/native/build-android-lib.ts --live`,
 	);
 }
+const presetOption = option('--preset') ?? 'low';
+if (!PRESETS.includes(presetOption as CreekPreset))
+	throw new Error('--preset must be low, medium, high or ultra');
+const preset = presetOption as CreekPreset;
 const seconds = Number(option('--seconds') ?? 10);
 const pairs = Number(option('--pairs') ?? 7);
 const timeoutMs = Number(option('--timeout-ms') ?? 600_000);
-const webQuery = option('--web-query') ?? DEFAULT_QUERY;
+const webQuery = option('--web-query') ?? DEFAULT_QUERY(preset);
 const webWidth = Number(option('--web-width') ?? 960);
 const webHeight = Number(option('--web-height') ?? 540);
 const webPixelRatio = Number(option('--web-pixel-ratio') ?? 1);
@@ -136,6 +142,7 @@ async function runNative(order: number): Promise<NativeRun> {
 	device.adb(['logcat', '-c']);
 	const start = device.shell(
 		`am start -W -n ${ACTIVITY} --ez steady_probe true --ei steady_seconds ${seconds}` +
+			` --es preset ${preset}` +
 			(inputProbe ? ' --ez input_probe true' : ''),
 	);
 	if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
@@ -330,7 +337,7 @@ const record = {
 		seconds,
 		pairs,
 		inputProbe,
-		native: { preset: 'low', width: 'device', drawPath: 'indirect' },
+		native: { preset, width: 'device', drawPath: 'indirect' },
 		web: { query: webQuery, width: webWidth, height: webHeight, pixelRatio: webPixelRatio },
 	},
 	pairs: pairsOut.map(({ pair, order, native, web, ratio }) => ({

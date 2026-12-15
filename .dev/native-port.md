@@ -1138,11 +1138,13 @@ draw path, camera time, CSS canvas size and pixel ratio.
 Lock the emulator rotation and density to match the web viewport. For 960 x 540 at pixel ratio 1,
 use `wm user-rotation lock 0` and `wm density 160`. Start the dev server on port 5194, then run:
 
-    bun tools/native/creek-frame-time.ts --serial <device> --pairs 7 --seconds 60 --out <file>
+    bun tools/native/creek-frame-time.ts --serial <device> --pairs 7 --seconds 60 --preset low --out <file>
 
 The script installs the live APK unless `--no-install` is given. It runs the native and Chrome
-steady probes in alternating order. Each pair records the commit, APK hash, device, probe fields,
-memory deltas and replay profile.
+steady probes in alternating order. The `--preset` flag chooses `low`, `medium`, `high` or
+`ultra` for both the native steady probe and the default Chrome query; `--web-query` replaces the
+Chrome query. Each pair records the commit, APK hash, device, probe fields, memory deltas and
+replay profile.
 
 The run fails when the two canvases have different pixel or CSS sizes or their size fields are
 missing. The report gives the median
