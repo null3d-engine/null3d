@@ -1199,32 +1199,33 @@ bool Host::StartMainLoop(std::string* error) {
 }
 
 bool Host::RestartScriptContext(std::string* error) {
-	if (!main_loop_) {
+	if (!frame_hub_) {
 		if (error != nullptr) *error = "the host is not initialized";
 		return false;
 	}
-	if (main_loop_->OnThread()) {
+	if (main_loop_ && main_loop_->OnThread()) {
 		if (error != nullptr) *error = "the script context cannot restart from its own thread";
 		return false;
 	}
-	if (frame_hub_) frame_hub_->RemoveLoop(main_loop_.get());
-	platform_.SetFrameCallback(nullptr);
-	std::shared_ptr<EventLoop> old_loop = main_loop_;
-	old_loop->Stop();
-	old_loop.reset();
-	main_loop_.reset();
-	webgpu_.reset();
+	if (main_loop_) {
+		frame_hub_->RemoveLoop(main_loop_.get());
+		platform_.SetFrameCallback(nullptr);
+		std::shared_ptr<EventLoop> old_loop = main_loop_;
+		old_loop->Stop();
+		old_loop.reset();
+		main_loop_.reset();
+		webgpu_.reset();
+	}
 	if (scene_canvas_token_ == 0xffffffffu) scene_canvas_token_ = 1;
 	else ++scene_canvas_token_;
 	std::string start_error;
 	if (!StartMainLoop(&start_error)) {
+		platform_.SetFrameCallback(nullptr);
 		if (error != nullptr) *error = start_error;
 		return false;
 	}
-	if (frame_hub_) {
-		platform_.SetFrameCallback(
-			[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
-	}
+	platform_.SetFrameCallback(
+		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
 	return true;
 }
 
@@ -1342,10 +1343,12 @@ bool Host::ConfigureSurface(
 
 void Host::Pause() {
 	platform_.Pause();
+	lifecycle_hidden_.store(true, std::memory_order_release);
 }
 
 void Host::Resume() {
 	platform_.Resume();
+	lifecycle_hidden_.store(platform_.LifecycleHidden(), std::memory_order_release);
 	if (frame_hub_) frame_hub_->RequestFrame();
 }
 

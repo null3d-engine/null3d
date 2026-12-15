@@ -1,6 +1,7 @@
 package dev.null3d.nativehost;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.hardware.input.InputManager;
 import android.os.Handler;
@@ -138,7 +139,30 @@ public final class SceneSurfaceView extends SurfaceView
     }
 
     public void onActivityConfigurationChanged() {
+        updateDensity();
         refreshMetrics();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateDensity();
+        refreshMetrics();
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        final WindowInsets result = super.onApplyWindowInsets(insets);
+        refreshMetrics();
+        return result;
+    }
+
+    private void updateDensity() {
+        final float next = getResources().getDisplayMetrics().density;
+        if (!(next > 0f) || !Float.isFinite(next) || next == density) return;
+        if (input != null) input.releaseAll();
+        density = next;
+        if (host != null) input = new SceneInput(host, density);
     }
 
     @Override

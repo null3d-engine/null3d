@@ -154,7 +154,7 @@ public final class SceneInput {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
-                releasePointers();
+                releaseAll();
                 return true;
             default:
                 return false;
