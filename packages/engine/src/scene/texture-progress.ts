@@ -5,15 +5,21 @@
 // model's images and a cube map's faces start. A texture that a sketch makes from data or an image
 // it holds is not a load: it needs no bar of its own.
 //
-// Each report also gives the stage's speed, its estimate of the time left, the upload stage's texel
-// bytes, and the texture that the stage waits for. A running load reports once a second while work
-// remains, so a host sees the wait grow, and a load that makes no progress for the stall period
-// marks its wait as stalled.
+// Both stages measure against the textures that the group's loads started, so a total grows only
+// when a load starts or a model names its images, never as decodes land. The upload stage also
+// follows each reduced first map until its full chain is on the GPU, and a group's share of done
+// work, weighted by texel bytes, never falls. Each report gives the stage's speed, its estimate of
+// the time left, the upload stage's texel bytes, and the item that the stage waits for with the
+// reason it waits. A group reports once a second until no load of it runs and every texture of it
+// holds its full chain, so a host sees each wait grow, and a stage that makes no progress for the
+// stall period marks its wait as stalled.
 
 import {
 	TEXTURE_HEARTBEAT_MS,
 	TEXTURE_STALL_SECONDS,
+	type TextureProgressCurrent,
 	type TextureProgressFigures,
+	type TextureWaitReason,
 } from '../shared/texture-progress';
 
 /**
@@ -26,6 +32,12 @@ export type TextureProgressPhase = 'decode' | 'upload';
 
 /** The fewest milliseconds between two reports of one phase, unless the counts have settled. */
 const REPORT_INTERVAL_MS = 100;
+
+/**
+ * The least time between two walks of the full chains that wait, each of which asks the core for
+ * every texture's held levels. A report goes out no more often, so a shorter period shows nothing.
+ */
+const FULL_CHAIN_POLL_MS = REPORT_INTERVAL_MS;
 
 /** The oldest samples of a phase's counts that its rate reads: about six seconds of reports. */
 const RATE_SAMPLES = 6;
@@ -42,8 +54,8 @@ const PHASES = ['decode', 'upload'] as const;
 /**
  * One phase's report, coalesced: a run of loads that finish together sends one message, not one for
  * each texture. The last figure of a finished phase sends at once, so a host never waits for a bar
- * that is full. The fourth argument carries the stage's speed, estimate, texel bytes and the
- * texture it waits for.
+ * that is full. The fourth argument carries the stage's speed, estimate, texel bytes, the group's
+ * share of done work and the item that the stage waits for.
  */
 export type TextureProgressReporter = (
 	phase: TextureProgressPhase,
@@ -53,32 +65,52 @@ export type TextureProgressReporter = (
 ) => void;
 
 /**
- * A texture as this module counts its upload: it says whether it lives, whether the GPU has it, the
- * texel bytes that it decoded, and the bytes that the GPU holds once it has them.
+ * A texture as this module counts its upload: it says whether it lives, whether the GPU has its
+ * first map and its full chain, and its texel bytes.
  */
 export interface UploadTracked {
 	readonly live: boolean;
+	/** True once the texture's first map is on the GPU. */
 	readonly uploaded: boolean;
 	/** The full-level texel bytes of the texture, which the upload stage's total counts. */
 	readonly decodedBytes?: number;
-	/** The bytes that the GPU holds now, which drop levels below the decoded bytes. */
+	/** The bytes that the GPU holds now: a reduced first map's chain, while its full chain waits. */
 	readonly bytes?: number;
+	/** The largest levels that a reduced first map leaves out: 0 once its full chain is up. */
+	readonly heldBackLevels?: number;
+}
+
+/**
+ * @internal One load of a group, from its call to its end, as the group's progress follows it. A
+ * group reports while a load runs, and names a load that waits with no texture to name.
+ */
+export interface RunningLoad {
+	/** The address of the load's file. */
+	readonly address: string;
+	/** When the load started, or when its turn came. */
+	at: number;
+	/** True while the load waits for the groups before its own. */
+	turn: boolean;
 }
 
 /** A load that started, which waits for its decode. */
-interface InflightLoad {
+interface InflightTexture {
 	readonly address: string;
 	readonly at: number;
+	/** The load that counted the texture, whose turn the texture waits for too. */
+	readonly load: RunningLoad | undefined;
 }
 
 /** A texture whose decode finished, which waits for the GPU. */
 interface PendingUpload {
 	readonly texture: UploadTracked;
 	readonly address: string;
-	/** The texel bytes that the texture decoded. */
+	/** The full-level texel bytes that the texture decoded. */
 	readonly bytes: number;
-	/** When the texture started to wait for its upload. */
-	readonly at: number;
+	/** The bytes of the texture that the done bytes count so far. */
+	counted: number;
+	/** When the texture started to wait for its first map, then for its full chain. */
+	at: number;
 }
 
 /** One phase's counts at a moment, which its rate compares with the oldest sample. */
@@ -87,72 +119,102 @@ interface RateSample {
 	readonly done: number;
 }
 
-/** The counts that the next report sends, per phase. */
-interface QueuedCounts {
+/** The figures that the report sent last, per phase. */
+interface SentFigures {
 	done: number;
 	total: number;
-	queued: boolean;
+	bytes: number;
+	fraction: number;
 }
 
-/** The counts that the report sent last, per phase. */
-interface SentCounts {
-	done: number;
-	total: number;
+/** True for a reason that is a wait by design, which never counts as a stall. */
+function waitsByDesign(reason: TextureWaitReason): boolean {
+	return reason === 'turn' || reason === 'first-frame';
 }
 
 /**
  * The texture loads of one residency group. The runner begins it with the group and polls it once
- * each frame while it waits for an upload; the loading calls report each load that starts, and each
- * decode or failure as it lands. A decode is counted when it lands, and an upload when the engine
- * makes the texture. Totals grow as loads start, because a sketch can start loads while others run;
- * a host shows the counts it has. Which loads it counts is its caller's choice: it counts each one
- * that reaches it until it is begun again or abandoned, so a load that lands after its setup ended
- * still finishes its count.
+ * each frame while a texture waits for the GPU; the loading calls report each load that starts and
+ * ends, each texture that a load starts, and each decode or failure as it lands. A decode is counted
+ * when it lands, and an upload when the engine makes the texture. Totals grow as loads start and
+ * models name their images, because a sketch can start loads while others run; a host shows the
+ * counts it has. Which loads it counts is its caller's choice: it counts each one that reaches it
+ * until it is begun again or abandoned, so a load that lands after its setup ended still finishes
+ * its count.
  */
 export class TextureLoadProgress {
 	private started = 0;
 	private decoded = 0;
 	private failed = 0;
-	private uploadTotal = 0;
+	/** Textures that decoded but that their load ended without making. */
+	private dropped = 0;
+	/** Textures that joined the upload stage. */
+	private tracked = 0;
+	/** Textures whose first map is on the GPU, or that were destroyed before it. */
 	private uploaded = 0;
-	/** The texel bytes of every texture that decoded, and of those the GPU holds. */
+	/** Textures whose full chain is on the GPU, or that were destroyed before it. */
+	private complete = 0;
+	/** The full-level texel bytes of the textures that joined the upload stage. */
 	private decodedBytes = 0;
-	private uploadedBytes = 0;
-	/** The loads that wait for their decode, oldest first. */
-	private readonly inflight: InflightLoad[] = [];
-	/** The textures that wait for the GPU, in decode order. */
+	/** The texel bytes of the upload stage's work that is done. */
+	private doneBytes = 0;
+	/** The loads of the group that run. */
+	private readonly loads: RunningLoad[] = [];
+	/** The textures that wait for their decode, oldest first. */
+	private readonly inflight: InflightTexture[] = [];
+	/** The textures that wait for their first map, in decode order. */
 	private readonly pending: PendingUpload[] = [];
-	/** The counts that the next report sends, per phase. */
-	private readonly latest: Record<TextureProgressPhase, QueuedCounts> = {
-		decode: { done: 0, total: 0, queued: false },
-		upload: { done: 0, total: 0, queued: false },
-	};
-	/** The counts that the report sent last, per phase. */
-	private readonly sent: Record<TextureProgressPhase, SentCounts> = {
-		decode: { done: -1, total: -1 },
-		upload: { done: -1, total: -1 },
+	/** The textures whose first map is up and whose full chain waits, in order. */
+	private readonly full: PendingUpload[] = [];
+	/** True when the phase has figures that the next report sends. */
+	private readonly queued: Record<TextureProgressPhase, boolean> = { decode: false, upload: false };
+	/** The figures that the report sent last, per phase. */
+	private readonly sent: Record<TextureProgressPhase, SentFigures> = {
+		decode: { done: -1, total: -1, bytes: -1, fraction: -1 },
+		upload: { done: -1, total: -1, bytes: -1, fraction: -1 },
 	};
 	/** Each phase's recent counts, which its rate and estimate read. */
 	private readonly samples: Record<TextureProgressPhase, RateSample[]> = {
 		decode: [],
 		upload: [],
 	};
-	/** When each stage's finished count last moved, after which its stall period runs. */
+	/** The share of done work that the group reported last, which a report never lowers. */
+	private reportedFraction = 0;
+	/**
+	 * The upload stage's figures when the group last settled. A wave of loads after it measures its
+	 * share of done work from these, so it starts from 0 rather than near 1.
+	 */
+	private waveTracked = 0;
+	private waveComplete = 0;
+	private waveDecodedBytes = 0;
+	private waveDoneBytes = 0;
+	/** When each stage last made progress, after which its stall period runs. */
 	private lastDecodeProgressAt = 0;
 	/** When the last load that started decoded or failed, or -1 before one did. */
 	private lastFinishedAt = -1;
 	private lastUploadProgressAt: number | undefined;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private heartbeat: ReturnType<typeof setTimeout> | undefined;
-	/** True when the next report sends its figures even though the counts hold still. */
+	/** True when the next report sends its figures even though they hold still. */
 	private force = false;
 	private readonly report: TextureProgressReporter;
-	/** Hears that a texture began to wait for its upload, so the frames poll this progress. */
+	/** Hears that a texture began to wait for the GPU, so the frames poll this progress. */
 	private readonly waits: () => void;
+	/** True while the full chains wait for the first frame. */
+	private readonly fullChainsHeld: () => boolean;
+	/** True while the last poll found the full chains held back for the first frame. */
+	private wasHeld = false;
+	/** The earliest time at which a poll walks the full chains again. */
+	private nextFullWalk = 0;
 
-	constructor(report: TextureProgressReporter, waits: () => void = () => {}) {
+	constructor(
+		report: TextureProgressReporter,
+		waits: () => void = () => {},
+		fullChainsHeld: () => boolean = () => false,
+	) {
 		this.report = report;
 		this.waits = waits;
+		this.fullChainsHeld = fullChainsHeld;
 	}
 
 	/** Starts a setup's counts again. */
@@ -162,18 +224,29 @@ export class TextureLoadProgress {
 		this.started = 0;
 		this.decoded = 0;
 		this.failed = 0;
-		this.uploadTotal = 0;
+		this.dropped = 0;
+		this.tracked = 0;
 		this.uploaded = 0;
+		this.complete = 0;
 		this.decodedBytes = 0;
-		this.uploadedBytes = 0;
+		this.doneBytes = 0;
+		this.loads.length = 0;
 		this.inflight.length = 0;
 		this.pending.length = 0;
-		this.latest.decode.queued = false;
-		this.latest.upload.queued = false;
-		this.sent.decode = { done: -1, total: -1 };
-		this.sent.upload = { done: -1, total: -1 };
+		this.full.length = 0;
+		this.queued.decode = false;
+		this.queued.upload = false;
+		this.sent.decode = { done: -1, total: -1, bytes: -1, fraction: -1 };
+		this.sent.upload = { done: -1, total: -1, bytes: -1, fraction: -1 };
 		this.samples.decode.length = 0;
 		this.samples.upload.length = 0;
+		this.reportedFraction = 0;
+		this.waveTracked = 0;
+		this.waveComplete = 0;
+		this.waveDecodedBytes = 0;
+		this.waveDoneBytes = 0;
+		this.wasHeld = false;
+		this.nextFullWalk = 0;
 		this.force = false;
 		this.lastDecodeProgressAt = this.now();
 		this.lastFinishedAt = -1;
@@ -181,9 +254,9 @@ export class TextureLoadProgress {
 	}
 
 	/**
-	 * Ends the setup's part, after one last report of each phase that moved. Every load that it
-	 * counted keeps counting until it lands, and a texture that is still uploading keeps its place
-	 * in the upload count until the GPU has it.
+	 * Sends one last report of each phase that moved, as a setup ends. Every load that it counted
+	 * keeps counting until it lands, and a texture that is still uploading keeps its place in the
+	 * upload count until the GPU has it.
 	 */
 	end(): void {
 		this.poll();
@@ -200,25 +273,25 @@ export class TextureLoadProgress {
 	abandon(): void {
 		this.cancel();
 		this.stopHeartbeat();
-		this.latest.decode.queued = false;
-		this.latest.upload.queued = false;
+		this.queued.decode = false;
+		this.queued.upload = false;
+		this.loads.length = 0;
 		this.pending.length = 0;
+		this.full.length = 0;
 		this.inflight.length = 0;
 	}
 
-	/** True while the upload phase waits for a texture. */
+	/** True while a texture waits for its first map or its full chain. */
 	get uploading(): boolean {
-		return this.pending.length > 0;
+		return this.pending.length > 0 || this.full.length > 0;
 	}
 
 	/**
-	 * True once every load that started has decoded or failed and the GPU holds every texture that
-	 * decoded, which ends the heartbeat. A batch that fails leaves some decoded loads without a
-	 * texture, and the progress is settled too. Residency reads the loads and the core's waiting
-	 * textures instead (residency.ts), since a load counts from its call, before its textures.
+	 * True once no load of the group runs, every load that started has decoded or failed, and the
+	 * GPU holds the full chain of every texture that decoded, which ends the heartbeat.
 	 */
 	get settled(): boolean {
-		return this.decodesSettled && this.pending.length === 0;
+		return this.decodesSettled && this.loads.length === 0 && !this.uploading;
 	}
 
 	/** True once every load that started has decoded or failed. A start with no load is settled. */
@@ -234,13 +307,37 @@ export class TextureLoadProgress {
 		return this.lastFinishedAt;
 	}
 
-	/** Counts one texture load that started, which `address` names. */
-	expect(address = ''): void {
+	/** Counts a load of the group from its call, which `address` names, and returns it. */
+	loadStarted(address = ''): RunningLoad {
+		const load: RunningLoad = { address, at: this.now(), turn: false };
+		this.loads.push(load);
+		this.ensureHeartbeat();
+		return load;
+	}
+
+	/** Marks whether a load waits for its turn, which starts its wait's clock again. */
+	loadTurn(load: RunningLoad, waiting: boolean): void {
+		load.turn = waiting;
+		load.at = this.now();
+		// A load whose turn comes starts the decode stage's clock: its wait was by design.
+		if (!waiting) this.lastDecodeProgressAt = load.at;
+	}
+
+	/** Ends a load of the group, which can settle the group. */
+	loadEnded(load: RunningLoad): void {
+		const at = this.loads.indexOf(load);
+		if (at < 0) return;
+		this.loads.splice(at, 1);
+		this.finishIfSettled();
+	}
+
+	/** Counts one texture load that started, which `address` names, of `load` when it has one. */
+	expect(address = '', load?: RunningLoad): void {
 		// The first load after an idle stage starts the decode stage's clock. A further start while
 		// loads wait is no progress, so it leaves the clock alone.
 		if (this.inflight.length === 0) this.lastDecodeProgressAt = this.now();
 		this.started++;
-		this.inflight.push({ address, at: this.now() });
+		this.inflight.push({ address, at: this.now(), load });
 		this.queue('decode');
 		this.ensureHeartbeat();
 	}
@@ -255,17 +352,17 @@ export class TextureLoadProgress {
 	}
 
 	/**
-	 * Counts the upload that a made texture waits for, so the upload phase shows every texture that
-	 * decoded and measures it in texel bytes.
+	 * Counts the upload that a made texture waits for, so the upload phase follows every texture
+	 * that decoded and measures it in texel bytes.
 	 */
 	trackUpload(texture: UploadTracked, address = ''): void {
 		const bytes = texture.decodedBytes ?? 0;
 		// The first texture after an idle upload stage starts its clock. A texture that decodes
 		// while another waits is no upload progress, so it leaves the clock alone.
-		if (this.pending.length === 0) this.lastUploadProgressAt = this.now();
-		this.uploadTotal++;
+		if (!this.uploading) this.lastUploadProgressAt = this.now();
+		this.tracked++;
 		this.decodedBytes += bytes;
-		this.pending.push({ texture, address, bytes, at: this.now() });
+		this.pending.push({ texture, address, bytes, counted: 0, at: this.now() });
 		this.waits();
 		this.queue('upload');
 		this.ensureHeartbeat();
@@ -287,49 +384,151 @@ export class TextureLoadProgress {
 		this.lastDecodeProgressAt = this.now();
 		this.lastFinishedAt = this.lastDecodeProgressAt;
 		this.queue('decode');
+		this.queue('upload');
+		this.finishIfSettled();
 	}
 
 	/**
-	 * Counts the uploads that finished since the last poll, and reports them. The walk compacts the
-	 * pending array in place, so a frame allocates nothing here.
+	 * Counts textures that decoded but that their load ended without making, as a model whose other
+	 * image failed does. The upload stage counts them done, so its bar fills.
+	 */
+	droppedTextures(count: number): void {
+		if (count <= 0) return;
+		this.dropped += count;
+		this.queue('upload');
+		this.finishIfSettled();
+	}
+
+	/**
+	 * Counts the first maps and full chains that reached the GPU since the last poll, and reports
+	 * them. The walks compact the arrays in place, and a texture moves to the full chain's list once
+	 * in its life, so a frame that waits allocates nothing here. The full chains are walked at most
+	 * once a report interval, and not while the first frame holds them back.
 	 */
 	poll(): void {
-		if (this.pending.length === 0) return;
+		if (!this.uploading) return;
 		const now = this.now();
-		let wrote = 0;
+		const held = this.noteHold(now);
 		let moved = false;
+		let wrote = 0;
 		for (let read = 0; read < this.pending.length; read++) {
 			const entry = this.pending[read]!;
-			// A texture that was destroyed before its texels arrived never uploads; count it done so
-			// the bar fills, but the GPU holds none of its bytes.
-			if (!entry.texture.live) {
+			const { texture } = entry;
+			// A texture that was destroyed before its texels arrived never uploads; its work is over,
+			// so the bar fills.
+			if (!texture.live) {
+				this.uploaded++;
+				this.finishEntry(entry);
+				moved = true;
+			} else if (texture.uploaded) {
 				this.uploaded++;
 				moved = true;
-			} else if (entry.texture.uploaded) {
-				this.uploaded++;
-				// The GPU holds the levels that the memory budget kept, which a drop can make fewer
-				// than the full levels that the texture decoded.
-				this.uploadedBytes += entry.texture.bytes ?? entry.bytes;
-				moved = true;
+				if ((texture.heldBackLevels ?? 0) > 0) {
+					// The reduced chain is on the GPU; the full chain's bytes count once it follows.
+					entry.counted = Math.min(texture.bytes ?? 0, entry.bytes);
+					this.doneBytes += entry.counted;
+					entry.at = this.now();
+					this.full.push(entry);
+				} else this.finishEntry(entry);
 			} else {
 				this.pending[wrote++] = entry;
 			}
 		}
 		this.pending.length = wrote;
-		if (moved) this.lastUploadProgressAt = now;
-		this.queue('upload');
-		if (this.pending.length === 0) this.flush();
+		if (!held && this.full.length > 0 && now >= this.nextFullWalk) {
+			this.nextFullWalk = now + FULL_CHAIN_POLL_MS;
+			wrote = 0;
+			for (let read = 0; read < this.full.length; read++) {
+				const entry = this.full[read]!;
+				const { texture } = entry;
+				if (!texture.live || (texture.heldBackLevels ?? 0) === 0) {
+					this.finishEntry(entry);
+					moved = true;
+				} else {
+					this.full[wrote++] = entry;
+				}
+			}
+			this.full.length = wrote;
+		}
+		if (moved) {
+			this.lastUploadProgressAt = now;
+			this.queue('upload');
+		}
+		if (!this.uploading) this.finishIfSettled();
 		this.ensureHeartbeat();
 	}
 
-	/** Queues a phase's current counts for the next report. */
+	/**
+	 * Reads whether the first frame holds the full chains back. The end of the hold starts the full
+	 * chains' wait, so the time before it counts toward no stall.
+	 */
+	private noteHold(now: number): boolean {
+		const held = this.fullChainsHeld();
+		if (this.wasHeld && !held) this.lastUploadProgressAt = now;
+		this.wasHeld = held;
+		return held;
+	}
+
+	/** Counts a texture whose upload work is over: its full chain is up, or it was destroyed. */
+	private finishEntry(entry: PendingUpload): void {
+		this.complete++;
+		this.doneBytes += entry.bytes - entry.counted;
+		entry.counted = entry.bytes;
+	}
+
+	/**
+	 * Sends both stages' last figures at once when the group has settled, and starts the next wave's
+	 * share of done work from the settled figures.
+	 */
+	private finishIfSettled(): void {
+		if (!this.settled) return;
+		this.queue('decode');
+		this.queue('upload');
+		this.flush();
+		this.reportedFraction = 0;
+		this.waveTracked = this.tracked;
+		this.waveComplete = this.complete;
+		this.waveDecodedBytes = this.decodedBytes;
+		this.waveDoneBytes = this.doneBytes;
+	}
+
+	/** The upload stage's count of textures done: first maps up, failures and dropped textures. */
+	private get uploadDone(): number {
+		return this.uploaded + this.failed + this.dropped;
+	}
+
+	/**
+	 * The share of the work of the group's current wave that is done, from 0 to 1: the work since
+	 * the group last settled. Each texture weighs its texel bytes; a texture that has not decoded,
+	 * and each load that runs, weigh the mean of the textures that decoded, so a total grows only
+	 * when a load starts or names more textures. Before any texture decoded, or where no texture
+	 * knows its bytes, each texture weighs one. A report never lowers it, and only a settled group
+	 * gives 1.
+	 */
+	private fraction(): number {
+		if (this.settled) return 1;
+		const unknown =
+			Math.max(0, this.started - this.decoded - this.failed) +
+			Math.max(0, this.decoded - this.tracked - this.dropped) +
+			this.loads.length;
+		const tracked = this.tracked - this.waveTracked;
+		const decodedBytes = this.decodedBytes - this.waveDecodedBytes;
+		const unit = tracked > 0 ? decodedBytes / tracked : 0;
+		const share =
+			unit > 0
+				? (this.doneBytes - this.waveDoneBytes) / (decodedBytes + unknown * unit)
+				: tracked + unknown > 0
+					? (this.complete - this.waveComplete) / (tracked + unknown)
+					: 0;
+		// A group that has not settled still has work, so its share stays below 1.
+		return Math.min(Math.max(this.reportedFraction, share), 1 - Number.EPSILON);
+	}
+
+	/** Queues a phase's figures for the next report. */
 	private queue(phase: TextureProgressPhase): void {
 		// An upload phase with no texture to wait for would show a bar of zero work.
-		if (phase === 'upload' && this.uploadTotal === 0) return;
-		const latest = this.latest[phase];
-		latest.done = phase === 'decode' ? this.decoded + this.failed : this.uploaded;
-		latest.total = phase === 'decode' ? this.started : this.uploadTotal;
-		latest.queued = true;
+		if (phase === 'upload' && this.tracked === 0) return;
+		this.queued[phase] = true;
 		if (this.timer !== undefined) return;
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
@@ -337,7 +536,7 @@ export class TextureLoadProgress {
 		}, REPORT_INTERVAL_MS);
 	}
 
-	/** Sends each phase whose counts moved since the last report, and every queued phase when forced. */
+	/** Sends each phase whose figures moved since the last report, and every queued phase when forced. */
 	private flush(): void {
 		if (this.timer !== undefined) {
 			clearTimeout(this.timer);
@@ -346,16 +545,30 @@ export class TextureLoadProgress {
 		const now = this.now();
 		const force = this.force;
 		this.force = false;
+		const fraction = this.fraction();
 		for (const phase of PHASES) {
-			const latest = this.latest[phase];
-			if (!latest.queued) continue;
+			if (!this.queued[phase]) continue;
+			this.queued[phase] = false;
+			const done = phase === 'decode' ? this.decoded + this.failed : this.uploadDone;
+			const total =
+				phase === 'decode' ? this.started : Math.max(this.started, this.uploadDone, this.tracked);
+			const bytes = phase === 'upload' ? this.doneBytes : 0;
 			const last = this.sent[phase];
-			latest.queued = false;
-			if (!force && latest.done === last.done && latest.total === last.total) continue;
-			last.done = latest.done;
-			last.total = latest.total;
+			if (
+				!force &&
+				done === last.done &&
+				total === last.total &&
+				bytes === last.bytes &&
+				fraction === last.fraction
+			)
+				continue;
+			last.done = done;
+			last.total = total;
+			last.bytes = bytes;
+			last.fraction = fraction;
+			this.reportedFraction = fraction;
 			try {
-				this.report(phase, latest.done, latest.total, this.figures(phase, now));
+				this.report(phase, done, total, this.figures(phase, done, total, fraction, now));
 			} catch (error) {
 				console.error(error);
 			}
@@ -364,11 +577,16 @@ export class TextureLoadProgress {
 
 	/**
 	 * Makes the figures of a phase's report: its rate and estimate from the samples of its counts,
-	 * the upload stage's texel bytes, and the texture that it waits for now.
+	 * the upload stage's texel bytes, the group's share of done work, and the item that the stage
+	 * waits for now.
 	 */
-	private figures(phase: TextureProgressPhase, now: number): TextureProgressFigures {
-		const done = phase === 'decode' ? this.decoded + this.failed : this.uploaded;
-		const total = phase === 'decode' ? this.started : this.uploadTotal;
+	private figures(
+		phase: TextureProgressPhase,
+		done: number,
+		total: number,
+		fraction: number,
+		now: number,
+	): TextureProgressFigures {
 		const figures: TextureProgressFigures = {};
 		const rate = this.rate(phase, done, now);
 		if (rate !== undefined) {
@@ -376,26 +594,66 @@ export class TextureLoadProgress {
 			if (rate > 0 && total > done) figures.etaSeconds = (total - done) / rate;
 		}
 		if (phase === 'upload') {
-			figures.texelBytesDone = this.uploadedBytes;
+			figures.texelBytesDone = this.doneBytes;
 			figures.texelBytesTotal = this.decodedBytes;
 		}
-		const current: { address: string; at: number } | undefined =
-			phase === 'decode' ? this.inflight[0] : this.pending[0];
-		if (current !== undefined) {
-			figures.current = {
-				address: current.address,
-				seconds: Math.max(0, (now - current.at) / 1000),
-				stalled: this.stalled(phase, now),
-			};
-		}
+		figures.fraction = fraction;
+		const current = phase === 'decode' ? this.decodeWait(now) : this.uploadWait(now);
+		if (current !== undefined) figures.current = current;
 		return figures;
 	}
 
-	/** True when a stage's finished count has not moved for the stall period. */
-	private stalled(phase: TextureProgressPhase, now: number): boolean {
-		const last = phase === 'decode' ? this.lastDecodeProgressAt : this.lastUploadProgressAt;
-		if (last === undefined) return false;
-		return now - last >= TEXTURE_STALL_SECONDS * 1000;
+	/**
+	 * The decode stage's wait: the oldest texture that waits for its decode, or for its load's turn,
+	 * and else the oldest load that runs, which waits for its turn or reads its file.
+	 */
+	private decodeWait(now: number): TextureProgressCurrent | undefined {
+		const texture = this.inflight[0];
+		if (texture !== undefined)
+			return this.current(
+				texture.address,
+				texture.load?.turn ? 'turn' : 'decode',
+				texture.load?.turn ? texture.load.at : texture.at,
+				this.lastDecodeProgressAt,
+				now,
+			);
+		const load = this.loads[0];
+		if (load === undefined) return undefined;
+		return this.current(
+			load.address,
+			load.turn ? 'turn' : 'load',
+			load.at,
+			this.lastDecodeProgressAt,
+			now,
+		);
+	}
+
+	/**
+	 * The upload stage's wait: the oldest first map that waits for the GPU, and else the oldest full
+	 * chain, which waits for the first frame or for its upload.
+	 */
+	private uploadWait(now: number): TextureProgressCurrent | undefined {
+		const first = this.pending[0];
+		const entry = first ?? this.full[0];
+		if (entry === undefined) return undefined;
+		const reason: TextureWaitReason =
+			first !== undefined ? 'upload' : this.noteHold(now) ? 'first-frame' : 'full-chain';
+		return this.current(entry.address, reason, entry.at, this.lastUploadProgressAt, now);
+	}
+
+	/** The item that a stage waits for, which a stage that has not moved for the stall period marks. */
+	private current(
+		address: string,
+		reason: TextureWaitReason,
+		since: number,
+		lastProgress: number | undefined,
+		now: number,
+	): TextureProgressCurrent {
+		const stalled =
+			!waitsByDesign(reason) &&
+			lastProgress !== undefined &&
+			now - lastProgress >= TEXTURE_STALL_SECONDS * 1000;
+		return { address, reason, seconds: Math.max(0, (now - since) / 1000), stalled };
 	}
 
 	/**
@@ -416,7 +674,7 @@ export class TextureLoadProgress {
 		return Math.max(0, (done - oldest.done) / (span / 1000));
 	}
 
-	/** Removes the load that `address` names from the in-flight list. */
+	/** Removes the texture that `address` names from the in-flight list. */
 	private removeInflight(address: string): void {
 		const loads = this.inflight;
 		for (let k = 0; k < loads.length; k++) {
@@ -429,7 +687,7 @@ export class TextureLoadProgress {
 		if (address === '' && loads.length > 0) loads.shift();
 	}
 
-	/** Schedules the next report of a running load while its work remains. */
+	/** Schedules the next report while the group has work. */
 	private ensureHeartbeat(): void {
 		if (this.heartbeat !== undefined) return;
 		if (this.settled) return;
@@ -444,11 +702,11 @@ export class TextureLoadProgress {
 		this.heartbeat = timer;
 	}
 
-	/** Sends a report of each stage that still has work, whether or not its counts moved. */
+	/** Sends a report of each stage that still has work, whether or not its figures moved. */
 	private beat(): void {
 		this.force = true;
-		if (this.started > this.decoded + this.failed) this.queue('decode');
-		if (this.pending.length > 0) this.queue('upload');
+		if (this.started > this.decoded + this.failed || this.loads.length > 0) this.queue('decode');
+		if (this.uploading) this.queue('upload');
 		this.flush();
 	}
 

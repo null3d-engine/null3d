@@ -1820,6 +1820,7 @@ export class SketchRunner {
 		this.firstFramePending = false;
 		// The first frame has drawn its reduced maps, so the hidden full chains may upload now.
 		this.sketch.glue.setTextureFullChains(false);
+		this.residency.fullChainsHeld = false;
 		if (DEV) this.firstFrameAt = this.clock.now;
 		this.firstFrameResolve();
 	}
@@ -1892,6 +1893,7 @@ export class SketchRunner {
 		this.residency.holdsFrames = this.holdsFrames;
 		// The first frame draws the reduced first maps; the full chains follow it.
 		this.sketch.glue.setTextureFullChains(true);
+		this.residency.fullChainsHeld = true;
 		this.residentGroups = 0;
 		this.residentFullGroups = 0;
 		this.allFullResident = false;
@@ -2005,6 +2007,8 @@ export class SketchRunner {
 			this.allFullResident = true;
 			if (now < 0) now = performance.now();
 			this.record.markTexturesResident(now);
+			// The start's wait ends here, so the first view's counts take no later load.
+			groups.closeFirstView();
 			this.sketch.texturesResident?.();
 		}
 	}

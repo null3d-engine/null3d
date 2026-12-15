@@ -310,10 +310,10 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | A count of texture loads started; it grows as the sketch starts more. `perSecond` and `etaSeconds` give the rate and the time left |
-| Upload the textures | `onProgress` reports `texture-upload` with counts and texel bytes | The textures the GPU holds, out of those that decoded, with `texelBytesDone` (bytes the GPU holds now) out of `texelBytesTotal` (full decoded bytes). `current` names the texture that waits, and `stalled` turns true after that stage's finished count has not moved for 30 s |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | The textures that decoded or failed, out of those that the group's loads started; the total grows only as a load starts or a model names its images. `perSecond` and `etaSeconds` give the rate and the time left |
+| Upload the textures | `onProgress` reports `texture-upload` with counts, texel bytes and `fraction` | The first maps the GPU holds, out of the textures that started. Draw the bar from `fraction`: the group's share of done work, weighted by texel bytes, full chains and running loads included. It never falls and is 1 only once the group settled. `current` names the waiting item with its `reason` (`turn`, `load`, `decode`, `upload`, `first-frame` or `full-chain`), and `stalled` turns true after that stage has made no progress for 30 s |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
-| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
+| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()`, and `onProgress` reports `pipelines` | The pipelines built, out of those that started to build |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident` |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
@@ -497,7 +497,7 @@ await engine.swapScene({
 hideLoader();
 ```
 
-- Stages: `prepare` loads the new module while the old scene draws; `dispose` frees the old scene; `setup` runs the new one; `texture-decode` and `texture-upload` count its textures; `first-frame` marks the frame the promise waits for. Upload counts can continue after the promise resolves. Each texture report gives a rate and an estimate, and names the waiting texture in `current`, whose `stalled` turns true after that stage's counts stall for 30 s.
+- Stages: `prepare` loads the new module while the old scene draws; `dispose` frees the old scene; `setup` runs the new one; `texture-decode` and `texture-upload` count its textures; `first-frame` marks the frame the promise waits for. Upload counts can continue after the promise resolves. Each texture report gives a rate, an estimate and the group's `fraction`. Its `current` names the waiting item and its `reason`, and `stalled` turns true after that stage stalls for 30 s.
 - A module that fails to load, or a `signal` abort before `dispose`, keeps the old scene and rejects. An abort after `dispose` is ignored, so the swap finishes.
 - A setup that throws frees what it made and leaves an empty scene; the engine keeps running, so retry or restart.
 - Materials, meshes, textures and loaded resources belong to the setup that made them. A swap frees all of them, so build new ones in each setup. A setup that reuses one from an earlier setup gets E1101 that names the swap: cache options and texture descriptions, not the objects.

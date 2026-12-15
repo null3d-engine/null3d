@@ -31,6 +31,8 @@ interface SceneBackend {
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
+	/** The pipelines that build now, parked ones included. Read it after `building`. */
+	readonly pendingBuilds: number;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -184,13 +186,16 @@ export class FrameReplay {
 	}
 
 	/**
-	 * Publishes the live pipeline state for a tool that follows the page's loads: whether a build
-	 * runs, a parked one included, and how many pipelines have started to build since the engine
-	 * started. The count lets a tool see a build that started and ended between two reads.
+	 * Publishes the live pipeline state for the page's start progress and for a tool that follows
+	 * the page's loads: whether a build runs, how many build now, parked ones included, and how many
+	 * pipelines have started to build since the engine started. The count lets a reader see a build
+	 * that started and ended between two reads.
 	 */
 	publishBuilds(started: number): void {
 		this.builds += started;
-		Atomics.store(this.slots, Slot.PipelinesBuilding, this.backend.building ? 1 : 0);
+		const building = this.backend.building;
+		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
+		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, this.builds);
 	}
 

@@ -17,6 +17,7 @@ import {
 	type TextureProgressFigures,
 } from '../shared/texture-progress';
 import {
+	type RunningLoad,
 	TextureLoadProgress,
 	type TextureProgressPhase,
 	type UploadTracked,
@@ -52,12 +53,19 @@ export interface GroupSetter {
 
 /**
  * @internal One call that loads files and makes textures, from its start to its end. It keeps its
- * group busy until it ends, counts its textures in the group's progress, and puts each texture that
- * it makes or takes into its group. A load that the first view's counts no longer take, because it
- * started after the setup, still keeps the group busy, but reports no progress.
+ * group busy until it ends, counts itself and its textures in the group's progress, and puts each
+ * texture that it makes or takes into its group. A load that the first view's counts no longer
+ * take, because it started after the start's textures were resident, still keeps the group busy,
+ * but reports no progress.
  */
 export class TextureLoad {
 	private ended = false;
+	/** The load as the group's progress follows it, while the progress counts it. */
+	private readonly running: RunningLoad | undefined;
+	/** The addresses of the textures that the load counted and that have not decoded or failed. */
+	private readonly undecided: string[] = [];
+	/** The textures that decoded and that the load has not made yet. */
+	private unmade = 0;
 
 	/** @internal */
 	constructor(
@@ -73,7 +81,11 @@ export class TextureLoad {
 		private readonly call: string,
 		/** The order that the load's textures take among their group's own, or undefined. */
 		private readonly priority: number | undefined,
-	) {}
+		/** The address of the load's file. */
+		address: string,
+	) {
+		this.running = this.counts ? progress?.loadStarted(address) : undefined;
+	}
 
 	/** True while the load's counts still reach its scene's progress. */
 	private get counts(): boolean {
@@ -82,17 +94,26 @@ export class TextureLoad {
 
 	/** Counts one texture of the load that started, which `address` names. */
 	expect(address = ''): void {
-		if (this.counts) this.progress?.expect(address);
+		if (!this.counts) return;
+		this.undecided.push(address);
+		this.progress?.expect(address, this.running);
 	}
 
 	/** Counts one texture of the load that decoded. */
 	decodeFinished(address = ''): void {
-		if (this.counts) this.progress?.decodeFinished(address);
+		if (!this.counts) return;
+		this.decide(address);
+		this.unmade++;
+		this.progress?.decodeFinished(address);
 	}
 
-	/** Counts one texture of the load that failed. */
+	/**
+	 * Counts one texture of the load that failed. A texture that the load already counted, as one
+	 * that decoded and then could not be made, is not counted twice.
+	 */
 	failedTexture(address = ''): void {
-		if (this.counts) this.progress?.failedTexture(address);
+		if (!this.counts || !this.decide(address)) return;
+		this.progress?.failedTexture(address);
 	}
 
 	/** Puts a texture that the load made into its group, and counts its upload. */
@@ -101,7 +122,7 @@ export class TextureLoad {
 		this.groups.textures?.setGroup(texture, this.group, this.call);
 		if (this.priority !== undefined)
 			this.groups.textures?.setPriority(texture, this.priority, this.call);
-		if (this.counts) this.progress?.trackUpload(texture, address);
+		this.counted(texture, address);
 	}
 
 	/**
@@ -111,7 +132,26 @@ export class TextureLoad {
 	trackShared(texture: GroupedTexture, address = ''): void {
 		if (this.groups.scene !== this.scene) return;
 		this.groups.textures?.joinGroup(texture, this.group, this.call);
-		if (this.counts) this.progress?.trackUpload(texture, address);
+		this.counted(texture, address);
+	}
+
+	/** Counts the upload of a texture that the load made or took. */
+	private counted(texture: GroupedTexture, address: string): void {
+		if (!this.counts) return;
+		if (this.unmade > 0) this.unmade--;
+		this.progress?.trackUpload(texture, address);
+	}
+
+	/**
+	 * Forgets one counted texture of `address` that decoded or failed. Returns false when the load
+	 * holds no such texture undecided.
+	 */
+	private decide(address: string): boolean {
+		const at = this.undecided.indexOf(address);
+		if (at >= 0) this.undecided.splice(at, 1);
+		else if (address === '' && this.undecided.length > 0) this.undecided.shift();
+		else return false;
+		return true;
 	}
 
 	/** Counts a texture that decoded and was made at once, and puts it into the load's group. */
@@ -121,17 +161,35 @@ export class TextureLoad {
 	}
 
 	/**
-	 * The promise that this later group's load waits for before it reads its files, so its data
-	 * does not arrive while an earlier group still loads or uploads.
+	 * Resolves once this later group's load may read its files, so its data does not arrive while
+	 * an earlier group still loads or uploads. The group's progress names the load meanwhile.
 	 */
-	waitForTurn(): Promise<void> {
-		return this.groups.waitForTurn(this.group);
+	async waitForTurn(): Promise<void> {
+		const turn = this.groups.turnWait(this.group);
+		if (turn === undefined) return;
+		const running = this.running;
+		if (running && this.counts) this.progress?.loadTurn(running, true);
+		try {
+			await turn;
+		} finally {
+			if (running && this.counts) this.progress?.loadTurn(running, false);
+		}
 	}
 
-	/** Ends the load, which frees its group to be resident. Later calls change nothing. */
+	/**
+	 * Ends the load, which frees its group to be resident. A texture that the load counted and
+	 * never decoded counts as failed, and one that decoded and that it never made counts as done,
+	 * so the group's bars fill. Later calls change nothing.
+	 */
 	end(): void {
 		if (this.ended) return;
 		this.ended = true;
+		if (this.counts) {
+			for (const address of this.undecided.splice(0)) this.progress?.failedTexture(address);
+			this.progress?.droppedTextures(this.unmade);
+			this.unmade = 0;
+			if (this.running) this.progress?.loadEnded(this.running);
+		}
 		this.groups.endLoad(this.group, this.scene);
 	}
 }
@@ -160,8 +218,15 @@ export class ResidencyGroups {
 	private loading = 0;
 	/** The calls that wait for the loader's code, which may load textures of any group. */
 	private waitingCalls = 0;
-	/** True while the setup runs, when the first view's progress takes new loads. */
+	/** True while the setup runs, when a later group's load needs no turn. */
 	private setupRunning = false;
+	/**
+	 * True from the setup's start until the start's textures are resident, while the first view's
+	 * progress takes new loads: the page's start waits for each of them.
+	 */
+	private firstViewOpen = false;
+	/** @internal True while the full chains of reduced first maps wait for the first frame. */
+	fullChainsHeld = false;
 	/** True in hold mode, where a load after the setup is not gated. */
 	holdsFrames = false;
 	/** The later groups' loads that wait for an earlier group to go quiet before they read files. */
@@ -224,10 +289,10 @@ export class ResidencyGroups {
 	}
 
 	/**
-	 * Starts a load of the group that `name` names, from its call. Throws E1226 for a name that
-	 * `id` refuses.
+	 * Starts a load of the group that `name` names, from its call, of the file at `address`. Throws
+	 * E1226 for a name that `id` refuses.
 	 */
-	begin(name: unknown, call: string, priority?: number): TextureLoad {
+	begin(name: unknown, call: string, priority?: number, address = ''): TextureLoad {
 		// The loader's priority reaches the core after the texture is made, so it is checked here,
 		// before the load reads a file, and in every build. The options carry the same check.
 		if (
@@ -241,10 +306,19 @@ export class ResidencyGroups {
 		const id = this.id(name, call);
 		this.running[id] = (this.running[id] ?? 0) + 1;
 		this.loading |= 1 << id;
-		// The first view's progress takes the setup's loads, and later groups' progress takes loads
-		// at any time, since their textures arrive after the first frame.
-		const progress = id === 0 && !this.setupRunning ? undefined : this.progressOf(id);
-		return new TextureLoad(this, id, this.nameOf(id), progress, this.scene, call, priority);
+		// The first view's progress takes the loads that the start waits for, and later groups'
+		// progress takes loads at any time, since their textures arrive after the first frame.
+		const progress = id === 0 && !this.firstViewOpen ? undefined : this.progressOf(id);
+		return new TextureLoad(
+			this,
+			id,
+			this.nameOf(id),
+			progress,
+			this.scene,
+			call,
+			priority,
+			address,
+		);
 	}
 
 	/** @internal Ends one load of group `id`, of scene `scene`. */
@@ -259,12 +333,11 @@ export class ResidencyGroups {
 	/**
 	 * The promise that a later group's load waits for before it reads its files, so a later
 	 * group's data does not arrive in engine memory while an earlier group still loads or
-	 * uploads. It resolves at once during the setup, in hold mode, and for the first view, since a
-	 * gate there would wait for frames that the setup does not run.
+	 * uploads. It is undefined where the load need not wait: during the setup, in hold mode, and
+	 * for the first view, since a gate there would wait for frames that the setup does not run.
 	 */
-	waitForTurn(id: number): Promise<void> {
-		if (id === 0 || this.setupRunning || this.holdsFrames || this.earlierIdle(id))
-			return Promise.resolve();
+	turnWait(id: number): Promise<void> | undefined {
+		if (id === 0 || this.setupRunning || this.holdsFrames || this.earlierIdle(id)) return undefined;
 		return new Promise<void>((resolve, reject) => this.turns.push({ id, resolve, reject }));
 	}
 
@@ -324,6 +397,7 @@ export class ResidencyGroups {
 				() => {
 					this.uploading |= 1 << id;
 				},
+				() => this.fullChainsHeld,
 			);
 			progress.begin();
 			this.progress[id] = progress;
@@ -346,16 +420,25 @@ export class ResidencyGroups {
 	beginSetup(): void {
 		this.abandon();
 		this.setupRunning = true;
+		this.firstViewOpen = true;
 		this.progressOf(0);
 	}
 
 	/**
-	 * Ends the setup: the first view's progress takes no new load, after one last report. Every load
-	 * that it took still counts to its end, and later groups still take new loads.
+	 * Ends the setup, after one last report of the first view's progress. Every load that it took
+	 * still counts to its end, and it takes new loads until the start's textures are resident.
 	 */
 	endSetup(): void {
 		this.setupRunning = false;
 		this.progress[0]?.end();
+	}
+
+	/**
+	 * Closes the first view's progress to new loads once the start's textures are resident: a load
+	 * of the first view during play counts in no start.
+	 */
+	closeFirstView(): void {
+		this.firstViewOpen = false;
 	}
 
 	/**
@@ -375,6 +458,7 @@ export class ResidencyGroups {
 		this.loading = 0;
 		this.waitingCalls = 0;
 		this.setupRunning = false;
+		this.firstViewOpen = false;
 		for (const turn of this.turns) turn.resolve();
 		this.turns.length = 0;
 		this.scene++;

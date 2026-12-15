@@ -1141,6 +1141,11 @@ export class WebGPUBackend {
 		return this.builds > 0;
 	}
 
+	/** The pipelines that build now, parked ones included, as `building` last found them. */
+	get pendingBuilds(): number {
+		return this.builds;
+	}
+
 	/**
 	 * Builds each pipeline of a custom material whose shader a hot update replaced again, in the
 	 * background. The old pipeline draws until the new one is built, so no frame loses the

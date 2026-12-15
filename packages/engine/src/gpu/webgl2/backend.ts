@@ -904,6 +904,11 @@ export class WebGL2Backend {
 		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
 	}
 
+	/** The programs that compile now, parked ones included, as `building` last found them. */
+	get pendingBuilds(): number {
+		return this.compiling.length + this.parked.size + this.swapping.size;
+	}
+
 	/**
 	 * Compiles each program of a custom material whose shader a hot update replaced again, in the
 	 * background where the context can, and swaps each in once it has linked. The old program
