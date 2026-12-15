@@ -180,7 +180,7 @@ public:
 		const std::shared_ptr<EventLoop>& loop, const LabelBindCommand& command);
 	void FlushPendingLabelBindings();
 	void ClearPendingLabelBindings();
-	void DropPendingLabelBindingsExcept(uint32_t view_token);
+	uint32_t DropPendingLabelBindingsForCurrent();
 	void NotifyLabelBindingOnMain(const LabelBindCommand& command);
 	void FlushPendingLabelFrame(uint32_t view_token);
 	void ClearPendingLabelFrames();
