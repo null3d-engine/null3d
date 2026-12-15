@@ -22,6 +22,7 @@
 
 namespace {
 
+#ifdef NULL3D_LABEL_TIMING
 std::atomic<bool> g_label_frame_timing_enabled{false};
 std::atomic<uint64_t> g_label_frame_timing_count{0};
 std::atomic<int64_t> g_label_frame_timing_copy_total_ns{0};
@@ -34,6 +35,7 @@ int64_t ElapsedNanos(
 	std::chrono::steady_clock::time_point end) {
 	return std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
 }
+#endif
 
 struct AndroidHost {
 	null3d::host::AndroidPlatform platform;
@@ -162,10 +164,14 @@ void PostUiMessageOnJava(
 void PostLabelFrameOnJava(
 	const std::shared_ptr<UiBridge>& bridge, null3d::host::LabelFrame frame) {
 	if (frame.bytes.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) return;
+#ifdef NULL3D_LABEL_TIMING
 	const bool timed = g_label_frame_timing_enabled.load(std::memory_order_relaxed);
+#endif
 	WithJavaEnv(bridge, [&](JNIEnv* env) {
+#ifdef NULL3D_LABEL_TIMING
 		const auto copy_start = timed ? std::chrono::steady_clock::now()
 			: std::chrono::steady_clock::time_point{};
+#endif
 		const jsize length = static_cast<jsize>(frame.bytes.size());
 		jbyteArray bytes = env->NewByteArray(length);
 		if (bytes == nullptr) return false;
@@ -173,12 +179,15 @@ void PostLabelFrameOnJava(
 			env->SetByteArrayRegion(
 				bytes, 0, length, reinterpret_cast<const jbyte*>(frame.bytes.data()));
 		}
+#ifdef NULL3D_LABEL_TIMING
 		const auto call_start = timed ? std::chrono::steady_clock::now()
 			: std::chrono::steady_clock::time_point{};
+#endif
 		env->CallVoidMethod(
 			bridge->bridge, bridge->on_label_frame,
 			static_cast<jint>(frame.view_token), static_cast<jint>(frame.binding_epoch),
 			static_cast<jint>(frame.presented_frame), bytes);
+#ifdef NULL3D_LABEL_TIMING
 		if (timed) {
 			const auto call_end = std::chrono::steady_clock::now();
 			const int64_t copy_ns = ElapsedNanos(copy_start, call_start);
@@ -195,6 +204,7 @@ void PostLabelFrameOnJava(
 			g_label_frame_timing_call_total_ns.fetch_add(call_ns, std::memory_order_relaxed);
 			g_label_frame_timing_count.fetch_add(1, std::memory_order_release);
 		}
+#endif
 		env->DeleteLocalRef(bytes);
 		return true;
 	});
@@ -1002,6 +1012,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeEmitLabelBinding(
 	return host->platform.ReceiveLabelBindCommand(command) ? JNI_TRUE : JNI_FALSE;
 }
 
+#ifdef NULL3D_LABEL_TIMING
 extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeSetLabelFrameTiming(
 	JNIEnv*, jclass, jboolean enabled) {
@@ -1032,6 +1043,24 @@ Java_dev_null3d_nativehost_NativeHost_nativeLabelFrameTiming(
 	env->SetLongArrayRegion(result, 0, 5, values);
 	return result;
 }
+#else
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetLabelFrameTiming(
+	JNIEnv*, jclass, jboolean) {}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeResetLabelFrameTiming(JNIEnv*, jclass) {}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeLabelFrameTiming(
+	JNIEnv* env, jclass) {
+	jlong values[5] = {0, 0, 0, 0, 0};
+	jlongArray result = env->NewLongArray(5);
+	if (result == nullptr) return nullptr;
+	env->SetLongArrayRegion(result, 0, 5, values);
+	return result;
+}
+#endif
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeStartSketch(

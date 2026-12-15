@@ -42,6 +42,29 @@
 		clockCallMs = (end - start) / calls;
 		globalThis.__labelBenchClockSink = sum;
 	}
+	const sampleBuffer = new Float64Array(8192);
+	let sampleCount = 0;
+
+	function resetSamples() {
+		sampleCount = 0;
+	}
+
+	function recordSampleMs(ms) {
+		if (sampleCount < sampleBuffer.length) sampleBuffer[sampleCount++] = ms * 1000;
+	}
+
+	function sampleSpread() {
+		const count = sampleCount;
+		if (count === 0) return { minUs: 0, p50Us: 0, p95Us: 0, maxUs: 0 };
+		const sorted = sampleBuffer.slice(0, count);
+		sorted.sort();
+		return {
+			minUs: sorted[0],
+			p50Us: sorted[Math.floor(count / 2)],
+			p95Us: sorted[Math.min(count - 1, Math.floor(count * 0.95))],
+			maxUs: sorted[count - 1],
+		};
+	}
 
 	const presenter = new kit.NativeLabelPresenter({
 		slots,
@@ -229,6 +252,10 @@
 		});
 	}
 
+	function unchangedQuiet(iterations) {
+		for (let i = 0; i < iterations; i++) presenter.update();
+	}
+
 	function unchanged(iterations) {
 		const presenterBefore = presenter.stats();
 		const hostBefore = host.ui.stats();
@@ -253,8 +280,8 @@
 	function presenterNoop(iterations) {
 		sinkMode = 'noop';
 		const sentBefore = sentCount;
+		resetSamples();
 		let totalMs = 0;
-		let maxMs = 0;
 		for (let i = 0; i < iterations; i++) {
 			const frame = nextFrame();
 			writeFrame(frame, currentCount, currentAll3D, seq++);
@@ -263,8 +290,9 @@
 			const end = now();
 			const delta = end - start;
 			totalMs += delta;
-			if (delta > maxMs) maxMs = delta;
+			recordSampleMs(delta);
 		}
+		const spread = sampleSpread();
 		const sentDelta = sentCount - sentBefore;
 		sinkMode = 'service';
 		log({
@@ -274,7 +302,10 @@
 			iterations,
 			totalMs,
 			perUpdateUs: (totalMs * 1000) / iterations,
-			maxUpdateUs: maxMs * 1000,
+			minUpdateUs: spread.minUs,
+			p50UpdateUs: spread.p50Us,
+			p95UpdateUs: spread.p95Us,
+			maxUpdateUs: spread.maxUs,
 			sentDelta,
 			snapshotBytes: presenter.bindingCount > 0 ? 32 + presenter.bindingCount * 64 : 0,
 			bindingCount: presenter.bindingCount,
@@ -283,16 +314,28 @@
 
 	function validateBatch(iterations) {
 		if (!hostSendBuffer) throw new Error('no snapshot buffer for validation');
-		const start = now();
-		for (let i = 0; i < iterations; i++) kit.validateLabelSnapshot(hostSendBuffer);
-		const end = now();
+		resetSamples();
+		let totalMs = 0;
+		for (let i = 0; i < iterations; i++) {
+			const start = now();
+			kit.validateLabelSnapshot(hostSendBuffer);
+			const end = now();
+			const delta = end - start;
+			totalMs += delta;
+			recordSampleMs(delta);
+		}
+		const spread = sampleSpread();
 		log({
 			kind: 'js',
 			count: currentCount,
 			phase: 'validate',
 			iterations,
-			totalMs: end - start,
-			perCallUs: ((end - start) * 1000) / iterations,
+			totalMs,
+			perCallUs: (totalMs * 1000) / iterations,
+			minCallUs: spread.minUs,
+			p50CallUs: spread.p50Us,
+			p95CallUs: spread.p95Us,
+			maxCallUs: spread.maxUs,
 			bytes: hostSendBuffer.byteLength,
 		});
 	}
@@ -300,27 +343,39 @@
 	function hostSendBatch(iterations) {
 		if (!hostSendBuffer) throw new Error('no snapshot buffer for host send');
 		const before = host.ui.stats();
-		const start = now();
-		for (let i = 0; i < iterations; i++) host.ui.sendLabelFrame(hostSendBuffer);
-		const end = now();
+		resetSamples();
+		let totalMs = 0;
+		for (let i = 0; i < iterations; i++) {
+			const start = now();
+			host.ui.sendLabelFrame(hostSendBuffer);
+			const end = now();
+			const delta = end - start;
+			totalMs += delta;
+			recordSampleMs(delta);
+		}
+		const spread = sampleSpread();
 		const after = host.ui.stats();
 		log({
 			kind: 'js',
 			count: currentCount,
 			phase: 'hostSend',
 			iterations,
-			totalMs: end - start,
-			perCallUs: ((end - start) * 1000) / iterations,
+			totalMs,
+			perCallUs: (totalMs * 1000) / iterations,
+			minCallUs: spread.minUs,
+			p50CallUs: spread.p50Us,
+			p95CallUs: spread.p95Us,
+			maxCallUs: spread.maxUs,
 			droppedDelta: after.labelSnapshotsDropped - before.labelSnapshotsDropped,
 			bytes: hostSendBuffer.byteLength,
 		});
 	}
 
 	function frameRunStart() {
+		resetSamples();
 		frameRun = {
 			frames: 0,
 			totalMs: 0,
-			maxMs: 0,
 			startSent: presenter.stats().labelSnapshotsSent,
 		};
 	}
@@ -337,12 +392,13 @@
 		const delta = end - start;
 		frameRun.frames++;
 		frameRun.totalMs += delta;
-		if (delta > frameRun.maxMs) frameRun.maxMs = delta;
+		recordSampleMs(delta);
 	}
 
 	function logFrameRun(phase) {
 		if (!frameRun) throw new Error('a frame run has not started');
 		const frames = frameRun.frames;
+		const spread = sampleSpread();
 		const after = presenter.stats();
 		log({
 			kind: 'js',
@@ -351,7 +407,10 @@
 			frames,
 			totalMs: frameRun.totalMs,
 			perFrameUs: frames > 0 ? (frameRun.totalMs * 1000) / frames : 0,
-			maxFrameUs: frameRun.maxMs * 1000,
+			minFrameUs: spread.minUs,
+			p50FrameUs: spread.p50Us,
+			p95FrameUs: spread.p95Us,
+			maxFrameUs: spread.maxUs,
 			sentDelta: after.labelSnapshotsSent - frameRun.startSent,
 			bindingCount: presenter.bindingCount,
 		});
@@ -362,8 +421,8 @@
 		sinkMode = 'service';
 		const presenterBefore = presenter.stats();
 		const hostBefore = host.ui.stats();
+		resetSamples();
 		let totalMs = 0;
-		let maxMs = 0;
 		for (let i = 0; i < frames; i++) {
 			const frame = nextFrame();
 			writeFrame(frame, currentCount, all3D === undefined ? currentAll3D : all3D === true, seq++);
@@ -373,8 +432,9 @@
 			if (!sent) throw new Error('the presenter sent no snapshot for coalescing');
 			const delta = end - start;
 			totalMs += delta;
-			if (delta > maxMs) maxMs = delta;
+			recordSampleMs(delta);
 		}
+		const spread = sampleSpread();
 		const presenterAfter = presenter.stats();
 		const hostAfter = host.ui.stats();
 		log({
@@ -384,7 +444,10 @@
 			frames,
 			totalMs,
 			perFrameUs: (totalMs * 1000) / frames,
-			maxFrameUs: maxMs * 1000,
+			minFrameUs: spread.minUs,
+			p50FrameUs: spread.p50Us,
+			p95FrameUs: spread.p95Us,
+			maxFrameUs: spread.maxUs,
 			sentDelta: presenterAfter.labelSnapshotsSent - presenterBefore.labelSnapshotsSent,
 			droppedDelta: hostAfter.labelSnapshotsDropped - hostBefore.labelSnapshotsDropped,
 		});
@@ -424,6 +487,7 @@
 		logBinding,
 		requestTemplate,
 		unchanged,
+		unchangedQuiet,
 		presenterNoop,
 		validateBatch,
 		hostSendBatch,

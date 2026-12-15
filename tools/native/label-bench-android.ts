@@ -148,7 +148,7 @@ for (;;) {
 					scene:
 						'900 x 800 px Null3dSceneView on the device density (CSS size and ratio in view); the synthetic control buffer has capacity for 1024 screen and 1024 3D labels.',
 					presenter:
-						'NativeLabelPresenter.update over changed synthetic frames with a no-op sink; per-update timing includes one host.now() call per sample (clock call overhead is logged in view.clockCallUs). 0-binding snapshots are 32-byte headers crafted for the host/JNI/Android stages because the presenter sends no empty frame.',
+						'NativeLabelPresenter.update over changed synthetic frames with a no-op sink. Each timed sample is bracketed by two host.now() calls; the elapsed interval includes the closing clock call, and view.clockCallUs records the measured cost of one host.now() call. 0-binding snapshots are 32-byte headers crafted for the host/JNI/Android stages because the presenter sends no empty frame.',
 					changed:
 						'Presenter service path per frame: read/encode, validateLabelSnapshot, and __null3dHost.ui.sendLabelFrame; five changed frames are delivered one per turn with JNI timing.',
 					validate: 'validateLabelSnapshot on the captured snapshot buffer.',
@@ -157,17 +157,17 @@ for (;;) {
 					jniCopy:
 						'NewByteArray + SetByteArrayRegion in PostLabelFrameOnJava; jniCall is CallVoidMethod into Null3dSceneView.onLabelFrame.',
 					androidParse:
-						'LabelSnapshot.Reader.parse into reused arrays on presenter-generated template bytes.',
+						'LabelSnapshot.Reader.parse into reused arrays on presenter-generated template bytes. Timing runs with allocation counting stopped; allocation counts come from a separate pass bracketed by Debug.startAllocCounting/stopAllocCounting.',
 					androidApply:
-						'Null3dSceneView.applyParsedLabelSnapshot through the live app package bridge with a reused Reader and preallocated matrices and sort buffers; records are rotated among same-kind records before each apply. No reflection or method handles are called per frame.',
+						'Null3dSceneView.applyParsedLabelSnapshot through the live app package bridge with a reused Reader and preallocated matrices and sort buffers; records are rotated among same-kind records before each apply. No reflection or method handles are called per frame. Timing runs with allocation counting stopped; allocation counts come from a separate pass bracketed by Debug.startAllocCounting/stopAllocCounting.',
 					unchanged:
-						'presenter.update() on the same presented frame; sentDelta, droppedDelta and JNI deliveries must stay 0. threadAllocDelta is Debug.getThreadAllocCount on the UI thread; PSS, native heap and ART GC count are also recorded.',
+						'presenter.update() on the same presented frame; sentDelta, droppedDelta and JNI deliveries must stay 0. Timing runs with allocation counting stopped; a separate quiet pass with Debug.startAllocCounting/stopAllocCounting measures UI-thread allocations. pssBeforeKb/pssAfterKb come from Debug.getPss(); rssBeforeKb/rssAfterKb come from VmRSS in /proc/self/status; native heap and ART GC count are recorded.',
 					coalesce:
 						'32 changed frames sent in one JS turn through the presenter service path; the host pending queue drops 31 and delivers 1 through JNI. Java coalescing calls onLabelFrame 8 times on the UI thread before the Choreographer apply.',
 					depthOrder:
 						'1024 3D labels across changed depths; layoutChanges comes from a global layout listener, and allVisible, uniqueRanks and ranksChanged come from the views after the frames.',
 					limits: [
-						'The allocation counter is calibrated on the UI thread and reports Java heap allocations only; the ART runtime counters are process-wide.',
+						'The allocation counter is calibrated on the UI thread and reports Java heap allocations only; the ART runtime counters are process-wide. Allocation tracking is turned on only around the separate allocation passes, never during timing.',
 						'Java UI-thread parse and apply report zero allocations per frame. The JNI frame copy in PostLabelFrameOnJava still creates one byte[] per changed frame; this is the on-change snapshot copy and is absent on unchanged frames.',
 						'JSC does not expose a JS heap allocation counter through the host API. The unchanged path is checked through zero sends, zero JNI deliveries, zero Java UI-thread allocations, stable timing, PSS and native heap; JSC allocation itself is not counted.',
 					],
