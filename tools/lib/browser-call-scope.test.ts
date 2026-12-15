@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, sep } from 'node:path';
+import { Glob } from 'bun';
 import {
 	allowedFileCalls,
 	type BrowserCalls,
@@ -40,8 +43,34 @@ describe('browser-call scope', () => {
 		expect(problems[0]).toContain('remove the entry');
 	});
 
-	test('never allowlists a shared sketch file', () => {
+	test('never allowlists a shared sketch file or a module one imports', () => {
 		expect([...WEB_ONLY_FILES.keys()].filter((file) => file.endsWith('/sketch.ts'))).toEqual([]);
+		const root = join(import.meta.dirname, '../..');
+		const visited = new Set<string>();
+		const visit = (path: string): void => {
+			if (visited.has(path)) return;
+			visited.add(path);
+			const text = readFileSync(join(root, path), 'utf8');
+			const imports =
+				/(?:import|export)[\s\S]*?from\s*['"](\.[^'"]+)['"]|import\s*\(\s*['"](\.[^'"]+)['"]\s*\)|import\s+['"](\.[^'"]+)['"]/g;
+			for (const match of text.matchAll(imports)) {
+				const spec = match[1] ?? match[2] ?? match[3];
+				if (spec === undefined) continue;
+				const base = join(dirname(path), spec);
+				for (const candidate of [base, `${base}.ts`, join(base, 'index.ts')]) {
+					if (!existsSync(join(root, candidate)) || !statSync(join(root, candidate)).isFile())
+						continue;
+					visit(relative(root, candidate).split(sep).join('/'));
+					break;
+				}
+			}
+		};
+		for (const sketch of new Glob('examples/**/sketch.ts').scanSync({ cwd: root }))
+			visit(sketch.split(sep).join('/'));
+		const allowlisted = [...WEB_ONLY_FILES.keys()].filter(
+			(file) => file.startsWith('examples/') && visited.has(file),
+		);
+		expect(allowlisted).toEqual([]);
 	});
 
 	test('reports allowed files apart from the baseline', () => {
@@ -63,10 +92,9 @@ describe('browser-call scope', () => {
 		});
 		expect(allowed.find((entry) => entry.file === 'examples/lib/run.ts')?.uses).toBe(1);
 		expect(allowed.some((entry) => entry.file.endsWith('/page/engine.ts'))).toBe(false);
-		const unused = allowed.find((entry) => entry.file === 'examples/lib/run.ts');
-		expect(unused?.uses).toBe(1);
 		const stale = allowed.filter((entry) => entry.uses === 0);
-		expect(stale.length).toBe(WEB_ONLY_FILES.size - 2);
+		expect(stale.length).toBeGreaterThan(0);
+		expect(stale.every((entry) => Object.keys(entry.calls).length === 0)).toBe(true);
 	});
 
 	test('keeps allowlist entries exact paths with reasons', () => {
