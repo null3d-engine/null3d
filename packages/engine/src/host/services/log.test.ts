@@ -1,16 +1,21 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { setLogSink } from '../log-sink.ts';
 import { logDebug, logError, logInfo, logWarn } from './log.ts';
 
-const spies = [
-	spyOn(console, 'warn').mockImplementation(() => {}),
-	spyOn(console, 'error').mockImplementation(() => {}),
-	spyOn(console, 'info').mockImplementation(() => {}),
-	spyOn(console, 'debug').mockImplementation(() => {}),
-];
+let spies: ReturnType<typeof spyOn>[] = [];
+
+beforeEach(() => {
+	spies = [
+		spyOn(console, 'warn').mockImplementation(() => {}),
+		spyOn(console, 'error').mockImplementation(() => {}),
+		spyOn(console, 'info').mockImplementation(() => {}),
+		spyOn(console, 'debug').mockImplementation(() => {}),
+	];
+});
 
 afterEach(() => {
-	for (const spy of spies) spy.mockClear();
+	for (const spy of spies) spy.mockRestore();
+	spies = [];
 });
 
 describe('log host service helpers', () => {

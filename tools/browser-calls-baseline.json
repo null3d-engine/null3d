@@ -149,14 +149,6 @@
 	"packages/engine/src/page/display.ts": {
 		"requestAnimationFrame": 2
 	},
-	"packages/engine/src/page/early-core.ts": {
-		"crossOriginIsolated": 1,
-		"fetch": 1,
-		"import.meta.url": 2,
-		"location": 1,
-		"URL": 2,
-		"URLSearchParams": 1
-	},
 	"packages/engine/src/page/engine.ts": {
 		"AbortController": 1,
 		"addEventListener": 4,
