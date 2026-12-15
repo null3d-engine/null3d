@@ -175,9 +175,11 @@ public:
 		uint32_t view_token, const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();
 	void ClearPendingUiMessages();
-	bool EnqueueLabelBinding(const LabelBindCommand& command);
+	bool EnqueueLabelBinding(
+		const std::shared_ptr<EventLoop>& loop, const LabelBindCommand& command);
 	void FlushPendingLabelBindings();
 	void ClearPendingLabelBindings();
+	void NotifyLabelBindingOnMain(const LabelBindCommand& command);
 	void FlushPendingLabelFrame(uint32_t view_token);
 	void ClearPendingLabelFrames();
 	void NotifyUiMessageObservers(const std::string& name, const std::string& json);

@@ -192,6 +192,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private final Set<String> loggedErrors = new HashSet<>();
     private final Map<Integer, ActiveLabelBinding> bindingsByHandle = new HashMap<>();
     private final Map<String, ActiveLabelBinding> bindingsById = new HashMap<>();
+    private final IdentityHashMap<View, ActiveLabelBinding> bindingsByView =
+            new IdentityHashMap<>();
     private final Map<Integer, LabelSnapshot.Record> recordsByHandle = new HashMap<>();
     private final Object labelFrameLock = new Object();
 
@@ -261,9 +263,12 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (host == target) return;
         if (host != null) unbindHost();
         host = target;
-        if (target != null) lastHost = target;
+        if (target == null) {
+            uiDetached = true;
+            return;
+        }
+        lastHost = target;
         uiDetached = !isAttachedToWindow();
-        if (target == null) return;
         target.setUiBridge(this);
         sceneView.bindHost(target);
         runPendingStartIfReady();
@@ -330,7 +335,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             callback.onError("stop the sketch before starting another");
             return;
         }
-        if (!isAttachedToWindow() || host == null) {
+        if (!isAttachedToWindow() || host == null || getWidth() <= 0 || getHeight() <= 0) {
             pendingStartOptions = chosen;
             pendingStartCallback = callback;
             return;
@@ -405,7 +410,13 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     }
 
     private void runPendingStartIfReady() {
-        if (pendingStartCallback == null || host == null || !isAttachedToWindow()) return;
+        if (pendingStartCallback == null
+                || host == null
+                || !isAttachedToWindow()
+                || getWidth() <= 0
+                || getHeight() <= 0) {
+            return;
+        }
         final StartOptions options = pendingStartOptions;
         final StartCallback callback = pendingStartCallback;
         pendingStartOptions = null;
@@ -538,6 +549,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (current == null || uiDetached || !isAttachedToWindow() || sketchStopped) {
             throw new IllegalStateException("the scene view is not attached to a running sketch");
         }
+        final ActiveLabelBinding oldViewBinding = bindingsByView.get(view);
+        if (oldViewBinding != null && !oldViewBinding.id.equals(id)) {
+            unbindLabel(oldViewBinding.handle);
+        }
         final ActiveLabelBinding replacing = bindingsById.get(id);
         if (replacing == null && bindingsByHandle.size() >= MAX_LABEL_BINDINGS) {
             logOnce(
@@ -552,6 +567,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (replacing != null) {
             if (bindingsById.get(id) == replacing) bindingsById.remove(id);
             bindingsByHandle.remove(replacing.handle);
+            final View oldView = replacing.view();
+            if (oldView != null && bindingsByView.get(oldView) == replacing) {
+                bindingsByView.remove(oldView);
+            }
             replacing.detach();
         }
         bindingEpoch++;
@@ -560,6 +579,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                 handle, id, bindingEpoch, ++bindingOrder, view, options != null && options.touchable);
         bindingsByHandle.put(handle, binding);
         bindingsById.put(id, binding);
+        bindingsByView.put(view, binding);
         labelLayer.addLabel(view, existingParams, binding);
         binding.hide();
         boolean accepted;
@@ -572,6 +592,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (!accepted) {
             bindingsByHandle.remove(handle);
             if (bindingsById.get(id) == binding) bindingsById.remove(id);
+            if (bindingsByView.get(view) == binding) bindingsByView.remove(view);
             binding.detach();
             logOnce(
                     "label:bind:" + id,
@@ -585,6 +606,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         final ActiveLabelBinding binding = bindingsByHandle.remove(handle);
         if (binding == null) return;
         if (bindingsById.get(binding.id) == binding) bindingsById.remove(binding.id);
+        final View view = binding.view();
+        if (view != null && bindingsByView.get(view) == binding) bindingsByView.remove(view);
         binding.detach();
         bindingEpoch++;
         final NativeHost current = host;
@@ -612,6 +635,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             final List<ActiveLabelBinding> all = new ArrayList<>(bindingsByHandle.values());
             bindingsByHandle.clear();
             bindingsById.clear();
+            bindingsByView.clear();
             for (ActiveLabelBinding binding : all) binding.detach();
             bindingEpoch++;
             if (notifyJs && current != null && token > 0) {
@@ -633,6 +657,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             final List<ActiveLabelBinding> all = new ArrayList<>(bindingsByHandle.values());
             bindingsByHandle.clear();
             bindingsById.clear();
+            bindingsByView.clear();
             for (ActiveLabelBinding binding : all) binding.detach();
             bindingEpoch++;
         }
@@ -734,7 +759,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     public void clearLabels(int viewToken) {
         final long generation = uiGeneration;
         main.post(() -> {
-            if (generation != uiGeneration) return;
+            if (generation != uiGeneration) {
+                recordLabelStaleDropped(1);
+                return;
+            }
             if (viewToken == viewToken() || viewToken == 0) clearLabelsLocally();
         });
     }
@@ -807,6 +835,12 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
 
     FrameLayout overlayLayer() {
         return overlayLayer;
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        runPendingStartIfReady();
     }
 
     @Override
@@ -892,7 +926,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         final byte[] bytes;
         final long generation;
         synchronized (labelFrameLock) {
-            if (!labelApplyScheduled || pendingLabelBytes == null) return;
+            if (!labelApplyScheduled || pendingLabelBytes == null) {
+                recordLabelStaleDropped(1);
+                return;
+            }
             token = pendingLabelViewToken;
             epoch = pendingLabelBindingEpoch;
             frame = pendingLabelPresentedFrame;

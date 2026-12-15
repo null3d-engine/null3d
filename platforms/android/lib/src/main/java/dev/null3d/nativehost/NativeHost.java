@@ -42,6 +42,7 @@ public final class NativeHost implements AutoCloseable {
     private final float devicePixelRatioOverride;
     private final float initialDevicePixelRatio;
     private long handle;
+    private int activeViewToken;
 
     public NativeHost(AssetManager assets) {
         this(assets, 0f);
@@ -304,7 +305,7 @@ public final class NativeHost implements AutoCloseable {
 
     /** Sends one validated UI message from native code to the sketch's UI bridge. */
     public synchronized void sendUiMessage(String name, String json) {
-        sendUiMessage(0, name, json);
+        sendUiMessage(activeViewToken, name, json);
     }
 
     /** Sends one UI message tagged with the view token that queued it. */
@@ -415,6 +416,7 @@ public final class NativeHost implements AutoCloseable {
             boolean visible,
             boolean focused) {
         requireOpen();
+        activeViewToken = viewToken > 0 ? viewToken : 0;
         nativeSetViewMetrics(
                 handle,
                 viewToken,

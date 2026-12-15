@@ -81,15 +81,15 @@ describe('createNativePageEngine', () => {
 		GLOBALS.__null3dHost = hooks;
 		const canvas = new NativeCanvas(() => hooks);
 		const posted: [string, unknown][] = [];
-		let stopEngine: (() => void) | undefined;
+		const stopHandlers = new Set<() => void>();
 		const engine = {
 			postToSketch(name: string, data?: unknown) {
 				posted.push([name, data]);
 			},
 			onStop(handler: () => void) {
-				stopEngine = handler;
+				stopHandlers.add(handler);
 				return () => {
-					stopEngine = undefined;
+					stopHandlers.delete(handler);
 				};
 			},
 		} as unknown as Engine;
@@ -127,7 +127,7 @@ describe('createNativePageEngine', () => {
 		for (const handler of uiHandlers) handler('after', '5');
 		expect(posted.at(-1)).toEqual(['after', 5]);
 		// Stopping the engine stops the sketch tap and drops later native messages.
-		stopEngine?.();
+		for (const handler of [...stopHandlers]) handler();
 		router.deliver('after-stop', { n: 7 });
 		for (const handler of uiHandlers) handler('native-after-stop', '8');
 		expect(sent).toEqual([['early', '{"n":1}']]);

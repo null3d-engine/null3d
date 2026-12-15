@@ -16,6 +16,8 @@ export const MAX_PRE_READY_MESSAGES = 256;
 /** The sketch side of the message channel that the bridge posts into. */
 export interface SketchMessageTarget {
 	postToSketch(name: string, data?: unknown, transfer?: Transferable[]): void;
+	/** Registers a stop callback so the bridge releases its observers with the engine. */
+	onStop?(handler: () => void): () => void;
 }
 
 /** A source that can register an observer for sketch messages. */
@@ -57,6 +59,7 @@ export class NativeMessageBridge {
 	private stopped = false;
 	private target: SketchMessageTarget | undefined;
 	private unobserve: (() => void) | undefined;
+	private unsubscribeStop: (() => void) | undefined;
 	private unsubscribeUi: (() => void) | undefined;
 	private messageErrors = 0;
 	private messageDroppedPreStart = 0;
@@ -118,6 +121,8 @@ export class NativeMessageBridge {
 		this.stopped = true;
 		this.unobserve?.();
 		this.unobserve = undefined;
+		this.unsubscribeStop?.();
+		this.unsubscribeStop = undefined;
 		this.target = undefined;
 	}
 
@@ -133,7 +138,12 @@ export class NativeMessageBridge {
 	attachEngine(target: SketchMessageTarget, observe?: SketchMessageObserverRegistrar): void {
 		if (this.disposed) throw new Error('the message bridge is disposed.');
 		if (observe !== undefined) this.observe(observe);
+		this.unsubscribeStop?.();
+		this.unsubscribeStop = undefined;
 		this.target = target;
+		if (typeof target.onStop === 'function') {
+			this.unsubscribeStop = target.onStop(() => this.stop());
+		}
 		this.stopped = false;
 		this.flush();
 	}
