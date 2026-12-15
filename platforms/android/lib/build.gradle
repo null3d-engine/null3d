@@ -17,6 +17,9 @@ def jscDir = providers.gradleProperty('null3dJscDir')
 def decodersLib = providers.gradleProperty('null3dDecodersLib')
         .map { file(it) }
         .orElse(file("${repoRoot}/target/native-decoders/build/android-${abi}/libnull3d_decoders.a"))
+def replayLib = providers.gradleProperty('null3dReplayLib')
+        .map { file(it) }
+        .orElse(file("${repoRoot}/target/${rustTarget}/release/libnull3d_replay.a"))
 def dawnLib = providers.gradleProperty('null3dDawnLib')
         .map { file(it) }
         .orElse(file("${repoRoot}/target/native-dawn/android-${abi}/${abi}/libwebgpu_dawn.so"))
@@ -46,6 +49,9 @@ def copyNativeLibraries = tasks.register('copyNativeLibraries', Copy) {
         }
         if (!decodersLib.get().isFile()) {
             throw new GradleException("missing ${decodersLib.get()}; run bun tools/native/build-decoders.ts --android")
+        }
+        if (!replayLib.get().isFile()) {
+            throw new GradleException("missing ${replayLib.get()}; run bun tools/native/build-android-lib.ts --prepare-only")
         }
         if (!dawnLib.get().isFile()) {
             throw new GradleException("missing ${dawnLib.get()}; run bun tools/native/build-android-lib.ts")
@@ -96,6 +102,7 @@ android {
                     "-DNULL3D_NATIVE_LIB=${null3dNativeLib.get().absolutePath}", \
                     "-DNULL3D_JSC_DIR=${jscDir.get().absolutePath}", \
                     "-DNULL3D_DECODERS_LIB=${decodersLib.get().absolutePath}", \
+                    "-DNULL3D_REPLAY_LIB=${replayLib.get().absolutePath}", \
                     "-DNULL3D_DAWN_LIB=${dawnLib.get().absolutePath}", \
                     "-DNULL3D_DAWN_INCLUDE=${dawnInclude.get().absolutePath}", \
                     '-DANDROID_STL=c++_shared'

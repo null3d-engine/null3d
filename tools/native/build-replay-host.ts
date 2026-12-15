@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { run } from '../build-native';
 import { prepareDawn } from '../lib/native-dawn';
+import { buildNativeReplay } from '../lib/native-replay';
 
 const ROOT = join(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-replay-host');
@@ -14,15 +15,7 @@ if (process.platform !== 'darwin') {
 	throw new Error('the replay host test is macOS only for now');
 }
 
-await run([
-	'cargo',
-	'build',
-	'--release',
-	'-p',
-	'null3d-replay',
-	'--target-dir',
-	join(ROOT, 'target'),
-]);
+const replay = await buildNativeReplay();
 const dawn = await prepareDawn('macos');
 mkdirSync(OUT, { recursive: true });
 const binary = join(OUT, 'replay-host');
@@ -47,7 +40,7 @@ const command = [
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
 	join(ROOT, 'tests/native/replay_host.cpp'),
-	join(ROOT, 'target/release/libnull3d_replay.a'),
+	replay.library,
 	dawn.library,
 	`-Wl,-rpath,${dirname(dawn.library)}`,
 	'-framework',

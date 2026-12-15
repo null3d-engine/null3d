@@ -11,6 +11,7 @@ import { checkDecoderParity } from '../../tests/native/decoders.ts';
 import { buildNative, run } from '../build-native';
 import { prepareDawn } from '../lib/native-dawn.ts';
 import { buildNativeDecoders } from '../lib/native-decoders.ts';
+import { buildNativeReplay } from '../lib/native-replay.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-host');
@@ -43,6 +44,7 @@ async function coreCallCount(): Promise<number> {
 const expectedCalls = await coreCallCount();
 const native = await buildNative();
 const decoders = await buildNativeDecoders();
+const replay = await buildNativeReplay();
 const dawn = await prepareDawn('macos');
 mkdirSync(OUT, { recursive: true });
 const binary = join(OUT, 'null3d-host');
@@ -75,6 +77,7 @@ const command = [
 	join(ROOT, 'native/host/structured_clone.cpp'),
 	join(ROOT, 'native/host/worker.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
+	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_js.cpp'),
 	join(ROOT, 'native/host/host.cpp'),
 	join(ROOT, 'native/host/jsc_glue.cpp'),
@@ -82,6 +85,7 @@ const command = [
 	join(ROOT, 'platforms/macos/headless_platform.cpp'),
 	join(ROOT, 'tests/native/host.cpp'),
 	native.path,
+	replay.library,
 	dawn.library,
 	`-Wl,-rpath,${dirname(native.path)}`,
 	'-framework',

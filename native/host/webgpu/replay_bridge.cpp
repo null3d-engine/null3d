@@ -124,6 +124,24 @@ bool FormatBlockInfo(
 	return false;
 }
 
+uint64_t TextureBytesOf(
+	uint32_t format_code, WGPUTextureFormat resolved, uint32_t width, uint32_t height,
+	uint32_t layers, uint32_t mips, uint32_t samples, bool volume) {
+	uint32_t block = 1;
+	uint32_t block_bytes = 0;
+	if (!FormatBlockInfo(format_code, resolved, &block, &block_bytes)) return 0;
+	// Depth24Plus has no copyable texels but GPUs store four bytes each.
+	if (block_bytes == 0 && format_code == 5) block_bytes = 4;
+	uint64_t bytes = 0;
+	for (uint32_t level = 0; level < mips; ++level) {
+		const uint32_t across = (std::max(1u, width >> level) + block - 1) / block;
+		const uint32_t down = (std::max(1u, height >> level) + block - 1) / block;
+		const uint32_t deep = volume ? std::max(1u, layers >> level) : layers;
+		bytes += static_cast<uint64_t>(across) * down * deep * block_bytes;
+	}
+	return bytes * std::max(1u, samples);
+}
+
 float FloatAt(const uint32_t* words, uint32_t index) {
 	return std::bit_cast<float>(words[index]);
 }
@@ -700,6 +718,7 @@ void ReplaySession::SetImage(
 int32_t ReplaySession::ReleaseImage(uint32_t id) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
 	images_.erase(id);
+	if (image_release_callback_) image_release_callback_(id);
 	return 0;
 }
 
@@ -711,6 +730,43 @@ void ReplaySession::SetPipelineCallback(PipelineCallback callback) {
 void ReplaySession::SetGeneratorCallback(GeneratorCallback callback) {
 	if (!OnOwnerThread(nullptr)) return;
 	generator_callback_ = std::move(callback);
+}
+
+void ReplaySession::SetImageResolver(ImageResolver resolver) {
+	if (!OnOwnerThread(nullptr)) return;
+	image_resolver_ = std::move(resolver);
+}
+
+void ReplaySession::SetImageReleaseCallback(std::function<void(uint32_t)> callback) {
+	if (!OnOwnerThread(nullptr)) return;
+	image_release_callback_ = std::move(callback);
+}
+
+void ReplaySession::SetLayoutResolver(LayoutResolver resolver) {
+	if (!OnOwnerThread(nullptr)) return;
+	layout_resolver_ = std::move(resolver);
+}
+
+std::shared_ptr<Texture> ReplaySession::FindTexture(uint32_t id) const {
+	if (std::this_thread::get_id() != owner_thread_) return nullptr;
+	auto found = textures_.find(id);
+	return found != textures_.end() ? found->second.texture : nullptr;
+}
+
+std::shared_ptr<Buffer> ReplaySession::FindBuffer(uint32_t id) const {
+	if (std::this_thread::get_id() != owner_thread_) return nullptr;
+	auto found = buffers_.find(id);
+	return found != buffers_.end() ? found->second.buffer : nullptr;
+}
+
+std::shared_ptr<CommandEncoder> ReplaySession::GetEncoder(std::string* error) {
+	if (!OnOwnerThread(error)) return nullptr;
+	if (!device_) {
+		if (error != nullptr) *error = "the replay session has no device";
+		return nullptr;
+	}
+	if (!EnsureEncoder(error)) return nullptr;
+	return encoder_;
 }
 
 void ReplaySession::SetCaptureTarget(std::shared_ptr<Texture> target) {
@@ -895,9 +951,23 @@ bool ReplaySession::CanvasView(
 }
 
 bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
-	(void)error;
 	auto found = textures_.find(id);
 	if (found != textures_.end()) {
+		if (found->second.texture && generator_callback_) {
+			const uint32_t operand = id;
+			std::string callback_error;
+			if (!generator_callback_(60, &operand, 1, &callback_error)) {
+				if (error != nullptr) *error = callback_error;
+				return false;
+			}
+		}
+		WGPUTextureFormat resolved = WGPUTextureFormat_Undefined;
+		FormatFromCode(found->second.format, canvas_format_, &resolved);
+		const uint64_t bytes = TextureBytesOf(
+			found->second.format, resolved, found->second.width, found->second.height,
+			found->second.layers, found->second.mips, found->second.samples,
+			found->second.view_dimension == 3);
+		if (texture_bytes_ >= bytes) texture_bytes_ -= bytes;
 		if (found->second.texture && retired_state_) retired_state_->Retire(found->second.texture);
 		textures_.erase(found);
 	}
@@ -949,6 +1019,10 @@ int32_t ReplaySession::CreateBuffer(uint32_t id, uint32_t size, uint32_t usage) 
 				pending_reads_.begin(), pending_reads_.end(),
 				[&](const PendingRead& read) { return read.buffer == old; }),
 			pending_reads_.end());
+		if (old) {
+			const uint64_t bytes = old->size();
+			if (buffer_bytes_ >= bytes) buffer_bytes_ -= bytes;
+		}
 		buffers_.erase(existing);
 		if (old) old->Destroy();
 	}
@@ -960,6 +1034,7 @@ int32_t ReplaySession::CreateBuffer(uint32_t id, uint32_t size, uint32_t usage) 
 	std::string local_error;
 	auto buffer = device_->CreateBuffer(descriptor, &local_error);
 	if (!buffer) return Fail(local_error);
+	buffer_bytes_ += size;
 	buffers_[id] = BufferEntry{std::move(buffer), usage};
 	return 0;
 }
@@ -992,6 +1067,8 @@ int32_t ReplaySession::DestroyBuffer(uint32_t id) {
 			pending_reads_.begin(), pending_reads_.end(),
 			[&](const PendingRead& read) { return read.buffer == buffer; }),
 		pending_reads_.end());
+	const uint64_t bytes = buffer->size();
+	if (buffer_bytes_ >= bytes) buffer_bytes_ -= bytes;
 	buffers_.erase(found);
 	buffer->Destroy();
 	return 0;
@@ -1015,7 +1092,7 @@ int32_t ReplaySession::CreateTexture(const uint32_t* operands) {
 	if (!ViewDimensionFromCode(view_code, &dimension))
 		return Fail("unknown view dimension " + std::to_string(view_code));
 	std::string local_error;
-	ReleaseTexture(id, &local_error);
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
 	TextureDescriptor descriptor;
 	descriptor.label = "replay texture";
 	descriptor.width = width;
@@ -1050,6 +1127,9 @@ int32_t ReplaySession::CreateTexture(const uint32_t* operands) {
 		target_view = texture->CreateView(view_desc, &local_error);
 		if (!target_view) return Fail(local_error);
 	}
+	texture_bytes_ += TextureBytesOf(
+		format_code, format, width, height, layers, mips, samples,
+		view_code == 3);
 	textures_[id] = TextureEntry{
 		texture, format_code, width, height, layers, usage, samples, mips, view_code};
 	if (binding_view) binding_views_[id] = BindingViewEntry{binding_view, view_code};
@@ -1071,7 +1151,7 @@ int32_t ReplaySession::CreateTextureView(const uint32_t* operands) {
 	const uint32_t mip = operands[2];
 	const uint32_t layer = operands[3];
 	std::string local_error;
-	ReleaseTexture(id, &local_error);
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
 	auto found = textures_.find(texture_id);
 	if (found == textures_.end() || !found->second.texture)
 		return Fail(
@@ -1097,7 +1177,7 @@ int32_t ReplaySession::CreateBindView(const uint32_t* operands) {
 	const uint32_t base_layer = operands[2];
 	const uint32_t layer_count = operands[3];
 	std::string local_error;
-	ReleaseTexture(id, &local_error);
+	if (!ReleaseTexture(id, &local_error)) return Fail(local_error);
 	auto texture = textures_.find(texture_id);
 	if (texture == textures_.end() || !texture->second.texture)
 		return Fail(
@@ -1165,6 +1245,19 @@ bool ReplaySession::MakeBindGroup(
 		return false;
 	}
 	auto layout = layouts_.find(layout_id);
+	if ((layout == layouts_.end() || !layout->second) && layout_resolver_) {
+		std::string resolve_error;
+		if (!layout_resolver_(layout_id, &resolve_error)) {
+			if (error != nullptr) {
+				*error = resolve_error.empty()
+					? "draw list names bind group layout " + std::to_string(layout_id) +
+						", which does not exist"
+					: resolve_error;
+			}
+			return false;
+		}
+		layout = layouts_.find(layout_id);
+	}
 	if (layout == layouts_.end() || !layout->second) {
 		if (error != nullptr) {
 			*error = "draw list names bind group layout " + std::to_string(layout_id) +
@@ -1339,6 +1432,15 @@ int32_t ReplaySession::UploadImage(const uint32_t* operands) {
 		return Fail("draw list names texture " + std::to_string(id) + ", which does not exist");
 	const uint32_t image_id = operands[7];
 	auto image = images_.find(image_id);
+	if (image == images_.end() && image_resolver_) {
+		std::string resolve_error;
+		if (!image_resolver_(image_id, &resolve_error)) {
+			return Fail(resolve_error.empty()
+				? "draw list image " + std::to_string(image_id) + " could not be resolved"
+				: resolve_error);
+		}
+		image = images_.find(image_id);
+	}
 	if (image == images_.end())
 		return Fail("draw list names image " + std::to_string(image_id) + ", which does not exist");
 	const uint32_t width = operands[5];
@@ -1418,7 +1520,10 @@ int32_t ReplaySession::UploadImage(const uint32_t* operands) {
 		texture->second.texture, destination, rows.data(), rows.size(), layout, write_size,
 		&local_error);
 	if (!local_error.empty()) return Fail(local_error);
-	if ((flags & kUploadRelease) != 0) images_.erase(image_id);
+	if ((flags & kUploadRelease) != 0) {
+		images_.erase(image_id);
+		if (image_release_callback_) image_release_callback_(image_id);
+	}
 	return 0;
 }
 

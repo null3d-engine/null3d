@@ -2635,6 +2635,263 @@ async function runHostHookTests() {
 	await runWebGpuTests();
 }
 
+async function runGpuReplayTests(hooks, device) {
+	const replay = hooks.gpuReplay;
+	check(replay !== null && typeof replay === 'object', 'the gpu replay hook is missing');
+	check(replay.abi === 1, 'the gpu replay ABI differs');
+	check(typeof replay.create === 'function', 'gpuReplay.create is not a function');
+	expectThrow(() => replay.create(), TypeError, 'needs a device');
+	expectThrow(() => replay.create({}, null, 'rgba8unorm'), TypeError);
+	expectThrow(
+		() => replay.create(device, null, 'not-a-format'),
+		TypeError,
+		'unknown canvas format',
+	);
+
+	const OP_CREATE_BUFFER = 1;
+	const OP_WRITE_BUFFER = 2;
+	const OP_DESTROY_BUFFER = 3;
+	const OP_CREATE_TEXTURE = 4;
+	const OP_DESTROY_TEXTURE = 5;
+	const OP_CREATE_RENDER_PIPELINE = 7;
+	const OP_CREATE_BIND_GROUP = 9;
+	const OP_UPLOAD_IMAGE = 14;
+	const OP_GENERATE_MIPMAPS = 15;
+	const OP_BEGIN_RENDER_PASS = 16;
+	const OP_SET_PIPELINE = 17;
+	const OP_DRAW = 21;
+	const OP_END_RENDER_PASS = 25;
+	const OP_COPY_BUFFER_TO_BUFFER = 48;
+	const OP_COPY_TEXTURE_TO_BUFFER = 50;
+	const OP_DESTROY_PIPELINE = 52;
+	const OP_READ_BUFFER = 53;
+	const OP_SUBMIT = 63;
+
+	const add = (words, op, operands) => words.push(((operands.length + 1) << 8) | op, ...operands);
+	const waitFor = async (condition, message) => {
+		const deadline = hooks.now() + 5000;
+		while (!condition() && hooks.now() < deadline) {
+			await new Promise((resolve) => hooks.setTimeout(resolve, 5));
+		}
+		check(condition(), message);
+	};
+
+	// A memory copy and a readback through a session with no callbacks.
+	const basic = replay.create(device, null, 'rgba8unorm');
+	basic.setCallbacks({});
+	const memory = new ArrayBuffer(4096);
+	new Uint32Array(memory, 0, 1)[0] = 41;
+	const controlBuffer = new ArrayBuffer(32);
+	const slots = new Int32Array(controlBuffer);
+	const words = [];
+	add(words, OP_CREATE_BUFFER, [1, 4, 0x80 | 0x04 | 0x08]);
+	add(words, OP_WRITE_BUFFER, [1, 0, 0, 4]);
+	add(words, OP_CREATE_BUFFER, [2, 4, 0x08 | 0x01]);
+	add(words, OP_COPY_BUFFER_TO_BUFFER, [1, 0, 2, 0, 4]);
+	add(words, OP_READ_BUFFER, [2, 0, 4, 16, 0]);
+	add(words, OP_SUBMIT, []);
+	basic.execute(Uint32Array.from(words), 0, words.length, memory, controlBuffer, true, false);
+	await waitFor(() => slots[0] === 1, 'the replay readback did not raise its control slot');
+	check(new Uint32Array(memory, 16, 1)[0] === 41, 'the replay copied the wrong buffer bytes');
+	const copied = basic.buffer(2);
+	check(copied !== null && copied.size === 4, 'the replay session buffer lookup differs');
+	check(basic.texture(2) === null, 'a buffer id resolved as a texture');
+	const basicStats = basic.stats();
+	check(
+		basicStats.uploadBytes === 4 &&
+			basicStats.objects === 2 &&
+			basicStats.bufferBytes === 8 &&
+			basicStats.submits === 1,
+		'the replay session stats differ',
+	);
+	basic.resetStats();
+	const resetStats = basic.stats();
+	check(
+		resetStats.uploadBytes === 0 && resetStats.objects === 0 && resetStats.bufferBytes === 8,
+		'resetting replay statistics cleared the live memory or kept the counters',
+	);
+	const destroyed = [];
+	add(destroyed, OP_DESTROY_BUFFER, [1]);
+	add(destroyed, OP_DESTROY_BUFFER, [2]);
+	basic.execute(
+		Uint32Array.from(destroyed),
+		0,
+		destroyed.length,
+		memory,
+		controlBuffer,
+		true,
+		false,
+	);
+	check(basic.buffer(2) === null, 'a destroyed replay buffer still resolves');
+	check(basic.stats().bufferBytes === 0, 'destroying replay buffers did not free their bytes');
+	basic.destroy();
+	expectThrow(() => basic.stats(), Error, 'destroyed');
+
+	// Callbacks for layouts, pipelines, images and generators.
+	const session = replay.create(device, null, 'rgba8unorm');
+	const layout = device.createBindGroupLayout({
+		label: 'replay layout',
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.COMPUTE,
+				buffer: { type: 'storage' },
+			},
+		],
+	});
+	const module = device.createShaderModule({
+		label: 'replay shader',
+		code: `
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}`,
+	});
+	const pipeline = device.createRenderPipeline({
+		label: 'replay pipeline',
+		layout: 'auto',
+		vertex: { module, entryPoint: 'vs_main' },
+		fragment: { module, entryPoint: 'fs_main', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const seen = {
+		layouts: [],
+		pipelines: [],
+		generators: [],
+		images: [],
+		releasedImages: [],
+	};
+	session.setCallbacks({
+		layoutResolver(id) {
+			seen.layouts.push(id);
+			if (id !== 7) return `unknown layout ${id}`;
+			session.registerLayout(id, layout);
+			return true;
+		},
+		pipeline(op, operands) {
+			seen.pipelines.push([op, operands[0]]);
+			if (op === OP_CREATE_RENDER_PIPELINE) {
+				const id = operands[0];
+				session.setRenderPipeline(id, id === 3 ? pipeline : null, false);
+			}
+		},
+		generator(op, operands) {
+			seen.generators.push([op, operands.slice()]);
+		},
+		imageResolver(id) {
+			seen.images.push(id);
+			if (id !== 90) return `missing image ${id}`;
+			session.setImage(
+				id,
+				2,
+				2,
+				3,
+				new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
+			);
+			return true;
+		},
+		imageRelease(id) {
+			seen.releasedImages.push(id);
+		},
+	});
+	const list = [];
+	add(list, OP_CREATE_BUFFER, [1, 16, 0x80 | 0x08]);
+	add(list, OP_CREATE_BIND_GROUP, [5, 7, 1, 0, 0, 1, 0, 0]);
+	add(list, OP_CREATE_TEXTURE, [20, 2, 2, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(list, OP_UPLOAD_IMAGE, [20, 0, 0, 0, 0, 2, 2, 90, 2, 0, 0]);
+	add(list, OP_CREATE_BUFFER, [6, 2048, 0x08 | 0x01]);
+	add(list, OP_CREATE_BUFFER, [7, 512, 0x08 | 0x01]);
+	add(list, OP_CREATE_TEXTURE, [10, 8, 8, 1, 2, 0x10 | 0x01, 1, 1, 0]);
+	add(list, OP_CREATE_TEXTURE, [30, 1, 1, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(list, OP_CREATE_RENDER_PIPELINE, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+	add(list, OP_CREATE_RENDER_PIPELINE, [4, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+	add(
+		list,
+		OP_BEGIN_RENDER_PASS,
+		[10, 0xffffffff, 0xffffffff, 0, 0, 0, 0x3f800000, 0x3f800000, 5, 0, 0],
+	);
+	add(list, OP_SET_PIPELINE, [3]);
+	add(list, OP_DRAW, [3, 1, 0, 0]);
+	add(list, OP_SET_PIPELINE, [4]);
+	add(list, OP_DRAW, [3, 1, 0, 0]);
+	add(list, OP_END_RENDER_PASS, []);
+	add(list, OP_COPY_TEXTURE_TO_BUFFER, [10, 0, 0, 0, 0, 6, 0, 256, 8, 8, 8]);
+	add(list, OP_READ_BUFFER, [6, 0, 4, 1024, 1]);
+	add(list, OP_COPY_TEXTURE_TO_BUFFER, [20, 0, 0, 0, 0, 7, 0, 256, 2, 2, 2]);
+	add(list, OP_READ_BUFFER, [7, 0, 8, 128, 2]);
+	add(list, OP_GENERATE_MIPMAPS, [20, 0]);
+	add(list, OP_DESTROY_TEXTURE, [30]);
+	add(list, OP_DESTROY_PIPELINE, [4]);
+	add(list, OP_SUBMIT, []);
+	const callbackMemory = new ArrayBuffer(4096);
+	const callbackControl = new ArrayBuffer(32);
+	const callbackSlots = new Int32Array(callbackControl);
+	session.execute(
+		Uint32Array.from(list),
+		0,
+		list.length,
+		callbackMemory,
+		callbackControl,
+		true,
+		false,
+	);
+	await waitFor(
+		() => callbackSlots[1] === 1 && callbackSlots[2] === 1,
+		'the replay callback test readbacks did not finish',
+	);
+	check(seen.layouts.includes(7), 'the layout resolver was not called');
+	check(seen.images.includes(90), 'the image resolver was not called');
+	check(
+		seen.releasedImages.length === 1 && seen.releasedImages[0] === 90,
+		'the image release callback did not hear the released image',
+	);
+	check(
+		seen.generators.some(
+			(entry) => entry[0] === OP_GENERATE_MIPMAPS && entry[1][0] === 20 && entry[1][1] === 0,
+		),
+		'the generator callback did not hear the mipmap command',
+	);
+	check(
+		seen.generators.some((entry) => entry[0] === 60 && entry[1].length === 1 && entry[1][0] === 30),
+		'the generator callback did not hear the texture release',
+	);
+	check(
+		seen.pipelines.some((entry) => entry[0] === OP_CREATE_RENDER_PIPELINE && entry[1] === 3) &&
+			seen.pipelines.some((entry) => entry[0] === OP_DESTROY_PIPELINE && entry[1] === 4),
+		'the pipeline callback did not hear the create and destroy commands',
+	);
+	const red = new Uint8Array(callbackMemory, 1024, 4);
+	check(
+		red[0] === 255 && red[1] === 0 && red[2] === 0 && red[3] === 255,
+		'the replay render pass did not draw the pipeline fragment',
+	);
+	const uploaded = new Uint8Array(callbackMemory, 128, 8);
+	check(
+		uploaded[0] === 3 &&
+			uploaded[1] === 2 &&
+			uploaded[2] === 1 &&
+			uploaded[3] === 4 &&
+			uploaded[4] === 7 &&
+			uploaded[5] === 6 &&
+			uploaded[6] === 5 &&
+			uploaded[7] === 8,
+		'the replay image upload did not convert BGRA pixels to RGBA',
+	);
+	const callbackStats = session.stats();
+	check(
+		callbackStats.drawCalls === 1 &&
+			callbackStats.skippedDraws === 1 &&
+			callbackStats.uploadBytes === 16,
+		'the replay callback test counters differ',
+	);
+	session.destroy();
+}
+
 async function runWebGpuTests() {
 	const hooks = globalThis.__null3dHost;
 	const gpu = hooks.gpu;
@@ -4691,6 +4948,7 @@ async function runWebGpuTests() {
 		'device.lost message is empty',
 	);
 
+	await runGpuReplayTests(hooks, device);
 	device.destroy();
 }
 
