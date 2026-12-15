@@ -6935,11 +6935,19 @@ JSValueRef ReplayExecute(
 	return JSValueMakeUndefined(context);
 }
 
+bool ReplayTimerAllowed(
+	JSContextRef context, const std::shared_ptr<ReplayHolder>& holder, JSValueRef* exception) {
+	if (!holder->busy) return true;
+	ThrowError(context, exception, "the replay session is executing");
+	return false;
+}
+
 JSValueRef ReplayStartTimer(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t,
 	const JSValueRef[], JSValueRef* exception) {
 	std::shared_ptr<ReplayHolder> holder;
-	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+	if (!GetReplayHolder(context, this_object, &holder, exception) ||
+		!ReplayTimerAllowed(context, holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	std::string error;
@@ -6954,16 +6962,18 @@ JSValueRef ReplayBeginTimerFrame(
 	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
 	std::shared_ptr<ReplayHolder> holder;
-	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+	if (!GetReplayHolder(context, this_object, &holder, exception) ||
+		!ReplayTimerAllowed(context, holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
 	uint32_t frame = 0;
 	if (!ReadUint32(context, Arg(context, argc, argv, 0), "timer frame", &frame, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	bool ring_full = false;
 	std::string error;
-	if (!holder->session->BeginTimerFrame(frame, &error)) {
-		if (error == "the timer ring is full") return JSValueMakeBoolean(context, false);
+	if (!holder->session->BeginTimerFrame(frame, &ring_full, &error)) {
+		if (ring_full) return JSValueMakeBoolean(context, false);
 		ThrowError(
 			context, exception,
 			error.empty() ? "cannot begin the replay timer frame" : error);
@@ -6979,6 +6989,7 @@ JSValueRef ReplayTimerReady(
 	if (!GetReplayHolder(context, this_object, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (!ReplayTimerAllowed(context, holder, exception)) return JSValueMakeUndefined(context);
 	return JSValueMakeBoolean(context, holder->session->TimerReady());
 }
 
@@ -6989,6 +7000,7 @@ JSValueRef ReplayTimerReadyCount(
 	if (!GetReplayHolder(context, this_object, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (!ReplayTimerAllowed(context, holder, exception)) return JSValueMakeUndefined(context);
 	return JSValueMakeNumber(
 		context, static_cast<double>(holder->session->TimerReadyCount()));
 }
@@ -7000,6 +7012,7 @@ JSValueRef ReplayTimerResult(
 	if (!GetReplayHolder(context, this_object, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (!ReplayTimerAllowed(context, holder, exception)) return JSValueMakeUndefined(context);
 	if (!holder->session->TimerReady()) return JSValueMakeNull(context);
 	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
 	if (object == nullptr) {
@@ -7051,6 +7064,7 @@ JSValueRef ReplayConsumeTimer(
 	if (!GetReplayHolder(context, this_object, &holder, exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	if (!ReplayTimerAllowed(context, holder, exception)) return JSValueMakeUndefined(context);
 	holder->session->TimerConsume();
 	return JSValueMakeUndefined(context);
 }
