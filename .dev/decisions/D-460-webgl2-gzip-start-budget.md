@@ -50,10 +50,10 @@ The move off a receiver's own face, for spot, point and sun lights ([D-16](D-16-
 The stage 2 native page input migration moves browser event normalization, pointer lock and gamepad
 reading into the web host input service and makes the page input capture consume normalized host
 input events. The first build measured 469,333 bytes gzip for the pipelined WebGL2 start, 1,365
-bytes over 457 KB. Slimming the new modules brought the same start to 468,726 bytes: compacting the
+bytes over 457 KB. Slimming the new modules brought the start to 468,907 bytes: compacting the
 web input service, the page input, the gamepad watch and the visibility helper, and exporting a
 small visibility observer so the lifecycle service body tree-shakes out of the page start. The
 baseline start measured 467,875 bytes gzip. The figure rises to 460 KB (471,040), leaving about
-2.3 KB for another machine's build under the owner's standing ruling that a start budget rises
+2.1 KB for another machine's build under the owner's standing ruling that a start budget rises
 without waiting for the owner. Trims beyond the new modules remain owed at
 [D-14](D-14-js-budget.md#trims-still-owed).

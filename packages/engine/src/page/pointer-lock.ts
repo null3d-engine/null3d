@@ -4,7 +4,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import { sceneInput } from '../host/services/input';
-import type { HostCanvasLike } from '../host/types';
+import type { HostCanvasLike, HostInput } from '../host/types';
 
 /**
  * Options for `engine.requestPointerLock`.
@@ -23,8 +23,9 @@ export interface PointerLockOptions {
 export function requestPointerLock(
 	canvas: HostCanvasLike,
 	options: PointerLockOptions = {},
+	input: Pick<HostInput, 'requestPointerLock'> = sceneInput,
 ): Promise<void> {
-	return sceneInput.requestPointerLock(canvas, options).catch((error: unknown) => {
+	return input.requestPointerLock(canvas, options).catch((error: unknown) => {
 		const text = error instanceof Error ? error.message : String(error);
 		const reason = (text.trim() || 'the host gave no reason').replace(/\.+$/, '');
 		throw new EngineError('E1425', `the host refused the pointer lock: ${reason}.`);

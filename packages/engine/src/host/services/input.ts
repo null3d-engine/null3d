@@ -71,6 +71,8 @@ interface Listenable {
 export function createWebInputService(): HostInput {
 	return {
 		observeScene(canvas: HostCanvasLike, listener: (event: HostInputEvent) => void): () => void {
+			if (typeof listener !== 'function')
+				throw new TypeError('an input listener must be a function.');
 			const pointer =
 				(kind: HostInputEvent['kind']) =>
 				(raw: unknown): void => {
@@ -226,6 +228,8 @@ export function createWebInputService(): HostInput {
 			return lockedTo(canvas);
 		},
 		observePointerLock(canvas: HostCanvasLike, listener: (locked: boolean) => void): () => void {
+			if (typeof listener !== 'function')
+				throw new TypeError('a pointer lock listener must be a function.');
 			const document = doc();
 			if (typeof document?.addEventListener !== 'function') {
 				listener(false);
@@ -281,6 +285,8 @@ export function createWebInputService(): HostInput {
 		},
 		observeGamepads(canvas: HostCanvasLike, listener: () => void): () => void {
 			void canvas;
+			if (typeof listener !== 'function')
+				throw new TypeError('a gamepad listener must be a function.');
 			const window = win();
 			if (typeof window?.addEventListener !== 'function') return () => {};
 			window.addEventListener('gamepadconnected', listener);

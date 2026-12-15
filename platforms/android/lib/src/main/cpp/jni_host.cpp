@@ -589,12 +589,14 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetGamepad(
 		const jsize length = std::min<jsize>(env->GetArrayLength(buttons), 17);
 		jfloat values[17] = {};
 		env->GetFloatArrayRegion(buttons, 0, length, values);
+		if (env->ExceptionCheck()) return;
 		for (size_t index = 0; index < 17; index++) pad.buttons[index] = values[index];
 	}
 	if (axes != nullptr) {
 		const jsize length = std::min<jsize>(env->GetArrayLength(axes), 4);
 		jfloat values[4] = {};
 		env->GetFloatArrayRegion(axes, 0, length, values);
+		if (env->ExceptionCheck()) return;
 		for (size_t index = 0; index < 4; index++) pad.axes[index] = values[index];
 	}
 	host->platform.SetGamepad(pad);

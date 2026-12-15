@@ -1850,6 +1850,27 @@ if (!rejects(() => inputHooks.view.observe(2, () => {})))
 			std::fprintf(stderr, "input event hook failed: %s\n", error.c_str());
 			return 1;
 		}
+		null3d::host::InputEvent locked_move;
+		locked_move.type = null3d::host::InputEventType::PointerMove;
+		locked_move.pointer_id = 5;
+		locked_move.locked = true;
+		locked_move.pointer.kind = null3d::host::PointerKind::Mouse;
+		locked_move.pointer.movement_x = 7;
+		locked_move.pointer.movement_y = -3;
+		platform.PushInput(locked_move);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__inputEvents || globalThis.__inputEvents.length !== 5) "
+				"throw new Error('pending');\n"
+				"const lockedEvent = globalThis.__inputEvents[4];\n"
+				"if (lockedEvent.kind !== 'pointermove' || lockedEvent.locked !== true || "
+				"lockedEvent.x !== 7 || lockedEvent.y !== -3 || lockedEvent.movementX !== 7 || "
+				"lockedEvent.movementY !== -3) "
+				"throw new Error('locked movement fields differ: ' + JSON.stringify(lockedEvent));",
+				2000, &error)) {
+			std::fprintf(stderr, "locked input event hook failed: %s\n", error.c_str());
+			return 1;
+		}
 
 		if (!host.RunScript(
 				R"JS(globalThis.__lockRejected = false;
