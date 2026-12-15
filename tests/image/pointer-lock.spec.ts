@@ -100,7 +100,7 @@ test('a request that the browser refuses fails with E1425', async ({ page }) => 
 	const message = await page.evaluate(() =>
 		(globalThis as { lockDetached?: () => Promise<string> }).lockDetached?.(),
 	);
-	expect(message).toMatch(/^E1425: the browser refused the pointer lock: /);
+	expect(message).toMatch(/^E1425: the host refused the pointer lock: /);
 });
 
 /** Whether the canvas holds the pointer lock now. */

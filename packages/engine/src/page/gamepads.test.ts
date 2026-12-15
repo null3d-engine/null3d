@@ -18,9 +18,9 @@ import { InputRing } from './input-ring';
 /** A pad with its buttons as values, pressed from 0.5 up, and its axes. */
 function pad(index: number, buttons: number[], axes: number[] = [0, 0, 0, 0]): PadReading {
 	return {
-		index,
+		slot: index,
 		connected: true,
-		buttons: buttons.map((value) => ({ pressed: value >= 0.5, value })),
+		buttons: buttons.map((value) => value),
 		axes,
 	};
 }
@@ -31,10 +31,21 @@ function setup() {
 	const views = controlViews(control);
 	let pads: (PadReading | null)[] = [];
 	let reads = 0;
-	const watch = new GamepadWatch(new InputRing(control), () => {
-		reads++;
-		return pads;
-	});
+	const changeListeners = new Set<() => void>();
+	const watch = new GamepadWatch(
+		new InputRing(control),
+		() => {
+			reads++;
+			return pads;
+		},
+		(listener) => {
+			changeListeners.add(listener);
+			return () => changeListeners.delete(listener);
+		},
+	);
+	const emitChange = () => {
+		for (const listener of [...changeListeners]) listener();
+	};
 	let taken = 0;
 	/** The records written since the last call, as short text. */
 	const written = () => {
@@ -63,6 +74,7 @@ function setup() {
 			pads = next;
 		},
 		reads: () => reads,
+		emitChange,
 	};
 }
 
@@ -135,12 +147,12 @@ describe('GamepadWatch reading loop', () => {
 	};
 
 	it('reads the pads only while one is connected', () => {
-		const { watch, written, setPads, reads } = setup();
+		const { watch, written, setPads, reads, emitChange } = setup();
 		watch.start();
 		// One read at the start finds no pad, and no loop starts.
 		expect([reads(), requests.length]).toEqual([1, 0]);
 		setPads([pad(0, [1])]);
-		dispatchEvent(new Event('gamepadconnected'));
+		emitChange();
 		expect([reads(), requests.length]).toEqual([2, 1]);
 		frame();
 		expect([reads(), requests.length]).toEqual([3, 1]);
@@ -150,7 +162,7 @@ describe('GamepadWatch reading loop', () => {
 		expect(written()).toEqual(['pad 0 button 0 1 down', 'pad 0 button 0 0 up']);
 		watch.stop();
 		setPads([pad(0, [1])]);
-		dispatchEvent(new Event('gamepadconnected'));
+		emitChange();
 		expect([reads(), requests.length]).toEqual([4, 0]);
 	});
 

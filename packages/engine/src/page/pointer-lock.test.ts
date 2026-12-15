@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import type { HostCanvasLike } from '../host/types';
 import { requestPointerLock } from './pointer-lock';
 
 /** A document that sends the pointer lock's events, as browsers do, and a canvas on it. */
@@ -13,7 +14,7 @@ function stage(answer: (canvas: HTMLCanvasElement, document: StandInDocument) =>
 		asked: [] as (object | undefined)[],
 	};
 	Object.assign(globalThis, { document });
-	return { document, canvas: canvas as unknown as HTMLCanvasElement & { asked: unknown[] } };
+	return { document, canvas: canvas as unknown as HostCanvasLike & { asked: unknown[] } };
 }
 
 type StandInDocument = EventTarget & { pointerLockElement: unknown };
@@ -52,7 +53,7 @@ describe('requestPointerLock', () => {
 			);
 		});
 		await expect(requestPointerLock(canvas, { unadjustedMovement: true })).rejects.toThrow(
-			'E1425: the browser refused the pointer lock: NotSupportedError.',
+			'E1425: the host refused the pointer lock: NotSupportedError.',
 		);
 	});
 
@@ -64,7 +65,7 @@ describe('requestPointerLock', () => {
 		);
 		const error = await requestPointerLock(canvas).catch((error: Error) => error);
 		expect((error as Error).message).toStartWith(
-			'E1425: the browser refused the pointer lock: WrongDocumentError: The root document of this element is not valid. ',
+			'E1425: the host refused the pointer lock: WrongDocumentError: The root document of this element is not valid. ',
 		);
 	});
 
@@ -73,7 +74,7 @@ describe('requestPointerLock', () => {
 			setTimeout(() => document.dispatchEvent(new Event('pointerlockerror')));
 		});
 		await expect(requestPointerLock(canvas)).rejects.toThrow(
-			'E1425: the browser refused the pointer lock: the browser gave no reason.',
+			'E1425: the host refused the pointer lock: the browser gave no reason.',
 		);
 	});
 

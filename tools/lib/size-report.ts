@@ -1183,11 +1183,12 @@ export function downloadSizes(
  *   use keeps them out of pages that use neither.
  *
  * The gzip figure holds the probe grid's sampling, which every lit build carries, the scene
- * colour's dither, and the shadow lookups' move off a receiver's own face: the two WebGL2 starts
- * measure 465,646 and 464,633 bytes, so 457 KB leaves about 2 KB of room for another machine's
- * build. The owner's standing ruling lets this figure rise without waiting (D-460).
+ * colour's dither, and the shadow lookups' move off a receiver's own face. The stage 2 host
+ * input services raise the pipelined WebGL2 start to 468,726 bytes after gzip once the new input
+ * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.3 KB of room
+ * for another machine's build under the owner's standing ruling (D-460).
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 457 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 256 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file

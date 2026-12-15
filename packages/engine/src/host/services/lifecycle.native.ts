@@ -44,3 +44,10 @@ export function createNativeLifecycleService(): HostLifecycle {
 		},
 	};
 }
+
+/** Calls listener when the page hides or loses focus. */
+export function observeVisibility(listener: (hidden: boolean) => void): () => void {
+	return createNativeLifecycleService().onVisibility((hidden) => {
+		if (hidden) listener(true);
+	});
+}
