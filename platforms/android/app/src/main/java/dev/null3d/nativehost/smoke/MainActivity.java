@@ -5,13 +5,16 @@ import android.graphics.PixelFormat;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
+import dev.null3d.nativehost.SceneInput;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -164,6 +167,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "globalThis.__smokeLifecycle.length === 2 && "
                             + "__smokeLifecycle[1] === 'shown' && "
                             + "__null3dHost.lifecycle.hidden() === false",
+                    3000);
+            SceneInput sceneInput = new SceneInput(host, 2.0f);
+            final long now = SystemClock.uptimeMillis();
+            MotionEvent downEvent =
+                    MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 20f, 40f, 0);
+            MotionEvent moveEvent =
+                    MotionEvent.obtain(now, now + 1, MotionEvent.ACTION_MOVE, 30f, 50f, 0);
+            MotionEvent upEvent =
+                    MotionEvent.obtain(now, now + 2, MotionEvent.ACTION_UP, 30f, 50f, 0);
+            check(sceneInput.onTouchEvent(downEvent), "the scene input refused pointer down");
+            check(sceneInput.onTouchEvent(moveEvent), "the scene input refused pointer move");
+            check(sceneInput.onTouchEvent(upEvent), "the scene input refused pointer up");
+            downEvent.recycle();
+            moveEvent.recycle();
+            upEvent.recycle();
+            waitFor(
+                    host,
+                    "globalThis.__smokeInput.length === 4 && "
+                            + "__smokeInput[1].kind === 'pointerdown' && "
+                            + "__smokeInput[1].pointerType === 'touch' && "
+                            + "__smokeInput[1].x === 10 && __smokeInput[1].y === 20 && "
+                            + "__smokeInput[2].kind === 'pointermove' && "
+                            + "__smokeInput[2].x === 15 && __smokeInput[2].y === 25 && "
+                            + "__smokeInput[3].kind === 'pointerup'",
                     3000);
             error = host.runPlatformSelfCheck();
             check(error == null, "the platform self check failed: " + error);

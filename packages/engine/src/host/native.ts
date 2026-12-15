@@ -30,7 +30,7 @@ import {
 import { requireNativeHostHooks } from './native-hooks.ts';
 import { createNativeAudioService } from './services/audio.native.ts';
 import { createNativeDebugService } from './services/debug.native.ts';
-import { createNativeInputService } from './services/input.native.ts';
+import { sceneInput } from './services/input.native.ts';
 import { createNativeLifecycleService } from './services/lifecycle.native.ts';
 import { log } from './services/log.native.ts';
 import { createNativeMediaService } from './services/media.native.ts';
@@ -573,7 +573,7 @@ export function createNativeHost(): Host {
 			return typeof options === 'string' ? options : undefined;
 		},
 		view: createNativeViewService(),
-		input: createNativeInputService(),
+		input: sceneInput,
 		lifecycle: createNativeLifecycleService(),
 		ui: createNativeUiService(),
 		network,
