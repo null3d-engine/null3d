@@ -148,6 +148,10 @@ pub struct CloudLayers {
     /// degrees: 0 toward -Z and 90 toward +X.
     pub wind: f32,
     pub wind_direction: f32,
+    /// How far along the wind's direction the pattern has already moved, in metres. A scene that
+    /// scrubs or changes the wind integrates this itself, so the pattern never jumps when the speed
+    /// changes. The wind's speed carries it on from there.
+    pub wind_offset: f32,
     /// How fast the shapes change apart from the drift, and the factor on the towers' clock.
     pub boil: f32,
     pub growth: f32,
@@ -175,11 +179,14 @@ impl CloudLayers {
     pub(crate) fn near(&self, other: &Self, drift: f32, seconds: f32, cells: f32) -> bool {
         let within = |a: f32, b: f32| (a - b).abs() <= drift * a.abs().max(b.abs());
         let (ours, theirs) = (self.drawn(), other.drawn());
+        let carried = (self.wind_offset - other.wind_offset).abs();
         let moved = |layer: &CloudLayer| {
+            let size = layer.size.max(1.0);
             seconds.abs()
-                * (self.wind * 2.0 / layer.size.max(1.0)
-                    + self.boil * UPDRAFT as f32 * 1e3 / layer.size.max(1.0)
+                * (self.wind * 2.0 / size
+                    + self.boil * UPDRAFT as f32 * 1e3 / size
                     + self.growth * 10.0 / layer.lifetime.max(1.0))
+                + carried * 2.0 / size
         };
         self.seed == other.seed
             && ours.len() == theirs.len()
@@ -338,8 +345,12 @@ impl LayerUniform {
         let size = f64::from(layer.size.max(1.0)) * 1e-3;
         // The wind blows faster with height, up to twice as fast at 10 km.
         let middle = f64::from(base + body) * 0.5;
-        let speed = f64::from(layers.wind) * 1e-3 * (1.0 + middle.clamp(0.0, 10.0) / 10.0);
-        let drift = [wind[0] * speed * time, wind[1] * speed * time];
+        let faster = 1.0 + middle.clamp(0.0, 10.0) / 10.0;
+        let travel = f64::from(layers.wind) * time + f64::from(layers.wind_offset);
+        let drift = [
+            wind[0] * travel * 1e-3 * faster,
+            wind[1] * travel * 1e-3 * faster,
+        ];
         // The pattern stands still in the moving air, so the camera's place in it is its place on
         // the ground less the drift. The seed moves the pattern by whole periods of each field.
         let seed = f64::from(layers.seed % SEEDS);
@@ -391,6 +402,7 @@ mod tests {
             count: 1,
             wind: 10.0,
             wind_direction: 90.0,
+            wind_offset: 0.0,
             boil: 1.0,
             growth: 1.0,
             variety: 0.6,

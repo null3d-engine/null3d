@@ -71,6 +71,9 @@ const MARCH_HANDOVER: f32 = 0.25;
 /// step is twice as long as the one before, so six reach about five kilometres.
 const LIGHT_STEPS: u32 = 6u;
 const LIGHT_FIRST: f32 = 0.08;
+/// The optical depth at which the light march stops: past it, almost no sunlight survives, so the
+/// far steps add nothing that the cloud's light shows.
+const LIGHT_DEPTH_LIMIT: f32 = 4.0;
 
 /// The share of the light that scatters many times inside a cloud, as a multiple of the light
 /// that scatters once at a sphere's average: a thick cloud's lit side then stands as bright as a
@@ -87,6 +90,39 @@ const SKY_BELOW: f32 = 0.3;
 /// How full a tower holds its column at its middle, as a coverage: the noise still erodes it, so
 /// its sides and top billow.
 const TOWER_COVER: f32 = 0.6;
+
+/// The billow's scale against the detail read, which sets a head's width: about half a cell per
+/// 1600 metres.
+const HEAD_SCALE: f32 = 0.8333;
+
+/// How strongly the rectified billow adds its islands to a tower's surface, in the noise's units.
+const ISLAND_GAIN: f32 = 0.40;
+
+/// The island's mean, and how much of it the light reads as a smooth offset. The heads thicken
+/// their own light without making it as sharp as the geometry.
+const ISLAND_MEAN: f32 = 0.72;
+const LIGHT_ISLAND_SCALE: f32 = 0.15;
+
+/// How strongly the coarser billow shapes the light the heads scatter.
+const LIGHT_HEAD: f32 = 0.25;
+
+/// The distance within which a first body takes the larger bubble budget.
+
+/// The billow values at which a lobe starts and reaches full height.
+const ISLAND_LOW: f32 = 0.38;
+const ISLAND_HIGH: f32 = 0.72;
+
+/// The surface crest and flank shading at a pixel's first body entry.
+const SUN_TILT: f32 = 0.0;
+const CREST_LO: f32 = 0.96;
+const CREST_HI: f32 = 1.03;
+const SHADE_SCALE: f32 = 5.0;
+const SHADE_LOG_SCALE: f32 = 2.322;
+
+/// The surface layer's opacity at full density, and the pre-body range over which it fades in.
+const SURFACE_ALPHA: f32 = 0.97;
+const SOLID_LO: f32 = 0.35;
+const SOLID_HI: f32 = 0.70;
 
 /// How far the coverage field slides along its vertical axis in one tower lifetime.
 const WEATHER_AGE: f32 = 8.0;
@@ -297,7 +333,7 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
     // The footprint fades in at birth and out as the life ends, so a new tower swells from nothing
     // and an old one frays instead of popping. The phase carries the cell's own beat for the lobes,
     // and it stays continuous through the life's wrap.
-    let born = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 1.0, life));
+    let born = smoothstep(0.0, 0.22, life) * (1.0 - smoothstep(0.72, 1.0, life));
     return vec3f(tall * top, strength * born, life + to_unit(hash.z));
 }
 
@@ -313,14 +349,30 @@ fn weather_at(i: u32, across: vec2f, footprint: f32) -> f32 {
     return cloud_noise_at(q, max(log2(max(footprint * texels, 1e-6)), 0.0)).a;
 }
 
+/// The share of the open light that a crease keeps, the deepest. The sun and sky floors are the
+/// shares that reach the deepest crease.
+const AO_DEPTH: f32 = 0.70;
+const AO_SUN_FLOOR: f32 = 0.60;
+const AO_SKY_FLOOR: f32 = 0.45;
+
+/// One place's field: its density, its height in the body, its place in the body's edge, the
+/// extinction that the light reads, the share of the open light that it keeps, and the island's
+/// gate, which is zero on the open sea and on a deck below the towers.
+struct FieldSample {
+    density: f32,
+    up: f32,
+    ramp: f32,
+    smooth_ramp: f32,
+    light: f32,
+    occlusion: f32,
+    gate: f32,
+}
+
 /// The density of layer `i`, its extinction per kilometre, at `across` relative to the camera and
 /// height `h` above the ground, where a pixel spans `footprint` kilometres: the field reads
 /// the level whose texels match it. `distance` is how far along the view the point stands, which
 /// widens the coverage of a deck seen at a grazing angle. `detailed` adds the detail that erodes
-/// the edge, which the light march leaves out. In `y`, the place's height in its body, from 0 at
-/// its base to 1 at its local top, which the light of the sky reads. In `z`, the point's place in
-/// the body's soft edge, from 0 just outside to 1 deep inside, so the march can find where the
-/// edge starts.
+/// the edge, which the light march leaves out.
 fn layer_density(
     i: u32,
     ground: vec2f,
@@ -328,10 +380,10 @@ fn layer_density(
     footprint: f32,
     distance: f32,
     detailed: bool,
-) -> vec3f {
+) -> FieldSample {
     let heights = values.cloud_layers[i].heights;
     if h < heights.x || h > heights.z || heights.y <= heights.x || heights.w <= 0.0 {
-        return vec3f(0.0);
+        return FieldSample(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
     }
     let across = ground;
     // How solid the clouds look: 0 keeps a soft, spraying edge, 1 a crisp one.
@@ -339,7 +391,7 @@ fn layer_density(
     let tower = tower_at(i, across, h);
     let top = heights.y + tower.x;
     if h > top {
-        return vec3f(0.0);
+        return FieldSample(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
     }
     let shape = values.cloud_layers[i].shape;
     let place = values.cloud_layers[i].place;
@@ -367,25 +419,110 @@ fn layer_density(
     );
     var excess = n.r * 0.65 + n.g * 0.35 + n.b * 0.12 - (1.0 - cover) - (1.0 - fill) * 0.6;
     var lost = cloud_lost_variance(level);
+    var smooth_excess = excess;
+    var light_add = 0.0;
+    var occlusion = 1.0;
+    var gate = 0.0;
+    // The island and its light act on a tower's body above the deck. The deck itself keeps the
+    // baseline's surface and light.
+    let height_gate = smoothstep(heights.y, heights.y + 0.15, h);
     if detailed && excess > -0.35 {
         let detail_level = max(footprint_level + DETAIL_LEVELS, 0.0);
         let rise = values.cloud_layers[i].weather.z;
         let qd = vec3f(q.x * DETAIL_SCALE, q.y * DETAIL_SCALE + rise, q.z * DETAIL_SCALE);
         let e = cloud_noise_at(qd, detail_level);
-        // A second read at half the detail's frequency carves medium heaps out of the surface, the
-        // size of the reference's cauliflower lobes, without moving the light march's shadow.
-        let heap = cloud_noise_at(qd * 0.5, detail_level - 1.0);
+        // The billow at the head scale, rectified to rounded islands: the cell interiors stand as
+        // heads and their boundaries lie between them as creases. Only a tower's surface takes
+        // them, so the sea keeps the baseline's light.
+        let billow = cloud_noise_at(qd * HEAD_SCALE, detail_level).b;
+        let island = smoothstep(ISLAND_LOW, ISLAND_HIGH, billow);
+        let shell = smoothstep(-0.30, 0.25, excess);
+        let in_tower = smoothstep(0.0, 0.2, tower.x) * height_gate;
+        gate = in_tower;
         let erosion = profile.z * mix(0.6, 1.0, up);
         excess -= (e.g * 0.7 + (1.0 - e.b) * 0.3 - 0.35) * erosion * mix(1.0, 0.6, definition);
+        // The committed medium heaps stay part of the smooth field, so the deck and the sea keep
+        // the baseline's surface where the island does not act.
+        let heap = cloud_noise_at(qd * 0.5, detail_level - 1.0);
         excess -= (heap.b - 0.5) * 0.6 * erosion;
+        // The light reads the surface before the island adds its heads, so a head does not
+        // sharpen the extinction that the light's own density terms use.
+        smooth_excess = excess;
+        // The light reads the island's local mean, never its variation. The term is in extinction
+        // units, so the heads thicken their own light smoothly.
+        light_add = LIGHT_ISLAND_SCALE * ISLAND_GAIN * ISLAND_MEAN * shape.x * in_tower;
+        excess += ISLAND_GAIN * shell * (island - 0.15) * in_tower;
         // The base frays where the deck meets the dry air beneath it.
         excess -= profile.z * 0.25 * smoothstep(0.3, 0.0, up);
+        smooth_excess -= profile.z * 0.25 * smoothstep(0.3, 0.0, up);
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
     let ramp = cloud_body(excess, lost);
     let band = edge_ramp(definition);
     let body = smoothstep(band.x, band.y, ramp);
-    return vec3f(body * shape.x * mix(0.5, 1.0, smoothstep(0.0, 0.3, excess)), up, ramp);
+    let smooth_ramp = cloud_body(smooth_excess, lost);
+    let smooth_body = smoothstep(band.x, band.y, smooth_ramp);
+    // The integrated volume is the pre-island body, so the head field cannot comb the interior.
+    // The island still places the ramp's crossing, and its mean stays in the light.
+    let pre_density = smooth_body * shape.x * mix(0.5, 1.0, smoothstep(0.0, 0.3, smooth_excess));
+    return FieldSample(
+        pre_density,
+        up,
+        ramp,
+        smooth_ramp,
+        pre_density + light_add,
+        occlusion,
+        gate,
+    );
+}
+
+/// The crest and flank factors of a tower's surface at a pixel's first body entry, from the
+/// rectified island and four world-space offsets. Returns `(crest, face)`.
+fn surface_shade(ground: vec2f, h: f32, footprint: f32, d: vec3f, sun: vec3f) -> vec2f {
+    let shape = values.cloud_layers[0].shape;
+    let place = values.cloud_layers[0].place;
+    let texels = shape.y;
+    let base_level = log2(max(footprint * texels, 1e-6));
+    let level = max(base_level, 0.0);
+    let q = vec3f(ground.x * texels + place.x, h * texels + place.z, ground.y * texels + place.y);
+    let n = cloud_noise_at(q, level);
+    let warp = (vec3f(n.g, n.b, n.r) - vec3f(0.5)) * 0.35;
+    let isl_level = max(base_level + SHADE_LOG_SCALE, 0.0);
+    let here = smoothstep(0.50, 0.72, cloud_noise_at((q + warp) * SHADE_SCALE, isl_level).b);
+    var t1 = cross(d, vec3f(0.0, 1.0, 0.0));
+    if (length(t1) < 1e-3) {
+        t1 = cross(d, vec3f(1.0, 0.0, 0.0));
+    }
+    t1 = normalize(t1);
+    let t2 = cross(d, t1);
+    let off = clamp(2.0 * footprint, 0.04, 0.12);
+    let sx =
+        smoothstep(
+            0.50,
+            0.72,
+            cloud_noise_at((q + warp + t1 * off * texels) * SHADE_SCALE, isl_level).b,
+        ) -
+        smoothstep(
+            0.50,
+            0.72,
+            cloud_noise_at((q + warp - t1 * off * texels) * SHADE_SCALE, isl_level).b,
+        );
+    let sy =
+        smoothstep(
+            0.50,
+            0.72,
+            cloud_noise_at((q + warp + t2 * off * texels) * SHADE_SCALE, isl_level).b,
+        ) -
+        smoothstep(
+            0.50,
+            0.72,
+            cloud_noise_at((q + warp - t2 * off * texels) * SHADE_SCALE, isl_level).b,
+        );
+    let tilt = -0.5 * vec2f(sx, sy);
+    let sun_lat = vec2f(dot(sun, t1), dot(sun, t2));
+    let face = clamp(1.0 + SUN_TILT * dot(tilt, sun_lat), 0.70, 1.30);
+    let crest = mix(CREST_LO, CREST_HI, smoothstep(0.15, 0.55, here));
+    return vec2f(crest, face);
 }
 
 /// Where a body's density ramp starts and ends, in the noise's units above the coverage's
@@ -394,20 +531,25 @@ fn edge_ramp(definition: f32) -> vec2f {
     return vec2f(mix(0.08, 0.14, definition), mix(0.42, 0.3, definition));
 }
 
-/// The density of every volumetric layer at a point, its height in its body, and the point's place
-/// in the nearest body's soft edge, as [`layer_density`] gives them.
-fn density_at(across: vec2f, h: f32, footprint: f32, distance: f32, detailed: bool) -> vec3f {
-    var sum = 0.0;
-    var up = 0.0;
-    var edge = 0.0;
+/// The field of every volumetric layer at a point, as [`layer_density`] gives them. The density
+/// sums; the edge and the occlusion take the strongest layer that carries density; the light's
+/// extinction sums.
+fn density_at(across: vec2f, h: f32, footprint: f32, distance: f32, detailed: bool) -> FieldSample {
+    var sum = FieldSample(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
     let count = u32(values.layered.y);
     for (var i = 0u; i < count; i++) {
         let one = layer_density(i, across, h, footprint, distance, detailed);
-        sum += one.x;
-        up = select(up, one.y, one.x > 0.0);
-        edge = max(edge, one.z);
+        sum.density += one.density;
+        sum.up = select(sum.up, one.up, one.density > 0.0);
+        sum.ramp = max(sum.ramp, one.ramp);
+        sum.smooth_ramp = max(sum.smooth_ramp, one.smooth_ramp);
+        sum.light += one.light;
+        sum.gate = max(sum.gate, one.gate);
+        if one.density > 0.0 {
+            sum.occlusion = min(sum.occlusion, one.occlusion);
+        }
     }
-    return vec3f(sum, up, edge);
+    return sum;
 }
 
 /// The optical depth from `p`, relative to the planet's center, toward the unit direction
@@ -422,7 +564,12 @@ fn depth_toward(p: vec3f, toward: vec3f, camera: vec3f, footprint: f32, steps: u
     for (var k = 0u; k < steps; k++) {
         let at = p + toward * (travelled + stride * 0.5);
         let h = length(at) - bottom;
-        depth += density_at((at - camera).xz, h, max(footprint, stride * 0.25), travelled, false).x * stride;
+        depth +=
+            density_at((at - camera).xz, h, max(footprint, stride * 0.25), travelled, false).density *
+            stride;
+        if depth >= LIGHT_DEPTH_LIMIT {
+            break;
+        }
         travelled += stride;
         stride *= 2.0;
     }
@@ -446,8 +593,9 @@ fn haze_over(d: vec3f, t: f32, camera_height: f32, cloud_height: f32) -> vec4f {
 }
 
 /// The light that a cloud scatters toward the camera at `t` kilometres along the view, where its
-/// extinction per kilometre is `extinction` and it sits `body_up` up its body: direct sunlight and
-/// moonlight, scattered once through the cloud and many times, and the sky's light above and below.
+/// extinction per kilometre is `extinction`, it sits `body_up` up its body, and it keeps `ao` of
+/// the open light: direct sunlight and moonlight, scattered once through the cloud and many times,
+/// and the sky's light above and below. A crease keeps less of both.
 fn cloud_light(
     d: vec3f,
     camera: vec3f,
@@ -455,6 +603,10 @@ fn cloud_light(
     footprint: f32,
     extinction: f32,
     body_up: f32,
+    crest: f32,
+    face: f32,
+    fade: f32,
+    ao: f32,
     sun: vec3f,
     moon: vec3f,
     sun_phase: f32,
@@ -475,8 +627,11 @@ fn cloud_light(
     let once = exp(-depth);
     let powder = 1.0 - exp(-extinction * 0.06);
     let many = exp(-depth * 0.25) * powder * (MANY_SCATTERING / (4.0 * PI));
-    let direct = sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once);
-    let sky = zenith * mix(SKY_BASE, SKY_TOP, body_up) + under * SKY_BELOW;
+    let sun_shade = mix(AO_SUN_FLOOR, 1.0, ao) * mix(1.0, crest * face, fade);
+    let sky_shade = mix(AO_SKY_FLOOR, 1.0, ao) * mix(1.0, crest, fade);
+    let direct =
+        (sun_light * (sun_phase * once + many) + moon_light * (moon_phase * once)) * sun_shade;
+    let sky = (zenith * mix(SKY_BASE, SKY_TOP, body_up) + under * SKY_BELOW) * sky_shade;
     return direct + sky;
 }
 
@@ -517,7 +672,7 @@ fn cloud_slab(
             middle,
             true,
         );
-        let sigma_middle = at.x * (1.0 - handover_at(middle));
+        let sigma_middle = at.density * (1.0 - handover_at(middle));
         extinction = (sigma0 + 4.0 * sigma_middle + sigma1) / 6.0;
     }
     if extinction <= 1e-5 {
@@ -600,27 +755,190 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     var weighted = 0.0;
     var t0 = near;
     var here = density_at((d * t0).xz, length(camera + d * t0) - bottom, pixel * t0, t0, true);
-    var sigma0 = here.x * (1.0 - handover_at(t0));
+    var sigma0 = here.density * (1.0 - handover_at(t0));
+    // The light reads the smooth surface's extinction, so the island's sharp heads and creases
+    // reach the alpha and the silhouette but not the light's own density terms.
+    var smooth0 = here.light * (1.0 - handover_at(t0));
     var refined = false;
+    var entry_hit = -1e9;
+    var shade_crest = 1.0;
+    var shade_face = 1.0;
+    var surface_solid = 0.0;
     var bubbles = 0u;
-    for (var k = 1u; k <= count_steps; k++) {
+    // The coarse bracket's own first entry, which is stable from frame to frame in a fixed preset.
+    // The fine walk may jump to a neighbouring lobe between frames; it is accepted only near it.
+    var coarse_hit = -1.0;
+    if (values.cloud_layers[0].shape.w > 0.0) {
+        var p0 = near;
+        var s0 = density_at((d * p0).xz, length(camera + d * p0) - bottom, pixel * p0, p0, true);
+        for (var k = 1u; k <= count_steps; k++) {
+            let u = f32(k) / f32(count_steps);
+            let p1 = near + span * mix(u, u * u, bend);
+            let s1 = density_at((d * p1).xz, length(camera + d * p1) - bottom, pixel * p1, p1, true);
+            if (s0.smooth_ramp < edge_start && s1.smooth_ramp >= edge_start) {
+                var lo = p0;
+                var hi = p1;
+                let lo_f = s0.smooth_ramp - edge_start;
+                let hi_f = s1.smooth_ramp - edge_start;
+                var c = lo - lo_f * (hi - lo) / max(hi_f - lo_f, 1e-6);
+                c = clamp(c, lo, hi);
+                for (var b = 0u; b < 2u; b++) {
+                    let at = density_at(
+                        (d * c).xz,
+                        length(camera + d * c) - bottom,
+                        pixel * c,
+                        c,
+                        true,
+                    );
+                    if (at.smooth_ramp >= edge_start) {
+                        hi = c;
+                    } else {
+                        lo = c;
+                    }
+                    c = 0.5 * (lo + hi);
+                }
+                coarse_hit = c;
+                break;
+            }
+            p0 = p1;
+            s0 = s1;
+        }
+    }
+    // The first body crossing, found by a fixed-step walk from the near end, so a coarse step
+    // cannot skip a narrow island lobe and take the surface on a grid-dependent band.
+    if (values.cloud_layers[0].shape.w > 0.0) {
+        let walk = 0.016;
+        var lo = near;
+        var lo_sample = density_at((d * lo).xz, length(camera + d * lo) - bottom, pixel * lo, lo, true);
+        var hi = lo;
+        var found = false;
+        for (var w = 0u; w < 1024u; w++) {
+            hi = lo + walk;
+            if (hi >= far) {
+                break;
+            }
+            let at = density_at((d * hi).xz, length(camera + d * hi) - bottom, pixel * hi, hi, true);
+            if (lo_sample.ramp < edge_start && at.ramp >= edge_start) {
+                found = true;
+                break;
+            }
+            lo = hi;
+            lo_sample = at;
+        }
+        if (found) {
+            for (var b = 0u; b < 8u && (hi - lo) > 0.006; b++) {
+                let mid = 0.5 * (lo + hi);
+                let at = density_at(
+                    (d * mid).xz,
+                    length(camera + d * mid) - bottom,
+                    pixel * mid,
+                    mid,
+                    true,
+                );
+                if (at.ramp >= edge_start) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            var hit = 0.5 * (lo + hi);
+            if (coarse_hit >= 0.0 && abs(hit - coarse_hit) > 0.045) {
+                hit = coarse_hit;
+            }
+            let entry = density_at(
+                (d * hit).xz,
+                length(camera + d * hit) - bottom,
+                pixel * hit,
+                hit,
+                true,
+            );
+            // Only a tower's body takes the surface; a deck crossing keeps the volumetric path.
+            if (entry.gate > 0.05
+                && length(camera + d * hit) - bottom > values.cloud_layers[0].heights.y + 0.30) {
+                let sh = surface_shade(
+                    (d * hit).xz,
+                    length(camera + d * hit) - bottom,
+                    pixel * hit,
+                    d,
+                    sun,
+                );
+                shade_crest = sh.x;
+                shade_face = sh.y;
+                let pre_body = clamp(
+                    entry.density / max(values.cloud_layers[0].shape.x, 1e-4),
+                    0.0,
+                    1.0,
+                );
+                surface_solid = smoothstep(SOLID_LO, SOLID_HI, pre_body);
+                let smooth_hit = entry.light * (1.0 - handover_at(hit));
+                let surface_light = cloud_light(
+                    d,
+                    camera,
+                    hit,
+                    pixel * hit,
+                    smooth_hit,
+                    entry.up,
+                    shade_crest,
+                    shade_face,
+                    1.0,
+                    1.0,
+                    sun,
+                    moon,
+                    sun_phase,
+                    moon_phase,
+                    zenith,
+                    under,
+                );
+                if (surface_solid > 0.0) {
+                    let alpha = SURFACE_ALPHA * surface_solid;
+                    scattered += surface_light * alpha;
+                    weighted += hit * alpha;
+                    transmittance = 1.0 - alpha;
+                    entry_hit = hit;
+                    refined = true;
+                    t0 = hit;
+                    here = entry;
+                    sigma0 = entry.density * (1.0 - surface_solid) * (1.0 - handover_at(hit));
+                    smooth0 = smooth_hit;
+                }
+            }
+        }
+    }
+    // Start the coarse march at the first step that ends past the surface.
+    var start_k = 1u;
+    if (refined) {
+        while (start_k < count_steps) {
+            let uu = f32(start_k) / f32(count_steps);
+            if (near + span * mix(uu, uu * uu, bend) > t0 + 1e-4) {
+                break;
+            }
+            start_k++;
+        }
+    }
+    for (var k = start_k; k <= count_steps; k++) {
         let u = f32(k) / f32(count_steps);
         let t1 = near + span * mix(u, u * u, bend);
         let next = density_at((d * t1).xz, length(camera + d * t1) - bottom, pixel * t1, t1, true);
-        let sigma1 = next.x * (1.0 - handover_at(t1));
+        let vol = select(1.0, 1.0 - surface_solid, refined);
+        var sigma1 = next.density * vol * (1.0 - handover_at(t1));
+        let smooth1 = next.light * (1.0 - handover_at(t1));
         let c0 = t0;
         // Once per ray, where the view first enters a body, a coarse step can straddle the whole
         // soft edge. Place the edge by a secant and two bisections, then walk it in short steps.
-        if (!refined && here.z < edge_start && next.z >= edge_start) {
+        if (!refined && here.smooth_ramp < edge_start && next.smooth_ramp >= edge_start) {
             refined = true;
             // The crossing of the density ramp that starts the body.
             var lo_t = t0;
-            var lo_f = here.z - edge_start;
+            var lo_f = here.smooth_ramp - edge_start;
             var hi_t = t1;
-            var hi_f = next.z - edge_start;
+            var hi_f = next.smooth_ramp - edge_start;
             var hit = lo_t - lo_f * (hi_t - lo_t) / max(hi_f - lo_f, 1e-6);
             hit = clamp(hit, lo_t, hi_t);
-            for (var b = 0u; b < 2u; b++) {
+            let refine_many = false;
+            for (var b = 0u;
+                b < select(2u, 8u, refine_many) && (!refine_many || (hi_t - lo_t) > 0.006);
+                b++
+            ) {
                 let at = density_at(
                     (d * hit).xz,
                     length(camera + d * hit) - bottom,
@@ -628,7 +946,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     hit,
                     true,
                 );
-                let f = at.z - edge_start;
+                let f = at.smooth_ramp - edge_start;
                 if (f >= 0.0) {
                     hi_t = hit;
                     hi_f = f;
@@ -645,40 +963,80 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                 hit,
                 true,
             );
-            let sigma_hit = entry.x * (1.0 - handover_at(hit));
-            let before = cloud_light(
-                d,
-                camera,
-                c0,
-                pixel * c0,
-                sigma0,
-                here.y,
-                sun,
-                moon,
-                sun_phase,
-                moon_phase,
-                zenith,
-                under,
-            );
-            cloud_slab(
-                d,
-                camera,
-                pixel * c0,
-                c0,
-                hit,
-                sigma0,
-                sigma_hit,
-                before,
-                &scattered,
-                &weighted,
-                &transmittance,
-            );
+            let sigma_hit = entry.density * (1.0 - handover_at(hit));
+            let smooth_hit = entry.light * (1.0 - handover_at(hit));
+            entry_hit = hit;
+            // The surface is taken only by the fixed-step walk above; every crossing here keeps
+            // the pre-entry slab and the volumetric interior.
+            if (surface_solid <= 0.0) {
+                let before = cloud_light(
+                    d,
+                    camera,
+                    c0,
+                    pixel * c0,
+                    smooth0,
+                    here.up,
+                    shade_crest,
+                    shade_face,
+                    0.0,
+                    0.5 * (here.occlusion + entry.occlusion),
+                    sun,
+                    moon,
+                    sun_phase,
+                    moon_phase,
+                    zenith,
+                    under,
+                );
+                cloud_slab(
+                    d,
+                    camera,
+                    pixel * c0,
+                    c0,
+                    hit,
+                    sigma0,
+                    sigma_hit,
+                    before,
+                    &scattered,
+                    &weighted,
+                    &transmittance,
+                );
+            }
+            if (surface_solid > 0.0) {
+                let surface_light = cloud_light(
+                    d,
+                    camera,
+                    hit,
+                    pixel * hit,
+                    smooth_hit,
+                    entry.up,
+                    shade_crest,
+                    shade_face,
+                    1.0,
+                    1.0,
+                    sun,
+                    moon,
+                    sun_phase,
+                    moon_phase,
+                    zenith,
+                    under,
+                );
+                let alpha = SURFACE_ALPHA * surface_solid;
+                let share = transmittance * alpha;
+                scattered += surface_light * share;
+                weighted += hit * share;
+                transmittance *= 1.0 - alpha;
+            }
             // The edge's own reach: how far the ramp takes to climb its width at the local slope.
-            let slope = max(abs(next.z - here.z) / max(t1 - t0, 1e-4), 1e-4);
+            let slope = max(abs(next.smooth_ramp - here.smooth_ramp) / max(t1 - t0, 1e-4), 1e-4);
             let reach = min(max((edge_end - edge_start) / slope, 1e-4), max(t1 - hit, 0.0));
             var fine = hit;
             var fine_sigma = sigma_hit;
-            var fine_up = entry.y;
+            var fine_smooth = smooth_hit;
+            var fine_up = entry.up;
+            var fine_ramp = entry.smooth_ramp;
+            var fine_ao = entry.occlusion;
+            var fine_gate = entry.gate;
+            var fine_here = entry;
             for (var j = 0u; j < 4u && fine < hit + reach; j++) {
                 let t_fine = min(fine + max(reach * 0.5, 1e-3), hit + reach);
                 let at = density_at(
@@ -688,14 +1046,19 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     t_fine,
                     true,
                 );
-                let sigma_fine = at.x * (1.0 - handover_at(t_fine));
+                let sigma_fine = at.density * (1.0 - surface_solid) * (1.0 - handover_at(t_fine));
+                let smooth_fine = at.light * (1.0 - handover_at(t_fine));
                 let step_light = cloud_light(
                     d,
                     camera,
                     fine,
                     pixel * fine,
-                    fine_sigma,
+                    fine_smooth,
                     fine_up,
+                    shade_crest,
+                    shade_face,
+                    1.0 - smoothstep(0.0, 0.25, fine - entry_hit),
+                    0.5 * (fine_ao + at.occlusion),
                     sun,
                     moon,
                     sun_phase,
@@ -711,6 +1074,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     t_fine,
                     fine_sigma,
                     sigma_fine,
+
                     step_light,
                     &scattered,
                     &weighted,
@@ -718,7 +1082,12 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                 );
                 fine = t_fine;
                 fine_sigma = sigma_fine;
-                fine_up = at.y;
+                fine_smooth = smooth_fine;
+                fine_up = at.up;
+                fine_ramp = at.smooth_ramp;
+                fine_ao = at.occlusion;
+                fine_gate = at.gate;
+                fine_here = at;
                 if (transmittance < 0.3) {
                     break;
                 }
@@ -726,19 +1095,24 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
             // Resume the coarse grid where the short steps ended.
             t0 = fine;
             sigma0 = fine_sigma;
-            here = entry;
+            smooth0 = fine_smooth;
+            here = fine_here;
+            sigma1 *= 1.0 - surface_solid;
         }
         // A slab in a body's soft edge is cloud seen nearly edge-on: its light changes across its
         // own length, so read it in shorter pieces or the view bands along the step boundaries.
         // Sheets wholly inside a body keep their coarse slab. The budget bounds the work.
         let tau = 0.5 * (sigma0 + sigma1) * (t1 - t0);
-        let in_edge = min(here.z, next.z) < edge_end;
+        let in_edge = min(here.smooth_ramp, next.smooth_ramp) < edge_end;
         if (bubbles < 12u && in_edge && tau > 0.0 && exp(-tau) > 0.3 && max(sigma0, sigma1) > 1e-4) {
             bubbles += 1u;
             let step = (t1 - t0) / 4.0;
             var fine = t0;
             var fine_sigma = sigma0;
-            var fine_up = here.y;
+            var fine_ramp = here.smooth_ramp;
+            var fine_light = smooth0;
+            var fine_up = here.up;
+            var fine_ao = here.occlusion;
             for (var j = 0u; j < 4u; j++) {
                 let t_fine = select(t1, fine + step, j < 3u);
                 let at = density_at(
@@ -748,14 +1122,18 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     t_fine,
                     true,
                 );
-                let sigma_fine = at.x * (1.0 - handover_at(t_fine));
+                let sigma_fine = at.density * (1.0 - surface_solid) * (1.0 - handover_at(t_fine));
                 let piece_light = cloud_light(
                     d,
                     camera,
                     fine,
                     pixel * fine,
-                    fine_sigma,
+                    fine_light,
                     fine_up,
+                    shade_crest,
+                    shade_face,
+                    1.0 - smoothstep(0.0, 0.25, fine - entry_hit),
+                    0.5 * (fine_ao + at.occlusion),
                     sun,
                     moon,
                     sun_phase,
@@ -771,6 +1149,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     t_fine,
                     fine_sigma,
                     sigma_fine,
+
                     piece_light,
                     &scattered,
                     &weighted,
@@ -778,9 +1157,12 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                 );
                 fine = t_fine;
                 fine_sigma = sigma_fine;
-                fine_up = at.y;
+                fine_ramp = at.smooth_ramp;
+                fine_light = at.light * (1.0 - handover_at(t_fine));
+                fine_up = at.up;
+                fine_ao = at.occlusion;
             }
-        } else {
+        } else if (0.5 * (sigma0 + sigma1) > 1e-5) {
             cloud_slab(
                 d,
                 camera,
@@ -794,8 +1176,12 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
                     camera,
                     t0,
                     pixel * t0,
-                    sigma0,
-                    here.y,
+                    smooth0,
+                    here.up,
+                    shade_crest,
+                    shade_face,
+                    1.0 - smoothstep(0.0, 0.25, t0 - entry_hit),
+                    0.5 * (here.occlusion + next.occlusion),
                     sun,
                     moon,
                     sun_phase,
@@ -810,6 +1196,7 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         }
         t0 = t1;
         sigma0 = sigma1;
+        smooth0 = smooth1;
         here = next;
         if (transmittance < 0.01) {
             break;
@@ -924,7 +1311,10 @@ fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
             frame.target_size.xy,
             frame.vignette,
         );
-    return vec4f(color.rgb * clouds.w, clouds.w);
+    // A dense cloud hides the sky behind it completely, so the sun's and moon's discs cannot
+    // show through the last few percent of its coverage.
+    let alpha = mix(clouds.w, 1.0, smoothstep(0.8, 0.94, clouds.w));
+    return vec4f(color.rgb * alpha, alpha);
 }
 
 /// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held

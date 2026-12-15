@@ -41,11 +41,11 @@ describe('the sea of cloud panel', () => {
 
 	it('makes larger clouds with a larger pattern', () => {
 		const out = skyOut();
-		cloudSettings({ hour: 17, cloud: 0 }, { ...START, size: 0.5, haze: 3 }, out);
+		cloudSettings({ hour: 17, cloud: 0, drift: 0 }, { ...START, size: 0.5, haze: 3 }, out);
 		expect(out.haze).toBe(3);
 		const small = out.clouds.layers[0].size;
 		const smallTowers = out.clouds.layers[1].size;
-		cloudSettings({ hour: 17, cloud: 0 }, { ...START, size: 2 }, out);
+		cloudSettings({ hour: 17, cloud: 0, drift: 0 }, { ...START, size: 2 }, out);
 		expect(out.clouds.layers[0].size).toBeGreaterThan(small);
 		expect(out.clouds.layers[1].size).toBeGreaterThan(smallTowers);
 		expect(out.haze).toBe(START.haze);
@@ -53,7 +53,11 @@ describe('the sea of cloud panel', () => {
 
 	it('passes the camera height, the cloud time and the growth on', () => {
 		const out = skyOut();
-		cloudSettings({ hour: 17, cloud: 900 }, { ...START, altitude: 4200, growth: 0.5 }, out);
+		cloudSettings(
+			{ hour: 17, cloud: 900, drift: 0 },
+			{ ...START, altitude: 4200, growth: 0.5 },
+			out,
+		);
 		expect(out.altitude).toBe(4200);
 		expect(out.time).toBe(900);
 		expect(out.clouds.growth).toBe(1);
@@ -101,7 +105,7 @@ describe("the demo's opening state", () => {
 
 describe('the timelapse clock', () => {
 	it('loops the evening and the night, and holds the hour in Manual', () => {
-		const clock: CloudClock = { hour: LOOP[1] - 0.01, cloud: 0 };
+		const clock: CloudClock = { hour: LOOP[1] - 0.01, cloud: 0, drift: 0 };
 		tick(clock, { ...START, auto: true }, 1);
 		expect(clock.hour).toBeGreaterThanOrEqual(LOOP[0]);
 		expect(clock.hour).toBeLessThan(LOOP[0] + 0.1);
@@ -111,7 +115,7 @@ describe('the timelapse clock', () => {
 	});
 
 	it('runs on from an hour set past the loop, through midnight, into the loop', () => {
-		const clock: CloudClock = { hour: 22, cloud: 0 };
+		const clock: CloudClock = { hour: 22, cloud: 0, drift: 0 };
 		tick(clock, { ...START, auto: true }, 1);
 		expect(clock.hour).toBeGreaterThan(22);
 		clock.hour = 23.99;
@@ -123,38 +127,54 @@ describe('the timelapse clock', () => {
 	});
 
 	it('keeps the clouds flowing when the hour holds, and stops them on pause', () => {
-		const manual: CloudClock = { hour: 18.5, cloud: 0 };
+		const manual: CloudClock = { hour: 18.5, cloud: 0, drift: 0 };
 		tick(manual, { ...START, auto: false }, 1);
 		expect(manual.hour).toBe(18.5);
 		expect(manual.cloud).toBeGreaterThan(0);
-		const paused: CloudClock = { hour: 18.5, cloud: 40 };
+		const paused: CloudClock = { hour: 18.5, cloud: 40, drift: 0 };
 		tick(paused, { ...START, auto: true, playing: false }, 1);
 		expect(paused.hour).toBeGreaterThan(18.5);
 		expect(paused.cloud).toBe(40);
 	});
 
 	it('carries the cloud clock by the timelapse, and the wind by the movement', () => {
-		const clock: CloudClock = { hour: 17, cloud: 0 };
+		const clock: CloudClock = { hour: 17, cloud: 0, drift: 0 };
 		tick(clock, { ...START, movement: 0 }, 1);
 		expect(clock.cloud).toBeGreaterThan(0);
+		expect(clock.drift).toBe(0);
+		const moving = { ...START, movement: 1 };
+		tick(clock, moving, 1);
+		expect(clock.drift).toBeGreaterThan(0);
 		const out = skyOut();
-		cloudSettings(clock, START, out);
+		cloudSettings(clock, moving, out);
 		const time = out.time;
 		expect(time).toBe(clock.cloud);
-		expect(out.clouds.wind).toBeGreaterThan(0);
-		cloudSettings(clock, { ...START, moving: false }, out);
 		expect(out.clouds.wind).toBe(0);
+		expect(out.clouds.windOffset).toBe(clock.drift);
+		cloudSettings(clock, { ...START, moving: false }, out);
+		expect(out.clouds.windOffset).toBe(clock.drift);
 		expect(out.time).toBe(time);
+	});
+
+	it('carries the clouds on when the movement changes, instead of moving them at once', () => {
+		const clock: CloudClock = { hour: 17, cloud: 0, drift: 0 };
+		tick(clock, { ...START, movement: 1 }, 1);
+		const carried = clock.drift;
+		expect(carried).toBeGreaterThan(0);
+		const out = skyOut();
+		cloudSettings(clock, { ...START, movement: 0 }, out);
+		expect(out.clouds.windOffset).toBe(carried);
+		expect(out.clouds.wind).toBe(0);
 	});
 
 	it('thins the sea and the towers after sunset when the clouds grow', () => {
 		const out = skyOut();
-		cloudSettings({ hour: 17, cloud: 0 }, START, out);
+		cloudSettings({ hour: 17, cloud: 0, drift: 0 }, START, out);
 		const afternoon = out.clouds.layers.map((layer) => layer.coverage);
-		cloudSettings({ hour: 19.4, cloud: 0 }, START, out);
+		cloudSettings({ hour: 19.4, cloud: 0, drift: 0 }, START, out);
 		for (const [index, before] of afternoon.entries())
 			expect(out.clouds.layers[index]?.coverage).toBeLessThan(before);
-		cloudSettings({ hour: 19.4, cloud: 0 }, { ...START, growth: 0 }, out);
+		cloudSettings({ hour: 19.4, cloud: 0, drift: 0 }, { ...START, growth: 0 }, out);
 		expect(out.clouds.layers[0].coverage).toBe(START.cover * 1.1);
 	});
 });

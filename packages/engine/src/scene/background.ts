@@ -30,6 +30,7 @@ import {
 	BACKGROUND_VALUE_CLOUD_VARIETY,
 	BACKGROUND_VALUE_CLOUD_WIND,
 	BACKGROUND_VALUE_CLOUD_WIND_DIRECTION,
+	BACKGROUND_VALUE_CLOUD_WIND_OFFSET,
 	BACKGROUND_VALUE_COUNT,
 	BACKGROUND_VALUE_GROUND_ALBEDO,
 	BACKGROUND_VALUE_HAZE,
@@ -251,6 +252,13 @@ export interface CloudLayers {
 	wind?: number;
 	/** The direction that the wind blows toward, from 0 to 360 degrees: 0 toward -Z, 90 toward +X. The default is 90. */
 	windDirection?: number;
+	/**
+	 * How far along the wind's direction the pattern has already moved, in metres, from
+	 * -1,000,000,000 to 1,000,000,000. A scene that sets the wind's speed as the player changes it
+	 * integrates this distance itself, so the pattern never jumps when the speed changes. The
+	 * wind's speed carries it on from there. The default is 0.
+	 */
+	windOffset?: number;
 	/** How fast the clouds' fine detail churns, apart from the drift, from 0 to 4. The default is 1. */
 	boil?: number;
 	/** The factor on the towers' clock, from 0 to 4: 0 holds each tower still. The default is 1. */
@@ -459,6 +467,7 @@ const CLOUD_KIND_DEFAULTS: readonly (readonly number[])[] = [
 const CLOUD_DEFAULTS = {
 	wind: 5,
 	windDirection: 90,
+	windOffset: 0,
 	boil: 1,
 	growth: 1,
 	variety: 0.6,
@@ -490,6 +499,7 @@ const CLOUD_RANGES: Readonly<
 > = {
 	wind: [0, 100],
 	windDirection: [0, 360],
+	windOffset: [-1_000_000_000, 1_000_000_000],
 	boil: [0, 4],
 	growth: [0, 4],
 	variety: [0, 1],
@@ -929,6 +939,7 @@ function writeCloudLayers(values: Float32Array, clouds: CloudLayers | undefined)
 	const c = CLOUD_DEFAULTS;
 	values[BACKGROUND_VALUE_CLOUD_WIND] = clouds.wind ?? c.wind;
 	values[BACKGROUND_VALUE_CLOUD_WIND_DIRECTION] = clouds.windDirection ?? c.windDirection;
+	values[BACKGROUND_VALUE_CLOUD_WIND_OFFSET] = clouds.windOffset ?? c.windOffset;
 	values[BACKGROUND_VALUE_CLOUD_BOIL] = clouds.boil ?? c.boil;
 	values[BACKGROUND_VALUE_CLOUD_GROWTH] = clouds.growth ?? c.growth;
 	values[BACKGROUND_VALUE_CLOUD_VARIETY] = clouds.variety ?? c.variety;

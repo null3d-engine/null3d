@@ -6042,6 +6042,7 @@ fn cloud_layers_of(values: &[f32]) -> CloudLayers {
         count: (value(at::CLOUD_LAYER_COUNT) as u32).min(MOST_LAYERS as u32),
         wind: value(at::CLOUD_WIND),
         wind_direction: value(at::CLOUD_WIND_DIRECTION),
+        wind_offset: value(at::CLOUD_WIND_OFFSET),
         boil: value(at::CLOUD_BOIL),
         growth: value(at::CLOUD_GROWTH),
         variety: value(at::CLOUD_VARIETY),

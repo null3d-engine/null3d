@@ -17,19 +17,15 @@ export const EYE = [0, 0, 0] as const;
 export const TARGET = [-0.98, -0.04, 0] as const;
 /**
  * The clouds' march steps on each preset, of the engine's highest, which Ultra takes. The sky is
- * the whole scene, and the engines of weaker devices scale the count down.
+ * the whole scene; a slower device takes a lighter preset, which draws fewer steps.
  */
-export const CLOUD_STEPS = { low: 24, medium: 32, high: 32, ultra: 64 } as const;
+export const CLOUD_STEPS = { low: 48, medium: 48, high: 64, ultra: 64 } as const;
 /**
- * The layered clouds' GPU time in each frame on a desktop at High, in ms, which the clouds' budget
- * reports. The engine does not measure the clouds; it scales this figure into the budget that the
- * governor spends. The march takes three times the samples it took before the dither's removal,
- * so the figure leaves it room to keep the tested density on a desktop and still scales a weaker
- * device's steps down.
+ * The lowest share of the canvas that the demo draws. The clouds' fine detail reads as blocks when
+ * a smaller frame is scaled up, so the demo draws the whole canvas on every preset and a slow frame
+ * gives up rate rather than picture quality.
  */
-export const CLOUD_MS = 18;
-/** The lowest share of a preset's steps that the frame-budget governor cuts the clouds to. */
-export const CLOUD_FLOOR = 0.75;
+export const MIN_RENDER_SCALE = 1;
 /**
  * The stops that the exposure opens by at dusk, as a timelapse camera's does, so the blue hour shows
  * its colours. The sky past sunset is about a hundred times darker than at sunset, more than the
@@ -110,28 +106,21 @@ export const NIGHT_GRADE: GradingSettings = {
 };
 
 /**
- * Sets the cloud steps that each preset draws and the clouds' frame budget, and keeps them in step
- * with the governor's scale. Low and Medium draw the flat layers, and WebGL2 stops at Medium, so the
- * demo asks for the physical sky's march on every preset: a phone at Low would otherwise draw the
- * analytic sky's smooth slab instead of a sea of cloud. The budget lets the governor cut the steps
- * before it lowers the render scale.
+ * Sets the cloud steps that each preset draws, draws the whole canvas, and keeps both in step with
+ * the governor. Low and Medium draw the flat layers, and WebGL2 stops at Medium, so the demo asks
+ * for the physical sky's march on every preset: a phone at Low would otherwise draw the analytic
+ * sky's smooth slab instead of a sea of cloud. The steps follow the preset and do not change while
+ * it runs, so a slow frame never makes the clouds coarser under the player.
  */
-export function applyCloudBudget(quality: Quality): void {
-	let share = 1;
+export function applyCloudPreset(quality: Quality): void {
 	const fit = () => {
-		const cloudSteps = Math.round(CLOUD_STEPS[quality.preset] * share);
+		// The sketch keeps the floor its own choice on every preset, so the governor's lowest tier
+		// cannot lower the scale below the size whose upscale reads as blocks.
+		quality.set({ minRenderScale: MIN_RENDER_SCALE });
+		const cloudSteps = CLOUD_STEPS[quality.preset];
 		if (quality.settings.cloudSteps !== cloudSteps || !quality.settings.physicalSky)
 			quality.set({ cloudSteps, physicalSky: true });
 	};
-	quality.setBudget({
-		name: 'clouds',
-		ms: CLOUD_MS,
-		min: CLOUD_FLOOR,
-		onScale: (scale) => {
-			share = scale;
-			fit();
-		},
-	});
 	quality.onChange(fit);
 	// The first frame needs the settings at once: an `onChange` comes only from a later change of
 	// preset, and a page at Low would draw its planes until then.

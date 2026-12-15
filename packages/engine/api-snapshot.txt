@@ -324,6 +324,7 @@ export interface CloudLayers {
 	variety?: number;
 	wind?: number;
 	windDirection?: number;
+	windOffset?: number;
 }
 
 export type ColorInput = number | readonly [number, number, number] | string;

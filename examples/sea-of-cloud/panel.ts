@@ -81,29 +81,34 @@ export function startState(search: URLSearchParams): CloudControls {
  */
 export const LOOP = [16.5, 21.5] as const;
 
-/** The engine's wind at full movement, in metres a second. */
-const WIND_SPEED = 0.5;
+/** The wind at full movement, in metres a second: a brisk breeze that crosses the view in a time-lapse. */
+const WIND_SPEED = 4;
 
 /** The sea's pattern width at size 1, in meters: a few lumps to the view's width. */
 const SEA_SIZE = 1800;
 /** The cumulus towers' pattern width at size 1, in meters. */
 const TOWER_SIZE = 2200;
 
-/** The clock's state: the hour, and the seconds of the cloud clock. */
+/** The clock's state: the hour, the seconds of the cloud clock and the wind's distance. */
 export interface CloudClock {
 	hour: number;
 	/**
-	 * The sky's cloud time: the drift, the boil and the towers' growth all read it. It runs at the
-	 * timelapse's speed, so a change of speed never makes the clouds jump. The drift is the wind's
-	 * own speed times this clock.
+	 * The sky's cloud time: the boil and the towers' growth read it, and it runs at the timelapse's
+	 * speed.
 	 */
 	cloud: number;
+	/**
+	 * How far along the wind's direction the pattern has moved, in metres. The demo adds the wind's
+	 * speed to it as the clock runs, so a change of speed carries the clouds on from where they are
+	 * instead of moving them at once.
+	 */
+	drift: number;
 }
 
 /**
  * Moves the clock on by `dt` real seconds. In Auto the hour runs through its loop; in Manual it
  * holds. The cloud clock runs while the timelapse plays, whatever the hour does, so a held sky
- * can keep a flowing sea.
+ * has a flowing sea. The wind carries the pattern only while the clouds move.
  */
 export function tick(clock: CloudClock, state: CloudControls, dt: number): void {
 	const seconds = dt * state.timelapse;
@@ -115,7 +120,9 @@ export function tick(clock: CloudClock, state: CloudControls, dt: number): void 
 				? from + ((hour - from) % (to - from))
 				: math.euclideanModulo(hour, 24);
 	}
-	if (state.playing) clock.cloud += seconds;
+	if (!state.playing) return;
+	clock.cloud += seconds;
+	if (state.moving) clock.drift += WIND_SPEED * state.movement * seconds;
 }
 
 /** The layer values that the controls set, in layer order: the sea and the towers. */
@@ -135,6 +142,8 @@ export interface CloudSkyOut {
 		variety?: number;
 		definition?: number;
 		wind?: number;
+		windDirection?: number;
+		windOffset?: number;
 		layers: readonly CloudLayerOut[];
 	};
 }
@@ -153,7 +162,10 @@ export function cloudSettings(clock: CloudClock, state: CloudControls, out: Clou
 	out.clouds.growth = state.growth * 2;
 	out.clouds.variety = state.variety;
 	out.clouds.definition = state.definition;
-	out.clouds.wind = state.moving ? WIND_SPEED * state.movement : 0;
+	// The demo integrates the wind itself, so a change of its speed carries the pattern on from
+	// where it is rather than moving it at once.
+	out.clouds.wind = 0;
+	out.clouds.windOffset = clock.drift;
 	sea.coverage = math.clamp(state.cover * 1.1 * thin, 0.02, 1);
 	sea.size = SEA_SIZE * state.size;
 	towers.coverage = math.clamp((0.15 + state.cover * 0.5) * thin, 0, 1);
