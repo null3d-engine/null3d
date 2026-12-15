@@ -18,6 +18,7 @@
 // descriptors, so a refresh allocates nothing of its own.
 
 import type { ShaderVariant } from '../../generated/shaders';
+import { GPUBufferUsage, GPUShaderStage, GPUTextureUsage } from '../../host/services/gpu';
 import type { GeneratorSource } from '../../shared/images';
 import {
 	blendShare,

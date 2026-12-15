@@ -5,67 +5,13 @@
 	"packages/engine/src/gpu/effect-join.ts": {
 		"BroadcastChannel": 2
 	},
-	"packages/engine/src/gpu/readback.ts": {
-		"GPUBufferUsage": 2,
-		"GPUMapMode": 1,
-		"GPUTextureUsage": 2
-	},
 	"packages/engine/src/gpu/webgl2/call-timing.ts": {
 		"BroadcastChannel": 1
-	},
-	"packages/engine/src/gpu/webgpu/backend.ts": {
-		"GPUBufferUsage": 3
-	},
-	"packages/engine/src/gpu/webgpu/buffer-reads.ts": {
-		"GPUMapMode": 1
-	},
-	"packages/engine/src/gpu/webgpu/culled-counts.ts": {
-		"GPUBufferUsage": 2,
-		"GPUMapMode": 1
-	},
-	"packages/engine/src/gpu/webgpu/draw-path-probe.ts": {
-		"GPUBufferUsage": 8,
-		"GPUTextureUsage": 1
-	},
-	"packages/engine/src/gpu/webgpu/environment.ts": {
-		"GPUBufferUsage": 8,
-		"GPUShaderStage": 1,
-		"GPUTextureUsage": 14
-	},
-	"packages/engine/src/gpu/webgpu/first-pass.ts": {
-		"GPUTextureUsage": 1
-	},
-	"packages/engine/src/gpu/webgpu/gpu-timer.ts": {
-		"GPUBufferUsage": 4,
-		"GPUMapMode": 1
-	},
-	"packages/engine/src/gpu/webgpu/pipelines.ts": {
-		"GPUShaderStage": 36
-	},
-	"packages/engine/src/gpu/webgpu/probes.ts": {
-		"GPUBufferUsage": 2,
-		"GPUShaderStage": 1
-	},
-	"packages/engine/src/gpu/webgpu/scene-color-rounding.ts": {
-		"GPUBufferUsage": 2,
-		"GPUMapMode": 1,
-		"GPUShaderStage": 1,
-		"GPUTextureUsage": 4
-	},
-	"packages/engine/src/gpu/webgpu/staging.ts": {
-		"GPUBufferUsage": 2,
-		"GPUMapMode": 1
-	},
-	"packages/engine/src/gpu/webgpu/transient.ts": {
-		"GPUTextureUsage": 1
 	},
 	"packages/engine/src/page/canvas-watch.ts": {
 		"document": 3,
 		"getComputedStyle": 1,
 		"ResizeObserver": 1
-	},
-	"packages/engine/src/page/capabilities.ts": {
-		"navigator.gpu": 1
 	},
 	"packages/engine/src/page/engine.ts": {
 		"addEventListener": 4,
@@ -104,15 +50,6 @@
 	"packages/engine/src/render/loop.ts": {
 		"document": 1
 	},
-	"packages/engine/src/render/loss.ts": {
-		"GPUOutOfMemoryError": 2
-	},
-	"packages/engine/src/render/renderer.ts": {
-		"navigator.gpu": 1
-	},
-	"packages/engine/src/render/webgpu-renderers.ts": {
-		"navigator.gpu": 2
-	},
 	"packages/engine/src/scene/derived-cache.ts": {
 		"caches": 1,
 		"FileSystemFileHandle": 1,
@@ -144,11 +81,8 @@
 		"onmessage": 1
 	},
 	"packages/engine/src/workers/probe-worker.ts": {
-		"navigator.gpu": 2,
-		"navigator.userAgent": 1,
 		"onmessage": 2,
-		"postMessage": 1,
-		"requestAnimationFrame": 1
+		"postMessage": 1
 	},
 	"packages/engine/src/workers/protocol.ts": {
 		"onmessage": 1,

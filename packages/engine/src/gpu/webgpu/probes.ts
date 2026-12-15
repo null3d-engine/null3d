@@ -6,6 +6,7 @@
 // stay with the textures, so a filter allocates nothing after the first on them.
 
 import type { ShaderVariant } from '../../generated/shaders';
+import { GPUBufferUsage, GPUShaderStage } from '../../host/services/gpu';
 import type { GpuMemory } from '../memory';
 import { PROBE_STEP_BYTES, type ProbeSteps, probeSteps } from '../probe-steps';
 import type { CubeGenerator } from './environment';

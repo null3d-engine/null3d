@@ -18,6 +18,7 @@ import type { CanvasHolder } from '../gpu/canvas-release';
 import type { Completion } from '../gpu/completion';
 import { DeviceShaderSet, filesFor } from '../gpu/device-shaders';
 import { reclaimContext, webgl2Context } from '../gpu/webgl2/context';
+import { webgpu } from '../host/services/gpu';
 import { createAbortController } from '../host/services/network';
 import type { PowerPreference } from '../page/capabilities';
 import { type CoreDevice, TEXTURE_COMPRESSION } from '../page/limits';
@@ -487,7 +488,7 @@ export class EarlyStart {
  * notes in `steps` when the adapter and the device arrive.
  */
 async function requestDevice(request: DeviceRequest, steps?: DrawingSteps): Promise<GpuDevice> {
-	const adapter = await navigator.gpu?.requestAdapter({
+	const adapter = await webgpu()?.requestAdapter({
 		featureLevel: 'compatibility',
 		powerPreference: request.powerPreference,
 	});

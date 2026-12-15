@@ -7,14 +7,14 @@ import {
 	TEXTURE_USAGE_RENDER_ATTACHMENT,
 	TEXTURE_USAGE_TRANSIENT_ATTACHMENT,
 } from '../../generated/gpu';
+import { GPUTextureUsage } from '../../host/services/gpu';
 
 /**
  * True when `device` accepts a 1 x 1 texture with the render attachment and transient attachment
  * usages. A browser without the usage, or whose device refuses it, gets false.
  */
 export async function probeTransientAttachments(device: GPUDevice): Promise<boolean> {
-	const usage = (globalThis.GPUTextureUsage as unknown as Record<string, number> | undefined)
-		?.TRANSIENT_ATTACHMENT;
+	const usage = GPUTextureUsage.TRANSIENT_ATTACHMENT;
 	if (usage !== TEXTURE_USAGE_TRANSIENT_ATTACHMENT) return false;
 	device.pushErrorScope('validation');
 	let threw = false;

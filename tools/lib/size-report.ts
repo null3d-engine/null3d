@@ -421,6 +421,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'gltf-worker.js',
 	},
 	{
+		name: 'gpu-service.js',
+		module: 'host/services/gpu.ts',
+		loadedBy: 'sketch-worker.js',
+		alsoInStart: true,
+	},
+	{
 		name: 'page-record-button.js',
 		module: 'host/services/debug-record-button.ts',
 		loadedBy: 'page.js',
@@ -986,6 +992,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'engine-error.js',
 			'page-message.js',
 			'page-gpu.js',
+			'gpu-service.js',
 			'page-check.js',
 			'page-core.js',
 			'page-shader-features.js',
@@ -1220,8 +1227,8 @@ export function downloadSizes(
  * input services raise the pipelined WebGL2 start to 468,907 bytes after gzip once the new input
  * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.1 KB of room
  * for another machine's build under the owner's standing ruling (D-460). The stage 4 host services
- * raise the pipelined WebGL2 start to 472,406 bytes after gzip. The figure rises to 464 KB
- * (475,136), which leaves about 2.7 KB for another machine's build; the D-14 trims remain owed.
+ * raise the pipelined WebGL2 start to 473,127 bytes after gzip. The figure rises to 464 KB
+ * (475,136), which leaves about 2.0 KB for another machine's build; the D-14 trims remain owed.
  */
 export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 464 * 1024, brotli: 256 * 1024 };
 

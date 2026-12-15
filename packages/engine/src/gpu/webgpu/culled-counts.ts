@@ -7,6 +7,7 @@
 // finds no free buffer goes unread, and the sums keep their last values. While nobody samples, the
 // sums are 0, so a frame counts only the draws that the CPU issued.
 
+import { GPUBufferUsage, GPUMapMode } from '../../host/services/gpu';
 import { logWarn } from '../../host/services/log';
 import { DROP_COUNTED_LABEL, SAMPLED_EVERY } from '../../shared/metrics';
 import { GpuMemory } from '../memory';

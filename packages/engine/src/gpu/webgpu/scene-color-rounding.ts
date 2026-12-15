@@ -11,6 +11,12 @@
  * The values that each conversion gives for the write below: a color a quarter of a step above a
  * representable value, with 6 mantissa bits in red and green and 5 in blue.
  */
+import {
+	GPUBufferUsage,
+	GPUMapMode,
+	GPUShaderStage,
+	GPUTextureUsage,
+} from '../../host/services/gpu';
 import { logWarn } from '../../host/services/log';
 import { setTimeout } from '../../host/services/timers';
 

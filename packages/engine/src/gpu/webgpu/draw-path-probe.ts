@@ -20,6 +20,7 @@
 // script, not a file that loads on demand: every page starts that worker, so a file of its own
 // would load on every page and count outside the start's budget.
 
+import { GPUBufferUsage, GPUTextureUsage } from '../../host/services/gpu';
 import { now as hostNow } from '../../host/services/timers';
 import { softwareRendererName } from '../../shared/software';
 import { appleGpuInWebKit } from '../../shared/webkit';
