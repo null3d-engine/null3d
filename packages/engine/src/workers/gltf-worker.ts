@@ -9,6 +9,7 @@
 // A file it refuses comes back as an error with the engine's code, so no load ever waits for an
 // answer that does not come.
 
+import { createBlob } from '../host/services/blob';
 import { fileLimitsWithCap } from '../scene/file-limits';
 import type { DracoDecoder } from '../scene/gltf-draco';
 import {
@@ -281,9 +282,7 @@ export async function decode(
 ): Promise<ImageBitmap | undefined> {
 	const image = data.images[k];
 	if (!image?.bytes || isKtx2(image.bytes)) return undefined;
-	const blob = new Blob([image.bytes as Uint8Array<ArrayBuffer>], {
-		type: image.mimeType ?? '',
-	});
+	const blob = createBlob([image.bytes], { type: image.mimeType }) as unknown as Blob;
 	try {
 		return await createImageBitmap(blob, {
 			premultiplyAlpha: 'none',

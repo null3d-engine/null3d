@@ -1,12 +1,15 @@
 // The network host service, native side. It validates A2's GET/HEAD rules, forwards requests to
 // the native network hook group, and turns the platform result into the host's Response shape.
 
-import { HostHeaders, HostResponse, toArrayBuffer } from '../helpers.ts';
+import { HostAbortController, HostHeaders, HostResponse, toArrayBuffer } from '../helpers.ts';
 import { nativeHostHooks } from '../native-hooks.ts';
 import type {
+	HostAbortControllerLike,
 	HostAbortSignalLike,
 	HostNetwork,
 	HostRequestInit,
+	HostResponseBody,
+	HostResponseInit,
 	HostResponseLike,
 	NativeNetworkResponse,
 } from '../types.ts';
@@ -160,3 +163,30 @@ export function createNativeNetworkService(): HostNetwork {
 		},
 	};
 }
+
+const networkService = createNativeNetworkService();
+
+/** True when the native network hook group is available. */
+export function available(): boolean {
+	return networkService.available();
+}
+
+/** Makes a network request through the native network hooks. */
+export function fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike> {
+	return networkService.fetch(input, init);
+}
+
+/** Makes a response with `body` and `init`. */
+export function createResponse(body?: HostResponseBody, init?: HostResponseInit): HostResponseLike {
+	return new HostResponse(body as HostResponseBody, init as HostResponseInit);
+}
+
+/** Makes an abort controller. */
+export function createAbortController(): HostAbortControllerLike {
+	return new HostAbortController();
+}
+
+/** The request options, response and abort controller shapes that a service caller uses. */
+export type NetworkRequestInit = HostRequestInit;
+export type NetworkResponse = HostResponseLike;
+export type NetworkAbortController = HostAbortControllerLike;

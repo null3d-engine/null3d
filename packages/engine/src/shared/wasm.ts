@@ -7,6 +7,12 @@
 // without CORS.
 
 import type { EngineError } from '../errors/engine-error';
+import {
+	createAbortController,
+	createResponse,
+	fetch as hostFetch,
+} from '../host/services/network';
+import type { HostAbortSignalLike, HostResponseLike } from '../host/types';
 import { isCrossOrigin, violationFor, watchPolicy } from './policy';
 import { type MemoryLimits, memoryImportLimits } from './wasm-limits';
 
@@ -54,7 +60,7 @@ const WASM_HEADERS = { 'Content-Type': 'application/wasm' };
  * True when the browser compiles `response` as it came: its Content-Type is `application/wasm`
  * alone. Chrome refuses the type with any parameter.
  */
-function compilesAsSent(response: Response): boolean {
+function compilesAsSent(response: HostResponseLike): boolean {
 	return response.headers.get('content-type')?.toLowerCase() === 'application/wasm';
 }
 
@@ -64,19 +70,23 @@ function compilesAsSent(response: Response): boolean {
  * or `stop` ends the reading quietly, as the compile reports the download's fault.
  */
 function countBytes(
-	body: ReadableStream<Uint8Array>,
+	body: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } },
 	total: number,
 	report: (loaded: number, total: number) => void,
-	stop: AbortSignal,
+	stop: HostAbortSignalLike,
 ): Promise<void> {
 	let loaded = 0;
-	const counter = new WritableStream<Uint8Array>({
-		write(chunk) {
+	const reader = body.getReader();
+	return (async () => {
+		for (;;) {
+			if (stop.aborted) return;
+			const { done, value } = await reader.read();
+			if (done) return;
+			const chunk = value as Uint8Array;
 			loaded += chunk.byteLength;
 			report(loaded, total);
-		},
-	});
-	return body.pipeTo(counter, { signal: stop }).catch(() => {});
+		}
+	})().catch(() => {});
 }
 
 /**
@@ -99,15 +109,15 @@ export async function compileWasm<T>(
 	name: string,
 	error: WasmError,
 	readHead?: (stream: ReadableStream<Uint8Array>) => Promise<T>,
-	started?: Promise<Response>,
+	started?: Promise<HostResponseLike>,
 	onDownload?: (loaded: number, total: number) => void,
 ): Promise<{ module: WebAssembly.Module; head: T | undefined }> {
 	const where = shownAddress(url);
 	const crossOrigin = isCrossOrigin(url);
 	if (crossOrigin) watchPolicy();
-	let response: Response;
+	let response: HostResponseLike;
 	try {
-		response = await (started ?? fetch(url));
+		response = await (started ?? hostFetch(url));
 	} catch (thrown) {
 		if (!crossOrigin)
 			throw error('E1406', `${name} did not download from ${where}: ${reason(thrown)}.`);
@@ -126,24 +136,31 @@ export async function compileWasm<T>(
 		throw error('E1406', `${name} did not download from ${where}: HTTP ${response.status}.`);
 	const compiled = compilesAsSent(response)
 		? response
-		: new Response(response.body, { headers: WASM_HEADERS });
+		: createResponse(response.body as never, { headers: WASM_HEADERS });
 	// The readers each take a copy of the download. A copy keeps the browser's cache of the compiled
 	// code, and the browser hands every copy each byte range as it arrives, without waiting for the
 	// slowest reader, so no reader holds up the compile.
 	const copy = () => compiled.clone().body as ReadableStream<Uint8Array>;
-	const stop = new AbortController();
+	const stop = createAbortController();
 	let counting: Promise<void> | undefined;
 	if (onDownload) {
 		const length = Number(response.headers.get('content-length'));
 		const total = Number.isFinite(length) && length > 0 ? length : 0;
 		onDownload(0, total);
-		counting = countBytes(copy(), total, onDownload, stop.signal);
+		counting = countBytes(
+			copy() as unknown as {
+				getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> };
+			},
+			total,
+			onDownload,
+			stop.signal,
+		);
 	}
 	// A broken download also fails the compile, which reports it.
 	const head = readHead?.(copy()).catch(() => undefined);
 	let module: WebAssembly.Module;
 	try {
-		module = await WebAssembly.compileStreaming(compiled);
+		module = await WebAssembly.compileStreaming(compiled as unknown as Response);
 	} catch (thrown) {
 		stop.abort();
 		if (!wasmAllowed())

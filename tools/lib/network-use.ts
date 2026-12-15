@@ -43,7 +43,7 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		why: "the web network host service passes a request that the page or sketch names to the browser's own fetch at call time",
 	},
 	'packages/engine/src/host/services/network.native.ts': {
-		fetch: 1,
+		fetch: 2,
 		why: "the native network host service forwards a request for a page- or sketch-named network URL to the platform's network hooks",
 	},
 	'packages/engine/src/host/web.ts': {
@@ -54,45 +54,17 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 1,
 		why: "starts the engine core's own file, beside the engine's code",
 	},
-	'packages/engine/src/page/engine.ts': {
-		fetch: 2,
-		why: 'prefetches the sketch module that the page passes in, and downloads the recording that a replay page names',
-	},
-	'packages/engine/src/scene/area-light-tables.ts': {
-		fetch: 1,
-		why: "downloads the engine's own area light tables",
-	},
-	'packages/engine/src/scene/assets.ts': {
-		fetch: 1,
-		why: "reads a file that the sketch asked for again from the browser's cache",
-	},
 	'packages/engine/src/scene/downloads.ts': {
-		fetch: 3,
-		why: "downloads the addresses that the sketch asks for, a later residency group's at a low priority, and those of its download list",
-	},
-	'packages/engine/src/shared/wasm.ts': {
 		fetch: 1,
-		why: "downloads the engine's own WebAssembly and that of an add-on's task",
+		why: 'downloads the addresses that the sketch asks for, through the host network service',
 	},
 	'packages/engine/src/shared/worker-start.ts': {
 		fetch: 1,
 		why: "reads a worker script's status while the engine names a startup failure",
 	},
-	'packages/engine/src/sketch/runner.ts': {
-		fetch: 1,
-		why: "starts the first files of the sketch's download list while the sketch's module loads",
-	},
 	'packages/sound/src/page.ts': {
 		fetch: 2,
 		why: "downloads the add-on's own mixer module, beside its code, and the sound files that the sketch names, once the sound starts",
-	},
-	'packages/splats/src/system.ts': {
-		fetch: 1,
-		why: "downloads the SPZ file that the sketch names, and a streamed cloud's index beside it",
-	},
-	'packages/splats/src/stream.ts': {
-		fetch: 1,
-		why: 'downloads only the chunk files that the view asks for, which is what makes a large cloud appear without the whole file',
 	},
 	'packages/vite-plugin/src/native.ts': {
 		fetch: 1,

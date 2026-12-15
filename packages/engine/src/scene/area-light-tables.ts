@@ -11,6 +11,8 @@
 // than half.
 
 import { areaLightTablesUrl } from '../host/services/assets';
+import { fetch as hostFetch } from '../host/services/network';
+import { decompress } from '../host/services/streams';
 import type { CoreMemory } from './memory';
 
 /** Entries along each side of each table. */
@@ -83,10 +85,10 @@ export class AreaLightTables {
 	}
 
 	private async download(): Promise<void> {
-		const response = await fetch(TABLES_URL);
-		if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-		const unpacked = response.body.pipeThrough(new DecompressionStream('gzip'));
-		const bytes = new Uint8Array(await new Response(unpacked).arrayBuffer());
+		const response = await hostFetch(TABLES_URL);
+		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+		const compressed = new Uint8Array(await response.arrayBuffer());
+		const { bytes } = await decompress('gzip', compressed);
 		const { core } = this;
 		if (core.stopped) return;
 		const at = core.checkGrowth(

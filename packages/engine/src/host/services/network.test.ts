@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { HostAbortController } from '../helpers.ts';
 import type { NativeHostHooks, NativeNetworkRequest, NativeNetworkResponse } from '../types.ts';
 import { createNativeNetworkService, MAX_NETWORK_BODY_BYTES } from './network.native.ts';
-import { createWebNetworkService } from './network.ts';
+import {
+	available,
+	createAbortController,
+	createResponse,
+	createWebNetworkService,
+	fetch as hostFetch,
+} from './network.ts';
 
 const GLOBALS = globalThis as unknown as Record<string, unknown>;
 const PREVIOUS_HOST = GLOBALS.__null3dHost;
@@ -42,6 +48,35 @@ describe('web network service', () => {
 		Object.defineProperty(GLOBALS, 'fetch', { value: undefined, configurable: true });
 		expect(network.available()).toBe(false);
 		await expect(network.fetch('https://example.com/a')).rejects.toThrow(/not available/);
+	});
+
+	test('functional helpers pass the request through and build responses', async () => {
+		const seen: unknown[] = [];
+		const response = { ok: true, status: 200 };
+		Object.defineProperty(GLOBALS, 'fetch', {
+			value: async (input: unknown, init?: unknown) => {
+				seen.push([input, init]);
+				return response;
+			},
+			writable: true,
+			configurable: true,
+		});
+		expect(available()).toBe(true);
+		const at = new URL('https://example.com/a');
+		const init = { method: 'GET' };
+		expect(await hostFetch(at, init)).toBe(
+			response as unknown as Awaited<ReturnType<typeof hostFetch>>,
+		);
+		expect(seen).toEqual([[at, init]]);
+		expect(await hostFetch(at)).toBe(response as unknown as Awaited<ReturnType<typeof hostFetch>>);
+		expect(seen.at(-1)).toEqual([at, undefined]);
+		const made = createResponse('text', { status: 201 });
+		expect(made.status).toBe(201);
+		expect(await made.text()).toBe('text');
+		const controller = createAbortController();
+		expect(controller.signal.aborted).toBe(false);
+		controller.abort();
+		expect(controller.signal.aborted).toBe(true);
 	});
 });
 

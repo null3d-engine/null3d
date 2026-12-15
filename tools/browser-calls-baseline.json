@@ -165,7 +165,6 @@
 		"devicePixelRatio": 1,
 		"dispatchEvent": 2,
 		"document": 2,
-		"fetch": 2,
 		"FileReader": 1,
 		"import.meta.url": 2,
 		"location": 1,
@@ -216,9 +215,7 @@
 		"performance": 1
 	},
 	"packages/engine/src/page/record-button.ts": {
-		"Blob": 1,
-		"document": 3,
-		"URL": 2
+		"document": 3
 	},
 	"packages/engine/src/page/start-marker.ts": {
 		"addEventListener": 1,
@@ -258,23 +255,13 @@
 	"packages/engine/src/render/webgpu-renderers.ts": {
 		"navigator.gpu": 2
 	},
-	"packages/engine/src/scene/area-light-tables.ts": {
-		"DecompressionStream": 1,
-		"fetch": 1,
-		"Response": 1
-	},
 	"packages/engine/src/scene/assets.ts": {
-		"createImageBitmap": 1,
-		"fetch": 1
+		"createImageBitmap": 1
 	},
 	"packages/engine/src/scene/derived-cache.ts": {
 		"caches": 1,
 		"FileSystemFileHandle": 1,
 		"navigator.storage": 1
-	},
-	"packages/engine/src/scene/downloads.ts": {
-		"Blob": 1,
-		"fetch": 2
 	},
 	"packages/engine/src/scene/gltf-cache.ts": {
 		"crypto": 1
@@ -305,10 +292,6 @@
 	"packages/engine/src/scene/lighting-scenario.ts": {
 		"WebAssembly": 1
 	},
-	"packages/engine/src/scene/panorama-files.ts": {
-		"Blob": 1,
-		"DecompressionStream": 1
-	},
 	"packages/engine/src/scene/panorama.ts": {
 		"MessageChannel": 1,
 		"postMessage": 1
@@ -335,11 +318,7 @@
 		"postMessage": 1
 	},
 	"packages/engine/src/shared/wasm.ts": {
-		"AbortController": 1,
-		"fetch": 1,
-		"Response": 1,
-		"WebAssembly": 3,
-		"WritableStream": 1
+		"WebAssembly": 3
 	},
 	"packages/engine/src/shared/worker-start.ts": {
 		"Blob": 1,
@@ -349,11 +328,9 @@
 		"Worker": 6
 	},
 	"packages/engine/src/sketch/runner.ts": {
-		"fetch": 1,
 		"URL": 1
 	},
 	"packages/engine/src/workers/gltf-worker.ts": {
-		"Blob": 1,
 		"createImageBitmap": 1,
 		"onmessage": 1
 	},
@@ -369,7 +346,6 @@
 		"requestAnimationFrame": 1
 	},
 	"packages/engine/src/workers/protocol.ts": {
-		"Blob": 1,
 		"onmessage": 1,
 		"postMessage": 1
 	},
@@ -392,17 +368,6 @@
 		"Blob": 1,
 		"CompressionStream": 1,
 		"Response": 1
-	},
-	"packages/splats/src/spz.ts": {
-		"Blob": 1,
-		"DecompressionStream": 2
-	},
-	"packages/splats/src/stream.ts": {
-		"AbortController": 1,
-		"fetch": 1
-	},
-	"packages/splats/src/system.ts": {
-		"fetch": 1
 	},
 	"packages/terrain/src/terrain-builder.ts": {
 		"import.meta.url": 2,

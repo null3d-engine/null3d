@@ -22,6 +22,7 @@ import {
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
 import { logError, logWarn } from '../host/services/log';
+import { fetch as hostFetch } from '../host/services/network';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
 import {
 	clearInterval,
@@ -41,7 +42,7 @@ import {
 	panoramaWorker,
 	taskWorker,
 } from '../host/services/workers';
-import type { HostCanvasLike } from '../host/types';
+import type { HostCanvasLike, HostResponseLike } from '../host/types';
 import {
 	maxTargetFps,
 	type PresetCheck,
@@ -2329,9 +2330,9 @@ async function readReplay(address: string, sketchUrl: string): Promise<ReplayPro
 			`?replay=${address} is not an address. Give the address of a recording file, such as ?replay=/bug.n3dr.`,
 		);
 	}
-	let response: Response;
+	let response: HostResponseLike;
 	try {
-		response = await fetch(url);
+		response = await hostFetch(url);
 	} catch (error) {
 		throw new EngineError(
 			'E1435',
@@ -2370,7 +2371,7 @@ async function readReplay(address: string, sketchUrl: string): Promise<ReplayPro
  * A failed download only loses that head start: the worker's own import reports the failure.
  */
 function prefetch(url: string): void {
-	fetch(url)
+	hostFetch(url)
 		.then((response) => response.arrayBuffer())
 		.catch(() => {});
 }

@@ -45,6 +45,7 @@ import {
 } from '../generated/core';
 import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import { logError, logInfo, logWarn } from '../host/services/log';
+import { fetch as hostFetch } from '../host/services/network';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
@@ -379,7 +380,7 @@ const LISTED_MOST = 4;
  * Fetches a listed file that no load has asked for yet, at low priority, so the engine's own files
  * go first where the browser orders requests, as it does on HTTP/2.
  */
-const fetchListed: FetchFile = (address) => fetch(address, { priority: 'low' });
+const fetchListed: FetchFile = (address) => hostFetch(address, { priority: 'low' });
 
 /**
  * The addresses of a sketch's download list, resolved against the page's address, without repeats.

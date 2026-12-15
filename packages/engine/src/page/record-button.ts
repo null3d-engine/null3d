@@ -2,6 +2,7 @@
 // input from the session's first frame as a file, so a bug that a phone showed can be replayed on a
 // computer. The module loads only for a page that records, so no other page downloads it.
 
+import { createBlob, createObjectUrl, revokeObjectUrl } from '../host/services/blob';
 import { setTimeout } from '../host/services/timers';
 import type { Engine } from './engine';
 
@@ -50,15 +51,13 @@ export function showRecordButton(engine: Engine): void {
 				return;
 			}
 			(globalThis as Record<string, unknown>)[RECORDING_GLOBAL] = bytes;
-			const url = URL.createObjectURL(
-				new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }),
-			);
+			const url = createObjectUrl(createBlob([bytes], { type: 'application/octet-stream' }));
 			const link = document.createElement('a');
 			link.href = url;
 			link.download = fileName();
 			link.click();
 			// The browser keeps the bytes until the download reads them; a minute is far more than it needs.
-			setTimeout(() => URL.revokeObjectURL(url), 60_000);
+			setTimeout(() => revokeObjectUrl(url), 60_000);
 			button.textContent = 'Saved';
 		} finally {
 			button.disabled = false;

@@ -86,6 +86,16 @@
 			"types": "./lib/host/services/url.d.ts",
 			"default": "./lib/host/services/url.js"
 		},
+		"./host/services/network": {
+			"null3d-source": "./src/host/services/network.ts",
+			"types": "./lib/host/services/network.d.ts",
+			"default": "./lib/host/services/network.js"
+		},
+		"./host/services/streams": {
+			"null3d-source": "./src/host/services/streams.ts",
+			"types": "./lib/host/services/streams.d.ts",
+			"default": "./lib/host/services/streams.js"
+		},
 		"./host/services/timers": {
 			"null3d-source": "./src/host/services/timers.ts",
 			"types": "./lib/host/services/timers.d.ts",

@@ -13,6 +13,8 @@
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
 //   @null3d/engine/host/services/log
+//   @null3d/engine/host/services/network
+//   @null3d/engine/host/services/streams
 //   @null3d/engine/host/services/text
 //   @null3d/engine/host/services/timers
 //   @null3d/engine/host/services/url
@@ -3669,6 +3671,35 @@ export declare function logError(...args: unknown[]): void;
 export declare function logInfo(...args: unknown[]): void;
 export declare function logWarn(...args: unknown[]): void;
 
+// Entry point @null3d/engine/host/services/network
+
+export type NetworkAbortController = HostAbortControllerLike;
+export type NetworkRequestInit = HostRequestInit;
+export type NetworkResponse = HostResponseLike;
+export declare function available(): boolean;
+export declare function createAbortController(): HostAbortControllerLike;
+export declare function createResponse(body?: HostResponseBody, init?: HostResponseInit): HostResponseLike;
+export declare function createWebNetworkService(): HostNetwork;
+export declare function fetch(input: URL | string, init?: HostRequestInit): Promise<HostResponseLike>;
+
+// Entry point @null3d/engine/host/services/streams
+
+export interface DecompressLimit {
+	headBytes?: number;
+	limit: ((head: Uint8Array) => number) | number;
+}
+
+export interface DecompressResult {
+	bytes: Uint8Array;
+	more: boolean;
+}
+
+export declare function compress(format: string, bytes: Uint8Array): Promise<Uint8Array>;
+export declare function compressionAvailable(): boolean;
+export declare function createWebStreamsService(): HostStreams;
+export declare function decompress(format: string, bytes: Uint8Array, limit?: DecompressLimit): Promise<DecompressResult>;
+export declare function decompressionAvailable(): boolean;
+
 // Entry point @null3d/engine/host/services/text
 
 export declare function utf8Decode(bytes: ArrayBuffer | ArrayBufferView, fatal?: boolean): string;
@@ -4509,7 +4540,103 @@ type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
+interface HostAbortControllerLike {
+	abort(reason?: unknown): void;
+	readonly signal: HostAbortSignalLike;
+}
+
+interface HostAbortSignalLike {
+	readonly aborted: boolean;
+	addEventListener(type: 'abort', listener: () => void, options?: {
+		once?: boolean;
+	}): void;
+	readonly reason: unknown;
+	removeEventListener(type: 'abort', listener: () => void): void;
+	throwIfAborted(): void;
+}
+
+interface HostBlobLike {
+	arrayBuffer(): Promise<ArrayBuffer>;
+	readonly size: number;
+	slice(start?: number, end?: number, type?: string): HostBlobLike;
+	text(): Promise<string>;
+	readonly type: string;
+}
+
+type HostHeadersInit = HostHeadersLike | Readonly<Record<string, string>> | ReadonlyArray<readonly [string, string]>;
+
+interface HostHeadersLike {
+	[Symbol.iterator](): IterableIterator<[string, string]>;
+	append(name: string, value: string): void;
+	delete(name: string): void;
+	entries(): IterableIterator<[string, string]>;
+	forEach(callback: (value: string, name: string, headers: HostHeadersLike) => void): void;
+	get(name: string): null | string;
+	has(name: string): boolean;
+	keys(): IterableIterator<string>;
+	set(name: string, value: string): void;
+	values(): IterableIterator<string>;
+}
+
 type HostLogLevel = 'debug' | 'error' | 'info' | 'warn';
+
+interface HostNetwork {
+	available(): boolean;
+	fetch(input: URL | string, init?: HostRequestInit): Promise<HostResponseLike>;
+}
+
+interface HostRequestInit {
+	[key: string]: unknown;
+	body?: HostResponseBody;
+	cache?: string;
+	headers?: HostHeadersInit;
+	method?: string;
+	priority?: string;
+	signal?: HostAbortSignalLike;
+}
+
+type HostResponseBody = ArrayBuffer | ArrayBufferView | HostBlobLike | null | string;
+
+interface HostResponseInit {
+	headers?: HostHeadersInit;
+	redirected?: boolean;
+	status?: number;
+	statusText?: string;
+}
+
+interface HostResponseLike {
+	arrayBuffer(): Promise<ArrayBuffer>;
+	blob(): Promise<HostBlobLike>;
+	readonly body: unknown;
+	clone(): HostResponseLike;
+	readonly headers: HostHeadersLike;
+	json(): Promise<unknown>;
+	readonly ok: boolean;
+	readonly redirected: boolean;
+	readonly status: number;
+	readonly statusText: string;
+	text(): Promise<string>;
+	readonly url: string;
+}
+
+interface HostStreams {
+	available(): boolean;
+	compression(format: string): HostTransformStreamLike | undefined;
+	createWritableSink(write: (chunk: ArrayBuffer) => Promise<void> | void): HostWritableLike | undefined;
+	decompression(format: string): HostTransformStreamLike | undefined;
+}
+
+interface HostTransformStreamLike {
+	readonly readable: unknown;
+	readonly writable: unknown;
+}
+
+interface HostWritableLike {
+	abort?(reason?: unknown): Promise<void>;
+	close(): Promise<void>;
+	write(chunk: ArrayBuffer | ArrayBufferView | string): Promise<void>;
+}
+
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 

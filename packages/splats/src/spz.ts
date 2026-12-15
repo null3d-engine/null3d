@@ -6,6 +6,7 @@
 // that become the standard deviations, unit quaternions, an opacity from each alpha's sigmoid, and
 // the first spherical-harmonic band's color. Higher bands make a splat's color change with the
 // view; this reader drops them, which the glTF extension allows.
+import { decompress, decompressionAvailable } from '@null3d/engine/host/services/streams';
 import { colorOfSh, type SplatData, splatsError } from './format';
 
 /** The magic value of every SPZ container, which reads "NGSP" in little-endian bytes. */
@@ -337,39 +338,13 @@ async function inflate(
 	bytes: Uint8Array,
 	limit: (head: Uint8Array) => number,
 ): Promise<{ bytes: Uint8Array; more: boolean }> {
-	if (typeof DecompressionStream === 'undefined')
+	if (!decompressionAvailable())
 		throw splatsError(
 			2105,
 			`this browser has no decompressor, so it cannot read the SPZ file's ${format} stream. Use a browser that supports DecompressionStream.`,
 		);
-	let stream: ReadableStream<Uint8Array>;
 	try {
-		stream = new Blob([bytes as BlobPart])
-			.stream()
-			.pipeThrough(new DecompressionStream(format as unknown as CompressionFormat));
-	} catch {
-		throw splatsError(
-			2105,
-			`this browser cannot decompress ${format}, which this SPZ file needs. Use a browser that supports ${format} in DecompressionStream.`,
-		);
-	}
-	const reader = stream.getReader();
-	const parts: Uint8Array[] = [];
-	let total = 0;
-	let most = Number.POSITIVE_INFINITY;
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			parts.push(value);
-			total += value.length;
-			if (most === Number.POSITIVE_INFINITY && total >= HEAD_BYTES)
-				most = limit(joined(parts, HEAD_BYTES));
-			if (total > most) {
-				await reader.cancel();
-				return { bytes: joined(parts, most), more: true };
-			}
-		}
+		return await decompress(format, bytes, { limit, headBytes: HEAD_BYTES });
 	} catch (error) {
 		if (error instanceof Error && error.message.startsWith('splats E')) throw error;
 		throw splatsError(
@@ -377,22 +352,6 @@ async function inflate(
 			`the SPZ file's ${format} stream does not decompress (${error instanceof Error ? error.message : String(error)}), so the file is damaged or cut short. Write or download it again.`,
 		);
 	}
-	return { bytes: joined(parts, total), more: false };
-}
-
-/** The first `length` bytes of `parts`, laid end to end. */
-function joined(parts: readonly Uint8Array[], length: number): Uint8Array {
-	if (parts.length === 1 && (parts[0] as Uint8Array).length >= length)
-		return (parts[0] as Uint8Array).subarray(0, length);
-	const out = new Uint8Array(length);
-	let at = 0;
-	for (const part of parts) {
-		if (at >= length) break;
-		const take = part.subarray(0, length - at);
-		out.set(take, at);
-		at += take.length;
-	}
-	return out;
 }
 
 /** A view of the same bytes, for the header's whole numbers. */
