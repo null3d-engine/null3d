@@ -153,6 +153,8 @@ class FakeSession implements NativeGpuReplaySession {
 	images = new Map<number, { width: number; height: number; format: number; bytes: number }>();
 	textureLookups = new Map<number, number>();
 	textureTokens = new Map<number, number>();
+	clearedImages: number[] = [];
+	timerCancelled = 0;
 	textures = new Map<number, GPUTexture>();
 	buffers = new Map<number, GPUBuffer>();
 	executeCalls: {
@@ -206,6 +208,9 @@ class FakeSession implements NativeGpuReplaySession {
 	}
 	setImage(id: number, width: number, height: number, format: number, pixels: ArrayBufferView) {
 		this.images.set(id, { width, height, format, bytes: pixels.byteLength });
+	}
+	clearImage(id: number): void {
+		this.clearedImages.push(id);
 	}
 	setCallbacks(callbacks: NativeGpuReplayCallbacks): void {
 		this.callbacks = callbacks;
@@ -271,6 +276,9 @@ class FakeSession implements NativeGpuReplaySession {
 	consumeTimer(): void {
 		this.timerConsumed++;
 		this.timerResults.shift();
+	}
+	cancelTimerFrame(): void {
+		this.timerCancelled++;
 	}
 	destroy(): void {
 		this.destroyed = true;
@@ -379,6 +387,12 @@ describe('NativeWebGPUBackend', () => {
 		const { backend } = createBackend(session, fakeDevice(), images);
 		const data = new Uint8ClampedArray(2 * 2 * 4).fill(7);
 		backend.setImage(3, new HostImageBitmap(2, 2, data, 'bgra8') as unknown as ImageBitmap);
+		expect(session.clearedImages).toContain(3);
+		images.set(
+			5,
+			new HostImageBitmap(1, 1, new Uint8ClampedArray(4), 'rgba8') as unknown as ImageBitmap,
+		);
+		expect(session.clearedImages).toContain(5);
 		expect(session.callbacks.imageResolver?.(3)).toBe(true);
 		expect(session.images.get(3)).toEqual({ width: 2, height: 2, format: 3, bytes: 16 });
 		session.callbacks.imageRelease?.(3);
@@ -489,9 +503,11 @@ describe('NativeWebGPUBackend', () => {
 		const metrics = createMetricsBuffer(false, 0);
 		const reader = new MetricsReader(metrics);
 		reader.begin();
+		const memoryBefore = backend.gpuMemory.bytes[1] as number;
 		const timer = backend.createTimer(metrics);
 		expect(timer).toBeDefined();
 		expect(session.timerStarted).toBe(1);
+		expect(backend.gpuMemory.bytes[1] as number).toBeGreaterThan(memoryBefore);
 		timer?.beginFrame(10);
 		expect(session.timerFrames).toEqual([10]);
 		const times = Array<number>(18).fill(Number.NaN);
@@ -516,11 +532,22 @@ describe('NativeWebGPUBackend', () => {
 		session.timerAccept = false;
 		timer?.beginFrame(12);
 		expect(session.timerFrames).toEqual([10, 11]);
+		session.timerResults.push({
+			frame: 20,
+			slot: 1,
+			passCount: 1,
+			renderMask: 1,
+			times: [-1e6, 0, 0, 1e6, ...Array<number>(14).fill(Number.NaN)],
+			passLabels: Array<number>(7).fill(0),
+			passScopes: Array<number>(7).fill(0),
+		});
 		timer?.destroy();
+		expect(session.timerConsumed).toBe(2);
+		expect(backend.gpuMemory.bytes[1] as number).toBeCloseTo(memoryBefore, 5);
 		reader.end();
 		setSampleEvery(11);
 		const records = reader.records[Role.Gpu];
-		expect(records?.frames).toEqual([10]);
+		expect(records?.frames).toEqual([10, 20]);
 		expect(records?.busy[0]).toBeCloseTo(5, 5);
 	});
 
@@ -530,10 +557,15 @@ describe('NativeWebGPUBackend', () => {
 		session.statsValue = { ...EMPTY_STATS, drawCalls: 4, bufferBytes: 128 };
 		session.throwOnExecute = true;
 		const words = Uint32Array.from([(2 << 8) | G.OP_SUBMIT, 0, 0]);
+		const timer = backend.createTimer(createMetricsBuffer(false, 0));
+		backend.timer = timer;
+		const timerBytes = backend.gpuMemory.bytes[1] as number;
+		timer?.beginFrame(1);
 		expect(() =>
 			backend.replay(words, new Float32Array(words.buffer), 0, words.length, new ArrayBuffer(0)),
 		).toThrow('execute failed');
+		expect(session.timerCancelled).toBe(1);
 		expect(backend.counts.drawCalls).toBe(4);
-		expect(backend.gpuMemory.bytes[1]).toBe(128);
+		expect(backend.gpuMemory.bytes[1] as number).toBeCloseTo(timerBytes + 128, 5);
 	});
 });

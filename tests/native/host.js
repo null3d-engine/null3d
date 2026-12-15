@@ -2897,6 +2897,56 @@ fn fs_main() -> @location(0) vec4<f32> {
 	);
 	session.destroy();
 
+	// A new image on the same id drops the decoded copy so the resolver runs again.
+	const imageCacheSession = replay.create(device, null, 'rgba8unorm');
+	let resolvedImages = 0;
+	imageCacheSession.setCallbacks({
+		generator: () => true,
+		imageResolver(id) {
+			if (id !== 91) return `missing image ${id}`;
+			resolvedImages++;
+			imageCacheSession.setImage(id, 1, 1, 2, new Uint8Array([1, 2, 3, 4]));
+			return true;
+		},
+	});
+	const imageCreateWords = [];
+	add(imageCreateWords, OP_CREATE_TEXTURE, [21, 1, 1, 1, 2, 0x02, 1, 1, 0]);
+	const imageUploadWords = [];
+	add(imageUploadWords, OP_UPLOAD_IMAGE, [21, 0, 0, 0, 0, 1, 1, 91, 0, 0, 0]);
+	const imageFirstWords = [...imageCreateWords, ...imageUploadWords];
+	imageCacheSession.execute(
+		Uint32Array.from(imageFirstWords),
+		0,
+		imageFirstWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(resolvedImages === 1, 'the image resolver did not run on the first upload');
+	imageCacheSession.execute(
+		Uint32Array.from(imageUploadWords),
+		0,
+		imageUploadWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(resolvedImages === 1, 'a cached image was resolved again without a replacement');
+	imageCacheSession.clearImage(91);
+	imageCacheSession.execute(
+		Uint32Array.from(imageUploadWords),
+		0,
+		imageUploadWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(resolvedImages === 2, 'clearing an image did not make the resolver run again');
+	imageCacheSession.destroy();
+
 	// Image dimensions overflow is refused before the pixel buffer is counted.
 	const overflow = replay.create(device, null, 'rgba8unorm');
 	overflow.setCallbacks({});
@@ -3461,6 +3511,13 @@ fn main() {
 			),
 			'a replay timer result is missing its passes',
 		);
+		check(timerSession.beginTimerFrame(300) === true, 'the timer refused a free slot');
+		timerSession.cancelTimerFrame();
+		check(
+			timerSession.beginTimerFrame(301) === true,
+			'cancelling an open timer frame left it open',
+		);
+		timerSession.execute(timerList, 0, timerList.length, timerMemory, timerControl, true, false);
 		timerSession.destroy();
 		timerDevice.destroy();
 	}

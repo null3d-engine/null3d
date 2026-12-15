@@ -373,9 +373,13 @@ export class ImageTable {
 	}
 
 	/** Keeps an image under its id, and closes one that the id named before. */
+	/** Hears when an image takes an id, so a cache of decoded pixels can forget the old image. */
+	onSet: ((id: number) => void) | undefined;
+
 	set(id: number, image: ImageBitmap): void {
 		this.images.get(id)?.close();
 		this.images.set(id, image);
+		this.onSet?.(id);
 	}
 
 	get(id: number): ImageBitmap | undefined {

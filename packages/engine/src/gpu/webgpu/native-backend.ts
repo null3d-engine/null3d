@@ -49,6 +49,10 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 	private sessionBufferBytes = 0;
 	private sessionTextureBytes = 0;
 	private destroyed = false;
+	/** Tells the session to drop a cached image when its id takes a new image. */
+	private readonly forgetImage = (id: number): void => {
+		if (!this.destroyed) this.session.clearImage(id);
+	};
 
 	constructor(
 		device: GPUDevice,
@@ -75,10 +79,19 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			imageRelease: (id) => this.images.release(id),
 			layoutResolver: (id) => this.registerLayout(id),
 		});
+		this.images.onSet = this.forgetImage;
+	}
+
+	/** Replaces an image and drops its decoded copy so the next upload resolves the new one. */
+	override setImage(id: number, image: ImageBitmap): void {
+		super.setImage(id, image);
+		this.forgetImage(id);
 	}
 
 	override createTimer(metrics: ArrayBufferLike | undefined): FrameTimer | undefined {
-		return metrics ? NativeReplayTimer.create(this.device, this.session, metrics) : undefined;
+		return metrics
+			? NativeReplayTimer.create(this.device, this.session, metrics, this.gpuMemory)
+			: undefined;
 	}
 
 	/** Builds the pipeline that a replayed create command names and mirrors its slot. */
@@ -137,7 +150,6 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			if (target) this.session.setCaptureTarget(target);
 			try {
 				this.session.execute(words, start, end, memory, this.control, draws, capture);
-				this.timer?.afterSubmit();
 			} finally {
 				if (target) this.session.clearCaptureTarget();
 			}
@@ -146,6 +158,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			if (lost !== undefined) throw new GpuLostError(lost);
 			throw error;
 		} finally {
+			this.timer?.afterSubmit();
 			this.syncStats();
 		}
 	}
@@ -164,6 +177,8 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			this.textureTokens.clear();
 			this.mipChains.length = 0;
 			this.probeFaces.length = 0;
+			if (this.images.onSet === this.forgetImage) this.images.onSet = undefined;
+			this.timer?.destroy();
 			this.session.destroy();
 			if (this.sessionBufferBytes !== 0) {
 				this.gpuMemory.addBuffers(-this.sessionBufferBytes);
