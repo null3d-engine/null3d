@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 - 2026-12-15
+
+### Features
+
+#### Other parts
+
+- **clouds:** Make the layered clouds move like a real time-lapse ([#842](https://github.com/null3d-engine/null3d/pull/842), [ab71a8426](https://github.com/null3d-engine/null3d/commit/ab71a84269d5acba9cb2558edf44acf54910a1c6))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Report each texture group's real progress, every wait and the pipeline builds ([#852](https://github.com/null3d-engine/null3d/pull/852), [b6eb14848](https://github.com/null3d-engine/null3d/commit/b6eb148483214c905a264bba29394cf026f817af))
+
+### Tests
+
+- Fix two checks that fail CI at random ([#851](https://github.com/null3d-engine/null3d/pull/851), [e439efe7f](https://github.com/null3d-engine/null3d/commit/e439efe7f14f883d21512bb13c50f54818aa83db))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.2.15...0.3.0
+
 ## 0.2.15 - 2026-12-14
 
 ### Breaking changes
