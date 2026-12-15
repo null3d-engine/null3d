@@ -155,3 +155,17 @@ hold no application or validation errors. The pictures, comparison output, struc
 logs are in `bench/native-h2/creek-frame/results/live-native-replay.json`,
 `live-native-replay-compare.txt`, `live-native-replay-low.png`, `live-native-replay-steady-log.txt`,
 `live-ts-replay-steady-log.txt` and `live-native-replay-mac-steady-log.txt`.
+
+With the native GPU timer wired, a follow-up at commit
+`d0fee72d8902171711d711fe9f45c5834e3c5ed2` (APK SHA-256
+`b05233f67bdefc3fb8ee14bab90d2aa3321489f598d5812373c11a9b7557f8fb`, macOS host SHA-256
+`e055a01c81d9a9179d87a1c88944be00e39018dd97ec02d53bb9a5fd7cb250e1`) recorded the GPU times from
+the session's timestamp queries. The emulator steady run measured 591 frames in 10.004 s (59.100
+fps), GPU median 6.423 ms over 54 samples, CPU median 2.722 ms and replay median 2.074 ms. The
+macOS headless host measured 515 frames in 10.001 s (51.502 fps), GPU median 5.112 ms over 47
+samples, CPU median 1.261 ms and replay median 0.857 ms. The capture at the same commit passed the
+judge against the Chrome reference with 0.001% of pixels past the threshold, mean 0.441, max 62 and
+no tile past its limits. The steady logs and structured results are
+`bench/native-h2/creek-frame/results/live-native-replay-timer.json`,
+`live-native-replay-timer-emulator-steady-log.txt`, `live-native-replay-timer-mac-steady-log.txt`
+and `live-native-replay-timer-capture-log.txt`.
