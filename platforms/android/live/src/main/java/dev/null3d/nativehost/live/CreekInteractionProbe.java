@@ -32,6 +32,8 @@ final class CreekInteractionProbe {
     private static final String TAG = "Null3DCreekProbe";
     private static final long UI_TIMEOUT_MS = 10_000;
     private static final long JS_TIMEOUT_MS = 30_000;
+    private static final double STILL_POSE_EPSILON = 0.01;
+    private static final double MOVED_POSE_EPSILON = 0.02;
 
     private final Activity activity;
     private final NativeHost host;
@@ -106,7 +108,6 @@ final class CreekInteractionProbe {
             waitForButton("camera", "Manual", false, true, "the camera tab lost Manual");
 
             sleep(500);
-            measureBaseline();
             settleStill("before-touch");
             saveFrame("before");
             dragScene(0.18f, 0.35f, 0.22f, 0.32f, 4, 45);
@@ -328,44 +329,52 @@ final class CreekInteractionProbe {
     private void exerciseRotation() throws Exception {
         logStage("rotation-start");
         final int token = ui(sceneView::viewToken);
-        final boolean landscape = ui(() -> sceneView.getWidth() > sceneView.getHeight());
-        check(landscape, "the interaction probe needs a landscape start");
-        setOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        final boolean startLandscape = ui(() -> sceneView.getWidth() > sceneView.getHeight());
+        final boolean firstLandscape = !startLandscape;
+        final String firstLabel = firstLandscape ? "landscape" : "portrait";
+        final int firstOrientation =
+                firstLandscape
+                        ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        final int restoreOrientation =
+                startLandscape
+                        ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        final String restoreLabel = startLandscape ? "landscape" : "portrait";
+        setOrientation(firstOrientation);
         waitForUi(
-                () -> sceneView.getWidth() < sceneView.getHeight(),
-                "the view did not rotate to portrait");
+                () -> (sceneView.getWidth() > sceneView.getHeight()) == firstLandscape,
+                "the view did not rotate to " + firstLabel);
         sleep(500);
         check(ui(sceneView::viewToken) == token, "rotation replaced the scene view");
         checkButtonStill("camera", "Manual", false, true, "the camera mode did not survive rotation");
-        checkPanelStillOpen("rotation to portrait");
-        checkMovementState("rotation-portrait");
-        measureBaseline();
-        settleStill("before-portrait-drag");
+        checkPanelStillOpen("rotation to " + firstLabel);
+        checkMovementState("rotation-" + firstLabel);
+        settleStill("before-" + firstLabel + "-drag");
         saveFrame("before");
         dragScene(0.16f, 0.26f, 0.22f, 0.24f, 4, 45);
         sleep(120);
         saveFrame("after");
-        checkSaved("rotation-portrait-drag", true);
-        settleStill("after-portrait-drag");
-        check("rotation-portrait", true);
+        checkSaved("rotation-" + firstLabel + "-drag", true);
+        settleStill("after-" + firstLabel + "-drag");
+        check("rotation-" + firstLabel, true);
 
-        setOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        setOrientation(restoreOrientation);
         waitForUi(
-                () -> sceneView.getWidth() > sceneView.getHeight(),
-                "the view did not rotate back to landscape");
+                () -> (sceneView.getWidth() > sceneView.getHeight()) == startLandscape,
+                "the view did not rotate back to " + restoreLabel);
         sleep(500);
         check(ui(sceneView::viewToken) == token, "rotation back replaced the scene view");
         checkButtonStill("camera", "Manual", false, true, "the camera mode did not survive rotation back");
-        checkPanelStillOpen("rotation to landscape");
-        measureBaseline();
-        settleStill("before-landscape-drag");
+        checkPanelStillOpen("rotation to " + restoreLabel);
+        settleStill("before-" + restoreLabel + "-drag");
         saveFrame("before");
         dragScene(0.16f, 0.26f, 0.20f, 0.24f, 4, 45);
         sleep(120);
         saveFrame("after");
-        checkSaved("rotation-landscape-drag", true);
-        settleStill("after-landscape-drag");
-        check("rotation-landscape", true);
+        checkSaved("rotation-" + restoreLabel + "-drag", true);
+        settleStill("after-" + restoreLabel + "-drag");
+        check("rotation-" + restoreLabel, true);
     }
 
     private void checkMovementState(String label) throws Exception {
@@ -387,7 +396,6 @@ final class CreekInteractionProbe {
     }
 
     private void exerciseHomeResume() throws Exception {
-        measureBaseline();
         clickTab("camera");
         setPanelOpen(true);
         sleep(150);
@@ -422,7 +430,6 @@ final class CreekInteractionProbe {
     }
 
     private void exerciseFocusLoss() throws Exception {
-        measureBaseline();
         settleStill("before-focus-key");
         focusScene();
         dispatchKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_W);
@@ -486,37 +493,27 @@ final class CreekInteractionProbe {
     }
 
     private void settleStill(String label) throws Exception {
-        final long deadline = System.currentTimeMillis() + 9000;
-        while (true) {
-            try {
-                checkStill(label);
-                return;
-            } catch (IllegalStateException failure) {
-                final String message = failure.getMessage();
-                if (message == null || !message.contains("camera moved")) throw failure;
-                if (System.currentTimeMillis() >= deadline) throw failure;
-                sleep(400);
-            }
-        }
-    }
-
-    private void measureBaseline() throws Exception {
-        runJsTask(
-                "const result = await __null3dCreekProbeKit.frameDifference(140);\n"
-                        + "globalThis.__probeBaseline = result.mean;\n"
-                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_BASELINE ' + JSON.stringify(result));",
-                "baseline",
-                JS_TIMEOUT_MS);
+        final String body =
+                "const deadline = Date.now() + 15000;\n"
+                        + "for (;;) {\n"
+                        + "  const result = await __null3dCreekProbeKit.frameDifference(140);\n"
+                        + "  __null3dHost.log('info', 'NULL3D_CREEK_PROBE_STILL " + CreekHud.stringJson(label) + " ' + JSON.stringify(result));\n"
+                        + "  if (!(result.frameB > result.frameA)) throw new Error('frames did not advance: ' + JSON.stringify(result));\n"
+                        + "  if (result.poseDelta === null) throw new Error('the camera pose is missing: ' + JSON.stringify(result));\n"
+                        + "  if (result.poseDelta <= " + STILL_POSE_EPSILON + ") break;\n"
+                        + "  if (Date.now() >= deadline) throw new Error('the camera moved while expected still: ' + JSON.stringify(result));\n"
+                        + "}";
+        runJsTask(body, "still-" + label, JS_TIMEOUT_MS);
     }
 
     private void checkStill(String label) throws Exception {
         final String body =
                 "const result = await __null3dCreekProbeKit.frameDifference(140);\n"
-                        + "const baseline = typeof globalThis.__probeBaseline === 'number' ? globalThis.__probeBaseline : 0;\n"
-                        + "const limit = Math.max(0.9, baseline * 2.2 + 0.35);\n"
-                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_STILL " + CreekHud.stringJson(label) + " ' + JSON.stringify(Object.assign({ limit }, result)));\n"
+                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_STILL " + CreekHud.stringJson(label) + " ' + JSON.stringify(result));\n"
                         + "if (!(result.frameB > result.frameA)) throw new Error('frames did not advance: ' + JSON.stringify(result));\n"
-                        + "if (result.mean > limit) throw new Error('the camera moved while expected still: ' + JSON.stringify(result));";
+                        + "if (result.poseDelta === null) throw new Error('the camera pose is missing: ' + JSON.stringify(result));\n"
+                        + "if (!(result.poseDelta <= " + STILL_POSE_EPSILON + ")) "
+                        + "throw new Error('the camera moved while expected still: ' + JSON.stringify(result));";
         runJsTask(body, "still-" + label, JS_TIMEOUT_MS);
     }
 
@@ -524,14 +521,14 @@ final class CreekInteractionProbe {
         final String action = movement ? "MOVED" : "RESUMED";
         final String body =
                 "const result = await __null3dCreekProbeKit.frameDifference(140);\n"
-                        + "const baseline = typeof globalThis.__probeBaseline === 'number' ? globalThis.__probeBaseline : 0;\n"
-                        + "const limit = Math.max(0.9, baseline * 2.2 + 0.35);\n"
-                        + "const threshold = Math.max(0.9, baseline * 2.6 + 0.4);\n"
-                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_" + action + " " + CreekHud.stringJson(label) + " ' + JSON.stringify(Object.assign({ limit, threshold }, result)));\n"
+                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_" + action + " " + CreekHud.stringJson(label) + " ' + JSON.stringify(result));\n"
                         + "if (!(result.frameB > result.frameA)) throw new Error('frames did not advance: ' + JSON.stringify(result));\n"
+                        + "if (result.poseDelta === null) throw new Error('the camera pose is missing: ' + JSON.stringify(result));\n"
                         + (movement
-                                ? "if (!(result.mean > threshold)) throw new Error('the camera did not move enough: ' + JSON.stringify(result));"
-                                : "if (result.mean > limit) throw new Error('the camera kept moving after resume: ' + JSON.stringify(result));");
+                                ? "if (!(result.poseDelta >= " + MOVED_POSE_EPSILON + ")) "
+                                        + "throw new Error('the camera did not move enough: ' + JSON.stringify(result));"
+                                : "if (!(result.poseDelta <= " + STILL_POSE_EPSILON + ")) "
+                                        + "throw new Error('the camera kept moving after resume: ' + JSON.stringify(result));");
         runJsTask(body, (movement ? "move-" : "still-") + label, JS_TIMEOUT_MS);
         return "OK";
     }
@@ -541,14 +538,25 @@ final class CreekInteractionProbe {
     }
 
     private void saveFrame(String slot) throws Exception {
-        final int expectedWidth = ui(sceneView::getWidth);
-        final int expectedHeight = ui(sceneView::getHeight);
+        final double density = host.devicePixelRatio();
+        final int viewWidth = ui(sceneView::getWidth);
+        final int viewHeight = ui(sceneView::getHeight);
+        final double cssWidth = viewWidth / density;
+        final double cssHeight = viewHeight / density;
+        final double aspect = (double) viewWidth / viewHeight;
         runJsTask(
                 "const result = await __null3dCreekProbeKit.saveFrame(" + CreekHud.stringJson(slot) + ");\n"
                         + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_SAVE " + slot + " ' + JSON.stringify(result));\n"
-                        + "if (result.width !== " + expectedWidth + " || result.height !== " + expectedHeight + ") "
-                        + "throw new Error('the canvas size ' + result.width + 'x' + result.height + "
-                        + "' differs from the view size " + expectedWidth + "x" + expectedHeight + "');",
+                        + "if (Math.abs(result.cssWidth - " + cssWidth + ") > 0.01 "
+                        + "|| Math.abs(result.cssHeight - " + cssHeight + ") > 0.01) "
+                        + "throw new Error('the canvas CSS size ' + result.cssWidth + 'x' + result.cssHeight + "
+                        + "' differs from the view CSS size " + cssWidth + "x" + cssHeight + "' + "
+                        + "' at pixel ratio ' + result.pixelRatio);\n"
+                        + "if (result.width !== result.canvasWidth || result.height !== result.canvasHeight) "
+                        + "throw new Error('the captured frame size ' + result.width + 'x' + result.height + "
+                        + "' differs from the canvas size ' + result.canvasWidth + 'x' + result.canvasHeight);\n"
+                        + "if (Math.abs(result.canvasWidth / result.canvasHeight - " + aspect + ") > 0.01) "
+                        + "throw new Error('the canvas aspect ratio differs from the view: ' + JSON.stringify(result));",
                 "save-" + slot,
                 JS_TIMEOUT_MS);
     }
@@ -557,14 +565,14 @@ final class CreekInteractionProbe {
         final String action = movement ? "MOVED" : "STILL";
         final String body =
                 "const result = __null3dCreekProbeKit.compareFrames('before', 'after');\n"
-                        + "const baseline = typeof globalThis.__probeBaseline === 'number' ? globalThis.__probeBaseline : 0;\n"
-                        + "const limit = Math.max(0.9, baseline * 2.2 + 0.35);\n"
-                        + "const threshold = Math.max(0.9, baseline * 2.6 + 0.4);\n"
-                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_" + action + " " + CreekHud.stringJson(label) + " ' + JSON.stringify(Object.assign({ limit, threshold }, result)));\n"
+                        + "__null3dHost.log('info', 'NULL3D_CREEK_PROBE_" + action + " " + CreekHud.stringJson(label) + " ' + JSON.stringify(result));\n"
                         + "if (!(result.frameB > result.frameA)) throw new Error('frames did not advance: ' + JSON.stringify(result));\n"
+                        + "if (result.poseDelta === null) throw new Error('the camera pose is missing: ' + JSON.stringify(result));\n"
                         + (movement
-                                ? "if (!(result.mean > threshold)) throw new Error('the camera did not move enough: ' + JSON.stringify(result));"
-                                : "if (result.mean > limit) throw new Error('the camera moved while expected still: ' + JSON.stringify(result));");
+                                ? "if (!(result.poseDelta >= " + MOVED_POSE_EPSILON + ")) "
+                                        + "throw new Error('the camera did not move enough: ' + JSON.stringify(result));"
+                                : "if (!(result.poseDelta <= " + STILL_POSE_EPSILON + ")) "
+                                        + "throw new Error('the camera moved while expected still: ' + JSON.stringify(result));");
         runJsTask(body, (movement ? "saved-move-" : "saved-still-") + label, JS_TIMEOUT_MS);
     }
 

@@ -200,7 +200,18 @@
 		);
 		if (globalThis.__null3dCreekProbe && globalThis.__null3dCreekProbe.enabled === true) {
 			const probeFrames = new Map();
-			const sampleFrame = (frame) => {
+			const cameraPose = () => {
+				const probe = globalThis.__null3dCreekProbe;
+				if (!probe || typeof probe.cameraPosition !== 'function') return null;
+				const position = probe.cameraPosition();
+				if (!Array.isArray(position) || position.length < 3) return null;
+				return [Number(position[0]), Number(position[1]), Number(position[2])];
+			};
+			const poseDistance = (a, b) => {
+				if (!a || !b) return null;
+				return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+			};
+			const sampleFrame = (frame, pose) => {
 				const pixels = frame.pixels;
 				const pixelCount = Math.floor(pixels.length / 4);
 				const stride = Math.max(1, Math.floor(pixelCount / 4096));
@@ -216,6 +227,7 @@
 					frame: frame.frame,
 					count,
 					luminance,
+					pose,
 				};
 			};
 			globalThis.__null3dCreekProbeKit = {
@@ -223,8 +235,10 @@
 					const waitMs =
 						typeof delayMs === 'number' && delayMs >= 0 ? Math.min(delayMs, 5000) : 120;
 					const first = await engine.captureFrame();
+					const poseA = cameraPose();
 					await new Promise((resolve) => hooks.setTimeout(resolve, waitMs));
 					const second = await engine.captureFrame();
+					const poseB = cameraPose();
 					if (
 						first.width !== second.width ||
 						first.height !== second.height ||
@@ -256,17 +270,26 @@
 						frameB: second.frame,
 						width: first.width,
 						height: first.height,
+						poseA,
+						poseB,
+						poseDelta: poseDistance(poseA, poseB),
 					};
 				},
 				saveFrame: async (name) => {
 					const frame = await engine.captureFrame();
-					const sample = sampleFrame(frame);
+					const sample = sampleFrame(frame, cameraPose());
 					probeFrames.set(String(name), sample);
 					return {
 						frame: sample.frame,
 						width: sample.width,
 						height: sample.height,
 						samples: sample.count,
+						pose: sample.pose,
+						canvasWidth: canvas.width,
+						canvasHeight: canvas.height,
+						cssWidth: canvas.clientWidth,
+						cssHeight: canvas.clientHeight,
+						pixelRatio: globalThis.devicePixelRatio,
 					};
 				},
 				compareFrames: (first, second) => {
@@ -291,6 +314,9 @@
 						frameB: b.frame,
 						width: a.width,
 						height: a.height,
+						poseA: a.pose,
+						poseB: b.pose,
+						poseDelta: poseDistance(a.pose, b.pose),
 					};
 				},
 			};
