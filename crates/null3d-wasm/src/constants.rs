@@ -380,7 +380,8 @@ pub mod background_value {
     pub const STARS: u32 = 34;
     /// The physical sky's layered clouds: 1 while they draw in place of the clouds of the five flat
     /// keys, else 0, then the number of layers, the wind in metres a second, the direction it blows
-    /// toward in degrees, the boil, the growth and the seed.
+    /// toward in degrees, how far it has already carried the pattern in metres, the boil, the
+    /// growth and the seed.
     pub const CLOUD_LAYERED: u32 = 35;
     pub const CLOUD_LAYER_COUNT: u32 = 36;
     pub const CLOUD_WIND: u32 = 37;
@@ -388,8 +389,14 @@ pub mod background_value {
     pub const CLOUD_BOIL: u32 = 39;
     pub const CLOUD_GROWTH: u32 = 40;
     pub const CLOUD_SEED: u32 = 41;
+    /// How far the towers differ from each other and how often neighbours grow together, from 0 to 1.
+    pub const CLOUD_VARIETY: u32 = 42;
+    /// How solid the clouds look, from 0 for a soft, spraying edge to 1 for a crisp one.
+    pub const CLOUD_DEFINITION: u32 = 43;
+    /// How far along the wind's direction the pattern has already moved, in metres.
+    pub const CLOUD_WIND_OFFSET: u32 = 44;
     /// The layers, [`cloud_layer_value::COUNT`] values each, in order.
-    pub const CLOUD_LAYERS: u32 = 42;
+    pub const CLOUD_LAYERS: u32 = 45;
     /// The values in the block.
     pub const COUNT: u32 =
         CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
@@ -1588,6 +1595,9 @@ pub fn typescript() -> String {
                 ("CLOUD_BOIL", background_value::CLOUD_BOIL),
                 ("CLOUD_GROWTH", background_value::CLOUD_GROWTH),
                 ("CLOUD_SEED", background_value::CLOUD_SEED),
+                ("CLOUD_VARIETY", background_value::CLOUD_VARIETY),
+                ("CLOUD_DEFINITION", background_value::CLOUD_DEFINITION),
+                ("CLOUD_WIND_OFFSET", background_value::CLOUD_WIND_OFFSET),
                 ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
                 ("COUNT", background_value::COUNT),
             ],

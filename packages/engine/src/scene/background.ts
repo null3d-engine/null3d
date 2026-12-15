@@ -17,6 +17,7 @@ import {
 	BACKGROUND_VALUE_BLUR,
 	BACKGROUND_VALUE_CLOUD_BOIL,
 	BACKGROUND_VALUE_CLOUD_COVERAGE,
+	BACKGROUND_VALUE_CLOUD_DEFINITION,
 	BACKGROUND_VALUE_CLOUD_DENSITY,
 	BACKGROUND_VALUE_CLOUD_ELEVATION,
 	BACKGROUND_VALUE_CLOUD_GROWTH,
@@ -26,8 +27,10 @@ import {
 	BACKGROUND_VALUE_CLOUD_SCALE,
 	BACKGROUND_VALUE_CLOUD_SEED,
 	BACKGROUND_VALUE_CLOUD_SPEED,
+	BACKGROUND_VALUE_CLOUD_VARIETY,
 	BACKGROUND_VALUE_CLOUD_WIND,
 	BACKGROUND_VALUE_CLOUD_WIND_DIRECTION,
+	BACKGROUND_VALUE_CLOUD_WIND_OFFSET,
 	BACKGROUND_VALUE_COUNT,
 	BACKGROUND_VALUE_GROUND_ALBEDO,
 	BACKGROUND_VALUE_HAZE,
@@ -214,8 +217,8 @@ export interface CloudLayer {
 	 */
 	size?: number;
 	/**
-	 * The share of the places for towers that hold one, from 0 to 1. The defaults: cumulus 0.3,
-	 * cumulonimbus 1, the other kinds 0.
+	 * The share of the places for towers that hold one, from 0 to 1. A tower's surface breaks into
+	 * lobes as it grows and fades. The defaults: cumulus 0.3, cumulonimbus 1, the other kinds 0.
 	 */
 	towers?: number;
 	/**
@@ -224,8 +227,8 @@ export interface CloudLayer {
 	 */
 	top?: number;
 	/**
-	 * A tower's average life, from 60 to 14,400 seconds of `time`: it grows, stands, decays and
-	 * rises again elsewhere. The defaults: cumulonimbus 5,400, the other kinds 1,500.
+	 * A tower's average life, from 60 to 14,400 seconds of `time`: it grows, stands, frays and
+	 * is replaced by another. The defaults: cumulonimbus 5,400, the other kinds 1,500.
 	 */
 	lifetime?: number;
 	/** The opacity of a cirrus sheet, from 0 to 1. The defaults: cirrus 0.5, the other kinds 1. */
@@ -249,10 +252,28 @@ export interface CloudLayers {
 	wind?: number;
 	/** The direction that the wind blows toward, from 0 to 360 degrees: 0 toward -Z, 90 toward +X. The default is 90. */
 	windDirection?: number;
-	/** How fast the clouds' shapes change apart from the drift, from 0 to 4. The default is 1. */
+	/**
+	 * How far along the wind's direction the pattern has already moved, in metres, from
+	 * -1,000,000,000 to 1,000,000,000. A scene that sets the wind's speed as the player changes it
+	 * integrates this distance itself, so the pattern never jumps when the speed changes. The
+	 * wind's speed carries it on from there. The default is 0.
+	 */
+	windOffset?: number;
+	/** How fast the clouds' fine detail churns, apart from the drift, from 0 to 4. The default is 1. */
 	boil?: number;
-	/** The factor on the towers' life cycle, from 0 to 4: 0 holds each tower still. The default is 1. */
+	/** The factor on the towers' clock, from 0 to 4: 0 holds each tower still. The default is 1. */
 	growth?: number;
+	/**
+	 * How far the towers differ from each other, and how often neighbouring towers grow together
+	 * into one heaped mass, from 0 to 1. At 0 every tower is alike and none joins; at 1 the widest
+	 * spread, with three quarters of the cells joining their cluster. The default is 0.6.
+	 */
+	variety?: number;
+	/**
+	 * How solid the clouds look, from 0 to 1: 0 draws a soft edge that sprays as the detail moves,
+	 * and 1 a crisp, solid edge. The default is 0.5.
+	 */
+	definition?: number;
 	/** A whole number from 0 to 4,095 that places the pattern and the towers. The default is 0. */
 	seed?: number;
 }
@@ -443,7 +464,16 @@ const CLOUD_KIND_DEFAULTS: readonly (readonly number[])[] = [
 ];
 
 /** The layered clouds' defaults. */
-const CLOUD_DEFAULTS = { wind: 5, windDirection: 90, boil: 1, growth: 1, seed: 0 } as const;
+const CLOUD_DEFAULTS = {
+	wind: 5,
+	windDirection: 90,
+	windOffset: 0,
+	boil: 1,
+	growth: 1,
+	variety: 0.6,
+	definition: 0.5,
+	seed: 0,
+} as const;
 
 /** The one cumulus layer that layered clouds without a list of layers draw. */
 const DEFAULT_LAYERS: readonly CloudLayer[] = [{}];
@@ -469,8 +499,11 @@ const CLOUD_RANGES: Readonly<
 > = {
 	wind: [0, 100],
 	windDirection: [0, 360],
+	windOffset: [-1_000_000_000, 1_000_000_000],
 	boil: [0, 4],
 	growth: [0, 4],
+	variety: [0, 1],
+	definition: [0, 1],
 	seed: [0, 4095],
 };
 
@@ -906,8 +939,11 @@ function writeCloudLayers(values: Float32Array, clouds: CloudLayers | undefined)
 	const c = CLOUD_DEFAULTS;
 	values[BACKGROUND_VALUE_CLOUD_WIND] = clouds.wind ?? c.wind;
 	values[BACKGROUND_VALUE_CLOUD_WIND_DIRECTION] = clouds.windDirection ?? c.windDirection;
+	values[BACKGROUND_VALUE_CLOUD_WIND_OFFSET] = clouds.windOffset ?? c.windOffset;
 	values[BACKGROUND_VALUE_CLOUD_BOIL] = clouds.boil ?? c.boil;
 	values[BACKGROUND_VALUE_CLOUD_GROWTH] = clouds.growth ?? c.growth;
+	values[BACKGROUND_VALUE_CLOUD_VARIETY] = clouds.variety ?? c.variety;
+	values[BACKGROUND_VALUE_CLOUD_DEFINITION] = clouds.definition ?? c.definition;
 	values[BACKGROUND_VALUE_CLOUD_SEED] = clouds.seed ?? c.seed;
 	const layers = clouds.layers ?? DEFAULT_LAYERS;
 	const count = Math.min(layers.length, CLOUD_LAYER_VALUE_MOST);
