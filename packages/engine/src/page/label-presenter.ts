@@ -168,6 +168,8 @@ export class NativeLabelPresenter {
 		const nextWidth = view.width;
 		const nextHeight = view.height;
 		if (nextToken !== this.viewToken) {
+			const previousToken = this.viewToken;
+			if (previousToken > 0 && this.clearLabels !== undefined) this.clearLabels(previousToken);
 			this.viewToken = nextToken;
 			this.bindings = [];
 			this.byId = new Map();

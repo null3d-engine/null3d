@@ -447,6 +447,14 @@ describe('NativeLabelPresenter', () => {
 		});
 	});
 
+	test('switching view tokens clears the previous view in the sink', () => {
+		const { cleared, presenter } = setup();
+		presenter.setView({ viewToken: 9, width: WIDTH, height: HEIGHT });
+		presenter.setView({ viewToken: 0, width: 0, height: 0 });
+		presenter.setView({ viewToken: 10, width: WIDTH, height: HEIGHT });
+		expect(cleared).toEqual([9]);
+	});
+
 	test('stop clears bindings and tells the sink to clear the active view', () => {
 		const { region, slots, sent, cleared, presenter } = setup();
 		presenter.setView({ viewToken: 8, width: WIDTH, height: HEIGHT });

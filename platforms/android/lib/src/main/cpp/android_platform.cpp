@@ -84,6 +84,14 @@ AndroidPlatform::~AndroidPlatform() {
 		pointer_lock_handler_ = {};
 		pointer_lock_callbacks_.clear();
 	}
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		ui_message_listener_ = {};
+		label_bind_listener_ = {};
+		post_ui_message_handler_ = {};
+		post_label_frame_handler_ = {};
+		clear_labels_handler_ = {};
+	}
 	decode_pool_.Shutdown();
 	stopping_.store(true, std::memory_order_release);
 	WakeFrameThread();
@@ -399,6 +407,87 @@ void AndroidPlatform::SetViewMetrics(
 		listener = view_listener_;
 	}
 	if (listener) listener(next);
+}
+
+
+UiCounters AndroidPlatform::UiStats() const {
+	UiCounters counters;
+	counters.label_crossing_hidden =
+		label_crossing_hidden_.load(std::memory_order_relaxed);
+	counters.label_stale_dropped = label_stale_dropped_.load(std::memory_order_relaxed);
+	return counters;
+}
+
+void AndroidPlatform::SetUiMessageListener(
+	std::function<void(const std::string&, const std::string&)> listener) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	ui_message_listener_ = std::move(listener);
+}
+
+void AndroidPlatform::SetLabelBindListener(std::function<void(LabelBindCommand)> listener) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	label_bind_listener_ = std::move(listener);
+}
+
+void AndroidPlatform::SetUiBridgeCallbacks(
+	UiMessagePostHandler message, LabelFramePostHandler frame, ClearLabelsHandler clear) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	post_ui_message_handler_ = std::move(message);
+	post_label_frame_handler_ = std::move(frame);
+	clear_labels_handler_ = std::move(clear);
+}
+
+void AndroidPlatform::PostUiMessage(const std::string& name, const std::string& json) {
+	UiMessagePostHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		handler = post_ui_message_handler_;
+	}
+	if (handler) handler(name, json);
+}
+
+void AndroidPlatform::PostLabelFrame(LabelFrame frame) {
+	LabelFramePostHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		handler = post_label_frame_handler_;
+	}
+	if (handler) handler(std::move(frame));
+}
+
+void AndroidPlatform::ClearUiBindings(uint32_t view_token) {
+	ClearLabelsHandler handler;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		handler = clear_labels_handler_;
+	}
+	if (handler) handler(view_token);
+}
+
+void AndroidPlatform::ReceiveUiMessage(const std::string& name, const std::string& json) {
+	std::function<void(const std::string&, const std::string&)> listener;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		listener = ui_message_listener_;
+	}
+	if (listener) listener(name, json);
+}
+
+void AndroidPlatform::ReceiveLabelBindCommand(const LabelBindCommand& command) {
+	std::function<void(LabelBindCommand)> listener;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		listener = label_bind_listener_;
+	}
+	if (listener) listener(command);
+}
+
+void AndroidPlatform::RecordLabelCrossingHidden(uint64_t count) {
+	label_crossing_hidden_.fetch_add(count, std::memory_order_relaxed);
+}
+
+void AndroidPlatform::RecordLabelStaleDropped(uint64_t count) {
+	label_stale_dropped_.fetch_add(count, std::memory_order_relaxed);
 }
 
 void AndroidPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {

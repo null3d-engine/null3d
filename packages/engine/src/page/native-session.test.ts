@@ -222,7 +222,7 @@ function showScreen(
 }
 
 describe('NativeViewSession', () => {
-	test('detach and rotation clear bindings and messages, and releases reach the ring before hidden', () => {
+	test('detach and rotation clear bindings and messages, and the release callback runs before hidden', () => {
 		const platform = makePlatform(viewInfo(11, 1));
 		const canvas = new NativeCanvas(() => platform.hooks);
 		adoptNativeSceneCanvas(canvas, 9_100_001);
@@ -394,10 +394,15 @@ describe('NativeViewSession', () => {
 		const lifecycle = createNativeLifecycleService();
 		const control = createControlBuffer(false, 4, 4);
 		const region = controlLabels(control) as LabelRegion;
+		const cleared: number[] = [];
 		const presenter = new NativeLabelPresenter({
 			slots: new LabelSlots(),
 			labelRegion: () => region,
 			sendLabelFrame: () => {},
+			clearLabels: (token) => {
+				cleared.push(token);
+				ui.clearLabels(token);
+			},
 		});
 		const messages = new NativeMessageBridge(ui);
 		const seen: number[] = [];
@@ -421,10 +426,17 @@ describe('NativeViewSession', () => {
 		expect(seen).toEqual([800, 800, 640]);
 		expect(session.viewInfo?.width).toBe(640);
 		expect(session.hidden).toBe(false);
+		let observerReleased = false;
+		messages.attachEngine({ postToSketch() {} }, () => () => {
+			observerReleased = true;
+		});
 		session.dispose();
 		expect(platform.state.viewHandlers.size).toBe(0);
 		expect(platform.state.labelHandlers.size).toBe(0);
 		expect(platform.state.lifecycleHandlers.size).toBe(0);
+		expect(cleared).toEqual([20]);
+		expect(observerReleased).toBe(true);
+		expect(messages.ready).toBe(false);
 		messages.dispose();
 	});
 });

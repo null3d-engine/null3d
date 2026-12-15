@@ -1,0 +1,16 @@
+package dev.null3d.nativehost;
+
+/**
+ * Receives UI bridge calls from the native host. Methods may be called from the JavaScript thread;
+ * a view implementation posts them to its UI thread and ignores calls for a stale view token.
+ */
+public interface NativeUiBridge {
+    /** Delivers one validated sketch message as raw name and JSON text. */
+    void onUiMessage(String name, String json);
+
+    /** Delivers one full-state label snapshot for a view. */
+    void onLabelFrame(int viewToken, int bindingEpoch, int presentedFrame, byte[] bytes);
+
+    /** Clears the label state of a view. */
+    void clearLabels(int viewToken);
+}

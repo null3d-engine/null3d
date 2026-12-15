@@ -1404,12 +1404,18 @@ export async function nativeSketchEntrySource(
 		hasEngine = false;
 	}
 	const bootstrap = hasEngine ? nativeHostPageBootstrap(engineId) : undefined;
+	const pageBridge = hasEngine ? nativeHostPageBridge(engineId) : undefined;
 	const lines: string[] = [];
 	if (bootstrap !== undefined) lines.push(`import ${JSON.stringify(normalizePath(bootstrap))};`);
 	lines.push(`import * as __null3dSketchModule from ${JSON.stringify(sketch)};`);
 	if (hasEngine) {
 		lines.push(
 			`import { createEngine as __null3dCreateEngine } from ${JSON.stringify(engineSpecifier)};`,
+		);
+	}
+	if (pageBridge !== undefined) {
+		lines.push(
+			`import { createNativePageEngine as __null3dCreateNativePageEngine } from ${JSON.stringify(normalizePath(pageBridge))};`,
 		);
 	}
 	lines.push(
@@ -1419,7 +1425,13 @@ export async function nativeSketchEntrySource(
 		`export * from ${JSON.stringify(sketch)};`,
 		'export default __null3dSketchModule.default;',
 	);
-	if (hasEngine) lines.push('export { __null3dCreateEngine as createEngine };');
+	if (hasEngine) {
+		lines.push(
+			pageBridge === undefined
+				? 'export { __null3dCreateEngine as createEngine };'
+				: 'export const createEngine = __null3dCreateNativePageEngine(__null3dCreateEngine);',
+		);
+	}
 	return lines.join('\n');
 }
 
@@ -1428,6 +1440,17 @@ function nativeHostPageBootstrap(engineId: string | undefined): string | undefin
 	if (engineId === undefined) return undefined;
 	const clean = engineId.split('?')[0] ?? engineId;
 	for (const relativePath of ['host/page.ts', 'host/page.js']) {
+		const candidate = join(dirname(clean), relativePath);
+		if (existsSync(candidate)) return candidate;
+	}
+	return undefined;
+}
+
+/** The native page message bridge wrapper, when the engine package in this build ships one. */
+function nativeHostPageBridge(engineId: string | undefined): string | undefined {
+	if (engineId === undefined) return undefined;
+	const clean = engineId.split('?')[0] ?? engineId;
+	for (const relativePath of ['host/native-page.ts', 'host/native-page.js']) {
 		const candidate = join(dirname(clean), relativePath);
 		if (existsSync(candidate)) return candidate;
 	}

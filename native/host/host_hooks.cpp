@@ -1032,6 +1032,68 @@ JSValueRef HostInputObserveGamepads(
 	return loop->host().InputObserveGamepadsHook(*loop, context, argc, argv, exception);
 }
 
+JSValueRef HostUiSendMessage(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().UiSendMessageHook(context, argc, argv, exception);
+}
+
+JSValueRef HostUiOnMessage(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().UiOnMessageHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostUiObserveLabelBindings(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().UiObserveLabelBindingsHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostUiSendLabelFrame(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().UiSendLabelFrameHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostUiClearLabels(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().UiClearLabelsHook(context, argc, argv, exception);
+}
+
+JSValueRef HostUiStats(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().UiStatsHook(context, exception);
+}
+
 JSValueRef HostSceneCanvasToken(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1146,6 +1208,21 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		!InstallJsFunction(
 			context, input, "observeGamepads", &HostInputObserveGamepads, exception) ||
 		!SetJsProperty(context, controls, "input", input, exception)) {
+		return false;
+	}
+	JSObjectRef ui = JSObjectMake(context, nullptr, nullptr);
+	if (ui == nullptr) {
+		ThrowError(context, exception, "cannot make the UI hooks object");
+		return false;
+	}
+	if (!InstallJsFunction(context, ui, "sendMessage", &HostUiSendMessage, exception) ||
+		!InstallJsFunction(context, ui, "onMessage", &HostUiOnMessage, exception) ||
+		!InstallJsFunction(
+			context, ui, "observeLabelBindings", &HostUiObserveLabelBindings, exception) ||
+		!InstallJsFunction(context, ui, "sendLabelFrame", &HostUiSendLabelFrame, exception) ||
+		!InstallJsFunction(context, ui, "clearLabels", &HostUiClearLabels, exception) ||
+		!InstallJsFunction(context, ui, "stats", &HostUiStats, exception) ||
+		!SetJsProperty(context, controls, "ui", ui, exception)) {
 		return false;
 	}
 	return InstallDecoderHooks(loop, controls, exception);

@@ -274,8 +274,18 @@ export function labelHomography(
 	const h6 = combinedMatrix[12] as number;
 	const h7 = combinedMatrix[13] as number;
 	const h8 = combinedMatrix[15] as number;
-	for (const value of [h0, h1, h2, h3, h4, h5, h6, h7, h8])
-		if (!Number.isFinite(value)) return false;
+	if (
+		!Number.isFinite(h0) ||
+		!Number.isFinite(h1) ||
+		!Number.isFinite(h2) ||
+		!Number.isFinite(h3) ||
+		!Number.isFinite(h4) ||
+		!Number.isFinite(h5) ||
+		!Number.isFinite(h6) ||
+		!Number.isFinite(h7) ||
+		!Number.isFinite(h8)
+	)
+		return false;
 	const determinant =
 		h0 * (h4 * h8 - h5 * h7) - h1 * (h3 * h8 - h5 * h6) + h2 * (h3 * h7 - h4 * h6);
 	if (!(Math.abs(determinant) > LABEL_SINGULAR_EPSILON)) return false;

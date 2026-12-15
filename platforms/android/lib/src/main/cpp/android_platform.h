@@ -105,6 +105,23 @@ public:
 	bool LifecycleHidden() const override { return lifecycle_hidden_.load(std::memory_order_acquire); }
 	void ReadGamepads(std::vector<GamepadReading>* out) override;
 	void SetGamepadChangeListener(std::function<void()> listener) override;
+	UiCounters UiStats() const override;
+	void PostUiMessage(const std::string& name, const std::string& json) override;
+	void SetUiMessageListener(
+		std::function<void(const std::string& name, const std::string& json)> listener) override;
+	void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) override;
+	void PostLabelFrame(LabelFrame frame) override;
+	void ClearUiBindings(uint32_t view_token) override;
+	// JNI-side bridge callbacks for messages and labels going from JavaScript to the UI thread.
+	using UiMessagePostHandler = std::function<void(const std::string&, const std::string&)>;
+	using LabelFramePostHandler = std::function<void(LabelFrame)>;
+	using ClearLabelsHandler = std::function<void(uint32_t)>;
+	void SetUiBridgeCallbacks(
+		UiMessagePostHandler message, LabelFramePostHandler frame, ClearLabelsHandler clear);
+	void ReceiveUiMessage(const std::string& name, const std::string& json);
+	void ReceiveLabelBindCommand(const LabelBindCommand& command);
+	void RecordLabelCrossingHidden(uint64_t count = 1);
+	void RecordLabelStaleDropped(uint64_t count = 1);
 
 private:
 	void FrameThreadMain();
@@ -163,6 +180,14 @@ private:
 	ThermalReleaseFn thermal_release_ = nullptr;
 	DeviceFacts device_info_;
 	std::atomic<uint64_t> surface_generation_{0};
+	mutable std::mutex ui_mutex_;
+	std::function<void(const std::string&, const std::string&)> ui_message_listener_;
+	std::function<void(LabelBindCommand)> label_bind_listener_;
+	UiMessagePostHandler post_ui_message_handler_;
+	LabelFramePostHandler post_label_frame_handler_;
+	ClearLabelsHandler clear_labels_handler_;
+	std::atomic<uint64_t> label_crossing_hidden_{0};
+	std::atomic<uint64_t> label_stale_dropped_{0};
 };
 
 } // namespace null3d::host

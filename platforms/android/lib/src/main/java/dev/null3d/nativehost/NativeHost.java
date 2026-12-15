@@ -279,6 +279,49 @@ public final class NativeHost implements AutoCloseable {
         nativeFinishPointerLock(handle, requestId, ok, reason == null ? "" : reason);
     }
 
+    /** Registers the UI bridge that receives messages and label frames from JavaScript. */
+    public synchronized void setUiBridge(NativeUiBridge bridge) {
+        requireOpen();
+        nativeSetUiBridge(handle, bridge);
+    }
+
+    /** Sends one validated UI message from native code to the sketch's UI bridge. */
+    public synchronized void sendUiMessage(String name, String json) {
+        requireOpen();
+        nativeSendUiMessage(handle, name == null ? "" : name, json == null ? "" : json);
+    }
+
+    /** Posts one label bind command to the JavaScript label presenter. */
+    public synchronized void emitLabelBinding(
+            int viewToken, int bindingHandle, int bindingEpoch, int op, String id) {
+        requireOpen();
+        nativeEmitLabelBinding(
+                handle,
+                viewToken,
+                bindingHandle,
+                bindingEpoch,
+                op,
+                id == null ? "" : id);
+    }
+
+    /** Counts an invalid UI message in host.ui.stats(). */
+    public synchronized void recordUiMessageError() {
+        if (handle == 0) return;
+        nativeRecordUiMessageError(handle);
+    }
+
+    /** Counts sketch messages dropped because no native listener was attached. */
+    public synchronized void recordMessageDroppedPreStart(int count) {
+        if (handle == 0 || count <= 0) return;
+        nativeRecordMessageDroppedPreStart(handle, count);
+    }
+
+    /** Counts a label frame that the Java parser rejected. */
+    public synchronized void recordLabelMalformed(int count) {
+        if (handle == 0 || count <= 0) return;
+        nativeRecordLabelMalformed(handle, count);
+    }
+
     /**
      * Exercises the native platform services on the device: surface handle and configuration,
      * input queue, Choreographer frame clock, helper thread, asset path checks, the image
@@ -480,6 +523,24 @@ public final class NativeHost implements AutoCloseable {
             long handle, long requestId, boolean ok, String reason);
 
     private static native String nativePausedCheck(long handle);
+
+    private static native void nativeSetUiBridge(long handle, NativeUiBridge bridge);
+
+    private static native void nativeSendUiMessage(long handle, String name, String json);
+
+    private static native void nativeEmitLabelBinding(
+            long handle,
+            int viewToken,
+            int bindingHandle,
+            int bindingEpoch,
+            int op,
+            String id);
+
+    private static native void nativeRecordUiMessageError(long handle);
+
+    private static native void nativeRecordMessageDroppedPreStart(long handle, int count);
+
+    private static native void nativeRecordLabelMalformed(long handle, int count);
 
     private static native void nativeDestroy(long handle);
 }

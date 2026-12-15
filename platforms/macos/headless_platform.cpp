@@ -725,6 +725,75 @@ void HeadlessPlatform::SetViewListener(std::function<void(const ViewInfo&)> list
 	view_listener_ = std::move(listener);
 }
 
+UiCounters HeadlessPlatform::UiStats() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return ui_counters_;
+}
+
+void HeadlessPlatform::PostUiMessage(const std::string& name, const std::string& json) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	posted_ui_messages_.emplace_back(name, json);
+}
+
+void HeadlessPlatform::SetUiMessageListener(
+	std::function<void(const std::string& name, const std::string& json)> listener) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	ui_message_listener_ = std::move(listener);
+}
+
+void HeadlessPlatform::SetLabelBindListener(std::function<void(LabelBindCommand)> listener) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	label_bind_listener_ = std::move(listener);
+}
+
+void HeadlessPlatform::PostLabelFrame(LabelFrame frame) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	posted_label_frames_.push_back(std::move(frame));
+}
+
+void HeadlessPlatform::ClearUiBindings(uint32_t view_token) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	cleared_ui_bindings_.push_back(view_token);
+}
+
+void HeadlessPlatform::EmitUiMessage(const std::string& name, const std::string& json) {
+	std::function<void(const std::string&, const std::string&)> listener;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		listener = ui_message_listener_;
+	}
+	if (listener) listener(name, json);
+}
+
+void HeadlessPlatform::EmitLabelBind(LabelBindCommand command) {
+	std::function<void(LabelBindCommand)> listener;
+	{
+		std::lock_guard<std::mutex> lock(ui_mutex_);
+		listener = label_bind_listener_;
+	}
+	if (listener) listener(std::move(command));
+}
+
+void HeadlessPlatform::SetUiCounters(UiCounters counters) {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	ui_counters_ = counters;
+}
+
+std::vector<std::pair<std::string, std::string>> HeadlessPlatform::PostedUiMessages() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return posted_ui_messages_;
+}
+
+std::vector<LabelFrame> HeadlessPlatform::PostedLabelFrames() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return posted_label_frames_;
+}
+
+std::vector<uint32_t> HeadlessPlatform::ClearedUiBindings() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return cleared_ui_bindings_;
+}
+
 void HeadlessPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
 	std::function<void(LifecycleEvent)> notify;
 	bool pending = false;

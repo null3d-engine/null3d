@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -145,6 +146,34 @@ public:
 		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
 		JSValueRef* exception);
 	JSValueRef InputUnsubscribeHook(EventLoop& loop, JSObjectRef function, JSContextRef context);
+	// A2 UI message and label hooks (section 3.3 of the platform design).
+	JSValueRef UiSendMessageHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+	JSValueRef UiOnMessageHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef UiObserveLabelBindingsHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef UiUnsubscribeHook(EventLoop& loop, JSObjectRef function, JSContextRef context);
+	JSValueRef UiSendLabelFrameHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef UiClearLabelsHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
+	JSValueRef UiStatsHook(JSContextRef context, JSValueRef* exception);
+	void DeliverUiMessage(const std::string& name, const std::string& json);
+	void FlushPendingUiMessages();
+	void ClearPendingUiMessages();
+	void NotifyUiMessageObservers(const std::string& name, const std::string& json);
+	void NotifyLabelBindingObservers(const LabelBindCommand& command);
+	void RecordUiMessageError(uint64_t count = 1);
+	void RecordMessageDroppedPreStart(uint64_t count = 1);
+	void RecordLabelMalformed(uint64_t count = 1);
+	void RecordLabelBindingStale(uint64_t count = 1);
+	void RecordLabelBindingEarlyDropped(uint64_t count = 1);
+	void RecordLabelSnapshotsDropped(uint64_t count = 1);
+	void RecordLabelSnapshotsStale(uint64_t count = 1);
 
 	// Updates lifecycle hidden state from a platform callback before its posted task runs.
 	void ApplyLifecycleHidden(LifecycleEvent event);
@@ -279,12 +308,25 @@ private:
 	std::map<uint32_t, ObserverEntry> input_observers_;
 	std::map<uint32_t, ObserverEntry> pointer_lock_observers_;
 	std::map<uint32_t, ObserverEntry> gamepad_observers_;
+	std::map<uint32_t, ObserverEntry> ui_message_observers_;
+	std::map<uint32_t, ObserverEntry> label_binding_observers_;
+	std::deque<std::pair<std::string, std::string>> pending_ui_messages_;
+	bool ui_message_flush_scheduled_ = false;
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> input_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> pointer_lock_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> gamepad_unsubscribe_ids_;
+	std::map<JSObjectRef, uint32_t> ui_message_unsubscribe_ids_;
+	std::map<JSObjectRef, uint32_t> label_binding_unsubscribe_ids_;
 	uint32_t next_observer_id_ = 1;
+	std::atomic<uint64_t> ui_message_errors_{0};
+	std::atomic<uint64_t> ui_message_dropped_prestart_{0};
+	std::atomic<uint64_t> ui_label_bindings_stale_{0};
+	std::atomic<uint64_t> ui_label_bindings_early_dropped_{0};
+	std::atomic<uint64_t> ui_label_snapshots_dropped_{0};
+	std::atomic<uint64_t> ui_label_snapshots_stale_{0};
+	std::atomic<uint64_t> ui_label_malformed_{0};
 	std::atomic<bool> pointer_locked_{false};
 	std::map<uint64_t, std::shared_ptr<PointerLockWaiter>> pointer_lock_waiters_;
 	uint64_t next_pointer_lock_id_ = 1;

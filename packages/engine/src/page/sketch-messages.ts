@@ -15,13 +15,14 @@ export type SketchMessageObserver = (name: string, data: unknown) => void;
 
 const SKETCH_MESSAGE_OBSERVERS = new Set<SketchMessageObserver>();
 
-function isInternalSketchMessage(name: string): boolean {
+function isInternalSketchMessage(name: unknown): boolean {
 	return (
-		name.startsWith('__null3d') ||
-		name === FEATURE_STATS_MESSAGE ||
-		name === VIDEO_FOLLOW ||
-		name === VIDEO_FRAME ||
-		name === RESIDENT_WAIT
+		typeof name === 'string' &&
+		(name.startsWith('__null3d') ||
+			name === FEATURE_STATS_MESSAGE ||
+			name === VIDEO_FOLLOW ||
+			name === VIDEO_FRAME ||
+			name === RESIDENT_WAIT)
 	);
 }
 
