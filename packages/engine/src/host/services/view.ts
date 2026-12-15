@@ -20,6 +20,11 @@ interface BrowserWindow {
 	removeEventListener?(type: string, listener: () => void): void;
 }
 
+function currentPixelRatio(): number {
+	const value = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
+	return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
+}
+
 function browserDocument(): BrowserDocument | undefined {
 	return (globalThis as { document?: BrowserDocument }).document;
 }
@@ -69,11 +74,7 @@ function snapshotFor(canvas: HostCanvasLike | undefined, serial: number): HostVi
 	if (canvas === undefined) return neutralInfo(serial);
 	const doc = browserDocument();
 	const { width, height } = canvasMetrics(canvas);
-	const pixelRatioValue = (globalThis as { devicePixelRatio?: number }).devicePixelRatio;
-	const pixelRatio =
-		typeof pixelRatioValue === 'number' && Number.isFinite(pixelRatioValue) && pixelRatioValue > 0
-			? pixelRatioValue
-			: 1;
+	const pixelRatio = currentPixelRatio();
 	const win = browserWindow();
 	let landscape = width > height;
 	const innerWidth = win?.innerWidth;
@@ -168,8 +169,7 @@ export function createWebViewService(): HostView {
 			}
 			const doc = browserDocument();
 			const win = browserWindow();
-			const matchMedia = (globalThis as { matchMedia?: (query: string) => BrowserMediaQuery })
-				.matchMedia;
+			const globals = globalThis as { matchMedia?: (query: string) => BrowserMediaQuery };
 			let ratioQuery: BrowserMediaQuery | undefined;
 			let ratioListener: (() => void) | undefined;
 			const stopRatio = (): void => {
@@ -182,11 +182,11 @@ export function createWebViewService(): HostView {
 			};
 			const watchRatio = (): void => {
 				stopRatio();
-				if (typeof matchMedia !== 'function') return;
-				const ratio = (globalThis as { devicePixelRatio?: number }).devicePixelRatio ?? 1;
+				if (typeof globals.matchMedia !== 'function') return;
+				const ratio = currentPixelRatio();
 				let query: BrowserMediaQuery;
 				try {
-					query = matchMedia(`(resolution: ${ratio}dppx)`);
+					query = globals.matchMedia.call(globals, `(resolution: ${ratio}dppx)`);
 				} catch {
 					return;
 				}

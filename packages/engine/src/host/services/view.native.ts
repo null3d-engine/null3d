@@ -1,7 +1,7 @@
 // The scene-view host service, native side. Metrics and the per-attachment view token come from
 // the native view hook group; without that hook group the neutral detached view is reported.
 
-import { SCENE_CANVAS_TOKEN } from '../canvas.ts';
+import { isNativeSceneCanvas } from '../canvas.ts';
 import { nativeHostHooks } from '../native-hooks.ts';
 import type { HostCanvasLike, HostView, HostViewInfo, NativeViewInfo } from '../types.ts';
 
@@ -49,9 +49,10 @@ function mapInfo(raw: NativeViewInfo): HostViewInfo {
 }
 
 function requireSceneToken(canvas: HostCanvasLike): number {
-	if (canvas.hostToken !== SCENE_CANVAS_TOKEN)
+	const token = canvas.hostToken;
+	if (!isNativeSceneCanvas(canvas) || token === undefined || token <= 0)
 		throw new Error('null3D: only the native scene canvas has host view services in A2.');
-	return SCENE_CANVAS_TOKEN;
+	return token;
 }
 
 function sameInfo(a: HostViewInfo, b: HostViewInfo): boolean {

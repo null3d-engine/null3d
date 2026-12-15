@@ -3,7 +3,6 @@
 // module first, so these globals exist before any sketch module runs. The host canvas and worker
 // wrappers live here too, so native apps need no hand-written page prelude.
 
-import { SCENE_CANVAS_TOKEN } from './canvas.ts';
 import {
 	HostAbortController,
 	HostAbortSignal,
@@ -226,14 +225,12 @@ function createPageCanvas(
 	host: Host,
 	options: { readonly width?: number; readonly height?: number },
 	ratio: number,
-	hostToken?: number,
 ): HostCanvasLike {
 	const style: Record<string, string> = {};
 	if (options.width !== undefined) style.width = `${options.width / ratio}px`;
 	if (options.height !== undefined) style.height = `${options.height / ratio}px`;
 	const canvas = host.createCanvas({
 		...options,
-		...(hostToken === undefined ? {} : { hostToken }),
 		...(Object.keys(style).length > 0 ? { style } : {}),
 	});
 	const getContext = canvas.getContext.bind(canvas);
@@ -255,7 +252,6 @@ function createPageCanvas(
 export function installNativePageScope(options: NativePageScopeOptions = {}): Host {
 	const target = options.target ?? (globalThis as unknown as PageGlobals);
 	const host = createNativeHost();
-	let sceneCanvasClaimed = false;
 	const hooks = nativeHostHooks();
 	if (hooks !== undefined) mapHookLogs(hooks);
 	const workerContext =
@@ -597,10 +593,7 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 			},
 			createElement: (tag: string) => {
 				const name = String(tag).toLowerCase();
-				if (name !== 'canvas') return makeElement(name);
-				const hostToken = sceneCanvasClaimed ? undefined : SCENE_CANVAS_TOKEN;
-				sceneCanvasClaimed = true;
-				return createPageCanvas(host, surfaceSize(), ratio, hostToken);
+				return name === 'canvas' ? createPageCanvas(host, surfaceSize(), ratio) : makeElement(name);
 			},
 			createElementNS: (_namespace: string, tag: string) => makeElement(tag),
 			createTextNode: (value: unknown) => ({

@@ -83,14 +83,15 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 	}
 }
 
-/** The token of the single scene canvas that the native bootstrap adopts for the attached view. */
-export const SCENE_CANVAS_TOKEN = 1;
-
+const adoptedSceneTokens = new Set<number>();
 let nextExtraCanvasToken = 2;
 
-function allocateHostToken(): number {
-	const token = nextExtraCanvasToken;
-	nextExtraCanvasToken = nextExtraCanvasToken >= 0xffff_ffff ? 2 : nextExtraCanvasToken + 1;
+function allocateExtraToken(): number {
+	let token = nextExtraCanvasToken;
+	while (adoptedSceneTokens.has(token)) {
+		token = token >= 0xffff_ffff ? 2 : token + 1;
+	}
+	nextExtraCanvasToken = token >= 0xffff_ffff ? 2 : token + 1;
 	return token;
 }
 
@@ -103,8 +104,8 @@ function normalizeHostToken(value: unknown): number {
 
 /** A canvas in TypeScript over the native host's platform surface and WebGPU context hook. */
 export class NativeCanvas implements HostCanvasLike {
-	/** The scene canvas keeps the stable token 1; extra canvases get unique tokens from 2 up. */
-	readonly hostToken: number;
+	private extraToken: number;
+	private sceneToken: number | undefined;
 	private widthValue: number;
 	private heightValue: number;
 	private context: NativeCanvasContext | undefined;
@@ -121,9 +122,27 @@ export class NativeCanvas implements HostCanvasLike {
 			options.width === undefined ? DEFAULT_WIDTH : normalizeSize(options.width, 'width');
 		this.heightValue =
 			options.height === undefined ? DEFAULT_HEIGHT : normalizeSize(options.height, 'height');
-		this.hostToken =
-			options.hostToken === undefined ? allocateHostToken() : normalizeHostToken(options.hostToken);
+		this.extraToken = allocateExtraToken();
 		this.style = { ...(options.style ?? {}) };
+	}
+
+	/** The scene token once adopted, or the unique extra-canvas token from 2 up. */
+	get hostToken(): number {
+		return this.sceneToken ?? this.extraToken;
+	}
+
+	/** True only after the host or bootstrap adopts this canvas as the scene canvas. */
+	get isSceneCanvas(): boolean {
+		return this.sceneToken !== undefined;
+	}
+
+	/** Adopts this canvas as the single scene canvas for a host-assigned positive token. */
+	adoptSceneToken(token: number): void {
+		if (this.sceneToken !== undefined)
+			throw new Error('this native canvas already has a scene token.');
+		const normalized = normalizeHostToken(token);
+		this.sceneToken = normalized;
+		adoptedSceneTokens.add(normalized);
 	}
 
 	get width(): number {
@@ -181,6 +200,7 @@ export class NativeCanvas implements HostCanvasLike {
 			typeof raw.getCurrentTexture !== 'function'
 		)
 			throw new Error('null3D: the native host returned an invalid canvas context.');
+		if (raw.canvasToken !== undefined) this.adoptSceneToken(raw.canvasToken);
 		if (this.widthValue !== DEFAULT_WIDTH || this.heightValue !== DEFAULT_HEIGHT)
 			raw.resize(this.widthValue, this.heightValue);
 		this.rawContext = raw;
@@ -269,4 +289,19 @@ export function createNativeCanvas(
 	options?: HostCanvasOptions,
 ): HostCanvasLike {
 	return new NativeCanvas(hooks, options);
+}
+
+/**
+ * Adopts a successfully created native canvas as the scene canvas for the host-assigned token.
+ * The bootstrap uses this internal path; public canvas options cannot claim the scene token.
+ */
+export function adoptNativeSceneCanvas(canvas: HostCanvasLike, token: number): void {
+	if (!(canvas instanceof NativeCanvas))
+		throw new TypeError('Only a native canvas can be adopted as the scene canvas.');
+	canvas.adoptSceneToken(token);
+}
+
+/** True when `canvas` was adopted through the internal scene-canvas path. */
+export function isNativeSceneCanvas(canvas: HostCanvasLike | undefined): boolean {
+	return canvas instanceof NativeCanvas && canvas.isSceneCanvas;
 }

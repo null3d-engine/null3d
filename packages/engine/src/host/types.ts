@@ -44,6 +44,8 @@ export interface HostCanvasConfiguration {
 
 /** What the native host installs for createCanvasContext. */
 export interface NativeCanvasContextHooks {
+	/** The host-reported scene canvas token, when this context belongs to the attached scene. */
+	readonly canvasToken?: number;
 	resize(width: number, height: number): void;
 	configure(configuration: HostCanvasConfiguration): void;
 	unconfigure(): void;
@@ -65,8 +67,6 @@ export interface HostCanvasOptions {
 	width?: number;
 	height?: number;
 	style?: Readonly<Record<string, string>>;
-	/** The native scene canvas token; extra native canvases receive unique tokens. */
-	readonly hostToken?: number;
 }
 
 /** A canvas that a host makes: the browser's canvas on the web, or the native surface wrapper. */

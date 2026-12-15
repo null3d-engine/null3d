@@ -1,7 +1,7 @@
 // The input host service, native side. Events and readings come from the native input hook group;
 // without it the neutral defaults apply (no events, no pads, pointer lock refused).
 
-import { SCENE_CANVAS_TOKEN } from '../canvas.ts';
+import { isNativeSceneCanvas } from '../canvas.ts';
 import { nativeHostHooks } from '../native-hooks.ts';
 import type {
 	HostCanvasLike,
@@ -12,9 +12,10 @@ import type {
 } from '../types.ts';
 
 function sceneToken(canvas: HostCanvasLike): number {
-	if (canvas.hostToken !== SCENE_CANVAS_TOKEN)
+	const token = canvas.hostToken;
+	if (!isNativeSceneCanvas(canvas) || token === undefined || token <= 0)
 		throw new Error('null3D: only the native scene canvas has host input services in A2.');
-	return SCENE_CANVAS_TOKEN;
+	return token;
 }
 
 function emptyGamepad(slot: number): HostGamepad {

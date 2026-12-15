@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { adoptNativeSceneCanvas } from '../canvas.ts';
 import { createNativeHost } from '../native.ts';
+import type { NativeHostHooks } from '../types.ts';
 import { createWebHost } from '../web.ts';
 import { createNativeAudioService } from './audio.native.ts';
 import { createWebAudioService } from './audio.ts';
@@ -233,7 +235,7 @@ describe('host service wiring', () => {
 		expect(native.debug.stats()).toBeUndefined();
 	});
 
-	test('gives extra native canvases unique non-scene tokens that view and input reject', () => {
+	test('isolates scene canvas adoption from public canvas options', () => {
 		Reflect.deleteProperty(GLOBALS, '__null3dHost');
 		const native = createNativeHost();
 		const first = native.createCanvas();
@@ -246,9 +248,40 @@ describe('host service wiring', () => {
 		expect(() => native.view.observe(first, () => {})).toThrow(/scene canvas/);
 		expect(() => native.input.pointerLocked(first)).toThrow(/scene canvas/);
 		expect(() => native.input.observeScene(first, () => {})).toThrow(/scene canvas/);
-		const scene = native.createCanvas({ hostToken: 1 });
+		const sneaky = native.createCanvas({ hostToken: 1 } as never);
+		expect(sneaky.hostToken).toBeGreaterThan(1);
+		expect(() => native.view.info(sneaky)).toThrow(/scene canvas/);
+		const scene = native.createCanvas();
+		adoptNativeSceneCanvas(scene, 1);
 		expect(scene.hostToken).toBe(1);
 		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
 		expect(native.input.pointerLocked(scene)).toBe(false);
+		const extraAfter = native.createCanvas();
+		expect(extraAfter.hostToken).not.toBe(1);
+		expect(() => native.view.info(extraAfter)).toThrow(/scene canvas/);
+	});
+
+	test('adopts a host-reported scene token only after the WebGPU context succeeds', () => {
+		const raw = {
+			canvasToken: 1000,
+			resize() {},
+			configure() {},
+			unconfigure() {},
+			getCurrentTexture: () => null,
+		};
+		GLOBALS.__null3dHost = {
+			createCanvasContext: () => raw,
+			log: () => {},
+		} as unknown as NativeHostHooks;
+		const native = createNativeHost();
+		const scene = native.createCanvas();
+		expect(scene.hostToken).toBeGreaterThan(1);
+		scene.getContext('webgpu');
+		expect(scene.hostToken).toBe(1000);
+		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
+		const extra = native.createCanvas();
+		expect(extra.hostToken).not.toBe(1000);
+		expect(extra.hostToken).toBeGreaterThan(1);
+		expect(() => native.view.info(extra)).toThrow(/scene canvas/);
 	});
 });
