@@ -7,12 +7,14 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
@@ -39,7 +41,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the inline_workers extra it sets the test-only native switch that runs helper workers on the main
  * event loop thread. With the ts_replay extra it keeps the TypeScript replay instead of the native
  * replay for parity runs. With the steady_probe extra it measures a fixed window after the scene
- * settles.
+ * settles. With the interaction_probe extra it drives and checks the live controls, scene input,
+ * rotation and lifecycle.
  */
 public final class CreekActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCreek";
@@ -72,6 +75,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean steadyProbe;
     private int steadySeconds = 10;
     private boolean inputProbe;
+    private boolean interactionProbe;
+    private boolean interactive;
+    private CreekControlsView controlsView;
+    private volatile CreekInteractionProbe probe;
+    private Runnable removeMessageListener;
+    private boolean controlSendFailureLogged;
     private final Runnable startLive = this::startPendingLive;
 
     @Override
@@ -87,9 +96,29 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         steadySeconds = getIntent().getIntExtra("steady_seconds", 10);
         if (steadySeconds <= 0) steadySeconds = 10;
         inputProbe = getIntent().getBooleanExtra("input_probe", false);
+        interactionProbe = getIntent().getBooleanExtra("interaction_probe", false);
+        interactive = !captureMode && !loadProbe && !steadyProbe && !tsReplay;
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
         view.getHolder().addCallback(this);
+        if (interactive) {
+            controlsView = new CreekControlsView(this);
+            controlsView.setSender(this::sendControlMessage);
+            sceneView.addOverlayView(
+                    controlsView,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.BOTTOM | Gravity.END),
+                    true);
+            removeMessageListener =
+                    sceneView.addMessageListener(
+                            (name, json) -> {
+                                if ("hud".equals(name) && controlsView != null) {
+                                    controlsView.onHud(json);
+                                }
+                            });
+        }
         if (captureMode) {
             clearCaptureFiles();
             setContentView(sceneView, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
@@ -114,6 +143,24 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         if (sceneView != null) sceneView.onActivityConfigurationChanged();
     }
 
+    private void sendControlMessage(String name, String json) {
+        try {
+            sceneView.sendMessage(name, json);
+        } catch (RuntimeException error) {
+            if (!controlSendFailureLogged) {
+                controlSendFailureLogged = true;
+                Log.w(TAG, "NULL3D_CREEK_CONTROL_FAIL: " + error.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        final CreekInteractionProbe current = probe;
+        if (current != null) current.onWindowFocus(hasFocus);
+    }
+
     @Override
     protected void onPause() {
         if (sceneView != null) sceneView.onActivityPaused();
@@ -128,6 +175,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             }
         }
         super.onPause();
+        final CreekInteractionProbe current = probe;
+        if (current != null) current.onPaused();
     }
 
     @Override
@@ -172,10 +221,16 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             if (action == SceneSurfaceView.ResumeAction.SHOW) sceneView.onActivityResumed();
             else if (action == SceneSurfaceView.ResumeAction.PAUSE) sceneView.onActivityPaused();
         }
+        final CreekInteractionProbe current = probe;
+        if (current != null) current.onResumed();
     }
 
     @Override
     protected void onDestroy() {
+        if (removeMessageListener != null) {
+            removeMessageListener.run();
+            removeMessageListener = null;
+        }
         final NativeHost closing;
         synchronized (hostLock) {
             destroyed = true;
@@ -352,7 +407,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                             + (captureMode ? CAPTURE_WIDTH : width)
                             + ", height: "
                             + (captureMode ? CAPTURE_HEIGHT : height)
-                            + " };";
+                            + " };\n"
+                            + "globalThis.__null3dCreekInput = "
+                            + interactive
+                            + ";";
             if (captureMode) {
                 setup +=
                         "\nglobalThis.__null3dCapture = { hold: "
@@ -383,6 +441,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + inputProbe
                                 + " };";
             }
+            if (interactionProbe) setup += "\nglobalThis.__null3dCreekProbe = { enabled: true };";
             String error = created.runScript(setup, "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 
@@ -398,7 +457,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 final Null3dSceneView.StartOptions options = new Null3dSceneView.StartOptions();
                 options.entry = "sketch.js";
                 options.preset = "low";
-                options.input = false;
+                options.input = interactive;
                 options.startScript = "boot.js";
                 sceneView.start(options, new Null3dSceneView.StartCallback() {
                     @Override
@@ -439,6 +498,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     "Creek did not settle");
             Log.i(TAG, "NULL3D_CREEK_SCENE_OK");
             if (steadyProbe) runSteadyProbe(created);
+            if (interactionProbe && interactive && controlsView != null) {
+                final CreekInteractionProbe started =
+                        new CreekInteractionProbe(this, created, sceneView, controlsView);
+                probe = started;
+                started.start();
+            }
             if (captureMode) captureLiveFrame();
             if (invalidCallControl) runInvalidCallControl(created);
             succeeded = true;

@@ -625,6 +625,8 @@ const DOUBLE_CLICK_PIXELS = 8;
 /** How far the wheel moves the camera, in meters a pixel of scroll, and the most in one frame. */
 const WHEEL_MOVE = 0.02;
 const WHEEL_STEP_MAX = 4;
+/** How fast the right gamepad stick turns the Manual camera, in radians a second. */
+const GAMEPAD_TURN_SPEED = 1.8;
 /** A pinch, from a trackpad or two fingers on a screen, flies this many times the wheel's reach. */
 const PINCH_BOOST = 10;
 /** The least distance a zoom leaves between the camera and the point it turns around, in meters. */
@@ -1133,7 +1135,16 @@ export function createCinematic(
 				if (input.isDown(KEY.right)) across -= step;
 				if (input.isDown(KEY.forward)) along += step;
 				if (input.isDown(KEY.back)) along -= step;
+				const pad = (name: string): number =>
+					typeof input.value === 'function' ? input.value(name) : 0;
+				// The left stick pans like the keys, and the right stick turns the view.
+				across += (pad('GamepadLeftStickLeft') - pad('GamepadLeftStickRight')) * step;
+				along += (pad('GamepadLeftStickUp') - pad('GamepadLeftStickDown')) * step;
 				if (across !== 0 || along !== 0) controls.pan(across, along);
+				const turn = pad('GamepadRightStickRight') - pad('GamepadRightStickLeft');
+				const tilt = pad('GamepadRightStickUp') - pad('GamepadRightStickDown');
+				if (turn !== 0) controls.rotateLeft(turn * GAMEPAD_TURN_SPEED * dt);
+				if (tilt !== 0) controls.rotateUp(tilt * GAMEPAD_TURN_SPEED * dt);
 				let rise = 0;
 				if (input.isDown(KEY.rise)) rise += riseStep;
 				if (input.isDown(KEY.fall)) rise -= riseStep;

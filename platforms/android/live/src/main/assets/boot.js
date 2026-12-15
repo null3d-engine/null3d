@@ -146,7 +146,7 @@
 			canvas,
 			sketch: 'https://appassets.androidplatform.net/sketch.js',
 			preset: 'low',
-			input: false,
+			input: globalThis.__null3dCreekInput === true,
 			...(hold !== undefined ? { hold, maxPixelRatio: 1 } : {}),
 			onProgress: (stage, progress) => {
 				log(
@@ -191,6 +191,99 @@
 					},
 				}),
 		);
+		if (globalThis.__null3dCreekProbe && globalThis.__null3dCreekProbe.enabled === true) {
+			const probeFrames = new Map();
+			const sampleFrame = (frame) => {
+				const pixels = frame.pixels;
+				const pixelCount = Math.floor(pixels.length / 4);
+				const stride = Math.max(1, Math.floor(pixelCount / 4096));
+				const luminance = new Float32Array(Math.ceil(pixelCount / stride));
+				let count = 0;
+				for (let p = 0; p < pixelCount; p += stride) {
+					const i = p * 4;
+					luminance[count++] =
+						pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+				}
+				return {
+					width: frame.width,
+					height: frame.height,
+					frame: frame.frame,
+					count,
+					luminance,
+				};
+			};
+			globalThis.__null3dCreekProbeKit = {
+				frameDifference: async (delayMs) => {
+					const waitMs =
+						typeof delayMs === 'number' && delayMs >= 0 ? Math.min(delayMs, 5000) : 120;
+					const first = await engine.captureFrame();
+					await new Promise((resolve) => hooks.setTimeout(resolve, waitMs));
+					const second = await engine.captureFrame();
+					if (
+						first.width !== second.width ||
+						first.height !== second.height ||
+						first.pixels.length !== second.pixels.length
+					) {
+						throw new Error('captureFrame changed size between frames');
+					}
+					const a = first.pixels;
+					const b = second.pixels;
+					const pixelCount = Math.floor(a.length / 4);
+					const stride = Math.max(1, Math.floor(pixelCount / 4096));
+					let total = 0;
+					let max = 0;
+					let count = 0;
+					for (let p = 0; p < pixelCount; p += stride) {
+						const i = p * 4;
+						const la = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114;
+						const lb = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
+						const difference = Math.abs(la - lb);
+						total += difference;
+						if (difference > max) max = difference;
+						count++;
+					}
+					return {
+						mean: count > 0 ? total / count : 0,
+						max,
+						samples: count,
+						frameA: first.frame,
+						frameB: second.frame,
+						width: first.width,
+						height: first.height,
+					};
+				},
+				saveFrame: async (name) => {
+					const frame = await engine.captureFrame();
+					const sample = sampleFrame(frame);
+					probeFrames.set(String(name), sample);
+					return { frame: sample.frame, width: sample.width, height: sample.height, samples: sample.count };
+				},
+				compareFrames: (first, second) => {
+					const a = probeFrames.get(String(first));
+					const b = probeFrames.get(String(second));
+					if (!a || !b) throw new Error('probe frame samples are missing');
+					if (a.width !== b.width || a.height !== b.height || a.count !== b.count) {
+						throw new Error('probe frame samples have different sizes');
+					}
+					let total = 0;
+					let max = 0;
+					for (let index = 0; index < a.count; index++) {
+						const difference = Math.abs(a.luminance[index] - b.luminance[index]);
+						total += difference;
+						if (difference > max) max = difference;
+					}
+					return {
+						mean: a.count > 0 ? total / a.count : 0,
+						max,
+						samples: a.count,
+						frameA: a.frame,
+						frameB: b.frame,
+						width: a.width,
+						height: a.height,
+					};
+				},
+			};
+		}
 		let measureStartedAtMs = null;
 		if (loadProbe && typeof engine.measure === 'function') {
 			measureStartedAtMs = loadProbe.mark();
