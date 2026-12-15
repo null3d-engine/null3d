@@ -465,6 +465,29 @@ fn main() {
 	session.TimerConsume();
 	if (session.TimerReady()) return fail_replay("the second timer result was not consumed");
 
+	if (!session.BeginTimerFrame(20, &error) || session.BeginComputePass(2, 1) != 0 ||
+		session.EndComputePass() != 0 || session.Submit() != 0) {
+		return fail_replay("could not submit the first queued timer frame: " + error);
+	}
+	if (!session.BeginTimerFrame(21, &error) || session.BeginComputePass(3, 1) != 0 ||
+		session.EndComputePass() != 0 || session.Submit() != 0) {
+		return fail_replay("could not submit the second queued timer frame: " + error);
+	}
+	if (!PumpUntil(*bridge, [&] { return session.TimerReadyCount() >= 2; }, 10000)) {
+		return fail_replay("two completed timer results were not queued");
+	}
+	if (session.TimerReadyCount() != 2 || session.TimerResultFrame() != 20 ||
+		session.TimerResultSlot() != 3) {
+		return fail_replay("the first queued timer result carries the wrong frame or slot");
+	}
+	session.TimerConsume();
+	if (!session.TimerReady() || session.TimerResultFrame() != 21 ||
+		session.TimerResultSlot() != 0) {
+		return fail_replay("the second queued timer result was lost or out of order");
+	}
+	session.TimerConsume();
+	if (session.TimerReady()) return fail_replay("the queued timer results were not consumed");
+
 	const std::array<uint32_t, 9> retired_ops = {
 		30, 2, 2, 1, kFormatRgba8Unorm, kTextureCopyDst | kTextureCopySrc, 1, 1, 0};
 	if (session.CreateTexture(retired_ops.data()) != 0 ||

@@ -201,6 +201,17 @@ export interface NativeGpuReplayCallbacks {
 	layoutResolver?(id: number): boolean | string;
 }
 
+/** The timestamps and pass names that one timed replay frame produced. */
+export interface NativeGpuReplayTimerResult {
+	readonly frame: number;
+	readonly slot: number;
+	readonly passCount: number;
+	readonly renderMask: number;
+	readonly times: readonly number[];
+	readonly passLabels: readonly number[];
+	readonly passScopes: readonly number[];
+}
+
 /** One native replay session over a device and optional canvas context. */
 export interface NativeGpuReplaySession {
 	registerLayout(id: number, layout: GPUBindGroupLayout): void;
@@ -233,6 +244,12 @@ export interface NativeGpuReplaySession {
 	): void;
 	stats(): NativeGpuReplayStats;
 	resetStats(): void;
+	startTimer(): void;
+	beginTimerFrame(frame: number): boolean;
+	timerReady(): boolean;
+	timerReadyCount(): number;
+	timerResult(): NativeGpuReplayTimerResult | null;
+	consumeTimer(): void;
 	destroy(): void;
 }
 

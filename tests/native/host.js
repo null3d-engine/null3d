@@ -2654,13 +2654,19 @@ async function runGpuReplayTests(hooks, device) {
 	const OP_CREATE_TEXTURE = 4;
 	const OP_DESTROY_TEXTURE = 5;
 	const OP_CREATE_RENDER_PIPELINE = 7;
+	const OP_CREATE_COMPUTE_PIPELINE = 8;
 	const OP_CREATE_BIND_GROUP = 9;
 	const OP_UPLOAD_IMAGE = 14;
 	const OP_GENERATE_MIPMAPS = 15;
 	const OP_BEGIN_RENDER_PASS = 16;
 	const OP_SET_PIPELINE = 17;
+	const OP_SET_BIND_GROUP = 18;
 	const OP_DRAW = 21;
 	const OP_END_RENDER_PASS = 25;
+	const OP_BEGIN_COMPUTE_PASS = 40;
+	const OP_SET_COMPUTE_PIPELINE = 41;
+	const OP_DISPATCH = 42;
+	const OP_END_COMPUTE_PASS = 44;
 	const OP_COPY_BUFFER_TO_BUFFER = 48;
 	const OP_COPY_TEXTURE_TO_BUFFER = 50;
 	const OP_DESTROY_PIPELINE = 52;
@@ -2890,6 +2896,408 @@ fn fs_main() -> @location(0) vec4<f32> {
 		'the replay callback test counters differ',
 	);
 	session.destroy();
+
+	// Image dimensions overflow is refused before the pixel buffer is counted.
+	const overflow = replay.create(device, null, 'rgba8unorm');
+	overflow.setCallbacks({});
+	expectThrow(
+		() => overflow.setImage(1, 0xffffffff, 0xffffffff, 2, new Uint8Array(4)),
+		TypeError,
+		'too large',
+	);
+	overflow.destroy();
+
+	// Capture target receives passes that name canvas target zero.
+	const captureSession = replay.create(device, null, 'rgba8unorm');
+	captureSession.setCallbacks({});
+	const captureTexture = device.createTexture({
+		size: [4, 4],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+	});
+	expectThrow(() => captureSession.setCaptureTarget({}), TypeError);
+	captureSession.setCaptureTarget(captureTexture);
+	const captureWords = [];
+	add(
+		captureWords,
+		OP_BEGIN_RENDER_PASS,
+		[0, 0xffffffff, 0xffffffff, 0, 0, 0x3f800000, 0x3f800000, 0x3f800000, 5, 0, 0],
+	);
+	add(captureWords, OP_END_RENDER_PASS, []);
+	add(captureWords, OP_SUBMIT, []);
+	captureSession.execute(
+		Uint32Array.from(captureWords),
+		0,
+		captureWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	captureSession.clearCaptureTarget();
+	const captureReadback = device.createBuffer({
+		size: 4 * 256,
+		usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+	});
+	const captureEncoder = device.createCommandEncoder();
+	captureEncoder.copyTextureToBuffer(
+		{ texture: captureTexture },
+		{ buffer: captureReadback, bytesPerRow: 256, rowsPerImage: 4 },
+		{ width: 4, height: 4 },
+	);
+	device.queue.submit([captureEncoder.finish()]);
+	await captureReadback.mapAsync(GPUMapMode.READ);
+	const captureBytes = new Uint8Array(captureReadback.getMappedRange());
+	check(
+		captureBytes[0] === 0 &&
+			captureBytes[1] === 0 &&
+			captureBytes[2] === 255 &&
+			captureBytes[3] === 255,
+		'the capture target did not receive the render pass clear',
+	);
+	captureReadback.unmap();
+	captureReadback.destroy();
+	captureTexture.destroy();
+	captureSession.destroy();
+
+	// Compute pipeline slots dispatch when ready and skip while pending.
+	const computeSession = replay.create(device, null, 'rgba8unorm');
+	const computeModule = device.createShaderModule({
+		label: 'replay compute shader',
+		code: `
+@group(0) @binding(0) var<storage, read_write> values: array<u32>;
+@compute @workgroup_size(1, 1, 1)
+fn main() {
+	values[0] = values[0] + 1u;
+}`,
+	});
+	const computePipeline = device.createComputePipeline({
+		label: 'replay compute pipeline',
+		layout: 'auto',
+		compute: { module: computeModule, entryPoint: 'main' },
+	});
+	computeSession.setCallbacks({
+		layoutResolver(id) {
+			if (id !== 7) return `missing layout ${id}`;
+			computeSession.registerLayout(id, computePipeline.getBindGroupLayout(0));
+			return true;
+		},
+		pipeline(op, operands) {
+			if (op !== OP_CREATE_COMPUTE_PIPELINE) return;
+			const id = operands[0];
+			computeSession.setComputePipeline(id, id === 50 ? computePipeline : null);
+		},
+	});
+	const computeMemory = new ArrayBuffer(256);
+	new Uint32Array(computeMemory, 0, 1)[0] = 41;
+	const computeControl = new ArrayBuffer(32);
+	const computeSlots = new Int32Array(computeControl);
+	const computeWords = [];
+	add(computeWords, OP_CREATE_BUFFER, [40, 16, 0x80 | 0x04 | 0x08]);
+	add(computeWords, OP_WRITE_BUFFER, [40, 0, 0, 4]);
+	add(computeWords, OP_CREATE_BIND_GROUP, [41, 7, 1, 0, 0, 40, 0, 0]);
+	add(computeWords, OP_CREATE_BUFFER, [42, 16, 0x08 | 0x01]);
+	add(computeWords, OP_CREATE_COMPUTE_PIPELINE, [50, 0, 0]);
+	add(computeWords, OP_CREATE_COMPUTE_PIPELINE, [51, 0, 0]);
+	add(computeWords, OP_BEGIN_COMPUTE_PASS, [0, 0]);
+	add(computeWords, OP_SET_COMPUTE_PIPELINE, [50]);
+	add(computeWords, OP_SET_BIND_GROUP, [0, 41, 0]);
+	add(computeWords, OP_DISPATCH, [1, 1, 1]);
+	add(computeWords, OP_SET_COMPUTE_PIPELINE, [51]);
+	add(computeWords, OP_DISPATCH, [1, 1, 1]);
+	add(computeWords, OP_END_COMPUTE_PASS, []);
+	add(computeWords, OP_COPY_BUFFER_TO_BUFFER, [40, 0, 42, 0, 4]);
+	add(computeWords, OP_READ_BUFFER, [42, 0, 4, 64, 4]);
+	add(computeWords, OP_SUBMIT, []);
+	computeSession.execute(
+		Uint32Array.from(computeWords),
+		0,
+		computeWords.length,
+		computeMemory,
+		computeControl,
+		true,
+		false,
+	);
+	await waitFor(() => computeSlots[4] === 1, 'the compute replay readback did not finish');
+	check(
+		new Uint32Array(computeMemory, 64, 1)[0] === 42,
+		'the ready compute pipeline did not dispatch',
+	);
+	check(
+		computeSession.stats().dispatches === 1,
+		'the pending compute pipeline did not skip its dispatch',
+	);
+	computeSession.destroy();
+
+	// Resolver and generator failures reach the caller with their messages.
+	const failing = replay.create(device, null, 'rgba8unorm');
+	failing.setCallbacks({
+		layoutResolver(id) {
+			return `missing layout ${id}`;
+		},
+		imageResolver(id) {
+			return `missing image ${id}`;
+		},
+		generator(op) {
+			if (op === 60) return 'release refused';
+		},
+	});
+	const layoutFail = [];
+	add(layoutFail, OP_CREATE_BIND_GROUP, [5, 77, 0]);
+	expectThrow(
+		() =>
+			failing.execute(
+				Uint32Array.from(layoutFail),
+				0,
+				layoutFail.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		Error,
+		'missing layout 77',
+	);
+	const imageFail = [];
+	add(imageFail, OP_CREATE_TEXTURE, [11, 1, 1, 1, 2, 0x02, 1, 1, 0]);
+	add(imageFail, OP_UPLOAD_IMAGE, [11, 0, 0, 0, 0, 1, 1, 88, 0, 0, 0]);
+	expectThrow(
+		() =>
+			failing.execute(
+				Uint32Array.from(imageFail),
+				0,
+				imageFail.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		Error,
+		'missing image 88',
+	);
+	const releaseFail = [];
+	add(releaseFail, OP_CREATE_TEXTURE, [12, 1, 1, 1, 2, 0x02, 1, 1, 0]);
+	add(releaseFail, OP_DESTROY_TEXTURE, [12]);
+	expectThrow(
+		() =>
+			failing.execute(
+				Uint32Array.from(releaseFail),
+				0,
+				releaseFail.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		Error,
+		'release refused',
+	);
+	failing.destroy();
+
+	// A callback read before a later failing getter stays protected, and replacement takes effect.
+	const callbackSession = replay.create(device, null, 'rgba8unorm');
+	let firstPipelineCalls = 0;
+	let secondPipelineCalls = 0;
+	const failingCallbacks = {
+		get pipeline() {
+			return () => {
+				firstPipelineCalls++;
+			};
+		},
+		get generator() {
+			const pressure = [];
+			for (let index = 0; index < 20000; index++) pressure.push([index, index + 1]);
+			throw new Error('generator getter failed');
+		},
+	};
+	expectThrow(
+		() => callbackSession.setCallbacks(failingCallbacks),
+		Error,
+		'generator getter failed',
+	);
+	const callbackWords = [];
+	add(callbackWords, OP_CREATE_RENDER_PIPELINE, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+	callbackSession.execute(
+		Uint32Array.from(callbackWords),
+		0,
+		callbackWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(firstPipelineCalls === 1, 'a callback read before a failing getter was not kept');
+	callbackSession.setCallbacks({
+		pipeline() {
+			secondPipelineCalls++;
+		},
+	});
+	callbackSession.execute(
+		Uint32Array.from(callbackWords),
+		0,
+		callbackWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		secondPipelineCalls === 1 && firstPipelineCalls === 1,
+		'replacing replay callbacks did not replace the pipeline callback',
+	);
+	callbackSession.destroy();
+
+	// Destroy during a callback is deferred until replay returns; reentrant execute is refused.
+	const destroySession = replay.create(device, null, 'rgba8unorm');
+	let destroyedInCallback = false;
+	let statsAfterDestroy = '';
+	destroySession.setCallbacks({
+		pipeline() {
+			destroySession.destroy();
+			destroyedInCallback = true;
+			try {
+				destroySession.stats();
+			} catch (error) {
+				statsAfterDestroy = String(error);
+			}
+		},
+	});
+	destroySession.execute(
+		Uint32Array.from(callbackWords),
+		0,
+		callbackWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(destroyedInCallback, 'the destroy callback did not run');
+	check(
+		statsAfterDestroy.includes('destroyed'),
+		'a method allowed after destroy during a callback',
+	);
+	expectThrow(() => destroySession.stats(), Error, 'destroyed');
+
+	const reentrant = replay.create(device, null, 'rgba8unorm');
+	let reentrantError = '';
+	reentrant.setCallbacks({
+		pipeline() {
+			try {
+				reentrant.execute(
+					new Uint32Array(0),
+					0,
+					0,
+					new ArrayBuffer(0),
+					new ArrayBuffer(32),
+					true,
+					false,
+				);
+			} catch (error) {
+				reentrantError = String(error);
+			}
+		},
+	});
+	reentrant.execute(
+		Uint32Array.from(callbackWords),
+		0,
+		callbackWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(reentrantError.includes('already executing'), 'a reentrant replay execute was accepted');
+	reentrant.destroy();
+
+	// Destroying a session with a pending readback releases it without delivering bytes.
+	const pending = replay.create(device, null, 'rgba8unorm');
+	pending.setCallbacks({});
+	const pendingMemory = new ArrayBuffer(64);
+	const pendingControl = new ArrayBuffer(32);
+	const pendingSlots = new Int32Array(pendingControl);
+	const pendingWords = [];
+	add(pendingWords, OP_CREATE_BUFFER, [1, 4, 0x08 | 0x01]);
+	add(pendingWords, OP_READ_BUFFER, [1, 0, 4, 16, 0]);
+	add(pendingWords, OP_SUBMIT, []);
+	pending.execute(
+		Uint32Array.from(pendingWords),
+		0,
+		pendingWords.length,
+		pendingMemory,
+		pendingControl,
+		true,
+		false,
+	);
+	pending.destroy();
+	await new Promise((resolve) => hooks.setTimeout(resolve, 50));
+	check(pendingSlots[0] === 0, 'a destroyed replay session delivered a pending readback');
+
+	// A device without timestamp-query refuses the replay timer with the feature message.
+	const noTimer = replay.create(device, null, 'rgba8unorm');
+	noTimer.setCallbacks({});
+	expectThrow(() => noTimer.startTimer(), Error, 'timestamp');
+	noTimer.destroy();
+
+	// A full timer ring reports an untimed frame, and queued results keep their order until consumed.
+	const timerAdapter = await hooks.gpu.requestAdapter({ featureLevel: 'compatibility' });
+	check(timerAdapter !== null, 'no adapter for the replay timer test');
+	if (timerAdapter.features.has('timestamp-query')) {
+		const timerDevice = await timerAdapter.requestDevice({
+			requiredFeatures: ['timestamp-query'],
+		});
+		const timerSession = replay.create(timerDevice, null, 'rgba8unorm');
+		timerSession.setCallbacks({});
+		timerSession.startTimer();
+		const timerWords = [];
+		add(timerWords, OP_BEGIN_COMPUTE_PASS, [0, 0]);
+		add(timerWords, OP_END_COMPUTE_PASS, []);
+		add(timerWords, OP_SUBMIT, []);
+		const timerList = Uint32Array.from(timerWords);
+		const timerMemory = new ArrayBuffer(64);
+		const timerControl = new ArrayBuffer(32);
+		const timerStarted = [];
+		for (let index = 0; index < 5; index++) {
+			const started = timerSession.beginTimerFrame(200 + index);
+			timerStarted.push(started);
+			if (!started) break;
+			timerSession.execute(timerList, 0, timerList.length, timerMemory, timerControl, true, false);
+		}
+		check(
+			timerStarted.length === 5 && timerStarted[0] === true && timerStarted[4] === false,
+			'a full replay timer ring did not report an untimed frame',
+		);
+		await waitFor(
+			() => timerSession.timerReadyCount() >= 2,
+			'two queued replay timer results did not finish',
+		);
+		check(timerSession.timerReadyCount() >= 2, 'the replay timer did not queue two results');
+		const results = [];
+		while (timerSession.timerReady()) {
+			results.push(timerSession.timerResult());
+			timerSession.consumeTimer();
+		}
+		check(
+			timerSession.timerReady() === false && timerSession.timerResult() === null,
+			'consuming replay timer results left one behind',
+		);
+		check(
+			results.length >= 2 && results[0].frame === 200 && results[1].frame === 201,
+			'the queued replay timer results are out of order',
+		);
+		check(
+			results.every(
+				(result) =>
+					result.passCount === 1 &&
+					Array.isArray(result.times) &&
+					result.times.length > 0 &&
+					Array.isArray(result.passLabels) &&
+					Array.isArray(result.passScopes),
+			),
+			'a replay timer result is missing its passes',
+		);
+		timerSession.destroy();
+		timerDevice.destroy();
+	}
 }
 
 async function runWebGpuTests() {

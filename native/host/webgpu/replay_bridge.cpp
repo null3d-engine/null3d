@@ -477,6 +477,7 @@ public:
 	}
 
 	bool ready() const { return !results_.empty(); }
+	size_t queued() const { return results_.size(); }
 	const Result& result() const { return results_.front(); }
 	void consume() {
 		if (!results_.empty()) results_.pop_front();
@@ -810,6 +811,11 @@ bool ReplaySession::TimerReady() const {
 	return timer_ && timer_->ready();
 }
 
+uint32_t ReplaySession::TimerReadyCount() const {
+	if (std::this_thread::get_id() != owner_thread_) return 0;
+	return timer_ && timer_->ready() ? static_cast<uint32_t>(timer_->queued()) : 0;
+}
+
 uint32_t ReplaySession::TimerResultFrame() const {
 	if (std::this_thread::get_id() != owner_thread_) return 0;
 	return timer_ && timer_->ready() ? timer_->result().frame : 0;
@@ -951,6 +957,7 @@ bool ReplaySession::CanvasView(
 }
 
 bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
+	// The callback may reenter the session, so no texture-table iterator may span it.
 	auto found = textures_.find(id);
 	if (found != textures_.end()) {
 		if (found->second.texture && generator_callback_) {
@@ -960,16 +967,20 @@ bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
 				if (error != nullptr) *error = callback_error;
 				return false;
 			}
+			found = textures_.find(id);
 		}
-		WGPUTextureFormat resolved = WGPUTextureFormat_Undefined;
-		FormatFromCode(found->second.format, canvas_format_, &resolved);
-		const uint64_t bytes = TextureBytesOf(
-			found->second.format, resolved, found->second.width, found->second.height,
-			found->second.layers, found->second.mips, found->second.samples,
-			found->second.view_dimension == 3);
-		if (texture_bytes_ >= bytes) texture_bytes_ -= bytes;
-		if (found->second.texture && retired_state_) retired_state_->Retire(found->second.texture);
-		textures_.erase(found);
+		if (found != textures_.end()) {
+			WGPUTextureFormat resolved = WGPUTextureFormat_Undefined;
+			FormatFromCode(found->second.format, canvas_format_, &resolved);
+			const uint64_t bytes = TextureBytesOf(
+				found->second.format, resolved, found->second.width, found->second.height,
+				found->second.layers, found->second.mips, found->second.samples,
+				found->second.view_dimension == 3);
+			if (texture_bytes_ >= bytes) texture_bytes_ -= bytes;
+			if (found->second.texture && retired_state_)
+				retired_state_->Retire(found->second.texture);
+			textures_.erase(found);
+		}
 	}
 	binding_views_.erase(id);
 	target_views_.erase(id);
