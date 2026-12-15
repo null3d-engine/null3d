@@ -465,41 +465,53 @@ bridge. It measures presenter read/encode, snapshot validation, host copy and he
 JNI copy, Android parse and apply, binding and worst-case rebinding, host and Java coalescing,
 unchanged frames and a 1,024-label 3D depth-order sequence. The API 36 16 KB emulator record
 (`sdk_gphone16k_arm64`, pixel ratio 2.625, 342.9 x 304.8 CSS scene from a 900 x 800 px view) gives
-these timings in microseconds (JS means; Android parse and apply medians; allocation counts are
-Java objects per frame):
+these timings in microseconds (medians; spread and sample counts are in the evidence record; each
+JS sample is bracketed by two `host.now()` calls and `view.clockCallUs` logs the measured cost of
+one clock call; allocation counts are Java objects per frame). Build the live APK for this
+benchmark with `--label-timing`; normal builds compile the JNI timing code out:
 
-| Bindings | Presenter update | Changed frame JS | JNI copy | Android parse p50 | Android apply p50 | Parse alloc | Apply alloc |
+| Bindings | Presenter update p50 | Changed frame JS p50 | JNI copy mean | Android parse p50 | Android apply p50 | Parse alloc | Apply alloc |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 0.13 | n/a | 1.75 | 1.00 | 0.67 | 0 | 0 |
-| 1 | 1.26 | 73.1 | 4.98 | 9.00 | 5.58 | 0 | 0 |
-| 100 | 58.1 | 209.5 | 5.49 | 71.8 | 179.7 | 0 | 0 |
-| 256 | 57.5 | 207.4 | 11.69 | 115.0 | 486.9 | 0 | 0 |
-| 1,024 | 179.5 | 618.1 | 17.2 | 409.9 | 801.8 | 0 | 0 |
-| 1,024 3D depth | n/a | 818.1 | 16.5 | 296.2 | 875.8 | 0 | 0 |
+| 0 | 0.08 | n/a | 1.71 | 1.79 | 1.21 | 0 | 0 |
+| 1 | 0.29 | 74.9 | 5.45 | 2.67 | 1.42 | 0 | 0 |
+| 100 | 21.4 | 95.8 | 3.72 | 33.3 | 141.4 | 0 | 0 |
+| 256 | 61.0 | 134.3 | 13.8 | 71.5 | 255.4 | 0 | 0 |
+| 1,024 | 241.2 | 459.6 | 14.3 | 303.8 | 1,150.1 | 0 | 0 |
+| 1,024 3D depth | n/a | 560.6 | 12.4 | 387.3 | 921.8 | 0 | 0 |
 
 The 0-binding row uses a crafted 32-byte empty snapshot for the host, JNI and Android stages
 because the presenter sends no frame when it holds no bindings. At 1,024 bindings, snapshot
-validation adds 84.3 us and the host copy/header check 22.9 us; the changed-frame JS column
-includes both. Binding 1,024 views takes 9.9 ms in the Java loop and 10.1 ms end to end, and
-worst-case rebinding takes 25.3 ms and 25.6 ms; the presenter's own apply time totals 0.47 ms and
-1.54 ms. Sending 32 changed frames in one JS turn drops 31 in the host pending queue and delivers
-1 through JNI, and 8 direct Java `onLabelFrame` calls drop 7 and apply the last frame. Unchanged
-frames send nothing: 20,000 updates at 1,024 bindings make zero JNI deliveries and zero UI-thread
-Java allocations, with stable PSS (216,944 kB before and after), 2,864 bytes native heap growth
-and zero GC count increase. The depth sequence keeps all 1,024 labels visible, changes
-`translationZ` ranks across the frames and causes zero global layout passes.
+validation measures 43.2 us p50 (p95 52.9 us; 500 calls) and the host copy/header check 3.71 us
+p50 (p95 7.96 us; 500 calls); the timing passes run with allocation counting stopped. Binding
+1,024 views takes 11.2 ms in the Java loop and 11.4 ms end to end, and worst-case rebinding takes
+19.0 ms and 20.5 ms; the presenter's own apply time totals 0.92 ms and 0.83 ms. Sending 32 changed
+frames in one JS turn drops 31 in the host pending queue and delivers 1 through JNI, and 8 direct
+Java `onLabelFrame` calls drop 7 and apply the last frame. Unchanged frames send nothing: 20,000
+updates at 1,024 bindings make zero JNI deliveries and zero UI-thread Java allocations in a
+separate allocation pass; PSS from `Debug.getPss` moves 135,925 to 135,922 kB, RSS from
+`/proc/self/status` stays 217,760 kB, native heap grows 3,184 bytes and the GC count delta is
+zero. At 0 bindings the allocation pass counts one transient allocation across 3,000 updates
+(0.0003 per frame). The depth sequence keeps all 1,024 labels visible, changes `translationZ`
+ranks across the frames and causes zero global layout passes. The 10-frame changed and depth
+batches have p95 frame times of 624.0 and 697.8 us; parse (300 passes) has p50 303.8 us, p95
+365.3 us and max 593.2 us, and apply (200 passes) has p50 1,150.1 us, p95 1,761.9 us and max
+5,312.2 us. The 1,024 depth parse and apply medians are 387.3 and 921.8 us (p95 479.8 and
+1,020.4 us). The allocation counter is calibrated at startup and turned on only around the
+separate allocation passes, never during timing.
 
-Android snapshots now decode into a reusable reader with fixed primitive arrays, and the applier
+Android snapshots decode into a reusable reader with fixed primitive arrays, and the applier
 uses a primitive handle table, a reusable binding list and visibility array, preallocated
 per-binding matrices and transform buffers, and a heap sort with no per-frame allocations. The
 benchmark calls that production applier through a direct package bridge with no reflection or
-method handles. Parsing and applying therefore allocate zero Java objects per changed or depth
-frame on the UI thread. The remaining Java allocation per changed frame is the single `byte[]`
-created by the JNI label frame copy in `PostLabelFrameOnJava`; it is the on-change snapshot copy
-and is absent on unchanged frames. JSC does not expose a JS heap allocation counter through the
-host API; the unchanged path is checked by zero hook sends, zero JNI deliveries, zero Java
-allocations, stable timing, PSS and native heap rather than by a JS allocation count. These
-limits and the stage definitions are recorded in the evidence file.
+method handles. Parsing and applying allocate zero Java objects per changed or depth frame on
+the UI thread. The remaining Java allocation per changed frame is the single `byte[]` created by
+the JNI label frame copy in `PostLabelFrameOnJava`; it is the on-change snapshot copy and is
+absent on unchanged frames. The JNI timing instrumentation is compiled only into builds that set
+`--label-timing`, so normal builds have no timing atomic load on the frame path. JSC does not
+expose a JS heap allocation counter through the host API; the unchanged path is checked by zero
+hook sends, zero JNI deliveries, zero Java allocations, stable timing, PSS, RSS and native heap
+rather than by a JS allocation count. These limits and the stage definitions are recorded in the
+evidence file.
 
 Started with the `capture` boolean extra, the live app also takes one held-frame picture. It lays
 out a 960 x 540 SurfaceView, sets the page's canvas to the same size, starts the host with a device
