@@ -210,8 +210,11 @@ void HeadlessPlatform::FrameLoop() {
 }
 
 bool HeadlessPlatform::PollInput(InputEvent* event) {
-	if (event != nullptr) *event = InputEvent{};
-	return false;
+	return input_queue_.Poll(event);
+}
+
+void HeadlessPlatform::SetInputNotify(std::function<void()> notify) {
+	input_queue_.SetNotify(std::move(notify));
 }
 
 bool HeadlessPlatform::ReadAsset(

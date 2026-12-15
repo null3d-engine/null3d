@@ -1,6 +1,7 @@
 #pragma once
 
 #include "image_decode.h"
+#include "input_queue.h"
 #include "platform.h"
 
 #include <atomic>
@@ -81,6 +82,7 @@ public:
 	bool frame_clock_paused() const override;
 
 	bool PollInput(InputEvent* event) override;
+	void SetInputNotify(std::function<void()> notify) override;
 
 	bool ReadAsset(
 		const std::string& path, std::vector<uint8_t>* bytes, std::string* error) override;
@@ -112,6 +114,9 @@ public:
 	// Test helpers: stores a view snapshot and notifies the listener, or emits a lifecycle event.
 	void SetViewInfo(const ViewInfo& info);
 	void EmitLifecycle(LifecycleEvent event);
+	// Test helper: queues an input event and wakes the input notify listener.
+	void PushInput(const InputEvent& event) { input_queue_.Push(event); }
+	InputQueue::Stats InputStats() const { return input_queue_.stats(); }
 
 	uint32_t surface_configure_count() const {
 		return surface_configure_count_.load(std::memory_order_relaxed);
@@ -146,6 +151,7 @@ private:
 	ViewInfo view_info_;
 	std::function<void(const ViewInfo&)> view_listener_;
 	std::function<void(LifecycleEvent)> lifecycle_listener_;
+	InputQueue input_queue_;
 };
 
 } // namespace null3d::host
