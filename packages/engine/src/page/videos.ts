@@ -9,7 +9,12 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import { logWarn } from '../host/services/log';
-import { now as hostNow } from '../host/services/timers';
+import {
+	cancelFrame,
+	frameClockAvailable,
+	now as hostNow,
+	requestFrame,
+} from '../host/services/timers';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 
 /**
@@ -228,7 +233,7 @@ export class PageVideos {
 	 */
 	private tick(item: Item): void {
 		if (item.ticking !== undefined || !item.followed) return;
-		if (typeof globalThis.requestAnimationFrame !== 'function') return;
+		if (!frameClockAvailable()) return;
 		const step = () => {
 			item.ticking = undefined;
 			if (this.items.get(item.name) !== item || !item.followed) return;
@@ -236,7 +241,7 @@ export class PageVideos {
 			this.tick(item);
 			this.send(item, true);
 		};
-		item.ticking = globalThis.requestAnimationFrame(step);
+		item.ticking = requestFrame(step);
 	}
 
 	/** Stops the loops that wait for the video's frames. */
@@ -246,7 +251,7 @@ export class PageVideos {
 			item.waiting = undefined;
 		}
 		if (item.ticking !== undefined) {
-			globalThis.cancelAnimationFrame?.(item.ticking);
+			cancelFrame(item.ticking);
 			item.ticking = undefined;
 		}
 	}

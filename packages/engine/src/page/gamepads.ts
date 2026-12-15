@@ -2,6 +2,7 @@
 // frame and writes each change of a button or an axis into the input ring. With no pad connected it
 // reads nothing. When it stops, it releases every button and centers every stick in the sketch.
 
+import { cancelFrame, requestFrame } from '../host/services/timers';
 import type { HostGamepad } from '../host/types.ts';
 import {
 	EVENT_GAMEPAD_AXIS,
@@ -41,7 +42,7 @@ export class GamepadWatch {
 
 	private readonly tick = (): void => {
 		this.request = 0;
-		if (this.running && this.poll()) this.request = requestAnimationFrame(this.tick);
+		if (this.running && this.poll()) this.request = requestFrame(this.tick);
 	};
 
 	private readonly onConnection = (): void => {
@@ -60,7 +61,7 @@ export class GamepadWatch {
 		this.running = false;
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
-		if (this.request !== 0) cancelAnimationFrame(this.request);
+		if (this.request !== 0) cancelFrame(this.request);
 		this.request = 0;
 		for (let pad = 0; pad < GAMEPADS; pad++) this.writePad(pad, NONE, NONE);
 	}

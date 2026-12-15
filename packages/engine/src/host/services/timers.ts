@@ -36,3 +36,23 @@ export function clearInterval(id?: number): void {
 export function queueMicrotask(callback: () => void): void {
 	globalThis.queueMicrotask(callback);
 }
+
+interface FrameGlobals {
+	requestAnimationFrame?: (callback: (time: number) => void) => number;
+	cancelAnimationFrame?: (id: number) => void;
+}
+
+/** True when this context offers animation frame callbacks. */
+export function frameClockAvailable(): boolean {
+	return typeof (globalThis as FrameGlobals).requestAnimationFrame === 'function';
+}
+
+/** Runs `callback` before the next animation frame. */
+export function requestFrame(callback: (time: number) => void): number {
+	return (globalThis as FrameGlobals).requestAnimationFrame!(callback);
+}
+
+/** Stops an animation frame callback from `requestFrame`. */
+export function cancelFrame(id: number): void {
+	(globalThis as FrameGlobals).cancelAnimationFrame?.(id);
+}

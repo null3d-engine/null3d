@@ -43,9 +43,6 @@
 		"scrollY": 1,
 		"visualViewport": 1
 	},
-	"packages/engine/src/gpu/canvas-release.ts": {
-		"requestAnimationFrame": 3
-	},
 	"packages/engine/src/gpu/effect-join.ts": {
 		"BroadcastChannel": 2
 	},
@@ -129,9 +126,6 @@
 	"packages/engine/src/page/check-store.ts": {
 		"crypto": 1
 	},
-	"packages/engine/src/page/display.ts": {
-		"requestAnimationFrame": 2
-	},
 	"packages/engine/src/page/engine.ts": {
 		"addEventListener": 4,
 		"crossOriginIsolated": 1,
@@ -146,26 +140,17 @@
 		"navigator.hardwareConcurrency": 1,
 		"navigator.userAgent": 1,
 		"removeEventListener": 4,
-		"requestAnimationFrame": 5,
 		"URL": 3
 	},
 	"packages/engine/src/page/frame-stats.ts": {
 		"performance": 4
-	},
-	"packages/engine/src/page/gamepads.ts": {
-		"cancelAnimationFrame": 1,
-		"requestAnimationFrame": 1
 	},
 	"packages/engine/src/page/isolation-check.ts": {
 		"crossOriginIsolated": 1,
 		"navigator.serviceWorker": 1
 	},
 	"packages/engine/src/page/label-loop.ts": {
-		"document": 2,
-		"requestAnimationFrame": 3
-	},
-	"packages/engine/src/page/live-loading.ts": {
-		"requestAnimationFrame": 3
+		"document": 2
 	},
 	"packages/engine/src/page/loader.ts": {
 		"WebAssembly": 1
@@ -200,21 +185,15 @@
 		"document": 5
 	},
 	"packages/engine/src/page/videos.ts": {
-		"cancelAnimationFrame": 1,
-		"createImageBitmap": 1,
-		"requestAnimationFrame": 2
+		"createImageBitmap": 1
 	},
 	"packages/engine/src/quality/device-hints.ts": {
 		"matchMedia": 1,
 		"navigator.deviceMemory": 1,
 		"screen": 1
 	},
-	"packages/engine/src/render/direct-loop.ts": {
-		"requestAnimationFrame": 2
-	},
 	"packages/engine/src/render/loop.ts": {
-		"document": 1,
-		"requestAnimationFrame": 6
+		"document": 1
 	},
 	"packages/engine/src/render/loss.ts": {
 		"GPUOutOfMemoryError": 2
