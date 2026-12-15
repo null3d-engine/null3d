@@ -16,6 +16,7 @@ import dev.null3d.nativehost.SceneSurfaceView;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Runs the small CI sketch at 320 x 180 on the window's surface, waits for its first frame and logs
@@ -38,6 +39,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private boolean hostPaused;
     private boolean surfaceAttached;
     private volatile boolean stopping;
+    private boolean lifecycleProbe;
     private final Runnable startCi = this::startPendingCi;
 
     @Override
@@ -45,6 +47,12 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         view = new SceneSurfaceView(this);
+        lifecycleProbe = getIntent().getBooleanExtra("lifecycle_probe", false);
+        if (lifecycleProbe) {
+            Log.i(TAG, "NULL3D_CI_LIFECYCLE_START");
+            new Thread(this::runLifecycleProbe, "null3d-ci-lifecycle").start();
+            return;
+        }
         view.getHolder().addCallback(this);
         setContentView(view);
         Log.i(TAG, "NULL3D_CI_START width=" + WIDTH + " height=" + HEIGHT);
@@ -52,6 +60,11 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     protected void onPause() {
+        handlePause();
+        super.onPause();
+    }
+
+    private void handlePause() {
         if (view != null) view.onActivityPaused();
         synchronized (hostLock) {
             activityPaused = true;
@@ -63,12 +76,15 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             }
             surfaceAttached = false;
         }
-        super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        handleResume();
+    }
+
+    private void handleResume() {
         boolean pausedHere = false;
         synchronized (hostLock) {
             activityPaused = false;
@@ -204,6 +220,68 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
         } catch (Throwable failure) {
             Log.w(TAG, "NULL3D_CI_SURFACE_FAIL: " + Log.getStackTraceString(failure));
             return false;
+        }
+    }
+
+    private void runLifecycleProbe() {
+        NativeHost created = null;
+        try {
+            created = new NativeHost(getApplicationContext().getAssets());
+            final NativeHost target = created;
+            final CountDownLatch bound = new CountDownLatch(1);
+            final AtomicReference<Throwable> bindError = new AtomicReference<>();
+            handler.post(() -> {
+                try {
+                    synchronized (hostLock) {
+                        if (destroyed) return;
+                        host = target;
+                    }
+                    view.bindHost(target);
+                } catch (Throwable failure) {
+                    bindError.set(failure);
+                } finally {
+                    bound.countDown();
+                }
+            });
+            check(bound.await(5, TimeUnit.SECONDS), "lifecycle probe bind timed out");
+            if (bindError.get() != null) throw new IllegalStateException(bindError.get());
+            String error = created.runScript(
+                    "globalThis.__ciLifecycleEvents = [];\n"
+                            + "__null3dHost.lifecycle.observe((event) => { __ciLifecycleEvents.push(event); });",
+                    "ci-lifecycle-setup.js");
+            check(error == null, "lifecycle probe setup failed: " + error);
+            final CountDownLatch cycled = new CountDownLatch(1);
+            final AtomicReference<Throwable> cycleError = new AtomicReference<>();
+            handler.post(() -> {
+                try {
+                    handlePause();
+                    handleResume();
+                } catch (Throwable failure) {
+                    cycleError.set(failure);
+                } finally {
+                    cycled.countDown();
+                }
+            });
+            check(cycled.await(5, TimeUnit.SECONDS), "lifecycle probe cycle timed out");
+            if (cycleError.get() != null) throw new IllegalStateException(cycleError.get());
+            final String verify =
+                    "if (__ciLifecycleEvents.length !== 1 || __ciLifecycleEvents[0] !== 'hidden') "
+                            + "throw new Error('lifecycle events: ' + JSON.stringify(__ciLifecycleEvents));\n"
+                            + "if (__null3dHost.lifecycle.hidden() !== true) "
+                            + "throw new Error('lifecycle not hidden after no-surface resume');";
+            final long deadline = SystemClock.elapsedRealtime() + 3000;
+            String lastError = "pending";
+            while (SystemClock.elapsedRealtime() < deadline) {
+                lastError = created.runScript(verify, "ci-lifecycle-check.js");
+                if (lastError == null) break;
+                Thread.sleep(10);
+            }
+            check(lastError == null, "no-surface resume check failed: " + lastError);
+            Log.i(TAG, "NULL3D_CI_LIFECYCLE_OK");
+        } catch (Throwable failure) {
+            Log.e(TAG, "NULL3D_CI_LIFECYCLE_FAIL: " + Log.getStackTraceString(failure));
+        } finally {
+            handler.post(this::finish);
         }
     }
 

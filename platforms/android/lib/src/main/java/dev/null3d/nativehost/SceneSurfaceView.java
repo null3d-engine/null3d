@@ -63,6 +63,7 @@ public final class SceneSurfaceView extends SurfaceView
     private boolean captured;
     private boolean captureRequestPending;
     private boolean captureReleasePending;
+    private int unexpectedCaptureReleases;
     private long captureRequestId = -1;
     private WindowInsets appliedInsets;
 
@@ -77,6 +78,16 @@ public final class SceneSurfaceView extends SurfaceView
 
     public int viewToken() {
         return viewToken;
+    }
+
+    /** True while a pointer capture release waits for the platform callback. */
+    public boolean pointerCaptureReleasePending() {
+        return captureReleasePending;
+    }
+
+    /** Number of unexpected pointer capture grants this view has released. */
+    public int unexpectedCaptureReleases() {
+        return unexpectedCaptureReleases;
     }
 
     /** Binds the host whose input, view and lifecycle hooks this view feeds. */
@@ -345,6 +356,7 @@ public final class SceneSurfaceView extends SurfaceView
             if (!captureRequestPending || captureReleasePending || current == null) {
                 captured = false;
                 captureReleasePending = true;
+                ++unexpectedCaptureReleases;
                 releasePointerCapture();
                 return;
             }

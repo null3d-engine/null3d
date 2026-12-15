@@ -323,6 +323,45 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             waitForMain(
                     () -> !view.hasPointerCapture(),
                     "the view did not release pointer capture after the second exit");
+            error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-rebind-lock.js");
+            check(error == null, "the rebind lock script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokePointerLock === 'locked' && "
+                            + "__null3dHost.input.pointerLocked(1) === true",
+                    3000);
+            waitForMain(
+                    () -> view.hasPointerCapture(),
+                    "the view did not capture before the rebind test");
+            final NativeHost rebindHost = host;
+            onMain(() -> {
+                view.unbindHost();
+                check(view.pointerCaptureReleasePending(),
+                        "unbind did not start a pointer capture release");
+                view.bindHost(rebindHost);
+                check(view.pointerCaptureReleasePending(),
+                        "rebind cleared an in-flight pointer capture release");
+            });
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitForMain(
+                    () -> !view.pointerCaptureReleasePending() && !view.hasPointerCapture(),
+                    "the in-flight pointer capture release did not settle after rebind");
+            error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-rebind-relock.js");
+            check(error == null, "the rebind relock script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokePointerLock === 'locked' && "
+                            + "__null3dHost.input.pointerLocked(1) === true",
+                    3000);
+            waitForMain(
+                    () -> view.hasPointerCapture(),
+                    "the view did not recapture after the rebind release settled");
+            error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-rebind-unlock.js");
+            check(error == null, "the rebind unlock script failed: " + error);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitForMain(
+                    () -> !view.hasPointerCapture() && !view.pointerCaptureReleasePending(),
+                    "the view did not release capture after the rebind relock");
             error = host.runScript("globalThis.__smokeRequestUnadjusted();", "smoke-lock-raw.js");
             check(error == null, "the raw pointer lock script failed: " + error);
             waitFor(
@@ -330,14 +369,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "globalThis.__smokePointerLock === 'refused' && "
                             + "__smokePointerLockError.includes('unadjusted')",
                     3000);
+            final int releasesBefore = onMainValue(() -> view.unexpectedCaptureReleases());
             onMain(() -> {
                 check(!view.hasPointerCapture(), "view unexpectedly holds pointer capture");
                 view.requestFocus();
                 view.requestPointerCapture();
             });
-            Thread.sleep(500);
-            onMain(() -> check(!view.hasPointerCapture(),
-                    "an unexpected pointer capture grant stayed active"));
+            waitForMain(
+                    () -> view.unexpectedCaptureReleases() == releasesBefore + 1,
+                    "an unexpected pointer capture grant was not observed and released");
+            waitForMain(
+                    () -> !view.hasPointerCapture() && !view.pointerCaptureReleasePending(),
+                    "an unexpected pointer capture grant stayed active");
             waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
             final long viewTime = SystemClock.uptimeMillis();
             final MotionEvent viewScroll =
@@ -773,6 +816,25 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "Math.abs(view.insets.right - 24) < 0.01 && "
                             + "Math.abs(view.insets.bottom - 32) < 0.01; })()",
                     3000);
+            final NativeHost failingRestartHost = host;
+            onMain(() -> failingRestartHost.setPointerLockHandler(
+                    (locked, unadjustedMovement, requestId) -> false));
+            error = host.restartScriptContext();
+            check(error == null, "the restart with failing capture handler failed: " + error);
+            error = host.runScript(
+                    "globalThis.__smokeRestartRefusal = 'pending';\n"
+                            + "__null3dHost.input.requestPointerLock(3, undefined, () => {\n"
+                            + "  __smokeRestartRefusal = 'resolved';\n"
+                            + "}, (error) => {\n"
+                            + "  __smokeRestartRefusal = 'rejected:' + String(error);\n"
+                            + "});",
+                    "smoke-restart-refusal.js");
+            check(error == null, "the restart refusal script failed: " + error);
+            waitFor(
+                    host,
+                    "__smokeRestartRefusal.includes('pointer capture is not available') && "
+                            + "__null3dHost.input.pointerLocked(3) === false",
+                    3000);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
         } catch (Throwable failure) {
@@ -1077,6 +1139,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private interface MainAction {
         void run() throws Exception;
+    }
+
+    private <T> T onMainValue(java.util.function.Supplier<T> supplier) throws Exception {
+        final AtomicReference<T> value = new AtomicReference<>();
+        onMain(() -> value.set(supplier.get()));
+        return value.get();
     }
 
     private void waitForMain(java.util.function.BooleanSupplier condition, String message)
