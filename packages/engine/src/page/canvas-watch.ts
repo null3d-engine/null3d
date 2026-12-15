@@ -8,6 +8,7 @@
 // canvas draws at a lower pixel ratio, which the page writes as the ratio, so the sketch still maps
 // pointer positions to the buffer.
 
+import { devicePixelRatio, mediaQuery } from '../host/services/device';
 import { controlViews, Slot } from '../shared/control';
 
 export interface CanvasWatch {
@@ -104,7 +105,7 @@ export function watchCanvas(
 		const pixels = canvasPixels(
 			cssWidth,
 			cssHeight,
-			globalThis.devicePixelRatio ?? 1,
+			devicePixelRatio(),
 			cap,
 			devicePixels,
 			maxSize,
@@ -132,14 +133,14 @@ export function watchCanvas(
 	};
 	// Without the device-pixel box, a new pixel ratio with the same CSS size, as when the window
 	// moves to another screen, reaches no resize observer. A query for the current ratio notices it.
-	let ratioQuery: MediaQueryList | undefined;
+	let ratioQuery: ReturnType<typeof mediaQuery> | undefined;
 	const onRatioChange = () => {
 		watchRatio();
 		writeCurrentSize();
 	};
 	const watchRatio = () => {
 		ratioQuery?.removeEventListener('change', onRatioChange);
-		ratioQuery = matchMedia(`(resolution: ${globalThis.devicePixelRatio ?? 1}dppx)`);
+		ratioQuery = mediaQuery(`(resolution: ${devicePixelRatio()}dppx)`);
 		ratioQuery.addEventListener('change', onRatioChange);
 	};
 	const onVisibility = () => {

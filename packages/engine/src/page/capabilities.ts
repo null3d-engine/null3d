@@ -7,6 +7,11 @@ import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
+import {
+	crossOriginIsolated,
+	devicePixelRatio,
+	hardwareConcurrency,
+} from '../host/services/device';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import { probeWorker as createProbeWorker } from '../host/services/workers';
 import type { DeviceHints } from '../quality/chooser';
@@ -696,11 +701,11 @@ export async function probeCapabilities(
 	const directDraws = probed && worker.directDraws;
 	const drawPath: DrawPathReason = probed ? worker.drawPath : 'no-probe';
 	return {
-		crossOriginIsolated: globalThis.crossOriginIsolated === true,
+		crossOriginIsolated: crossOriginIsolated(),
 		sharedArrayBuffer: typeof SharedArrayBuffer === 'function',
 		atomicsWaitAsync: typeof Atomics.waitAsync === 'function',
-		hardwareConcurrency: navigator.hardwareConcurrency ?? 1,
-		devicePixelRatio: globalThis.devicePixelRatio ?? 1,
+		hardwareConcurrency: hardwareConcurrency(),
+		devicePixelRatio: devicePixelRatio(),
 		...hints,
 		offscreenCanvas: typeof OffscreenCanvas === 'function',
 		transferControlToOffscreen:

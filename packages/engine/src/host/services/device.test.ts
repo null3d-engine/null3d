@@ -1,0 +1,95 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import type { NativeHostHooks } from '../types.ts';
+import {
+	crossOriginIsolated as nativeCrossOriginIsolated,
+	deviceMemory as nativeDeviceMemory,
+	devicePixelRatio as nativeDevicePixelRatio,
+	hardwareConcurrency as nativeHardwareConcurrency,
+	mediaQuery as nativeMediaQuery,
+	screenMinEdge as nativeScreenMinEdge,
+	userAgent as nativeUserAgent,
+} from './device.native.ts';
+import {
+	crossOriginIsolated,
+	deviceMemory,
+	devicePixelRatio,
+	hardwareConcurrency,
+	mediaQuery,
+	screenMinEdge,
+	userAgent,
+} from './device.ts';
+
+const GLOBALS = globalThis as unknown as Record<string, unknown>;
+const PREVIOUS_HOST = GLOBALS.__null3dHost;
+const SAVED = new Map<string, PropertyDescriptor | undefined>();
+const NAMES = [
+	'crossOriginIsolated',
+	'devicePixelRatio',
+	'navigator',
+	'screen',
+	'matchMedia',
+] as const;
+
+afterEach(() => {
+	for (const name of NAMES) {
+		const previous = SAVED.get(name);
+		if (previous === undefined) Reflect.deleteProperty(GLOBALS, name);
+		else Object.defineProperty(GLOBALS, name, previous);
+	}
+	SAVED.clear();
+	if (PREVIOUS_HOST === undefined) Reflect.deleteProperty(GLOBALS, '__null3dHost');
+	else GLOBALS.__null3dHost = PREVIOUS_HOST;
+});
+
+function define(name: (typeof NAMES)[number], value: unknown): void {
+	if (!SAVED.has(name)) SAVED.set(name, Object.getOwnPropertyDescriptor(GLOBALS, name));
+	Object.defineProperty(GLOBALS, name, { value, writable: true, configurable: true });
+}
+
+describe('the device facts host service', () => {
+	test('reads the browser values on the web side', () => {
+		define('crossOriginIsolated', true);
+		define('devicePixelRatio', 2);
+		define('navigator', { userAgent: 'TestBrowser/1', hardwareConcurrency: 8, deviceMemory: 4 });
+		define('screen', { width: 390, height: 844 });
+		define('matchMedia', (query: string) => ({ matches: query.includes('coarse') }));
+		expect(crossOriginIsolated()).toBe(true);
+		expect(devicePixelRatio()).toBe(2);
+		expect(hardwareConcurrency()).toBe(8);
+		expect(userAgent()).toBe('TestBrowser/1');
+		expect(deviceMemory()).toBe(4);
+		expect(screenMinEdge()).toBe(390);
+		expect(mediaQuery('(pointer: coarse)').matches).toBe(true);
+		define('matchMedia', undefined);
+		expect(mediaQuery('(pointer: coarse)').matches).toBe(false);
+	});
+
+	test('reads native device facts and evaluates media queries', () => {
+		GLOBALS.__null3dHost = {
+			deviceFacts: () => ({
+				userAgent: 'Null3DAndroid/1',
+				hardwareConcurrency: 6,
+				deviceMemory: 8,
+				devicePixelRatio: 2.5,
+				screenWidth: 412,
+				screenHeight: 915,
+				locationHref: 'https://appassets.androidplatform.net/',
+				crossOriginIsolated: true,
+				pointerCoarse: true,
+				prefersReducedMotion: true,
+				colorScheme: 'dark',
+			}),
+		} as unknown as NativeHostHooks;
+		expect(nativeCrossOriginIsolated()).toBe(true);
+		expect(nativeDevicePixelRatio()).toBe(2.5);
+		expect(nativeHardwareConcurrency()).toBe(6);
+		expect(nativeUserAgent()).toBe('Null3DAndroid/1');
+		expect(nativeDeviceMemory()).toBe(8);
+		expect(nativeScreenMinEdge()).toBe(412);
+		expect(nativeMediaQuery('(pointer: coarse)').matches).toBe(true);
+		expect(nativeMediaQuery('(prefers-reduced-motion: reduce)').matches).toBe(true);
+		const list = nativeMediaQuery('(prefers-reduced-motion: reduce)');
+		expect(list.media).toBe('(prefers-reduced-motion: reduce)');
+		expect(() => list.addEventListener('change', () => {})).not.toThrow();
+	});
+});

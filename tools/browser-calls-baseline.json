@@ -80,9 +80,6 @@
 		"GPUBufferUsage": 4,
 		"GPUMapMode": 1
 	},
-	"packages/engine/src/gpu/webgpu/indirect-arguments.ts": {
-		"navigator.userAgent": 1
-	},
 	"packages/engine/src/gpu/webgpu/pipelines.ts": {
 		"GPUShaderStage": 36
 	},
@@ -104,23 +101,17 @@
 		"GPUTextureUsage": 1
 	},
 	"packages/engine/src/page/browser-check.ts": {
-		"navigator.userAgent": 1,
 		"WebAssembly": 1
 	},
 	"packages/engine/src/page/canvas-watch.ts": {
-		"devicePixelRatio": 2,
 		"document": 3,
 		"getComputedStyle": 1,
-		"matchMedia": 1,
 		"ResizeObserver": 1
 	},
 	"packages/engine/src/page/capabilities.ts": {
-		"crossOriginIsolated": 1,
-		"devicePixelRatio": 1,
 		"document": 1,
 		"HTMLCanvasElement": 2,
 		"navigator.gpu": 1,
-		"navigator.hardwareConcurrency": 1,
 		"OffscreenCanvas": 3
 	},
 	"packages/engine/src/page/check-store.ts": {
@@ -128,17 +119,13 @@
 	},
 	"packages/engine/src/page/engine.ts": {
 		"addEventListener": 4,
-		"crossOriginIsolated": 1,
 		"CustomEvent": 2,
-		"devicePixelRatio": 1,
 		"dispatchEvent": 2,
 		"document": 2,
 		"FileReader": 1,
 		"import.meta.url": 2,
 		"location": 1,
 		"MessageChannel": 2,
-		"navigator.hardwareConcurrency": 1,
-		"navigator.userAgent": 1,
 		"removeEventListener": 4,
 		"URL": 3
 	},
@@ -146,7 +133,6 @@
 		"performance": 4
 	},
 	"packages/engine/src/page/isolation-check.ts": {
-		"crossOriginIsolated": 1,
 		"navigator.serviceWorker": 1
 	},
 	"packages/engine/src/page/label-loop.ts": {
@@ -167,9 +153,6 @@
 		"MutationObserver": 2,
 		"removeEventListener": 1
 	},
-	"packages/engine/src/page/preferences.ts": {
-		"matchMedia": 1
-	},
 	"packages/engine/src/page/readiness-marks.ts": {
 		"performance": 1
 	},
@@ -186,11 +169,6 @@
 	},
 	"packages/engine/src/page/videos.ts": {
 		"createImageBitmap": 1
-	},
-	"packages/engine/src/quality/device-hints.ts": {
-		"matchMedia": 1,
-		"navigator.deviceMemory": 1,
-		"screen": 1
 	},
 	"packages/engine/src/render/loop.ts": {
 		"document": 1
@@ -273,9 +251,6 @@
 		"ErrorEvent": 1,
 		"Worker": 6
 	},
-	"packages/engine/src/sketch/runner.ts": {
-		"URL": 1
-	},
 	"packages/engine/src/workers/gltf-worker.ts": {
 		"createImageBitmap": 1,
 		"onmessage": 1
@@ -298,10 +273,6 @@
 	"packages/engine/src/workers/task-worker.ts": {
 		"onmessage": 1,
 		"self": 1
-	},
-	"packages/sound/src/sound.ts": {
-		"crossOriginIsolated": 1,
-		"URL": 1
 	},
 	"packages/splats/src/select-task.ts": {
 		"WebAssembly": 1

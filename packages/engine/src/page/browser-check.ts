@@ -3,6 +3,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import { isNativeHost } from '../host/native-hooks.ts';
+import { userAgent as deviceUserAgent } from '../host/services/device';
 import { webKitVersion } from '../shared/webkit';
 
 /** The oldest version of Apple's WebKit, as Safari and iOS number it, that runs the engine. */
@@ -19,7 +20,7 @@ const SIMD_PROBE = new Uint8Array([
  * Safari before 16.4, and E1306 when it runs Apple's WebKit from before Safari 18. A browser whose
  * user agent gives no WebKit version passes the second check.
  */
-export function checkBrowser(userAgent = globalThis.navigator?.userAgent ?? ''): void {
+export function checkBrowser(userAgent = deviceUserAgent()): void {
 	if (isNativeHost()) return;
 	if (!WebAssembly.validate(SIMD_PROBE))
 		throw new EngineError('E1303', 'this browser runs WebAssembly without SIMD.');

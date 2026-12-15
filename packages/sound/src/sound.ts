@@ -8,6 +8,8 @@
 // page's own channel of messages. The sketch sends the table and each sound's description over that
 // link, and a message for each shot that plays.
 import type { QuatLike, SketchContext, Vec3Like } from '@null3d/engine';
+import { crossOriginIsolated } from '@null3d/engine/host/services/device';
+import { isUrl } from '@null3d/engine/host/services/url';
 import { SOUND_CODES, soundError } from './errors';
 import {
 	CONNECT_MESSAGE,
@@ -240,10 +242,7 @@ function panningOf(preset: string): Panning {
 
 /** True where a worker and the page can share memory. */
 function canShare(): boolean {
-	return (
-		typeof SharedArrayBuffer !== 'undefined' &&
-		(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true
-	);
+	return typeof SharedArrayBuffer !== 'undefined' && crossOriginIsolated();
 }
 
 /**
@@ -251,7 +250,7 @@ function canShare(): boolean {
  * it is, where a relative address resolves against the page's address, as the engine's loaders do.
  */
 function addressOf(file: string | URL): string {
-	if (file instanceof URL) return file.href;
+	if (isUrl(file)) return file.href;
 	if (typeof file !== 'string' || file === '')
 		throw soundError(SOUND_CODES, 'a sound needs its file: an address string or a URL.');
 	return file;
