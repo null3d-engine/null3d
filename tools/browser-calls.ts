@@ -16,7 +16,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { Glob } from 'bun';
 import ts from 'typescript';
-import { isDirectOutsideHost, webOnlyProblems } from './lib/browser-call-scope.ts';
+import {
+	allowedFileCalls,
+	isDirectOutsideHost,
+	webOnlyProblems,
+} from './lib/browser-call-scope.ts';
 
 /** Each row of the table: its label and the global names that it counts. */
 const GROUPS: Readonly<Record<string, readonly string[]>> = {
@@ -325,12 +329,30 @@ function baselineOf(calls: Map<string, Map<string, number>>): Baseline {
 	);
 }
 
+/** Prints the declared web-only files and their calls apart from the pending baseline. */
+function printAllowed(calls: Map<string, Map<string, number>>): void {
+	const allowed = allowedFileCalls(calls);
+	const used = allowed.filter((entry) => entry.uses > 0);
+	const uses = used.reduce((sum, entry) => sum + entry.uses, 0);
+	console.log(
+		`\nAllowed web-only files (outside the migration baseline): ${used.length} files, ${uses} calls.`,
+	);
+	console.log('| File | Uses | Browser calls | Reason |\n| --- | ---: | --- | --- |');
+	for (const entry of allowed) {
+		const breakdown = Object.entries(entry.calls)
+			.map(([call, count]) => `${call} ${count}`)
+			.join(', ');
+		console.log(`| ${entry.file} | ${entry.uses} | ${breakdown} | ${entry.reason} |`);
+	}
+}
+
 const calls = browserCalls(sourceFiles());
 const problems: string[] = [];
 
 if (process.argv.includes('--update-baseline')) {
 	writeFileSync(BASELINE_PATH, `${JSON.stringify(baselineOf(calls), null, '\t')}\n`);
 	console.log(`Wrote ${BASELINE_PATH}.`);
+	printAllowed(calls);
 	process.exit(0);
 }
 
@@ -361,6 +383,7 @@ if (!process.argv.includes('--check')) {
 		console.log(`| ${label} | ${list.join(', ')} | ${users.size} | ${where.join(', ')} |`);
 		if (listFiles) console.log([...users].sort().join('\n'));
 	}
+	printAllowed(calls);
 }
 
 problems.push(...ruleTwoProblems(calls, readBaseline()));
@@ -372,5 +395,10 @@ if (problems.length > 0) {
 	);
 	process.exit(1);
 }
-if (process.argv.includes('--check'))
-	console.log('Every browser call has a group and a row in the native port plan.');
+if (process.argv.includes('--check')) {
+	const allowed = allowedFileCalls(calls).filter((entry) => entry.uses > 0);
+	const uses = allowed.reduce((sum, entry) => sum + entry.uses, 0);
+	console.log(
+		`Every browser call has a group and a row in the native port plan (${allowed.length} allowed web-only files, ${uses} calls).`,
+	);
+}

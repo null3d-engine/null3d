@@ -12,11 +12,11 @@ export const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
 	['examples/compare-page.ts', 'comparison page entry: page DOM, controls and URL switching'],
 	[
 		'examples/compare/comparisons.ts',
-		'comparison manifest: Vite module-URL graph for the comparison page, not imported by a sketch',
+		'comparison manifest: Vite needs its literal new URL expressions to discover comparison sketches and workers',
 	],
 	[
 		'examples/demos.ts',
-		'example demo manifest: Vite module-URL graph for the examples page, not imported by a sketch',
+		"example demo manifest: Vite needs its literal new URL('./.../sketch.ts', import.meta.url) entries to discover sketches",
 	],
 	['examples/index.ts', 'examples page entry: page DOM and demo list layout'],
 	[
@@ -85,4 +85,37 @@ export function webOnlyProblems(calls: BrowserCalls): string[] {
 /** A file with a call that the rule records. */
 export function isWebOnlyFile(file: string): boolean {
 	return WEB_ONLY_FILES.has(file);
+}
+
+/** What the web-only allowlist entries call, with their reasons, for separate reporting. */
+export interface AllowedFileCalls {
+	file: string;
+	reason: string;
+	calls: Record<string, number>;
+	uses: number;
+}
+
+/** The direct browser calls of each declared web-only file, kept apart from the baseline. */
+export function allowedFileCalls(calls: BrowserCalls): AllowedFileCalls[] {
+	const perFile = new Map<string, Record<string, number>>();
+	for (const [call, files] of calls) {
+		for (const [file, count] of files) {
+			if (!WEB_ONLY_FILES.has(file)) continue;
+			const entry = perFile.get(file) ?? {};
+			entry[call] = count;
+			perFile.set(file, entry);
+		}
+	}
+	return [...WEB_ONLY_FILES].map(([file, reason]) => {
+		const entries = perFile.get(file) ?? {};
+		const sorted = Object.fromEntries(
+			Object.entries(entries).sort(([a], [b]) => a.localeCompare(b)),
+		);
+		return {
+			file,
+			reason,
+			calls: sorted,
+			uses: Object.values(sorted).reduce((sum, count) => sum + count, 0),
+		};
+	});
 }
