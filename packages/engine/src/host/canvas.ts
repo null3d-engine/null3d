@@ -84,14 +84,17 @@ export class NativeCanvasContext implements HostCanvasContextLike {
 }
 
 const adoptedSceneTokens = new Set<number>();
+const sceneTokens = new WeakMap<NativeCanvas, number>();
+const canvasTokenOwners = new Map<number, NativeCanvas>();
 let nextExtraCanvasToken = 2;
 
-function allocateExtraToken(): number {
+function allocateExtraToken(canvas: NativeCanvas): number {
 	let token = nextExtraCanvasToken;
-	while (adoptedSceneTokens.has(token)) {
+	while (adoptedSceneTokens.has(token) || canvasTokenOwners.has(token)) {
 		token = token >= 0xffff_ffff ? 2 : token + 1;
 	}
 	nextExtraCanvasToken = token >= 0xffff_ffff ? 2 : token + 1;
+	canvasTokenOwners.set(token, canvas);
 	return token;
 }
 
@@ -105,7 +108,6 @@ function normalizeHostToken(value: unknown): number {
 /** A canvas in TypeScript over the native host's platform surface and WebGPU context hook. */
 export class NativeCanvas implements HostCanvasLike {
 	private extraToken: number;
-	private sceneToken: number | undefined;
 	private widthValue: number;
 	private heightValue: number;
 	private context: NativeCanvasContext | undefined;
@@ -122,27 +124,13 @@ export class NativeCanvas implements HostCanvasLike {
 			options.width === undefined ? DEFAULT_WIDTH : normalizeSize(options.width, 'width');
 		this.heightValue =
 			options.height === undefined ? DEFAULT_HEIGHT : normalizeSize(options.height, 'height');
-		this.extraToken = allocateExtraToken();
+		this.extraToken = allocateExtraToken(this);
 		this.style = { ...(options.style ?? {}) };
 	}
 
 	/** The scene token once adopted, or the unique extra-canvas token from 2 up. */
 	get hostToken(): number {
-		return this.sceneToken ?? this.extraToken;
-	}
-
-	/** True only after the host or bootstrap adopts this canvas as the scene canvas. */
-	get isSceneCanvas(): boolean {
-		return this.sceneToken !== undefined;
-	}
-
-	/** Adopts this canvas as the single scene canvas for a host-assigned positive token. */
-	adoptSceneToken(token: number): void {
-		if (this.sceneToken !== undefined)
-			throw new Error('this native canvas already has a scene token.');
-		const normalized = normalizeHostToken(token);
-		this.sceneToken = normalized;
-		adoptedSceneTokens.add(normalized);
+		return sceneTokens.get(this) ?? this.extraToken;
 	}
 
 	get width(): number {
@@ -200,7 +188,7 @@ export class NativeCanvas implements HostCanvasLike {
 			typeof raw.getCurrentTexture !== 'function'
 		)
 			throw new Error('null3D: the native host returned an invalid canvas context.');
-		if (raw.canvasToken !== undefined) this.adoptSceneToken(raw.canvasToken);
+		if (raw.canvasToken !== undefined) adoptNativeSceneCanvas(this, raw.canvasToken);
 		if (this.widthValue !== DEFAULT_WIDTH || this.heightValue !== DEFAULT_HEIGHT)
 			raw.resize(this.widthValue, this.heightValue);
 		this.rawContext = raw;
@@ -298,10 +286,19 @@ export function createNativeCanvas(
 export function adoptNativeSceneCanvas(canvas: HostCanvasLike, token: number): void {
 	if (!(canvas instanceof NativeCanvas))
 		throw new TypeError('Only a native canvas can be adopted as the scene canvas.');
-	canvas.adoptSceneToken(token);
+	if (sceneTokens.has(canvas)) throw new Error('this native canvas already has a scene token.');
+	const normalized = normalizeHostToken(token);
+	const owner = canvasTokenOwners.get(normalized);
+	// A late host-reported token can equal one already allocated to an extra canvas. The host must
+	// report the scene token before creating extra canvases, or choose one that is not in use.
+	if (owner !== undefined && owner !== canvas)
+		throw new RangeError(`the canvas token ${normalized} is already allocated to another canvas.`);
+	sceneTokens.set(canvas, normalized);
+	adoptedSceneTokens.add(normalized);
+	canvasTokenOwners.set(normalized, canvas);
 }
 
 /** True when `canvas` was adopted through the internal scene-canvas path. */
 export function isNativeSceneCanvas(canvas: HostCanvasLike | undefined): boolean {
-	return canvas instanceof NativeCanvas && canvas.isSceneCanvas;
+	return canvas instanceof NativeCanvas && sceneTokens.has(canvas);
 }

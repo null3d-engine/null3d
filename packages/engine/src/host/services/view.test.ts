@@ -12,7 +12,7 @@ afterEach(() => {
 	else GLOBALS.__null3dHost = PREVIOUS_HOST;
 });
 
-let nextSceneToken = 1;
+let nextSceneToken = 1_000_001;
 
 function nativeSceneCanvas(token?: number): HostCanvasLike {
 	if (token !== undefined && token >= nextSceneToken) nextSceneToken = token + 1;
@@ -193,7 +193,7 @@ describe('native view service', () => {
 		} as unknown as NativeHostHooks;
 		GLOBALS.__null3dHost = hooks;
 		const view = createNativeViewService();
-		const canvas = nativeSceneCanvas(2);
+		const canvas = nativeSceneCanvas();
 		expect(view.info(canvas)).toMatchObject({
 			serial: 7,
 			viewToken: 11,
