@@ -7,10 +7,11 @@ import { clearWebGPUCanvas } from '../gpu/canvas-release';
 import { QueueCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
 import { captureWebGPU } from '../gpu/readback';
-import { WebGPUBackend } from '../gpu/webgpu/backend';
+import type { WebGPUBackend } from '../gpu/webgpu/backend';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
+import { createWebGpuBackend } from '../host/services/gpu-replay';
 import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
@@ -226,13 +227,13 @@ class WebGPUSceneRenderer implements Renderer {
 			format: this.format,
 			alphaMode: transparent ? 'premultiplied' : 'opaque',
 		});
-		this.backend = new WebGPUBackend(
+		this.backend = createWebGpuBackend(
 			device,
 			context,
 			this.format,
 			shaders.shaders,
-			undefined,
 			images,
+			control,
 		);
 		this.backend.moreShaders = shaders;
 		this.backend.refused = (pipeline, reason) =>

@@ -1,3 +1,4 @@
+/// <reference types="@webgpu/types" />
 // The host interface: what the engine's TypeScript asks of the platform it runs on. The web side
 // delegates to the browser's own calls; the native side uses the JavaScriptCore host hooks and the
 // helpers in this folder. Engine and add-on code imports this folder instead of browser globals.
@@ -172,6 +173,75 @@ export interface NativeKtx2TranscodeOptions {
 	readonly maxSize?: number;
 }
 
+/** The counters that a native replay session reports after its replays. */
+export interface NativeGpuReplayStats {
+	readonly uploadBytes: number;
+	readonly drawCalls: number;
+	readonly dispatches: number;
+	readonly pipelines: number;
+	readonly objects: number;
+	readonly skippedDraws: number;
+	readonly triangles: number;
+	readonly instances: number;
+	readonly submits: number;
+	readonly bufferBytes: number;
+	readonly textureBytes: number;
+}
+
+/** The synchronous host callbacks that a native replay session invokes during execution. */
+export interface NativeGpuReplayCallbacks {
+	pipeline?(op: number, operands: readonly number[]): undefined | boolean | string;
+	generator?(op: number, operands: readonly number[]): undefined | boolean | string;
+	imageResolver?(id: number): boolean | string;
+	imageRelease?(id: number): void;
+	layoutResolver?(id: number): boolean | string;
+}
+
+/** One native replay session over a device and optional canvas context. */
+export interface NativeGpuReplaySession {
+	registerLayout(id: number, layout: GPUBindGroupLayout): void;
+	clearLayout(id: number): void;
+	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, lines: boolean): void;
+	clearRenderPipeline(id: number): void;
+	setComputePipeline(id: number, pipeline: GPUComputePipeline | null): void;
+	clearComputePipeline(id: number): void;
+	setImage(
+		id: number,
+		width: number,
+		height: number,
+		format: number,
+		pixels: ArrayBufferView,
+	): void;
+	setCallbacks(callbacks: NativeGpuReplayCallbacks): void;
+	texture(id: number): GPUTexture | null;
+	buffer(id: number): GPUBuffer | null;
+	encoder(): GPUCommandEncoder;
+	setCaptureTarget(texture: GPUTexture | null): void;
+	clearCaptureTarget(): void;
+	execute(
+		words: Uint32Array,
+		start: number,
+		end: number,
+		memory: ArrayBufferLike,
+		control: ArrayBufferLike,
+		draws: boolean,
+		capture: boolean,
+	): void;
+	stats(): NativeGpuReplayStats;
+	resetStats(): void;
+	destroy(): void;
+}
+
+/** The native host's WebGPU draw-list replay hook. */
+export interface NativeGpuReplayHooks {
+	readonly abi: number;
+	create(
+		device: GPUDevice,
+		context: GPUCanvasContext | null,
+		format: GPUTextureFormat,
+	): NativeGpuReplaySession;
+}
+
 /**
  * The hooks that the native host installs on `globalThis.__null3dHost`. The worker-only hooks are
  * present in the worker context, and the job and worker lifecycle hooks on the main context.
@@ -198,6 +268,7 @@ export interface NativeHostHooks {
 		onError: (message: string) => void,
 	): number;
 	postToWorker?(id: number, data: unknown, transfer?: HostTransferable[]): void;
+	gpuReplay?: NativeGpuReplayHooks;
 	terminateWorker?(id: number): void;
 	postToMain?(data: unknown, transfer?: HostTransferable[]): void;
 	setWorkerMessageHandler?(handler: (data: unknown) => void): void;
