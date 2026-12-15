@@ -372,10 +372,10 @@ export class ImageTable {
 		return this.generatorCode as Code;
 	}
 
-	/** Keeps an image under its id, and closes one that the id named before. */
-	/** Hears when an image takes an id, so a cache of decoded pixels can forget the old image. */
+	/** Hears when the image under an id is replaced or removed, so decoded copies can be dropped. */
 	onSet: ((id: number) => void) | undefined;
 
+	/** Keeps an image under its id, and closes one that the id named before. */
 	set(id: number, image: ImageBitmap): void {
 		this.images.get(id)?.close();
 		this.images.set(id, image);
@@ -398,10 +398,12 @@ export class ImageTable {
 		this.images.get(id)?.close();
 		this.images.delete(id);
 		this.generators.delete(id);
+		this.onSet?.(id);
 	}
 
 	/** Closes every image, and forgets every generator and shader. */
 	clear(): void {
+		for (const id of this.images.keys()) this.onSet?.(id);
 		for (const image of this.images.values()) image.close();
 		this.images.clear();
 		this.generators.clear();

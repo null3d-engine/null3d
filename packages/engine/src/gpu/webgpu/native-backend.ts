@@ -82,12 +82,6 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		this.images.onSet = this.forgetImage;
 	}
 
-	/** Replaces an image and drops its decoded copy so the next upload resolves the new one. */
-	override setImage(id: number, image: ImageBitmap): void {
-		super.setImage(id, image);
-		this.forgetImage(id);
-	}
-
 	override createTimer(metrics: ArrayBufferLike | undefined): FrameTimer | undefined {
 		return metrics
 			? NativeReplayTimer.create(this.device, this.session, metrics, this.gpuMemory)
@@ -178,8 +172,10 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			this.mipChains.length = 0;
 			this.probeFaces.length = 0;
 			if (this.images.onSet === this.forgetImage) this.images.onSet = undefined;
+			const timer = this.timer instanceof NativeReplayTimer ? this.timer : undefined;
 			this.timer?.destroy();
 			this.session.destroy();
+			timer?.releaseMemory();
 			if (this.sessionBufferBytes !== 0) {
 				this.gpuMemory.addBuffers(-this.sessionBufferBytes);
 				this.sessionBufferBytes = 0;
