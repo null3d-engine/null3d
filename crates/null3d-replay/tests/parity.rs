@@ -6,6 +6,9 @@ mod support;
 use null3d_gpu::drawlist::Op;
 use null3d_gpu::mock::{MockBackend, MockTrace};
 use null3d_replay::{ReplayOptions, ReplayState, TraceBridge, TraceEntry, decode};
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
 use support::Fixture;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -416,5 +419,173 @@ fn load_only_difference_from_the_mock_backend_is_explicit() {
     assert!(
         loaded.len() < mock_events(mock.trace()).len(),
         "the load-only trace leaves out the draws and dispatches that the mock backend runs"
+    );
+}
+
+struct FixtureFrame {
+    words: Vec<u32>,
+    trace: Vec<Event>,
+}
+
+struct FixtureCase {
+    name: &'static str,
+    frames: Vec<FixtureFrame>,
+}
+
+fn traced_frames(frames: &[Vec<u32>]) -> Vec<FixtureFrame> {
+    let options = ReplayOptions::drawing(u64::MAX);
+    let mut state = ReplayState::new();
+    let mut bridge = TraceBridge::new();
+    frames
+        .iter()
+        .map(|words| {
+            bridge.clear_trace();
+            state
+                .execute(words, 0, words.len(), options, &mut bridge)
+                .expect("recorded fixture replays");
+            FixtureFrame {
+                words: words.clone(),
+                trace: trace_events(bridge.trace()),
+            }
+        })
+        .collect()
+}
+
+/// Clears engine memory addresses, which depend on an allocation and carry no replay meaning.
+fn normalize_memory_addresses(words: &mut [u32]) {
+    let mut at = 0;
+    while at < words.len() {
+        let header = words[at];
+        let length = (header >> 8) as usize;
+        if length == 0 || at + length > words.len() {
+            break;
+        }
+        let op = header & 0xff;
+        let a = at + 1;
+        match op {
+            2 => words[a + 2] = 0,
+            11 => words[a + 8] = 0,
+            53 => words[a + 3] = 0,
+            _ => {}
+        }
+        at += length;
+    }
+}
+
+fn normalized(mut words: Vec<u32>) -> Vec<u32> {
+    normalize_memory_addresses(&mut words);
+    words
+}
+
+fn parity_cases() -> Vec<FixtureCase> {
+    let mut creek = Fixture::creek();
+    let creek_first = normalized(creek.record(true));
+    creek.frame = 2;
+    let creek_second = normalized(creek.record(false));
+    let mut simple = Fixture::simple();
+    let simple_first = normalized(simple.record(true));
+    simple.frame = 2;
+    simple.arrive_image();
+    let simple_second = normalized(simple.record(false));
+    vec![
+        FixtureCase {
+            name: "creek",
+            frames: traced_frames(&[creek_first, creek_second]),
+        },
+        FixtureCase {
+            name: "simple",
+            frames: traced_frames(&[simple_first, simple_second]),
+        },
+    ]
+}
+
+fn push_words(out: &mut String, words: &[u32], indent: &str) {
+    out.push('[');
+    for (index, word) in words.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        if index % 24 == 0 {
+            out.push('\n');
+            out.push_str(indent);
+        } else {
+            out.push(' ');
+        }
+        write!(out, "{word}").unwrap();
+    }
+    out.push('\n');
+    out.push_str(&indent[..indent.len().saturating_sub(2)]);
+    out.push(']');
+}
+
+fn push_operands(out: &mut String, operands: &[u32]) {
+    out.push('[');
+    for (index, operand) in operands.iter().enumerate() {
+        if index > 0 {
+            out.push_str(", ");
+        }
+        write!(out, "{operand}").unwrap();
+    }
+    out.push(']');
+}
+
+/// Formats the recorded lists and their Rust replay trace for the TypeScript parity test.
+fn format_fixture(cases: &[FixtureCase]) -> String {
+    let mut out = String::from("{\n  \"cases\": [\n");
+    for (case_index, case) in cases.iter().enumerate() {
+        writeln!(out, "    {{").unwrap();
+        writeln!(out, "      \"name\": \"{}\",", case.name).unwrap();
+        out.push_str("      \"frames\": [\n");
+        for (frame_index, frame) in case.frames.iter().enumerate() {
+            out.push_str("        {\n          \"words\": ");
+            push_words(&mut out, &frame.words, "            ");
+            out.push_str(",\n          \"trace\": [\n");
+            for (event_index, event) in frame.trace.iter().enumerate() {
+                write!(
+                    out,
+                    "            {{\"op\": {}, \"operands\": ",
+                    event.op as u8
+                )
+                .unwrap();
+                push_operands(&mut out, &event.operands);
+                out.push('}');
+                if event_index + 1 < frame.trace.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str("          ]\n        }");
+            if frame_index + 1 < case.frames.len() {
+                out.push(',');
+            }
+            out.push('\n');
+        }
+        out.push_str("      ]\n    }");
+        if case_index + 1 < cases.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    out.push_str("  ]\n}\n");
+    out
+}
+
+#[test]
+fn recorded_fixture_matches_ts_parity_source() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/replay-parity.json");
+    let expected = format_fixture(&parity_cases());
+    if std::env::var_os("NULL3D_UPDATE_REPLAY_PARITY").is_some() {
+        fs::write(&path, &expected).expect("write the replay parity fixture");
+    }
+    let actual = fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "cannot read {}: {error}; run NULL3D_UPDATE_REPLAY_PARITY=1 cargo test -p null3d-replay --test parity -- --exact recorded_fixture_matches_ts_parity_source",
+            path.display()
+        )
+    });
+    assert_eq!(
+        actual, expected,
+        "the replay parity fixture is stale; regenerate it with NULL3D_UPDATE_REPLAY_PARITY=1"
     );
 }

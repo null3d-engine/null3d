@@ -241,7 +241,7 @@ fn main() {
 		*failure = "start timer: " + error;
 		return false;
 	}
-	if (!session.BeginTimerFrame(&error)) {
+	if (!session.BeginTimerFrame(17, &error)) {
 		*failure = "begin timer frame: " + error;
 		return false;
 	}
@@ -371,6 +371,11 @@ fn main() {
 		return false;
 	}
 
+	if (session.TimerResultFrame() != 17 || session.TimerResultSlot() != 0) {
+		*failure = "the timer result does not carry its frame and slot";
+		null3d_replay_state_destroy(state);
+		return false;
+	}
 	if (session.TimerPassCount() != 2 || session.TimerRenderMask() != 2) {
 		*failure = "timer pass count or render mask differs: count " +
 			std::to_string(session.TimerPassCount()) + " mask " +
@@ -406,21 +411,20 @@ fn main() {
 		return false;
 	};
 
-	if (!session.BeginTimerFrame(&error)) {
+	session.TimerConsume();
+	if (session.TimerReady() || session.TimerResultFrame() != 0 ||
+		session.TimerResultSlot() != 0 || session.TimerPassCount() != 0 ||
+		session.TimerRenderMask() != 0 || !session.TimerTimes().empty() ||
+		!session.TimerPassLabels().empty() || !session.TimerPassScopes().empty()) {
+		return fail_replay("consuming a timer result left data behind");
+	}
+	if (!session.BeginTimerFrame(18, &error)) {
 		return fail_replay("begin timer frame for reset: " + error);
 	}
 	if (session.TimerReady() || session.TimerPassCount() != 0 ||
-		session.TimerRenderMask() != 0) {
-		return fail_replay("timer results were not cleared at the next frame");
-	}
-	for (double value : session.TimerTimes()) {
-		if (!std::isnan(value)) return fail_replay("timer times kept a stale value");
-	}
-	for (uint32_t label : session.TimerPassLabels()) {
-		if (label != 0) return fail_replay("timer labels kept a stale value");
-	}
-	for (uint32_t scope : session.TimerPassScopes()) {
-		if (scope != 0) return fail_replay("timer scopes kept a stale value");
+		session.TimerRenderMask() != 0 || !session.TimerTimes().empty() ||
+		!session.TimerPassLabels().empty() || !session.TimerPassScopes().empty()) {
+		return fail_replay("a new timer frame reported a stale result");
 	}
 	if (session.Submit() != 0 || session.TimerReady()) {
 		return fail_replay("an empty timer frame did not stay untimed");
@@ -440,6 +444,60 @@ fn main() {
 	}
 	if (session.EndComputePass() != 0 || session.Submit() != 0) {
 		return fail_replay("could not close the direct compute pass");
+	}
+
+	if (!session.BeginTimerFrame(19, &error)) {
+		return fail_replay("could not begin the second timed frame: " + error);
+	}
+	if (session.BeginComputePass(9, 4) != 0 || session.EndComputePass() != 0 ||
+		session.Submit() != 0) {
+		return fail_replay("could not submit the second timed frame");
+	}
+	if (!PumpUntil(*bridge, [&] { return session.TimerReady(); }, 10000)) {
+		return fail_replay("the second timed frame did not finish");
+	}
+	if (session.TimerResultFrame() != 19 || session.TimerResultSlot() != 2 ||
+		session.TimerPassCount() != 1 || session.TimerRenderMask() != 0 ||
+		session.TimerPassLabels().size() < 1 || session.TimerPassLabels()[0] != 9 ||
+		session.TimerPassScopes()[0] != 4) {
+		return fail_replay("the second timer result lost its frame, slot, or pass identity");
+	}
+	session.TimerConsume();
+	if (session.TimerReady()) return fail_replay("the second timer result was not consumed");
+
+	const std::array<uint32_t, 9> retired_ops = {
+		30, 2, 2, 1, kFormatRgba8Unorm, kTextureCopyDst | kTextureCopySrc, 1, 1, 0};
+	if (session.CreateTexture(retired_ops.data()) != 0 ||
+		session.CreateTexture(retired_ops.data()) != 0 ||
+		session.PendingRetiredTextureCount() != 1) {
+		return fail_replay("replacing a texture did not retire the old one");
+	}
+	if (session.BeginComputePass(1, 1) != 0 || session.EndComputePass() != 0 ||
+		session.Submit() != 0) {
+		return fail_replay("could not submit the retired texture frame");
+	}
+	if (session.PendingRetiredTextureCount() != 1) {
+		return fail_replay("a retired texture was destroyed before submitted work completed");
+	}
+	if (!PumpUntil(
+			*bridge, [&] { return session.PendingRetiredTextureCount() == 0; }, 10000)) {
+		return fail_replay("the retired texture did not clear after submitted work completed");
+	}
+
+	if (session.CreateBuffer(31, 4, kBufferCopyDst | kBufferMapRead) != 0 ||
+		session.ReadBuffer(31, 0, 4, 16, 5) != 0 ||
+		session.CreateBuffer(31, 4, kBufferCopyDst | kBufferMapRead) != 0 ||
+		session.Submit() != 0) {
+		return fail_replay("could not replace a buffer with a queued read");
+	}
+	const auto buffer_deadline =
+		std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+	while (std::chrono::steady_clock::now() < buffer_deadline) {
+		bridge->ProcessEvents();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	if (slots[5] != 0) {
+		return fail_replay("a read of a replaced buffer still delivered its bytes");
 	}
 
 	if (session.ReadBuffer(
@@ -490,12 +548,27 @@ fn main() {
 		if (temporary->SetMemory(
 				memory.data(), memory.size(), lifetime_slots.data(),
 				static_cast<uint32_t>(lifetime_slots.size())) != 0 ||
-			!temporary->StartTimer(&error) || !temporary->BeginTimerFrame(&error) ||
-			temporary->CreateBuffer(20, 4, kBufferCopyDst | kBufferMapRead) != 0 ||
-			temporary->ReadBuffer(20, 0, 4, 2048, 4) != 0 ||
-			temporary->BeginComputePass(1, 1) != 0 ||
-			temporary->EndComputePass() != 0 || temporary->Submit() != 0) {
+			!temporary->StartTimer(&error) ||
+			temporary->CreateBuffer(20, 4, kBufferCopyDst | kBufferMapRead) != 0) {
 			return fail_replay("could not start the async lifetime check");
+		}
+		for (uint32_t index = 0; index < 4; index++) {
+			std::string frame_error;
+			if (!temporary->BeginTimerFrame(101 + index, &frame_error)) {
+				return fail_replay("a free timer slot was refused: " + frame_error);
+			}
+			if (index == 0 && temporary->ReadBuffer(20, 0, 4, 2048, 4) != 0) {
+				return fail_replay("could not queue the lifetime readback");
+			}
+			if (temporary->BeginComputePass(1, 1) != 0 ||
+				temporary->EndComputePass() != 0 || temporary->Submit() != 0) {
+				return fail_replay("could not fill the timer ring");
+			}
+		}
+		std::string ring_error;
+		if (temporary->BeginTimerFrame(105, &ring_error) ||
+			ring_error.find("ring is full") == std::string::npos) {
+			return fail_replay("a full timer ring accepted another timed frame");
 		}
 		temporary.reset();
 	}

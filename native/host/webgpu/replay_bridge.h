@@ -15,6 +15,7 @@ namespace null3d::host::webgpu {
 
 class ReplayTimer;
 struct ReplayAsyncMemory;
+struct ReplayRetiredTextures;
 
 // Holds the draw-list resource tables and the command encoder of one replay session. Rust decodes
 // commands and drives the state machine; this class resolves draw-list ids to Dawn objects and
@@ -55,15 +56,22 @@ public:
 	void SetCaptureTarget(std::shared_ptr<Texture> target);
 	void ClearCaptureTarget();
 
-	// Native timing over the device's timestamp queries.
+	// Native timing over the device's timestamp queries. Each completed timed frame keeps the
+	// engine frame number and timer slot it was recorded for until the host consumes it.
 	bool StartTimer(std::string* error);
-	bool BeginTimerFrame(std::string* error);
+	bool BeginTimerFrame(uint32_t frame, std::string* error);
 	bool TimerReady() const;
+	uint32_t TimerResultFrame() const;
+	uint32_t TimerResultSlot() const;
+	void TimerConsume();
 	uint32_t TimerPassCount() const;
 	uint32_t TimerRenderMask() const;
 	const std::vector<double>& TimerTimes() const;
 	const std::vector<uint32_t>& TimerPassLabels() const;
 	const std::vector<uint32_t>& TimerPassScopes() const;
+
+	// Textures replaced by a later creation wait for submitted work before destruction.
+	uint32_t PendingRetiredTextureCount() const;
 
 	const std::string& error() const { return error_; }
 
@@ -207,7 +215,7 @@ private:
 	std::unordered_map<uint32_t, PipelineSlot> compute_pipelines_;
 	std::unordered_map<uint32_t, ImageEntry> images_;
 
-	std::vector<std::shared_ptr<Texture>> retired_textures_;
+	std::shared_ptr<ReplayRetiredTextures> retired_state_;
 	std::shared_ptr<CommandEncoder> encoder_;
 	std::shared_ptr<RenderPassEncoder> render_pass_;
 	std::shared_ptr<ComputePassEncoder> compute_pass_;
