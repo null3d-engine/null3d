@@ -1116,6 +1116,26 @@ JSValueRef HostUiStats(
 	return loop->host().UiStatsHook(context, exception);
 }
 
+JSValueRef HostNetworkFetch(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().NetworkFetchHook(*loop, context, argc, argv, exception);
+}
+
+JSValueRef HostNetworkCancel(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	return loop->host().NetworkCancelHook(*loop, context, argc, argv, exception);
+}
+
 JSValueRef HostSceneCanvasToken(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1247,6 +1267,16 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		!InstallJsFunction(context, ui, "clearLabels", &HostUiClearLabels, exception) ||
 		!InstallJsFunction(context, ui, "stats", &HostUiStats, exception) ||
 		!SetJsProperty(context, controls, "ui", ui, exception)) {
+		return false;
+	}
+	JSObjectRef network = JSObjectMake(context, nullptr, nullptr);
+	if (network == nullptr) {
+		ThrowError(context, exception, "cannot make the network hooks object");
+		return false;
+	}
+	if (!InstallJsFunction(context, network, "networkFetch", &HostNetworkFetch, exception) ||
+		!InstallJsFunction(context, network, "networkCancel", &HostNetworkCancel, exception) ||
+		!SetJsProperty(context, controls, "network", network, exception)) {
 		return false;
 	}
 	return InstallDecoderHooks(loop, controls, exception);

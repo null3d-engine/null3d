@@ -158,6 +158,14 @@ public:
 	void ReadGamepads(std::vector<GamepadReading>* out) override;
 	void SetGamepadChangeListener(std::function<void()> listener) override;
 
+	// Test helpers: fake network services. Without a fetch handler, Fetch reports unsupported.
+	using NetworkFetchHandler = std::function<void(NetworkRequest, NetworkCallback)>;
+	using NetworkCancelHandler = std::function<void(uint64_t)>;
+	void SetNetworkFetchHandler(NetworkFetchHandler handler);
+	void SetNetworkCancelHandler(NetworkCancelHandler handler);
+	void Fetch(NetworkRequest request, NetworkCallback done) override;
+	void CancelNetwork(uint64_t id) override;
+
 	uint32_t surface_configure_count() const {
 		return surface_configure_count_.load(std::memory_order_relaxed);
 	}
@@ -199,6 +207,9 @@ private:
 	bool pointer_lock_allowed_ = false;
 	std::vector<GamepadReading> gamepads_;
 	std::function<void()> gamepad_listener_;
+	mutable std::mutex network_mutex_;
+	NetworkFetchHandler network_fetch_handler_;
+	NetworkCancelHandler network_cancel_handler_;
 	mutable std::mutex ui_mutex_;
 	std::function<void(uint32_t, const std::string&, const std::string&)> ui_message_listener_;
 	std::function<bool(const LabelBindCommand&)> label_bind_listener_;

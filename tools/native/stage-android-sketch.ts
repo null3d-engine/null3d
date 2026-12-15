@@ -14,6 +14,7 @@ const APP_FILES = new Set([
 	'ci-boot.js',
 	'label-probe-entry.js',
 	'label-bench.js',
+	'network-probe.js',
 	'.gitignore',
 ]);
 

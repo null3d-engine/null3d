@@ -1007,6 +1007,440 @@ constexpr size_t kMaxPendingUiMessages = 256;
 }
 
 namespace {
+
+constexpr size_t kMaxNetworkRequestHeaders = 65536;
+
+JSValueRef MakeNetworkErrorValue(JSContextRef context, const std::string& message) {
+	JSValueRef argument = MakeJsStringValue(context, message.data(), message.size());
+	JSValueRef failure = nullptr;
+	JSObjectRef error = JSObjectMakeError(
+		context, argument != nullptr ? 1 : 0, argument != nullptr ? &argument : nullptr, &failure);
+	if (error != nullptr && failure == nullptr) return error;
+	return MakeJsStringValue(context, message.data(), message.size());
+}
+
+bool ReadNetworkProperty(
+	JSContextRef context, JSObjectRef object, const char* name, JSValueRef* out,
+	JSValueRef* exception) {
+	JSStringRef key = JSStringCreateWithUTF8CString(name);
+	if (key == nullptr) {
+		ThrowError(context, exception, "cannot make a network request property name");
+		return false;
+	}
+	*out = JSObjectGetProperty(context, object, key, exception);
+	JSStringRelease(key);
+	return exception == nullptr || *exception == nullptr;
+}
+
+bool ReadNetworkIndex(
+	JSContextRef context, JSValueRef value, const char* name, uint64_t* out,
+	JSValueRef* exception) {
+	if (value == nullptr) {
+		ThrowError(context, exception, std::string(name) + " must be a non-negative integer");
+		return false;
+	}
+	JSValueRef failure = nullptr;
+	const double number = JSValueToNumber(context, value, &failure);
+	if (failure != nullptr) {
+		if (exception != nullptr && *exception == nullptr) *exception = failure;
+		return false;
+	}
+	if (!std::isfinite(number) || number < 0 || number != std::floor(number) ||
+		number > 9007199254740991.0) {
+		ThrowError(context, exception, std::string(name) + " must be a non-negative integer");
+		return false;
+	}
+	*out = static_cast<uint64_t>(number);
+	return true;
+}
+
+bool IsHttpUrl(const std::string& url) {
+	auto startsWith = [&](const char* prefix) {
+		const size_t length = std::strlen(prefix);
+		if (url.size() <= length) return false;
+		for (size_t i = 0; i < length; i++) {
+			char c = url[i];
+			if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+			if (c != prefix[i]) return false;
+		}
+		return true;
+	};
+	return startsWith("http://") || startsWith("https://");
+}
+
+bool HasHeaderBreak(const std::string& text) {
+	for (const char c : text) {
+		if (c == '\r' || c == '\n' || c == '\0') return true;
+	}
+	return false;
+}
+
+std::string UpperAscii(std::string text) {
+	for (char& c : text) {
+		if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+	}
+	return text;
+}
+
+} // namespace
+
+JSValueRef Host::NetworkFetchHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	const JSValueRef request_value = argc > 0 ? argv[0] : JSValueMakeUndefined(context);
+	if (!JSValueIsObject(context, request_value)) {
+		return ThrowTypeError(context, exception, "networkFetch expects a request object");
+	}
+	JSObjectRef request = JSValueToObject(context, request_value, exception);
+	if (request == nullptr || (exception != nullptr && *exception != nullptr)) {
+		return JSValueMakeUndefined(context);
+	}
+
+	JSValueRef value = nullptr;
+	if (!ReadNetworkProperty(context, request, "id", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t id = 0;
+	if (!ReadNetworkIndex(context, value, "network request id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!ReadNetworkProperty(context, request, "method", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (value == nullptr || !JSValueIsString(context, value)) {
+		return ThrowTypeError(context, exception, "network request method must be a string");
+	}
+	std::string method;
+	if (!JsValueToUtf8(context, value, method, exception)) return JSValueMakeUndefined(context);
+	method = UpperAscii(std::move(method));
+	if (method != "GET" && method != "HEAD") {
+		return ThrowError(context, exception, "network fetch supports only GET and HEAD");
+	}
+	if (!ReadNetworkProperty(context, request, "url", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (value == nullptr || !JSValueIsString(context, value)) {
+		return ThrowTypeError(context, exception, "network request URL must be a string");
+	}
+	std::string url;
+	if (!JsValueToUtf8(context, value, url, exception)) return JSValueMakeUndefined(context);
+	if (!IsHttpUrl(url)) {
+		return ThrowError(context, exception, "network fetch supports only http and https URLs");
+	}
+	if (!ReadNetworkProperty(context, request, "body", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (value != nullptr && !JSValueIsUndefined(context, value) && !JSValueIsNull(context, value)) {
+		return ThrowError(context, exception, "network fetch does not support a request body");
+	}
+	if (!ReadNetworkProperty(context, request, "headers", &value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<std::pair<std::string, std::string>> headers;
+	if (value != nullptr && !JSValueIsUndefined(context, value) && !JSValueIsNull(context, value)) {
+		if (!JSValueIsObject(context, value) || !JSValueIsArray(context, value)) {
+			return ThrowTypeError(context, exception, "network request headers must be an array");
+		}
+		JSObjectRef array = JSValueToObject(context, value, exception);
+		if (array == nullptr || (exception != nullptr && *exception != nullptr)) {
+			return JSValueMakeUndefined(context);
+		}
+		JSValueRef length_value = nullptr;
+		if (!ReadNetworkProperty(context, array, "length", &length_value, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		uint64_t length = 0;
+		if (!ReadNetworkIndex(context, length_value, "network request header count", &length, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (length > kMaxNetworkRequestHeaders) {
+			return ThrowError(context, exception, "the network request has too many headers");
+		}
+		headers.reserve(static_cast<size_t>(length));
+		for (uint64_t index = 0; index < length; index++) {
+			JSValueRef item_value = JSObjectGetPropertyAtIndex(
+				context, array, static_cast<unsigned>(index), exception);
+			if (item_value == nullptr || (exception != nullptr && *exception != nullptr)) {
+				return JSValueMakeUndefined(context);
+			}
+			if (!JSValueIsObject(context, item_value) || !JSValueIsArray(context, item_value)) {
+				return ThrowTypeError(
+					context, exception, "each network request header must be a [name, value] pair");
+			}
+			JSObjectRef pair = JSValueToObject(context, item_value, exception);
+			if (pair == nullptr || (exception != nullptr && *exception != nullptr)) {
+				return JSValueMakeUndefined(context);
+			}
+			JSValueRef pair_length_value = nullptr;
+			if (!ReadNetworkProperty(context, pair, "length", &pair_length_value, exception)) {
+				return JSValueMakeUndefined(context);
+			}
+			double pair_length = 0;
+			JSValueRef pair_length_failure = nullptr;
+			pair_length = JSValueToNumber(context, pair_length_value, &pair_length_failure);
+			if (pair_length_failure != nullptr ||
+				!std::isfinite(pair_length) || pair_length != 2) {
+				return ThrowTypeError(
+					context, exception, "each network request header must be a [name, value] pair");
+			}
+			JSValueRef name_value = JSObjectGetPropertyAtIndex(context, pair, 0, exception);
+			if (name_value == nullptr || (exception != nullptr && *exception != nullptr)) {
+				return JSValueMakeUndefined(context);
+			}
+			JSValueRef header_value = JSObjectGetPropertyAtIndex(context, pair, 1, exception);
+			if (header_value == nullptr || (exception != nullptr && *exception != nullptr)) {
+				return JSValueMakeUndefined(context);
+			}
+			if (!JSValueIsString(context, name_value) || !JSValueIsString(context, header_value)) {
+				return ThrowTypeError(
+					context, exception, "network request header names and values must be strings");
+			}
+			std::string name;
+			std::string header_text;
+			if (!JsValueToUtf8(context, name_value, name, exception) ||
+				!JsValueToUtf8(context, header_value, header_text, exception)) {
+				return JSValueMakeUndefined(context);
+			}
+			if (name.empty()) {
+				return ThrowError(context, exception, "network request header names must not be empty");
+			}
+			if (HasHeaderBreak(name) || HasHeaderBreak(header_text)) {
+				return ThrowError(
+					context, exception, "network request headers cannot contain control characters");
+			}
+			headers.emplace_back(std::move(name), std::move(header_text));
+		}
+	}
+	JSObjectRef resolve = nullptr;
+	JSObjectRef reject = nullptr;
+	JSObjectRef promise = JSObjectMakeDeferredPromise(context, &resolve, &reject, exception);
+	if (promise == nullptr || resolve == nullptr || reject == nullptr ||
+		(exception != nullptr && *exception != nullptr)) {
+		return JSValueMakeUndefined(context);
+	}
+	auto waiter = std::make_shared<NetworkWaiter>();
+	waiter->id = id;
+	waiter->url = url;
+	waiter->resolve = resolve;
+	waiter->reject = reject;
+	waiter->platform_id = next_platform_network_id_.fetch_add(1, std::memory_order_relaxed);
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		const auto key = std::make_pair(static_cast<const EventLoop*>(&loop), id);
+		if (network_waiters_.find(key) != network_waiters_.end()) {
+			return ThrowError(
+				context, exception, "a network request with this id is already active");
+		}
+		network_waiters_[key] = waiter;
+	}
+	loop.ProtectTracked(resolve);
+	loop.ProtectTracked(reject);
+
+	NetworkRequest request_details;
+	request_details.id = waiter->platform_id;
+	request_details.method = method;
+	request_details.url = url;
+	request_details.headers = std::move(headers);
+	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	try {
+		platform_.Fetch(std::move(request_details), [weak_loop, waiter](NetworkResult result) {
+			std::shared_ptr<EventLoop> target = weak_loop.lock();
+			if (!target) return;
+			auto shared = std::make_shared<NetworkResult>(std::move(result));
+			target->Post([weak_loop, waiter, shared]() {
+				if (std::shared_ptr<EventLoop> loop_target = weak_loop.lock()) {
+					loop_target->host().CompleteNetworkRequest(
+						*loop_target, waiter, std::move(*shared));
+				}
+			});
+		});
+	} catch (const std::exception& failure) {
+		NetworkResult result;
+		result.error = std::string("the platform network request failed: ") + failure.what();
+		CompleteNetworkRequest(loop, waiter, std::move(result));
+	} catch (...) {
+		NetworkResult result;
+		result.error = "the platform network request failed";
+		CompleteNetworkRequest(loop, waiter, std::move(result));
+	}
+	return promise;
+}
+
+JSValueRef Host::NetworkCancelHook(
+	EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+	JSValueRef* exception) {
+	if (!main_loop_ || context == nullptr)
+		return ThrowError(context, exception, "the host is not initialized");
+	if (argc < 1) {
+		return ThrowError(context, exception, "networkCancel needs a request id");
+	}
+	uint64_t id = 0;
+	if (!ReadNetworkIndex(context, argv[0], "network request id", &id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint64_t platform_id = 0;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		const auto found = network_waiters_.find(
+			std::make_pair(static_cast<const EventLoop*>(&loop), id));
+		if (found == network_waiters_.end()) return JSValueMakeUndefined(context);
+		platform_id = found->second->platform_id;
+	}
+	try {
+		platform_.CancelNetwork(platform_id);
+	} catch (const std::exception& failure) {
+		return ThrowError(
+			context, exception, std::string("cannot cancel the network request: ") + failure.what());
+	} catch (...) {
+		return ThrowError(context, exception, "cannot cancel the network request");
+	}
+	return JSValueMakeUndefined(context);
+}
+
+void Host::CompleteNetworkRequest(
+	EventLoop& loop, const std::shared_ptr<NetworkWaiter>& waiter, NetworkResult result) {
+	if (waiter == nullptr) return;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		const auto key = std::make_pair(static_cast<const EventLoop*>(&loop), waiter->id);
+		auto found = network_waiters_.find(key);
+		if (found == network_waiters_.end() || found->second != waiter) return;
+		network_waiters_.erase(found);
+	}
+	if (waiter->settled.exchange(true, std::memory_order_acq_rel)) return;
+	JSObjectRef resolve = waiter->resolve;
+	JSObjectRef reject = waiter->reject;
+	waiter->resolve = nullptr;
+	waiter->reject = nullptr;
+	auto release_callbacks = [&]() {
+		if (resolve != nullptr) loop.UnprotectTracked(resolve);
+		if (reject != nullptr) loop.UnprotectTracked(reject);
+	};
+	JSContextRef context = loop.context();
+	if (context == nullptr) {
+		release_callbacks();
+		return;
+	}
+	auto reject_with = [&](const std::string& message) {
+		if (reject == nullptr) return;
+		JSValueRef error = MakeNetworkErrorValue(context, message);
+		if (error == nullptr) error = MakeJsStringValue(context, "", 0);
+		loop.ProtectTracked(error);
+		JSValueRef call_failure = nullptr;
+		JSValueRef args[1] = {error};
+		JSObjectCallAsFunction(context, reject, nullptr, 1, args, &call_failure);
+		loop.UnprotectTracked(error);
+	};
+	if (!result.cancelled && !result.ok) {
+		reject_with(result.error.empty() ? "network request failed" : result.error);
+		release_callbacks();
+		return;
+	}
+	if (!result.cancelled && result.body.size() > kMaxNetworkBodyBytes) {
+		const std::string target = result.final_url.empty() ? waiter->url : result.final_url;
+		reject_with(
+			"response body from " + target + " exceeds the " +
+			std::to_string(kMaxNetworkBodyBytes) + "-byte limit");
+		release_callbacks();
+		return;
+	}
+	JSValueRef failure = nullptr;
+	JSObjectRef response = JSObjectMake(context, nullptr, nullptr);
+	if (response == nullptr) {
+		reject_with("cannot make the network response");
+		release_callbacks();
+		return;
+	}
+	loop.ProtectTracked(response);
+	auto set = [&](const char* name, JSValueRef value) {
+		if (failure != nullptr) return;
+		if (value == nullptr || !SetJsProperty(context, response, name, value, &failure)) {
+			if (failure == nullptr) {
+				failure = MakeNetworkErrorValue(context, "cannot set a network response field");
+			}
+		}
+	};
+	set("status", JSValueMakeNumber(context, static_cast<double>(result.status)));
+	const std::string& final_url = result.final_url.empty() ? waiter->url : result.final_url;
+	set("statusText", MakeJsStringValue(context, result.status_text.data(), result.status_text.size()));
+	set("finalUrl", MakeJsStringValue(context, final_url.data(), final_url.size()));
+	set("redirected", JSValueMakeBoolean(context, result.redirected));
+	if (result.cancelled) set("cancelled", JSValueMakeBoolean(context, true));
+	JSObjectRef headers_array = JSObjectMakeArray(context, 0, nullptr, &failure);
+	if (headers_array != nullptr && failure == nullptr) {
+		loop.ProtectTracked(headers_array);
+		unsigned header_index = 0;
+		for (const auto& header : result.headers) {
+			JSValueRef pair_values[2] = {
+				MakeJsStringValue(context, header.first.data(), header.first.size()),
+				MakeJsStringValue(context, header.second.data(), header.second.size()),
+			};
+			if (pair_values[0] == nullptr || pair_values[1] == nullptr) {
+				failure = MakeNetworkErrorValue(context, "cannot make a network response header");
+				break;
+			}
+			JSObjectRef pair = JSObjectMakeArray(context, 2, pair_values, &failure);
+			if (pair == nullptr || failure != nullptr) break;
+			loop.ProtectTracked(pair);
+			JSObjectSetPropertyAtIndex(context, headers_array, header_index++, pair, &failure);
+			loop.UnprotectTracked(pair);
+			if (failure != nullptr) break;
+		}
+		if (failure == nullptr) set("headers", headers_array);
+		loop.UnprotectTracked(headers_array);
+	}
+	if (failure == nullptr) {
+		JSValueRef body = MakeArrayBufferOwned(context, std::move(result.body), &failure);
+		if (body != nullptr && failure == nullptr) {
+			loop.ProtectTracked(body);
+			set("body", body);
+			loop.UnprotectTracked(body);
+		}
+	}
+	if (failure != nullptr) {
+		loop.UnprotectTracked(response);
+		reject_with("cannot make the network response");
+		release_callbacks();
+		return;
+	}
+	if (resolve != nullptr) {
+		JSValueRef call_failure = nullptr;
+		JSValueRef args[1] = {response};
+		JSObjectCallAsFunction(context, resolve, nullptr, 1, args, &call_failure);
+	}
+	loop.UnprotectTracked(response);
+	release_callbacks();
+}
+
+void Host::ClearNetworkRequestsForLoop(EventLoop& loop) {
+	std::vector<std::shared_ptr<NetworkWaiter>> waiters;
+	{
+		std::lock_guard<std::mutex> lock(network_mutex_);
+		for (auto entry = network_waiters_.begin(); entry != network_waiters_.end();) {
+			if (entry->first.first != &loop) {
+				++entry;
+				continue;
+			}
+			waiters.push_back(entry->second);
+			entry = network_waiters_.erase(entry);
+		}
+	}
+	for (const auto& waiter : waiters) {
+		if (waiter == nullptr || waiter->settled.exchange(true, std::memory_order_acq_rel)) continue;
+		if (waiter->resolve != nullptr) loop.UnprotectTracked(waiter->resolve);
+		if (waiter->reject != nullptr) loop.UnprotectTracked(waiter->reject);
+		waiter->resolve = nullptr;
+		waiter->reject = nullptr;
+		try {
+			platform_.CancelNetwork(waiter->platform_id);
+		} catch (...) {
+		}
+	}
+}
+
+namespace {
 constexpr size_t kMaxPendingLabelBindings = 4096;
 }
 
@@ -2075,6 +2509,7 @@ void Host::CleanupMainJs() {
 	platform_.SetLabelBindListener({});
 	pointer_locked_.store(false, std::memory_order_release);
 	ClearPointerLockWaiters();
+	if (main_loop_) ClearNetworkRequestsForLoop(*main_loop_);
 	ClearGamepadCache();
 	ClearObservers();
 	label_binding_observers_count_.store(0, std::memory_order_release);

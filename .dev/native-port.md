@@ -480,6 +480,17 @@ order, transformed hit testing, the 1024-binding capacity and the start/stop sta
 API 36 run checked the same paths on the 16 KB emulator. BrowserStack App Automate time is
 exhausted, so no physical Android 10 phone run was made.
 
+`bun tools/native/network-probe-android.ts --serial <device>` starts local HTTP and HTTPS probe
+servers, forwards their ports with `adb reverse`, and starts `NetworkProbeActivity` in the live app.
+The activity loads the built sketch bundle so its calls run through the native page fetch path,
+then checks GET, HEAD, range reads with 206 and 416 replies, same-origin and cross-origin redirects
+with the five-hop limit, header stripping, loop detection, cancellation before and during headers
+and body, declared and streamed 64 MiB limits, TLS failure, cleartext refusal, request validation
+and concurrent requests. It waits for `NULL3D_NETWORK_PROBE_OK` in logcat tag `null3d`;
+`--evidence <path>` writes the commit, APK, device and logcat record. The API 36 and API 29 runs
+are `bench/native-h2/android/results/native-host-network-probe.json` and
+`bench/native-h2/android/results/native-host-network-probe-api29.json`.
+
 `bun tools/native/label-bench-android.ts --serial <device> --evidence <path>` starts
 `LabelBenchmarkActivity` in the probe-seam live APK and writes
 `bench/native-h2/android/results/native-host-label-bench.json`. The activity loads the built sketch
@@ -599,6 +610,13 @@ The Android platform provides:
   app marks its scripts `noCompress`.
 - an input queue, helper threads through `std::thread`, and pause and resume: pause releases the
   surface, stops frame callbacks and discards a posted frame callback while the core memory stays.
+- network GET and HEAD through Android's `HttpURLConnection` on worker threads: up to five HTTP or
+  HTTPS redirects, Authorization and Cookie stripped on cross-origin hops, redirect loop detection,
+  the Range header sent as given and 206 or 416 replies returned as sent, cancellation, TLS through
+  the platform trust store, and a 64 MiB buffered body limit checked against both the declared
+  length and received bytes. Large bodies spill to a cache temporary file while they are buffered.
+  The library manifest declares `android.permission.INTERNET`. Cleartext stays disabled by default;
+  the debug live build's network security config allows it only to the loopback probe hosts.
 - device facts from the app's display size, density, core count and Android version.
 
 These parts are stubs or open in this slice:
@@ -713,6 +731,15 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   `https:`, `data:`, `file:` or `javascript:`, throws an `Error` that names the URL before the
   platform is asked. A path with parent segments is rejected by the platform. Range reads need
   assets stored uncompressed.
+- Network: `network.networkFetch(request)` returns a Promise for a response with `status`,
+  `statusText`, `finalUrl`, `redirected`, `headers` and an `ArrayBuffer` `body`, or a cancelled
+  result with `cancelled: true`. A request has a per-context id, method GET or HEAD without a
+  body, an HTTP or HTTPS URL and an array of name and value header pairs. `network.networkCancel(id)`
+  cancels an active request. The host maps each context's id to one platform id so the main and
+  worker contexts can use the same ids. Other methods, bodies, schemes and malformed headers throw
+  before the platform is asked; a failed platform request rejects with its error, and a response
+  body over 64 MiB is rejected before it crosses JNI. Pending requests are cancelled when their
+  context stops.
 - Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
   `TypeError`. `utf8Decode` strips one leading UTF-8 BOM, as `TextDecoder` does by default.
 - Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,

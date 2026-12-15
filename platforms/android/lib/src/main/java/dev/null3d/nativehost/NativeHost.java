@@ -43,6 +43,7 @@ public final class NativeHost implements AutoCloseable {
     private final float initialDevicePixelRatio;
     private long handle;
     private int activeViewToken;
+    private NativeNetwork network;
 
     public NativeHost(AssetManager assets) {
         this(assets, 0f);
@@ -81,6 +82,17 @@ public final class NativeHost implements AutoCloseable {
                 prefersReducedMotion,
                 colorScheme);
         if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
+        final NativeNetwork createdNetwork = new NativeNetwork(handle);
+        network = createdNetwork;
+        try {
+            nativeSetNetworkBridge(handle, createdNetwork);
+        } catch (RuntimeException failure) {
+            network = null;
+            createdNetwork.close();
+            nativeDestroy(handle);
+            handle = 0;
+            throw failure;
+        }
     }
 
     /** True when the host uses a fixed pixel ratio instead of the display density. */
@@ -509,6 +521,9 @@ public final class NativeHost implements AutoCloseable {
     public synchronized void close() {
         final long current = handle;
         handle = 0;
+        final NativeNetwork closing = network;
+        network = null;
+        if (closing != null) closing.close();
         if (current != 0) nativeDestroy(current);
         // assets stays strongly referenced until the native host has released it.
     }
@@ -634,6 +649,8 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativeResetLabelFrameTiming();
 
     private static native long[] nativeLabelFrameTiming();
+
+    private static native void nativeSetNetworkBridge(long handle, NativeNetwork network);
 
     private static native void nativeSetUiBridge(long handle, NativeUiBridge bridge);
 

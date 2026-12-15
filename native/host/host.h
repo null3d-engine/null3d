@@ -168,6 +168,13 @@ public:
 	JSValueRef UiClearLabelsHook(
 		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
 	JSValueRef UiStatsHook(JSContextRef context, JSValueRef* exception);
+	// A2 network hooks (section 6.3 of the platform design).
+	JSValueRef NetworkFetchHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
+	JSValueRef NetworkCancelHook(
+		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
+		JSValueRef* exception);
 	JSValueRef ReportStartHook(
 		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
 	JSValueRef ReportSketchStoppedHook(JSContextRef context);
@@ -245,8 +252,10 @@ public:
 	JSValueRef BroadcastCloseHook(
 		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
 		JSValueRef* exception);
-	// Removes the channels of one context. Runs on that context's JavaScript thread.
+	// Removes the channels and pending network requests of one context. Runs on that context's
+	// JavaScript thread.
 	void CloseBroadcastEndpointsForLoop(EventLoop& loop);
+	void ClearNetworkRequestsForLoop(EventLoop& loop);
 	// Worker runtime entries, called from a worker thread.
 	void PostToMainFromWorker(uint64_t id, std::shared_ptr<SerializedMessage> message);
 	void PostWorkerErrorFromWorker(uint64_t id, std::string message);
@@ -279,6 +288,14 @@ private:
 		std::atomic<bool> settled{false};
 		uint64_t id = 0;
 	};
+	struct NetworkWaiter {
+		JSObjectRef resolve = nullptr;
+		JSObjectRef reject = nullptr;
+		std::atomic<bool> settled{false};
+		uint64_t id = 0;
+		uint64_t platform_id = 0;
+		std::string url;
+	};
 	JSValueRef MakeViewInfoValue(
 		JSContextRef context, const ViewInfo& info, JSValueRef* exception);
 	JSValueRef MakeInputEventValue(
@@ -294,6 +311,9 @@ private:
 		EventLoop& loop, const std::shared_ptr<PointerLockWaiter>& waiter, bool locked,
 		bool ok, const std::string& error);
 	void ClearPointerLockWaiters();
+	void CompleteNetworkRequest(
+		EventLoop& loop, const std::shared_ptr<NetworkWaiter>& waiter,
+		NetworkResult result);
 	bool ValidateSceneToken(
 		JSContextRef context, size_t argc, const JSValueRef argv[], size_t index, bool optional,
 		JSValueRef* exception);
@@ -369,6 +389,10 @@ private:
 	std::atomic<bool> pointer_locked_{false};
 	std::map<uint64_t, std::shared_ptr<PointerLockWaiter>> pointer_lock_waiters_;
 	uint64_t next_pointer_lock_id_ = 1;
+	mutable std::mutex network_mutex_;
+	std::map<std::pair<const EventLoop*, uint64_t>, std::shared_ptr<NetworkWaiter>>
+		network_waiters_;
+	std::atomic<uint64_t> next_platform_network_id_{1};
 	std::vector<GamepadReading> gamepad_readings_;
 	JSObjectRef gamepads_cache_ = nullptr;
 	JSObjectRef gamepad_objects_[4] = {};

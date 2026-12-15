@@ -99,7 +99,139 @@ bool RequestPointerLockOnJava(
 }
 
 jstring ToJava(JNIEnv* env, const std::string& text);
+std::string FromJava(JNIEnv* env, jstring value);
 void ThrowIllegalArgument(JNIEnv* env, const std::string& message);
+
+struct NetworkBridge {
+	JavaVM* vm = nullptr;
+	jobject object = nullptr;
+	jmethodID fetch = nullptr;
+	jmethodID cancel = nullptr;
+
+	~NetworkBridge() {
+		if (object == nullptr || vm == nullptr) return;
+		JNIEnv* env = nullptr;
+		bool attached = false;
+		if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+			if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+			attached = true;
+		}
+		if (env != nullptr) {
+			env->DeleteGlobalRef(object);
+			if (env->ExceptionCheck()) env->ExceptionClear();
+		}
+		if (attached) vm->DetachCurrentThread();
+	}
+};
+
+bool WithNetworkEnv(
+	const std::shared_ptr<NetworkBridge>& bridge, const std::function<bool(JNIEnv*)>& work) {
+	if (!bridge || bridge->vm == nullptr || bridge->object == nullptr) return false;
+	JNIEnv* env = nullptr;
+	bool attached = false;
+	if (bridge->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+		if (bridge->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
+		attached = true;
+	}
+	bool ok = false;
+	if (env != nullptr) {
+		ok = work(env);
+		if (env->ExceptionCheck()) {
+			env->ExceptionClear();
+			ok = false;
+		}
+	}
+	if (attached) bridge->vm->DetachCurrentThread();
+	return ok;
+}
+
+bool FetchNetworkOnJava(
+	const std::shared_ptr<NetworkBridge>& bridge, const null3d::host::NetworkRequest& request) {
+	if (!bridge || bridge->fetch == nullptr) return false;
+	return WithNetworkEnv(bridge, [&](JNIEnv* env) {
+		jstring method = ToJava(env, request.method);
+		jstring url = ToJava(env, request.url);
+		if (method == nullptr || url == nullptr) {
+			if (method != nullptr) env->DeleteLocalRef(method);
+			if (url != nullptr) env->DeleteLocalRef(url);
+			return false;
+		}
+		jclass string_class = env->FindClass("java/lang/String");
+		if (string_class == nullptr) {
+			env->DeleteLocalRef(method);
+			env->DeleteLocalRef(url);
+			return false;
+		}
+		const size_t count = request.headers.size() * 2;
+		if (count > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+			env->DeleteLocalRef(string_class);
+			env->DeleteLocalRef(method);
+			env->DeleteLocalRef(url);
+			return false;
+		}
+		jobjectArray headers = env->NewObjectArray(static_cast<jsize>(count), string_class, nullptr);
+		env->DeleteLocalRef(string_class);
+		if (headers == nullptr) {
+			env->DeleteLocalRef(method);
+			env->DeleteLocalRef(url);
+			return false;
+		}
+		bool ok = true;
+		for (size_t index = 0; index < request.headers.size() && ok; index++) {
+			jstring name = ToJava(env, request.headers[index].first);
+			jstring value = ToJava(env, request.headers[index].second);
+			if (name == nullptr || value == nullptr) {
+				ok = false;
+			} else {
+				env->SetObjectArrayElement(
+					headers, static_cast<jsize>(index * 2), name);
+				if (!env->ExceptionCheck()) {
+					env->SetObjectArrayElement(
+						headers, static_cast<jsize>(index * 2 + 1), value);
+				}
+				if (env->ExceptionCheck()) {
+					env->ExceptionClear();
+					ok = false;
+				}
+			}
+			if (name != nullptr) env->DeleteLocalRef(name);
+			if (value != nullptr) env->DeleteLocalRef(value);
+		}
+		if (ok) {
+			env->CallVoidMethod(
+				bridge->object, bridge->fetch, static_cast<jlong>(request.id), method, url, headers);
+			if (env->ExceptionCheck()) {
+				env->ExceptionClear();
+				ok = false;
+			}
+		}
+		env->DeleteLocalRef(headers);
+		env->DeleteLocalRef(method);
+		env->DeleteLocalRef(url);
+		return ok;
+	});
+}
+
+void CancelNetworkOnJava(const std::shared_ptr<NetworkBridge>& bridge, uint64_t id) {
+	if (!bridge || bridge->cancel == nullptr) return;
+	WithNetworkEnv(bridge, [&](JNIEnv* env) {
+		env->CallVoidMethod(bridge->object, bridge->cancel, static_cast<jlong>(id));
+		return true;
+	});
+}
+
+bool ReadOptionalJavaText(JNIEnv* env, jstring value, std::string* out) {
+	if (value == nullptr) {
+		out->clear();
+		return true;
+	}
+	*out = FromJava(env, value);
+	if (env->ExceptionCheck()) {
+		env->ExceptionClear();
+		return false;
+	}
+	return true;
+}
 
 struct UiBridge {
 	JavaVM* vm = nullptr;
@@ -969,6 +1101,126 @@ Java_dev_null3d_nativehost_NativeHost_nativeFinishPointerLock(
 	if (!FromJavaChecked(env, reason, &reason_text)) return;
 	host->platform.FinishPointerLock(
 		static_cast<uint64_t>(request_id < 0 ? 0 : request_id), ok == JNI_TRUE, reason_text);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetNetworkBridge(
+	JNIEnv* env, jclass, jlong handle, jobject network_object) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (network_object == nullptr) {
+		host->platform.SetNetworkBridge({}, {});
+		return;
+	}
+	JavaVM* vm = nullptr;
+	if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr) return;
+	std::shared_ptr<NetworkBridge> bridge = std::make_shared<NetworkBridge>();
+	bridge->vm = vm;
+	bridge->object = env->NewGlobalRef(network_object);
+	jclass type = env->GetObjectClass(network_object);
+	bridge->fetch = type == nullptr
+		? nullptr
+		: env->GetMethodID(
+			type, "fetch", "(JLjava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V");
+	bridge->cancel = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "cancel", "(J)V");
+	if (type != nullptr) env->DeleteLocalRef(type);
+	if (bridge->object == nullptr || bridge->fetch == nullptr || bridge->cancel == nullptr) {
+		if (env->ExceptionCheck()) env->ExceptionClear();
+		bridge.reset();
+		host->platform.SetNetworkBridge({}, {});
+		return;
+	}
+	const std::shared_ptr<NetworkBridge> shared = bridge;
+	host->platform.SetNetworkBridge(
+		[shared](const null3d::host::NetworkRequest& request) {
+			return FetchNetworkOnJava(shared, request);
+		},
+		[shared](uint64_t id) { CancelNetworkOnJava(shared, id); });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeNetwork_nativeComplete(
+	JNIEnv* env, jclass, jlong handle, jlong id, jboolean ok, jboolean cancelled,
+	jboolean redirected, jint status, jstring status_text, jstring final_url,
+	jobjectArray headers, jbyteArray body, jstring error_text) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	null3d::host::NetworkResult result;
+	result.ok = ok == JNI_TRUE;
+	result.cancelled = cancelled == JNI_TRUE;
+	result.redirected = redirected == JNI_TRUE;
+	result.status = status < 0 ? 0 : static_cast<uint32_t>(status);
+	bool valid = true;
+	if (!ReadOptionalJavaText(env, status_text, &result.status_text)) valid = false;
+	if (!ReadOptionalJavaText(env, final_url, &result.final_url)) valid = false;
+	if (!ReadOptionalJavaText(env, error_text, &result.error)) valid = false;
+	if (valid && headers != nullptr) {
+		const jsize length = env->GetArrayLength(headers);
+		if (env->ExceptionCheck()) {
+			env->ExceptionClear();
+			valid = false;
+		}
+		if (valid && (length < 0 || (length & 1) != 0)) valid = false;
+		if (valid) {
+			for (jsize index = 0; index < length && valid; index += 2) {
+				std::string pair[2];
+				for (jsize half = 0; half < 2 && valid; half++) {
+					jobject item = env->GetObjectArrayElement(headers, index + half);
+					if (env->ExceptionCheck()) {
+						env->ExceptionClear();
+						if (item != nullptr) env->DeleteLocalRef(item);
+						valid = false;
+						break;
+					}
+					if (item == nullptr) {
+						valid = false;
+						break;
+					}
+					const bool text_ok = ReadOptionalJavaText(
+						env, static_cast<jstring>(item), &pair[half]);
+					env->DeleteLocalRef(item);
+					if (!text_ok) valid = false;
+				}
+				if (valid) {
+					result.headers.emplace_back(std::move(pair[0]), std::move(pair[1]));
+				}
+			}
+		}
+	}
+	if (valid && body != nullptr) {
+		const jsize length = env->GetArrayLength(body);
+		if (env->ExceptionCheck()) {
+			env->ExceptionClear();
+			valid = false;
+		}
+		if (valid) {
+			if (length < 0 ||
+				static_cast<uint64_t>(length) > null3d::host::kMaxNetworkBodyBytes) {
+				valid = false;
+				result.error = "response body exceeds the " +
+					std::to_string(null3d::host::kMaxNetworkBodyBytes) + "-byte limit";
+			} else if (length > 0) {
+				result.body.resize(static_cast<size_t>(length));
+				env->GetByteArrayRegion(
+					body, 0, length, reinterpret_cast<jbyte*>(result.body.data()));
+				if (env->ExceptionCheck()) {
+					env->ExceptionClear();
+					valid = false;
+				}
+			}
+		}
+	}
+	if (!valid) {
+		result.ok = false;
+		result.cancelled = false;
+		result.headers.clear();
+		result.body.clear();
+		if (result.error.empty()) result.error = "the network result is invalid";
+	}
+	host->platform.CompleteNetwork(
+		static_cast<uint64_t>(id < 0 ? 0 : id), std::move(result));
 }
 
 extern "C" JNIEXPORT void JNICALL

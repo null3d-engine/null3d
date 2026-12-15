@@ -1892,6 +1892,347 @@ if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts
 	}
 
 	{
+		using namespace null3d::host;
+		struct FakeNetworkCall {
+			NetworkRequest request;
+			NetworkCallback done;
+		};
+		struct FakeNetworkState {
+			std::mutex mutex;
+			std::vector<FakeNetworkCall> calls;
+			std::vector<uint64_t> cancelled;
+		};
+		auto fake = std::make_shared<FakeNetworkState>();
+		platform.SetNetworkFetchHandler([fake](NetworkRequest request, NetworkCallback done) {
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			fake->calls.push_back(FakeNetworkCall{std::move(request), std::move(done)});
+		});
+		platform.SetNetworkCancelHandler([fake](uint64_t id) {
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			fake->cancelled.push_back(id);
+		});
+		auto call_count = [&]() {
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			return fake->calls.size();
+		};
+		auto take_done = [&](size_t index) {
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			return fake->calls[index].done;
+		};
+		if (!host.RunScript(
+				R"JS(globalThis.__networkResult = null;
+globalThis.__networkPromise = __null3dHost.network.networkFetch({
+  id: 501, method: 'GET', url: 'https://example.test/data.bin',
+  headers: [['range', 'bytes=1-2'], ['x-probe', 'ok']]
+});
+if (!globalThis.__networkPromise || typeof globalThis.__networkPromise.then !== 'function')
+  throw new Error('networkFetch did not return a promise');
+globalThis.__networkPromise.then((response) => {
+  globalThis.__networkResult = {
+    ok: true, status: response.status, statusText: response.statusText,
+    finalUrl: response.finalUrl, redirected: response.redirected,
+    headers: response.headers, cancelled: response.cancelled === true,
+    bytes: Array.from(new Uint8Array(response.body))
+  };
+}, (error) => {
+  globalThis.__networkResult = { ok: false, error: String(error && error.message || error) };
+});
+)JS",
+				"network-hook-success-setup.js", &error)) {
+			std::fprintf(stderr, "network hook success setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (call_count() != 1) {
+			std::fprintf(stderr, "networkFetch did not reach the platform once\n");
+			return 1;
+		}
+		uint64_t first_platform_id = 0;
+		{
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			const NetworkRequest& request = fake->calls[0].request;
+			const std::vector<std::pair<std::string, std::string>> expected_headers = {
+				{"range", "bytes=1-2"},
+				{"x-probe", "ok"},
+			};
+			if (request.id == 0 || request.method != "GET" ||
+				request.url != "https://example.test/data.bin" ||
+				request.headers != expected_headers) {
+				std::fprintf(stderr, "network request fields differ\n");
+				return 1;
+			}
+			first_platform_id = request.id;
+		}
+		NetworkResult first_result;
+		first_result.ok = true;
+		first_result.status = 206;
+		first_result.status_text = "Partial Content";
+		first_result.final_url = "https://example.test/final.bin";
+		first_result.redirected = true;
+		first_result.headers = {
+			{"content-type", "application/octet-stream"},
+			{"content-range", "bytes 1-2/4"},
+		};
+		first_result.body = {1, 2, 3, 4};
+		{
+			NetworkCallback done = take_done(0);
+			std::thread callback_thread([done = std::move(done), first_result]() mutable {
+				done(first_result);
+			});
+			callback_thread.join();
+		}
+		if (!WaitForScript(
+				host,
+				R"JS((() => {
+if (!globalThis.__networkResult) throw new Error('pending');
+const r = globalThis.__networkResult;
+if (!r.ok) throw new Error('rejected: ' + r.error);
+if (r.status !== 206 || r.statusText !== 'Partial Content' ||
+    r.finalUrl !== 'https://example.test/final.bin' || r.redirected !== true || r.cancelled)
+  throw new Error('network response fields differ: ' + JSON.stringify(r));
+if (!Array.isArray(r.headers) || r.headers.length !== 2 ||
+    r.headers[0][0] !== 'content-type' || r.headers[0][1] !== 'application/octet-stream' ||
+    r.headers[1][0] !== 'content-range' || r.headers[1][1] !== 'bytes 1-2/4')
+  throw new Error('network response headers differ: ' + JSON.stringify(r.headers));
+if (r.bytes.join(',') !== '1,2,3,4')
+  throw new Error('network response body differs: ' + r.bytes.join(','));
+})();
+)JS",
+				2000, &error)) {
+			std::fprintf(stderr, "network hook success failed: %s\n", error.c_str());
+			return 1;
+		}
+
+		if (!host.RunScript(
+				R"JS(globalThis.__networkCancelResult = null;
+__null3dHost.network.networkFetch({
+  id: 502, method: 'HEAD', url: 'https://example.test/cancel', headers: []
+}).then((response) => {
+  globalThis.__networkCancelResult = {
+    ok: true, cancelled: response.cancelled === true,
+    status: response.status, bodyLength: response.body.byteLength
+  };
+}, (error) => {
+  globalThis.__networkCancelResult = { ok: false, error: String(error && error.message || error) };
+});
+let duplicateRejected = false;
+try {
+  __null3dHost.network.networkFetch({
+    id: 502, method: 'GET', url: 'https://example.test/other', headers: []
+  });
+} catch (duplicateError) {
+  duplicateRejected = String(duplicateError).includes('already active');
+}
+if (!duplicateRejected) throw new Error('duplicate active request id was accepted');
+)JS",
+				"network-hook-cancel-setup.js", &error)) {
+			std::fprintf(stderr, "network hook cancel setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		uint64_t second_platform_id = 0;
+		{
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			if (fake->calls.size() != 2 || fake->calls[1].request.id == 0 ||
+				fake->calls[1].request.id == first_platform_id) {
+				std::fprintf(stderr, "duplicate request or cancel setup reached the platform\n");
+				return 1;
+			}
+			second_platform_id = fake->calls[1].request.id;
+		}
+		if (!host.RunScript(
+				"__null3dHost.network.networkCancel(502);",
+				"network-hook-cancel.js", &error)) {
+			std::fprintf(stderr, "network cancel hook failed: %s\n", error.c_str());
+			return 1;
+		}
+		{
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			if (fake->cancelled.size() != 1 || fake->cancelled[0] != second_platform_id) {
+				std::fprintf(stderr, "networkCancel did not reach the platform\n");
+				return 1;
+			}
+		}
+		NetworkResult cancelled_result;
+		cancelled_result.cancelled = true;
+		cancelled_result.error = "request was cancelled";
+		{
+			NetworkCallback done = take_done(1);
+			std::thread callback_thread([done = std::move(done), cancelled_result]() mutable {
+				done(cancelled_result);
+			});
+			callback_thread.join();
+		}
+		if (!WaitForScript(
+				host,
+				R"JS((() => {
+if (!globalThis.__networkCancelResult) throw new Error('pending');
+const r = globalThis.__networkCancelResult;
+if (!r.ok || !r.cancelled || r.status !== 0 || r.bodyLength !== 0)
+  throw new Error('cancelled response fields differ: ' + JSON.stringify(r));
+})();
+)JS",
+				2000, &error)) {
+			std::fprintf(stderr, "network hook cancellation failed: %s\n", error.c_str());
+			return 1;
+		}
+		{
+			NetworkCallback done = take_done(1);
+			std::thread callback_thread([done = std::move(done), cancelled_result]() {
+				done(cancelled_result);
+			});
+			callback_thread.join();
+		}
+		if (!host.RunScript(
+				"__null3dHost.network.networkCancel(502);",
+				"network-hook-late-cancel.js", &error)) {
+			std::fprintf(stderr, "late network cancel hook failed: %s\n", error.c_str());
+			return 1;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(30));
+		{
+			std::lock_guard<std::mutex> lock(fake->mutex);
+			if (fake->cancelled.size() != 1) {
+				std::fprintf(stderr, "late network cancel reached the platform\n");
+				return 1;
+			}
+		}
+		if (!host.RunScript(
+				"const r = globalThis.__networkCancelResult;\n"
+				"if (!r || !r.ok || !r.cancelled) throw new Error('late completion changed the result');",
+				"network-hook-late-check.js", &error)) {
+			std::fprintf(stderr, "late network completion check failed: %s\n", error.c_str());
+			return 1;
+		}
+
+		if (!host.RunScript(
+				R"JS(globalThis.__networkErrorResult = null;
+__null3dHost.network.networkFetch({
+  id: 503, method: 'GET', url: 'https://example.test/tls', headers: []
+}).then((response) => {
+  globalThis.__networkErrorResult = { ok: true };
+}, (error) => {
+  globalThis.__networkErrorResult = {
+    ok: false, error: String(error && error.message || error)
+  };
+});
+)JS",
+				"network-hook-error-setup.js", &error)) {
+			std::fprintf(stderr, "network hook error setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (call_count() != 3) {
+			std::fprintf(stderr, "network error request did not reach the platform\n");
+			return 1;
+		}
+		{
+			NetworkResult failed_result;
+			failed_result.error = "TLS certificate rejected";
+			NetworkCallback done = take_done(2);
+			std::thread callback_thread([done = std::move(done), failed_result]() {
+				done(failed_result);
+			});
+			callback_thread.join();
+		}
+		if (!WaitForScript(
+				host,
+				R"JS((() => {
+if (!globalThis.__networkErrorResult) throw new Error('pending');
+const r = globalThis.__networkErrorResult;
+if (r.ok || !String(r.error).includes('TLS certificate rejected'))
+  throw new Error('network error rejection differs: ' + JSON.stringify(r));
+})();
+)JS",
+				2000, &error)) {
+			std::fprintf(stderr, "network hook error rejection failed: %s\n", error.c_str());
+			return 1;
+		}
+
+		if (!host.RunScript(
+				R"JS(globalThis.__networkLimitResult = null;
+__null3dHost.network.networkFetch({
+  id: 504, method: 'GET', url: 'https://example.test/big', headers: []
+}).then((response) => {
+  globalThis.__networkLimitResult = { ok: true };
+}, (error) => {
+  globalThis.__networkLimitResult = {
+    ok: false, error: String(error && error.message || error)
+  };
+});
+)JS",
+				"network-hook-limit-setup.js", &error)) {
+			std::fprintf(stderr, "network hook limit setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (call_count() != 4) {
+			std::fprintf(stderr, "network limit request did not reach the platform\n");
+			return 1;
+		}
+		{
+			NetworkResult oversized_result;
+			oversized_result.ok = true;
+			oversized_result.status = 200;
+			oversized_result.final_url = "https://example.test/big";
+			oversized_result.body.assign(kMaxNetworkBodyBytes + 1, 0);
+			NetworkCallback done = take_done(3);
+			std::thread callback_thread(
+				[done = std::move(done), oversized_result = std::move(oversized_result)]() mutable {
+					done(std::move(oversized_result));
+				});
+			callback_thread.join();
+		}
+		if (!WaitForScript(
+				host,
+				R"JS((() => {
+if (!globalThis.__networkLimitResult) throw new Error('pending');
+const r = globalThis.__networkLimitResult;
+if (r.ok || !String(r.error).includes('exceeds') || !String(r.error).includes('limit'))
+  throw new Error('oversized response rejection differs: ' + JSON.stringify(r));
+})();
+)JS",
+				2000, &error)) {
+			std::fprintf(stderr, "network hook size limit failed: %s\n", error.c_str());
+			return 1;
+		}
+
+		if (!host.RunScript(
+				R"JS(const checkNetworkThrow = (call, text) => {
+  let threw = false;
+  try { call(); } catch (error) { threw = String(error).includes(text); }
+  if (!threw) throw new Error('expected network error containing ' + text);
+};
+checkNetworkThrow(() => __null3dHost.network.networkFetch(3), 'request object');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 601, method: 'POST', url: 'https://example.test/', headers: []
+}), 'GET and HEAD');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 602, method: 'GET', url: 'https://example.test/', headers: [], body: 'x'
+}), 'request body');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 603, method: 'GET', url: 'ftp://example.test/', headers: []
+}), 'http and https');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: -1, method: 'GET', url: 'https://example.test/', headers: []
+}), 'non-negative');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 604, method: 'GET', url: 'https://example.test/', headers: [['bad\nname', 'x']]
+}), 'control characters');
+checkNetworkThrow(() => __null3dHost.network.networkFetch({
+  id: 605, method: 'GET', url: 'https://example.test/', headers: [['only-one']]
+}), '[name, value]');
+checkNetworkThrow(() => __null3dHost.network.networkCancel(-2), 'non-negative');
+)JS",
+				"network-hook-validation.js", &error)) {
+			std::fprintf(stderr, "network hook validation failed: %s\n", error.c_str());
+			return 1;
+		}
+		if (call_count() != 4) {
+			std::fprintf(stderr, "an invalid network request reached the platform\n");
+			return 1;
+		}
+		platform.SetNetworkFetchHandler({});
+		platform.SetNetworkCancelHandler({});
+	}
+
+	{
 		null3d::host::GamepadReading pad0;
 		pad0.slot = 0;
 		pad0.connected = true;
