@@ -121,6 +121,8 @@ public:
 	InputQueue::Stats InputStats() const { return input_queue_.stats(); }
 	// Test helper: allows or refuses pointer lock requests.
 	void SetPointerLockAllowed(bool allowed);
+	// Test helper: receives each line written through Log.
+	void SetLogLineHandler(std::function<void(const std::string&)> handler);
 	// Test helpers: stores gamepad readings and wakes the gamepad change listener.
 	void SetGamepads(std::vector<GamepadReading> pads);
 	void EmitGamepadsChanged();
@@ -150,6 +152,7 @@ private:
 	std::atomic<uint64_t> surface_generation_{0};
 
 	mutable std::mutex log_mutex_;
+	std::function<void(const std::string&)> log_line_handler_;
 
 	mutable std::mutex clock_mutex_;
 	std::condition_variable clock_cv_;

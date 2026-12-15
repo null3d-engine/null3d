@@ -93,14 +93,26 @@ double HeadlessPlatform::NowMs() const {
 		.count();
 }
 
-void HeadlessPlatform::Log(const char* bytes, size_t length) {
+void HeadlessPlatform::SetLogLineHandler(std::function<void(const std::string&)> handler) {
 	std::lock_guard<std::mutex> lock(log_mutex_);
-	std::ostream& stream = options_.log_stream != nullptr ? *options_.log_stream : std::cerr;
-	if (bytes != nullptr && length > 0) {
-		stream.write(bytes, static_cast<std::streamsize>(length));
+	log_line_handler_ = std::move(handler);
+}
+
+void HeadlessPlatform::Log(const char* bytes, size_t length) {
+	std::function<void(const std::string&)> handler;
+	std::string line;
+	{
+		std::lock_guard<std::mutex> lock(log_mutex_);
+		std::ostream& stream = options_.log_stream != nullptr ? *options_.log_stream : std::cerr;
+		if (bytes != nullptr && length > 0) {
+			stream.write(bytes, static_cast<std::streamsize>(length));
+			if (log_line_handler_) line.assign(bytes, length);
+		}
+		stream.put('\n');
+		stream.flush();
+		handler = log_line_handler_;
 	}
-	stream.put('\n');
-	stream.flush();
+	if (handler) handler(line);
 }
 
 SurfaceCapabilities HeadlessPlatform::SurfaceOffers() const {
