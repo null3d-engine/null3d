@@ -399,6 +399,30 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             captured.recycle();
 
             checkRecords(recorder);
+            final NativeHost inputHost = host;
+            expectIllegalArgument(
+                    () -> inputHost.sendInputEvent(
+                            1, Float.NaN, 0f, 0, 0, 0, 0, 0, false, false, "", false, 0f, 0f, 0f, 0f),
+                    "NaN input x was accepted");
+            expectIllegalArgument(
+                    () -> inputHost.sendInputEvent(
+                            6,
+                            0f,
+                            0f,
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                            false,
+                            false,
+                            "",
+                            false,
+                            0f,
+                            Float.POSITIVE_INFINITY,
+                            0f,
+                            0f),
+                    "infinite input wheel y was accepted");
 
             error = host.runScript("globalThis.__smokeLifecycle.length = 0;", "smoke-view-life.js");
             check(error == null, "the view lifecycle reset failed: " + error);
@@ -697,6 +721,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 0,
                 InputDevice.SOURCE_MOUSE,
                 0);
+    }
+
+    private interface ThrowingAction {
+        void run();
+    }
+
+    private static void expectIllegalArgument(ThrowingAction action, String message) {
+        try {
+            action.run();
+        } catch (IllegalArgumentException expected) {
+            return;
+        }
+        throw new IllegalStateException(message);
     }
 
     private interface MainAction {
