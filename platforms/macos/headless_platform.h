@@ -118,6 +118,7 @@ public:
 	void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) override;
 	void PostLabelFrame(LabelFrame frame) override;
 	void ClearUiBindings(uint32_t view_token) override;
+	void ReportStartResult(uint32_t token, bool ok, const std::string& error) override;
 
 	// Test helpers: stores a view snapshot and notifies the listener, or emits a lifecycle event.
 	void SetViewInfo(const ViewInfo& info);
@@ -129,6 +130,12 @@ public:
 	std::vector<std::pair<std::string, std::string>> PostedUiMessages() const;
 	std::vector<LabelFrame> PostedLabelFrames() const;
 	std::vector<uint32_t> ClearedUiBindings() const;
+	struct StartResult {
+		uint32_t token = 0;
+		bool ok = false;
+		std::string error;
+	};
+	std::vector<StartResult> StartResults() const;
 	// Test helper: delivers one lifecycle event as soon as a listener is installed.
 	void SetLifecycleOnListen(LifecycleEvent event);
 	// Test helper: queues an input event and wakes the input notify listener.
@@ -194,6 +201,7 @@ private:
 	std::vector<std::pair<std::string, std::string>> posted_ui_messages_;
 	std::vector<LabelFrame> posted_label_frames_;
 	std::vector<uint32_t> cleared_ui_bindings_;
+	std::vector<StartResult> start_results_;
 	UiCounters ui_counters_;
 };
 

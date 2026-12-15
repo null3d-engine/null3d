@@ -391,6 +391,11 @@ public:
 	}
 	virtual void PostLabelFrame(LabelFrame frame) { (void)frame; }
 	virtual void ClearUiBindings(uint32_t view_token) { (void)view_token; }
+	virtual void ReportStartResult(uint32_t token, bool ok, const std::string& error) {
+		(void)token;
+		(void)ok;
+		(void)error;
+	}
 
 	// Network. The platform performs the request asynchronously and calls done once on completion.
 	// The default may call done inline with an unsupported error; the host posts it to the loop.

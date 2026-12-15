@@ -965,6 +965,41 @@ namespace {
 constexpr size_t kMaxPendingLabelBindings = 4096;
 }
 
+JSValueRef Host::ReportStartHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	if (context == nullptr) return JSValueMakeUndefined(context);
+	if (argc < 2) {
+		ThrowError(context, exception, "reportStart needs a start token and a result");
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef failure = nullptr;
+	const double token_number = JSValueToNumber(context, argv[0], &failure);
+	if (failure != nullptr || !std::isfinite(token_number) || token_number < 0 ||
+		token_number > 4294967295.0 || token_number != std::floor(token_number)) {
+		ThrowError(context, exception, "the start token must be an unsigned 32-bit integer");
+		return JSValueMakeUndefined(context);
+	}
+	const bool ok = JSValueToBoolean(context, argv[1]);
+	std::string error;
+	if (!ok) {
+		const JSValueRef error_value = argc > 2 ? argv[2] : JSValueMakeUndefined(context);
+		if (!JSValueIsUndefined(context, error_value) && !JSValueIsNull(context, error_value)) {
+			if (!JSValueIsString(context, error_value)) {
+				ThrowError(context, exception, "a failed start needs an error string");
+				return JSValueMakeUndefined(context);
+			}
+			if (!JsValueToUtf8(context, error_value, error, exception))
+				return JSValueMakeUndefined(context);
+		}
+	}
+	if (!ok) {
+		ClearPendingUiMessages();
+		ClearPendingLabelBindings();
+	}
+	platform_.ReportStartResult(static_cast<uint32_t>(token_number), ok, error);
+	return JSValueMakeUndefined(context);
+}
+
 void Host::DeliverUiMessage(const std::string& name, const std::string& json) {
 	if (!main_loop_ || main_loop_->context() == nullptr) {
 		RecordMessageDroppedPreStart();
@@ -1637,6 +1672,112 @@ bool Host::RestartScriptContext(std::string* error) {
 	platform_.SetFrameCallback(
 		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
 	return true;
+}
+
+bool Host::StartSketchAsync(
+	uint32_t token, const std::string& entry, const std::string& start_options,
+	const std::string& preset, bool input, std::string* error) {
+	std::shared_ptr<EventLoop> loop = main_loop_;
+	if (!loop) {
+		if (error != nullptr) *error = "the host is not initialized";
+		return false;
+	}
+	std::weak_ptr<EventLoop> weak_loop = loop->weak_from_this();
+	const bool posted = loop->Post(
+		[weak_loop, token, entry, start_options, preset, input]() {
+			if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+				target->host().StartSketchOnMain(token, entry, start_options, preset, input);
+		});
+	if (!posted && error != nullptr) *error = "the host is stopping";
+	return posted;
+}
+
+void Host::StartSketchOnMain(
+	uint32_t token, const std::string& entry, const std::string& start_options,
+	const std::string& preset, bool input) {
+	if (context_ == nullptr || main_loop_ == nullptr) {
+		platform_.ReportStartResult(token, false, "the host is not initialized");
+		return;
+	}
+	JSObjectRef global = JSContextGetGlobalObject(context_);
+	JSValueRef failure = nullptr;
+	JSValueRef options_value = start_options.empty()
+		? JSValueMakeNull(context_)
+		: MakeJsStringValue(context_, start_options.data(), start_options.size());
+	if (options_value == nullptr ||
+		!SetJsProperty(context_, global, "__null3dStartOptions", options_value, &failure) ||
+		failure != nullptr) {
+		platform_.ReportStartResult(token, false, "cannot set the native start options");
+		return;
+	}
+	const ViewInfo view = platform_.View();
+	const double ratio = view.pixel_ratio > 0.0 ? view.pixel_ratio : 1.0;
+	const double surface_width = view.width * ratio;
+	const double surface_height = view.height * ratio;
+	if (surface_width >= 1.0 && surface_height >= 1.0) {
+		JSObjectRef surface = JSObjectMake(context_, nullptr, nullptr);
+		if (surface != nullptr &&
+			SetJsProperty(
+				context_, surface, "width", JSValueMakeNumber(context_, surface_width),
+				&failure) &&
+			SetJsProperty(
+				context_, surface, "height", JSValueMakeNumber(context_, surface_height),
+				&failure) && failure == nullptr) {
+			SetJsProperty(context_, global, "__null3dSurface", surface, &failure);
+		}
+		failure = nullptr;
+	}
+	std::vector<uint8_t> bytes;
+	std::string error;
+	if (!platform_.ReadAsset(entry, &bytes, &error)) {
+		platform_.ReportStartResult(
+			token, false, error.empty() ? "cannot read the native sketch entry" : error);
+		return;
+	}
+	const std::string source(bytes.begin(), bytes.end());
+	if (!RunScriptOnMain(source, entry, &error)) {
+		platform_.ReportStartResult(
+			token, false, error.empty() ? "the native sketch entry failed" : error);
+		return;
+	}
+	JSStringRef name = MakeJsString("__null3dNativeStart", 19);
+	if (name == nullptr) {
+		platform_.ReportStartResult(token, false, "cannot name the native start hook");
+		return;
+	}
+	failure = nullptr;
+	JSValueRef function = JSObjectGetProperty(context_, global, name, &failure);
+	JSStringRelease(name);
+	JSObjectRef start_function =
+		failure == nullptr && function != nullptr ? JSValueToObject(context_, function, &failure)
+												  : nullptr;
+	if (failure != nullptr || start_function == nullptr ||
+		!JSObjectIsFunction(context_, start_function)) {
+		platform_.ReportStartResult(
+			token, false, "the native sketch entry did not install __null3dNativeStart");
+		return;
+	}
+	JSValueRef entry_value = MakeJsStringValue(context_, entry.data(), entry.size());
+	JSValueRef preset_value = MakeJsStringValue(context_, preset.data(), preset.size());
+	if (entry_value == nullptr || preset_value == nullptr) {
+		platform_.ReportStartResult(token, false, "cannot make the native start arguments");
+		return;
+	}
+	main_loop_->ProtectTracked(entry_value);
+	main_loop_->ProtectTracked(preset_value);
+	JSValueRef args[4] = {
+		JSValueMakeNumber(context_, static_cast<double>(token)),
+		entry_value,
+		preset_value,
+		JSValueMakeBoolean(context_, input),
+	};
+	failure = nullptr;
+	JSObjectCallAsFunction(context_, start_function, global, 4, args, &failure);
+	main_loop_->UnprotectTracked(entry_value);
+	main_loop_->UnprotectTracked(preset_value);
+	if (failure != nullptr) {
+		platform_.ReportStartResult(token, false, JsExceptionText(context_, failure));
+	}
 }
 
 void Host::RegisterFrameLoop(const std::shared_ptr<EventLoop>& loop) {

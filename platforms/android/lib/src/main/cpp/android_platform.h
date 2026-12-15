@@ -112,12 +112,15 @@ public:
 	void SetLabelBindListener(std::function<void(LabelBindCommand)> listener) override;
 	void PostLabelFrame(LabelFrame frame) override;
 	void ClearUiBindings(uint32_t view_token) override;
+	void ReportStartResult(uint32_t token, bool ok, const std::string& error) override;
 	// JNI-side bridge callbacks for messages and labels going from JavaScript to the UI thread.
 	using UiMessagePostHandler = std::function<void(const std::string&, const std::string&)>;
 	using LabelFramePostHandler = std::function<void(LabelFrame)>;
 	using ClearLabelsHandler = std::function<void(uint32_t)>;
+	using StartResultHandler = std::function<void(uint32_t, bool, const std::string&)>;
 	void SetUiBridgeCallbacks(
 		UiMessagePostHandler message, LabelFramePostHandler frame, ClearLabelsHandler clear);
+	void SetStartResultHandler(StartResultHandler handler);
 	void ReceiveUiMessage(const std::string& name, const std::string& json);
 	void ReceiveLabelBindCommand(const LabelBindCommand& command);
 	void RecordLabelCrossingHidden(uint64_t count = 1);
@@ -186,6 +189,7 @@ private:
 	UiMessagePostHandler post_ui_message_handler_;
 	LabelFramePostHandler post_label_frame_handler_;
 	ClearLabelsHandler clear_labels_handler_;
+	StartResultHandler start_result_handler_;
 	std::atomic<uint64_t> label_crossing_hidden_{0};
 	std::atomic<uint64_t> label_stale_dropped_{0};
 };

@@ -4,11 +4,69 @@
 
 import type { Engine, EngineOptions } from '../page/engine';
 import { observeSketchMessages } from '../page/sketch-messages';
+import { NATIVE_ASSET_BASE, nativeHostHooks } from './native-hooks';
 import { log } from './services/log';
 import { NativeMessageBridge } from './services/messages.native';
 import { createNativeUiService } from './services/ui.native';
 import { createNativeViewService } from './services/view.native';
 import type { HostCanvasLike, HostViewInfo } from './types';
+
+/** The page services shared with the native label host for the running native page. */
+export interface NativePageHost {
+	readonly ui: ReturnType<typeof createNativeUiService>;
+	readonly view: ReturnType<typeof createNativeViewService>;
+	readonly messages: NativeMessageBridge;
+}
+
+let activePageHost: NativePageHost | undefined;
+
+/** The services of the native page wrapper, when the native build installed one. */
+export function nativePageHost(): NativePageHost | undefined {
+	return activePageHost;
+}
+
+interface NativeStartGlobals {
+	__null3dNativeStart?: (
+		token: number,
+		entry: string,
+		preset: string,
+		input: boolean,
+	) => Promise<void>;
+	Null3dSketch?: {
+		createEngine?: (options: EngineOptions) => Promise<Engine>;
+	};
+}
+
+// The host calls this function on its main loop after the built entry defines Null3dSketch. It
+// creates the engine on a scene canvas, waits for the first presented frame and reports the result.
+function installNativeStart(): void {
+	const globals = globalThis as unknown as NativeStartGlobals;
+	globals.__null3dNativeStart = async (token, entry, preset, input) => {
+		const hooks = nativeHostHooks();
+		try {
+			const sketch = globals.Null3dSketch;
+			if (sketch === undefined || typeof sketch.createEngine !== 'function')
+				throw new Error('the native sketch entry did not define createEngine');
+			const base = NATIVE_ASSET_BASE.endsWith('/') ? NATIVE_ASSET_BASE : `${NATIVE_ASSET_BASE}/`;
+			const sketchUrl = new URL(String(entry || 'sketch.js'), base).href;
+			const options = {
+				canvas: document.createElement('canvas'),
+				sketch: sketchUrl,
+				input: input === true,
+			} as EngineOptions;
+			if (typeof preset === 'string' && preset !== '')
+				options.preset = preset as EngineOptions['preset'];
+			const engine = await sketch.createEngine(options);
+			await engine.firstFrame;
+			hooks?.reportStart?.(token, true, null);
+		} catch (caught) {
+			const message = caught instanceof Error ? (caught.stack ?? caught.message) : String(caught);
+			hooks?.reportStart?.(token, false, message);
+		}
+	};
+}
+
+installNativeStart();
 
 /** Wraps a page engine entry with the native UI message bridge for one native page. */
 export function createNativePageEngine(
@@ -17,6 +75,7 @@ export function createNativePageEngine(
 	const ui = createNativeUiService();
 	const view = createNativeViewService();
 	const messages = new NativeMessageBridge(ui, (message) => log('warn', message));
+	activePageHost = { ui, view, messages };
 	let activeToken = -1;
 	let stopView: (() => void) | undefined;
 

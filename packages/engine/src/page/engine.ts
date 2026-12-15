@@ -21,6 +21,7 @@ import {
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
+import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
 import { logError, logWarn } from '../host/services/log';
 import { createAbortController, fetch as hostFetch } from '../host/services/network';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
@@ -2984,7 +2985,10 @@ async function startEngine(
 		},
 		pipelineList: (list) => pipelineStore?.save(list),
 		stats: (show) => statsSwitch.show(show),
-		labelSlot: (id, table, slot, generation) => pageLabels?.setSlot(id, table, slot, generation),
+		labelSlot: (id, table, slot, generation) => {
+			pageLabels?.setSlot(id, table, slot, generation);
+			nativeLabelHost?.setSlot(id, table, slot, generation);
+		},
 		jobsWanted: (count) => growJobs?.(count),
 		gltfWorker: () => {
 			gltfHelper?.terminate();
@@ -3053,6 +3057,8 @@ async function startEngine(
 	let growJobs: ((count: number) => void) | undefined;
 	/** The page's labels, once the page knows which thread draws. */
 	let pageLabels: PageLabels | undefined;
+	/** The native label sink host, when the native build provides one. */
+	let nativeLabelHost: NativeLabelHost | undefined;
 	/** The page's video calls, which load the video support's code at their first call. */
 	let videos: PageVideoCalls | undefined;
 
@@ -3509,6 +3515,18 @@ async function startEngine(
 		// Where the page draws, it moves the label elements right after each frame it draws.
 		const labels = new PageLabels(views, renderThread === 'main');
 		pageLabels = labels;
+		nativeLabelHost = labelHostFactory?.(
+			views,
+			options.canvas as unknown as HostCanvasLike,
+			renderThread === 'main',
+		);
+		if (nativeLabelHost !== undefined) {
+			const host = nativeLabelHost;
+			stopHandlers.add(() => {
+				host.dispose();
+				if (nativeLabelHost === host) nativeLabelHost = undefined;
+			});
+		}
 		const chosen = choosePreset(presetRequest, tier);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
 		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
@@ -3826,7 +3844,10 @@ async function startEngine(
 				control,
 				sketch,
 				...images,
-				presented: () => labels.update(),
+				presented: () => {
+					labels.update();
+					nativeLabelHost?.update();
+				},
 				listBuilds: rendererSetup.keepBuilds ? (list) => pipelineStore?.save(list) : undefined,
 				fail: pageLoss,
 				fault: (error) => onFailure(failureError('the drawing on the page', messageOf(error))),

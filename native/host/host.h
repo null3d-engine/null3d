@@ -162,6 +162,8 @@ public:
 	JSValueRef UiClearLabelsHook(
 		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
 	JSValueRef UiStatsHook(JSContextRef context, JSValueRef* exception);
+	JSValueRef ReportStartHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
 	void DeliverUiMessage(const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();
 	void ClearPendingUiMessages();
@@ -170,6 +172,9 @@ public:
 	void ClearPendingLabelBindings();
 	void NotifyUiMessageObservers(const std::string& name, const std::string& json);
 	void NotifyLabelBindingObservers(const LabelBindCommand& command);
+	void StartSketchOnMain(
+		uint32_t token, const std::string& entry, const std::string& start_options,
+		const std::string& preset, bool input);
 	void RecordUiMessageError(uint64_t count = 1);
 	void RecordMessageDroppedPreStart(uint64_t count = 1);
 	void RecordLabelMalformed(uint64_t count = 1);
@@ -184,6 +189,12 @@ public:
 	// Replaces the JavaScript context and its host hooks for a new script context generation.
 	// Must run outside the main JavaScript thread. The core host registration and platform live on.
 	bool RestartScriptContext(std::string* error);
+
+	// Evaluates a native sketch entry on the main loop and starts its engine. The result arrives
+	// later through the reportStart hook and Platform::ReportStartResult.
+	bool StartSketchAsync(
+		uint32_t token, const std::string& entry, const std::string& start_options,
+		const std::string& preset, bool input, std::string* error);
 #ifdef NULL3D_HOST_TEST_FAILURE
 	// Test builds can make the next main-loop start fail to exercise restart recovery.
 	void FailNextScriptStartForTest(std::string reason) {

@@ -88,6 +88,7 @@ struct UiBridge {
 	jmethodID on_message = nullptr;
 	jmethodID on_label_frame = nullptr;
 	jmethodID clear_labels = nullptr;
+	jmethodID on_start_result = nullptr;
 
 	~UiBridge() {
 		if (bridge == nullptr || vm == nullptr) return;
@@ -167,6 +168,20 @@ void ClearUiBindingsOnJava(const std::shared_ptr<UiBridge>& bridge, uint32_t vie
 	WithJavaEnv(bridge, [&](JNIEnv* env) {
 		env->CallVoidMethod(
 			bridge->bridge, bridge->clear_labels, static_cast<jint>(view_token));
+		return true;
+	});
+}
+
+void PostStartResultOnJava(
+	const std::shared_ptr<UiBridge>& bridge, uint32_t token, bool ok,
+	const std::string& error) {
+	WithJavaEnv(bridge, [&](JNIEnv* env) {
+		jstring message = ToJava(env, error);
+		if (message == nullptr) return false;
+		env->CallVoidMethod(
+			bridge->bridge, bridge->on_start_result, static_cast<jint>(token),
+			ok ? JNI_TRUE : JNI_FALSE, message);
+		env->DeleteLocalRef(message);
 		return true;
 	});
 }
@@ -819,6 +834,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return;
 	if (bridge_object == nullptr) {
+		host->platform.SetStartResultHandler({});
 		host->platform.SetUiBridgeCallbacks({}, {}, {});
 		return;
 	}
@@ -837,11 +853,16 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 	bridge->clear_labels = type == nullptr
 		? nullptr
 		: env->GetMethodID(type, "clearLabels", "(I)V");
+	bridge->on_start_result = type == nullptr
+		? nullptr
+		: env->GetMethodID(type, "onStartResult", "(IZLjava/lang/String;)V");
 	if (type != nullptr) env->DeleteLocalRef(type);
 	if (bridge->bridge == nullptr || bridge->on_message == nullptr ||
-		bridge->on_label_frame == nullptr || bridge->clear_labels == nullptr) {
+		bridge->on_label_frame == nullptr || bridge->clear_labels == nullptr ||
+		bridge->on_start_result == nullptr) {
 		if (env->ExceptionCheck()) env->ExceptionClear();
 		bridge.reset();
+		host->platform.SetStartResultHandler({});
 		host->platform.SetUiBridgeCallbacks({}, {}, {});
 		return;
 	}
@@ -854,6 +875,10 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 			PostLabelFrameOnJava(shared, std::move(frame));
 		},
 		[shared](uint32_t view_token) { ClearUiBindingsOnJava(shared, view_token); });
+	host->platform.SetStartResultHandler(
+		[shared](uint32_t token, bool ok, const std::string& error) {
+			PostStartResultOnJava(shared, token, ok, error);
+		});
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -887,6 +912,43 @@ Java_dev_null3d_nativehost_NativeHost_nativeEmitLabelBinding(
 		: null3d::host::LabelBindCommand::Op::Detach;
 	command.id = FromJava(env, id_text);
 	host->platform.ReceiveLabelBindCommand(command);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeStartSketch(
+	JNIEnv* env, jclass, jlong handle, jint token, jstring entry_text,
+	jstring options_text, jstring preset_text, jboolean input) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr || token < 0) return JNI_FALSE;
+	std::string error;
+	const bool posted = host->host.StartSketchAsync(
+		static_cast<uint32_t>(token), FromJava(env, entry_text),
+		FromJava(env, options_text), FromJava(env, preset_text), input == JNI_TRUE, &error);
+	return posted ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordLabelCrossingHidden(
+	JNIEnv*, jclass, jlong handle, jint count) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr && count > 0)
+		host->platform.RecordLabelCrossingHidden(static_cast<uint64_t>(count));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordLabelStaleDropped(
+	JNIEnv*, jclass, jlong handle, jint count) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr && count > 0)
+		host->platform.RecordLabelStaleDropped(static_cast<uint64_t>(count));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeRecordLabelSnapshotsDropped(
+	JNIEnv*, jclass, jlong handle, jint count) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr && count > 0)
+		host->host.RecordLabelSnapshotsDropped(static_cast<uint64_t>(count));
 }
 
 extern "C" JNIEXPORT void JNICALL
