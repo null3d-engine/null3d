@@ -67,7 +67,7 @@ public:
 	// Native timing over the device's timestamp queries. Each completed timed frame keeps the
 	// engine frame number and timer slot it was recorded for until the host consumes it.
 	bool StartTimer(std::string* error);
-	bool BeginTimerFrame(uint32_t frame, std::string* error);
+	bool BeginTimerFrame(uint32_t frame, bool* ring_full, std::string* error);
 	bool TimerReady() const;
 	uint32_t TimerReadyCount() const;
 	uint32_t TimerResultFrame() const;

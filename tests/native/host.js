@@ -3336,6 +3336,7 @@ fn main() {
 
 	const reentrant = replay.create(device, null, 'rgba8unorm');
 	let reentrantError = '';
+	let timerReentrantError = '';
 	reentrant.setCallbacks({
 		pipeline() {
 			try {
@@ -3351,6 +3352,11 @@ fn main() {
 			} catch (error) {
 				reentrantError = String(error);
 			}
+			try {
+				reentrant.timerReady();
+			} catch (error) {
+				timerReentrantError = String(error);
+			}
 		},
 	});
 	reentrant.execute(
@@ -3363,6 +3369,10 @@ fn main() {
 		false,
 	);
 	check(reentrantError.includes('already executing'), 'a reentrant replay execute was accepted');
+	check(
+		timerReentrantError.includes('executing'),
+		'a timer query was allowed during a reentrant callback',
+	);
 	reentrant.destroy();
 
 	// Destroying a session with a pending readback releases it without delivering bytes.

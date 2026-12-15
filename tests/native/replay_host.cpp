@@ -241,7 +241,7 @@ fn main() {
 		*failure = "start timer: " + error;
 		return false;
 	}
-	if (!session.BeginTimerFrame(17, &error)) {
+	if (!session.BeginTimerFrame(17, nullptr, &error)) {
 		*failure = "begin timer frame: " + error;
 		return false;
 	}
@@ -418,7 +418,7 @@ fn main() {
 		!session.TimerPassLabels().empty() || !session.TimerPassScopes().empty()) {
 		return fail_replay("consuming a timer result left data behind");
 	}
-	if (!session.BeginTimerFrame(18, &error)) {
+	if (!session.BeginTimerFrame(18, nullptr, &error)) {
 		return fail_replay("begin timer frame for reset: " + error);
 	}
 	if (session.TimerReady() || session.TimerPassCount() != 0 ||
@@ -446,7 +446,7 @@ fn main() {
 		return fail_replay("could not close the direct compute pass");
 	}
 
-	if (!session.BeginTimerFrame(19, &error)) {
+	if (!session.BeginTimerFrame(19, nullptr, &error)) {
 		return fail_replay("could not begin the second timed frame: " + error);
 	}
 	if (session.BeginComputePass(9, 4) != 0 || session.EndComputePass() != 0 ||
@@ -465,11 +465,11 @@ fn main() {
 	session.TimerConsume();
 	if (session.TimerReady()) return fail_replay("the second timer result was not consumed");
 
-	if (!session.BeginTimerFrame(20, &error) || session.BeginComputePass(2, 1) != 0 ||
+	if (!session.BeginTimerFrame(20, nullptr, &error) || session.BeginComputePass(2, 1) != 0 ||
 		session.EndComputePass() != 0 || session.Submit() != 0) {
 		return fail_replay("could not submit the first queued timer frame: " + error);
 	}
-	if (!session.BeginTimerFrame(21, &error) || session.BeginComputePass(3, 1) != 0 ||
+	if (!session.BeginTimerFrame(21, nullptr, &error) || session.BeginComputePass(3, 1) != 0 ||
 		session.EndComputePass() != 0 || session.Submit() != 0) {
 		return fail_replay("could not submit the second queued timer frame: " + error);
 	}
@@ -577,7 +577,7 @@ fn main() {
 		}
 		for (uint32_t index = 0; index < 4; index++) {
 			std::string frame_error;
-			if (!temporary->BeginTimerFrame(101 + index, &frame_error)) {
+			if (!temporary->BeginTimerFrame(101 + index, nullptr, &frame_error)) {
 				return fail_replay("a free timer slot was refused: " + frame_error);
 			}
 			if (index == 0 && temporary->ReadBuffer(20, 0, 4, 2048, 4) != 0) {
@@ -588,8 +588,9 @@ fn main() {
 				return fail_replay("could not fill the timer ring");
 			}
 		}
+		bool ring_full = false;
 		std::string ring_error;
-		if (temporary->BeginTimerFrame(105, &ring_error) ||
+		if (temporary->BeginTimerFrame(105, &ring_full, &ring_error) || !ring_full ||
 			ring_error.find("ring is full") == std::string::npos) {
 			return fail_replay("a full timer ring accepted another timed frame");
 		}

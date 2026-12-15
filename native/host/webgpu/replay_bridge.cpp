@@ -370,7 +370,8 @@ public:
 		return true;
 	}
 
-	bool TryBeginFrame(uint32_t frame, std::string* error) {
+	bool TryBeginFrame(uint32_t frame, bool* ring_full, std::string* error) {
+		if (ring_full != nullptr) *ring_full = false;
 		if (!started_) {
 			if (error != nullptr) *error = "the replay timer is not started";
 			return false;
@@ -383,6 +384,7 @@ public:
 		render_mask_ = 0;
 		if (pending_[next_] != 0) {
 			slot_ = -1;
+			if (ring_full != nullptr) *ring_full = true;
 			if (error != nullptr) *error = "the timer ring is full";
 			return false;
 		}
@@ -816,7 +818,8 @@ bool ReplaySession::StartTimer(std::string* error) {
 	return timer_ && timer_->Start(error);
 }
 
-bool ReplaySession::BeginTimerFrame(uint32_t frame, std::string* error) {
+bool ReplaySession::BeginTimerFrame(uint32_t frame, bool* ring_full, std::string* error) {
+	if (ring_full != nullptr) *ring_full = false;
 	if (error != nullptr) error->clear();
 	if (!OnOwnerThread(error)) return false;
 	if (!device_) {
@@ -828,7 +831,7 @@ bool ReplaySession::BeginTimerFrame(uint32_t frame, std::string* error) {
 		if (error != nullptr) *error = "a timer frame cannot begin while an encoder is open";
 		return false;
 	}
-	return timer_->TryBeginFrame(frame, error);
+	return timer_->TryBeginFrame(frame, ring_full, error);
 }
 
 bool ReplaySession::TimerReady() const {
