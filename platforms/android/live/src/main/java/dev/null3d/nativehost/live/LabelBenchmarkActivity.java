@@ -37,7 +37,7 @@ public final class LabelBenchmarkActivity extends Activity {
     private static final int SCENE_WIDTH = 900;
     private static final int SCENE_HEIGHT = 800;
     private static final int[] COUNTS = {0, 1, 100, 256, 1024};
-    private static final int PRODUCTION_FRAMES = 5;
+    private static final int PRODUCTION_FRAMES = 10;
     private static final int COALESCE_FRAMES = 32;
     private static final int JAVA_COALESCE_FRAMES = 8;
     private static final long FRAME_WAIT_MS = 150;
@@ -172,18 +172,22 @@ public final class LabelBenchmarkActivity extends Activity {
     private void calibrateAllocationCounter() {
         try {
             Debug.startAllocCounting();
+            try {
+                final int before = Debug.getThreadAllocCount();
+                final Object[] probe = new Object[64];
+                int sum = 0;
+                for (int index = 0; index < probe.length; index++) {
+                    probe[index] = new Object();
+                    sum += probe[index].hashCode();
+                }
+                blackhole += sum;
+                final int after = Debug.getThreadAllocCount();
+                allocCalibrationDelta = after - before;
+            } finally {
+                Debug.stopAllocCounting();
+            }
         } catch (Throwable ignored) {
         }
-        final int before = Debug.getThreadAllocCount();
-        final Object[] probe = new Object[64];
-        int sum = 0;
-        for (int index = 0; index < probe.length; index++) {
-            probe[index] = new Object();
-            sum += probe[index].hashCode();
-        }
-        blackhole += sum;
-        final int after = Debug.getThreadAllocCount();
-        allocCalibrationDelta = after - before;
         allocCountingAvailable = allocCalibrationDelta >= 32;
         logJson(
                 "{\"kind\":\"java\",\"scenario\":\"setup\",\"count\":-1,"
@@ -192,6 +196,21 @@ public final class LabelBenchmarkActivity extends Activity {
                         + ",\"allocCountingAvailable\":"
                         + allocCountingAvailable
                         + "}");
+    }
+
+    private int measureAllocDelta(Runnable action) {
+        if (!allocCountingAvailable) return -1;
+        Debug.startAllocCounting();
+        try {
+            final int before = Debug.getThreadAllocCount();
+            action.run();
+            return Debug.getThreadAllocCount() - before;
+        } finally {
+            try {
+                Debug.stopAllocCounting();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     private void startCount(int index) {
@@ -314,18 +333,22 @@ public final class LabelBenchmarkActivity extends Activity {
                 currentCount >= 1024 ? 20_000 : (currentCount >= 256 ? 5000 : 3000);
         final String script = "__labelBench.unchanged(" + iterations + ")";
         final long pssBefore = readPssKb();
+        final long rssBefore = readRssKb();
         final long nativeHeapBefore = Debug.getNativeHeapAllocatedSize();
         final long gcBefore = runtimeStatLong("art.gc.gc-count");
         NativeHost.setLabelFrameTimingEnabled(true);
         NativeHost.resetLabelFrameTiming();
-        final int threadAllocBefore = Debug.getThreadAllocCount();
         runJs(script, "bench-unchanged.js");
-        final int threadAllocAfter = Debug.getThreadAllocCount();
         final long[] timing = NativeHost.labelFrameTiming();
         NativeHost.setLabelFrameTimingEnabled(false);
         final long pssAfter = readPssKb();
+        final long rssAfter = readRssKb();
         final long nativeHeapAfter = Debug.getNativeHeapAllocatedSize();
         final long gcAfter = runtimeStatLong("art.gc.gc-count");
+        final String quietScript = "__labelBench.unchangedQuiet(" + iterations + ")";
+        runJs("__labelBench.unchangedQuiet(1)", "bench-unchanged-alloc-warm.js");
+        final int threadAllocDelta =
+                measureAllocDelta(() -> runJs(quietScript, "bench-unchanged-alloc.js"));
         logJson(
                 "{\"kind\":\"java\",\"scenario\":\""
                         + scenario()
@@ -336,13 +359,19 @@ public final class LabelBenchmarkActivity extends Activity {
                         + ",\"jniDeliveries\":"
                         + timing[0]
                         + ",\"threadAllocDelta\":"
-                        + (threadAllocAfter - threadAllocBefore)
+                        + threadAllocDelta
+                        + ",\"threadAllocPerFrame\":"
+                        + num(threadAllocDelta < 0 ? -1 : threadAllocDelta / (double) iterations)
                         + ",\"allocCounterAvailable\":"
                         + allocCountingAvailable
                         + ",\"pssBeforeKb\":"
                         + pssBefore
                         + ",\"pssAfterKb\":"
                         + pssAfter
+                        + ",\"rssBeforeKb\":"
+                        + rssBefore
+                        + ",\"rssAfterKb\":"
+                        + rssAfter
                         + ",\"nativeHeapBeforeBytes\":"
                         + nativeHeapBefore
                         + ",\"nativeHeapAfterBytes\":"
@@ -355,7 +384,7 @@ public final class LabelBenchmarkActivity extends Activity {
 
     private void runPresenterMicro() {
         final int iterations =
-                currentCount >= 256 ? 100 : (currentCount >= 100 ? 300 : 1000);
+                currentCount >= 256 ? 500 : (currentCount >= 100 ? 1500 : 4000);
         runJs("__labelBench.presenterNoop(" + iterations + ")", "bench-presenter");
         if (currentCount == 0) {
             requestTemplate(false);
@@ -430,11 +459,11 @@ public final class LabelBenchmarkActivity extends Activity {
         templateEpoch = templateReader.bindingEpoch;
         templateFrame = templateReader.presentedFrame;
         templateRecords = templateReader.recordCount;
-        final int validateIterations = currentCount >= 256 ? 200 : 1000;
+        final int validateIterations = currentCount >= 256 ? 500 : 2000;
         runJs("__labelBench.validateBatch(" + validateIterations + ")", "bench-validate");
         NativeHost.setLabelFrameTimingEnabled(true);
         NativeHost.resetLabelFrameTiming();
-        final int hostSendIterations = currentCount >= 256 ? 100 : 500;
+        final int hostSendIterations = currentCount >= 256 ? 500 : 2000;
         runJs("__labelBench.hostSendBatch(" + hostSendIterations + ")", "bench-host-send");
         main.postDelayed(() -> run(() -> finishHostSend(depth)), 200);
     }
@@ -492,20 +521,24 @@ public final class LabelBenchmarkActivity extends Activity {
     }
 
     private void runJavaApplyBenchmarks(boolean depth) {
-        final int parseIterations = currentCount >= 256 ? 100 : (currentCount >= 100 ? 300 : 1000);
+        final int parseIterations =
+                currentCount >= 256 ? 300 : (currentCount >= 100 ? 600 : 2000);
         for (int i = 0; i < 5; i++) parseReader.parse(templateBytes);
         final long[] parseSamples = new long[parseIterations];
-        final int allocBeforeParse = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
         for (int i = 0; i < parseIterations; i++) {
             final long start = System.nanoTime();
             parseReader.parse(templateBytes);
             parseSamples[i] = System.nanoTime() - start;
         }
-        final int allocAfterParse = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
+        final int parseAllocDelta =
+                measureAllocDelta(
+                        () -> {
+                            for (int i = 0; i < parseIterations; i++) {
+                                parseReader.parse(templateBytes);
+                            }
+                        });
         final double parseAllocPerFrame =
-                allocCountingAvailable
-                        ? (double) (allocAfterParse - allocBeforeParse) / parseIterations
-                        : -1;
+                parseAllocDelta < 0 ? -1 : parseAllocDelta / (double) parseIterations;
         logTimingStats(
                 depth ? "parse-depth" : "parse",
                 "parse",
@@ -525,12 +558,11 @@ public final class LabelBenchmarkActivity extends Activity {
         final int[] screens = Arrays.copyOf(screenIndices, screenCount);
         final int[] threeDs = Arrays.copyOf(threeDIndices, threeDCount);
 
-        final int applyIterations = currentCount >= 256 ? 50 : 200;
+        final int applyIterations = currentCount >= 256 ? 200 : 500;
         final int baseFrame = lastJavaCoalesceFrame + 1000;
         final byte[] work = new byte[templateBytes.length];
         final long[] applySamples = new long[applyIterations];
         boolean layoutRequested = false;
-        final int allocBeforeApply = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
         for (int iter = 0; iter < applyIterations; iter++) {
             System.arraycopy(templateBytes, 0, work, 0, templateBytes.length);
             patchFrame(work, baseFrame + iter);
@@ -542,11 +574,21 @@ public final class LabelBenchmarkActivity extends Activity {
             applySamples[iter] = System.nanoTime() - start;
             if (scene.isLayoutRequested()) layoutRequested = true;
         }
-        final int allocAfterApply = allocCountingAvailable ? Debug.getThreadAllocCount() : 0;
+        final int applyAllocBase = baseFrame + applyIterations;
+        final int applyAllocDelta =
+                measureAllocDelta(
+                        () -> {
+                            for (int iter = 0; iter < applyIterations; iter++) {
+                                System.arraycopy(templateBytes, 0, work, 0, templateBytes.length);
+                                patchFrame(work, applyAllocBase + iter);
+                                rotateRecords(templateBytes, work, threeDs, iter + 1);
+                                rotateRecords(templateBytes, work, screens, iter + 1);
+                                applyReader.parse(work);
+                                LabelBenchmarkAccess.applyParsedLabelSnapshot(scene, applyReader);
+                            }
+                        });
         final double applyAllocPerFrame =
-                allocCountingAvailable
-                        ? (double) (allocAfterApply - allocBeforeApply) / applyIterations
-                        : -1;
+                applyAllocDelta < 0 ? -1 : applyAllocDelta / (double) applyIterations;
         logTimingStats(
                 depth ? "apply-depth" : "apply",
                 "apply",
@@ -567,7 +609,8 @@ public final class LabelBenchmarkActivity extends Activity {
                         + ",\"layoutRequested\":"
                         + layoutRequested
                         + "}");
-        final int nextBase = baseFrame + applyIterations + 1000;
+        final int nextBase =
+                baseFrame + applyIterations + (applyAllocDelta < 0 ? 0 : applyIterations) + 1000;
         runJs("__labelBench.setFrameBase(" + nextBase + ")", "bench-frame-base");
         if (depth) {
             finishBenchmark();
@@ -757,6 +800,10 @@ public final class LabelBenchmarkActivity extends Activity {
                 .append(iterations)
                 .append(",\"")
                 .append(prefix)
+                .append("MinUs\":")
+                .append(num(sorted[0] / 1000.0))
+                .append(",\"")
+                .append(prefix)
                 .append("AvgUs\":")
                 .append(num(avgUs))
                 .append(",\"")
@@ -833,7 +880,15 @@ public final class LabelBenchmarkActivity extends Activity {
         }
     }
 
-    private long readPssKb() {
+    private static long readPssKb() {
+        try {
+            return Debug.getPss();
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private static long readRssKb() {
         try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
             String line;
             while ((line = reader.readLine()) != null) {

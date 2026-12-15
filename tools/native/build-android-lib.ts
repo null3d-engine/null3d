@@ -31,6 +31,7 @@ import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 const ROOT = join(import.meta.dir, '../..');
 const ANDROID = join(ROOT, 'platforms/android');
 const WITH_LIVE = process.argv.includes('--live');
+const WITH_LABEL_TIMING = process.argv.includes('--label-timing');
 const PREPARE_ONLY = process.argv.includes('--prepare-only');
 const REUSE_NATIVE = process.argv.includes('--reuse-native');
 const LIVE_APK = join(ANDROID, 'live/build/outputs/apk/debug/live-debug.apk');
@@ -135,6 +136,7 @@ await run([
 	`-Pnull3dDawnInclude=${dawn.include_dir}`,
 	`-Pnull3dDawnNoticesDir=${dawnNoticesDir}`,
 	`-Pnull3dCxxSharedLib=${cxxShared.path}`,
+	`-Pnull3dLabelTiming=${WITH_LABEL_TIMING ? '1' : '0'}`,
 	':lib:assembleDebug',
 	':app:assembleDebug',
 	...(WITH_LIVE ? [':live:assembleDebug'] : []),
