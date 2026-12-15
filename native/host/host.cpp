@@ -1224,6 +1224,7 @@ bool Host::RestartScriptContext(std::string* error) {
 		main_loop_.reset();
 		webgpu_.reset();
 	}
+	platform_.OnScriptContextRestart();
 	if (scene_canvas_token_ == 0xffffffffu) scene_canvas_token_ = 1;
 	else ++scene_canvas_token_;
 	std::string start_error;

@@ -1,6 +1,7 @@
 package dev.null3d.nativehost.smoke;
 
 import android.app.Activity;
+import android.graphics.Insets;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
@@ -246,9 +248,31 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "globalThis.__smokePointerLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
                     3000);
+            waitForMain(
+                    () -> view.hasPointerCapture(),
+                    "the view did not hold pointer capture after the lock grant");
             error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-unlock.js");
             check(error == null, "the pointer lock exit script failed: " + error);
             waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitForMain(
+                    () -> !view.hasPointerCapture(),
+                    "the view did not release pointer capture after exit");
+            error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-relock.js");
+            check(error == null, "the relock script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokePointerLock === 'locked' && "
+                            + "__null3dHost.input.pointerLocked(1) === true",
+                    3000);
+            waitForMain(
+                    () -> view.hasPointerCapture(),
+                    "the view did not relock pointer capture");
+            error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-reunlock.js");
+            check(error == null, "the second pointer lock exit script failed: " + error);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitForMain(
+                    () -> !view.hasPointerCapture(),
+                    "the view did not release pointer capture after the second exit");
             error = host.runScript("globalThis.__smokeRequestUnadjusted();", "smoke-lock-raw.js");
             check(error == null, "the raw pointer lock script failed: " + error);
             waitFor(
@@ -260,6 +284,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 check(!view.hasPointerCapture(), "view unexpectedly holds pointer capture");
                 view.onPointerCaptureChange(true);
                 check(!view.hasPointerCapture(), "late pointer capture grant stayed active");
+                view.onPointerCaptureChange(false);
             });
             final long viewTime = SystemClock.uptimeMillis();
             final MotionEvent viewScroll =
@@ -628,12 +653,28 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             error = host.runAssetScript("smoke-finish.js");
             check(error == null, "the finish script failed: " + error);
             waitFor(host, "globalThis.__smokeAfterResumeReady === true", 3000);
+            error = host.runScript(
+                    "globalThis.__smokeRestartLock = 'pending';\n"
+                            + "__null3dHost.input.requestPointerLock(1, undefined, () => {\n"
+                            + "  __smokeRestartLock = 'locked';\n"
+                            + "}, (error) => { __smokeRestartLock = 'failed:' + String(error); });",
+                    "smoke-restart-lock.js");
+            check(error == null, "the pre-restart lock script failed: " + error);
+            waitFor(
+                    host,
+                    "globalThis.__smokeRestartLock === 'locked' && "
+                            + "__null3dHost.input.pointerLocked(1) === true",
+                    3000);
+            waitForMain(
+                    () -> view.hasPointerCapture(),
+                    "the view did not hold capture before restart");
 
             error = host.restartScriptContext();
             check(error == null, "the script context restart failed: " + error);
             error = host.runScript(
                     "const hooks = __null3dHost;\n"
                             + "if (hooks.sceneCanvasToken() !== 2) throw new Error('restart token ' + hooks.sceneCanvasToken());\n"
+                            + "if (hooks.input.pointerLocked(2)) throw new Error('restart kept pointer lock');\n"
                             + "if (typeof globalThis.__smokeInput !== 'undefined') throw new Error('old global stayed');\n"
                             + "let rejected = false;\n"
                             + "try { hooks.view.info(1); } catch (error) { rejected = true; }\n"
@@ -641,6 +682,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "if (!(hooks.view.info(2).width > 0)) throw new Error('new scene token has no view');",
                     "smoke-restart-check.js");
             check(error == null, "the restarted context check failed: " + error);
+            waitForMain(
+                    () -> !view.hasPointerCapture(),
+                    "restart left the view holding pointer capture");
             error = host.runScript(
                     "globalThis.__smokeRestartView = [];\n"
                             + "__null3dHost.view.observe(2, (event) => { __smokeRestartView.push(event); });",
@@ -659,6 +703,22 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "(() => { const view = __smokeRestartView[__smokeRestartView.length - 1]; "
                             + "return view.orientation === 'portrait' && "
                             + "Math.abs(view.width - " + (width / 1.5f) + ") < 0.01; })()",
+                    3000);
+            onMain(() -> {
+                WindowInsets custom =
+                        new WindowInsets.Builder()
+                                .setSystemWindowInsets(Insets.of(12, 24, 36, 48))
+                                .build();
+                check(view.dispatchApplyWindowInsets(custom) != null,
+                        "view refused the window insets");
+            });
+            waitFor(
+                    host,
+                    "(() => { const view = __smokeRestartView[__smokeRestartView.length - 1]; "
+                            + "return Math.abs(view.insets.left - 8) < 0.01 && "
+                            + "Math.abs(view.insets.top - 16) < 0.01 && "
+                            + "Math.abs(view.insets.right - 24) < 0.01 && "
+                            + "Math.abs(view.insets.bottom - 32) < 0.01; })()",
                     3000);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
@@ -964,6 +1024,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private interface MainAction {
         void run() throws Exception;
+    }
+
+    private void waitForMain(java.util.function.BooleanSupplier condition, String message)
+            throws Exception {
+        final long deadline = System.currentTimeMillis() + 3000;
+        final boolean[] satisfied = {false};
+        while (System.currentTimeMillis() < deadline) {
+            onMain(() -> satisfied[0] = condition.getAsBoolean());
+            if (satisfied[0]) return;
+            Thread.sleep(20);
+        }
+        throw new IllegalStateException(message);
     }
 
     private void onMain(MainAction action) throws Exception {

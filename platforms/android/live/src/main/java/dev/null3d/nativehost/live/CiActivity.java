@@ -69,11 +69,14 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     @Override
     protected void onResume() {
         super.onResume();
+        boolean hostActive = false;
+        boolean pausedHere = false;
         synchronized (hostLock) {
             activityPaused = false;
             if (!destroyed) {
                 final NativeHost current = host;
                 if (current == null) {
+                    hostActive = true;
                     if (surface != null && surface.isValid()) {
                         handler.removeCallbacks(startCi);
                         handler.post(startCi);
@@ -83,6 +86,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                         current.resume();
                         hostPaused = false;
                     }
+                    hostActive = true;
                     if (!surfaceAttached) {
                         surfaceAttached = attachAndConfigureLocked(current, surface);
                     }
@@ -90,10 +94,14 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                     current.pause();
                     hostPaused = true;
                     surfaceAttached = false;
+                    pausedHere = true;
                 }
             }
         }
-        if (view != null) view.onActivityResumed();
+        if (view != null) {
+            if (hostActive) view.onActivityResumed();
+            else if (pausedHere) view.onActivityPaused();
+        }
     }
 
     @Override

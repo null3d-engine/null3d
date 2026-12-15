@@ -118,11 +118,14 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     @Override
     protected void onResume() {
         super.onResume();
+        boolean hostActive = false;
+        boolean pausedHere = false;
         synchronized (hostLock) {
             activityPaused = false;
             if (!destroyed) {
                 final NativeHost current = host;
                 if (current == null) {
+                    hostActive = true;
                     if (surface != null && surface.isValid()) {
                         handler.removeCallbacks(startLive);
                         handler.post(startLive);
@@ -132,6 +135,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                         current.resume();
                         hostPaused = false;
                     }
+                    hostActive = true;
                     if (!surfaceAttached) {
                         surfaceAttached =
                                 attachAndConfigureLocked(
@@ -141,10 +145,14 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     current.pause();
                     hostPaused = true;
                     surfaceAttached = false;
+                    pausedHere = true;
                 }
             }
         }
-        if (view != null) view.onActivityResumed();
+        if (view != null) {
+            if (hostActive) view.onActivityResumed();
+            else if (pausedHere) view.onActivityPaused();
+        }
     }
 
     @Override

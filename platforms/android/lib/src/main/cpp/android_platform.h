@@ -51,6 +51,7 @@ public:
 		std::function<bool(bool locked, bool unadjusted_movement, uint64_t request_id)>;
 	void SetPointerLockHandler(PointerLockRequestHandler handler);
 	void FinishPointerLock(uint64_t request_id, bool ok, const std::string& error);
+	void OnScriptContextRestart() override;
 	void RequestPointerLock(
 		bool locked, bool unadjusted_movement, PointerLockCallback done) override;
 	// Stores one gamepad slot reading and notifies observers when asked.

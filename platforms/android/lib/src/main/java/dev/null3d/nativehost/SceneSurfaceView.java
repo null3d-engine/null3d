@@ -48,7 +48,9 @@ public final class SceneSurfaceView extends SurfaceView
     private boolean activityPaused;
     private boolean captured;
     private boolean captureRequestPending;
+    private boolean captureReleasePending;
     private long captureRequestId = -1;
+    private WindowInsets appliedInsets;
 
     public SceneSurfaceView(Context context) {
         super(context);
@@ -70,6 +72,10 @@ public final class SceneSurfaceView extends SurfaceView
         if (this.host != null) unbindHost();
         this.host = host;
         if (host == null) return;
+        captured = false;
+        captureRequestPending = false;
+        captureReleasePending = false;
+        captureRequestId = -1;
         density = hostPixelRatio(host);
         input = new SceneInput(host, density);
         final NativeHost bound = host;
@@ -93,6 +99,7 @@ public final class SceneSurfaceView extends SurfaceView
         if (input != null) input.releaseAll();
         if (captured) {
             captured = false;
+            captureReleasePending = true;
             releasePointerCapture();
             sendPointerLockChange(current, false);
         }
@@ -152,6 +159,7 @@ public final class SceneSurfaceView extends SurfaceView
     @Override
     public WindowInsets onApplyWindowInsets(WindowInsets insets) {
         final WindowInsets result = super.onApplyWindowInsets(insets);
+        appliedInsets = insets;
         refreshMetrics();
         return result;
     }
@@ -317,8 +325,9 @@ public final class SceneSurfaceView extends SurfaceView
         final NativeHost current = host;
         if (hasCapture) {
             if (captured) return;
-            if (!captureRequestPending || current == null) {
+            if (!captureRequestPending || captureReleasePending || current == null) {
                 captured = false;
+                captureReleasePending = true;
                 releasePointerCapture();
                 return;
             }
@@ -329,6 +338,7 @@ public final class SceneSurfaceView extends SurfaceView
             finishPointerLock(current, requestId, true, "");
             return;
         }
+        captureReleasePending = false;
         final boolean wasCaptured = captured;
         captured = false;
         if (captureRequestPending) {
@@ -360,6 +370,8 @@ public final class SceneSurfaceView extends SurfaceView
                 captureRequestId = -1;
             }
             if (captured) {
+                captured = false;
+                captureReleasePending = true;
                 releasePointerCapture();
             }
             finishPointerLock(requestedBy, requestId, true, "");
@@ -376,6 +388,14 @@ public final class SceneSurfaceView extends SurfaceView
         }
         if (captured) {
             finishPointerLock(requestedBy, requestId, true, "");
+            return;
+        }
+        if (captureReleasePending) {
+            finishPointerLock(
+                    requestedBy,
+                    requestId,
+                    false,
+                    "the previous pointer capture is still releasing");
             return;
         }
         if (captureRequestPending) {
@@ -430,6 +450,7 @@ public final class SceneSurfaceView extends SurfaceView
         }
         if (captured) {
             captured = false;
+            captureReleasePending = true;
             releasePointerCapture();
             sendPointerLockChange(current, false);
         }
@@ -496,7 +517,8 @@ public final class SceneSurfaceView extends SurfaceView
 
     @SuppressWarnings("deprecation")
     private float insetsPixels(boolean horizontal, boolean leading) {
-        final WindowInsets insets = getRootWindowInsets();
+        final WindowInsets insets =
+                appliedInsets != null ? appliedInsets : getRootWindowInsets();
         if (insets == null) return 0f;
         if (horizontal) {
             return leading ? insets.getSystemWindowInsetLeft() : insets.getSystemWindowInsetRight();
