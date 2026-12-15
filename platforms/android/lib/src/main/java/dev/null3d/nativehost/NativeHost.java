@@ -82,6 +82,11 @@ public final class NativeHost implements AutoCloseable {
         if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
     }
 
+    /** True when the host uses a fixed pixel ratio instead of the display density. */
+    public boolean hasDevicePixelRatioOverride() {
+        return Float.isFinite(devicePixelRatioOverride) && devicePixelRatioOverride > 0f;
+    }
+
     /** The device pixel ratio for the current display or the fixed override. */
     public float devicePixelRatio() {
         if (Float.isFinite(devicePixelRatioOverride) && devicePixelRatioOverride > 0f) {
