@@ -95,9 +95,6 @@
 		"navigator.gpu": 1,
 		"OffscreenCanvas": 3
 	},
-	"packages/engine/src/page/check-store.ts": {
-		"crypto": 1
-	},
 	"packages/engine/src/page/engine.ts": {
 		"addEventListener": 4,
 		"CustomEvent": 2,
@@ -130,7 +127,6 @@
 	},
 	"packages/engine/src/page/start-marker.ts": {
 		"addEventListener": 1,
-		"localStorage": 1,
 		"removeEventListener": 1
 	},
 	"packages/engine/src/page/texture-watch.ts": {
@@ -159,9 +155,6 @@
 		"FileSystemFileHandle": 1,
 		"navigator.storage": 1
 	},
-	"packages/engine/src/scene/gltf-cache.ts": {
-		"crypto": 1
-	},
 	"packages/engine/src/scene/gltf-draco.ts": {
 		"WebAssembly": 1
 	},
@@ -171,13 +164,6 @@
 	"packages/engine/src/scene/gltf.ts": {
 		"MessageChannel": 1,
 		"postMessage": 1
-	},
-	"packages/engine/src/scene/indexed-db-cache.ts": {
-		"indexedDB": 1,
-		"navigator.storage": 1
-	},
-	"packages/engine/src/scene/ktx2-cache.ts": {
-		"crypto": 1
 	},
 	"packages/engine/src/scene/ktx2-transcode.ts": {
 		"WebAssembly": 1

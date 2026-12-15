@@ -13,6 +13,7 @@
 // Like the KTX2 loader, this module imports no engine module but the cache, so it stays in the
 // loader's file.
 
+import { cryptoDigest } from '../host/services/storage';
 import type { DerivedCache } from './derived-cache';
 
 /** The namespace of transcoded textures in the cache of derived data. */
@@ -40,8 +41,7 @@ export type CacheLookup =
 export type Digest = (data: ArrayBuffer) => Promise<ArrayBuffer>;
 
 export function browserDigest(): Digest | undefined {
-	const subtle = globalThis.crypto?.subtle;
-	return subtle && ((data) => subtle.digest('SHA-256', data));
+	return cryptoDigest();
 }
 
 /** A lookup that only skips: the cache could not answer. */

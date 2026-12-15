@@ -5,10 +5,10 @@ import type { HostBlobLike, HostBlobPart } from '../types.ts';
 
 /** Makes a blob from `parts`, with `type` when given. */
 export function createBlob(
-	parts: readonly HostBlobPart[] = [],
-	options: BlobPropertyBag = {},
+	parts?: readonly HostBlobPart[],
+	options?: BlobPropertyBag,
 ): HostBlobLike {
-	return new globalThis.Blob(parts as unknown as BlobPart[], options) as unknown as HostBlobLike;
+	return new Blob(parts as unknown as BlobPart[], options) as unknown as HostBlobLike;
 }
 
 /** True when `value` is a blob. */

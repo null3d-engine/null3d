@@ -29,3 +29,33 @@ export function createNativeStorageService(): HostStorage {
 		},
 	};
 }
+
+/** The page's localStorage; the native host has none. */
+export function webStorage(): undefined {
+	return undefined;
+}
+
+/** The page's localStorage; the native host has none. */
+export function localStorage(): undefined {
+	return undefined;
+}
+
+/** Subtle crypto; the native host has none in A2. */
+export function cryptoDigest(): undefined {
+	return undefined;
+}
+
+/** A random UUID; the native host has none in A2. */
+export function randomUuid(): undefined {
+	return undefined;
+}
+
+/** The native host's IndexedDB factory; it has none in A2. */
+export function indexedDb(): undefined {
+	return undefined;
+}
+
+/** The native host's storage estimate; it has none in A2. */
+export function storageEstimate(): undefined {
+	return undefined;
+}

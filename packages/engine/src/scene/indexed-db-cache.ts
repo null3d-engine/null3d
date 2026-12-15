@@ -18,6 +18,7 @@
 // This module imports no engine module but the errors and the cache's own helpers.
 
 import { EngineError } from '../errors/engine-error';
+import { indexedDb, storageEstimate } from '../host/services/storage';
 import { setTimeout } from '../host/services/timers';
 import {
 	budgetOf,
@@ -275,7 +276,7 @@ class IndexedDbEntries implements EntryDb {
 
 	async quota(): Promise<number | undefined> {
 		try {
-			const estimate = await globalThis.navigator?.storage?.estimate?.();
+			const estimate = await storageEstimate();
 			return estimate?.quota;
 		} catch {
 			return undefined;
@@ -467,7 +468,7 @@ export function indexedDbCache(options: IndexedDbCacheOptions = {}): CacheStore 
 			`indexedDbCache() got maxBytes ${String(maxBytes)}, which is not a whole number of bytes above 0.`,
 		);
 	return new EntryCacheStore(
-		new IndexedDbEntries(globalThis.indexedDB, database ?? DEFAULT_DATABASE),
+		new IndexedDbEntries(indexedDb() as IDBFactory, database ?? DEFAULT_DATABASE),
 		maxBytes,
 	);
 }
