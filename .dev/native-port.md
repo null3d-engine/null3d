@@ -385,6 +385,8 @@ scroll, key repeat and release, and captured movement. The view refreshes densit
 configuration and inset changes, the smoke test restarts the script context through JNI and
 rejects the old scene token, and host pause and resume keep the hidden state in step. The result of
 the 16 KB emulator run is recorded in `bench/native-h2/android/results/native-host-smoke.json`.
+Wheel and captured relative-axis calibration is checked by JVM fixtures and emulator synthetic
+events; calibration against a connected mouse and Chrome on hardware remains an explicit limit.
 JVM tests in `:lib` cover key, modifier, button and wheel conversions, and
 `tools/native/android-key-codes.test.ts` checks the Android key map against the shared key
 codes except the F13 to F24 keys that Android does not have.
