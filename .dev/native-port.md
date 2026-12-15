@@ -415,8 +415,11 @@ the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 
 harness. `bun tools/native/sketch-android.ts` starts `CiActivity` and waits for the 320 x 180
 WebGPU frame; `--lifecycle-probe` instead starts it without a surface, binds a host to its view,
 then runs the pause and resume handlers and requires the lifecycle to stay hidden with no shown
-event. `--evidence <path>` writes the run record with commit, APK hash, device facts and logcat.
-The 16 KB emulator records are `bench/native-h2/android/results/native-host-ci-frame.json` and
+event. `--evidence <path>` writes the run record with commit, APK hash, device facts, logcat and
+the draw-time limit (`maxDrawMs`). The default 60,000 ms limit passes on the 16 KB emulator when it
+is the only emulator running; a second Android emulator sharing the host slows SwiftShader start-up
+past that limit. The 16 KB emulator records are
+`bench/native-h2/android/results/native-host-ci-frame.json` and
 `bench/native-h2/android/results/native-host-lifecycle.json`.
 `bun tools/native/creek-android.ts --serial <device>` starts `CreekActivity` and waits for
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
@@ -426,9 +429,13 @@ The 16 KB emulator records are `bench/native-h2/android/results/native-host-ci-f
 app and waits for `NULL3D_LABEL_PROBE_OK` in logcat tag `Null3DLabelProbe`; `--evidence <path>`
 writes the same commit, APK, device and logcat record. The API 36 and API 29 emulator results are
 `bench/native-h2/android/results/native-host-label-probe.json` and
-`bench/native-h2/android/results/native-host-label-probe-api29.json`. The probe starts the built
-sketch bundle with its own start script, which exposes the production `NativeLabelPresenter`
-through a probe-only global seam, and drives that presenter over a synthetic control buffer. It
+`bench/native-h2/android/results/native-host-label-probe-api29.json`. Build the probe variant with
+`bun tools/native/build-sketch.ts --label-probe`, stage it, and build the live APK; normal sketch
+builds define `__NULL3D_LABEL_PROBE__` false and tree-shake the seam out of `sketch.js`, while the
+probe variant keeps it. The label probe records use that probe APK; the CI frame, Creek frame,
+lifecycle and smoke records use the normal build. The probe starts the built sketch bundle with its
+own start script, which exposes the production `NativeLabelPresenter` through that seam, and
+drives the presenter over a synthetic control buffer. It
 binds labels before a script observer registers and checks the host early binding queue over JNI,
 tests the two-argument message overload against the active view token, coalesces two presenter
 frames in one turn through the host hook and JNI, filters and counts a stale presenter frame,

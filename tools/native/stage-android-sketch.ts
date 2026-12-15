@@ -9,7 +9,7 @@ import { join, relative, resolve } from 'node:path';
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_SOURCE = join(ROOT, 'target/native/ci');
 const DEFAULT_DEST = join(ROOT, 'platforms/android/live/src/main/assets');
-const APP_FILES = new Set(['boot.js', 'ci-boot.js', '.gitignore']);
+const APP_FILES = new Set(['boot.js', 'ci-boot.js', 'label-probe-entry.js', '.gitignore']);
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string): string => {

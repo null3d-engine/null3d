@@ -7,6 +7,6 @@
 	};
 	if (typeof token !== 'number') fail('the probe start token is missing');
 	else if (!kit || typeof kit.NativeLabelPresenter !== 'function')
-		fail('the production label presenter kit was not exposed');
+		fail('the label presenter kit was not exposed; build the probe sketch with --label-probe');
 	else __null3dHost.reportStart(token, true, null);
 })();

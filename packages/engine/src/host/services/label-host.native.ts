@@ -35,6 +35,10 @@ import { NativeMessageBridge } from './messages.native';
 import { createNativeUiService } from './ui.native';
 import { createNativeViewService } from './view.native';
 
+declare const __NULL3D_LABEL_PROBE__: boolean | undefined;
+const LABEL_PROBE: boolean =
+	typeof __NULL3D_LABEL_PROBE__ === 'undefined' ? false : __NULL3D_LABEL_PROBE__;
+
 /** Drives the native label presenter for one running engine. */
 export interface NativeLabelHost {
 	setSlot(id: string, table: number, slot: number, generation: number): void;
@@ -142,39 +146,40 @@ interface LabelProbeKit {
 	};
 }
 
-const probeInstall = (
-	globalThis as {
-		__null3dLabelHostProbe?: (kit: LabelProbeKit) => void;
-	}
-).__null3dLabelHostProbe;
-if (typeof probeInstall === 'function') {
-	probeInstall({
-		NativeLabelPresenter,
-		LabelSlots,
-		createControlBuffer,
-		controlLabels,
-		parityTable,
-		parityTable3d,
-		presentLabels,
-		setParityCount,
-		setParityCount3d,
-		labels: {
-			CAMERA_CENTER_X,
-			CAMERA_CENTER_Y,
-			CAMERA_HALF_HEIGHT,
-			CAMERA_ORTHO,
-			CAMERA_SHIFT_X,
-			CAMERA_SHIFT_Y,
-			GENERATION_SHIFT,
-			LABEL_DEPTH,
-			LABEL_SHOWN,
-			LABEL_STATE,
-			LABEL_WORDS,
-			LABEL_X,
-			LABEL_Y,
-			LABEL3D_MATRIX,
-			LABEL3D_STATE,
-			LABEL3D_WORDS,
-		},
-	});
+if (LABEL_PROBE) {
+	const probeInstall = (
+		globalThis as {
+			__null3dLabelHostProbe?: (kit: LabelProbeKit) => void;
+		}
+	).__null3dLabelHostProbe;
+	if (typeof probeInstall === 'function')
+		probeInstall({
+			NativeLabelPresenter,
+			LabelSlots,
+			createControlBuffer,
+			controlLabels,
+			parityTable,
+			parityTable3d,
+			presentLabels,
+			setParityCount,
+			setParityCount3d,
+			labels: {
+				CAMERA_CENTER_X,
+				CAMERA_CENTER_Y,
+				CAMERA_HALF_HEIGHT,
+				CAMERA_ORTHO,
+				CAMERA_SHIFT_X,
+				CAMERA_SHIFT_Y,
+				GENERATION_SHIFT,
+				LABEL_DEPTH,
+				LABEL_SHOWN,
+				LABEL_STATE,
+				LABEL_WORDS,
+				LABEL_X,
+				LABEL_Y,
+				LABEL3D_MATRIX,
+				LABEL3D_STATE,
+				LABEL3D_WORDS,
+			},
+		});
 }
