@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -346,6 +347,98 @@ bool AndroidPlatform::PollInput(InputEvent* event) {
 
 void AndroidPlatform::SetInputNotify(std::function<void()> notify) {
 	input_queue_.SetNotify(std::move(notify));
+}
+
+ViewInfo AndroidPlatform::View() const {
+	std::lock_guard<std::mutex> lock(view_mutex_);
+	return view_info_;
+}
+
+void AndroidPlatform::SetViewListener(std::function<void(const ViewInfo&)> listener) {
+	std::lock_guard<std::mutex> lock(view_mutex_);
+	view_listener_ = std::move(listener);
+}
+
+void AndroidPlatform::SetViewMetrics(
+	uint32_t view_token, double width, double height, double pixel_ratio, double inset_top,
+	double inset_right, double inset_bottom, double inset_left, bool landscape, bool visible,
+	bool focused) {
+	ViewInfo next;
+	next.view_token = view_token;
+	next.width = width;
+	next.height = height;
+	next.pixel_ratio = pixel_ratio > 0.0 && std::isfinite(pixel_ratio) ? pixel_ratio : 1.0;
+	next.insets.top = inset_top;
+	next.insets.right = inset_right;
+	next.insets.bottom = inset_bottom;
+	next.insets.left = inset_left;
+	next.landscape = landscape;
+	next.visible = visible;
+	next.focused = focused;
+	std::function<void(const ViewInfo&)> listener;
+	{
+		std::lock_guard<std::mutex> lock(view_mutex_);
+		const ViewInfo& current = view_info_;
+		if (current.view_token == next.view_token && current.width == next.width &&
+			current.height == next.height && current.pixel_ratio == next.pixel_ratio &&
+			current.insets.top == next.insets.top && current.insets.right == next.insets.right &&
+			current.insets.bottom == next.insets.bottom &&
+			current.insets.left == next.insets.left && current.landscape == next.landscape &&
+			current.visible == next.visible && current.focused == next.focused) {
+			return;
+		}
+		next.serial = ++view_serial_;
+		view_info_ = next;
+		listener = view_listener_;
+	}
+	if (listener) listener(next);
+}
+
+void AndroidPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
+	std::lock_guard<std::mutex> lock(lifecycle_mutex_);
+	lifecycle_listener_ = std::move(listener);
+}
+
+void AndroidPlatform::EmitLifecycle(LifecycleEvent event) {
+	std::function<void(LifecycleEvent)> listener;
+	{
+		std::lock_guard<std::mutex> lock(lifecycle_mutex_);
+		listener = lifecycle_listener_;
+	}
+	if (listener) listener(event);
+}
+
+void AndroidPlatform::ReadGamepads(std::vector<GamepadReading>* out) {
+	if (out == nullptr) return;
+	std::lock_guard<std::mutex> lock(gamepad_mutex_);
+	*out = gamepads_;
+}
+
+void AndroidPlatform::SetGamepadChangeListener(std::function<void()> listener) {
+	std::lock_guard<std::mutex> lock(gamepad_mutex_);
+	gamepad_listener_ = std::move(listener);
+}
+
+void AndroidPlatform::SetGamepad(const GamepadReading& pad) {
+	if (pad.slot >= 4) return;
+	std::lock_guard<std::mutex> lock(gamepad_mutex_);
+	bool replaced = false;
+	for (GamepadReading& current : gamepads_) {
+		if (current.slot != pad.slot) continue;
+		current = pad;
+		replaced = true;
+		break;
+	}
+	if (!replaced) gamepads_.push_back(pad);
+}
+
+void AndroidPlatform::EmitGamepadsChanged() {
+	std::function<void()> listener;
+	{
+		std::lock_guard<std::mutex> lock(gamepad_mutex_);
+		listener = gamepad_listener_;
+	}
+	if (listener) listener();
 }
 
 bool AndroidPlatform::ResolveAssetPath(
