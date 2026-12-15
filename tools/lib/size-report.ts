@@ -417,7 +417,7 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	},
 	{
 		name: 'page-record-button.js',
-		module: 'page/record-button.ts',
+		module: 'host/services/debug-record-button.ts',
 		loadedBy: 'page.js',
 		onFirstCall: true,
 	},

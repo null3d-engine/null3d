@@ -1,5 +1,6 @@
-// The debug host service, web side. The DOM stats overlay, inspector and page meters move behind
-// this service in the debug migration stage; until their callers use it, it reports no panel.
+// The debug host service, web side. The DOM stats overlay, inspector and record button live in the
+// debug-*.ts host modules beside this service and load on first use; this service reports no
+// always-present panel.
 
 import type { HostDebug } from '../types.ts';
 

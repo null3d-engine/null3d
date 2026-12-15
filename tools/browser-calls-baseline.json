@@ -24,21 +24,6 @@
 		"createImageBitmap": 3,
 		"OffscreenCanvas": 3
 	},
-	"packages/engine/src/debug/inspector.ts": {
-		"CSSStyleSheet": 1,
-		"document": 5
-	},
-	"packages/engine/src/debug/overlay-look.ts": {
-		"CSSStyleSheet": 1,
-		"document": 12
-	},
-	"packages/engine/src/debug/stats-panel.ts": {
-		"document": 3,
-		"innerHeight": 1,
-		"scrollX": 1,
-		"scrollY": 1,
-		"visualViewport": 1
-	},
 	"packages/engine/src/gpu/effect-join.ts": {
 		"BroadcastChannel": 2
 	},
@@ -142,9 +127,6 @@
 		"document": 1,
 		"MutationObserver": 2,
 		"removeEventListener": 1
-	},
-	"packages/engine/src/page/record-button.ts": {
-		"document": 3
 	},
 	"packages/engine/src/page/start-marker.ts": {
 		"addEventListener": 1,
