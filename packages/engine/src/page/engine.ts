@@ -21,6 +21,7 @@ import {
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import { isNativeHost } from '../host/native-hooks.ts';
+import { adoptSceneCanvas } from '../host/services/scene-canvas';
 import {
 	clearInterval,
 	clearTimeout,
@@ -2435,6 +2436,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 			console.warn(warning);
 		}
 	}
+	adoptSceneCanvas(options.canvas as unknown as HostCanvasLike);
 	const canvas = canvasHold(options.canvas);
 	// This engine's hold on the canvas, and on the page's copy of the core when its sketch runs on
 	// the page. Each serves one engine at a time.

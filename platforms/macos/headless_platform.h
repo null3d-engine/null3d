@@ -114,6 +114,8 @@ public:
 	// Test helpers: stores a view snapshot and notifies the listener, or emits a lifecycle event.
 	void SetViewInfo(const ViewInfo& info);
 	void EmitLifecycle(LifecycleEvent event);
+	// Test helper: delivers one lifecycle event as soon as a listener is installed.
+	void SetLifecycleOnListen(LifecycleEvent event);
 	// Test helper: queues an input event and wakes the input notify listener.
 	void PushInput(const InputEvent& event) { input_queue_.Push(event); }
 	InputQueue::Stats InputStats() const { return input_queue_.stats(); }
@@ -161,6 +163,8 @@ private:
 	ViewInfo view_info_;
 	std::function<void(const ViewInfo&)> view_listener_;
 	std::function<void(LifecycleEvent)> lifecycle_listener_;
+	bool has_lifecycle_on_listen_ = false;
+	LifecycleEvent lifecycle_on_listen_ = LifecycleEvent::Hidden;
 	InputQueue input_queue_;
 	mutable std::mutex input_control_mutex_;
 	bool pointer_lock_allowed_ = false;

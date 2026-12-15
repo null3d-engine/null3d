@@ -200,7 +200,6 @@ Host::~Host() {
 	platform_.SetLifecycleListener({});
 	platform_.SetInputNotify({});
 	platform_.SetGamepadChangeListener({});
-	ClearObservers();
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
 		frame_hub_->Close();
@@ -346,8 +345,10 @@ JSValueRef Host::ViewObserveHook(
 	view_unsubscribe_ids_[unsubscribe] = id;
 	loop.ProtectTracked(handler);
 	loop.ProtectTracked(unsubscribe);
+	loop.ProtectTracked(initial);
 	JSValueRef argument = initial;
 	loop.InvokeCallback(handler, 1, &argument, "view observer");
+	loop.UnprotectTracked(initial);
 	return unsubscribe;
 }
 
@@ -402,6 +403,7 @@ void Host::NotifyViewObservers(const ViewInfo& info) {
 		main_loop_->ReportException(context, failure, "view observer");
 		return;
 	}
+	main_loop_->ProtectTracked(argument);
 	std::vector<uint32_t> ids;
 	ids.reserve(view_observers_.size());
 	for (const auto& entry : view_observers_) ids.push_back(entry.first);
@@ -410,9 +412,10 @@ void Host::NotifyViewObservers(const ViewInfo& info) {
 		if (found == view_observers_.end()) continue;
 		main_loop_->InvokeCallback(found->second.handler, 1, &argument, "view observer");
 	}
+	main_loop_->UnprotectTracked(argument);
 }
 
-void Host::NotifyLifecycleObservers(LifecycleEvent event) {
+void Host::ApplyLifecycleHidden(LifecycleEvent event) {
 	switch (event) {
 	case LifecycleEvent::Hidden:
 	case LifecycleEvent::FocusLost:
@@ -425,6 +428,10 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 	default:
 		break;
 	}
+}
+
+void Host::NotifyLifecycleObservers(LifecycleEvent event) {
+	ApplyLifecycleHidden(event);
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
 	const char* name = "hidden";
 	switch (event) {
@@ -438,6 +445,11 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 	}
 	JSContextRef context = main_loop_->context();
 	JSValueRef argument = MakeJsStringValue(context, name, std::strlen(name));
+	if (argument == nullptr) {
+		ThrowError(context, nullptr, "cannot make a lifecycle event name");
+		return;
+	}
+	main_loop_->ProtectTracked(argument);
 	std::vector<uint32_t> ids;
 	ids.reserve(lifecycle_observers_.size());
 	for (const auto& entry : lifecycle_observers_) ids.push_back(entry.first);
@@ -446,6 +458,7 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 		if (found == lifecycle_observers_.end()) continue;
 		main_loop_->InvokeCallback(found->second.handler, 1, &argument, "lifecycle observer");
 	}
+	main_loop_->UnprotectTracked(argument);
 }
 
 JSValueRef Host::MakeInputEventValue(
@@ -502,43 +515,127 @@ JSValueRef Host::MakeInputEventValue(
 	return object;
 }
 
-JSValueRef Host::MakeGamepadValue(
-	JSContextRef context, const GamepadReading& pad, JSValueRef* exception) {
-	JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
-	if (object == nullptr)
-		return ThrowError(context, exception, "cannot make a gamepad object");
-	JSValueRef failure = nullptr;
-	auto set = [&](const char* name, JSValueRef value) {
-		if (failure != nullptr) return;
-		if (value == nullptr || !SetJsProperty(context, object, name, value, &failure)) {
-			if (failure == nullptr) failure = ThrowError(context, &failure, "cannot set gamepad");
+bool Host::EnsureGamepadCache(JSContextRef context, JSValueRef* exception) {
+	if (gamepads_cache_ != nullptr) return true;
+	if (main_loop_ == nullptr) {
+		ThrowError(context, exception, "the host is not initialized");
+		return false;
+	}
+	JSStringRef slot_key = JSStringCreateWithUTF8CString("slot");
+	JSStringRef connected_key = JSStringCreateWithUTF8CString("connected");
+	JSStringRef buttons_key = JSStringCreateWithUTF8CString("buttons");
+	JSStringRef axes_key = JSStringCreateWithUTF8CString("axes");
+	if (slot_key == nullptr || connected_key == nullptr || buttons_key == nullptr ||
+		axes_key == nullptr) {
+		if (slot_key != nullptr) JSStringRelease(slot_key);
+		if (connected_key != nullptr) JSStringRelease(connected_key);
+		if (buttons_key != nullptr) JSStringRelease(buttons_key);
+		if (axes_key != nullptr) JSStringRelease(axes_key);
+		ThrowError(context, exception, "cannot make the gamepad property names");
+		return false;
+	}
+	JSValueRef objects[4] = {};
+	JSObjectRef created_objects[4] = {};
+	JSObjectRef created_buttons[4] = {};
+	JSObjectRef created_axes[4] = {};
+	auto cleanup = [&] {
+		for (int slot = 0; slot < 4; slot++) {
+			created_objects[slot] = nullptr;
+			created_buttons[slot] = nullptr;
+			created_axes[slot] = nullptr;
 		}
+		JSStringRelease(slot_key);
+		JSStringRelease(connected_key);
+		JSStringRelease(buttons_key);
+		JSStringRelease(axes_key);
 	};
-	set("slot", JSValueMakeNumber(context, static_cast<double>(pad.slot)));
-	set("connected", JSValueMakeBoolean(context, pad.connected));
-	JSValueRef buttons[17];
-	for (size_t index = 0; index < 17; index++) {
-		const float value = std::isfinite(pad.buttons[index]) ? pad.buttons[index] : 0.0f;
-		buttons[index] = JSValueMakeNumber(context, static_cast<double>(value));
+	for (uint32_t slot = 0; slot < 4; slot++) {
+		JSObjectRef object = JSObjectMake(context, nullptr, nullptr);
+		if (object == nullptr) {
+			cleanup();
+			ThrowError(context, exception, "cannot make a gamepad object");
+			return false;
+		}
+		JSObjectSetProperty(
+			context, object, slot_key, JSValueMakeNumber(context, slot), kJSPropertyAttributeNone,
+			exception);
+		JSObjectSetProperty(
+			context, object, connected_key, JSValueMakeBoolean(context, false),
+			kJSPropertyAttributeNone, exception);
+		if (exception != nullptr && *exception != nullptr) {
+			cleanup();
+			return false;
+		}
+		JSValueRef button_values[17];
+		for (size_t index = 0; index < 17; index++) button_values[index] = JSValueMakeNumber(context, 0);
+		JSObjectRef buttons = JSObjectMakeArray(context, 17, button_values, exception);
+		if (buttons == nullptr || (exception != nullptr && *exception != nullptr)) {
+			cleanup();
+			if (exception != nullptr && *exception == nullptr)
+				ThrowError(context, exception, "cannot make gamepad buttons");
+			return false;
+		}
+		JSValueRef axis_values[4];
+		for (size_t index = 0; index < 4; index++) axis_values[index] = JSValueMakeNumber(context, 0);
+		JSObjectRef axes = JSObjectMakeArray(context, 4, axis_values, exception);
+		if (axes == nullptr || (exception != nullptr && *exception != nullptr)) {
+			cleanup();
+			if (exception != nullptr && *exception == nullptr)
+				ThrowError(context, exception, "cannot make gamepad axes");
+			return false;
+		}
+		JSObjectSetProperty(
+			context, object, buttons_key, buttons, kJSPropertyAttributeNone, exception);
+		JSObjectSetProperty(context, object, axes_key, axes, kJSPropertyAttributeNone, exception);
+		if (exception != nullptr && *exception != nullptr) {
+			cleanup();
+			return false;
+		}
+		created_objects[slot] = object;
+		created_buttons[slot] = buttons;
+		created_axes[slot] = axes;
+		objects[slot] = object;
 	}
-	JSObjectRef button_array = JSObjectMakeArray(context, 17, buttons, &failure);
-	if (button_array == nullptr && failure == nullptr)
-		failure = ThrowError(context, &failure, "cannot make the gamepad buttons");
-	set("buttons", button_array);
-	JSValueRef axes[4];
-	for (size_t index = 0; index < 4; index++) {
-		const float value = std::isfinite(pad.axes[index]) ? pad.axes[index] : 0.0f;
-		axes[index] = JSValueMakeNumber(context, static_cast<double>(value));
+	JSObjectRef array = JSObjectMakeArray(context, 4, objects, exception);
+	if (array == nullptr || (exception != nullptr && *exception != nullptr)) {
+		// Objects remain referenced only by the local array values until here.
+		cleanup();
+		if (exception != nullptr && *exception == nullptr)
+			ThrowError(context, exception, "cannot make the gamepad array");
+		return false;
 	}
-	JSObjectRef axis_array = JSObjectMakeArray(context, 4, axes, &failure);
-	if (axis_array == nullptr && failure == nullptr)
-		failure = ThrowError(context, &failure, "cannot make the gamepad axes");
-	set("axes", axis_array);
-	if (failure != nullptr) {
-		if (exception != nullptr && *exception == nullptr) *exception = failure;
-		return JSValueMakeUndefined(context);
+	for (uint32_t slot = 0; slot < 4; slot++) {
+		gamepad_objects_[slot] = created_objects[slot];
+		gamepad_buttons_[slot] = created_buttons[slot];
+		gamepad_axes_[slot] = created_axes[slot];
 	}
-	return object;
+	gamepad_slot_key_ = slot_key;
+	gamepad_connected_key_ = connected_key;
+	gamepad_buttons_key_ = buttons_key;
+	gamepad_axes_key_ = axes_key;
+	gamepads_cache_ = array;
+	main_loop_->ProtectTracked(array);
+	return true;
+}
+
+void Host::ClearGamepadCache() {
+	if (gamepads_cache_ != nullptr && main_loop_ != nullptr)
+		main_loop_->UnprotectTracked(gamepads_cache_);
+	gamepads_cache_ = nullptr;
+	for (int slot = 0; slot < 4; slot++) {
+		gamepad_objects_[slot] = nullptr;
+		gamepad_buttons_[slot] = nullptr;
+		gamepad_axes_[slot] = nullptr;
+	}
+	if (gamepad_slot_key_ != nullptr) JSStringRelease(gamepad_slot_key_);
+	if (gamepad_connected_key_ != nullptr) JSStringRelease(gamepad_connected_key_);
+	if (gamepad_buttons_key_ != nullptr) JSStringRelease(gamepad_buttons_key_);
+	if (gamepad_axes_key_ != nullptr) JSStringRelease(gamepad_axes_key_);
+	gamepad_slot_key_ = nullptr;
+	gamepad_connected_key_ = nullptr;
+	gamepad_buttons_key_ = nullptr;
+	gamepad_axes_key_ = nullptr;
+	gamepad_readings_.clear();
 }
 
 JSValueRef Host::InputObserveSceneHook(
@@ -686,6 +783,8 @@ JSValueRef Host::InputRequestPointerLockHook(
 	auto waiter = std::make_shared<PointerLockWaiter>();
 	waiter->resolve = resolve;
 	waiter->reject = reject;
+	waiter->id = next_pointer_lock_id_++;
+	pointer_lock_waiters_[waiter->id] = waiter;
 	loop.ProtectTracked(resolve);
 	loop.ProtectTracked(reject);
 	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
@@ -726,27 +825,34 @@ JSValueRef Host::InputExitPointerLockHook(
 }
 
 JSValueRef Host::InputGamepadsHook(JSContextRef context, JSValueRef* exception) {
-	std::vector<GamepadReading> readings;
-	platform_.ReadGamepads(&readings);
-	std::vector<GamepadReading> pads(4);
+	if (!EnsureGamepadCache(context, exception)) return JSValueMakeUndefined(context);
+	platform_.ReadGamepads(&gamepad_readings_);
+	GamepadReading pads[4];
 	for (uint32_t slot = 0; slot < 4; slot++) pads[slot].slot = slot;
-	for (const GamepadReading& reading : readings) {
+	for (const GamepadReading& reading : gamepad_readings_) {
 		if (reading.slot < 4) pads[reading.slot] = reading;
 	}
-	JSValueRef values[4];
 	for (uint32_t slot = 0; slot < 4; slot++) {
-		values[slot] = MakeGamepadValue(context, pads[slot], exception);
+		JSObjectSetProperty(
+			context, gamepad_objects_[slot], gamepad_connected_key_,
+			JSValueMakeBoolean(context, pads[slot].connected), kJSPropertyAttributeNone, exception);
+		for (size_t index = 0; index < 17; index++) {
+			const float value =
+				std::isfinite(pads[slot].buttons[index]) ? pads[slot].buttons[index] : 0.0f;
+			JSObjectSetPropertyAtIndex(
+				context, gamepad_buttons_[slot], static_cast<unsigned>(index),
+				JSValueMakeNumber(context, static_cast<double>(value)), exception);
+		}
+		for (size_t index = 0; index < 4; index++) {
+			const float value =
+				std::isfinite(pads[slot].axes[index]) ? pads[slot].axes[index] : 0.0f;
+			JSObjectSetPropertyAtIndex(
+				context, gamepad_axes_[slot], static_cast<unsigned>(index),
+				JSValueMakeNumber(context, static_cast<double>(value)), exception);
+		}
 		if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context);
 	}
-	JSValueRef failure = nullptr;
-	JSObjectRef array = JSObjectMakeArray(context, 4, values, &failure);
-	if (failure != nullptr) {
-		if (exception != nullptr && *exception == nullptr) *exception = failure;
-		return JSValueMakeUndefined(context);
-	}
-	if (array == nullptr)
-		return ThrowError(context, exception, "cannot make the gamepad array");
-	return array;
+	return gamepads_cache_;
 }
 
 void Host::NotifyGamepadObservers() {
@@ -799,6 +905,7 @@ void Host::DeliverInputEvent(EventLoop& loop, const InputEvent& event) {
 		return;
 	}
 	if (value == nullptr) return;
+	loop.ProtectTracked(value);
 	std::vector<uint32_t> ids;
 	ids.reserve(input_observers_.size());
 	for (const auto& entry : input_observers_) ids.push_back(entry.first);
@@ -807,6 +914,7 @@ void Host::DeliverInputEvent(EventLoop& loop, const InputEvent& event) {
 		if (found == input_observers_.end()) continue;
 		loop.InvokeCallback(found->second.handler, 1, &value, "input observer");
 	}
+	loop.UnprotectTracked(value);
 }
 
 void Host::SetPointerLock(EventLoop& loop, bool locked) {
@@ -815,6 +923,7 @@ void Host::SetPointerLock(EventLoop& loop, bool locked) {
 	JSContextRef context = loop.context();
 	if (context == nullptr) return;
 	JSValueRef bool_value = JSValueMakeBoolean(context, locked);
+	loop.ProtectTracked(bool_value);
 	std::vector<uint32_t> lock_ids;
 	lock_ids.reserve(pointer_lock_observers_.size());
 	for (const auto& entry : pointer_lock_observers_) lock_ids.push_back(entry.first);
@@ -823,6 +932,7 @@ void Host::SetPointerLock(EventLoop& loop, bool locked) {
 		if (found == pointer_lock_observers_.end()) continue;
 		loop.InvokeCallback(found->second.handler, 1, &bool_value, "pointer lock observer");
 	}
+	loop.UnprotectTracked(bool_value);
 	InputEvent event;
 	event.type = InputEventType::PointerLock;
 	event.locked = locked;
@@ -833,6 +943,7 @@ void Host::SetPointerLock(EventLoop& loop, bool locked) {
 		return;
 	}
 	if (value == nullptr) return;
+	loop.ProtectTracked(value);
 	std::vector<uint32_t> ids;
 	ids.reserve(input_observers_.size());
 	for (const auto& entry : input_observers_) ids.push_back(entry.first);
@@ -841,11 +952,30 @@ void Host::SetPointerLock(EventLoop& loop, bool locked) {
 		if (found == input_observers_.end()) continue;
 		loop.InvokeCallback(found->second.handler, 1, &value, "pointer lock event");
 	}
+	loop.UnprotectTracked(value);
+}
+
+void Host::ClearPointerLockWaiters() {
+	for (auto& entry : pointer_lock_waiters_) {
+		const std::shared_ptr<PointerLockWaiter>& waiter = entry.second;
+		if (waiter == nullptr || waiter->settled.exchange(true)) continue;
+		if (main_loop_ != nullptr) {
+			main_loop_->UnprotectTracked(waiter->resolve);
+			main_loop_->UnprotectTracked(waiter->reject);
+		}
+		waiter->resolve = nullptr;
+		waiter->reject = nullptr;
+	}
+	pointer_lock_waiters_.clear();
 }
 
 void Host::FinishPointerLock(
 	EventLoop& loop, const std::shared_ptr<PointerLockWaiter>& waiter, bool locked,
 	bool ok, const std::string& error) {
+	if (waiter != nullptr) {
+		if (waiter->settled.exchange(true, std::memory_order_acq_rel)) return;
+		pointer_lock_waiters_.erase(waiter->id);
+	}
 	if (ok) SetPointerLock(loop, locked);
 	if (waiter == nullptr) return;
 	JSContextRef context = loop.context();
@@ -853,19 +983,17 @@ void Host::FinishPointerLock(
 		loop.InvokeCallback(waiter->resolve, 0, nullptr, "pointer lock resolve");
 	} else {
 		const std::string message = error.empty() ? "pointer lock refused" : error;
-		JSValueRef args[2] = {
-			MakeJsStringValue(context, "Error", 5),
-			MakeJsStringValue(context, message.data(), message.size()),
-		};
-		JSValueRef failure = nullptr;
-		JSValueRef value = loop.CallHelper("newError", 2, args, &failure);
-		if (value == nullptr || failure != nullptr || !JSValueIsObject(context, value)) {
-			value = MakeJsStringValue(context, message.data(), message.size());
+		JSValueRef value = MakeJsStringValue(context, message.data(), message.size());
+		if (value != nullptr) {
+			loop.ProtectTracked(value);
+			loop.InvokeCallback(waiter->reject, 1, &value, "pointer lock reject");
+			loop.UnprotectTracked(value);
 		}
-		loop.InvokeCallback(waiter->reject, 1, &value, "pointer lock reject");
 	}
 	loop.UnprotectTracked(waiter->resolve);
 	loop.UnprotectTracked(waiter->reject);
+	waiter->resolve = nullptr;
+	waiter->reject = nullptr;
 }
 
 void Host::ClearObservers() {
@@ -914,45 +1042,6 @@ bool Host::Initialize(std::string* error) {
 		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
 	main_loop_ = std::make_shared<EventLoop>(*this, "main");
 	std::weak_ptr<EventLoop> weak_loop = main_loop_;
-	platform_.SetViewListener([weak_loop](const ViewInfo& info) {
-		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
-			loop->Post([weak_loop, info]() {
-				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-					target->host().NotifyViewObservers(info);
-			});
-		}
-	});
-	platform_.SetLifecycleListener([weak_loop](LifecycleEvent event) {
-		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
-			loop->Post([weak_loop, event]() {
-				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-					target->host().NotifyLifecycleObservers(event);
-			});
-		}
-	});
-	auto input_pending = std::make_shared<std::atomic<bool>>(false);
-	platform_.SetInputNotify([weak_loop, input_pending]() {
-		if (input_pending->exchange(true, std::memory_order_acq_rel)) return;
-		std::shared_ptr<EventLoop> loop = weak_loop.lock();
-		if (!loop || !loop->Post([weak_loop, input_pending]() {
-				if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
-					target->host().DrainInput(weak_loop, input_pending);
-				} else {
-					input_pending->store(false, std::memory_order_release);
-				}
-			})) {
-			input_pending->store(false, std::memory_order_release);
-		}
-	});
-	platform_.SetGamepadChangeListener([weak_loop]() {
-		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
-			loop->Post([weak_loop]() {
-				if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
-					target->host().NotifyGamepadObservers();
-				}
-			});
-		}
-	});
 	auto setup = [this](std::string* setup_error) -> bool {
 		EventLoop& loop = *main_loop_;
 		JSContextRef context = loop.context();
@@ -1008,7 +1097,7 @@ bool Host::Initialize(std::string* error) {
 			return fail("cannot initialize WebGPU: " + webgpu_error);
 		}
 		exception = nullptr;
-		if (!InstallWebGpuHooks(loop, controls, webgpu_, scene_canvas_token_, &exception)) {
+		if (!InstallWebGpuHooks(loop, controls, webgpu_, &exception)) {
 			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
 		}
 		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
@@ -1042,6 +1131,49 @@ bool Host::Initialize(std::string* error) {
 		return false;
 	}
 	RegisterFrameLoop(main_loop_);
+	platform_.SetViewListener([weak_loop](const ViewInfo& info) {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop, info]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().NotifyViewObservers(info);
+			});
+		}
+	});
+	platform_.SetLifecycleListener([weak_loop](LifecycleEvent event) {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->host().ApplyLifecycleHidden(event);
+			loop->Post([weak_loop, event]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().NotifyLifecycleObservers(event);
+			});
+		}
+	});
+	platform_.SetGamepadChangeListener([weak_loop]() {
+		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
+			loop->Post([weak_loop]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
+					target->host().NotifyGamepadObservers();
+				}
+			});
+		}
+	});
+	auto input_pending = std::make_shared<std::atomic<bool>>(false);
+	std::function<void()> input_notify = [weak_loop, input_pending]() {
+		if (input_pending->exchange(true, std::memory_order_acq_rel)) return;
+		std::shared_ptr<EventLoop> loop = weak_loop.lock();
+		if (!loop || !loop->Post([weak_loop, input_pending]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock()) {
+					target->host().DrainInput(weak_loop, input_pending);
+				} else {
+					input_pending->store(false, std::memory_order_release);
+				}
+			})) {
+			input_pending->store(false, std::memory_order_release);
+		}
+	};
+	platform_.SetInputNotify(input_notify);
+	// Drain input that arrived before the host started; the queue keeps it until now.
+	input_notify();
 	return true;
 }
 
@@ -1059,6 +1191,8 @@ void Host::CleanupMainJs() {
 	platform_.SetInputNotify({});
 	platform_.SetGamepadChangeListener({});
 	pointer_locked_.store(false, std::memory_order_release);
+	ClearPointerLockWaiters();
+	ClearGamepadCache();
 	ClearObservers();
 	if (main_loop_) CloseBroadcastEndpointsForLoop(*main_loop_);
 	ShutdownWorkersOnMainThread();

@@ -151,6 +151,14 @@ export function createWebInputService(): HostInput {
 			const leave = pointer('pointerleave');
 			const canvasTarget = canvas as unknown as Listenable;
 			const windowTarget = win() as unknown as Listenable | undefined;
+			const documentTarget = doc() as unknown as Listenable | undefined;
+			let observedLocked = lockedTo(canvas);
+			const lockChange = (): void => {
+				const next = lockedTo(canvas);
+				if (next === observedLocked) return;
+				observedLocked = next;
+				listener(baseEvent('pointerlock', { locked: next }));
+			};
 			const handlers: [Listenable | undefined, string, (event: unknown) => void][] = [
 				[canvasTarget, 'pointermove', move],
 				[canvasTarget, 'pointerdown', down],
@@ -161,6 +169,7 @@ export function createWebInputService(): HostInput {
 				[windowTarget, 'pointercancel', cancel],
 				[windowTarget, 'keydown', keyDown],
 				[windowTarget, 'keyup', keyUp],
+				[documentTarget, 'pointerlockchange', lockChange],
 			];
 			for (const [target, type, handler] of handlers) target?.addEventListener?.(type, handler);
 			return () => {

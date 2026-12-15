@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { compileWasm } from '../shared/wasm';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
+import { adoptSceneCanvas } from './services/scene-canvas.native.ts';
 import type { NativeDeviceFacts, NativeHostHooks } from './types.ts';
 import { installWorkerScope } from './worker.ts';
 
@@ -262,6 +263,22 @@ describe('native page bootstrap', () => {
 		expect(canvas.style.width).toBe('960px');
 		expect(canvas.style.height).toBe('540px');
 		expect(canvas.getBoundingClientRect()).toMatchObject({ width: 960, height: 540 });
+	});
+
+	it('adopts the page bootstrap scene canvas before extra canvases use native services', () => {
+		const { target, host, hooks } = install({ width: 320, height: 180 });
+		hooks.sceneCanvasToken = () => 6_000_001;
+		const document = target.document as {
+			createElement(tag: string): { hostToken?: number; getContext(kind: string): unknown };
+		};
+		const scene = document.createElement('canvas');
+		adoptSceneCanvas(scene as never);
+		const extra = document.createElement('canvas');
+		expect(scene.hostToken).toBe(6_000_001);
+		expect(extra.hostToken).not.toBe(6_000_001);
+		expect(host.view.info(scene as never)).toMatchObject({ width: 0, visible: false });
+		expect(() => host.view.info(extra as never)).toThrow(/scene canvas/);
+		expect(scene.getContext('webgpu')).not.toBeNull();
 	});
 
 	it('installs a host canvas, document and worker channel', async () => {

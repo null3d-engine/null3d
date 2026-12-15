@@ -113,6 +113,8 @@ struct InputEvent {
 	uint32_t gamepad_slot = 0;
 	uint32_t gamepad_button = 0;
 	float gamepad_axis = 0;
+	// True for the centered axis values sent on a pad release or disconnect, which stay discrete.
+	bool gamepad_release = false;
 };
 
 struct GamepadReading {
@@ -345,6 +347,8 @@ public:
 	virtual void SetGamepadChangeListener(std::function<void()> listener) { (void)listener; }
 
 	// Pointer lock is asynchronous; the platform posts the result when the UI side settles it.
+	// A default implementation may call done inline with a refusal; the host always posts the
+	// result to the JavaScript loop before settling the promise.
 	virtual void RequestPointerLock(
 		bool locked, bool unadjusted_movement, PointerLockCallback done) {
 		(void)locked;
@@ -385,6 +389,7 @@ public:
 	virtual void ClearUiBindings(uint32_t view_token) { (void)view_token; }
 
 	// Network. The platform performs the request asynchronously and calls done once on completion.
+	// The default may call done inline with an unsupported error; the host posts it to the loop.
 	virtual void Fetch(NetworkRequest request, NetworkCallback done) {
 		(void)request;
 		if (done) {

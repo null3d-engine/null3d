@@ -101,8 +101,8 @@ public:
 		return worker_calls_completed_.load(std::memory_order_relaxed);
 	}
 	bool engine_active() const { return engine_active_.load(std::memory_order_acquire); }
-	// The stable scene canvas token of the current script context. The first context uses 1 and a
-	// restarted context takes the next value.
+	// The stable scene canvas token of the current script context. The first context uses 1; a
+	// restarted script context will take the next value.
 	uint32_t scene_canvas_token() const { return scene_canvas_token_; }
 
 	// The active host for callback entries.
@@ -145,6 +145,9 @@ public:
 		EventLoop& loop, JSContextRef context, size_t argc, const JSValueRef argv[],
 		JSValueRef* exception);
 	JSValueRef InputUnsubscribeHook(EventLoop& loop, JSObjectRef function, JSContextRef context);
+
+	// Updates lifecycle hidden state from a platform callback before its posted task runs.
+	void ApplyLifecycleHidden(LifecycleEvent event);
 
 	// Posts a frame request to the platform frame clock.
 	void RequestPlatformFrame();
@@ -203,13 +206,15 @@ private:
 	struct PointerLockWaiter {
 		JSObjectRef resolve = nullptr;
 		JSObjectRef reject = nullptr;
+		std::atomic<bool> settled{false};
+		uint64_t id = 0;
 	};
 	JSValueRef MakeViewInfoValue(
 		JSContextRef context, const ViewInfo& info, JSValueRef* exception);
 	JSValueRef MakeInputEventValue(
 		JSContextRef context, const InputEvent& event, JSValueRef* exception);
-	JSValueRef MakeGamepadValue(
-		JSContextRef context, const GamepadReading& pad, JSValueRef* exception);
+	bool EnsureGamepadCache(JSContextRef context, JSValueRef* exception);
+	void ClearGamepadCache();
 	void DrainInput(const std::weak_ptr<EventLoop>& weak_loop,
 		const std::shared_ptr<std::atomic<bool>>& pending);
 	void DeliverInputEvent(EventLoop& loop, const InputEvent& event);
@@ -218,6 +223,7 @@ private:
 	void FinishPointerLock(
 		EventLoop& loop, const std::shared_ptr<PointerLockWaiter>& waiter, bool locked,
 		bool ok, const std::string& error);
+	void ClearPointerLockWaiters();
 	bool ValidateSceneToken(
 		JSContextRef context, size_t argc, const JSValueRef argv[], size_t index, bool optional,
 		JSValueRef* exception);
@@ -269,6 +275,17 @@ private:
 	std::map<JSObjectRef, uint32_t> gamepad_unsubscribe_ids_;
 	uint32_t next_observer_id_ = 1;
 	std::atomic<bool> pointer_locked_{false};
+	std::map<uint64_t, std::shared_ptr<PointerLockWaiter>> pointer_lock_waiters_;
+	uint64_t next_pointer_lock_id_ = 1;
+	std::vector<GamepadReading> gamepad_readings_;
+	JSObjectRef gamepads_cache_ = nullptr;
+	JSObjectRef gamepad_objects_[4] = {};
+	JSObjectRef gamepad_buttons_[4] = {};
+	JSObjectRef gamepad_axes_[4] = {};
+	JSStringRef gamepad_slot_key_ = nullptr;
+	JSStringRef gamepad_connected_key_ = nullptr;
+	JSStringRef gamepad_buttons_key_ = nullptr;
+	JSStringRef gamepad_axes_key_ = nullptr;
 	uint32_t scene_canvas_token_ = 1;
 	std::atomic<bool> lifecycle_hidden_{false};
 };

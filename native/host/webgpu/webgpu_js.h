@@ -18,6 +18,6 @@ class Bridge;
 // thread owns every call; async completions are posted back to the loop.
 bool InstallWebGpuHooks(
 	EventLoop& loop, JSObjectRef controls, std::shared_ptr<webgpu::Bridge> bridge,
-	uint32_t scene_canvas_token, JSValueRef* exception);
+	JSValueRef* exception);
 
 } // namespace null3d::host

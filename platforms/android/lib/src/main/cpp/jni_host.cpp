@@ -125,7 +125,8 @@ bool SameInput(const null3d::host::InputEvent& first, const null3d::host::InputE
 		first.wheel_x == second.wheel_x && first.wheel_y == second.wheel_y &&
 		first.gamepad_slot == second.gamepad_slot &&
 		first.gamepad_button == second.gamepad_button &&
-		first.gamepad_axis == second.gamepad_axis;
+		first.gamepad_axis == second.gamepad_axis &&
+		first.gamepad_release == second.gamepad_release;
 }
 
 null3d::host::InputEvent TestInput(

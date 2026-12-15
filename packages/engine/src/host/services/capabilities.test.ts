@@ -9,6 +9,7 @@ import { createNativeDebugService } from './debug.native.ts';
 import { createWebDebugService } from './debug.ts';
 import { createNativeMediaService } from './media.native.ts';
 import { createWebMediaService } from './media.ts';
+import { adoptSceneCanvas } from './scene-canvas.native.ts';
 import { createNativeStorageService } from './storage.native.ts';
 import { createWebStorageService } from './storage.ts';
 import { createNativeStreamsService } from './streams.native.ts';
@@ -283,6 +284,53 @@ describe('host service wiring', () => {
 		expect(extra.hostToken).not.toBe(1000);
 		expect(extra.hostToken).toBeGreaterThan(1);
 		expect(() => native.view.info(extra)).toThrow(/scene canvas/);
+	});
+
+	test('adopts the engine scene canvas with the host token in either creation order', () => {
+		const createRaw = () => ({
+			resize() {},
+			configure() {},
+			unconfigure() {},
+			getCurrentTexture: () => null,
+		});
+		GLOBALS.__null3dHost = {
+			sceneCanvasToken: () => 5_000_001,
+			createCanvasContext: createRaw,
+			log: () => {},
+		} as unknown as NativeHostHooks;
+		const native = createNativeHost();
+		const extraBefore = native.createCanvas();
+		const scene = native.createCanvas();
+		adoptSceneCanvas(scene);
+		adoptSceneCanvas(scene);
+		expect(scene.hostToken).toBe(5_000_001);
+		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
+		expect(native.input.pointerLocked(scene)).toBe(false);
+		expect(() => native.view.info(extraBefore)).toThrow(/scene canvas/);
+		expect(() => native.input.observeScene(extraBefore, () => {})).toThrow(/scene canvas/);
+		expect(extraBefore.getContext('webgpu')).not.toBe(scene.getContext('webgpu'));
+		expect(extraBefore.hostToken).not.toBe(5_000_001);
+	});
+
+	test('adopts a scene canvas created before an extra canvas', () => {
+		GLOBALS.__null3dHost = {
+			sceneCanvasToken: () => 5_000_002,
+			createCanvasContext: () => ({
+				resize() {},
+				configure() {},
+				unconfigure() {},
+				getCurrentTexture: () => null,
+			}),
+			log: () => {},
+		} as unknown as NativeHostHooks;
+		const native = createNativeHost();
+		const scene = native.createCanvas();
+		adoptSceneCanvas(scene);
+		const extraAfter = native.createCanvas();
+		expect(scene.hostToken).toBe(5_000_002);
+		expect(native.view.info(scene)).toMatchObject({ width: 0, visible: false });
+		expect(() => native.input.pointerLocked(extraAfter)).toThrow(/scene canvas/);
+		expect(extraAfter.hostToken).not.toBe(5_000_002);
 	});
 
 	test('hides adoption and rejects duplicate or colliding scene tokens', () => {

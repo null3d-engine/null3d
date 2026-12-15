@@ -862,9 +862,30 @@ int main(int argc, char** argv) {
 	}
 	platform.SetFrameCallback(nullptr);
 
-	null3d::host::Host host(platform);
+	null3d::host::InputEvent pre_start_input;
+	pre_start_input.type = null3d::host::InputEventType::KeyDown;
+	pre_start_input.key = "KeyPreStart";
+	platform.PushInput(pre_start_input);
+	platform.SetLifecycleOnListen(null3d::host::LifecycleEvent::Hidden);
+	auto host_holder = std::make_unique<null3d::host::Host>(platform);
+	null3d::host::Host& host = *host_holder;
 	if (!host.Initialize(&error)) {
 		std::fprintf(stderr, "host init failed: %s\n", error.c_str());
+		return 1;
+	}
+	if (!host.RunScript(
+			"if (__null3dHost.lifecycle.hidden() !== true) "
+			"throw new Error('the setup-time hidden event did not update hidden');",
+			"prestart-lifecycle-check.js", &error)) {
+		std::fprintf(stderr, "pre-start lifecycle check failed: %s\n", error.c_str());
+		return 1;
+	}
+	platform.EmitLifecycle(null3d::host::LifecycleEvent::Shown);
+	if (!host.RunScript(
+			"if (__null3dHost.lifecycle.hidden() !== false) "
+			"throw new Error('the immediate shown event did not update hidden');",
+			"immediate-lifecycle-check.js", &error)) {
+		std::fprintf(stderr, "immediate lifecycle check failed: %s\n", error.c_str());
 		return 1;
 	}
 	host.Report("host-report", 11);
@@ -1660,6 +1681,48 @@ if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts
 			std::fprintf(stderr, "input queue dropped a release while a non-release was queued\n");
 			return 1;
 		}
+
+		null3d::host::InputQueue duplicate_releases;
+		for (int index = 0; index < 1024; index++) {
+			null3d::host::InputEvent up_event;
+			up_event.type = Type::PointerUp;
+			up_event.pointer_id = 9;
+			duplicate_releases.Push(up_event);
+		}
+		null3d::host::InputEvent newest_up;
+		newest_up.type = Type::PointerUp;
+		newest_up.pointer_id = 9;
+		duplicate_releases.Push(newest_up);
+		auto duplicate_stats = duplicate_releases.stats();
+		if (duplicate_stats.dropped_discrete != 1024 || duplicate_stats.queued != 1) {
+			std::fprintf(stderr, "input queue did not coalesce duplicate releases on overflow\n");
+			return 1;
+		}
+		if (!duplicate_releases.Poll(&polled) || polled.sequence != 1025 ||
+			polled.type != Type::PointerUp || duplicate_releases.Poll(&polled)) {
+			std::fprintf(stderr, "input queue kept an old duplicate release\n");
+			return 1;
+		}
+
+		null3d::host::InputQueue axis_queue;
+		null3d::host::InputEvent axis;
+		axis.type = Type::GamepadAxis;
+		axis.gamepad_slot = 1;
+		axis.gamepad_button = 2;
+		axis.gamepad_axis = 0.5f;
+		axis_queue.Push(axis);
+		null3d::host::InputEvent axis_release = axis;
+		axis_release.gamepad_release = true;
+		axis_release.gamepad_axis = 0.0f;
+		axis_queue.Push(axis_release);
+		if (!axis_queue.Poll(&polled) || polled.sequence != 1 || polled.gamepad_axis != 0.5f) {
+			std::fprintf(stderr, "gamepad axis release coalesced with a value\n");
+			return 1;
+		}
+		if (!axis_queue.Poll(&polled) || polled.sequence != 2 || !polled.gamepad_release) {
+			std::fprintf(stderr, "gamepad axis release left the queue out of order\n");
+			return 1;
+		}
 	}
 
 	{
@@ -1678,6 +1741,8 @@ if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts
 if (!inputHooks.input || typeof inputHooks.input !== 'object')
   throw new Error('input hooks are missing');
 const pads = inputHooks.input.gamepads();
+if (pads !== inputHooks.input.gamepads())
+  throw new Error('gamepads() did not reuse its snapshot array');
 if (!Array.isArray(pads) || pads.length !== 4)
   throw new Error('gamepads did not return four slots');
 if (!pads[0].connected || pads[0].buttons.length !== 17 || pads[0].axes.length !== 4 ||
@@ -1699,15 +1764,28 @@ if (__lockEvents.length !== 1 || __lockEvents[0] !== false)
   throw new Error('pointer lock observer lacks the immediate false state');
 if (inputHooks.input.pointerLocked(1) !== false)
   throw new Error('pointerLocked starts true');
-let rejected = false;
-try { inputHooks.input.observeScene(2, () => {}); } catch { rejected = true; }
-if (!rejected) throw new Error('input accepted a non-scene canvas token');
-rejected = false;
-try { inputHooks.input.requestPointerLock(2, undefined, () => {}, () => {}); } catch { rejected = true; }
-if (!rejected) throw new Error('pointer lock accepted a non-scene canvas token');
-rejected = false;
-try { inputHooks.view.info(2); } catch { rejected = true; }
-if (!rejected) throw new Error('view.info accepted a non-scene canvas token');
+const rejects = (call) => {
+  try { call(); } catch { return true; }
+  return false;
+};
+if (!rejects(() => inputHooks.input.observeScene(2, () => {})))
+  throw new Error('observeScene accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.input.requestPointerLock(2, undefined, () => {}, () => {})))
+  throw new Error('requestPointerLock accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.input.exitPointerLock(2)))
+  throw new Error('exitPointerLock accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.input.pointerLocked(2)))
+  throw new Error('pointerLocked accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.input.observePointerLock(2, () => {})))
+  throw new Error('observePointerLock accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.input.observeGamepads(2, () => {})))
+  throw new Error('observeGamepads accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.view.info(2)))
+  throw new Error('view.info accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.view.viewToken(2)))
+  throw new Error('view.viewToken accepted a non-scene canvas token');
+if (!rejects(() => inputHooks.view.observe(2, () => {})))
+  throw new Error('view.observe accepted a non-scene canvas token');
 )JS",
 				"input-hooks-setup.js", &error)) {
 			std::fprintf(stderr, "input hook setup script failed: %s\n", error.c_str());
@@ -1781,7 +1859,7 @@ __null3dHost.input.requestPointerLock(
   undefined,
   () => { globalThis.__lockResolved = true; },
   (reason) => {
-    if (!(reason instanceof Error) || !String(reason.message).includes('pointer lock is not supported'))
+    if (typeof reason !== 'string' || !reason.includes('pointer lock is not supported'))
       globalThis.__lockRejected = 'wrong reason: ' + String(reason);
     else globalThis.__lockRejected = true;
   },
@@ -1874,10 +1952,69 @@ __null3dHost.input.requestPointerLock(
 		}
 	}
 
+	{
+		if (!host.RunScript(
+				R"JS(globalThis.__obsLog = [];
+globalThis.__obsCount = 0;
+globalThis.__obsOff = __null3dHost.view.observe(1, (event) => {
+  __obsLog.push('first:' + event.serial);
+  if (++__obsCount === 2) __obsOff();
+});
+globalThis.__obsOther = __null3dHost.view.observe(1, (event) => {
+  __obsLog.push('second:' + event.serial);
+});
+globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('observer boom'); });
+)JS",
+				"observer-robustness-setup.js", &error)) {
+			std::fprintf(stderr, "observer robustness setup failed: %s\n", error.c_str());
+			return 1;
+		}
+		null3d::host::ViewInfo change;
+		change.serial = 10;
+		change.view_token = 6;
+		change.width = 700;
+		change.height = 300;
+		change.pixel_ratio = 2;
+		change.visible = true;
+		change.focused = true;
+		platform.SetViewInfo(change);
+		if (!WaitForScript(
+				host,
+				"if (globalThis.__obsLog.length < 4) throw new Error('pending');\n"
+				"if (!__obsLog.includes('first:10') || !__obsLog.includes('second:10')) "
+				"throw new Error('multiple observers missed an update: ' + JSON.stringify(__obsLog));",
+				2000, &error)) {
+			std::fprintf(stderr, "multiple observer test failed: %s\n", error.c_str());
+			return 1;
+		}
+		change.serial = 11;
+		change.width = 710;
+		platform.SetViewInfo(change);
+		if (!WaitForScript(
+				host,
+				"if (!globalThis.__obsLog.includes('second:11')) throw new Error('pending');\n"
+				"if (globalThis.__obsLog.includes('first:11')) "
+				"throw new Error('observer ran after unsubscribing inside its callback');",
+				2000, &error)) {
+			std::fprintf(stderr, "unsubscribe inside callback test failed: %s\n", error.c_str());
+			return 1;
+		}
+	}
+	if (!host.RunScript(
+			"__null3dHost.view.observe(1, () => {});"
+			"__null3dHost.lifecycle.observe(() => {});"
+			"__null3dHost.input.observeScene(1, () => {});"
+			"__null3dHost.input.observePointerLock(1, () => {});"
+			"__null3dHost.input.observeGamepads(1, () => {});",
+			"destruction-observers.js", &error)) {
+		std::fprintf(stderr, "destruction observer setup failed: %s\n", error.c_str());
+		return 1;
+	}
 	std::printf(
 		"host ok: %zu core calls, %zu memory wraps, %u peak job workers, "
 		"%u worker threads started and stopped, %u yields, %u worker calls\n",
 		host.glue_function_count(), host.memory_wrap_count(), host.peak_job_workers(),
 		host.worker_threads_started(), host.worker_yields(), host.worker_calls_completed());
+	host_holder.reset();
 	return 0;
 }
