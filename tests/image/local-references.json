@@ -53,18 +53,6 @@
 		"date": "2026-12-13",
 		"reason": "The layered clouds' light and far deck changed by design; drawn locally with the repository's SwiftShader environment."
 	},
-	"chromium-swiftshader/compat/clouds-layers-sea.png": {
-		"test": "clouds-layers-sea",
-		"tier": "compat",
-		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on macOS while CI's own drawing waits"
-	},
-	"chromium-swiftshader/compat/clouds-layers.png": {
-		"test": "clouds-layers",
-		"tier": "compat",
-		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on macOS while CI's own drawing waits"
-	},
 	"chromium-swiftshader/compat/cluster-shadows.png": {
 		"test": "cluster-shadows",
 		"tier": "compat",
@@ -106,12 +94,6 @@
 		"tier": "compat",
 		"date": "2026-11-17",
 		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
-	},
-	"chromium-swiftshader/compat/demo-sea-of-cloud.png": {
-		"test": "demo-sea-of-cloud",
-		"tier": "compat",
-		"date": "2026-12-14",
-		"reason": "the gentler tower clock's software drawing, taken on macOS while CI's own drawing waits"
 	},
 	"chromium-swiftshader/compat/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -305,18 +287,6 @@
 		"date": "2026-12-13",
 		"reason": "The layered clouds' light and far deck changed by design; drawn locally with the repository's SwiftShader environment."
 	},
-	"chromium-swiftshader/webgl2/clouds-layers-sea.png": {
-		"test": "clouds-layers-sea",
-		"tier": "webgl2",
-		"date": "2026-12-14",
-		"reason": "the gentler tower clock's software drawing, taken on macOS while CI's own drawing waits"
-	},
-	"chromium-swiftshader/webgl2/clouds-layers.png": {
-		"test": "clouds-layers",
-		"tier": "webgl2",
-		"date": "2026-12-14",
-		"reason": "the new cloud march's software drawing, taken on macOS while CI's own drawing waits"
-	},
 	"chromium-swiftshader/webgl2/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
 		"tier": "webgl2",
@@ -334,12 +304,6 @@
 		"tier": "webgl2",
 		"date": "2026-11-17",
 		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
-	},
-	"chromium-swiftshader/webgl2/demo-sea-of-cloud.png": {
-		"test": "demo-sea-of-cloud",
-		"tier": "webgl2",
-		"date": "2026-12-14",
-		"reason": "the gentler tower clock's software drawing, taken on macOS while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgl2/demo-shared-textures.png": {
 		"test": "demo-shared-textures",
@@ -556,12 +520,6 @@
 		"tier": "webgpu",
 		"date": "2026-12-13",
 		"reason": "The layered clouds' light and far deck changed by design; drawn locally with the repository's SwiftShader environment."
-	},
-	"chromium-swiftshader/webgpu/clouds-layers-sea.png": {
-		"test": "clouds-layers-sea",
-		"tier": "webgpu",
-		"date": "2026-12-14",
-		"reason": "the gentler tower clock's software drawing, taken on macOS while CI's own drawing waits"
 	},
 	"chromium-swiftshader/webgpu/clouds-layers.png": {
 		"test": "clouds-layers",
