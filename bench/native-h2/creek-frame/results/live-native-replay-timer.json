@@ -259,6 +259,22 @@
 			"meanPastThreshold": 0.441,
 			"tilesPastLimits": 0,
 			"passed": true
+		},
+		"path": "bench/native-h2/creek-frame/results/live-native-replay-timer-low.png",
+		"colors": 80928,
+		"referenceDiff": "bench/native-h2/creek-frame/results/live-native-replay-timer-vs-reference-diff.png",
+		"acceptedPicture": "bench/native-h2/creek-frame/results/live-emulator-low.png",
+		"acceptedPngSha256": "99170865bc7e45111e5d3a0172dc7125e31a597b6e604a5f63ca6e3aeffe289d",
+		"vsAccepted": {
+			"mean": 0.0002,
+			"max": 11,
+			"differShare": 0.0001929,
+			"over1Share": 3.858e-5,
+			"over4Share": 3.86e-6,
+			"differingPixels": 100,
+			"judgePassed": true,
+			"diff": "bench/native-h2/creek-frame/results/live-native-replay-timer-vs-accepted-diff.png",
+			"note": "The RGBA hashes differ because 100 pixels differ slightly (max 11 levels, mean 0.000156 of 255), not because of PNG metadata; both pictures pass the judge against the Chrome reference."
 		}
 	}
 }

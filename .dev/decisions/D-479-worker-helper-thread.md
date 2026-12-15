@@ -165,7 +165,11 @@ fps), GPU median 6.423 ms over 54 samples, CPU median 2.722 ms and replay median
 macOS headless host measured 515 frames in 10.001 s (51.502 fps), GPU median 5.112 ms over 47
 samples, CPU median 1.261 ms and replay median 0.857 ms. The capture at the same commit passed the
 judge against the Chrome reference with 0.001% of pixels past the threshold, mean 0.441, max 62 and
-no tile past its limits. The steady logs and structured results are
+no tile past its limits. Its PNG hash `d00daf1f…` differs from the earlier accepted `99170865…`
+because 100 pixels differ slightly (max 11 levels, mean 0.000156 of 255; RGBA hash
+`3c587d2d…`), not because of capture metadata. The picture and diff are
+`live-native-replay-timer-low.png`, `live-native-replay-timer-vs-reference-diff.png` and
+`live-native-replay-timer-vs-accepted-diff.png`. The steady logs and structured results are
 `bench/native-h2/creek-frame/results/live-native-replay-timer.json`,
 `live-native-replay-timer-emulator-steady-log.txt`, `live-native-replay-timer-mac-steady-log.txt`
 and `live-native-replay-timer-capture-log.txt`.
