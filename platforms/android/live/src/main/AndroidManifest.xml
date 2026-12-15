@@ -22,5 +22,10 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true">
         </activity>
+        <activity
+            android:name=".LabelBenchmarkActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="true">
+        </activity>
     </application>
 </manifest>
