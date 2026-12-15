@@ -23,11 +23,18 @@ function chunkBuffer(chunk: Chunk): ArrayBuffer {
 	throw new TypeError('a writable sink chunk must be bytes or text.');
 }
 
-/** True when this context offers decompression. */
-export function decompressionAvailable(): boolean {
-	return (
-		typeof (globalThis as { DecompressionStream?: unknown }).DecompressionStream === 'function'
-	);
+/** True when this context offers decompression, or a named format when given. */
+export function decompressionAvailable(format?: string): boolean {
+	const Constructor = (globalThis as { DecompressionStream?: new (format: string) => unknown })
+		.DecompressionStream;
+	if (typeof Constructor !== 'function') return false;
+	if (format === undefined) return true;
+	try {
+		new Constructor(format);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 /** True when this context offers compression. */
@@ -69,18 +76,26 @@ export async function decompress(
 	bytes: Uint8Array,
 	limit?: DecompressLimit,
 ): Promise<DecompressResult> {
+	if (!decompressionAvailable())
+		throw new Error(`null3D: this context has no DecompressionStream.`);
 	const Constructor = (
 		globalThis as {
-			DecompressionStream?: new (format: string) => TransformStream<Uint8Array, Uint8Array>;
+			DecompressionStream: new (format: string) => TransformStream<Uint8Array, Uint8Array>;
 		}
 	).DecompressionStream;
-	if (typeof Constructor !== 'function')
-		throw new Error('null3D: this context has no DecompressionStream.');
-	const stream = new globalThis.Blob([bytes as unknown as string])
-		.stream()
-		.pipeThrough(new Constructor(format));
+	let stream: ReadableStream<Uint8Array>;
+	try {
+		stream = new globalThis.Blob([bytes as unknown as string])
+			.stream()
+			.pipeThrough(new Constructor(format));
+	} catch {
+		throw new Error(`null3D: this context cannot decompress ${format}.`);
+	}
 	const reader = stream.getReader();
 	const parts: Uint8Array[] = [];
+	const limitOf = typeof limit?.limit === 'function' ? limit.limit : undefined;
+	const headBytes = limit?.headBytes ?? 16;
+	let measured = limitOf === undefined;
 	let total = 0;
 	let most = typeof limit?.limit === 'number' ? limit.limit : Number.POSITIVE_INFINITY;
 	try {
@@ -89,9 +104,9 @@ export async function decompress(
 			if (done) break;
 			parts.push(value);
 			total += value.length;
-			if (limit !== undefined && typeof limit.limit === 'function') {
-				const headBytes = limit.headBytes ?? 16;
-				if (total >= headBytes) most = limit.limit(joined(parts, headBytes));
+			if (!measured && limitOf !== undefined && total >= headBytes) {
+				most = limitOf(joined(parts, headBytes));
+				measured = true;
 			}
 			if (total > most) {
 				await reader.cancel();

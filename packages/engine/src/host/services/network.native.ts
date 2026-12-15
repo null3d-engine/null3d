@@ -1,8 +1,15 @@
-// The network host service, native side. It validates A2's GET/HEAD rules, forwards requests to
-// the native network hook group, and turns the platform result into the host's Response shape.
+// The network host service, native side. It routes app-asset addresses to readAsset and network
+// addresses to the native network hook group, validating A2's GET/HEAD rules and turning the
+// platform result into the host's Response shape.
 
-import { HostAbortController, HostHeaders, HostResponse, toArrayBuffer } from '../helpers.ts';
-import { nativeHostHooks } from '../native-hooks.ts';
+import {
+	HostAbortController,
+	HostHeaders,
+	HostResponse,
+	toArrayBuffer,
+	utf8Codec,
+} from '../helpers.ts';
+import { NATIVE_ASSET_BASE, nativeHostHooks } from '../native-hooks.ts';
 import type {
 	HostAbortControllerLike,
 	HostAbortSignalLike,
@@ -11,12 +18,50 @@ import type {
 	HostResponseBody,
 	HostResponseInit,
 	HostResponseLike,
+	NativeHostHooks,
 	NativeNetworkResponse,
 } from '../types.ts';
 import { HostURL } from '../url.ts';
 
 /** The largest buffered response body; larger responses fail and use ranged GETs instead. */
 export const MAX_NETWORK_BODY_BYTES = 64 * 1024 * 1024;
+
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+	avif: 'image/avif',
+	css: 'text/css',
+	glb: 'model/gltf-binary',
+	gltf: 'model/gltf+json',
+	html: 'text/html',
+	jpeg: 'image/jpeg',
+	jpg: 'image/jpeg',
+	js: 'text/javascript',
+	json: 'application/json',
+	ktx2: 'image/ktx2',
+	mjs: 'text/javascript',
+	png: 'image/png',
+	svg: 'image/svg+xml',
+	text: 'text/plain',
+	txt: 'text/plain',
+	wasm: 'application/wasm',
+	webp: 'image/webp',
+	wgsl: 'text/plain',
+};
+
+function contentTypeFor(path: string): string | undefined {
+	const name = path.slice(path.lastIndexOf('/') + 1);
+	const dot = name.lastIndexOf('.');
+	if (dot < 0) return undefined;
+	return CONTENT_TYPES[name.slice(dot + 1).toLowerCase()];
+}
+
+interface AssetAddress {
+	readonly href: string;
+	readonly path: string;
+}
+
+interface ResolvedAddress extends AssetAddress {
+	readonly asset: boolean;
+}
 
 function defaultAbortError(reason: unknown): unknown {
 	if (reason !== undefined && reason !== null) return reason;
@@ -37,19 +82,71 @@ function normalizeHeaders(
 	return [...new HostHeaders(headers).entries()];
 }
 
-function validateUrl(input: string | URL): string {
-	const href = String(input);
-	let parsed: HostURL;
+function baseHrefOf(hooks: NativeHostHooks | undefined): string {
+	const facts = hooks?.deviceFacts?.();
+	const href = facts && typeof facts.locationHref === 'string' ? facts.locationHref : '';
+	return href || NATIVE_ASSET_BASE;
+}
+
+function resolveUrlAddress(
+	hooks: NativeHostHooks | undefined,
+	address: string | URL,
+): ResolvedAddress {
+	const baseHref = baseHrefOf(hooks);
+	let resolved: HostURL;
 	try {
-		parsed = new HostURL(href);
+		resolved = new HostURL(String(address), baseHref);
 	} catch {
-		throw new Error(`null3D: invalid network URL: ${href}`);
+		throw new Error(`null3D: invalid network URL: ${String(address)}`);
 	}
-	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+	if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
 		throw new Error(
-			`null3D: network fetch supports only http and https URLs, not ${parsed.protocol}`,
+			`null3D: cannot read ${resolved.href} as a native app asset; network fetch supports only http and https URLs, not ${resolved.protocol}`,
 		);
-	return parsed.href;
+	const base = new HostURL(baseHref);
+	if (resolved.origin !== base.origin) return { href: resolved.href, path: '', asset: false };
+	let path = resolved.pathname.replace(/^\/+/, '');
+	try {
+		path = decodeURIComponent(path);
+	} catch {
+		// Keep the encoded path when it holds a percent sequence that is not text.
+	}
+	return { href: resolved.href, path, asset: true };
+}
+
+/** Resolves an app-asset address, refusing a network URL. */
+export function resolveAssetAddress(hooks: NativeHostHooks, address: string | URL): AssetAddress {
+	const resolved = resolveUrlAddress(hooks, address);
+	if (!resolved.asset)
+		throw new Error(
+			`null3D: readAsset and readAssetRange cannot load the network URL ${resolved.href}; use fetch for network URLs.`,
+		);
+	return { href: resolved.href, path: resolved.path };
+}
+
+function fetchAsset(
+	hooks: NativeHostHooks,
+	resolved: ResolvedAddress,
+	init: HostRequestInit | undefined,
+): HostResponseLike {
+	const { href, path } = resolved;
+	const signal = init?.signal;
+	if (signal?.aborted) throw signal.reason;
+	const method = (init?.method ?? 'GET').toUpperCase();
+	if (method !== 'GET' && method !== 'HEAD')
+		throw new Error(`null3D: fetch ${method} ${href} is not supported by the native host yet.`);
+	const asset = hooks.readAsset(path);
+	if (signal?.aborted) throw signal.reason;
+	const responseHeaders = new HostHeaders();
+	responseHeaders.set('content-length', String(asset.byteLength));
+	const type = contentTypeFor(path);
+	if (type !== undefined) responseHeaders.set('content-type', type);
+	return new HostResponse(
+		method === 'HEAD' ? null : new Uint8Array(asset),
+		{ status: 200, statusText: 'OK', headers: responseHeaders },
+		utf8Codec,
+		href,
+	);
 }
 
 /** Makes the native network service over the native network hook group. */
@@ -57,12 +154,21 @@ export function createNativeNetworkService(): HostNetwork {
 	let nextId = 1;
 	return {
 		available(): boolean {
-			return typeof nativeHostHooks()?.network?.networkFetch === 'function';
+			const hooks = nativeHostHooks();
+			return (
+				typeof hooks?.network?.networkFetch === 'function' || typeof hooks?.readAsset === 'function'
+			);
 		},
 		async fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike> {
 			const hooks = nativeHostHooks();
+			const resolved = resolveUrlAddress(hooks, input);
+			if (resolved.asset) {
+				if (hooks === undefined)
+					throw new Error('null3D: the native host hooks are not available.');
+				return fetchAsset(hooks, resolved, init);
+			}
 			const network = hooks?.network;
-			const href = validateUrl(input);
+			const href = resolved.href;
 			const method = (init?.method ?? 'GET').toUpperCase();
 			if (method !== 'GET' && method !== 'HEAD')
 				throw new Error(`null3D: fetch ${method} ${href} is not supported by the native host yet.`);
@@ -166,12 +272,12 @@ export function createNativeNetworkService(): HostNetwork {
 
 const networkService = createNativeNetworkService();
 
-/** True when the native network hook group is available. */
+/** True when the native host can serve asset or network fetches. */
 export function available(): boolean {
 	return networkService.available();
 }
 
-/** Makes a network request through the native network hooks. */
+/** Makes a request for an app asset or a network URL through the native host. */
 export function fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike> {
 	return networkService.fetch(input, init);
 }

@@ -21,8 +21,8 @@ export function createNativeStreamsService(): HostStreams {
 	};
 }
 
-/** True when the native host offers decompression. */
-export function decompressionAvailable(): boolean {
+/** True when the native host offers decompression, or a named format when given. */
+export function decompressionAvailable(_format?: string): boolean {
 	return false;
 }
 
