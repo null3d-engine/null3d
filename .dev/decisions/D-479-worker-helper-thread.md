@@ -1,17 +1,18 @@
 # D-479: Keep the helper thread for the web build's workers
 
-Status: accepted for helper-thread placement; replay-cost evidence updated with the split profile
-and macOS baseline, final verdict pending jsc-reviewer. Decided for A1. Built: the native host's
-helper-thread worker, the test-only inline mode with frame delivery, the load probe and the steady
-probe. Pending: a phone run of the load and steady frame tests. The helper thread remains the
-default, and the inline switch stays off unless a test sets it.
+Status: decided for A1 and accepted by jsc-reviewer. Accepted: helper-thread placement and the
+TypeScript recording bottleneck finding. Built: the native host's helper-thread worker, the
+test-only inline mode with frame delivery, the load probe and the steady probe. Pending: a phone
+run of the load and steady frame tests. The helper thread remains the default, and the inline
+switch stays off unless a test sets it.
 
 Summary: On the host-GPU emulator, inline Creek loading had 113 frame stalls of at least 50 ms
 against 41 with the helper thread, took 65.9 s to settle against 43.8 s, and had a longest callback
-interval of 3.21 s against 2.73 s. In both modes the slow frames spent almost all their busy time
-in the replay phase; the steady profile shows this is TypeScript draw-list recording through the
-native WebGPU bridge, not queue submit or emulator guest CPU. Keep the helper thread for the web
-build's workers.
+interval of 3.21 s against 2.73 s. In both modes the load's slow frames spent almost all their
+busy time in the replay phase. The steady profile, recorded for the helper mode only
+(`inlineWorkers: false`), shows this is TypeScript draw-list recording through the native WebGPU
+bridge, not queue submit or emulator guest CPU. Keep the helper thread for the web build's
+workers.
 
 ## Question
 
@@ -51,25 +52,31 @@ interval, fewer stalls and shorter load; inline added 72 stalls at or above 50 m
 the load.
 
 The engine's replay phase includes encoder finish and queue submit as well as command recording.
-The steady profile separates them and shows TypeScript command recording through the native WebGPU
-bridge accounts for almost all replay time, not queue submit, surface present or Android guest
-CPU. In steady 10 s windows at source commit
-`4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8`, the emulator ran 8 frames in 11.087 s (0.642 fps)
-with replay median 1621.014 ms, JS recording median 1618.554 ms, queue-submit call median
-1.802 ms, encoder finish median 0.014 ms, native queue submit 1.670 ms per call and surface present
-0.356 ms per call.
+The steady profile (helper mode, `inlineWorkers: false`) separates them and shows TypeScript
+command recording through the native WebGPU bridge accounts for almost all replay time, not queue
+submit, surface present or Android guest CPU. In measurements requested at 10 s at source commit
+`4b6f1c413b660f3a76e5f0549c61bb4b66ebe5a8`, the emulator ran 8 frames in a measured 11.087 s
+(0.642 fps) with replay median 1621.014 ms, JS recording median 1618.554 ms, queue-submit call
+median 1.802 ms, encoder finish median 0.014 ms, native queue submit 1.670 ms per call and surface
+present 0.356 ms per call.
 
-The macOS headless native host on Dawn Metal at the same commit was slower:
-3 frames in 11.443 s (0.265 fps), replay median 3630.954 ms, JS recording median 3547.843 ms,
-queue-submit call median 1.666 ms, encoder finish median 0.017 ms, and no surface present on its
-offscreen canvas. Chrome on this computer measured 59.004 fps with CPU median 0.680 ms and
-interval median 16.665 ms at the same preset, size and indirect path. All three runs use core
-SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`; the native pages load
-the Rust core library built from the same core sources. The emulator reports phone device hints,
-so it keeps texture copies under D-164 (`keepTextureCopies: true`); the macOS host and Chrome on
-the whole adapter report desktop hints and free them. The macOS host, with copies freed like
-Chrome, still spent 3547.843 ms recording, so that difference does not explain the replay cost.
-The TypeScript replay over the native bridge is therefore the bottleneck, which native Rust replay
+The macOS headless native host on Dawn Metal at the same commit, also in helper mode
+(`inlineWorkers: false`), was slower: 3 frames in a measured 11.443 s (0.265 fps), replay median
+3630.954 ms, JS recording median 3547.843 ms, queue-submit call median 1.666 ms, encoder finish
+median 0.017 ms, and no surface present on its offscreen canvas. Chrome on this computer measured
+59.004 fps with CPU median 0.680 ms and interval median 16.665 ms in a 10.002 s window at the same
+preset, size and indirect path. Recording sample counts are not one per presented frame: 9 samples
+for 8 emulator frames and 4 for 3 macOS frames. They include extra encoders beyond the presented
+frames, consistent with the GPU timer resolve encoder that `engine.measure` adds.
+`onSubmittedWorkDone` is promise latency including main-thread busy time, not only queue wait.
+
+All three runs use core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`; the native pages load the Rust
+core library built from the same core sources. The emulator reports phone device hints, so it
+keeps texture copies under D-164 (`keepTextureCopies: true`); the macOS host and Chrome on the
+whole adapter report desktop hints and free them. The macOS host, with copies freed like Chrome,
+still spent 3547.843 ms recording, so that difference does not explain the replay cost. The
+TypeScript replay over the native bridge is therefore the bottleneck, which native Rust replay
 addresses under D-02; emulator numbers are not phone speeds.
 
 How the data was produced: the arm64 live app at source commit
@@ -108,6 +115,7 @@ app's `inline_workers` extra.
 The native host keeps its helper-thread worker and default behavior. `native/host/worker.cpp` and
 `native/host/event_loop.cpp` hold the test-only inline path with frame delivery, and the live app
 keeps the `load_probe`, `inline_workers` and `steady_probe` extras for the measurements, and the
-native host has test-only replay-profile hooks and a `--live` headless macOS runner. The Creek note
-records the test statements, results and evidence. Shipped defaults, the web build and its sizes do
-not change. A phone run of the same tests remains open.
+native host has test-only replay-profile hooks and a `--live` headless macOS runner. No automated
+test covers the profile hooks or the `--live` path; the recorded steady logs are their evidence.
+The Creek note records the test statements, results and evidence. Shipped defaults, the web build
+and its sizes do not change. A phone run of the same tests remains open.
