@@ -165,6 +165,9 @@ public:
 	void DeliverUiMessage(const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();
 	void ClearPendingUiMessages();
+	void DeliverLabelBinding(const LabelBindCommand& command);
+	void FlushPendingLabelBindings();
+	void ClearPendingLabelBindings();
 	void NotifyUiMessageObservers(const std::string& name, const std::string& json);
 	void NotifyLabelBindingObservers(const LabelBindCommand& command);
 	void RecordUiMessageError(uint64_t count = 1);
@@ -312,6 +315,8 @@ private:
 	std::map<uint32_t, ObserverEntry> label_binding_observers_;
 	std::deque<std::pair<std::string, std::string>> pending_ui_messages_;
 	bool ui_message_flush_scheduled_ = false;
+	std::deque<LabelBindCommand> pending_label_bindings_;
+	bool label_binding_flush_scheduled_ = false;
 	std::map<JSObjectRef, uint32_t> view_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> lifecycle_unsubscribe_ids_;
 	std::map<JSObjectRef, uint32_t> input_unsubscribe_ids_;

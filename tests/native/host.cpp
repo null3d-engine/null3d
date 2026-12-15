@@ -2213,6 +2213,17 @@ globalThis.__obsThrow = __null3dHost.view.observe(1, () => { throw new Error('ob
 		counters.label_stale_dropped = 2;
 		platform.SetUiCounters(counters);
 		platform.EmitUiMessage("zero", "{\"pre\":true}");
+		null3d::host::LabelBindCommand earlyA;
+		earlyA.view_token = 1;
+		earlyA.handle = 1;
+		earlyA.binding_epoch = 1;
+		earlyA.op = null3d::host::LabelBindCommand::Op::Bind;
+		earlyA.id = "earlyA";
+		platform.EmitLabelBind(earlyA);
+		null3d::host::LabelBindCommand earlyB = earlyA;
+		earlyB.handle = 2;
+		earlyB.id = "earlyB";
+		platform.EmitLabelBind(earlyB);
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
 		if (!host.RunScript(
 				R"JS(globalThis.__uiMessages = [];
@@ -2262,9 +2273,13 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 				host,
 				"if (globalThis.__uiMessages.length !== 1) throw new Error('pre-observer message pending');\n"
 				"if (__uiMessages[0][0] !== 'zero' || __uiMessages[0][1] !== '{\"pre\":true}') "
-				"throw new Error('pre-observer message differs: ' + JSON.stringify(__uiMessages));",
+				"throw new Error('pre-observer message differs: ' + JSON.stringify(__uiMessages));\n"
+				"if (globalThis.__uiBinds.length !== 2) throw new Error('pre-observer binds pending');\n"
+				"if (__uiBinds[0].id !== 'earlyA' || __uiBinds[1].id !== 'earlyB' || "
+				"__uiBinds[0].viewToken !== 1 || __uiBinds[1].handle !== 2) "
+				"throw new Error('pre-observer binds differ: ' + JSON.stringify(__uiBinds));",
 				2000, &error)) {
-			std::fprintf(stderr, "UI pre-observer message failed: %s\n", error.c_str());
+			std::fprintf(stderr, "UI pre-observer delivery failed: %s\n", error.c_str());
 			return 1;
 		}
 		const auto posted_messages = platform.PostedUiMessages();
@@ -2306,8 +2321,8 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 		platform.EmitLabelBind(bind);
 		if (!WaitForScript(
 				host,
-				"if (globalThis.__uiBinds.length !== 1) throw new Error('pending');\n"
-				"const change = __uiBinds[0];\n"
+				"if (globalThis.__uiBinds.length !== 3) throw new Error('pending');\n"
+				"const change = __uiBinds[2];\n"
 				"if (change.viewToken !== 3 || change.handle !== 5 || change.bindingEpoch !== 2 || "
 				"change.op !== 'bind' || change.id !== 'score') "
 				"throw new Error('label binding event differs: ' + JSON.stringify(change));\n"
@@ -2326,7 +2341,7 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 		platform.EmitLabelBind(unbind);
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
 		if (!host.RunScript(
-				"if (globalThis.__uiBinds.length !== 1) throw new Error('label binding after unsubscribe');",
+				"if (globalThis.__uiBinds.length !== 3) throw new Error('label binding after unsubscribe');",
 				"ui-unsubscribe-check.js", &error)) {
 			std::fprintf(stderr, "UI unsubscribe check failed: %s\n", error.c_str());
 			return 1;
@@ -2335,6 +2350,13 @@ if (stats.labelSnapshotsStale !== 2) throw new Error('labelSnapshotsStale differ
 	{
 		const null3d::host::ViewInfo saved_view = platform.View();
 		platform.EmitUiMessage("stale", "{\"stale\":true}");
+		null3d::host::LabelBindCommand staleBind;
+		staleBind.view_token = saved_view.view_token;
+		staleBind.handle = 9;
+		staleBind.binding_epoch = 4;
+		staleBind.op = null3d::host::LabelBindCommand::Op::Bind;
+		staleBind.id = "staleLabel";
+		platform.EmitLabelBind(staleBind);
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));
 		null3d::host::ViewInfo detached = saved_view;
 		detached.serial = saved_view.serial + 1;
@@ -2371,8 +2393,12 @@ if (hooks.view.info(2).viewToken !== 6)
   throw new Error('the new scene token did not read the current view');
 if (hooks.ui.stats().messageDroppedPreStart !== 2)
   throw new Error('detached view did not drop both queued messages: ' + hooks.ui.stats().messageDroppedPreStart);
+if (hooks.ui.stats().labelBindingsEarlyDropped !== 2)
+  throw new Error('detached view did not drop its early label binds: ' + hooks.ui.stats().labelBindingsEarlyDropped);
 globalThis.__restartUi = [];
+globalThis.__restartBinds = [];
 hooks.ui.onMessage((name, json) => { globalThis.__restartUi.push([name, json]); });
+hooks.ui.observeLabelBindings((change) => { globalThis.__restartBinds.push(change); });
 globalThis.__restartView = [];
 hooks.view.observe(2, (event) => { globalThis.__restartView.push(event); });
 if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !== 710)
@@ -2383,7 +2409,8 @@ if (globalThis.__restartView.length !== 1 || globalThis.__restartView[0].width !
 		return 1;
 	}
 	if (!host.RunScript(
-			"if (globalThis.__restartUi.length !== 0) throw new Error('a detached view message replayed: ' + JSON.stringify(__restartUi));",
+			"if (globalThis.__restartUi.length !== 0) throw new Error('a detached view message replayed: ' + JSON.stringify(__restartUi));\n"
+			"if (globalThis.__restartBinds.length !== 0) throw new Error('a detached view label bind replayed: ' + JSON.stringify(__restartBinds));",
 			"post-restart-ui-check.js", &error)) {
 		std::fprintf(stderr, "post-restart UI check failed: %s\n", error.c_str());
 		return 1;

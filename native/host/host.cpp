@@ -230,6 +230,7 @@ Host::~Host() {
 	platform_.SetUiMessageListener({});
 	platform_.SetLabelBindListener({});
 	pending_ui_messages_.clear();
+	pending_label_bindings_.clear();
 	if (frame_hub_) {
 		platform_.SetFrameCallback(nullptr);
 		frame_hub_->Close();
@@ -425,7 +426,10 @@ JSValueRef Host::LifecycleObserveHook(
 }
 
 void Host::NotifyViewObservers(const ViewInfo& info) {
-	if (info.view_token == 0) ClearPendingUiMessages();
+	if (info.view_token == 0) {
+		ClearPendingUiMessages();
+		ClearPendingLabelBindings();
+	}
 	if (!main_loop_ || main_loop_->context() == nullptr) return;
 	JSContextRef context = main_loop_->context();
 	JSValueRef failure = nullptr;
@@ -844,6 +848,16 @@ JSValueRef Host::UiObserveLabelBindingsHook(
 	label_binding_unsubscribe_ids_[unsubscribe] = id;
 	loop.ProtectTracked(handler);
 	loop.ProtectTracked(unsubscribe);
+	if (!pending_label_bindings_.empty() && !label_binding_flush_scheduled_) {
+		label_binding_flush_scheduled_ = true;
+		std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+		if (!loop.Post([weak_loop]() {
+				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+					target->host().FlushPendingLabelBindings();
+			})) {
+			label_binding_flush_scheduled_ = false;
+		}
+	}
 	return unsubscribe;
 }
 
@@ -947,6 +961,10 @@ namespace {
 constexpr size_t kMaxPendingUiMessages = 256;
 }
 
+namespace {
+constexpr size_t kMaxPendingLabelBindings = 4096;
+}
+
 void Host::DeliverUiMessage(const std::string& name, const std::string& json) {
 	if (!main_loop_ || main_loop_->context() == nullptr) {
 		RecordMessageDroppedPreStart();
@@ -977,6 +995,52 @@ void Host::ClearPendingUiMessages() {
 	if (pending_ui_messages_.empty()) return;
 	RecordMessageDroppedPreStart(pending_ui_messages_.size());
 	pending_ui_messages_.clear();
+}
+
+void Host::DeliverLabelBinding(const LabelBindCommand& command) {
+	if (!main_loop_ || main_loop_->context() == nullptr) {
+		RecordLabelBindingEarlyDropped();
+		return;
+	}
+	if (label_binding_observers_.empty() || !pending_label_bindings_.empty()) {
+		if (pending_label_bindings_.size() >= kMaxPendingLabelBindings) {
+			if (command.op == LabelBindCommand::Op::Bind) {
+				RecordLabelBindingEarlyDropped();
+				return;
+			}
+			pending_label_bindings_.pop_front();
+			RecordLabelBindingEarlyDropped();
+		}
+		pending_label_bindings_.push_back(command);
+		if (!label_binding_observers_.empty() && !label_binding_flush_scheduled_) {
+			label_binding_flush_scheduled_ = true;
+			std::weak_ptr<EventLoop> weak_loop = main_loop_->weak_from_this();
+			if (!main_loop_->Post([weak_loop]() {
+					if (std::shared_ptr<EventLoop> target = weak_loop.lock())
+						target->host().FlushPendingLabelBindings();
+				})) {
+				label_binding_flush_scheduled_ = false;
+			}
+		}
+		return;
+	}
+	NotifyLabelBindingObservers(command);
+}
+
+void Host::FlushPendingLabelBindings() {
+	label_binding_flush_scheduled_ = false;
+	while (!pending_label_bindings_.empty() && !label_binding_observers_.empty()) {
+		LabelBindCommand command = std::move(pending_label_bindings_.front());
+		pending_label_bindings_.pop_front();
+		NotifyLabelBindingObservers(command);
+	}
+}
+
+void Host::ClearPendingLabelBindings() {
+	label_binding_flush_scheduled_ = false;
+	if (pending_label_bindings_.empty()) return;
+	RecordLabelBindingEarlyDropped(pending_label_bindings_.size());
+	pending_label_bindings_.clear();
 }
 
 void Host::NotifyUiMessageObservers(const std::string& name, const std::string& json) {
@@ -1532,7 +1596,7 @@ bool Host::StartMainLoop(std::string* error) {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->Post([weak_loop, command = std::move(command)]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
-					target->host().NotifyLabelBindingObservers(command);
+					target->host().DeliverLabelBinding(command);
 			});
 		}
 	});
@@ -1558,6 +1622,7 @@ bool Host::RestartScriptContext(std::string* error) {
 		old_loop.reset();
 		main_loop_.reset();
 		ClearPendingUiMessages();
+		ClearPendingLabelBindings();
 		webgpu_.reset();
 	}
 	platform_.OnScriptContextRestart();
@@ -1584,6 +1649,7 @@ void Host::RequestPlatformFrame() {
 
 void Host::CleanupMainJs() {
 	ClearPendingUiMessages();
+	ClearPendingLabelBindings();
 	platform_.SetViewListener({});
 	platform_.SetLifecycleListener({});
 	platform_.SetInputNotify({});
