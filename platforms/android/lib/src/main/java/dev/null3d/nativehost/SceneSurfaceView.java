@@ -26,6 +26,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class SceneSurfaceView extends SurfaceView
         implements InputManager.InputDeviceListener, View.OnCapturedPointerListener {
     private static final AtomicInteger NEXT_VIEW_TOKEN = new AtomicInteger(1);
+    /** What an Activity resume should do with the scene view after its host and surface state settle. */
+    public enum ResumeAction {
+        NONE,
+        SHOW,
+        PAUSE,
+    }
+
+    public static ResumeAction resumeAction(
+            boolean destroyed, boolean hasHost, boolean surfaceValid, boolean pausedHere) {
+        if (destroyed) return ResumeAction.NONE;
+        if (!hasHost || surfaceValid) return ResumeAction.SHOW;
+        return pausedHere ? ResumeAction.PAUSE : ResumeAction.NONE;
+    }
+
     private static final int GAMEPAD_SLOTS = 4;
     private static final int GAMEPAD_BUTTON_COUNT = 17;
     private static final int GAMEPAD_AXIS_COUNT = 4;

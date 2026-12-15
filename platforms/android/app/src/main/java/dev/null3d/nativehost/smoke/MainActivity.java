@@ -332,10 +332,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     3000);
             onMain(() -> {
                 check(!view.hasPointerCapture(), "view unexpectedly holds pointer capture");
-                view.onPointerCaptureChange(true);
-                check(!view.hasPointerCapture(), "late pointer capture grant stayed active");
-                view.onPointerCaptureChange(false);
+                view.requestFocus();
+                view.requestPointerCapture();
             });
+            Thread.sleep(500);
+            onMain(() -> check(!view.hasPointerCapture(),
+                    "an unexpected pointer capture grant stayed active"));
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
             final long viewTime = SystemClock.uptimeMillis();
             final MotionEvent viewScroll =
                     axisEvent(
