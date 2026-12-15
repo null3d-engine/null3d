@@ -478,6 +478,39 @@ Java_dev_null3d_nativehost_NativeHost_nativeSendInput(
 	host->platform.PushInput(TestInput(type, x, y, button, pointer_id, buttons, modifiers));
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSendInputEvent(
+	JNIEnv* env, jclass, jlong handle, jint type, jfloat x, jfloat y, jint pointer_id,
+	jint button, jint buttons, jint modifiers, jint pointer_kind, jboolean primary,
+	jboolean locked, jstring key_text, jboolean repeat, jfloat wheel_x, jfloat wheel_y) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr) return;
+	if (type < 1 || type > 10) {
+		ThrowIllegalArgument(env, "the input event type is not one of the control block's kinds");
+		return;
+	}
+	if (pointer_kind < 0 || pointer_kind > 2) {
+		ThrowIllegalArgument(env, "the pointer kind is not mouse, pen or touch");
+		return;
+	}
+	null3d::host::InputEvent event;
+	event.type = static_cast<null3d::host::InputEventType>(static_cast<uint32_t>(type));
+	event.x = x;
+	event.y = y;
+	event.pointer_id = static_cast<uint32_t>(pointer_id < 0 ? 0 : pointer_id);
+	event.pointer.button = static_cast<uint32_t>(button < 0 ? 0 : button);
+	event.pointer.buttons = static_cast<uint32_t>(buttons < 0 ? 0 : buttons);
+	event.pointer.modifiers = static_cast<uint32_t>(modifiers < 0 ? 0 : modifiers);
+	event.pointer.kind = static_cast<null3d::host::PointerKind>(static_cast<uint8_t>(pointer_kind));
+	event.pointer.primary = primary == JNI_TRUE;
+	event.locked = locked == JNI_TRUE;
+	event.key = FromJava(env, key_text);
+	event.key_repeat = repeat == JNI_TRUE;
+	event.wheel_x = wheel_x;
+	event.wheel_y = wheel_y;
+	host->platform.PushInput(event);
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeSelfCheck(JNIEnv* env, jclass, jlong handle) {
 	AndroidHost* host = FromHandle(handle);

@@ -15,6 +15,7 @@ import {
 	FIELD_BUTTONS,
 	FIELD_CODE,
 	FIELD_FLAGS,
+	FIELD_FRAME,
 	FIELD_ID,
 	FIELD_TYPE,
 	FIELD_X,
@@ -171,7 +172,7 @@ function ringSetup() {
 		}
 		return out;
 	};
-	return { control, records };
+	return { control, views, records };
 }
 
 function pointerEvent(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -251,6 +252,28 @@ describe('captureInput on host input services', () => {
 		]);
 		expect(canvas.captured).toEqual([5]);
 		expect(canvas.releasedCaptures).toEqual([5]);
+	});
+
+	it('tags each record with the presented frame when the event is written', () => {
+		const canvas = new FakeCanvas();
+		const { control, views, records } = ringSetup();
+		Atomics.store(views.slots, Slot.FramePresented, 40);
+		const capture = captureInput(canvas as unknown as HostCanvasLike, control);
+		capture.listen(true);
+		canvas.dispatch('pointerdown', pointerEvent({ clientX: 20, clientY: 30 }));
+		// A slow frame advances the presented frame before the next input write.
+		Atomics.store(views.slots, Slot.FramePresented, 41);
+		canvas.dispatch('pointermove', pointerEvent({ clientX: 25, clientY: 35 }));
+		canvas.dispatch('pointerup', pointerEvent({ clientX: 25, clientY: 35, buttons: 0 }));
+		capture.listen(false);
+		records();
+		const end = Atomics.load(views.slots, Slot.InputWrite);
+		expect(end).toBeGreaterThanOrEqual(3);
+		const frameAt = (index: number) =>
+			views.inputInts[(index % INPUT_RING_EVENTS) * INPUT_EVENT_INTS + FIELD_FRAME] as number;
+		expect(frameAt(end - 3)).toBe(40);
+		expect(frameAt(end - 2)).toBe(41);
+		expect(frameAt(end - 1)).toBe(41);
 	});
 
 	it('writes pointer lock changes and locked movement records', () => {

@@ -136,6 +136,41 @@ public final class NativeHost implements AutoCloseable {
         nativeSendInput(handle, type, x, y, button, pointerId, buttons, modifiers);
     }
 
+    /** Queues one scene input event from the Android view producer. */
+    public synchronized void sendInputEvent(
+            int type,
+            float x,
+            float y,
+            int pointerId,
+            int button,
+            int buttons,
+            int modifiers,
+            int pointerKind,
+            boolean primary,
+            boolean locked,
+            String key,
+            boolean repeat,
+            float wheelX,
+            float wheelY) {
+        requireOpen();
+        nativeSendInputEvent(
+                handle,
+                type,
+                x,
+                y,
+                pointerId,
+                button,
+                buttons,
+                modifiers,
+                pointerKind,
+                primary,
+                locked,
+                key == null ? "" : key,
+                repeat,
+                wheelX,
+                wheelY);
+    }
+
     /**
      * Exercises the native platform services on the device: surface handle and configuration,
      * input queue, Choreographer frame clock, helper thread, asset path checks, the image
@@ -276,6 +311,23 @@ public final class NativeHost implements AutoCloseable {
             int pointerId,
             int buttons,
             int modifiers);
+
+    private static native void nativeSendInputEvent(
+            long handle,
+            int type,
+            float x,
+            float y,
+            int pointerId,
+            int button,
+            int buttons,
+            int modifiers,
+            int pointerKind,
+            boolean primary,
+            boolean locked,
+            String key,
+            boolean repeat,
+            float wheelX,
+            float wheelY);
 
     private static native String nativeSelfCheck(long handle);
 
