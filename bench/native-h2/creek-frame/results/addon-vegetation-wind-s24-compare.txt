@@ -1,0 +1,2 @@
+mean 0.4182 of 255, max 124, pixels that differ 32.794%, by more than 1: 9.122%, 4: 2.656%, 16: 0.501%
+refused: 90 tiles past their limits, the worst at 448,224 with 1.660% of pixels and a mean of 2.59
