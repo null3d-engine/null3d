@@ -743,14 +743,17 @@ Each service is one part of the host interface:
   load, a broken file is refused with E1416, and a fresh decoder reads the file again.
 
 The add-on demos' held frames at 960 x 540 on the host-GPU emulator, against Chrome on the same Mac
-(`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`. Splats
-passes: 0.000% of pixels past the threshold, mean 0.154, no tile past its limits. Terrain and
-vegetation-wind pass the whole-picture limits (means 0.35 and 0.41, no pixel past the threshold
-beyond 0.001%) but the tile check refuses 2 and 16 tiles, all in the sky, with means of 1.01 to
-1.10 levels and no pixel past the threshold. The sky's blue channel sits up to 2 levels lower on
-the emulator, which draws through Vulkan to the Mac's Metal where Chrome draws through Metal. A
-SwiftShader pair would separate a path rounding from an engine fault, but the SwiftShader emulator's
-held frame is black, which is open.
+(`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`, with Creek's
+beside them. All four pass, and terrain, vegetation-wind and splats differ in under 0.3% of their
+pixels, with means of 0.001 levels or less; Creek's mean is 0.031.
+
+They first came out up to half a step darker, blue most, because the native host runs no probe
+worker and so never measured how the device writes the packed small float scene color. On a device
+that truncates, as an Apple GPU does and so the emulator on a Mac, the scene shaders then added
+no half step back. The native page thread now runs that probe on a short-lived device
+(`host/services/gpu-probe.native.ts`), and reports `toward-zero` on the emulator as Chrome does on
+the Mac. The probe worker's other device answer, memoryless attachments, is still not measured on
+the native host.
 - **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
   and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
   the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
