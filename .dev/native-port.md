@@ -741,6 +741,14 @@ Each service is one part of the host interface:
   the page made, as on the web. `revokeObjectURL` removes it. A blob with a part that reads later
   has no address. The Draco page test's sketch passes on the emulator with it: both Draco models
   load, a broken file is refused with E1416, and a fresh decoder reads the file again.
+- **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
+  and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
+  the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
+  HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
+  of that.
+- **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
+  draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
+  when the app resumes. The core keeps its memory.
 
 The add-on demos' held frames at 960 x 540 on the host-GPU emulator, against Chrome on the same Mac
 (`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`, with Creek's
@@ -754,14 +762,13 @@ no half step back. The native page thread now runs that probe on a short-lived d
 (`host/services/gpu-probe.native.ts`), and reports `toward-zero` on the emulator as Chrome does on
 the Mac. The probe worker's other device answer, memoryless attachments, is still not measured on
 the native host.
-- **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
-  and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
-  the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
-  HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
-  of that.
-- **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
-  draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
-  when the app resumes. The core keeps its memory.
+
+On the Galaxy S24, whose Exynos GPU also reports `toward-zero`, terrain and splats pass the same
+limits against the Mac's Chrome pictures, with means of 0.10 and 0.07 levels. Vegetation-wind has 90
+tiles past their limits, all on leaf and trunk edges, the worst at a mean of 2.59. Chrome offers the
+S24 no WebGPU, so those pictures are judged by [the rule for a phone with no reference](#a-phone-with-no-reference), which needs a Pixel 9 picture
+first. They are in the same folder, named `-s24`. The Draco page test's sketch passes on the S24 as
+on the emulator.
 
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
