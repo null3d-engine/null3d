@@ -741,6 +741,16 @@ Each service is one part of the host interface:
   the page made, as on the web. `revokeObjectURL` removes it. A blob with a part that reads later
   has no address. The Draco page test's sketch passes on the emulator with it: both Draco models
   load, a broken file is refused with E1416, and a fresh decoder reads the file again.
+
+The add-on demos' held frames at 960 x 540 on the host-GPU emulator, against Chrome on the same Mac
+(`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`. Splats
+passes: 0.000% of pixels past the threshold, mean 0.154, no tile past its limits. Terrain and
+vegetation-wind pass the whole-picture limits (means 0.35 and 0.41, no pixel past the threshold
+beyond 0.001%) but the tile check refuses 2 and 16 tiles, all in the sky, with means of 1.01 to
+1.10 levels and no pixel past the threshold. The sky's blue channel sits up to 2 levels lower on
+the emulator, which draws through Vulkan to the Mac's Metal where Chrome draws through Metal. A
+SwiftShader pair would separate a path rounding from an engine fault, but the SwiftShader emulator's
+held frame is black, which is open.
 - **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
   and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
   the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
@@ -759,7 +769,10 @@ returns a clear error until the mixer lands. Section 6 gives its build and smoke
 The shared host runs every JavaScript context on its own thread with an event loop. Scripts,
 timers, frame callbacks, image decode completions and worker messages run on that context's
 thread. JavaScriptCore drains microtasks when each script or callback returns, so Promise
-continuations advance before the next callback.
+continuations advance before the next callback. A due timer and a posted task take turns, so timers whose
+callbacks outlast their delay cannot hold back worker messages, as a browser's event loop does not
+let them. Hold mode ran into that: its timers stayed due and the level-of-detail answers never
+reached the page.
 
 The host installs its services on `globalThis.__null3dHost` beside the job controls:
 
