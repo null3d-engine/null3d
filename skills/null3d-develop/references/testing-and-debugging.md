@@ -178,6 +178,9 @@ Reaching the dev server:
 - A dev page asks for hundreds of files, and HTTPS goes over HTTP/1.1, six requests at a time. The plugin's `http2: true` option serves HTTP/2, which sends them all at once. Leave it off for Safari on an iPad, which can stall on HTTP/2 while a worker loads its modules.
 - Record the device, browser version, GPU tier and preset with every result: `engine.capabilities.tier` and `engine.mode.preset` give the last two. Record the engine version, the canvas size in CSS pixels, the pixel ratio, any CPU throttle and where the camera stood too. Without them, two numbers cannot be compared.
 - Measure one page at a time. A second tab or a preview that draws a scene shares the GPU, and lowers what each one measures.
+- Test on a real weak GPU, not only on emulation. BrowserStack's Galaxy S24 has the Exynos 2400 and its Xclipse 940 GPU, as many S24s sold outside the US do. Chrome draws there with WebGL2. Its screen runs at 30 Hz, so a frame takes at least 33 ms.
+- Android's screen recording counts a page that does not change as frozen. Its freeze counts mean nothing while a page shows a still picture.
+- Device-cloud sessions vary a lot: the same page built its scene in 30 s in one run and in 23 s in the next. Compare a change with the live page under the same conditions, two runs each at least.
 - After a core rebuild or a merge that changes the shaders, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, then start the server with `--force`. The second folder holds the compiled custom materials, and `--force` does not clear it. An entry compiled against an older frame group keeps its old binding declarations, and the page dies with E1404 at a binding, which reads like an engine fault. The page now stops at the start with E1438, which names both versions, when a worker or the page's core comes from another build.
 
 ## 5. Debugging tools
@@ -335,7 +338,7 @@ Startup:
 - An Electron app serves the build from a custom scheme with the two isolation headers, not from `file://`, and `engine.capabilities.threaded` is `true` in the packaged app (`guides/electron`).
 - With the build's files on a CDN, the CDN sends `Access-Control-Allow-Origin` on every file, and the page's policy allows `blob:` workers and the CDN (`getting-started/hosting`). The engine needs no `'unsafe-eval'`.
 - A game that plays offline caches the files of `null3d-files.json` in its own service worker: the `start` group and each feature that it uses or lists in `preload`. A preset can draw a feature that the sketch never asks for: High and Ultra, and WebGL2's Medium, draw screen-space bounce light, whose steps read `'ao'`'s and `'color_copy'`'s shaders from the first frame. WebGPU's High and Ultra also read `'occlusion'`'s for GPU occlusion culling, so cache those on those presets. A reload with the network off starts with `crossOriginIsolated` true (`guides/offline-play`).
-- A cold load on Chrome's Slow 4G profile, with the cache off, reaches `engine.firstFrame` in a time you accept, and so does `bunx @null3d/cli bench start --profile phone-20`. The loading screen stays up until then.
+- A cold load on Chrome's Slow 4G profile, with the cache off, reaches `engine.firstFrame` in a time you accept, and so does `bunx @null3d/cli bench start --profile phone-20`. The loading screen stays up until then. A content page shows its text and stills instead (`references/content-pages.md`).
 - `engine.measure(5)` reports no long tasks on the page's thread (`mainThread`) while the engine starts. A page control that you click then answers within a few milliseconds.
 - A first visit and a repeat visit are both timed, as `references/performance.md` section 11 says.
 

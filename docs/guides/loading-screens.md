@@ -28,7 +28,7 @@ Then comes warm-up: the GPU builds a pipeline for each kind of object in the sce
 
 ## The progress loader
 
-Every scene ships with a progress loader. The page starts with the loader over the canvas, and the loader stays until `engine.firstFrame` and `engine.texturesResident` resolve.
+Every scene ships with a progress loader. The page starts with the loader over the canvas, and the loader stays until `engine.firstFrame` and `engine.texturesResident` resolve. A product or marketing page is the exception. Its text and stills of the scene show from the first paint, with no loader ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
 
 The loader reports these phases, in this order:
 
@@ -414,7 +414,7 @@ loader.hide();
 
 Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
 
-The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A product page or a game that should be usable at once reveals at the first frame instead.
+The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A game that should be playable at once reveals at the first frame instead. A content page waits for `engine.settled` too, but behind stills of the scene, not a loader ([3D scenes on content pages](content-pages.md#show-the-canvas-once-the-scene-has-built)).
 
 ## The preset check
 

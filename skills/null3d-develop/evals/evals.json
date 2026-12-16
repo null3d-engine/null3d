@@ -161,7 +161,7 @@
     {
       "id": 12,
       "prompt": "Review the null3d hero scene on our marketing homepage before launch. It's decorative, it sits behind the headline, and the team says it runs at 60 fps on their laptops. The page snapshot is in evals/files/hero-page.",
-      "expected_output": "A review in order: how the frame rate was measured, the preset and governor state, the passes, rebuilds and pipelines during play, the page without JavaScript, after a failed start and after a crash, repeat visits and back navigation, the page thread during the start, and what Low leaves out. It recommends content-page rules for a decorative scene.",
+      "expected_output": "A review in order: how the frame rate was measured, the preset and governor state, the passes, rebuilds and pipelines during play, the page without JavaScript, after a failed start and after a crash, the stills that stand in until the whole scene has built and a weak device's speed check before the canvas shows, repeat visits and back navigation, the page thread during the start, and what Low leaves out. It recommends content-page rules for a decorative scene.",
       "files": [
         "evals/files/hero-page"
       ],
@@ -170,7 +170,9 @@
         "Asks for measurements on a real phone and on the WebGL2 path, at the presets that phones get",
         "Checks the page with JavaScript off, with a failed start and with the crash marker set, and checks that the headline text never hides while the scene loads",
         "Marks the canvas aria-hidden, pauses it off screen with an IntersectionObserver, and brings it to rest under reduced motion",
-        "Suggests powerPreference: 'low-power' for a decorative scene, and a load deadline counted from navigation",
+        "Suggests powerPreference: 'low-power' for a decorative scene",
+        "Flags that the canvas shows at the first frame, and recommends keeping the stills until the whole scene has built, such as at engine.settled with the sketch's stages named by ctx.engine.settleAfter",
+        "Flags that the slow-scene check runs only in the governor's lowest tier after the canvas shows, so it cannot stop a slow scene from showing, and recommends a speed check on weak devices before the canvas shows",
         "Checks rebuilds, pipelines and skippedDraws during play, and long tasks on the page's thread during the start",
         "Asks what the Low preset leaves out of the scene's own work, not only what numbers it lowers"
       ]
