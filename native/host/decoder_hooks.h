@@ -7,7 +7,7 @@ namespace null3d::host {
 class EventLoop;
 
 /**
- * Installs the native meshopt and KTX2 decoder hooks on a host controls object. The hooks take
+ * Installs the native meshopt, KTX2 and zlib hooks on a host controls object. The hooks take
  * ArrayBuffers or ArrayBufferViews and return ArrayBuffers, so callers copy bytes in and out; every
  * input buffer stays detachable. The hooks are installed in every context that runs the common
  * hooks.

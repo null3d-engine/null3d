@@ -120,7 +120,7 @@ if(DEFINED NULL3D_LABEL_TIMING AND NULL3D_LABEL_TIMING)
     target_compile_definitions(native_host PRIVATE NULL3D_LABEL_TIMING=1)
 endif()
 
-target_link_libraries(native_host PRIVATE null3d_native jsc webgpu_dawn "${NULL3D_REPLAY_LIB}" android log dl)
+target_link_libraries(native_host PRIVATE null3d_native jsc webgpu_dawn "${NULL3D_REPLAY_LIB}" android log dl z)
 
 target_link_options(native_host PRIVATE
     "-Wl,-z,max-page-size=16384"

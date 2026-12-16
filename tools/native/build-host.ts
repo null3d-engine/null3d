@@ -90,6 +90,7 @@ const command = [
 	replay.library,
 	dawn.library,
 	`-Wl,-rpath,${dirname(native.path)}`,
+	'-lz',
 	'-framework',
 	'JavaScriptCore',
 	'-framework',

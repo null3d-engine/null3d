@@ -328,6 +328,10 @@ export interface NativeHostHooks {
 	): NativeMeshoptMeshletsResult;
 	ktx2Transcode?(file: NativeBytes, options: NativeKtx2TranscodeOptions): ArrayBuffer;
 	heapBytes?(): number;
+	/** Decompresses gzip, deflate or deflate-raw bytes, keeping at most `maxBytes` plain bytes. */
+	zlibInflate?(format: string, bytes: NativeBytes, maxBytes: number): ArrayBuffer;
+	/** Compresses bytes whole as gzip, deflate or deflate-raw. */
+	zlibDeflate?(format: string, bytes: NativeBytes): ArrayBuffer;
 	broadcastOpen?(name: string, onMessage: (data: unknown) => void): number;
 	broadcastPost?(id: number, data: unknown): void;
 	broadcastClose?(id: number): void;
