@@ -32,6 +32,15 @@ function handle(message) {
 		case 'echo':
 			host.postToMain({ kind: 'echo', value: message.value });
 			break;
+		case 'blob-url': {
+			const entry = host.blobUrlRead(message.url);
+			host.postToMain({
+				kind: 'blob-url',
+				type: entry ? entry.type : null,
+				bytes: entry ? new Uint8Array(entry.bytes).join(',') : null,
+			});
+			break;
+		}
 		case 'decoder-hooks': {
 			let meshopt = null;
 			let meshoptError = '';

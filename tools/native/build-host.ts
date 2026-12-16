@@ -73,6 +73,7 @@ const command = [
 	join(ROOT, 'native/host/platform.cpp'),
 	join(ROOT, 'native/host/event_loop.cpp'),
 	join(ROOT, 'native/host/host_hooks.cpp'),
+	join(ROOT, 'native/host/blob_urls.cpp'),
 	join(ROOT, 'native/host/decoder_hooks.cpp'),
 	join(ROOT, 'native/host/image_decode.cpp'),
 	join(ROOT, 'native/host/structured_clone.cpp'),

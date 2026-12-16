@@ -14,6 +14,7 @@ import {
 } from './helpers.ts';
 import { createNativeHost } from './native.ts';
 import { nativeHostHooks } from './native-hooks.ts';
+import { createObjectUrl, revokeObjectUrl } from './services/blob.native.ts';
 import { mapHookLogs } from './source-map-hooks.ts';
 import type { Host, HostCanvasLike, HostImageSource, HostViewInfo } from './types.ts';
 import { HostURL, HostURLSearchParams } from './url.ts';
@@ -356,7 +357,18 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 		getEntries: () => [],
 	});
 
-	define('URL', HostURL);
+	// Object addresses live in the host's table, so a worker fetches one that this thread made.
+	class NativePageURL extends HostURL {
+		static createObjectURL(blob: HostBlob): string {
+			return createObjectUrl(blob);
+		}
+
+		static revokeObjectURL(url: string): void {
+			revokeObjectUrl(url);
+		}
+	}
+
+	define('URL', NativePageURL);
 	define('URLSearchParams', HostURLSearchParams);
 	const location = host.location();
 	define('location', location);

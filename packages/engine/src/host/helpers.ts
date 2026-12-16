@@ -333,6 +333,18 @@ export class HostBlob implements HostBlobLike {
 		return blob;
 	}
 
+	/** The blob's bytes at once, or undefined when a part is another kind of blob that reads later. */
+	bytesNow(): Uint8Array | undefined {
+		const bytes = new Uint8Array(this.size);
+		let offset = 0;
+		for (const chunk of this.chunks) {
+			if (!('bytes' in chunk)) return undefined;
+			bytes.set(chunk.bytes, offset);
+			offset += chunk.bytes.byteLength;
+		}
+		return bytes;
+	}
+
 	async arrayBuffer(): Promise<ArrayBuffer> {
 		const bytes = new Uint8Array(this.size);
 		let offset = 0;
