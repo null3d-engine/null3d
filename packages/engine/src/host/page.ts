@@ -457,10 +457,9 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 
 	define('WritableStream', NativeWritableStream);
 
-	interface WebAssemblyStreaming {
-		compile(bytes: BufferSource): Promise<unknown>;
-		compileStreaming?: (source: unknown) => Promise<unknown>;
-		instantiate?: (first: unknown, second?: unknown, ...rest: unknown[]) => Promise<unknown>;
+	interface NativeWebAssembly {
+		Module: new (bytes: BufferSource) => object;
+		Instance: new (module: object, imports?: unknown) => object;
 	}
 	const moduleSources = new WeakMap<object, ArrayBuffer>();
 	try {
@@ -472,77 +471,51 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 	} catch {
 		// A locked global keeps the bootstrap from recording compiled module bytes.
 	}
-	const webAssembly = target.WebAssembly as WebAssemblyStreaming | undefined;
-	if (webAssembly !== undefined && typeof webAssembly.compile === 'function') {
-		const originalCompile = webAssembly.compile.bind(webAssembly);
-		const compile = async (bytes: unknown) => {
+	const webAssembly = target.WebAssembly as NativeWebAssembly | undefined;
+	if (
+		webAssembly !== undefined &&
+		typeof webAssembly.Module === 'function' &&
+		typeof webAssembly.Instance === 'function'
+	) {
+		// JavaScriptCore settles its asynchronous compile and instantiate on its own run loop, which
+		// the native host does not drive, so those promises never settle. These calls compile and
+		// instantiate synchronously and answer in a promise, with the results of the asynchronous
+		// API. Each compile records the module's bytes, which a worker request carries in its place.
+		const { Module, Instance } = webAssembly;
+		const compileNow = (bytes: unknown): object => {
 			const copy = wasmSourceBytes(bytes);
-			const module = await originalCompile(bytes as BufferSource);
-			if (copy !== undefined && typeof module === 'object' && module !== null)
-				moduleSources.set(module as object, copy);
+			const module = new Module(bytes as BufferSource);
+			if (copy !== undefined) moduleSources.set(module, copy);
 			return module;
 		};
-		try {
-			Object.defineProperty(webAssembly, 'compile', {
-				configurable: true,
-				writable: true,
-				enumerable: true,
-				value: compile,
-			});
-		} catch {
-			// A runtime that locks its WebAssembly object keeps its own compile.
-		}
-		const original = webAssembly.compileStreaming;
-		const compileStreaming = async (source: unknown) => {
-			if (source instanceof HostResponse || source instanceof HostBlob)
-				return webAssembly.compile(await source.arrayBuffer());
-			if (typeof original === 'function') return original.call(webAssembly, source);
-			if (source instanceof ArrayBuffer) return webAssembly.compile(source);
-			if (ArrayBuffer.isView(source))
-				return webAssembly.compile(
-					new Uint8Array(source.buffer, source.byteOffset, source.byteLength).slice().buffer,
-				);
-			throw new TypeError(
-				'null3D: WebAssembly.compileStreaming source is not supported by the native host.',
-			);
+		const streamedBytes = async (pending: unknown): Promise<unknown> => {
+			const source = await pending;
+			if (source instanceof HostResponse || source instanceof HostBlob) return source.arrayBuffer();
+			if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) return source;
+			throw new TypeError('null3D: this WebAssembly source is not supported by the native host.');
 		};
-		try {
-			Object.defineProperty(webAssembly, 'compileStreaming', {
-				configurable: true,
-				writable: true,
-				enumerable: true,
-				value: compileStreaming,
-			});
-		} catch {
-			// A runtime that locks its WebAssembly object keeps its own compileStreaming.
-		}
-		if (workerContext && typeof webAssembly.instantiate === 'function') {
-			const originalInstantiate = webAssembly.instantiate.bind(webAssembly);
-			const instantiate = async (first: unknown, second?: unknown, ...rest: unknown[]) => {
-				if (first instanceof ArrayBuffer || ArrayBuffer.isView(first)) {
-					const copy = wasmSourceBytes(first);
-					const result = (await originalInstantiate(first, second, ...rest)) as {
-						readonly module?: unknown;
-						readonly instance?: unknown;
-					};
-					if (result !== null && typeof result === 'object' && 'instance' in result) {
-						if (copy !== undefined && typeof result.module === 'object' && result.module !== null)
-							moduleSources.set(result.module, copy);
-						return result.instance;
-					}
-					return result;
-				}
-				return originalInstantiate(first, second, ...rest);
-			};
+		const instantiateNow = (first: unknown, imports: unknown) => {
+			if (first instanceof Module) return new Instance(first, imports);
+			const module = compileNow(first);
+			return { module, instance: new Instance(module, imports) };
+		};
+		const calls: Record<string, (first: unknown, imports?: unknown) => Promise<unknown>> = {
+			compile: async (bytes) => compileNow(bytes),
+			compileStreaming: async (source) => compileNow(await streamedBytes(source)),
+			instantiate: async (first, imports) => instantiateNow(first, imports),
+			instantiateStreaming: async (source, imports) =>
+				instantiateNow(await streamedBytes(source), imports),
+		};
+		for (const name of Object.keys(calls)) {
 			try {
-				Object.defineProperty(webAssembly, 'instantiate', {
+				Object.defineProperty(webAssembly, name, {
 					configurable: true,
 					writable: true,
 					enumerable: true,
-					value: instantiate,
+					value: calls[name],
 				});
 			} catch {
-				// A runtime that locks its WebAssembly object keeps its own instantiate.
+				// A runtime that locks its WebAssembly object keeps its own call.
 			}
 		}
 	}

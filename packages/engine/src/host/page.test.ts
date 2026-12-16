@@ -563,24 +563,12 @@ describe('native page bootstrap', () => {
 		expect(messages).toEqual(['port-message']);
 	});
 
-	it('reads response bodies and compiles WebAssembly from them', async () => {
-		const compiled: ArrayBuffer[] = [];
-		const target: Record<string, unknown> = {
-			WebAssembly: {
-				compile: async (bytes: ArrayBuffer) => {
-					compiled.push(bytes);
-					return { compiled: true };
-				},
-			},
-		};
-		const { target: globals } = install({}, target);
+	it('reads response bodies', async () => {
+		const { target: globals } = install();
 		const ResponseClass = globals.Response as new (
 			body: unknown,
 			init?: { headers?: Record<string, string> },
-		) => {
-			body: unknown;
-			arrayBuffer(): Promise<ArrayBuffer>;
-		};
+		) => { body: unknown };
 		const response = new ResponseClass(new Uint8Array([0, 97, 115, 109]), {
 			headers: { 'content-type': 'application/wasm' },
 		});
@@ -589,27 +577,72 @@ describe('native page bootstrap', () => {
 		).getReader();
 		expect(await reader.read()).toEqual({ done: false, value: new Uint8Array([0, 97, 115, 109]) });
 		expect(await reader.read()).toEqual({ done: true });
-		const compileStreaming = (
-			target.WebAssembly as { compileStreaming(source: unknown): Promise<unknown> }
-		).compileStreaming.bind(target.WebAssembly);
-		const lookup = (target as Record<PropertyKey, unknown>)[
-			Symbol.for('null3d.wasmModuleSource')
-		] as (module: unknown) => ArrayBuffer | undefined;
-		const responseModule = await compileStreaming(response);
-		expect(responseModule).toEqual({ compiled: true });
-		expect(compiled).toHaveLength(1);
-		expect([...new Uint8Array(compiled[0] as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
-		expect([...new Uint8Array(lookup(responseModule) as ArrayBuffer)]).toEqual([0, 97, 115, 109]);
-		const direct = await (
-			target.WebAssembly as { compile(bytes: BufferSource): Promise<unknown> }
-		).compile(new Uint8Array([0, 97, 115, 109, 1]));
-		expect([...new Uint8Array(lookup(direct) as ArrayBuffer)]).toEqual([0, 97, 115, 109, 1]);
-		expect(await compileStreaming(new Uint8Array([0, 97, 115, 109, 1]))).toEqual({
-			compiled: true,
-		});
-		expect(await compileStreaming(new ArrayBuffer(2))).toEqual({ compiled: true });
-		await expect(compileStreaming('nope')).rejects.toThrow(TypeError);
 	});
+
+	for (const worker of [false, true]) {
+		it(`compiles and instantiates WebAssembly without the runtime's asynchronous calls${worker ? ' in a worker' : ''}`, async () => {
+			// A module that imports env.f, which returns an i32, and exports g, which calls it.
+			const bytes = new Uint8Array([
+				0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 127, 2, 9, 1, 3, 101, 110, 118, 1, 102, 0,
+				0, 3, 2, 1, 0, 7, 5, 1, 1, 103, 0, 1, 10, 6, 1, 4, 0, 16, 0, 11,
+			]);
+			const imports = { env: { f: () => 7 } };
+			const never = () => new Promise<never>(() => {});
+			const target: Record<string, unknown> = {
+				WebAssembly: {
+					Module: WebAssembly.Module,
+					Instance: WebAssembly.Instance,
+					compile: never,
+					compileStreaming: never,
+					instantiate: never,
+					instantiateStreaming: never,
+				},
+			};
+			const { target: globals } = install({}, target, worker);
+			const wasm = target.WebAssembly as {
+				compile(bytes: unknown): Promise<WebAssembly.Module>;
+				compileStreaming(source: unknown): Promise<WebAssembly.Module>;
+				instantiate(first: unknown, imports?: unknown): Promise<unknown>;
+				instantiateStreaming(
+					source: unknown,
+					imports?: unknown,
+				): Promise<{ module: WebAssembly.Module; instance: WebAssembly.Instance }>;
+			};
+			const ResponseClass = globals.Response as new (body: unknown) => unknown;
+			const lookup = (target as Record<PropertyKey, unknown>)[
+				Symbol.for('null3d.wasmModuleSource')
+			] as (module: unknown) => ArrayBuffer | undefined;
+			const call = (instance: unknown) =>
+				((instance as WebAssembly.Instance).exports.g as () => number)();
+
+			const streamed = await wasm.compileStreaming(new ResponseClass(bytes));
+			expect(streamed).toBeInstanceOf(WebAssembly.Module);
+			expect([...new Uint8Array(lookup(streamed) as ArrayBuffer)]).toEqual([...bytes]);
+			const direct = await wasm.compile(bytes);
+			expect([...new Uint8Array(lookup(direct) as ArrayBuffer)]).toEqual([...bytes]);
+			expect(await wasm.compileStreaming(Promise.resolve(new ResponseClass(bytes)))).toBeInstanceOf(
+				WebAssembly.Module,
+			);
+			expect(await wasm.compileStreaming(bytes.slice().buffer)).toBeInstanceOf(WebAssembly.Module);
+			await expect(wasm.compileStreaming('nope')).rejects.toThrow(TypeError);
+			await expect(wasm.compile(new Uint8Array([1, 2, 3]))).rejects.toBeInstanceOf(
+				WebAssembly.CompileError,
+			);
+
+			const made = (await wasm.instantiate(bytes, imports)) as {
+				module: WebAssembly.Module;
+				instance: WebAssembly.Instance;
+			};
+			expect(made.module).toBeInstanceOf(WebAssembly.Module);
+			expect(call(made.instance)).toBe(7);
+			const instance = await wasm.instantiate(direct, imports);
+			expect(instance).toBeInstanceOf(WebAssembly.Instance);
+			expect(call(instance)).toBe(7);
+			const fromResponse = await wasm.instantiateStreaming(new ResponseClass(bytes), imports);
+			expect(call(fromResponse.instance)).toBe(7);
+			await expect(wasm.instantiate(direct, {})).rejects.toBeInstanceOf(TypeError);
+		});
+	}
 
 	it('feeds a buffered response body to compileWasm progress and head readers', async () => {
 		const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
@@ -650,34 +683,6 @@ describe('native page bootstrap', () => {
 		} finally {
 			wasm.compileStreaming = original;
 		}
-	});
-
-	it('turns worker WebAssembly.instantiate bytes into an instance as decoder code expects', async () => {
-		const calls: unknown[][] = [];
-		const instance = { exports: { ok: true } };
-		const moduleObject = { module: true };
-		const target: Record<string, unknown> = {
-			WebAssembly: {
-				compile: async () => moduleObject,
-				instantiate: async (...args: unknown[]) => {
-					calls.push(args);
-					return { module: moduleObject, instance };
-				},
-			},
-		};
-		install({}, target, true);
-		const instantiate = (
-			target.WebAssembly as {
-				instantiate(first: unknown, second?: unknown): Promise<unknown>;
-			}
-		).instantiate;
-		const bytes = new Uint8Array([0, 97, 115, 109]);
-		expect(await instantiate(bytes, { a: 1 })).toBe(instance);
-		expect(calls[0]?.[0]).toBe(bytes);
-		expect(calls[0]?.[1]).toEqual({ a: 1 });
-		const input = { module: 'compiled' };
-		expect(await instantiate(input, { b: 2 })).toEqual({ module: moduleObject, instance });
-		expect(calls[1]?.[0]).toBe(input);
 	});
 
 	it('omits page-only globals in a worker context and keeps the common ones', () => {
