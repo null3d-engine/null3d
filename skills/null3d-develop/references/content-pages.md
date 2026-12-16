@@ -1,6 +1,8 @@
 # 3D scenes on content pages
 
-Product pages, marketing pages and landing pages that show a 3D scene next to text. The visitor came for the page. So the page must work without the scene, show its content on time, and stop the scene when nobody can see it. The engine docs page `guides/content-pages` has the full guide with code; this file gives the rules and the order to build in.
+Product pages, marketing pages and landing pages that show a 3D scene next to text. The visitor came for the page. So the page must work without the scene, show its content at once, and stop the scene when nobody can see it. Stills stand in for the scene until it has built.
+
+The engine docs page `guides/content-pages` has the full guide with code; this file gives the rules and the order to build in.
 
 ## Contents
 
@@ -13,44 +15,66 @@ Product pages, marketing pages and landing pages that show a 3D scene next to te
 
 | The scene | Consequences |
 | --- | --- |
-| Decorates the page | `aria-hidden="true"`, no focus, `pointer-events: none`; comes to rest under reduced motion; a short load deadline |
-| Shows the subject, such as a product | `role="img"` and an `aria-label` that says what it shows; a poster image with the same view as the fallback |
+| Decorates the page | `aria-hidden="true"`, no focus, `pointer-events: none`; comes to rest under reduced motion; its stills have `alt=""` |
+| Shows the subject, such as a product | `role="img"` and an `aria-label` that says what it shows; each still's `alt` says what its view shows |
 | Is operated by the visitor, such as a configurator | HTML controls next to the canvas as well; state changes in an `aria-live` region; keyboard control (`guides/accessibility`) |
-| Is the product, as in a game | Most rules below change: there is no page content to fall back to, so failures and crashes show a message and a retry |
+| Is the product, as in a game | Most rules below change: there is no page content to fall back to. The game keeps the progress loader (`guides/loading-screens`), and failures and crashes show a message and a retry |
 
 ## 2. Build order
 
-1. The fallback page: the content with a poster image in the canvas's place, and a `<noscript>` rule that hides the canvas. It is also what search engines and link previews see. Show the poster as an `<img>`, never by drawing into the canvas. The engine moves the canvas to a worker, and a browser cannot move a canvas that has a context.
-2. The failure path: `try` around `createEngine`, and `engine.onFailure`. Both switch the page to the fallback.
-3. The load deadline and the three states: waiting, late, ready. Reveal the canvas when `engine.firstFrame` and `engine.texturesResident` resolve.
-4. The scene itself: the first view in the setup, the rest in later stages (`references/performance.md`, section 11).
-5. Pausing: off screen, under reduced motion, and a pause button for motion that lasts longer than five seconds.
-6. Second visits: HTTP caching, `assets.cache` for generated data (`references/performance.md`, section 12), `detach` and `attach` in single-page apps.
-7. The crash marker.
+1. The fallback page: the content, with a still of the first view in the canvas's place, and a `<noscript>` rule that hides the canvas. It is also what search engines and link previews see. Show a still as an `<img>`, never by drawing into the canvas. The engine moves the canvas to a worker, and a browser cannot move a canvas that has a context.
+2. The stills: one for each scroll stop, in each color mode and each screen shape, with the live view's framing.
+3. The head script: the checks that give the static page before the first paint.
+4. The start: the engine starts once the first still has loaded. A `try` around `createEngine`, and `engine.onStop`, keep the scroll story with the stills.
+5. The reveal: the canvas replaces the stills once `engine.settled` resolves, and once a weak device passes the speed check.
+6. The scene itself: the first view in the setup, the rest in later stages that the sketch names with `ctx.engine.settleAfter` (`references/performance.md`, section 11).
+7. Pausing: off screen, under reduced motion, and a pause button for motion that lasts longer than five seconds.
+8. Second visits: HTTP caching, `assets.cache` for generated data (`references/performance.md`, section 12), `detach` and `attach` in single-page apps.
+9. The crash marker.
 
 ## 3. Rules
 
-### Loading
+### Loading: stills first, no loader
 
-- Never hide the page's text while the scene loads, and lock no scrolling. Hide content only inside `@media (scripting: enabled)`.
-- Count the deadline from the start of navigation (`performance.now()`), and measure a cold load on a slow connection before you pick it. Largest Contentful Paint should come within 2.5 seconds. Start the timer in the page's first script, not in a component that waits for hydration.
-- Go straight to late when `navigator.connection.saveData` is true, or when its `effectiveType` is `'slow-2g'`, `'2g'` or `'3g'`. Only Chromium browsers report them, so the timer still guarantees the deadline.
-- Skip the waiting state where it cannot help. That is when the page opens scrolled down (back, forward, a reload partway down), or a detached engine attaches again. It is also when the crash marker refuses the scene.
-- No loading indicator in the first half second. Progress never moves back, and never comes from elapsed time: a bar driven by a clock stalls near its end. For a wait of seconds, a sketch of the scene that fills in one part per loading step says more than a spinner.
-- Under reduced motion, the loading states change at once, with no fades, staggers or moving dots. The deadline stays the same.
-- Reveal the canvas after `engine.firstFrame` and `engine.texturesResident`, never on a message the sketch sends from setup.
-- Reveal at the first frame even while later stages build, and hold the canvas for no stage. Hide the place of a stage that has not built yet, such as with ground fog. Clear the fog by the clock once the stage shows (`guides/content-pages`).
+- Show the text from the first paint, show no loader, and lock no scrolling. Hide content only inside `@media (scripting: enabled)`. A loader that stood alone for 5 seconds made every visitor wait, even where the first still was ready in under a second.
+- Put a still in the scene's place: an `<img>` of that scroll stop's view, drawn by the engine. `bunx @null3d/cli shot --page "/?stop=<stop>" --size <width>x<height>` draws one in hold mode. There the sketch builds its later stages in the setup (`engine.held`).
+- Replace the still with the canvas only once the whole scene has built, with a short crossfade. That means every stage, and the pipelines that build late as a stage shows. The promise `engine.settled` waits for all of it, when the sketch names its staged work with `ctx.engine.settleAfter`. A canvas that shows at the first frame shows half-built stops on a weak device, and stalls as each later stage builds.
+- Once the canvas shows, slow frames never bring a still back. A still that replaces a moving picture reads as a fault. Only an engine that stops drawing for good brings the stills back.
+- Draw a still for every scroll stop, in each color mode and each screen shape: tall for phones, wide otherwise. The still follows the stop that the visitor is on.
+- After the first still, load the rest of its set one file at a time, nearest stop first, so a scroll finds each one ready. One load at a time gives the nearest file the whole connection. Stop loading them once the canvas shows. A change of color mode or screen shape starts the new set from the stop on screen.
+- Draw each still with the framing that the live view has on that screen shape: the same field of view and lens shift. A still framed differently makes the subject jump in the crossfade.
+- Start the engine once the first still has loaded or failed, or at a time limit counted from navigation, such as 3 seconds. The picture that the visitor sees first then gets the connection first.
+- Keep the still at `opacity: 0` until the page's own code runs and the picture has loaded. A Galaxy S24 (Exynos 2400, Xclipse 940, WebGL2) showed the cost on a repeat visit. A cached still drawn while the browser still read the page delayed `DOMContentLoaded` by 1.2 to 2.5 s. The engine's start came as much later.
+- Light words that stand over the scene keep the page's own ink until a still or the canvas stands behind them.
+- Load third-party scripts, such as analytics, with `async`, never `defer`. Module scripts run in order with deferred scripts, so a deferred script holds them back until it arrives. A slow analytics server held the page's code back by over a second, and a server that hangs holds it until the request fails.
 - Start every value that the sketch eases, such as the hour of a day cycle, at the page's state. The first frame shows it.
-- After the deadline, the poster shows the finished scene. Reveal the canvas then only once it shows as much as the poster does.
-- Light words that stand over the scene need the page's own ink while the loader stands on a plain background.
 - A fill light that only a plain first view needs fades with that view. A directional light lights every view, and a device that skips the rich stage keeps it.
 - A part that an interaction needs builds in an early stage that every device gets. A device that skips a later stage loses the interactions of its parts.
 - Report success and failure once per page load, with `error.code` or `engine.capabilities.tier`. In a single-page app, keep the flag that says so at module level, so a return to the view does not report again.
 - Never call the loading wait "hold": in null3D, hold mode is the fixed-frame mode of image tests.
 
+### Weak devices
+
+- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 (`engine.capabilities.tier`).
+- On a weak device, the canvas waits for a speed check once `engine.settled` resolves. The sketch measures the mean frame rate over about 4 seconds of `onUpdate(dt)`. Under about 12 frames a second, the stills stay.
+- A `dt` of 0 marks a pause and starts the window again. A strong device shows the canvas without the check.
+- Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.
+- Do not wait for the governor's lowest tier (`quality.governor.lowest`) before you judge: it takes 15 to 25 seconds to reach.
+- A paused engine neither settles nor measures, so the stills stay while it is paused.
+- A device whose stages never finish building keeps the stills for the whole visit. An iPad 10, an iPhone 16 on iOS 18 and a Moto G71 took 90 to 140 s or more, with warm-ups over 20 s. Decide whether that is acceptable for your page. If it is not, give those devices a lighter scene.
+
+### Failures
+
+- Reasons known before the first paint give a separate static page. They are no WebGPU and no WebGL2, the crash marker, and Save-Data. A slow connection (`effectiveType` `'slow-2g'` or `'2g'`) is one too, and so is an address that turns the scene off, such as `?scene=off`. A small script in the head checks them before the page draws.
+- A failure after the page has shown keeps the scroll story with the stills, so the visitor's place and the layout stay. That covers a `createEngine` that rejects, an engine that stops drawing for good (`engine.onStop`), and a weak device that fails the speed check. Then call `engine.destroy({ release: true })`, so the browser frees the engine's memory at once.
+- Give up at `engine.onStop`, not at every `engine.onFailure`. After E1304, E1305 or E1307, the engine draws on without the objects that failed.
+- A backup video, if the page has one, plays only where the scene cannot run or gave up. It never sits under the text, so its own captions stay whole. Put it in the larger of the space beside the text and the space above it.
+- Measure the text's real right edge from its lines: `Range.getBoundingClientRect()` over each child's contents. A block's box reaches past its longest line.
+- On a phone, let the video run from edge to edge where it fits. Where there is no room for it, keep the still. Never crop a side-by-side comparison video to fill a tall screen: the crop cuts away part of one side. Save-Data and reduced motion keep the still.
+
 ### Scroll and layout
 
-- Scroll-driven cameras: the page passes the first scroll progress as `createEngine`'s `sketchData`, so the first frame and a held frame show it. After the start, it sends the progress at most once per animation frame, and only when it changes. The sketch eases with `k = 1 - Math.pow(0.001, dt)` and jumps to the first message's value, which the browser's scroll restoration can move. Reveal after `engine.firstFrame` (`guides/content-pages`).
+- Scroll-driven cameras: the page passes the first scroll progress as `createEngine`'s `sketchData`, so the first frame and a held frame show it. After the start, it sends the progress at most once per animation frame, and only when it changes. The sketch eases with `k = 1 - Math.pow(0.001, dt)` and jumps to the first message's value, which the browser's scroll restoration can move. The canvas shows only once the sketch has placed the camera (`guides/content-pages`).
 - Read layout, such as heights, offsets and computed styles, in a `ResizeObserver` callback, and keep the numbers. Each scroll then reads only `scrollY`. The observer also sees font loads, translations that reflow text, and breakpoints.
 - Keep each section's scroll position in one place: a CSS custom property on the section. CSS places the section by it, and code reads it back on resize. A copy of the number in code goes stale at the first edit. Check the positions in your longest language.
 - Shape the camera's path as a curve plus named corrections, each a smoothstep over a range of scroll progress. Moving the curve's points to fix one moment moves every other moment too.
@@ -67,20 +91,24 @@ Product pages, marketing pages and landing pages that show a 3D scene next to te
 - Under `preferences.reducedMotion`, a decorative scene shows a still view. It can post a message so the page pauses the engine. Shader motion that reads `frame.time` keeps going until then (`references/shaders.md`, section 2).
 - A decorative scene passes `powerPreference: 'low-power'` to `createEngine`. The engine asks for the high-performance GPU by default, which wakes the faster GPU of a laptop that has two, and drains its battery. Keep the default where the scene is the page's subject.
 
-### Lifetime and failures
+### Lifetime and crashes
 
 - Cache generated data as `references/performance.md` section 12 says.
 - Listen for `pagehide`, never `unload`, and never send `Cache-Control: no-store` on the page. Browsers decide whether they can keep a page with a running engine in the back/forward cache, so a reload must work too.
 - In a single-page app, call `engine.detach()` when the visitor leaves the view, and `engine.attach(container)` on return. A kept engine holds its memory and GPU buffers. So `destroy` it after about 3 minutes on phones and tablets, and after about 30 on desktops. The engine told the two apart by `engine.report.coarsePointer` when it chose the preset, so use the same fact. Each mount adds its handlers, and removes them with the function that each `on...` call returns.
-- Crash marker: write a time stamp to `localStorage` before `createEngine`, clear it a few seconds after the first frame and on `pagehide`. A marker younger than a week on the next load means the last start never finished: show the fallback. Wrap every storage access in `try`. The engine keeps a note of its own: after a start that crashed the tab, it starts one quality preset lower, and `engine.mode.crashedStarts` counts such starts.
-- Check the marker, and the connection, before `createEngine`, so a refused device never downloads the engine's WebAssembly. A static import of the engine still downloads its start code. Import it dynamically after the check to save that too, and confirm in the network panel.
+- Crash marker: write a time stamp to `localStorage` before `createEngine`, clear it a few seconds after the first frame and on `pagehide`. A marker younger than a week on the next load means the last start never finished: show the static page. Wrap every storage access in `try`. The engine keeps a note of its own: after a start that crashed the tab, it starts one quality preset lower, and `engine.mode.crashedStarts` counts such starts.
+- Check the marker, and the connection, in the head script, so a refused device never downloads the engine's WebAssembly. A static import of the engine still downloads its start code. Import it dynamically after the check to save that too, and confirm in the network panel.
 
 ## 4. Checks before you finish
 
-- The page reads fully with JavaScript off, and with the engine failing to start. Point `sketch` at a missing file to force the failure.
-- With a fresh time stamp written to the marker by hand, the page shows the fallback and downloads none of the engine's WebAssembly.
-- A cold load on Chrome's Slow 4G profile shows the text at once and moves to late at the deadline. The headline stays visible while the scene loads.
+- The page reads fully with JavaScript off.
+- With the engine failing to start, the scroll story keeps its stills and its layout. Point `sketch` at a missing file to force the failure.
+- With a fresh time stamp written to the marker by hand, the page shows the static page and downloads none of the engine's WebAssembly.
+- Measure from the page's own timings: when the still shows, when the engine starts, when the canvas shows, and `DOMContentLoaded`. Record each with `performance.now()`. First paint alone hid a still that held the page's code back by seconds.
+- Test slow connections locally with Chrome's throttling, such as its Slow 4G profile, against a production build (`bunx vite build`, then `bunx vite preview`). Never use the dev server: its unbundled modules make it seconds slower on a throttled link.
+- Test on a real weak GPU, and compare with the live page under the same conditions, two runs each at least (`references/testing-and-debugging.md`, section 4).
+- The still and the canvas match at each stop, in each color mode and on each screen shape: the crossfade shows no jump.
 - The scene stops when scrolled out of view, and under reduced motion.
-- The canvas's markup matches its purpose (section 1). The loading indicator has `role="progressbar"`, an `aria-label` and a live `aria-valuenow`, and nothing hidden takes keyboard focus.
+- The canvas's markup matches its purpose (section 1), and nothing hidden takes keyboard focus.
 - The framing works on a phone held both ways, and in a tall, narrow window.
 - A second visit loads from the HTTP cache: the build files under `assets/` come back from the browser's cache. It is faster than the first, and after a deploy the cache holds no entries of the old build.

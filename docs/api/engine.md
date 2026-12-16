@@ -624,7 +624,7 @@ The engine's own add-ons need no range. They ship in step with the engine and us
 - [Your first scene](../getting-started/first-scene.md): a page and a sketch that run together.
 - [Sketch API: defineSketch and the context](sketch.md): the sketch's side of the engine.
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that let the engine run threaded.
-- [3D scenes on content pages](../guides/content-pages.md): fallbacks, load deadlines and pausing on product pages.
+- [3D scenes on content pages](../guides/content-pages.md): fallbacks, stills until the scene has settled, and pausing on product pages.
 - [Color management](../concepts/color-management.md): HDR color, tone mapping and transparent canvases.
 - [Large worlds](https://github.com/null3d-engine/null3d/tree/main/examples/large-world): a drive along a road on the Earth's surface, with the option on. The demos' [shared runner](https://github.com/null3d-engine/null3d/blob/main/examples/lib/run.ts) passes the option.
 - [Input from the page](https://github.com/null3d-engine/null3d/tree/main/examples/replay): the engine starts with input off, and the demo's page takes the keys and the pointer lock.

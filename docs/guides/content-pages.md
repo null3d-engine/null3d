@@ -1,120 +1,293 @@
 ---
 id: guides/content-pages
 title: 3D scenes on content pages
-summary: "Product and marketing pages: the fallback page, a load deadline, pausing off screen, scroll-driven cameras, second visits and crashes."
+summary: "Product and marketing pages: the fallback pages, stills until the scene has built, a speed check on weak devices, pausing off screen, scroll-driven cameras, second visits and crashes."
 ---
 
 # 3D scenes on content pages
 
-On a product page or a marketing page, the visitor came for the page. The 3D scene supports it. So the page must work without the scene, show its content on time, and spend nothing on a scene that nobody can see. The Vite plugin that serves and builds the page is in [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts).
+On a product page or a marketing page, the visitor came for the page. The 3D scene supports it. So the page must work without the scene, show its content at once, and spend nothing on a scene that nobody can see. The Vite plugin that serves and builds the page is in [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts).
 
-A game or a full-screen app is different, because there the scene is the product. Each section says where its advice changes for such pages.
+A game or a full-screen app is different, because there the scene is the product. It keeps the [progress loader](loading-screens.md#the-progress-loader), and each section says where its advice changes for such pages.
 
-## Build the fallback page first
+## Build the fallback pages first
 
-Every failure leads to the same page: the content, with a poster image in place of the canvas. Four things lead there:
+A content page has two fallbacks, and both keep the page's text:
 
-- JavaScript is off.
-- `createEngine` rejects, for example because the browser is Safari before 18 ([E1306](../errors/E1306.md)), lacks WebAssembly SIMD ([E1303](../errors/E1303.md)) or has no usable GPU path ([E1301](../errors/E1301.md)).
-- `engine.onFailure` reports a failure after the start, such as a GPU the engine could not get back ([E1302](../errors/E1302.md)).
-- The page crashed on its last visit (see [After a crash](#after-a-crash)).
+| Fallback | What the visitor sees | When |
+| --- | --- | --- |
+| The static page | The content, laid out for a page without a scene, with a still in place of the canvas | A reason known before the first paint |
+| The stills | The page as it already shows, with stills of the scene in its place for the rest of the visit | A failure after the page has shown |
 
-The checks behind these are in [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts).
+A switch to the static page after the first paint would move the text under the visitor. So a later failure keeps the page as it is, and the visitor keeps their place. On a page without a scroll story, the two fallbacks can be the same.
 
-Build this page before the scene. Search engines and link previews see it too.
+Build these pages before the scene. Search engines and link previews see the page without the scene too.
 
 ```html
 <figure class="hero">
-  <img class="poster" src="/poster.webp" alt="The chair in oak, seen from the front" />
+  <img class="still" src="/stills/hero-wide-day.webp" alt="The chair in oak, seen from the front" fetchpriority="high" />
   <canvas class="scene" aria-hidden="true"></canvas>
 </figure>
 <noscript><style>.scene { display: none; }</style></noscript>
 ```
 
+Show a still as an `<img>`, never by drawing into the canvas. The engine moves the canvas to a worker, and a browser cannot move a canvas that has a context.
+
+### Before the first paint
+
+A small script in the head checks the reasons that give the static page, before the page draws. The page then never downloads the engine for a device that will not run it:
+
+- The browser has neither WebGPU nor WebGL2.
+- The page crashed on its last visit (see [After a crash](#after-a-crash)).
+- The visitor asks to save data, or the connection is very slow. Chromium browsers report both in `navigator.connection`.
+- The address turns the scene off, such as `?scene=off`, so you can see and test the static page.
+
+```html
+<script>
+  (() => {
+    let off = /[?&]scene=off(&|$)/.test(location.search) ? 'asked' : '';
+    try {
+      if (!off && Date.now() - Number(localStorage.getItem('scene-start')) < 7 * 864e5) off = 'crashed';
+    } catch {}
+    if (!off && !navigator.gpu && !window.WebGL2RenderingContext) off = 'no-gpu';
+    const c = navigator.connection;
+    if (!off && c && (c.saveData || /^(slow-2g|2g)$/.test(c.effectiveType))) off = 'save-data';
+    if (off) document.documentElement.classList.add('scene-off'); // CSS lays out the static page
+  })();
+</script>
+```
+
+### After the page has shown
+
+Every later failure keeps the stills:
+
+- `createEngine` rejects, for example because the browser is Safari before 18 ([E1306](../errors/E1306.md)), lacks WebAssembly SIMD ([E1303](../errors/E1303.md)) or has no usable GPU path ([E1301](../errors/E1301.md)).
+- The engine stops drawing for good, which `engine.onStop` reports, such as for a GPU that the engine could not get back ([E1302](../errors/E1302.md)).
+- A weak device draws the scene too slowly (see [A speed check on weak devices](#a-speed-check-on-weak-devices)).
+
+The checks behind the first item are in [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts).
+
+Give up at `engine.onStop`, not at every `engine.onFailure`. After [E1304](../errors/E1304.md), [E1305](../errors/E1305.md) or [E1307](../errors/E1307.md), the engine draws on without the objects that failed, and the scene stays.
+
 ```ts
 // page.ts
+import type { Engine } from '@null3d/engine';
+
+const root = document.documentElement;
 const report = (data: object) => navigator.sendBeacon('/analytics', JSON.stringify(data));
-const fallBack = (reason: string) => {
-  document.documentElement.classList.add('no-scene'); // CSS hides the canvas and keeps the poster
+let engine: Engine | null = null;
+const giveUp = (reason: string) => {
+  const running = engine;
+  engine = null; // the stop that destroy causes finds no engine to give up
+  root.classList.remove('ready');
+  root.classList.add('stills-only'); // CSS keeps the stills, which follow the scroll
   report({ scene: false, reason });
+  void running?.destroy({ release: true }); // the browser frees the engine's memory at once
 };
 try {
-  const engine = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url) });
-  engine.onFailure((error) => fallBack(error.code));
-  report({ scene: true, tier: engine.capabilities.tier });
+  const running = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url) });
+  engine = running;
+  running.onFailure((error) => report({ failure: error.code })); // the engine may draw on
+  running.onStop(() => {
+    if (engine === running) giveUp('stopped');
+  });
+  report({ scene: true, tier: running.capabilities.tier });
 } catch (error) {
-  fallBack((error as { code?: string }).code ?? 'start');
+  giveUp((error as { code?: string }).code ?? 'start');
 }
 ```
 
 Report success as well as failure, once per page load. A count of failures alone cannot tell 2% from 40%.
 
-## Set a load deadline
+Later page blocks run after a successful start, inside that `try`.
 
-Decide how long a visitor waits for the scene, and count it from the moment the page began to load. `performance.now()` counts from there. The page moves through three states:
+For a game, there is no page content to fall back to. There a failure or a crash shows a message and a retry.
 
-| State | What the visitor sees |
-| --- | --- |
-| Waiting | The page, with the poster in the scene's place |
-| Late | The deadline passed: the page as it is, with the poster, while the scene keeps loading behind it |
-| Ready | `engine.firstFrame` and `engine.texturesResident` resolved: the canvas replaces the poster in one transition |
+### A backup video
 
-- Keep the waiting state short. Largest Contentful Paint, the time until the largest content appears, should come within 2.5 seconds. Measure your own cold load on a slow connection before you pick a deadline.
-- Never hide the page's text while the scene loads. Where a rule must hide content, put it inside `@media (scripting: enabled)`, so a page without JavaScript still shows everything.
-- Show no loading indicator for the first half second or so. A fast load then never flashes one.
-- Within a phase, never let a progress value move back. Keep the largest value shown so far in that phase. When a new phase starts, name it beside its number ([Loading screens](loading-screens.md#draw-the-bar-on-the-page)).
-- Reveal the canvas only when `engine.firstFrame` and `engine.texturesResident` resolve. Before that, it shows nothing. Either promise rejects when drawing stops before the first frame, and the page then keeps its poster.
-- Chromium browsers report `navigator.connection.saveData`. When it is true, go straight to the late state.
+A page can play a video of the scene where the scene cannot run or gave up. Never put it under the text, so that its own captions stay whole. Place it in the larger of the space beside the text and the space above it.
 
-The two promises are in [first-frame.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/first-frame.ts).
+On a phone, let it run from edge to edge where it fits. Where there is no room for either place, keep the still.
+
+Measure the text's real right edge from its lines. A block's box reaches past its longest line, so the box alone leaves the video too little room:
 
 ```ts
-// page.ts
-const DEADLINE_MS = 2000;
-const root = document.documentElement;
-setTimeout(() => {
-  if (!root.classList.contains('ready')) root.classList.add('late');
-}, Math.max(0, DEADLINE_MS - performance.now()));
-try {
-  await Promise.all([engine.firstFrame, engine.texturesResident]);
-  root.classList.add('ready'); // CSS fades the canvas in over the poster
-} catch {
-  // Drawing stopped before the first frame: the onFailure handler above keeps the poster.
+// page.ts: the right edge of the words in a block, at the end of their longest line.
+function wordsRight(block: HTMLElement): number {
+  const range = document.createRange();
+  let right = 0;
+  for (const child of block.children) {
+    range.selectNodeContents(child);
+    const lines = range.getBoundingClientRect();
+    if (lines.width > 0) right = Math.max(right, lines.right);
+  }
+  return right;
 }
 ```
 
-For a game, the late state has no page content to show. There it changes the message, and opens the menus and settings that do not need the scene.
+- Measure again in a `ResizeObserver` on the text, which sees a resize, a font load and a new wrap of the words.
+- Load the video's file only when it first plays, and pause it while it is off screen.
+- Never crop a side-by-side comparison video to fill a tall screen. The crop cuts away part of one side.
+- Save-Data and reduced motion keep the still.
 
-Later page blocks run after a successful start, inside that `try`.
+## Show stills until the scene has built
 
-### A scene that builds in stages
+The text shows from the first paint, and no loader shows. A still of the scene, a picture that the engine drew, stands in the scene's place. The canvas replaces it only once the whole scene has built, with a short crossfade.
 
-A scene whose later stages build after the first frame still reveals its canvas at the first frame. A canvas held back for a later stage makes the visitor wait for that stage's whole build.
+A loader that stood alone for the first 5 seconds made every visitor wait, even where the first still was ready in under a second. A canvas that showed at the first frame showed half-built views on weak devices, and stalled while each later stage built.
 
-Hide the place of a stage that has not built yet. Fog that lies thick on the ground and thins with height hides empty ground, and leaves a subject high above it in clear air. Once the stage shows, clear the fog over a second or two. Clear it by the clock, because the next warm-up can hold the frames back.
+- Never hide the page's text while the scene loads, and lock no scrolling. Where a rule must hide content, put it inside `@media (scripting: enabled)`, so a page without JavaScript still shows everything.
+- Once the canvas shows, slow frames never bring a still back. A still that replaces a moving picture reads as a fault. Only an engine that stops drawing for good brings the stills back.
+
+### A still for every stop
+
+Draw a still for every stop of the scroll story, in each color mode and each screen shape: tall for phones, wide otherwise. The still follows the stop that the visitor is on, so the page shows the right picture at every scroll position.
+
+Draw each still with the framing that the live view has on that screen shape, with the same field of view and [lens shift](../api/cameras.md#lens-shift). A still framed differently makes the subject jump in the crossfade. The [`shot` command](../cli/null3d.md#shot) draws one in hold mode, at a stop that the address names and at the window size you give: `bunx @null3d/cli shot --page "/?stop=city" --size 390x844`. In hold mode the sketch builds its later stages in its setup, because `engine.held` is true ([Sketch](../api/sketch.md#the-engine-field)).
+
+After the first still, load the rest of its set one file at a time, nearest stop first. A scroll then finds each one ready, and the nearest file gets the whole connection. Stop once the canvas shows:
 
 ```ts
-// sketch.ts: fog over the place of the city, which builds after the first frame.
-const mist = { color: '#5a6472', density: 0.2, height: 0, heightFalloff: 0.03, background: 1 };
-scene.setFog(mist);
-let clearFrom = 0;
-void engine.firstFrame.then(async () => {
-  await buildCity(); // creates the city hidden, warms it up, then shows it
-  clearFrom = performance.now();
+// page.ts: the stills of one color mode and screen shape, one file at a time, nearest stop first.
+const shape = () => (innerWidth < 720 ? 'phone' : 'wide');
+const stillUrl = (stop: string, mode: string) => `/stills/${stop}-${shape()}-${mode}.webp`;
+let loading: HTMLImageElement[] = [];
+
+function preloadStills(stops: string[], from: number, mode: string) {
+  const order = stops.map((_, i) => i).sort((a, b) => Math.abs(a - from) - Math.abs(b - from));
+  const mine: HTMLImageElement[] = [];
+  loading = mine;
+  const next = () => {
+    if (loading !== mine || mine.length === order.length) return;
+    const pic = new Image();
+    pic.onload = next;
+    pic.onerror = next; // a file that fails holds back none of the rest
+    pic.src = stillUrl(stops[order[mine.length]], mode);
+    mine.push(pic);
+  };
+  next();
+}
+const stopStills = () => (loading = []);
+```
+
+A change of color mode or screen shape starts the new set from the stop on screen.
+
+### Hide the still until the page's code runs
+
+Load the first still from the first paint, but keep it at `opacity: 0` until the page's own code runs and the picture has loaded. A Galaxy S24 (Exynos 2400, Xclipse 940, WebGL2) showed the cost on a repeat visit. A cached still drawn while the browser still read the page delayed `DOMContentLoaded` by 1.2 to 2.5 seconds. The engine's start came as much later.
+
+```css
+@media (scripting: enabled) {
+  html:not(.still-in) .still { opacity: 0; }
+}
+```
+
+```ts
+// page.ts
+const still = document.querySelector<HTMLImageElement>('.still')!;
+const showStill = () => root.classList.add('still-in');
+if (still.complete && still.naturalWidth > 0) showStill();
+else still.addEventListener('load', showStill, { once: true });
+```
+
+- Light words that stand over the scene keep the page's own ink until a still or the canvas stands behind them.
+- Load third-party scripts, such as analytics, with `async`, never `defer`. Module scripts run in order with deferred scripts, so a deferred script holds the page's code back until it arrives. A slow analytics server held it back by over a second. A server that hangs holds it until the request fails.
+
+### Start the engine after the first still
+
+Start the engine once the first still has loaded or failed, with a time limit counted from navigation, such as 3 seconds. The picture that the visitor sees first then gets the connection first, and a still that never loads cannot hold the scene back:
+
+```ts
+// page.ts
+await new Promise<void>((done) => {
+  if (still.complete) return done();
+  still.addEventListener('load', () => done(), { once: true });
+  still.addEventListener('error', () => done(), { once: true });
+  setTimeout(done, Math.max(0, 3000 - performance.now()));
+});
+const { createEngine } = await import('@null3d/engine');
+```
+
+The dynamic import keeps the engine's start code out of the first download too.
+
+### Show the canvas once the scene has built
+
+The whole scene has built when every stage has built, with the pipelines that a stage builds late, as it shows. `engine.settled` resolves then ([Engine](../api/engine.md#wait-for-the-whole-scene)). The engine sees its own loads and pipeline builds. The sketch names its staged work, which the engine cannot see, with `ctx.engine.settleAfter`:
+
+```ts
+// sketch.ts, in the setup: the later stages build after the first frame.
+engine.settleAfter(engine.firstFrame.then(() => buildLaterStages()));
+```
+
+The page waits for the scene to settle, then for the sketch's answer to the speed check below. A strong device answers at once. The canvas then fades in over the still:
+
+```ts
+// page.ts
+const answer = new Promise<string>((resolve) =>
+  running.onSketchMessage((type) => {
+    if (type === 'fast' || type === 'slow') resolve(type);
+  }),
+);
+// False when the engine stopped first: the onStop handler above keeps the stills.
+const built = await running.settled.then(() => true, () => false);
+if (built) {
+  running.postToSketch('check');
+  if ((await answer) === 'fast') {
+    root.classList.add('ready'); // CSS crossfades the canvas in over the still
+    stopStills();
+  } else giveUp('too-slow');
+}
+```
+
+Keep the crossfade short, and make it a cut under reduced motion:
+
+```css
+.scene { opacity: 0; transition: opacity 0.4s; }
+.ready .scene { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .scene { transition: none; }
+}
+```
+
+### A speed check on weak devices
+
+A weak device runs the scene's lightest level, such as the `low` preset, or draws with WebGL2. Once the scene has settled, its sketch measures the mean frame rate for about 4 seconds. Under about 12 frames a second, the stills stay. A strong device shows the canvas without the check:
+
+```ts
+// sketch.ts
+const weak = engine.capabilities.tier === 'webgl2' || quality.preset === 'low';
+let check: { frames: number; seconds: number } | null = null;
+page.onMessage((type) => {
+  if (type !== 'check') return;
+  if (weak) check = { frames: 0, seconds: 0 };
+  else page.post('fast');
 });
 return {
-  onUpdate() {
-    if (clearFrom === 0 || mist.density === 0) return;
-    mist.density = 0.2 * Math.max(0, 1 - (performance.now() - clearFrom) / 2000);
-    scene.setFog(mist);
+  onUpdate(dt) {
+    if (!check) return;
+    check.frames = dt === 0 ? 0 : check.frames + 1; // a pause starts the window again
+    check.seconds = dt === 0 ? 0 : check.seconds + dt;
+    if (check.seconds < 4) return;
+    const fps = check.frames / check.seconds;
+    check = null;
+    page.post(fps < 12 ? 'slow' : 'fast', fps);
   },
 };
 ```
 
-- Give the fog the tone of what it hides. Light words over a pale fog do not read, and a darker fog keeps the page's contrast.
+- Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.
+- Do not wait for the governor's lowest tier, `quality.governor.lowest`, before you judge. It takes 15 to 25 seconds to reach.
+- A paused engine neither settles nor measures, so the stills stay while the page pauses it.
+
+### Devices that never finish building
+
+A device whose stages never finish building keeps the stills for the whole visit. In one content page's device run, an iPad 10, an iPhone 16 on iOS 18 and a Moto G71 never finished. They took 90 to 140 seconds or more to build the scene, with warm-ups of over 20 seconds.
+
+Decide whether that is acceptable for your page. If it is not, give those devices a lighter scene, with fewer stages and fewer pipelines ([A fast start](start-time.md#pipelines-on-phones)).
+
+### A scene that builds in stages
+
 - Start every value that the sketch eases at the page's own state, such as the hour of a day cycle. The first frame shows the ease. Pass the page's state in `sketchData`.
-- After the deadline, the poster shows the finished scene. When the first frame comes later, keep the poster until the canvas shows as much as the poster does.
-- Words styled to stand over the scene need the page's own ink while a loader stands on a plain background. Fade them to their color as the canvas comes in.
 - A fill light that only a plain first view needs fades with that view. A directional light lights every view, and a device that skips the richer stage keeps it.
 - Build each part that an interaction needs in an early stage that every device gets. A part that a lighter device skips takes the interaction with it. For example, a cube that opens round a glowing heart never opens where the heart is missing.
 
@@ -182,7 +355,7 @@ window.addEventListener('scroll', () => {
 sendScroll(); // a position that the browser restored during the start
 ```
 
-The sketch starts at the start data's position, and eases toward each later one. Its easing factor depends on the frame's time step, so the motion looks the same at 60 and at 144 frames per second. The browser can restore the scroll position after the start, so the sketch jumps to the first position it receives. A page that opens scrolled down then never shows a camera flight. The page reveals the canvas once `engine.firstFrame` and `engine.texturesResident` resolve:
+The sketch starts at the start data's position, and eases toward each later one. Its easing factor depends on the frame's time step, so the motion looks the same at 60 and at 144 frames per second. The browser can restore the scroll position after the start, so the sketch jumps to the first position it receives. A page that opens scrolled down then never shows a camera flight:
 
 ```ts
 // sketch.ts
@@ -213,18 +386,17 @@ export default defineSketch<{ scroll: number }>(({ data, page, preferences }) =>
 });
 ```
 
-The sketch posts `placed` once, after it first places the camera. The page then waits for both that message and the first frame:
+The sketch posts `placed` once, after it first places the camera. The canvas waits for that message as well as for the scene to settle. It then never shows a camera that stands away from the still:
 
 ```ts
 // page.ts
 const placed = new Promise<void>((resolve) =>
   engine.onSketchMessage((type) => { if (type === 'placed') resolve(); }),
 );
-await Promise.all([engine.firstFrame, engine.texturesResident, placed]);
-root.classList.add('ready');
+const built = await Promise.all([engine.settled, placed]).then(() => true, () => false);
 ```
 
-A page without scroll-driven cameras awaits `engine.firstFrame` and `engine.texturesResident`.
+A page without scroll-driven cameras waits for `engine.settled` alone, as [Show the canvas once the scene has built](#show-the-canvas-once-the-scene-has-built) shows.
 
 A canvas behind the page's text often wants its subject beside the text, not under it. Shift the lens rather than turn the camera: `camera.setLensShift(-0.25, 0)` puts the camera's target three quarters of the way across, and upright lines stay upright. A section can change the shift as the scroll moves, in the same `onUpdate` ([Cameras](../api/cameras.md#lens-shift)). The [camera lens demo](https://github.com/null3d-engine/null3d/tree/main/examples/camera-lens) shifts one.
 
@@ -263,30 +435,25 @@ The cache writes after the call that asks for it, off the sketch's frames, and a
 
 ## After a crash
 
-A phone can close a tab that uses too much memory, with no warning and no event. On the next visit, only a marker left behind shows it happened. Write the marker before the start, and clear it once the scene has run for a few seconds:
+A phone can close a tab that uses too much memory, with no warning and no event. On the next visit, only a marker left behind shows it happened. Write the marker before the start, and clear it once the scene has run for a few seconds. The head script reads it before the first paint, and a marker younger than a week gives the static page ([Before the first paint](#before-the-first-paint)):
 
 ```ts
 // page.ts
 const MARKER = 'scene-start';
-const WEEK_MS = 7 * 24 * 3600 * 1000;
-const read = () => { try { return Number(localStorage.getItem(MARKER)); } catch { return 0; } };
 const write = (value: string | null) => {
   try {
     if (value === null) localStorage.removeItem(MARKER);
     else localStorage.setItem(MARKER, value);
   } catch {}
 };
-if (Date.now() - read() < WEEK_MS) fallBack('crashed'); // the last start never finished
-else {
-  write(String(Date.now()));
-  addEventListener('pagehide', () => write(null));
-  // ... createEngine, then:
-  await engine.firstFrame.catch(() => {}); // a start that failed cleanly is no crash
-  setTimeout(() => write(null), 5000);
-}
+write(String(Date.now()));
+addEventListener('pagehide', () => write(null));
+// ... createEngine, then:
+await engine.firstFrame.catch(() => {}); // a start that failed cleanly is no crash
+setTimeout(() => write(null), 5000);
 ```
 
-Wrap every storage access, because private browsing can make it throw. A second tab of the same page can leave a marker behind too, so let a marker expire. For a game, show a message after a crash and offer a normal start, instead of the fallback page.
+Wrap every storage access, because private browsing can make it throw. A second tab of the same page can leave a marker behind too, so let a marker expire. For a game, show a message after a crash and offer a normal start, instead of the static page.
 
 The engine keeps a note of its own for each sketch, in [start-marker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/start-marker.ts). After a start that crashed the tab, the next start runs one quality preset lower, and `engine.mode.crashedStarts` gives the count ([Quality presets](../concepts/quality-presets.md#starts-that-crashed-the-tab)).
 

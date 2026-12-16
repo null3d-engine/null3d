@@ -302,7 +302,7 @@ To show a page under the drawn scene, start the engine with `createEngine({ tran
 
 ## 8. Progress loader, loading screen and warm-up
 
-Every scene ships with a progress loader. It covers the canvas until the engine draws its first frame. It names each phase and shows a value only when the phase has a measured total.
+Every scene ships with a progress loader. It covers the canvas until the engine draws its first frame. It names each phase and shows a value only when the phase has a measured total. A product or marketing page is the exception: it shows its text and stills of the scene from the first paint, with no loader (`references/content-pages.md`).
 
 The loader reports these phases, in this order:
 

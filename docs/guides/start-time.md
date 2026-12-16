@@ -374,7 +374,7 @@ A phone on the WebGL2 path pays more for each later stage. On a Galaxy S24 with 
 
 Chrome drew nothing on the page during that warm-up, so the screen froze for 2 to 4 seconds at a time. No loading animation can move through such a freeze.
 
-So on that path, leave the optional effects out at the lightest preset, such as bloom, depth of field and lit fog. Each one adds programs to every warm-up. Show the canvas at the first frame, and let the later stages arrive behind it ([3D scenes on content pages](content-pages.md#a-scene-that-builds-in-stages)).
+So on that path, leave the optional effects out at the lightest preset, such as bloom, depth of field and lit fog. Each one adds programs to every warm-up. On a content page, keep stills in the scene's place while the later stages build. Show the canvas once they have all built ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
 
 The engine's own passes add pipelines too, and the first frame builds only those that it draws with:
 

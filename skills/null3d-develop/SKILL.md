@@ -102,7 +102,7 @@ Each rule gives its reason, which covers cases the rule does not name.
 3. Move many objects by writing arrays, not by setters in a loop: each setter crosses into WebAssembly, a typed-array write does not.
 4. Create `dynamic: true` objects only for what changes most frames; write arrays for those and batches.
 5. Pool short-lived objects such as bullets in a batch with a fixed capacity and `setActiveCount`. A structural change (create, destroy, a new mesh or material) rebuilds the draw tables; `setVisible` and `setActiveCount` do not. Create meshes, materials and batches at setup: the engine sizes memory for what the scene holds.
-6. Every scene ships with a loader: start, download, decode, build, prepare the GPU, ready. A determinate phase shows its value; an indeterminate one moves; concurrent work gets a sub-bar. Hide the loader once `engine.firstFrame` and `engine.texturesResident` resolve, or `engine.resident()` with a later texture `group`. Counts, `engine.settled`, failure, tests: `references/recipes.md` §8.
+6. Every scene but a content page ships with a loader: start, download, decode, build, prepare the GPU, ready. A determinate phase shows its value; an indeterminate one moves; concurrent work gets a sub-bar. Hide the loader once `engine.firstFrame` and `engine.texturesResident` resolve, or `engine.resident()` with a later texture `group`. Counts, `engine.settled`, failure, tests: `references/recipes.md` §8.
 
    Plan the first view at the mock-up stage: 20 s, 20 MiB, 80 MiB textures and 24 pipelines on a phone (`references/performance.md` §2). List the first view's files in `downloads` and start the rest after the first frame. Build only the first view in the setup, stage the rest hidden with `scene.warmUp()` and `engine.resident(group)`, then show them. Create every shader variant before play (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time#budget-a-start`).
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
@@ -193,7 +193,7 @@ Interaction:
 | Rules a server replays | `@null3d/engine/math`, `createMath`, `input: false` | `guides/deterministic-simulation` |
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
-| A product or marketing page | Fallback page first, a load deadline, reveal on `engine.firstFrame` and `engine.texturesResident`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
+| A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
 | Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
 
 Effects:
@@ -262,7 +262,7 @@ Read these when needed:
 - `references/testing-and-debugging.md`: `bunx @null3d/cli test`, image tests, device tests, the inspector, error codes and troubleshooting.
 - `references/e2e-testing.md`: a Playwright suite for a whole app or game: the real page, readiness, a test hook, state hashes and determinism.
 - `references/scene-testing.md`: test lanes and headless CI.
-- `references/content-pages.md`: product and marketing pages with a 3D scene: scroll-driven cameras, caching and crashes.
+- `references/content-pages.md`: product and marketing pages with a 3D scene: stills, scroll-driven cameras, caching and crashes.
 
 ## 10. Before you finish
 
