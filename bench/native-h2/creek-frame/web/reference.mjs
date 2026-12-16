@@ -1,9 +1,11 @@
-// Draws the held Creek page in Chrome with no recorder and captures the canvas on the screen. A
-// native picture is judged against this one, because the recorder cannot have changed it.
+// Draws a held demo page, Creek by default, in Chrome with no recorder and captures the canvas on
+// the screen. A native picture is judged against this one, because the recorder cannot have changed
+// it.
 //
 //   node bench/native-h2/creek-frame/web/reference.mjs --out <file.png> [options]
 //
 // Options:
+//   --demo <name>      the demo that the page draws; default creek
 //   --hold <seconds>   the time that the page holds; default 1
 //   --software         draw on SwiftShader
 //   --whole-adapter    let the page see all of this computer's GPU, not the phones' share of it
@@ -19,7 +21,7 @@ import { writeJson } from '../../runner/lib/util.mjs';
 import { engineBuild, launch, narrowAdapter, option, readBytes, savePng } from './page.mjs';
 
 const base = process.env.NULL3D_BASE_URL ?? 'http://localhost:5193';
-const query = `demo=creek&ui=off&preset=low&hold=${option('--hold', '1')}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
+const query = `demo=${option('--demo', 'creek')}&ui=off&preset=low&hold=${option('--hold', '1')}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
 const out = resolve(option('--out'));
 const [width, height] = [960, 540];
 const { browser, page, logs } = await launch(width, height);

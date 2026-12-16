@@ -336,6 +336,19 @@ bool EventLoop::PopTask(std::function<void()>& task) {
 	return true;
 }
 
+bool EventLoop::RunOneTask() {
+	std::function<void()> task;
+	if (!PopTask(task)) return false;
+	try {
+		if (task) task();
+	} catch (const std::exception& failure) {
+		ReportUncaught(std::string("event loop task failed: ") + failure.what());
+	} catch (...) {
+		ReportUncaught("event loop task failed");
+	}
+	return true;
+}
+
 void EventLoop::SetPoller(std::function<void()> poller, std::chrono::milliseconds interval) {
 	poller_ = std::move(poller);
 	if (poller_) {
@@ -347,7 +360,16 @@ void EventLoop::SetPoller(std::function<void()> poller, std::chrono::millisecond
 void EventLoop::RunLoop() {
 	for (;;) {
 		if (stopping_flag_.load(std::memory_order_acquire)) return;
-		if (RunDueTimer()) continue;
+		// A due timer and a posted task take turns, so timers that are always due, such as timers
+		// whose callbacks outlast their delay, cannot hold back worker messages and other tasks.
+		if (task_turn_) {
+			task_turn_ = false;
+			if (RunOneTask()) continue;
+		}
+		if (RunDueTimer()) {
+			task_turn_ = true;
+			continue;
+		}
 		if (poller_ && std::chrono::steady_clock::now() >= next_poll_) {
 			next_poll_ = std::chrono::steady_clock::now() + poller_interval_;
 			try {
@@ -359,17 +381,7 @@ void EventLoop::RunLoop() {
 			}
 			continue;
 		}
-		std::function<void()> task;
-		if (PopTask(task)) {
-			try {
-				if (task) task();
-			} catch (const std::exception& failure) {
-				ReportUncaught(std::string("event loop task failed: ") + failure.what());
-			} catch (...) {
-				ReportUncaught("event loop task failed");
-			}
-			continue;
-		}
+		if (RunOneTask()) continue;
 		if (PumpInline()) continue;
 		std::unique_lock<std::mutex> lock(state_mutex_);
 		if (stopping_state_ || !tasks_.empty()) continue;
@@ -420,30 +432,25 @@ bool EventLoop::PumpInline() {
 		}
 		EventLoop* previous = tls_loop;
 		tls_loop = loop.get();
+		// The inline loop's timers and tasks take turns, as on a loop with its own thread.
 		bool ran = false;
-		try {
-			ran = loop->RunDueTimer();
-		} catch (const std::exception& failure) {
-			loop->ReportUncaught(std::string("event loop timer failed: ") + failure.what());
-		} catch (...) {
-			loop->ReportUncaught("event loop timer failed");
+		if (loop->task_turn_) {
+			loop->task_turn_ = false;
+			ran = loop->RunOneTask();
 		}
+		if (!ran) {
+			try {
+				ran = loop->RunDueTimer();
+				if (ran) loop->task_turn_ = true;
+			} catch (const std::exception& failure) {
+				loop->ReportUncaught(std::string("event loop timer failed: ") + failure.what());
+			} catch (...) {
+				loop->ReportUncaught("event loop timer failed");
+			}
+		}
+		if (!ran) ran = loop->RunOneTask();
 		tls_loop = previous;
-		if (ran) {
-			if (loop->stopping()) loop->Stop();
-			return true;
-		}
-		std::function<void()> task;
-		if (!loop->PopTask(task)) continue;
-		tls_loop = loop.get();
-		try {
-			if (task) task();
-		} catch (const std::exception& failure) {
-			loop->ReportUncaught(std::string("event loop task failed: ") + failure.what());
-		} catch (...) {
-			loop->ReportUncaught("event loop task failed");
-		}
-		tls_loop = previous;
+		if (!ran) continue;
 		if (loop->stopping()) loop->Stop();
 		return true;
 	}

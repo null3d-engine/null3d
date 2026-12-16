@@ -141,6 +141,7 @@ private:
 	std::chrono::steady_clock::time_point NextTimerDeadline() const;
 	std::chrono::steady_clock::time_point NextInlineDeadline();
 	bool PopTask(std::function<void()>& task);
+	bool RunOneTask();
 	bool ReportThroughLogHook(const std::string& text);
 	void ReportUncaught(const std::string& text);
 
@@ -173,6 +174,8 @@ private:
 	bool stopping_state_ = false;
 	bool inline_mode_ = false;
 	bool inline_wake_ = false;
+	// True when a posted task goes before the next due timer, which a timer that just ran sets.
+	bool task_turn_ = false;
 	std::weak_ptr<EventLoop> inline_driver_;
 	std::mutex inline_mutex_;
 	std::vector<std::weak_ptr<EventLoop>> inline_loops_;

@@ -1983,6 +1983,26 @@ async function runHostHookTests() {
 	check(host.blobUrlRead('blob:https://x/0') === null, 'an unknown address reads');
 	expectThrow(() => host.blobUrlCreate(new Uint8Array(1), '', ''), TypeError, 'ArrayBuffer');
 
+	// A timer whose callback outlasts its delay is always due, and a worker's answer still arrives.
+	let spinning = true;
+	const spin = () => {
+		const end = host.now() + 3;
+		while (host.now() < end) {
+			// Busy, so that the next timer is due as soon as this one is set.
+		}
+		if (spinning) host.setTimeout(spin, 0);
+	};
+	host.setTimeout(spin, 0);
+	try {
+		host.postToWorker(worker.id, { kind: 'echo', value: { pastBusyTimer: true } });
+		await worker.waitMessage(
+			(data) => data && data.kind === 'echo' && data.value && data.value.pastBusyTimer === true,
+			'a worker answer behind an always-due timer',
+		);
+	} finally {
+		spinning = false;
+	}
+
 	const sharedMemory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
 	const sharedTag = Object.prototype.toString.call(sharedMemory.buffer);
 	host.log('info', `shared WebAssembly memory buffer: ${sharedTag}`);
