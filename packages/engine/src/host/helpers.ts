@@ -836,31 +836,42 @@ function cloneError(
 	return out;
 }
 
-function isSharedArrayBuffer(value: object): value is SharedArrayBuffer {
-	return typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer;
+/** The WebAssembly objects that hold engine state, which no copy carries between contexts. */
+const WEBASSEMBLY_TYPES = ['Module', 'Instance', 'Memory', 'Table', 'Global', 'Tag'].flatMap(
+	(name) => {
+		const type = (globalThis as { WebAssembly?: Record<string, unknown> }).WebAssembly?.[name];
+		return typeof type === 'function' ? [type as abstract new (...args: never[]) => object] : [];
+	},
+);
+
+/**
+ * True for shared memory and WebAssembly objects. The native host's contexts share no memory, so a
+ * copy refuses them, as a browser does on a page without cross-origin isolation. Shared memory is
+ * known by its tag, because a host may hide the SharedArrayBuffer constructor.
+ */
+function unshareable(value: object): boolean {
+	if (Object.prototype.toString.call(value) === '[object SharedArrayBuffer]') return true;
+	for (const type of WEBASSEMBLY_TYPES) if (value instanceof type) return true;
+	return false;
 }
 
 function cloneBuffer(
-	value: ArrayBuffer | SharedArrayBuffer,
+	value: ArrayBuffer,
 	transfer: Set<ArrayBuffer> | undefined,
 	detach: Set<ArrayBuffer>,
-): ArrayBuffer | SharedArrayBuffer {
-	if (value instanceof ArrayBuffer) {
-		if (transfer?.has(value)) {
-			transfer.delete(value);
-			detach.add(value);
-		}
-		return value.slice(0);
+): ArrayBuffer {
+	if (transfer?.has(value)) {
+		transfer.delete(value);
+		detach.add(value);
 	}
-	const SharedConstructor = (
-		globalThis as { SharedArrayBuffer?: new (length: number) => SharedArrayBuffer }
-	).SharedArrayBuffer;
-	if (SharedConstructor !== undefined) {
-		const out = new SharedConstructor(value.byteLength);
-		new Uint8Array(out).set(new Uint8Array(value));
-		return out;
-	}
-	return value;
+	return value.slice(0);
+}
+
+/** The error of a value that a copy cannot carry. */
+function dataCloneError(): Error {
+	const error = new Error('The value could not be cloned.');
+	error.name = 'DataCloneError';
+	return error;
 }
 
 function cloneView(
@@ -878,9 +889,10 @@ function cloneView(
 		length: number,
 	) => ArrayBufferView;
 	const bytesPerElement = (value as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
-	let buffer = seen.get(value.buffer) as ArrayBuffer | SharedArrayBuffer | undefined;
+	if (unshareable(value.buffer)) throw dataCloneError();
+	let buffer = seen.get(value.buffer) as ArrayBuffer | undefined;
 	if (buffer === undefined) {
-		buffer = cloneBuffer(value.buffer as ArrayBuffer | SharedArrayBuffer, transfer, detach);
+		buffer = cloneBuffer(value.buffer as ArrayBuffer, transfer, detach);
 		seen.set(value.buffer, buffer);
 	}
 	if (isDataView) return new DataView(buffer, byteOffset, byteLength);
@@ -894,20 +906,11 @@ function cloneGeneric(
 	detach: Set<ArrayBuffer> = new Set(),
 ): unknown {
 	if (value === null || typeof value !== 'object') {
-		if (typeof value === 'function' || typeof value === 'symbol') {
-			const error = new Error('The value could not be cloned.');
-			error.name = 'DataCloneError';
-			throw error;
-		}
+		if (typeof value === 'function' || typeof value === 'symbol') throw dataCloneError();
 		return value;
 	}
 	if (seen.has(value)) return seen.get(value);
 	if (value instanceof ArrayBuffer) {
-		const copy = cloneBuffer(value, transfer, detach);
-		seen.set(value, copy);
-		return copy;
-	}
-	if (isSharedArrayBuffer(value)) {
 		const copy = cloneBuffer(value, transfer, detach);
 		seen.set(value, copy);
 		return copy;
@@ -945,11 +948,13 @@ function cloneGeneric(
 		for (const entry of value) out.add(cloneGeneric(entry, seen, transfer, detach));
 		return out;
 	}
-	if (value instanceof Promise || value instanceof WeakMap || value instanceof WeakSet) {
-		const error = new Error('The value could not be cloned.');
-		error.name = 'DataCloneError';
-		throw error;
-	}
+	if (
+		value instanceof Promise ||
+		value instanceof WeakMap ||
+		value instanceof WeakSet ||
+		unshareable(value)
+	)
+		throw dataCloneError();
 	if (Array.isArray(value)) {
 		const out: unknown[] = new Array(value.length);
 		seen.set(value, out);

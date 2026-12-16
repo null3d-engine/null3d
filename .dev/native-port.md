@@ -92,8 +92,15 @@ The Vite plugin stays the one build for scene code, and it gains a native target
   ones that compile there are small. The terrain add-on's module runs this way on the emulator, and
   its demo draws.
 
-  The other add-ons' modules and a threads test have not run on this build yet. A3 tests both
-  before it relies on them. The engine's own modules have Rust, C or C++ sources, so
+  The wind and splats add-ons' modules and the Draco decoder run this way too.
+
+  The host does not set `JSC_useSharedArrayBuffer`, so `SharedArrayBuffer` is absent, yet
+  `new WebAssembly.Memory({ shared: true })` still makes a shared buffer. The host's contexts share
+  no memory, so `structuredClone`, `postMessage` and worker messages refuse shared buffers, views
+  of them and WebAssembly objects with a `DataCloneError`, as a browser does on a page without
+  cross-origin isolation, rather than handing over an empty object. A package that needs threads
+  of WebAssembly therefore fails at its first message, with the reason. A compiled module goes to a
+  worker as its bytes (section 2.4). The engine's own modules have Rust, C or C++ sources, so
   they can also build as native code: terrain, wind, splats, sound, and the decoders of section 6.
   A developer's package has no such source in the project. Rapier, which the physics guide shows,
   is one.

@@ -294,7 +294,14 @@ private:
 			if (exception_ != nullptr && *exception_ == nullptr) *exception_ = type_exception;
 			return false;
 		}
-		if (type == kJSTypedArrayTypeArrayBuffer) return WriteArrayBuffer(object);
+		if (type == kJSTypedArrayTypeArrayBuffer) {
+			// Some JavaScriptCore builds report shared memory as an ArrayBuffer.
+			JSValueRef shared = loop_.CallHelper("isSharedBuffer", 1, &value, exception_);
+			if (!CheckException()) return false;
+			if (JSValueToBoolean(context_, shared))
+				return Fail("DataCloneError: the native host shares no memory between threads");
+			return WriteArrayBuffer(object);
+		}
 		if (type != kJSTypedArrayTypeNone) return WriteTypedArray(object, type);
 		JSValueRef kind_value = loop_.CallHelper("classify", 1, &value, exception_);
 		if (!CheckException()) return false;
@@ -322,6 +329,12 @@ private:
 		if (kind == "promise") return Fail("a Promise cannot be cloned");
 		if (kind == "weakmap") return Fail("a WeakMap cannot be cloned");
 		if (kind == "weakset") return Fail("a WeakSet cannot be cloned");
+		// The native host's contexts share no memory, so shared memory and WebAssembly objects are
+		// refused, as a browser refuses them on a page without cross-origin isolation.
+		if (kind == "shared-buffer")
+			return Fail("DataCloneError: the native host shares no memory between threads");
+		if (kind == "webassembly")
+			return Fail("DataCloneError: a WebAssembly object cannot be cloned on the native host; send its bytes");
 		if (JSValueIsDate(context_, value)) return WriteDate(object);
 		return WritePlainObject(object);
 	}

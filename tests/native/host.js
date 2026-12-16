@@ -1983,6 +1983,33 @@ async function runHostHookTests() {
 	check(host.blobUrlRead('blob:https://x/0') === null, 'an unknown address reads');
 	expectThrow(() => host.blobUrlCreate(new Uint8Array(1), '', ''), TypeError, 'ArrayBuffer');
 
+	const sharedMemory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+	const sharedTag = Object.prototype.toString.call(sharedMemory.buffer);
+	host.log('info', `shared WebAssembly memory buffer: ${sharedTag}`);
+	// A JavaScriptCore build without shared memory makes an unshared buffer, which copies.
+	if (sharedTag === '[object SharedArrayBuffer]') {
+		expectThrow(
+			() => host.postToWorker(worker.id, { buffer: sharedMemory.buffer }),
+			Error,
+			'shares no memory',
+		);
+		expectThrow(
+			() => host.postToWorker(worker.id, new Int32Array(sharedMemory.buffer)),
+			Error,
+			'shares no memory',
+		);
+	}
+	expectThrow(() => host.postToWorker(worker.id, [sharedMemory]), Error, 'WebAssembly object');
+	expectThrow(
+		() =>
+			host.postToWorker(
+				worker.id,
+				new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
+			),
+		Error,
+		'WebAssembly object',
+	);
+
 	globalThis.__null3dTestInlineWorkers = true;
 	try {
 		const inlineWorker = startWorkerState('inline-main-worker');
