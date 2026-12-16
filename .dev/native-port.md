@@ -82,8 +82,18 @@ The Vite plugin stays the one build for scene code, and it gains a native target
   when the host sets `JSC_useSharedArrayBuffer=true`, which is off by default. `Atomics.waitAsync`
   is absent, and the engine has a message-based fallback in `packages/engine/src/shared/wake.ts`.
 
-  Nobody has run the engine's own WebAssembly modules or a threads test on this build yet. A3
-  tests both before it relies on them. The engine's own modules have Rust, C or C++ sources, so
+  This build settles the promises of `WebAssembly.compile`, `compileStreaming`, `instantiate` and
+  `instantiateStreaming` on JavaScriptCore's own run loop. The public C API does not drive that
+  loop, so on the native host those promises never settle, even for an empty module, while
+  `new WebAssembly.Module` and `new WebAssembly.Instance` work. The native page bootstrap
+  (`packages/engine/src/host/page.ts`) therefore replaces the four calls in every context with
+  synchronous compiles and instances that answer in a promise, with the standard results. A compile
+  holds its thread until it ends; the engine's large modules are native code on the phone, so the
+  ones that compile there are small. The terrain add-on's module runs this way on the emulator, and
+  its demo draws.
+
+  The other add-ons' modules and a threads test have not run on this build yet. A3 tests both
+  before it relies on them. The engine's own modules have Rust, C or C++ sources, so
   they can also build as native code: terrain, wind, splats, sound, and the decoders of section 6.
   A developer's package has no such source in the project. Rapier, which the physics guide shows,
   is one.

@@ -24,6 +24,7 @@ import type {
 	DracoModule,
 } from '../../vendor/draco/draco_wasm_wrapper_gltf.js';
 import { instantiate } from '../host/services/wasm';
+import { resolveWorkerModule } from '../host/services/worker-wasm';
 import { FILE_LIMITS } from './file-limits';
 import type { DracoDecode, DracoDecoded, DracoRequest } from './gltf-parse';
 
@@ -82,9 +83,14 @@ function importFactory(): Promise<DracoFactory> {
 	return factory;
 }
 
-/** A decoder instance, started from the compiled module. */
-export async function dracoDecoder(compiled: WebAssembly.Module): Promise<DracoDecoder> {
-	const make = await importFactory();
+/**
+ * A decoder instance, started from the compiled module, or from its bytes where the host cannot
+ * send a compiled module to a worker.
+ */
+export async function dracoDecoder(
+	source: WebAssembly.Module | ArrayBuffer,
+): Promise<DracoDecoder> {
+	const [make, compiled] = await Promise.all([importFactory(), resolveWorkerModule(source)]);
 	// The module waits for its instance through a callback alone, so a failure ends the wait here.
 	let fail: (error: unknown) => void = () => {};
 	const failed = new Promise<never>((_, reject) => {
