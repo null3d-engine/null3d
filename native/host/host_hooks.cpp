@@ -87,6 +87,12 @@ constexpr const char* kHelperScript = R"JS((function () {
     };
   }
   var SharedArrayBufferCtor = typeof SharedArrayBuffer === 'function' ? SharedArrayBuffer : null;
+  var WebAssemblyNs = typeof WebAssembly === 'object' && WebAssembly !== null ? WebAssembly : null;
+  var webAssemblyCtors = WebAssemblyNs
+    ? ['Module', 'Instance', 'Memory', 'Table', 'Global', 'Tag'].map(function (name) {
+        return WebAssemblyNs[name];
+      }).filter(function (ctor) { return typeof ctor === 'function'; })
+    : [];
   var Uint8ArrayCtor = Uint8Array;
   var uint8Slice = Uint8ArrayCtor.prototype.slice;
   var typedArrayProto = getPrototypeOf(Uint8ArrayCtor.prototype);
@@ -145,6 +151,7 @@ constexpr const char* kHelperScript = R"JS((function () {
       return extra;
     },
     arrayHas: function (array, index) { return hasOwn.call(array, index); },
+    isSharedBuffer: function (value) { return objectToString.call(value) === '[object SharedArrayBuffer]'; },
     classify: function (value) {
       if (value instanceof DataViewCtor) return 'dataview';
       if (value instanceof RegExpCtor) return 'regexp';
@@ -161,6 +168,10 @@ constexpr const char* kHelperScript = R"JS((function () {
       var tag = objectToString.call(value);
       if (tag === '[object BigInt]') return 'boxed-bigint';
       if (tag === '[object Symbol]') return 'boxed-symbol';
+      if (tag === '[object SharedArrayBuffer]') return 'shared-buffer';
+      for (var k = 0; k < webAssemblyCtors.length; k++) {
+        if (value instanceof webAssemblyCtors[k]) return 'webassembly';
+      }
       return '';
     },
     unboxNumber: function (value) { return NumberValueOf.call(value); },

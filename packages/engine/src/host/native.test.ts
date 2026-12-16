@@ -534,12 +534,20 @@ describe('native text, copies and web-like helpers', () => {
 			expect(repeated.firstError).not.toBe(repeatedError);
 			expect(repeated.firstError).toBe(repeated.secondError);
 
-			const sharedBuffer = new SharedArrayBuffer(4);
-			new Uint8Array(sharedBuffer).set([1, 2, 3, 4]);
-			const sharedCopy = api.clone(sharedBuffer);
-			expect(sharedCopy).toBeInstanceOf(SharedArrayBuffer);
-			expect(sharedCopy).not.toBe(sharedBuffer);
-			expect([...new Uint8Array(sharedCopy)]).toEqual([1, 2, 3, 4]);
+			// The native host's contexts share no memory, so shared memory and WebAssembly objects
+			// are refused rather than copied into something that no longer shares.
+			const sharedBuffer = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer;
+			const empty = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+			for (const unshareable of [
+				sharedBuffer,
+				new Int32Array(sharedBuffer, 4, 2),
+				{ nested: [new DataView(sharedBuffer)] },
+				new WebAssembly.Memory({ initial: 1 }),
+				new WebAssembly.Module(empty),
+			])
+				expect(() => api.clone(unshareable)).toThrow(
+					expect.objectContaining({ name: 'DataCloneError' }),
+				);
 
 			const unused = new Uint8Array([5, 6]).buffer;
 			expect(api.clone({ value: 1 }, { transfer: [unused] })).toEqual({ value: 1 });
