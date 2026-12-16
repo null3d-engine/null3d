@@ -752,20 +752,23 @@ Each service is one part of the host interface:
 
 The add-on demos' held frames at 960 x 540 on the host-GPU emulator, against Chrome on the same Mac
 (`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`, with Creek's
-beside them. All four pass, and terrain, vegetation-wind and splats differ in under 0.3% of their
-pixels, with means of 0.001 levels or less; Creek's mean is 0.031.
+beside them. All four pass: terrain, vegetation-wind and splats differ in under 0.1% of their
+pixels, with means of 0.001 levels or less, and Creek in 0.86%, with a mean of 0.009.
 
 They first came out up to half a step darker, blue most, because the native host runs no probe
 worker and so never measured how the device writes the packed small float scene color. On a device
 that truncates, as an Apple GPU does and so the emulator on a Mac, the scene shaders then added
 no half step back. The native page thread now runs that probe on a short-lived device
 (`host/services/gpu-probe.native.ts`), and reports `toward-zero` on the emulator as Chrome does on
-the Mac. The probe worker's other device answer, memoryless attachments, is still not measured on
-the native host.
+the Mac. The same probe measures the worker's other device answer, memoryless attachments. The
+WebGPU binding offers `GPUTextureUsage.TRANSIENT_ATTACHMENT`, which Dawn takes on every device
+without a feature, and the emulator and the Galaxy S24 accept it. Without it, a phone that asks for
+MSAA drew with FXAA, where Chrome on Android keeps MSAA.
 
 On the Galaxy S24, whose Exynos GPU also reports `toward-zero`, terrain and splats pass the same
 limits against the Mac's Chrome pictures, with means of 0.10 and 0.07 levels. Vegetation-wind has 90
-tiles past their limits, all on leaf and trunk edges, the worst at a mean of 2.59. Chrome offers the
+tiles past their limits, all on leaf and trunk edges, the worst at a mean of 2.59, and Creek has a
+mean of 0.92, mostly on foliage and water. Chrome offers the
 S24 no WebGPU, so those pictures are judged by [the rule for a phone with no reference](#a-phone-with-no-reference), which needs a Pixel 9 picture
 first. They are in the same folder, named `-s24`. The Draco page test's sketch passes on the S24 as
 on the emulator.

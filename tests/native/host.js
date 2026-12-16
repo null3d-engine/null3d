@@ -3677,7 +3677,10 @@ async function runWebGpuTests() {
 	check(gpu.wgslLanguageFeatures.size === 0, 'wgslLanguageFeatures is not empty');
 	check(gpu.getPreferredCanvasFormat() === 'rgba8unorm', 'preferred canvas format differs');
 	check(GPUBufferUsage.MAP_READ === 1 && GPUBufferUsage.COPY_DST === 8, 'GPUBufferUsage differs');
-	check(GPUTextureUsage.RENDER_ATTACHMENT === 16, 'GPUTextureUsage differs');
+	check(
+		GPUTextureUsage.RENDER_ATTACHMENT === 16 && GPUTextureUsage.TRANSIENT_ATTACHMENT === 32,
+		'GPUTextureUsage differs',
+	);
 	check(GPUShaderStage.FRAGMENT === 2, 'GPUShaderStage differs');
 	check(GPUMapMode.READ === 1 && GPUMapMode.WRITE === 2, 'GPUMapMode differs');
 
@@ -3697,6 +3700,36 @@ async function runWebGpuTests() {
 	check(
 		defaultDevice.features.has('core-features-and-limits'),
 		'a default core device lacks core-features-and-limits',
+	);
+	// A device takes memoryless render targets without asking for a feature, and refuses one that
+	// is also sampled.
+	defaultDevice.pushErrorScope('validation');
+	defaultDevice
+		.createTexture({
+			size: [1, 1, 1],
+			format: 'rgba8unorm',
+			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TRANSIENT_ATTACHMENT,
+		})
+		.destroy();
+	const transientError = await defaultDevice.popErrorScope();
+	check(
+		transientError === null,
+		`a memoryless render target was refused: ${transientError?.message}`,
+	);
+	defaultDevice.pushErrorScope('validation');
+	defaultDevice
+		.createTexture({
+			size: [1, 1, 1],
+			format: 'rgba8unorm',
+			usage:
+				GPUTextureUsage.RENDER_ATTACHMENT |
+				GPUTextureUsage.TRANSIENT_ATTACHMENT |
+				GPUTextureUsage.TEXTURE_BINDING,
+		})
+		.destroy();
+	check(
+		(await defaultDevice.popErrorScope()) !== null,
+		'a memoryless render target that is also sampled was accepted',
 	);
 	defaultDevice.destroy();
 
