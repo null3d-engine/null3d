@@ -82,7 +82,8 @@ function normalizeHeaders(
 	return [...new HostHeaders(headers).entries()];
 }
 
-function baseHrefOf(hooks: NativeHostHooks | undefined): string {
+/** The address that relative addresses resolve against on the native host. */
+export function baseHrefOf(hooks: NativeHostHooks | undefined): string {
 	const facts = hooks?.deviceFacts?.();
 	const href = facts && typeof facts.locationHref === 'string' ? facts.locationHref : '';
 	return href || NATIVE_ASSET_BASE;
@@ -149,6 +150,29 @@ function fetchAsset(
 	);
 }
 
+/** Reads an object address from the host's table, as a fetch of a blob address does. */
+function fetchBlob(
+	hooks: NativeHostHooks | undefined,
+	href: string,
+	init: HostRequestInit | undefined,
+): HostResponseLike {
+	const signal = init?.signal;
+	if (signal?.aborted) throw signal.reason;
+	const method = (init?.method ?? 'GET').toUpperCase();
+	if (method !== 'GET') throw new TypeError(`null3D: fetch ${method} ${href} is not supported.`);
+	const entry = hooks?.blobUrlRead?.(href);
+	if (!entry) throw new TypeError(`null3D: ${href} names no blob, or it was revoked.`);
+	const headers = new HostHeaders();
+	headers.set('content-length', String(entry.bytes.byteLength));
+	if (entry.type !== '') headers.set('content-type', entry.type);
+	return new HostResponse(
+		new Uint8Array(entry.bytes),
+		{ status: 200, statusText: 'OK', headers },
+		utf8Codec,
+		href,
+	);
+}
+
 /** Makes the native network service over the native network hook group. */
 export function createNativeNetworkService(): HostNetwork {
 	let nextId = 1;
@@ -161,6 +185,7 @@ export function createNativeNetworkService(): HostNetwork {
 		},
 		async fetch(input: string | URL, init?: HostRequestInit): Promise<HostResponseLike> {
 			const hooks = nativeHostHooks();
+			if (String(input).startsWith('blob:')) return fetchBlob(hooks, String(input), init);
 			const resolved = resolveUrlAddress(hooks, input);
 			if (resolved.asset) {
 				if (hooks === undefined)

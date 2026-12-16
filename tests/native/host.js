@@ -484,6 +484,9 @@ async function runHostHookTests() {
 		'heapBytes',
 		'zlibInflate',
 		'zlibDeflate',
+		'blobUrlCreate',
+		'blobUrlRevoke',
+		'blobUrlRead',
 		'startWorker',
 		'postToWorker',
 		'terminateWorker',
@@ -1951,6 +1954,34 @@ async function runHostHookTests() {
 		`the worker ktx2Transcode returned ${workerDecoded.ktxLength} bytes`,
 	);
 	check(workerDecoded.heapBytes === 0, 'the worker heapBytes did not return zero');
+
+	const blobUrl = host.blobUrlCreate(
+		new Uint8Array([5, 6, 7]).buffer,
+		'application/test',
+		'https://appassets.androidplatform.net',
+	);
+	check(
+		/^blob:https:\/\/appassets\.androidplatform\.net\/\d+$/.test(blobUrl),
+		`blobUrlCreate made ${blobUrl}`,
+	);
+	const mainBlob = host.blobUrlRead(blobUrl);
+	check(
+		mainBlob.type === 'application/test' && new Uint8Array(mainBlob.bytes).join(',') === '5,6,7',
+		'blobUrlRead misread the main thread address',
+	);
+	host.postToWorker(worker.id, { kind: 'blob-url', url: blobUrl });
+	const workerBlob = await worker.waitMessage(
+		(data) => data && data.kind === 'blob-url',
+		'worker blob address',
+	);
+	check(
+		workerBlob.type === 'application/test' && workerBlob.bytes === '5,6,7',
+		`the worker read the main thread address as ${JSON.stringify(workerBlob)}`,
+	);
+	host.blobUrlRevoke(blobUrl);
+	check(host.blobUrlRead(blobUrl) === null, 'a revoked address still reads');
+	check(host.blobUrlRead('blob:https://x/0') === null, 'an unknown address reads');
+	expectThrow(() => host.blobUrlCreate(new Uint8Array(1), '', ''), TypeError, 'ArrayBuffer');
 
 	globalThis.__null3dTestInlineWorkers = true;
 	try {

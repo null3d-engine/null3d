@@ -332,6 +332,12 @@ export interface NativeHostHooks {
 	zlibInflate?(format: string, bytes: NativeBytes, maxBytes: number): ArrayBuffer;
 	/** Compresses bytes whole as gzip, deflate or deflate-raw. */
 	zlibDeflate?(format: string, bytes: NativeBytes): ArrayBuffer;
+	/** Keeps a copy of `bytes` under a new address `blob:<origin>/<number>`, which every context reads. */
+	blobUrlCreate?(bytes: ArrayBuffer, type: string, origin: string): string;
+	/** Forgets an address from `blobUrlCreate`. */
+	blobUrlRevoke?(url: string): void;
+	/** A copy of an address's bytes and type, or null when no context made it or it was revoked. */
+	blobUrlRead?(url: string): { readonly bytes: ArrayBuffer; readonly type: string } | null;
 	broadcastOpen?(name: string, onMessage: (data: unknown) => void): number;
 	broadcastPost?(id: number, data: unknown): void;
 	broadcastClose?(id: number): void;

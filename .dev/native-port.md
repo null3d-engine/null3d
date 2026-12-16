@@ -728,6 +728,12 @@ Each service is one part of the host interface:
   byte past it, and a limit read from the first plain bytes decompresses those first, so the results
   equal the web helpers'. The native host offers no `zstd` and no stream objects. The splats demo
   loads its gzip SPZ chunks this way on the emulator.
+- **Object addresses.** `URL.createObjectURL` copies an in-memory blob's bytes into one table in
+  the process, under `blob:<origin>/<number>`, through the `blobUrlCreate` hook. `fetch` of such an
+  address reads the table through `blobUrlRead` in any context, so a worker reads an address that
+  the page made, as on the web. `revokeObjectURL` removes it. A blob with a part that reads later
+  has no address. The Draco page test's sketch passes on the emulator with it: both Draco models
+  load, a broken file is refused with E1416, and a fresh decoder reads the file again.
 - **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
   and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
   the rest. They decode the files, resample and filter each voice, and pan it in the plain or the

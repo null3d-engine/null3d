@@ -93,6 +93,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/platform.cpp"
     "${NULL3D_ROOT}/native/host/event_loop.cpp"
     "${NULL3D_ROOT}/native/host/host_hooks.cpp"
+    "${NULL3D_ROOT}/native/host/blob_urls.cpp"
     "${NULL3D_ROOT}/native/host/decoder_hooks.cpp"
     "${NULL3D_ROOT}/native/host/image_decode.cpp"
     "${NULL3D_ROOT}/native/host/structured_clone.cpp"

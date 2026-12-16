@@ -1,5 +1,6 @@
 #include "host_hooks.h"
 
+#include "blob_urls.h"
 #include "decoder_hooks.h"
 #include "event_loop.h"
 #include "host.h"
@@ -1279,7 +1280,8 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		!SetJsProperty(context, controls, "network", network, exception)) {
 		return false;
 	}
-	return InstallDecoderHooks(loop, controls, exception);
+	return InstallDecoderHooks(loop, controls, exception) &&
+		InstallBlobUrlHooks(loop, controls, exception);
 }
 
 } // namespace null3d::host
