@@ -37,16 +37,17 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 ### Loading: stills first, no loader
 
 - Show the text from the first paint, show no loader, and lock no scrolling. Hide content only inside `@media (scripting: enabled)`. A loader that stood alone for 5 seconds made every visitor wait, even where the first still was ready in under a second.
-- Put a still in the scene's place: an `<img>` of that scroll stop's view, drawn by the engine. `bunx @null3d/cli shot --page "/?stop=<stop>" --size <width>x<height>` draws one in hold mode. There the sketch builds its later stages in the setup (`engine.held`).
-- Replace the still with the canvas only once the whole scene has built, with a short crossfade. That means every stage, and the pipelines that build late as a stage shows. The promise `engine.settled` waits for all of it, when the sketch names its staged work with `ctx.engine.settleAfter`. A canvas that shows at the first frame shows half-built stops on a weak device, and stalls as each later stage builds.
+- Put a still in the scene's place: an `<img>` of that scroll stop's view, drawn by the engine. `bunx @null3d/cli shot --page "/?stop=<stop>" --size <width>x<height>` draws one in hold mode. There `engine.held` is true, and the sketch must then build its later stages in its setup, or the still misses them.
+- Replace the still with the canvas only once the whole scene has built, with a short crossfade, which is a cut under reduced motion. That means every stage, and the pipelines that build late as a stage shows. The promise `engine.settled` waits for all of it, when the sketch names its staged work with `ctx.engine.settleAfter`. A canvas that shows at the first frame shows half-built stops on a weak device, and stalls as each later stage builds.
 - Once the canvas shows, slow frames never bring a still back. A still that replaces a moving picture reads as a fault. Only an engine that stops drawing for good brings the stills back.
-- Draw a still for every scroll stop, in each color mode and each screen shape: tall for phones, wide otherwise. The still follows the stop that the visitor is on.
+- Draw a still for every scroll stop, in each color mode and each screen shape. A shape is tall or wide, by height against width, as the sketch frames it. A `<picture>` with `orientation` and `prefers-color-scheme` media queries picks the first still before any code runs. The still follows the stop that the visitor is on.
 - After the first still, load the rest of its set one file at a time, nearest stop first, so a scroll finds each one ready. One load at a time gives the nearest file the whole connection. Stop loading them once the canvas shows. A change of color mode or screen shape starts the new set from the stop on screen.
 - Draw each still with the framing that the live view has on that screen shape: the same field of view and lens shift. A still framed differently makes the subject jump in the crossfade.
 - Start the engine once the first still has loaded or failed, or at a time limit counted from navigation, such as 3 seconds. The picture that the visitor sees first then gets the connection first.
 - Keep the still at `opacity: 0` until the page's own code runs and the picture has loaded. A Galaxy S24 (Exynos 2400, Xclipse 940, WebGL2) showed the cost on a repeat visit. A cached still drawn while the browser still read the page delayed `DOMContentLoaded` by 1.2 to 2.5 s. The engine's start came as much later.
+- The static page (`scene-off`) is exempt from that rule. A timer in the head script shows the still after a few seconds, in case the page's code never downloads.
 - Light words that stand over the scene keep the page's own ink until a still or the canvas stands behind them.
-- Load third-party scripts, such as analytics, with `async`, never `defer`. Module scripts run in order with deferred scripts, so a deferred script holds them back until it arrives. A slow analytics server held the page's code back by over a second, and a server that hangs holds it until the request fails.
+- Load third-party scripts, such as analytics, with `async`, never `defer`. Module scripts run in order with deferred scripts, so a deferred script placed before the page's code holds it back until it arrives. Every deferred script also delays `DOMContentLoaded`. A slow analytics server held the page's code back by over a second, and a server that hangs holds it until the request fails.
 - Start every value that the sketch eases, such as the hour of a day cycle, at the page's state. The first frame shows it.
 - A fill light that only a plain first view needs fades with that view. A directional light lights every view, and a device that skips the rich stage keeps it.
 - A part that an interaction needs builds in an early stage that every device gets. A device that skips a later stage loses the interactions of its parts.
@@ -55,22 +56,26 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 
 ### Weak devices
 
-- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 (`engine.capabilities.tier`).
-- On a weak device, the canvas waits for a speed check once `engine.settled` resolves. The sketch measures the mean frame rate over about 4 seconds of `onUpdate(dt)`. Under about 12 frames a second, the stills stay.
+- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 or WebGPU's compatibility mode. Then `engine.capabilities.tier` is not `'webgpu'`. Judge it when the check starts: the preset check can lower the preset after the setup.
+- On a weak device, the canvas waits for a speed check once `engine.settled` resolves. The sketch counts frames in `onUpdate` over about 4 seconds of the real clock (`performance.now()`). The sketch's step is capped at a quarter of a second, so a sum of steps overstates the rate. Under about 12 frames a second, the stills stay.
 - A `dt` of 0 marks a pause and starts the window again. A strong device shows the canvas without the check.
 - Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.
 - Do not wait for the governor's lowest tier (`quality.governor.lowest`) before you judge: it takes 15 to 25 seconds to reach.
-- A paused engine neither settles nor measures, so the stills stay while it is paused.
-- A device whose stages never finish building keeps the stills for the whole visit. An iPad 10, an iPhone 16 on iOS 18 and a Moto G71 took 90 to 140 s or more, with warm-ups over 20 s. Decide whether that is acceptable for your page. If it is not, give those devices a lighter scene.
+- A paused engine neither settles nor measures, so the stills stay while it is paused. A scene that pauses for reduced motion from its start keeps its stills for good, so it can skip the engine.
+- A device whose stages never finish building keeps the stills. An iPad 10, an iPhone 16 on iOS 18 and a Moto G71 took 90 to 140 s or more, with warm-ups over 20 s.
+- Meanwhile the engine runs unseen, and a canvas that fades in minutes later surprises the reader. So a page can give up after a limit of its own. Decide whether stills alone are acceptable for your page. If they are not, give those devices a lighter scene.
 
 ### Failures
 
 - Reasons known before the first paint give a separate static page. They are no WebGPU and no WebGL2, the crash marker, and Save-Data. A slow connection (`effectiveType` `'slow-2g'` or `'2g'`) is one too, and so is an address that turns the scene off, such as `?scene=off`. A small script in the head checks them before the page draws.
+- The page's code reads the head script's choice first. On the static page it never imports the engine and never writes the crash marker.
 - A failure after the page has shown keeps the scroll story with the stills, so the visitor's place and the layout stay. That covers a `createEngine` that rejects, an engine that stops drawing for good (`engine.onStop`), and a weak device that fails the speed check. Then call `engine.destroy({ release: true })`, so the browser frees the engine's memory at once.
 - Give up at `engine.onStop`, not at every `engine.onFailure`. After E1304, E1305 or E1307, the engine draws on without the objects that failed.
+- Give up too when `engine.settled` rejects while the engine runs on, such as after E1109, when uploads stall on full memory. Otherwise the engine draws unseen behind the stills for the whole visit.
 - A backup video, if the page has one, plays only where the scene cannot run or gave up. It never sits under the text, so its own captions stay whole. Put it in the larger of the space beside the text and the space above it.
 - Measure the text's real right edge from its lines: `Range.getBoundingClientRect()` over each child's contents. A block's box reaches past its longest line.
 - On a phone, let the video run from edge to edge where it fits. Where there is no room for it, keep the still. Never crop a side-by-side comparison video to fill a tall screen: the crop cuts away part of one side. Save-Data and reduced motion keep the still.
+- Load the video's file only when it first plays, and pause it while it is off screen.
 
 ### Scroll and layout
 
@@ -88,6 +93,7 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 ### Motion and power
 
 - Pause with `engine.setPaused` while an `IntersectionObserver` sees no part of the canvas. Combine every pause reason, and pause while any holds.
+- Only the first `engine.onSketchMessage` handler gets the messages that the sketch sent in its setup, such as the reduced-motion one. Register that handler first, and remove the others with the function that each call returns.
 - Under `preferences.reducedMotion`, a decorative scene shows a still view. It can post a message so the page pauses the engine. Shader motion that reads `frame.time` keeps going until then (`references/shaders.md`, section 2).
 - A decorative scene passes `powerPreference: 'low-power'` to `createEngine`. The engine asks for the high-performance GPU by default, which wakes the faster GPU of a laptop that has two, and drains its battery. Keep the default where the scene is the page's subject.
 
@@ -104,6 +110,7 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 - The page reads fully with JavaScript off.
 - With the engine failing to start, the scroll story keeps its stills and its layout. Point `sketch` at a missing file to force the failure.
 - With a fresh time stamp written to the marker by hand, the page shows the static page and downloads none of the engine's WebAssembly.
+- Follow "Test the page" in `guides/content-pages`, which gives the reasons for the timing, throttling and device checks below.
 - Measure from the page's own timings: when the still shows, when the engine starts, when the canvas shows, and `DOMContentLoaded`. Record each with `performance.now()`. First paint alone hid a still that held the page's code back by seconds.
 - Test slow connections locally with Chrome's throttling, such as its Slow 4G profile, against a production build (`bunx vite build`, then `bunx vite preview`). Never use the dev server: its unbundled modules make it seconds slower on a throttled link.
 - Test on a real weak GPU, and compare with the live page under the same conditions, two runs each at least (`references/testing-and-debugging.md`, section 4).

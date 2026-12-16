@@ -120,10 +120,11 @@ the engine, so no skill applies.
   `aria-hidden` with an off-screen pause and a reduced-motion rest, recommends
   `powerPreference: 'low-power'` with a load deadline, and says what Low leaves out. The
   baseline does not challenge the frame-rate claim, does not suggest the low-power
-  setting, and does not say what Low removes. The case now has 8 expectations, not the 7
-  that this run graded: the load deadline is gone, and the review must flag the canvas
-  that shows at the first frame and the speed check that runs only after it shows
-  ([D-481](decisions/D-481-content-pages-show-stills.md)). The next run grades them.
+  setting, and does not say what Low removes. The case has 9 expectations, and the run
+  above graded 7 of them. The low-power expectation no longer asks for a load deadline.
+  The two others ask the review to flag the canvas that shows at the first frame, and
+  the speed check that runs only after it shows
+  ([D-481](decisions/D-481-content-pages-show-stills.md)).
 - **The cache case, develop case 11.** The skill answer gives the derived-data cache and
   fire-and-forget writes, but misses three details: a new version deletes older entries,
   the stored preset check is built, and a first view can be built in setup with the rest
