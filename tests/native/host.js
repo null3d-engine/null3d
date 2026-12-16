@@ -482,6 +482,8 @@ async function runHostHookTests() {
 		'meshoptBuildMeshlets',
 		'ktx2Transcode',
 		'heapBytes',
+		'zlibInflate',
+		'zlibDeflate',
 		'startWorker',
 		'postToWorker',
 		'terminateWorker',
@@ -707,6 +709,47 @@ async function runHostHookTests() {
 		Error,
 		'past the end',
 	);
+
+	const zlibText = 'null3D unpacks this text on the native host.\n';
+	const textOf = (buffer) => host.utf8Decode(buffer);
+	const gzipBytes = hexBytes(
+		'1f8b0800000000000213cb2bcdc931765128cd2b484cce2e5628c9c80412a915250af979404eaa425e62496659aa42467e71891e1700b6c2c5482d000000',
+	);
+	const deflateBytes = hexBytes(
+		'789ccb2bcdc931765128cd2b484cce2e5628c9c80412a915250af979404eaa425e62496659aa42467e71891e17007b9a1020',
+	);
+	check(textOf(host.zlibInflate('gzip', gzipBytes, 1000)) === zlibText, 'zlibInflate misread gzip');
+	check(
+		textOf(host.zlibInflate('deflate', deflateBytes, 1000)) === zlibText,
+		'zlibInflate misread deflate',
+	);
+	check(
+		textOf(host.zlibInflate('gzip', gzipBytes, 6)) === 'null3D',
+		'zlibInflate did not stop at its limit',
+	);
+	const zlibPlain = new Uint8Array(100000);
+	for (let i = 0; i < zlibPlain.length; i++) zlibPlain[i] = (i * 7 + (i >> 9)) & 255;
+	for (const format of ['gzip', 'deflate', 'deflate-raw']) {
+		const packed = host.zlibDeflate(format, zlibPlain);
+		check(packed instanceof ArrayBuffer && packed.byteLength > 0, `zlibDeflate wrote no ${format}`);
+		const unpacked = new Uint8Array(host.zlibInflate(format, packed, zlibPlain.length + 1));
+		check(
+			unpacked.length === zlibPlain.length && unpacked.every((value, i) => value === zlibPlain[i]),
+			`zlibInflate did not undo zlibDeflate for ${format}`,
+		);
+	}
+	expectThrow(
+		() => host.zlibInflate('gzip', gzipBytes.subarray(0, 20), 1000),
+		Error,
+		'ends before its end',
+	);
+	const trailing = new Uint8Array(gzipBytes.length + 3);
+	trailing.set(gzipBytes);
+	expectThrow(() => host.zlibInflate('gzip', trailing, 1000), Error, 'bytes follow');
+	expectThrow(() => host.zlibInflate('gzip', deflateBytes, 1000), Error, '');
+	expectThrow(() => host.zlibInflate('zstd', gzipBytes, 1000), TypeError, 'does not support');
+	expectThrow(() => host.zlibDeflate('zstd', zlibPlain), TypeError, 'does not support');
+	expectThrow(() => host.zlibInflate('gzip', gzipBytes, -1), TypeError, 'non-negative');
 
 	const decoderMesh = decoderGrid(4);
 	const encodedMeshopt = hexBytes(

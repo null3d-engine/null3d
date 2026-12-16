@@ -1,9 +1,10 @@
-// The streams host service, native side. A2 has no native stream implementation; the optional
-// factories return undefined and availability is false.
+// The streams host service, native side. Decompression and compression of whole byte arrays run on
+// the native host's zlib; the stream factories return undefined and report streams unavailable.
 
-import type { HostStreams } from '../types.ts';
+import { nativeHostHooks } from '../native-hooks.ts';
+import type { HostStreams, NativeHostHooks } from '../types.ts';
 
-/** Makes the native streams service, which reports the feature unavailable in A2. */
+/** Makes the native streams service, which has no stream objects. */
 export function createNativeStreamsService(): HostStreams {
 	return {
 		available(): boolean {
@@ -21,24 +22,66 @@ export function createNativeStreamsService(): HostStreams {
 	};
 }
 
+/** The formats that the native host's zlib reads and writes. */
+const ZLIB_FORMATS: ReadonlySet<string> = new Set(['gzip', 'deflate', 'deflate-raw']);
+
+/** The plain bytes that a limit function reads first, as on the web. */
+const HEAD_BYTES = 16;
+
 /** True when the native host offers decompression, or a named format when given. */
-export function decompressionAvailable(_format?: string): boolean {
-	return false;
+export function decompressionAvailable(format?: string): boolean {
+	return (
+		typeof nativeHostHooks()?.zlibInflate === 'function' &&
+		(format === undefined || ZLIB_FORMATS.has(format))
+	);
 }
 
 /** True when the native host offers compression. */
 export function compressionAvailable(): boolean {
-	return false;
+	return typeof nativeHostHooks()?.zlibDeflate === 'function';
 }
 
-/** Decompresses bytes; the native host has no decompressor yet. */
-export function decompress(): Promise<never> {
-	return Promise.reject(new Error('null3D: decompression is not available on the native host.'));
+/** The zlib hook `name` for `format`, or a clear error when the host or the format lacks it. */
+function zlibHook<K extends 'zlibInflate' | 'zlibDeflate'>(
+	name: K,
+	format: string,
+): NonNullable<NativeHostHooks[K]> {
+	const hook = nativeHostHooks()?.[name];
+	if (typeof hook !== 'function')
+		throw new Error(`null3D: the native host does not provide the ${name} hook.`);
+	if (!ZLIB_FORMATS.has(format))
+		throw new Error(`null3D: the native host does not support ${format}.`);
+	return hook as NonNullable<NativeHostHooks[K]>;
 }
 
-/** Compresses bytes; the native host has no compressor yet. */
-export function compress(): Promise<never> {
-	return Promise.reject(new Error('null3D: compression is not available on the native host.'));
+/**
+ * Decompresses `bytes` with `format`, up to `limit` when given. A limit function reads the first
+ * plain bytes, as on the web: the host decompresses those first, then the stream up to the limit.
+ */
+export async function decompress(
+	format: string,
+	bytes: Uint8Array,
+	limit?: DecompressLimit,
+): Promise<DecompressResult> {
+	const inflate = zlibHook('zlibInflate', format);
+	let most = typeof limit?.limit === 'number' ? limit.limit : Number.POSITIVE_INFINITY;
+	if (typeof limit?.limit === 'function') {
+		const headBytes = limit.headBytes ?? HEAD_BYTES;
+		const head = new Uint8Array(inflate(format, bytes, headBytes));
+		if (head.length >= headBytes) most = limit.limit(head);
+	}
+	// One byte past the limit tells whether the stream holds more.
+	const plain = new Uint8Array(
+		inflate(format, bytes, Number.isFinite(most) ? most + 1 : Number.MAX_SAFE_INTEGER),
+	);
+	return plain.length > most
+		? { bytes: plain.subarray(0, most), more: true }
+		: { bytes: plain, more: false };
+}
+
+/** Compresses `bytes` with `format`. */
+export async function compress(format: string, bytes: Uint8Array): Promise<Uint8Array> {
+	return new Uint8Array(zlibHook('zlibDeflate', format)(format, bytes));
 }
 
 /** The limit for a decompression. */

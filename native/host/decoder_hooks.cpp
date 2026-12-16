@@ -6,6 +6,7 @@
 #include "meshopt_levels.h"
 #include "text.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -14,6 +15,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <zlib.h>
 
 namespace null3d::host {
 
@@ -433,6 +436,147 @@ JSValueRef HostMeshoptBuildMeshlets(
 	return result;
 }
 
+// The zlib window bits that read or write a compression format, or 0 for a format zlib lacks.
+int ZlibWindowBits(const std::string& format) {
+	if (format == "gzip") return 15 + 16;
+	if (format == "deflate") return 15;
+	if (format == "deflate-raw") return -15;
+	return 0;
+}
+
+bool ReadFormat(
+	JSContextRef context, JSValueRef value, std::string* format, int* bits,
+	JSValueRef* exception) {
+	if (!ReadString(context, value, format, exception)) return false;
+	*bits = ZlibWindowBits(*format);
+	if (*bits == 0) {
+		ThrowTypeError(context, exception, "the native host does not support " + *format);
+		return false;
+	}
+	return true;
+}
+
+std::string ZlibError(const z_stream& stream, int code, const char* fallback) {
+	if (stream.msg != nullptr) return stream.msg;
+	if (code == Z_MEM_ERROR) return "zlib ran out of memory";
+	return fallback;
+}
+
+// Decompresses (format, bytes, maxBytes) and returns at most maxBytes plain bytes. It stops once it
+// has that many, so a caller that asks for one byte more than it keeps learns whether more follow.
+// A stream that ends early, holds bytes after its end, or does not decode throws.
+JSValueRef HostZlibInflate(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string format;
+	int bits = 0;
+	if (!ReadFormat(context, Arg(context, argc, argv, 0), &format, &bits, exception))
+		return JSValueMakeUndefined(context);
+	std::vector<uint8_t> input;
+	if (!CopyInput(*loop, Arg(context, argc, argv, 1), "the compressed bytes", &input, exception))
+		return JSValueMakeUndefined(context);
+	double most_value = 0;
+	if (!ReadNumber(context, Arg(context, argc, argv, 2), "maxBytes", &most_value, exception))
+		return JSValueMakeUndefined(context);
+	if (!(most_value >= 0) || most_value != std::floor(most_value)) {
+		ThrowTypeError(context, exception, "maxBytes must be a non-negative integer");
+		return JSValueMakeUndefined(context);
+	}
+	const size_t most = most_value >= static_cast<double>(std::numeric_limits<uInt>::max())
+		? std::numeric_limits<uInt>::max()
+		: static_cast<size_t>(most_value);
+
+	z_stream stream{};
+	int code = inflateInit2(&stream, bits);
+	if (code != Z_OK) {
+		ThrowError(context, exception, ZlibError(stream, code, "zlib did not start"));
+		return JSValueMakeUndefined(context);
+	}
+	stream.next_in = input.empty() ? nullptr : input.data();
+	stream.avail_in = static_cast<uInt>(input.size());
+	std::vector<uint8_t> output;
+	size_t written = 0;
+	size_t capacity = std::min<size_t>(most, std::max<size_t>(input.size() * 4, 64 * 1024));
+	std::string error;
+	bool ended = false;
+	while (written < most) {
+		if (written == capacity) capacity = std::min<size_t>(most, capacity * 2);
+		output.resize(capacity);
+		stream.next_out = output.data() + written;
+		stream.avail_out = static_cast<uInt>(capacity - written);
+		code = inflate(&stream, Z_NO_FLUSH);
+		written = capacity - stream.avail_out;
+		if (code == Z_STREAM_END) {
+			ended = true;
+			break;
+		}
+		if (code == Z_BUF_ERROR && stream.avail_in == 0) {
+			error = "the " + format + " stream ends before its end";
+			break;
+		}
+		if (code != Z_OK && code != Z_BUF_ERROR) {
+			error = ZlibError(stream, code, "the stream does not decode");
+			break;
+		}
+	}
+	if (error.empty() && ended && stream.avail_in > 0)
+		error = "bytes follow the end of the " + format + " stream";
+	inflateEnd(&stream);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	output.resize(written);
+	return MakeArrayBufferOwned(context, std::move(output), exception);
+}
+
+// Compresses (format, bytes) whole with zlib's default level.
+JSValueRef HostZlibDeflate(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string format;
+	int bits = 0;
+	if (!ReadFormat(context, Arg(context, argc, argv, 0), &format, &bits, exception))
+		return JSValueMakeUndefined(context);
+	std::vector<uint8_t> input;
+	if (!CopyInput(*loop, Arg(context, argc, argv, 1), "the plain bytes", &input, exception))
+		return JSValueMakeUndefined(context);
+	if (input.size() > std::numeric_limits<uInt>::max()) {
+		ThrowError(context, exception, "the plain bytes are too large to compress at once");
+		return JSValueMakeUndefined(context);
+	}
+	z_stream stream{};
+	int code = deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, bits, 8, Z_DEFAULT_STRATEGY);
+	if (code != Z_OK) {
+		ThrowError(context, exception, ZlibError(stream, code, "zlib did not start"));
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<uint8_t> output(deflateBound(&stream, static_cast<uLong>(input.size())));
+	stream.next_in = input.empty() ? nullptr : input.data();
+	stream.avail_in = static_cast<uInt>(input.size());
+	stream.next_out = output.data();
+	stream.avail_out = static_cast<uInt>(output.size());
+	code = deflate(&stream, Z_FINISH);
+	const size_t written = output.size() - stream.avail_out;
+	const std::string error =
+		code == Z_STREAM_END ? std::string() : ZlibError(stream, code, "the bytes did not compress");
+	deflateEnd(&stream);
+	if (!error.empty()) {
+		ThrowError(context, exception, error);
+		return JSValueMakeUndefined(context);
+	}
+	output.resize(written);
+	return MakeArrayBufferOwned(context, std::move(output), exception);
+}
+
 JSValueRef HostKtx2Transcode(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -539,6 +683,8 @@ bool InstallDecoderHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exce
 		{"meshoptBuildMeshlets", &SafeCall<HostMeshoptBuildMeshlets>},
 		{"ktx2Transcode", &SafeCall<HostKtx2Transcode>},
 		{"heapBytes", &SafeCall<HostDecoderHeapBytes>},
+		{"zlibInflate", &SafeCall<HostZlibInflate>},
+		{"zlibDeflate", &SafeCall<HostZlibDeflate>},
 	};
 	for (const auto& entry : entries) {
 		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {
