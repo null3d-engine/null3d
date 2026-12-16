@@ -1,12 +1,14 @@
 // The GPU device probe that runs on the page thread, web side. A page measures the device in its
 // probe worker, so this measures nothing.
 
-/** How a device writes the packed small float scene color, or null where nothing measured it. */
-export type SceneColorRounding = 'toward-zero' | 'nearest' | null;
+import type { WorkerProbe } from '../../workers/probe-worker';
 
-/** Measures the scene color rounding on this thread; the web measures it in the probe worker. */
-export async function probeSceneColorRoundingOnPage(
+/** What a device probe measures on a short-lived device of the GPU that the engine picks. */
+export type DeviceProbe = Pick<WorkerProbe, 'sceneColorRounding' | 'transientAttachments'>;
+
+/** Probes the device on this thread, or answers null where the probe worker measures it. */
+export async function probeDeviceOnPage(
 	_powerPreference?: GPUPowerPreference,
-): Promise<SceneColorRounding> {
+): Promise<DeviceProbe | null> {
 	return null;
 }

@@ -7470,6 +7470,7 @@ bool InstallConstants(JSContextRef context, JSValueRef* exception) {
 			 {"TEXTURE_BINDING", 4},
 			 {"STORAGE_BINDING", 8},
 			 {"RENDER_ATTACHMENT", 16},
+			 {"TRANSIENT_ATTACHMENT", 32},
 		 }},
 		{"GPUShaderStage", {{"VERTEX", 1}, {"FRAGMENT", 2}, {"COMPUTE", 4}}},
 		{"GPUMapMode", {{"READ", 1}, {"WRITE", 2}}},

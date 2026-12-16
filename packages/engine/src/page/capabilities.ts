@@ -18,7 +18,7 @@ import {
 	hardwareConcurrency,
 } from '../host/services/device';
 import { webgpu } from '../host/services/gpu';
-import { probeSceneColorRoundingOnPage } from '../host/services/gpu-probe';
+import { probeDeviceOnPage } from '../host/services/gpu-probe';
 import { clearTimeout, setTimeout } from '../host/services/timers';
 import { probeWorker as createProbeWorker } from '../host/services/workers';
 import type { DeviceHints } from '../quality/chooser';
@@ -694,17 +694,19 @@ export async function probeCapabilities(
 	const pending = Promise.all([
 		probeWebGPU(powerPreference),
 		pageWorkerProbe(WORKER_PROBE_TIMEOUTS_MS, powerPreference),
-		probeSceneColorRoundingOnPage(powerPreference),
+		probeDeviceOnPage(powerPreference),
 	]);
 	// The WebGL2 test blocks this thread, so it runs while the adapter request and the probe worker
 	// are under way.
 	const webgl2 = probeWebGL2(powerPreference, multiDraw);
-	const [webgpu, worker, pageRounding] = await pending;
+	const [webgpu, worker, pageDevice] = await pending;
 	// The probe worker measures the draw paths on a device of its own, which the render worker's
 	// device answers the same way for the browser and the driver.
 	const probed = 'directDraws' in worker && webgpu.available;
 	const directDraws = probed && worker.directDraws;
 	const drawPath: DrawPathReason = probed ? worker.drawPath : 'no-probe';
+	// A host with no probe worker, such as the native host, measures the device on this thread.
+	const device = 'sceneColorRounding' in worker ? worker : pageDevice;
 	return {
 		crossOriginIsolated: crossOriginIsolated(),
 		sharedArrayBuffer: typeof SharedArrayBuffer === 'function',
@@ -716,11 +718,10 @@ export async function probeCapabilities(
 		transferControlToOffscreen: transferControlToOffscreenAvailable(),
 		webgpu: {
 			...webgpu,
-			transientAttachments: probed && worker.transientAttachments,
+			transientAttachments: webgpu.available && (device?.transientAttachments ?? false),
 			directDraws,
 			drawPath,
-			// A host with no probe worker, such as the native host, measures it on this thread.
-			sceneColorRounding: 'sceneColorRounding' in worker ? worker.sceneColorRounding : pageRounding,
+			sceneColorRounding: device?.sceneColorRounding ?? null,
 		},
 		webgl2,
 		worker,
