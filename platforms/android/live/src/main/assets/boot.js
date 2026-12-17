@@ -231,6 +231,49 @@
 				};
 			};
 			globalThis.__null3dCreekProbeKit = {
+				waitFrames: (count) => {
+					const wanted =
+						typeof count === 'number' && Number.isFinite(count)
+							? Math.max(1, Math.min(600, Math.floor(count)))
+							: 1;
+					return new Promise((resolve, reject) => {
+						let seen = 0;
+						let frameId = 0;
+						let timer = 0;
+						let done = false;
+						const finish = (error) => {
+							if (done) return;
+							done = true;
+							if (frameId) hooks.cancelFrame(frameId);
+							if (timer) hooks.clearTimeout(timer);
+							if (error) reject(error);
+							else resolve(seen);
+						};
+						const tick = () => {
+							frameId = 0;
+							if (done) return;
+							seen += 1;
+							if (seen >= wanted) {
+								finish();
+								return;
+							}
+							try {
+								frameId = hooks.requestFrame(tick);
+							} catch (error) {
+								finish(error);
+							}
+						};
+						timer = hooks.setTimeout(() => {
+							timer = 0;
+							finish(new Error('no frame callback arrived for the probe wait'));
+						}, 15000);
+						try {
+							frameId = hooks.requestFrame(tick);
+						} catch (error) {
+							finish(error);
+						}
+					});
+				},
 				frameDifference: async (delayMs) => {
 					const waitMs =
 						typeof delayMs === 'number' && delayMs >= 0 ? Math.min(delayMs, 5000) : 120;

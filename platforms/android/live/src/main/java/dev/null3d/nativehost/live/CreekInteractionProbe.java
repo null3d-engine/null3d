@@ -677,6 +677,7 @@ final class CreekInteractionProbe {
                 new float[] {cx - startHalf, cx + startHalf},
                 new float[] {cy, cy},
                 downTime);
+        waitFrames(1);
         for (int step = 1; step <= steps; step++) {
             final float t = step / (float) steps;
             final float half = startHalf + (endHalf - startHalf) * t;
@@ -687,8 +688,10 @@ final class CreekInteractionProbe {
                     new float[] {cx - half, cx + half},
                     new float[] {cy, cy},
                     downTime);
+            waitFrames(1);
         }
         sleep(stepMs);
+        waitFrames(1);
         dispatchMultiTouch(
                 MotionEvent.ACTION_POINTER_UP
                         | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
@@ -726,6 +729,7 @@ final class CreekInteractionProbe {
                 new float[] {panelPoint[0], sceneStartX},
                 new float[] {panelPoint[1], sceneStartY},
                 downTime);
+        waitFrames(1);
         for (int step = 1; step <= 5; step++) {
             final float t = step / 5f;
             sleep(45);
@@ -739,8 +743,10 @@ final class CreekInteractionProbe {
                         panelPoint[1], sceneStartY + (sceneEndY - sceneStartY) * t
                     },
                     downTime);
+            waitFrames(1);
         }
         sleep(45);
+        waitFrames(1);
         dispatchMultiTouch(
                 MotionEvent.ACTION_POINTER_UP
                         | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
@@ -786,6 +792,13 @@ final class CreekInteractionProbe {
                         panelLoc[1] - sceneLoc[1] + 3f
                     };
                 });
+    }
+
+    private void waitFrames(int count) throws Exception {
+        runJsTask(
+                "await __null3dCreekProbeKit.waitFrames(" + count + ");",
+                "frames-" + count,
+                JS_TIMEOUT_MS);
     }
 
     private void dispatchTouch(int action, int pointerId, float x, float y, long downTime)

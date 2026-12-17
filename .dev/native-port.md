@@ -475,8 +475,10 @@ rotates to the other and back. Each captured frame must match the canvas drawing
 size follows the scene view and whose pixel size follows the preset's pixel-ratio cap. The probe
 reads the live camera position through a probe-only hook on the sketch: each input check requires
 the camera to move and the frames to advance, and each still check waits for the camera to settle.
-A held control touch must cancel on pause and on focus loss without changing the hovered control's
-action. It waits for `NULL3D_CREEK_INTERACTION_OK` in logcat tag `Null3DCreekProbe`;
+The probe's pinch and multi-touch split gestures wait a frame callback after each step and before
+lifting, so a slow device samples each spread. A held control touch must cancel on pause and on
+focus loss without changing the hovered control's action. It waits for
+`NULL3D_CREEK_INTERACTION_OK` in logcat tag `Null3DCreekProbe`;
 `--evidence <path>` writes the run record. The API 36 host-GPU emulator run is stored in
 `bench/native-h2/android/results/native-host-creek-interaction.json`.
 
