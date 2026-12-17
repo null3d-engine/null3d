@@ -426,8 +426,9 @@ The account has an Automate Mobile plan with one parallel session, and its devic
 Google Pixel 9 on Android 17.0. The capture has run once with these steps; repeat only when the
 engine core changes:
 
-1. Build the checkout and the record's engine: `bun install && bun run build`. The script refuses a
-   checkout whose core SHA-256 differs from the record's `meta.json`.
+1. Build the checkout and the record's engine: `bun install && bun run build`. The script requires
+   the record's `meta.json` to name `engine.coreSha256` and refuses a checkout whose core SHA-256
+   differs from it.
 2. Make the dev server's certificate for `bs-local.com` with `bun run dev-cert`, or copy the
    `target/dev-cert` folder from the main checkout. Serve HTTPS from the root checkout with
    `NULL3D_PORT=7430 bun run dev`; HTTPS answers on port 7431.
@@ -445,10 +446,13 @@ engine core changes:
    canvas/screen class). The first load also turns `__null3dHold.pixels` into a PNG. When the two
    pictures differ, the script requires the screen-class amount: about 7-8% of pixels with mean near
    0.08. When they are exactly identical (differ 0%, mean 0, max 0), as on the Pixel 9's
-   deterministic Mali GPU, it requires the saved-evidence `readBackDelta` check against the
-   same-core desktop pair (`low/reference.png`, `low/read-back.png`) to show not read-back; an
-   intermediate small difference is refused. Two read-back pictures agree within about 0.5%, so two
-   loads alone cannot prove the class. The script also saves a device screenshot and a `.json` with
+   deterministic Mali GPU, it checks the same-core desktop pair, `reference.png` and `read-back.png`
+   in the record folder. When the pair's screen and read-back differ by at least 2% of pixels with
+   mean at least 0.02, it runs the saved-evidence `readBackDelta` check on the pair and requires not
+   read-back. When the pair agrees, it records that the pair cannot separate the class and passes as
+   classes agree, with `savedEvidence.applicable: false`. An intermediate small difference is
+   refused. Two read-back pictures agree within about 0.5%, so two loads alone cannot prove the
+   class. The script also saves a device screenshot and a `.json` with
    the device, Android version, Chrome version, adapter, features, limits, engine build, query,
    method, both loads' facts, the class check (both checks and the pair paths, hashes and core) and
    the variation. It compares the two loads with the standard judge and keeps `reference.png` only
@@ -457,9 +461,11 @@ engine core changes:
 5. Check the saved `.png` and `.json`. Two loads on this computer differ by about 0.25-0.5% of
    pixels because the culling order changes; the Pixel 9 gave byte-identical loads (0.000%). A
    canvas against read-back difference of about 7-8% (mean near 0.08) is the screen class. On the
-   Pixel 9 the two can be exactly identical; that passes only when the saved-evidence delta against
-   the same-core desktop pair shows not read-back. Any other small difference, or a saved-evidence
-   delta that matches read-back, is refused. The JSON records both checks. The runner's `sameBuild`
+   Pixel 9 the two can be exactly identical; that passes when the pair separates the classes and the
+   saved-evidence delta shows not read-back, or when the pair itself agrees and the JSON records
+   that the classes agree without saved-evidence proof. Any other small difference, or a
+   saved-evidence delta that matches read-back, is refused. The JSON records both checks and the
+   class-check basis. The runner's `sameBuild`
    check then accepts the reference for the Pixel 9 run when its core SHA-256 matches the record.
 
 `web/pixel9-reference.mjs --dry-run` checks the credentials, plan, free parallel session and device
@@ -894,6 +900,73 @@ pending. This test is not yet complete.
 
 The non-builder look page is not made yet; `pixel9-live-vs-reference-side-by-side.png` and
 `pixel9-live-vs-reference-diff.png` are ready for that look.
+
+### Pixel 9 Chrome references for the add-on demos
+
+`web/pixel9-reference.mjs` takes `--demo <name>`, default `creek`, for the page query, log lines,
+session and build names, and the saved `.json` metadata. The default record folder is
+`target/native-h2/creek-frame/<demo>` and the default output is
+`target/native-h2/creek-frame/pixel9/reference-<demo>.png`; creek keeps
+`target/native-h2/creek-frame/low` and `target/native-h2/creek-frame/pixel9/reference.png`. The
+script requires the record's `meta.json` to hold `engine.coreSha256` and refuses a different core.
+`web/reference-phone.html` is a generic demo page. These are Chrome references only: no native
+Pixel 9 add-on picture exists yet, and the native pictures they judge wait for App Automate time.
+
+Each record folder `target/native-h2/creek-frame/<demo>/` holds `meta.json` with that demo's
+preflight needs and the engine build it was made with (`engine.commit` and `engine.coreSha256`). It
+also holds a same-core desktop pair, `reference.png` and `read-back.png`, with their `.json`
+records. These folders hold preflight needs, the engine/core build and the desktop saved-evidence
+pair; they are not recorded A0 traces. Draw the pair with
+`node bench/native-h2/creek-frame/web/reference.mjs --demo <demo> --out ...` and the same command
+with `--read-back`. The saved-evidence class check needs this pair when the phone's canvas and
+read-back are identical. The terrain, vegetation-wind and splats pairs have screen and read-back
+that agree within 0.036% of pixels, so they cannot separate the read-back class; for those demos the
+class check records the classes-agree outcome with no saved-evidence proof. Only the creek pair
+differs (7.373% of pixels, mean 0.0805) and gives a meaningful saved-evidence delta. The creek
+cross-check used `target/native-h2/creek-frame/creek/` for its saved pair, not the older
+`low/reference.png` and `low/read-back.png` pair.
+
+`bun run samples:fetch` populates the sample cache that the splats pair and page need.
+
+The capture command pattern is:
+
+```sh
+node bench/native-h2/creek-frame/web/pixel9-reference.mjs --dry-run --demo <name> \
+  --record target/native-h2/creek-frame/<name>
+node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo <name> \
+  --base https://bs-local.com:7431 --local-id creek-pixel9 \
+  --record target/native-h2/creek-frame/<name> \
+  --out bench/native-h2/creek-frame/results/reference-chrome-pixel9-<name>.png
+```
+
+The HTTPS dev server runs as `NULL3D_PORT=7430 bun run dev` (HTTPS on 7431), with BrowserStack Local
+on `--local-identifier creek-pixel9`. The desktop pairs were drawn through a plain HTTP dev server on
+7432 with `NULL3D_BASE_URL=http://localhost:7432`.
+
+All four sessions ran on a Google Pixel 9 with Android 17.0 and Chrome 152.0.0.0, with an
+arm/valhall adapter and core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. Each held frame was 960 x 540
+on WebGPU with the indirect draw path, and its query named the demo.
+
+Two fresh loads were byte-identical in every session (0.000% of pixels differ, mean 0, max 0), and
+the judge passed. The phone's canvas and read-back are identical in every session. For terrain,
+vegetation-wind and splats the desktop pairs agree (0.036%, 0.012% and 0.000% of pixels differ), so
+the class check records the classes-agree outcome: passed true, `basis: "classes agree"`, and
+`savedEvidence.applicable: false` with the pair hashes and the pair's screen-versus-read-back
+figures. These demos claim no saved-evidence proof. Creek's desktop pair differs in 7.373% of pixels
+(mean 0.0805), so its saved-evidence delta gives a real check: not read-back, correlation 0.0283.
+
+| Demo | Session | PNG SHA-256 | Phone read-back PNG SHA-256 | Saved-evidence correlation |
+| --- | --- | --- | --- | ---: |
+| terrain | `97063c0a5ad18b296c901eb9e76b2044d6f5d4ca` | `9f95f5a0819f4eaef9efc01afb9eae7255861981a82de6c07eb9f823a55dd4f3` | `d7a67f62acf806f18b81fdb74d40b4324049369850e24f128c3a1a69a207c649` | not applicable (pair differs 0.036%) |
+| vegetation-wind | `22f42b97bf823a6b2e1e8712d9c3607fed769567` | `5fc46f5127a39e2aca3322b155a065753266663c6dc32a2d51adfb69576092ff` | `ee61427413170b5c92c64d937a56d7321a39079b2ec3e7f674f60acc8fca5dcb` | not applicable (pair differs 0.012%) |
+| splats | `f956c3016b457a4799b0838bba36ef336d8337d1` | `810fab7963eac133ef47787c04ea8295493be6c805aa7a6bf19496e69736f4fc` | `be2c22bc2a88ff3b6a9844b4e2c07e0378fbe57f986b8439af2e54833f85be5c` | not applicable (pair identical) |
+| creek | `64027a5edf0fc3fab0609bc05d78a4d7ca6228d0` | `4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149` | `99e267ed83c5aaef77a88de70f13b1d290a987a30990b5936c2e7e6fde08192a` | 0.0283 (not read-back) |
+
+The evidence files for each demo are `reference-chrome-pixel9-<demo>.png`, `-second.png`,
+`.png.device.png`, `.png.load-1-read-back.png`, `.png.json` and `-log.txt` in `results/`. The creek
+capture uses demo creek and its PNG SHA-256 equals `reference-chrome-pixel9-live.png` byte for
+byte.
 
 ## A1 Galaxy S20 Android 10 small-sketch proof outline
 
