@@ -525,6 +525,45 @@
 						}),
 				);
 			}
+			const pixels = held.pixels;
+			const expectedBytes = width * height * 4;
+			if (!pixels || pixels.length !== expectedBytes) {
+				throw new Error(
+					'the held picture has the wrong byte length: ' +
+						JSON.stringify({ expected: expectedBytes, length: pixels ? pixels.length : null }),
+				);
+			}
+			let nonZero = 0;
+			let distinct = 0;
+			const seen = [-1, -1];
+			for (let i = 0; i + 3 < pixels.length; i += 4) {
+				const r = pixels[i];
+				const g = pixels[i + 1];
+				const b = pixels[i + 2];
+				if (r !== 0 || g !== 0 || b !== 0) nonZero++;
+				if (distinct < 2) {
+					const color = (r << 16) | (g << 8) | b;
+					if (distinct === 0) seen[0] = color;
+					else if (color !== seen[0]) seen[1] = color;
+					distinct = seen[1] === -1 ? 1 : 2;
+				}
+			}
+			if (nonZero === 0) {
+				throw new Error(
+					'the held picture is blank: every pixel is black (' + width * height + ' pixels)',
+				);
+			}
+			if (distinct < 2) {
+				const color = seen[0];
+				throw new Error(
+					'the held picture is a solid colour: ' +
+						JSON.stringify({
+							color: [(color >> 16) & 255, (color >> 8) & 255, color & 255],
+							nonZero,
+							pixels: width * height,
+						}),
+				);
+			}
 			if (!hooks.gpu || typeof hooks.gpu.presentStats !== 'function') {
 				throw new Error('the present statistics hook is missing');
 			}

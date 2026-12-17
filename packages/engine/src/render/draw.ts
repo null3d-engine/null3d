@@ -4,6 +4,7 @@
 // (load-draw.ts). A page then downloads the GPU layer once, for the thread that draws, and only the
 // renderers of the GPU path that it draws with (renderer.ts).
 
+import { setPresentAfterWork } from '../host/services/gpu';
 import { controlViews, Slot } from '../shared/control';
 import { encodeFrame } from '../shared/frame-image';
 import { ImageTable, receiveImages } from '../shared/images';
@@ -90,6 +91,9 @@ export async function startDrawing(
 			listed = true;
 			setup.listBuilds?.(list);
 		});
+	// A held frame draws in software far slower than the deferred present takes to run, so its
+	// present waits for the device's submitted work. A live loop keeps presenting without waiting.
+	setPresentAfterWork(hold);
 	const options = { ...setup, imageTable, early, listBuilds };
 	const run = (renderer: Renderer) =>
 		hold

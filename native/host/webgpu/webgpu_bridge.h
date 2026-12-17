@@ -394,6 +394,10 @@ public:
 	WGPUSurface EnsureSurface();
 	void KeepAlive(std::shared_ptr<void> box);
 	void SetDefer(std::function<bool(const std::function<void()>&)> defer);
+	// Waits for the canvas device's submitted work before presenting, for hold-mode captures
+	// whose single software frame takes longer to render than the deferred present takes to run.
+	// Disabling clears the flag for a later live drawing on the same bridge.
+	void SetPresentAfterWork(bool enabled);
 	void MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas);
 	void ScheduleCanvasPresent();
 	void FlushCanvasPresent();
@@ -423,6 +427,10 @@ public:
 		std::function<void(std::shared_ptr<Adapter>, std::string)> done);
 
 private:
+	void WaitForWorkAndPresent(std::shared_ptr<CanvasContext> canvas, uint64_t serial);
+	void FailCanvasPresentWait(WGPUQueueWorkDoneStatus status, const std::string& message);
+	void PresentCanvasNow(std::shared_ptr<CanvasContext> canvas);
+
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
 	WGPUSurface surface_ = nullptr;
@@ -434,6 +442,8 @@ private:
 	std::function<bool(const std::function<void()>&)> defer_;
 	std::function<void()> present_task_;
 	bool present_scheduled_ = false;
+	bool present_after_work_ = false;
+	uint64_t submit_serial_ = 0;
 	uint64_t present_frames_ = 0;
 	uint64_t surface_present_calls_ = 0;
 	uint64_t surface_present_failures_ = 0;
@@ -730,6 +740,7 @@ public:
 	bool configured() const { return configured_; }
 	uint64_t texture_generation() const { return texture_generation_; }
 	const CanvasConfiguration& configuration() const { return configuration_; }
+	std::shared_ptr<Device> device() const { return configuration_.device; }
 	bool Resize(uint32_t width, uint32_t height, std::string* error);
 	bool Configure(const CanvasConfiguration& configuration, std::string* error);
 	void Unconfigure();

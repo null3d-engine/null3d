@@ -548,6 +548,22 @@ of 1, 1 and 0 from before the engine started. The SurfaceView had no GPU validat
 host GPU after the shared Apple-only shader repair. An earlier run at commit `681c4f6bd` also
 passed with the same RGBA hash before the capture-check and encoder changes.
 
+### Software Vulkan held-frame rule
+
+On the software Vulkan emulator the held frame first came out black. The SurfaceView pixel copy
+had one color `[0,0,0,255]`, while the engine's canvas readback held the correct picture. The
+present deltas were 1, 1 and 0. The cause is present timing.
+
+A held Creek frame takes seconds to render in software. The deferred canvas present runs
+milliseconds after the frame's submit, so the display path presents a buffer without the rendered
+image. A light held frame on the same path was visible. The live loop showed the scene only after
+later presents.
+
+The rule is that a held frame presents after the canvas device's submitted work completes. Hold
+mode asks for it with `setPresentAfterWork`, and a live loop keeps presenting without waiting. The
+held picture gate refuses a blank or solid-color picture in the page before capture. The Java
+capture code refuses it again.
+
 The evidence is in `creek-frame/results/`:
 
 - `live-emulator-low.png`: the native picture, PNG SHA-256

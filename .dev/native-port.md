@@ -595,12 +595,25 @@ copies the SurfaceView's latest queued canvas buffer into a 960 x 540 bitmap wit
 writes `creek-live.png` to the app's external and internal files folders and logs
 `NULL3D_CREEK_CAPTURE_PICTURE` with the RGBA and PNG SHA-256 values and color count. The copy reads
 the canvas surface buffer itself, which the engine configured at 960 x 540, so it contains no
-window chrome and is not scaled from the screen. Before capture, the page checks that the held
-frame time equals the requested hold, the tier is WebGPU, the draw path is indirect, the canvas is
-960 x 540 at pixel ratio 1, and a new frame and successful surface present arrived after the engine
-started. The capture forces alpha opaque, hashes those RGBA bytes and encodes the same buffer as an
-RGB PNG. JVM unit tests cover the normalization, hash, color count and PNG encoding; PixelCopy and
-the surface present need a device.
+window chrome and is not scaled from the screen. Before capture, the page checks the hold time, tier, draw path, canvas size and pixel ratio. It
+also refuses a blank held picture and requires a new frame and a successful surface present after
+the engine started. The capture forces alpha opaque and refuses a blank or solid-color copy again
+on the Java side. It hashes those RGBA bytes and encodes the same buffer as an RGB PNG. JVM unit
+tests cover the normalization, hash, color count, blank-picture refusal and PNG encoding; PixelCopy
+and the surface present need a device.
+
+A held frame in hold mode presents only after the canvas device's submitted work completes. On the
+software Vulkan emulator a held Creek frame takes seconds to render, and the deferred present runs
+milliseconds after the submit. The software display path then presents a buffer before the image
+is rendered. The SurfaceView stays black although the engine drew the correct picture.
+
+The hold path therefore asks the host to wait for the device queue's submitted work before
+presenting. It calls `setPresentAfterWork` from the drawing setup when hold mode starts. A live
+loop keeps its deferred present with no per-frame wait, so frame pacing and the A2 frame-time
+comparison stay unchanged. The A1 picture is still the SurfaceView's queued buffer copied with
+PixelCopy after a successful present.
+
+The causes and evidence are recorded in `bench/native-h2/notes/h2-creek-frame.md`.
 
 With `capture` and the `invalid_call` boolean extra, the app runs the same picture capture and then
 makes one deliberately invalid WebGPU texture call inside a validation error scope. It logs

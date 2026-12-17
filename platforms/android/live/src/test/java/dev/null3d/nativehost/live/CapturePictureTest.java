@@ -40,6 +40,21 @@ public final class CapturePictureTest {
     }
 
     @Test
+    public void refusesBlankAndSolidColourPictures() {
+        byte[] black = new byte[4 * 4];
+        assertEquals(
+                "every pixel is black (4 pixels)", CapturePicture.blankReason(black));
+        byte[] solid = {1, 2, 3, (byte) 255, 1, 2, 3, 0, 1, 2, 3, 9, 1, 2, 3, 7};
+        assertEquals(
+                "one solid colour [1,2,3] (4 pixels)", CapturePicture.blankReason(solid));
+        byte[] scene = {0, 0, 0, (byte) 255, 10, 20, 30, (byte) 255, 0, 0, 0, 0, 40, 50, 60, 0};
+        assertEquals(null, CapturePicture.blankReason(scene));
+        assertEquals(null, CapturePicture.blankReason(new byte[] {0, 0, 0, 0, 1, 0, 0, 0}));
+        assertThrows(
+                IllegalArgumentException.class, () -> CapturePicture.blankReason(new byte[3]));
+    }
+
+    @Test
     public void encodesTheOpaquePixelsAsRgbPng() throws Exception {
         byte[] pixels = {10, 20, 30, 0, 40, 50, 60, (byte) 200};
         CapturePicture.forceOpaque(pixels);

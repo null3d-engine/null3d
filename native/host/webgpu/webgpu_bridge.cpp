@@ -1281,11 +1281,17 @@ void Bridge::MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& can
 	pending_present_ = canvas;
 }
 
+void Bridge::SetPresentAfterWork(bool enabled) {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	present_after_work_ = enabled;
+}
+
 void Bridge::ScheduleCanvasPresent() {
 	std::function<bool(const std::function<void()>&)> defer;
 	std::function<void()> task;
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
+		++submit_serial_;
 		if (present_scheduled_ || pending_present_.expired()) return;
 		present_scheduled_ = true;
 		if (!present_task_) {
@@ -1309,12 +1315,88 @@ void Bridge::ScheduleCanvasPresent() {
 
 void Bridge::FlushCanvasPresent() {
 	std::shared_ptr<CanvasContext> canvas;
+	bool after_work = false;
+	uint64_t serial = 0;
+	{
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		canvas = pending_present_.lock();
+		pending_present_.reset();
+		if (!canvas) {
+			present_scheduled_ = false;
+			return;
+		}
+		after_work = present_after_work_;
+		serial = submit_serial_;
+	}
+	if (after_work) {
+		WaitForWorkAndPresent(std::move(canvas), serial);
+		return;
+	}
+	PresentCanvasNow(std::move(canvas));
+}
+
+void Bridge::WaitForWorkAndPresent(std::shared_ptr<CanvasContext> canvas, uint64_t serial) {
+	std::shared_ptr<Device> device = canvas ? canvas->device() : nullptr;
+	if (!device) {
+		PresentCanvasNow(std::move(canvas));
+		return;
+	}
+	std::weak_ptr<Bridge> weak = weak_from_this();
+	std::string error;
+	device->OnSubmittedWorkDone(
+		[weak, canvas, serial](WGPUQueueWorkDoneStatus status, std::string message) {
+			std::shared_ptr<Bridge> self = weak.lock();
+			if (!self) return;
+			if (status != WGPUQueueWorkDoneStatus_Success) {
+				self->FailCanvasPresentWait(status, message);
+				return;
+			}
+			uint64_t current = 0;
+			{
+				std::lock_guard<std::mutex> lock(self->present_mutex_);
+				current = self->submit_serial_;
+			}
+			if (current != serial) {
+				self->WaitForWorkAndPresent(canvas, current);
+				return;
+			}
+			std::function<bool(const std::function<void()>&)> defer;
+			{
+				std::lock_guard<std::mutex> lock(self->present_mutex_);
+				defer = self->defer_;
+			}
+			std::weak_ptr<Bridge> post_weak = weak;
+			auto present = [post_weak, canvas]() {
+				if (std::shared_ptr<Bridge> target = post_weak.lock())
+					target->PresentCanvasNow(canvas);
+			};
+			if (!defer || !defer(present)) present();
+		},
+		&error);
+	if (!error.empty()) {
+		platform_.Log(error.data(), error.size());
+		PresentCanvasNow(std::move(canvas));
+	}
+}
+
+void Bridge::FailCanvasPresentWait(WGPUQueueWorkDoneStatus status, const std::string& message) {
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
 		present_scheduled_ = false;
-		canvas = pending_present_.lock();
 		pending_present_.reset();
-		if (!canvas) return;
+	}
+	std::string text = "the canvas present could not wait for submitted work, status " +
+		std::to_string(static_cast<unsigned>(status));
+	if (!message.empty()) text += ": " + message;
+	platform_.Log(text.data(), text.size());
+}
+
+void Bridge::PresentCanvasNow(std::shared_ptr<CanvasContext> canvas) {
+	if (!canvas) return;
+	{
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		present_scheduled_ = false;
+		pending_present_.reset();
 		++present_frames_;
 	}
 	std::string error;

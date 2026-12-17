@@ -67,6 +67,9 @@ export function webgpu(): GPU | undefined {
 	return (globalThis as unknown as GpuGlobals).navigator?.gpu;
 }
 
+/** A hold-mode present wait needs only the native host; the browser presents as it always has. */
+export function setPresentAfterWork(_enabled: boolean): void {}
+
 /** The browser's preferred canvas texture format, or an error when it has no WebGPU. */
 export function preferredCanvasFormat(): GPUTextureFormat {
 	const gpu = webgpu();
