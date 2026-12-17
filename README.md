@@ -49,7 +49,7 @@ null3D aims at three things: speed, wide device compatibility and coding with ag
 
 - **Faster than three.js.** Each speed test adds load until either engine drops below 20 fps, on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
 - **Runs well on a wide range of devices.** The same scene runs in the browser on computers, tablets and phones, old and new. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs), including the devices that its tests run on.
-- **Made for coding agents.** [Two agent skills](#paste-this-into-your-agent) come with the engine, and the prompt below starts a scene or a port. Every engine error has a code and a fix, with a [page that explains it](https://null3d.dev/docs/errors/index/). The command line tool lets an agent see and change the live scene.
+- **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine, and the prompt below starts a scene or a port. Every engine error has a code and a fix, with a [page that explains it](https://null3d.dev/docs/errors/index/). The command line tool lets an agent see and change the live scene.
 
 The core is Rust compiled to WebAssembly, and it runs on worker threads. The page's main thread stays free for the page. You write scenes in TypeScript.
 
@@ -57,7 +57,7 @@ The core is Rust compiled to WebAssembly, and it runs on worker threads. The pag
 
 | | Best for | Start |
 | --- | --- | --- |
-| **Your coding agent** | Claude Code, Codex, Cursor or any agent that runs commands: describe the scene or the port, and the agent builds it, draws frames and fixes what it sees | [Paste this into your agent](#paste-this-into-your-agent), or add the skills: `claude plugin marketplace add null3d-engine/null3d` then `claude plugin install null3d@null3d` |
+| **Your coding agent** | Claude Code, Codex, Cursor or any agent that runs commands: describe the scene or the port, and the agent builds it, draws frames and fixes what it sees | [Paste this into your agent](#paste-this-into-your-agent), and install the skills with `bunx skills add` |
 | **A new project by hand** | Building a sketch in TypeScript | [Quickstart](#quickstart) |
 | **A port from three.js** | Moving an existing three.js or React Three Fiber app to null3D, keeping its look | [Porting from three.js](#porting-from-threejs) and the `null3d-port-threejs` skill |
 | **The command line** | Frames without a person watching, image tests, benchmarks and a live connection to the scene | [The `null3d` command](https://null3d.dev/docs/cli/null3d/) |
@@ -69,19 +69,19 @@ Claude Code, Codex, Cursor or any other agent that runs commands builds a scene 
 **New scene**
 
 > Make a null3D scene: **a product viewer with a phone turning on a stone pedestal**.
-> Create the project with `bunx @null3d/cli create my-scene`, then run `bun install` in it (needs Bun 1.4.3 or newer). Read the `null3d-develop` skill if it is installed. Otherwise read the engine docs in `node_modules/@null3d/engine/docs/`, starting with `getting-started/first-scene` and `concepts/architecture`.
+> Create the project with `bunx @null3d/cli create my-scene`, then run `bun install` in it (needs Bun 1.4.3 or newer). Install the `null3d-develop` skill with `bunx skills add https://null3d.dev/skills/null3d-develop` if it is not installed, and read it. The engine docs are in `node_modules/@null3d/engine/docs/`; start with `getting-started/first-scene` and `concepts/architecture`.
 > Write the scene in `src/sketch.ts` with `defineSketch`, and keep HTML and page code in `src/page.ts`. Use only calls that the docs and the engine's type declarations show, and check the `@null3d/*` add-on packages before you write a generator, control or effect yourself. Make no objects, arrays or strings inside `onUpdate`.
 > Draw a frame with `bunx @null3d/cli shot --out frame.png`, open the image, and fix what you see. When an engine call or the page fails, read the error code, the fix it prints, and the page `docs/errors/<code>.md` in the engine's docs. Run `bunx @null3d/cli test` before you report the work as done. Show me the final images and the sketch.
 
 **Port from three.js**
 
 > Port the three.js project at **/path/to/project** to null3D in a new folder `my-port`.
-> Create the project with `bunx @null3d/cli create my-port`, then run `bun install` in it (needs Bun 1.4.3 or newer). Read the `null3d-port-threejs` skill if it is installed. Otherwise install it with `claude plugin marketplace add null3d-engine/null3d` and `claude plugin install null3d@null3d`, or read its page at `https://null3d.dev/skills/null3d-port-threejs`.
+> Create the project with `bunx @null3d/cli create my-port`, then run `bun install` in it (needs Bun 1.4.3 or newer). Install the `null3d-port-threejs` skill with `bunx skills add https://null3d.dev/skills/null3d-port-threejs` if it is not installed, and read it.
 > Run the skill's scanner on the original project first. Tell me what needs a hand rewrite, what is unsupported, and the workaround you propose for each, before you write code. Capture baseline frames of the original app, then keep the same look and compare each frame with `bunx @null3d/cli shot`. Use only calls that the installed engine's docs and type declarations show. When an engine call or the page fails, read the error code, the fix it prints, and the page `docs/errors/<code>.md`. Run `bunx @null3d/cli test` before you report the work as done. Show me the final frames beside the originals.
 
 **Another engine**
 
-Babylon.js, Unity, Godot and plain WebGL projects have no scanner or mapping. The port is a rewrite by intent. Use the new-scene prompt with the porting instruction: read `null3d-develop`, map each part of the original to a null3D concept from the docs, capture baseline frames of the original before you start, and compare with `bunx @null3d/cli shot`.
+Babylon.js, Unity, Godot and plain WebGL projects have no scanner or mapping. The port is a rewrite by intent. Use the new-scene prompt with the porting instruction: install `null3d-develop` with `bunx skills add https://null3d.dev/skills/null3d-develop` and read it, map each part of the original to a null3D concept from the docs, capture baseline frames of the original before you start, and compare with `bunx @null3d/cli shot`.
 
 Needs Bun 1.4.3 or newer. The prompt reads the engine's docs from the installed package, so it matches the installed version. When an engine call or the page fails, the engine prints the error code, the fix and a link to its page, and the command line tool prints the page and dev server errors that the frame collected. For example:
 
@@ -89,10 +89,7 @@ Needs Bun 1.4.3 or newer. The prompt reads the engine's docs from the installed 
 E1438: the render worker runs null3D 0.1.5, and this page runs null3D 0.1.6.
 ```
 
-- `bunx @null3d/cli create` writes an `AGENTS.md` into each new project, and a hook that Claude Code and Codex both run. The hook checks the rules in that file before each command and each edit.
-- `bunx @null3d/cli mcp` serves the running scene to an agent over the Model Context Protocol. The agent lists and changes objects, captures a frame, and reads the figures, errors and render graph. [Debugging](https://null3d.dev/docs/guides/debugging/) shows how.
-- Every docs page has an ID, such as `concepts/architecture`, so an agent finds the page for an API by name. The pages ship inside the engine package, so they match the installed engine.
-- [Working with AI agents](https://null3d.dev/docs/guides/agents/) shows how to install the skills in claude.ai, the Claude desktop app and other agent tools, and holds the prompts above.
+[For AI agents](#for-ai-agents) lists the skills, the MCP server and the files that `create` writes.
 
 ## Quickstart
 
@@ -292,6 +289,22 @@ These are a few entries of the three.js to null3D mapping:
 | `Raycaster` | `camera.screenToRay(x, y, ray)`, then `scene.raycast(...)` |
 
 The full [three.js to null3D mapping](https://null3d.dev/docs/porting/threejs-mapping/) covers renderers, materials, loaders, animation, post-processing and more. The [porting skill](skills/null3d-port-threejs/SKILL.md) walks a coding agent through a port, and its scanner lists every three.js feature an app uses.
+
+## For AI agents
+
+- Two agent skills come with the engine. [null3d-develop](skills/null3d-develop/SKILL.md) builds and speeds up null3D projects. [null3d-port-threejs](skills/null3d-port-threejs/SKILL.md) ports three.js and React Three Fiber apps.
+- `bunx @null3d/cli create` writes an `AGENTS.md` into each new project, and a hook that Claude Code and Codex both run. The hook checks the rules in that file before each command and each edit.
+- `bunx @null3d/cli mcp` serves the running scene to an agent over the Model Context Protocol. The agent lists and changes objects, captures a frame, and reads the figures, errors and render graph. [Debugging](https://null3d.dev/docs/guides/debugging/) shows how.
+- Every docs page has an ID, such as `concepts/architecture`, so an agent finds the page for an API by name. The pages ship inside the engine package, so they match the installed engine.
+
+Install both skills in Claude Code, Codex, Cursor or another agent tool with [`skills`](https://github.com/vercel-labs/skills):
+
+```sh
+bunx skills add https://null3d.dev/skills/null3d-develop
+bunx skills add https://null3d.dev/skills/null3d-port-threejs
+```
+
+[Working with AI agents](https://null3d.dev/docs/guides/agents/) shows how to install the skills in claude.ai, the Claude desktop app and other agent tools, and holds the prompts above.
 
 ## Limits
 
