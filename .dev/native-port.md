@@ -1255,6 +1255,23 @@ the display rate when one is available.
 The section 8 phone verdict still needs seven 60 s pairs of native and Chrome on the same Pixel 9
 and Galaxy S25. Each phone first needs a web-against-web run.
 
+Two cloud BrowserStack Automate phones ran that web-against-web baseline from a frozen export of
+commit `da3dd650f`. The tool is `bench/native-h2/creek-frame/web/phone-steady.mjs`. Each phone ran
+seven 60 s pairs of the same Creek page at Low, 960 x 540, pixel ratio 1 and indirect draws. The
+page used the whole adapter and a fresh load for every run.
+
+The Google Pixel 9 gave a median ratio of 1.016, with ratios from 0.754 to 1.234. Its sample
+standard deviation was 0.159, or 15.4% of the mean.
+
+The Samsung Galaxy S25 gave a median of 1.001, with ratios from 0.806 to 1.254. Its sample
+standard deviation was 0.154, or 15.4% of the mean. Both phones exceed the 5% target, so the phone
+pass needs more pairs or longer runs.
+
+The records are `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9.json` and
+`bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25.json`. The clean run had no
+failed attempts, and the export server log had no reload, import or page error events during the
+runs.
+
 ### When sound counts
 
 Sound has no picture, so it has three checks of its own:

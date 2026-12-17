@@ -738,6 +738,38 @@ not phone speeds. Evidence: `results/live-steady-native-log.txt`,
 `results/live-steady-mac-log.txt`, `results/chrome-steady.json`,
 `results/live-steady-frames.json` and `bench/native-h2/creek-frame/web/steady.mjs`.
 
+### Pixel 9 and Galaxy S25 web-against-web frame-time baseline
+
+Two cloud phones ran seven 60 s pairs of the same Creek page against itself for the section 8
+own-variability check. The harness is `web/phone-steady.mjs`; `web/reference-phone.html` takes
+`?narrow=off` to use the whole adapter at 960 x 540 CSS, pixel ratio 1, Low preset and indirect
+draws. Each run loads a fresh page and calls `engine.measure(60, {slowMs: 50})`.
+
+Both phones and the dev server used a frozen export of commit `da3dd650f` with core `0ebc8cd5...`
+and harness hash `64345dbc...`; `source` is `frozen-export`, `sourceDirty` is false and
+`servedCoreVerified` is true. The export server log had no reload, HMR or import error during the
+runs, and every accepted run records an empty `serverLog.events`, visible page polls and one
+attempt. Session rotation gave seven accepted runs per session, with no failed attempts or
+retries.
+
+The Google Pixel 9 (arm/valhall, Chrome 152.0.0.0, Android 17.0, refresh 60 Hz) had pair ratios
+0.9555, 1.0155, 1.1476, 1.1334, 0.7538, 0.9715 and 1.2340: median 1.0155, mean 1.0302, population
+standard deviation 0.1472 and sample standard deviation 0.1590 (15.4% of the mean). Frame times
+were 30.740-52.586 ms (18.90-32.33 presented fps). Sessions were
+`dfc0945da5bd1ea320fcedf1bd0705a68d57c5e7` (runs 1-7, including run 7 in pair 4) and
+`04aea72c6191301bb0f975a5f7accbbabb19b430` (runs 8-14).
+
+The Samsung Galaxy S25 (qualcomm/adreno-8xx, refresh reported 30 Hz) had pair ratios 0.8055,
+0.8716, 1.1380, 1.2545, 0.9294, 1.0006 and 1.0071: median 1.0006, mean 1.0010, population standard
+deviation 0.1430 and sample standard deviation 0.1544 (15.4% of the mean). Frame times were
+34.150-52.402 ms (18.97-29.24 presented fps). Sessions were
+`84eeec16eedee69f7e42772f4e35af5422a19719` (runs 1-7) and
+`fc332048b71b067010a33f0d0baa0c179142ece1` (runs 8-14).
+
+Both phones show about 15.4% sample standard deviation, far above the 5% target, so neither
+supports the A2 phone pass as run here. Section 8 needs more pairs or longer runs. Records:
+`results/frame-time-web-web-pixel9.json` and `results/frame-time-web-web-galaxys25.json`.
+
 ## A1 Pixel 9 live engine picture test, stated before the run
 
 This test is stated before any BrowserStack session for the Pixel 9 live engine picture. No cloud
