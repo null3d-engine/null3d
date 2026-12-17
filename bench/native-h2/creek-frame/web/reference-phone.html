@@ -6,7 +6,8 @@
 			The demo page sized for a phone reference: a 960 by 540 CSS canvas and a pixel ratio of
 			one, so the drawing buffer is 960 by 540 pixels as in the desktop reference. The head
 			script narrows the adapter to the phones' profile, as web/profile.js does for the
-			desktop reference, unless ?preflight asks what the device offers.
+			desktop reference, unless ?narrow=off names the whole adapter or ?preflight asks what
+			the device offers.
 		-->
 		<meta name="viewport" content="width=960, initial-scale=1" />
 		<title>Demo reference for a phone</title>
@@ -42,16 +43,17 @@
 				const params = new URLSearchParams(location.search);
 				if (params.has('preflight')) return;
 				Object.defineProperty(globalThis, 'devicePixelRatio', { get: () => 1, configurable: true });
-				globalThis.__adapterProfile = {
-					features: [
-						'core-features-and-limits',
-						'rg11b10ufloat-renderable',
-						'texture-compression-etc2',
-						'texture-compression-astc',
-					],
-					limits: { maxStorageBufferBindingSize: 134217728, maxBufferSize: 268435456 },
-					canvasFormat: 'rgba8unorm',
-				};
+				if (params.get('narrow') !== 'off')
+					globalThis.__adapterProfile = {
+						features: [
+							'core-features-and-limits',
+							'rg11b10ufloat-renderable',
+							'texture-compression-etc2',
+							'texture-compression-astc',
+						],
+						limits: { maxStorageBufferBindingSize: 134217728, maxBufferSize: 268435456 },
+						canvasFormat: 'rgba8unorm',
+					};
 			})();
 		</script>
 		<script src="/bench/native-h2/creek-frame/web/profile.js"></script>
