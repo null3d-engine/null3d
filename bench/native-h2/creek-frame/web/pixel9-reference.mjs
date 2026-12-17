@@ -1,4 +1,4 @@
-// Captures a demo's reference picture from Chrome on a BrowserStack Automate Pixel 9, through
+// Captures a demo's reference picture from Chrome on a BrowserStack Automate phone, through
 // BrowserStack Local, with the same limited GPU profile, page address and engine build as the
 // desktop reference. Before it loads the demo page it opens a one-page preflight that asks the
 // phone's Chrome for a WebGPU adapter and checks the features and limits the record needs; a phone
@@ -7,9 +7,13 @@
 //   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:5173 \
 //     --demo terrain --out target/native-h2/creek-frame/pixel9/reference-terrain.png
 //   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --dry-run --demo terrain
+//   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek \
+//     --device "Samsung Galaxy S25" --os-version 17.0 \
+//     --out bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png
 //
 // Options:
 //   --demo <name>      the demo that the page draws; default creek
+//   --device <name>    the Automate phone; default "Google Pixel 9"
 //   --base <url>       the HTTPS dev server address the phone opens through the tunnel
 //   --out <file>       where the reference picture goes; default
 //                      target/native-h2/creek-frame/pixel9/reference-<demo>.png, or
@@ -18,7 +22,7 @@
 //                      target/native-h2/creek-frame/<demo>, or target/native-h2/creek-frame/low
 //                      for creek
 //   --hold <seconds>   the time that the page holds; default 1
-//   --os-version <v>   the Pixel 9 Android version; default 17.0
+//   --os-version <v>   the phone's Android version; default 17.0
 //   --local-id <id>    the BrowserStack Local tunnel identifier, when one names it
 //   --wait <seconds>   how long to wait for the preflight and the held frame; default 900
 //   --dry-run          check the account, plan, device list and engine build, and start no session
@@ -60,6 +64,9 @@ const out = resolve(optionValue('--out', outDefault));
 const hold = Number(optionValue('--hold', '1'));
 const QUERY = `demo=${demo}&ui=off&preset=low&hold=${hold}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
 const osVersion = optionValue('--os-version', '17.0');
+const device = optionValue('--device', 'Google Pixel 9');
+const deviceTag =
+	device === 'Google Pixel 9' ? 'pixel9' : device.toLowerCase().replace(/[^a-z0-9]+/g, '');
 const localIdentifier = optionValue('--local-id');
 const waitSeconds = Number(optionValue('--wait', '900'));
 const dryRun = process.argv.includes('--dry-run');
@@ -115,7 +122,7 @@ const browsers = await fetchBrowsers(credentials, { redact });
 const listed = (browsers ?? []).some(
 	(entry) =>
 		String(entry?.os).toLowerCase() === 'android' &&
-		entry?.device === 'Google Pixel 9' &&
+		entry?.device === device &&
 		String(entry?.os_version) === osVersion &&
 		entry?.real_mobile === true,
 );
@@ -126,10 +133,8 @@ log(`demo: ${demo}; record: ${record}`);
 log(
 	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
 );
-log(
-	`device: Google Pixel 9, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`,
-);
-if (!listed) throw new Error(`Automate lists no real Google Pixel 9 on Android ${osVersion}`);
+log(`device: ${device}, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`);
+if (!listed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
 const planOk = /automate/i.test(String(plan.automate_plan ?? ''));
 if (!planOk) throw new Error(`the account's plan '${plan.automate_plan}' does not name Automate`);
 if (!sessionFree) throw new Error('no BrowserStack parallel session is free');
@@ -139,21 +144,21 @@ if (dryRun) {
 }
 
 const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-const sessionName = `${demo} pixel9 preflight ${buildStamp()}`;
+const sessionName = `${demo} ${deviceTag} preflight ${buildStamp()}`;
 const capabilities = {
 	browserName: 'chrome',
 	acceptInsecureCerts: true,
 	'bstack:options': {
 		userName: credentials.user,
 		accessKey: credentials.key,
-		deviceName: 'Google Pixel 9',
+		deviceName: device,
 		osVersion,
 		realMobile: 'true',
 		acceptInsecureCerts: 'true',
 		local: 'true',
 		...(localIdentifier && { localIdentifier }),
 		projectName: `null3D ${demo} trial`,
-		buildName: `${demo}-pixel9-reference`,
+		buildName: `${demo}-${deviceTag}-reference`,
 		sessionName,
 		idleTimeout: 300,
 		video: 'false',
@@ -595,7 +600,7 @@ try {
 			hold,
 			method: 'WebGPU canvas.toBlob after the held frame, two loads',
 			held: first.held,
-			device: 'Google Pixel 9',
+			device,
 			osVersion,
 			userAgent: preflight.userAgent ?? null,
 			chromeVersion: chromeVersion(preflight.userAgent),
