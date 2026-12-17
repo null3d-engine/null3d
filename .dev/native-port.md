@@ -773,6 +773,11 @@ S24 no WebGPU, so those pictures are judged by [the rule for a phone with no ref
 first. They are in the same folder, named `-s24`. The Draco page test's sketch passes on the S24 as
 on the emulator.
 
+Chrome references on a Pixel 9 for terrain, vegetation-wind and splats are in
+`bench/native-h2/creek-frame/results/reference-chrome-pixel9-<demo>.png`, with a `.json` record
+beside each. The `pixel9-reference.mjs` script with `--demo <name>` captures them; the native Pixel 9
+pictures that these references judge still wait for App Automate time.
+
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
 returns a clear error until the mixer lands. Section 6 gives its build and smoke test.

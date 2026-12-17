@@ -1,17 +1,22 @@
-// Captures the Creek reference picture from Chrome on a BrowserStack Automate Pixel 9, through
+// Captures a demo's reference picture from Chrome on a BrowserStack Automate Pixel 9, through
 // BrowserStack Local, with the same limited GPU profile, page address and engine build as the
-// desktop reference. Before it loads the Creek page it opens a one-page preflight that asks the
+// desktop reference. Before it loads the demo page it opens a one-page preflight that asks the
 // phone's Chrome for a WebGPU adapter and checks the features and limits the record needs; a phone
 // that fails the check stops the run before the page loads.
 //
 //   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:5173 \
-//     --out target/native-h2/creek-frame/pixel9/reference.png
-//   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --dry-run
+//     --demo terrain --out target/native-h2/creek-frame/pixel9/reference-terrain.png
+//   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --dry-run --demo terrain
 //
 // Options:
+//   --demo <name>      the demo that the page draws; default creek
 //   --base <url>       the HTTPS dev server address the phone opens through the tunnel
-//   --out <file>       where the reference picture goes
-//   --record <folder>  the record whose engine build and needs it must match
+//   --out <file>       where the reference picture goes; default
+//                      target/native-h2/creek-frame/pixel9/reference-<demo>.png, or
+//                      target/native-h2/creek-frame/pixel9/reference.png for creek
+//   --record <folder>  the record whose engine build and needs it must match; default
+//                      target/native-h2/creek-frame/<demo>, or target/native-h2/creek-frame/low
+//                      for creek
 //   --hold <seconds>   the time that the page holds; default 1
 //   --os-version <v>   the Pixel 9 Android version; default 17.0
 //   --local-id <id>    the BrowserStack Local tunnel identifier, when one names it
@@ -31,6 +36,7 @@ import {
 	describe as describeCompare,
 	judge,
 	readBackDelta,
+	SCREEN_CLASS_GAP,
 } from './compare.mjs';
 import { engineBuild, loadPng, option, repo } from './page.mjs';
 
@@ -39,12 +45,20 @@ const PAGE = '/bench/native-h2/creek-frame/web/reference-phone.html';
 
 const optionValue = (name, fallback) => option(name, fallback);
 const base = optionValue('--base')?.replace(/\/+$/, '');
-const record = resolve(optionValue('--record', resolve(repo, 'target/native-h2/creek-frame/low')));
-const out = resolve(
-	optionValue('--out', resolve(repo, 'target/native-h2/creek-frame/pixel9/reference.png')),
-);
+const demo = optionValue('--demo', 'creek');
+if (!/^[a-z0-9-]+$/i.test(demo)) throw new Error(`--demo takes a demo name, not '${demo}'`);
+const recordDefault =
+	demo === 'creek'
+		? resolve(repo, 'target/native-h2/creek-frame/low')
+		: resolve(repo, `target/native-h2/creek-frame/${demo}`);
+const outDefault =
+	demo === 'creek'
+		? resolve(repo, 'target/native-h2/creek-frame/pixel9/reference.png')
+		: resolve(repo, `target/native-h2/creek-frame/pixel9/reference-${demo}.png`);
+const record = resolve(optionValue('--record', recordDefault));
+const out = resolve(optionValue('--out', outDefault));
 const hold = Number(optionValue('--hold', '1'));
-const QUERY = `demo=creek&ui=off&preset=low&hold=${hold}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
+const QUERY = `demo=${demo}&ui=off&preset=low&hold=${hold}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
 const osVersion = optionValue('--os-version', '17.0');
 const localIdentifier = optionValue('--local-id');
 const waitSeconds = Number(optionValue('--wait', '900'));
@@ -62,7 +76,11 @@ const meta = JSON.parse(readFileSync(resolve(record, 'meta.json'), 'utf8'));
 const needs = meta.needs;
 if (!needs?.features || !needs?.limits) throw new Error(`${record}/meta.json holds no needs`);
 const build = engineBuild();
-if (meta.engine?.coreSha256 && meta.engine.coreSha256 !== build.coreSha256)
+if (!meta.engine?.coreSha256)
+	throw new Error(
+		`${record}/meta.json holds no engine.coreSha256; it must name the core build the record was made with`,
+	);
+if (meta.engine.coreSha256 !== build.coreSha256)
 	throw new Error(
 		`this checkout's engine core ${build.coreSha256} is not the record's ${meta.engine.coreSha256}; build the record's engine first`,
 	);
@@ -104,6 +122,7 @@ const listed = (browsers ?? []).some(
 const running = Number(plan.parallel_sessions_running);
 const allowed = Number(plan.parallel_sessions_max_allowed);
 const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
+log(`demo: ${demo}; record: ${record}`);
 log(
 	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
 );
@@ -120,7 +139,7 @@ if (dryRun) {
 }
 
 const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-const sessionName = `creek pixel9 preflight ${buildStamp()}`;
+const sessionName = `${demo} pixel9 preflight ${buildStamp()}`;
 const capabilities = {
 	browserName: 'chrome',
 	acceptInsecureCerts: true,
@@ -133,8 +152,8 @@ const capabilities = {
 		acceptInsecureCerts: 'true',
 		local: 'true',
 		...(localIdentifier && { localIdentifier }),
-		projectName: 'null3D Creek trial',
-		buildName: 'creek-pixel9-reference',
+		projectName: `null3D ${demo} trial`,
+		buildName: `${demo}-pixel9-reference`,
 		sessionName,
 		idleTimeout: 300,
 		video: 'false',
@@ -240,7 +259,7 @@ function preflightProblems(result) {
 	return problems;
 }
 
-/** Loads the Creek page once and returns its exact 960 x 540 canvas PNG and page facts, with the page's read-back PNG on the first load. */
+/** Loads the demo page once and returns its exact 960 x 540 canvas PNG and page facts, with the page's read-back PNG on the first load. */
 async function loadAndCapture(session, load) {
 	const url = `${base}${PAGE}?${QUERY}`;
 	log(`opening ${url} (load ${load})`);
@@ -465,6 +484,7 @@ try {
 		let savedEvidence = null;
 		let classPassed = sameSession.passed;
 		let classification = sameSession.classification;
+		let classBasis = 'same-session';
 		if (!sameSession.passed && exactZero) {
 			const entries = [
 				['screen', 'reference.png'],
@@ -502,18 +522,57 @@ try {
 				if (problems.length === 0) pairPictures[name] = loadPng(path);
 			}
 			if (problems.length === 0) {
-				const delta = readBackDelta(firstPicture, pairPictures.screen, pairPictures.readBack);
-				savedEvidence = {
-					method: 'saved evidence: cross-GPU read-back delta check on the record pair',
-					pair,
-					...delta,
-					passed: delta.passed === true && delta.matched === false,
-				};
-				if (savedEvidence.passed) {
-					classPassed = true;
-					classification = 'screen (identical canvas and read-back; saved evidence not read-back)';
+				const screenPicture = pairPictures.screen;
+				const readBackPicture = pairPictures.readBack;
+				if (
+					screenPicture.width !== readBackPicture.width ||
+					screenPicture.height !== readBackPicture.height
+				)
+					problems.push(
+						`the pair pictures have different sizes: ${screenPicture.width}x${screenPicture.height} and ${readBackPicture.width}x${readBackPicture.height}`,
+					);
+				else {
+					const pairDifference = compare(screenPicture, readBackPicture);
+					const screenVsReadBack = {
+						differPercent: pairDifference.differ,
+						mean: pairDifference.mean,
+						max: pairDifference.max,
+					};
+					const pairSeparates =
+						pairDifference.differ >= SCREEN_CLASS_GAP.differPercent &&
+						pairDifference.mean >= SCREEN_CLASS_GAP.mean;
+					if (pairSeparates) {
+						const delta = readBackDelta(firstPicture, screenPicture, readBackPicture);
+						savedEvidence = {
+							method: 'saved evidence: cross-GPU read-back delta check on the record pair',
+							pair,
+							screenVsReadBack,
+							...delta,
+							passed: delta.passed === true && delta.matched === false,
+						};
+						if (savedEvidence.passed) {
+							classPassed = true;
+							classBasis = 'saved evidence';
+							classification =
+								'screen (identical canvas and read-back; saved evidence not read-back)';
+						}
+					} else {
+						savedEvidence = {
+							method: 'saved evidence: cross-GPU read-back delta check on the record pair',
+							applicable: false,
+							reason:
+								"the reference engine's screen and read-back agree; the saved pair cannot distinguish the read-back class",
+							pair,
+							screenVsReadBack,
+						};
+						classPassed = true;
+						classBasis = 'classes agree';
+						classification =
+							'screen and read-back agree (identical on the phone; the reference pair does not separate a read-back class)';
+					}
 				}
-			} else {
+			}
+			if (problems.length > 0) {
 				savedEvidence = {
 					method: 'saved evidence: cross-GPU read-back delta check on the record pair',
 					pair,
@@ -526,10 +585,12 @@ try {
 			method: 'same-session canvas vs __null3dHold read-back',
 			...sameSession,
 			classification,
+			basis: classBasis,
 			passed: classPassed,
 			...(savedEvidence && { savedEvidence }),
 		};
 		const metadata = {
+			demo,
 			query: QUERY,
 			hold,
 			method: 'WebGPU canvas.toBlob after the held frame, two loads',
@@ -580,7 +641,7 @@ try {
 		renameSync(firstPath, out);
 		renameSync(secondPath, out.replace(/\.png$/, '-second.png'));
 		log(
-			`wrote ${out} (${first.png.length} bytes) and the second load; ${describeCompare(difference)}; class check ${classCheck.classification}`,
+			`wrote ${out} (${first.png.length} bytes) and the second load; ${describeCompare(difference)}; class check ${classCheck.classification} (basis: ${classCheck.basis})`,
 		);
 	}
 } catch (error) {

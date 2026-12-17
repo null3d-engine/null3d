@@ -149,6 +149,9 @@ export function sameBuild(first, second) {
 		throw new Error(`two builds of the engine: ${first.commit} and ${second.commit}`);
 }
 
+/** The gap that separates the screen class from the read-back class: share of differing pixels and mean in levels. */
+export const SCREEN_CLASS_GAP = { differPercent: 2, mean: 0.02 };
+
 /**
  * Checks that a canvas picture belongs to the screen class and not the read-back class.
  * The two classes draw from the same frame: on the screen class the canvas and the page's
@@ -159,7 +162,8 @@ export function canvasReadBackClass(canvas, readBack) {
 	if (canvas.width !== readBack.width || canvas.height !== readBack.height)
 		return { passed: false, classification: 'different sizes', canvasVsReadBack: null };
 	const difference = compare(canvas, readBack);
-	const screen = difference.differ >= 2 && difference.mean >= 0.02;
+	const screen =
+		difference.differ >= SCREEN_CLASS_GAP.differPercent && difference.mean >= SCREEN_CLASS_GAP.mean;
 	return {
 		passed: screen,
 		classification: screen ? 'screen' : 'read-back',
