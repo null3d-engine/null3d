@@ -397,7 +397,10 @@ metrics, forwards activity and window-focus lifecycle events, routes scene-owned
 wheel and key events through `SceneInput`, tracks gamepads from `InputDeviceListener` and their
 motion and key events, and settles pointer capture requests on the UI thread. It forwards
 pressed key releases and pointer releases on pause and focus loss, and refuses unadjusted
-movement. The smoke checks drive the view's touches, pointer lock and exit, late capture release,
+movement. The smoke start waits until the view holds window and view focus before it runs the
+hooks. A pointer-lock request without window focus fails at once with a clear error, and the
+smoke wait reports that refusal in place of `pending`. The smoke checks drive the view's
+touches, pointer lock and exit, late capture release,
 wheel and captured relative motion, view metrics with a device pixel ratio override, view pause
 and resume, gamepad keys, axes, focus release and device removal, and layout rotation metrics,
 while direct `SceneInput` records cover multi-pointer splits, historical samples, cancel, hover,

@@ -102,6 +102,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 view.bindHost(created);
                 view.requestFocus();
             });
+            waitForMain(
+                    () -> view.hasWindowFocus() && view.isFocused(),
+                    "the scene view did not gain window and view focus");
 
             final String startScript = "smoke-start.js";
             byte[] source = host.readAsset(startScript);
@@ -1203,6 +1206,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                         + "if (globalThis.__smokeImageError) throw new Error(globalThis.__smokeImageError);\n"
                         + "if (globalThis.__smokeGpuError) throw new Error(globalThis.__smokeGpuError);\n"
                         + "if (globalThis.__smokePausedError) throw new Error(globalThis.__smokePausedError);\n"
+                        + "if (globalThis.__smokePointerLock === 'failed') "
+                        + "throw new Error('pointer lock request failed: ' + globalThis.__smokePointerLockError);\n"
                         + "if (!(" + condition + ")) throw new Error('pending');";
         while (System.currentTimeMillis() < deadline) {
             error = host.runScript(script, "smoke-wait.js");

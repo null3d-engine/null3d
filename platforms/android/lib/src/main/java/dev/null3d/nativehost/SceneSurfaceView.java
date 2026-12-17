@@ -438,6 +438,11 @@ public final class SceneSurfaceView extends SurfaceView
                     requestedBy, requestId, false, "a pointer capture request is already pending");
             return;
         }
+        if (!hasWindowFocus()) {
+            finishPointerLock(
+                    requestedBy, requestId, false, "the scene view does not have window focus");
+            return;
+        }
         if (!requestFocus()) {
             finishPointerLock(requestedBy, requestId, false, "the scene view cannot take focus");
             return;
