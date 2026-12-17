@@ -781,6 +781,11 @@ Chrome references on a Pixel 9 for terrain, vegetation-wind and splats are in
 beside each. The `pixel9-reference.mjs` script with `--demo <name>` captures them; the native Pixel 9
 pictures that these references judge still wait for App Automate time.
 
+Chrome references for Creek on a Samsung Galaxy S25 are in
+`bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png` and the later frame in
+`reference-chrome-galaxys25-creek-later.png`, each with a `.json` record. The same script captures
+them with `--device <name>`; native S25 pictures wait for App Automate time.
+
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
 returns a clear error until the mixer lands. Section 6 gives its build and smoke test.

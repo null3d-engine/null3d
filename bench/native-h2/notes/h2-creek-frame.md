@@ -968,6 +968,40 @@ The evidence files for each demo are `reference-chrome-pixel9-<demo>.png`, `-sec
 capture uses demo creek and its PNG SHA-256 equals `reference-chrome-pixel9-live.png` byte for
 byte.
 
+### Galaxy S25 Chrome Creek references
+
+`web/pixel9-reference.mjs` takes `--device <name>`, default `Google Pixel 9`. The device name goes
+into the Automate listing check, the session capabilities, the saved `.json` `device` field, the log
+and error lines, and the session and build names. The Pixel 9 default and its behaviour are
+unchanged. These are Chrome references only: no native S25 picture exists yet, and the native S25
+pictures wait for App Automate time.
+
+Creek ran on a Samsung Galaxy S25 with Android 17.0, Chrome 152.0.0.0 and a Qualcomm Adreno-8xx
+adapter, against the Creek desktop pair in `target/native-h2/creek-frame/creek/`. The preflight
+passed, each held frame was 960 x 540 on WebGPU with the indirect draw path, and the core SHA-256 was
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The checkout head
+`c55e137a3` differs from the record's commit `b91d472d4`, but the core is the same.
+
+| Capture | Session | Hold | Frame | PNG SHA-256 | Phone read-back PNG SHA-256 |
+| --- | --- | ---: | ---: | --- | --- |
+| first | `5c4e1b8be3ca61dddf49c738f5f5592f4120a793` | 1 | 61 | `6083f968929d6f7c11a75b89bf5a26ea869fa4e70072c123c9da343b7404358a` | `1472c0323b2a6ea88cd10ef221bcf654743484ef606cbd092459672c867fcaf0` |
+| later | `cc1d5b8329436da6d8c4ebc71ff41e0f0bf94fb1` | 1.0166667 | 63 | `a5a63b9302ae06586efa1323a98d2658109d4feaa5605f6b24c3ae8fcd2bdfd2` | `0d2981f04fd1fb694470cf1c2ac0a1801235ba9a44c8052a065520875c2800c0` |
+
+Two fresh loads were byte-identical in both sessions (0.000% of pixels differ, mean 0, max 0), and
+the judge passed. The pictures are not blank (mean luma 107.25 and 107.26). The phone's canvas and
+read-back were identical, so the class check rested on the Creek desktop pair, which differs in
+7.373% of pixels (mean 0.0805). The saved-evidence delta showed not read-back for both sessions:
+`matched: false`, correlation 0.0313 (first) and 0.0254 (later), with `basis: "saved evidence"`.
+
+Sanity: the S25 picture against the Pixel 9 Creek picture differs by mean 0.4394 (40.020% of
+pixels, 16 x 16 block luma correlation 0.999989). Against the desktop Creek reference it differs by
+mean 0.3252 (35.898% of pixels, block correlation 0.999996). The hold 1 and later S25 pictures
+differ by mean 0.2373 (14.689% of pixels), matching the Pixel 9 frame change (14.707%). The
+evidence files are `reference-chrome-galaxys25-creek.png`, `-second.png`, `.png.device.png`,
+`.png.load-1-read-back.png`, `.png.json` and `-log.txt`, with the same suffix set named
+`reference-chrome-galaxys25-creek-later` and `-later-log.txt` in `results/`. The device screenshot is
+1080 x 2093.
+
 ## A1 Galaxy S20 Android 10 small-sketch proof outline
 
 This is an outline only; no S20 test is stated or run yet. Chrome on Android 10 has WebGL2 and no
