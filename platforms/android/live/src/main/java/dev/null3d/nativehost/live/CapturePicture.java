@@ -49,6 +49,37 @@ final class CapturePicture {
     }
 
     /**
+     * Returns why a picture is blank or one solid colour, or null when it has a scene. The caller
+     * refuses the picture so a black or solid capture cannot pass as a real one.
+     */
+    static String blankReason(byte[] rgba) {
+        if (rgba.length % 4 != 0) {
+            throw new IllegalArgumentException("RGBA bytes must be a whole number of pixels");
+        }
+        int nonzero = 0;
+        int first = -1;
+        boolean distinct = false;
+        for (int i = 0; i < rgba.length; i += 4) {
+            int r = rgba[i] & 255;
+            int g = rgba[i + 1] & 255;
+            int b = rgba[i + 2] & 255;
+            int color = r << 16 | g << 8 | b;
+            if (color != 0) nonzero++;
+            if (first == -1) first = color;
+            else if (color != first) distinct = true;
+        }
+        int pixels = rgba.length / 4;
+        if (nonzero == 0) return "every pixel is black (" + pixels + " pixels)";
+        if (!distinct) {
+            int r = first >> 16 & 255;
+            int g = first >> 8 & 255;
+            int b = first & 255;
+            return "one solid colour [" + r + "," + g + "," + b + "] (" + pixels + " pixels)";
+        }
+        return null;
+    }
+
+    /**
      * Encodes opaque RGBA pixels as an 8-bit RGB PNG. The color channels come from the same buffer
      * that {@link #sha256} hashes, so the saved pixels and the logged hash describe one buffer.
      */

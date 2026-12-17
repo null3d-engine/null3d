@@ -591,6 +591,11 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             byte[] rgba = new byte[CAPTURE_WIDTH * CAPTURE_HEIGHT * 4];
             bitmap.copyPixelsToBuffer(ByteBuffer.wrap(rgba));
             CapturePicture.forceOpaque(rgba);
+            String blankReason = CapturePicture.blankReason(rgba);
+            if (blankReason != null) {
+                throw new IllegalStateException(
+                        "the captured live picture is blank: " + blankReason);
+            }
             byte[] png = CapturePicture.encodePng(rgba, CAPTURE_WIDTH, CAPTURE_HEIGHT);
             File externalDir = getExternalFilesDir(null);
             if (externalDir == null) throw new IOException("no external files folder for capture");

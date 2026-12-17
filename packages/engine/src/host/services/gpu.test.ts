@@ -3,6 +3,7 @@ import {
 	GPUBufferUsage as nativeBufferUsage,
 	isOutOfMemoryError as nativeOutOfMemory,
 	preferredCanvasFormat as nativePreferredCanvasFormat,
+	setPresentAfterWork as nativeSetPresentAfterWork,
 	webgpu as nativeWebgpu,
 } from './gpu.native.ts';
 import {
@@ -12,6 +13,7 @@ import {
 	GPUTextureUsage,
 	isOutOfMemoryError,
 	preferredCanvasFormat,
+	setPresentAfterWork,
 	webgpu,
 } from './gpu.ts';
 
@@ -81,6 +83,16 @@ describe('the WebGPU host service', () => {
 		expect(nativePreferredCanvasFormat()).toBe('rgba8unorm' as GPUTextureFormat);
 		define('__null3dHost', {});
 		expect(nativeWebgpu()).toBe((GLOBALS.navigator as { gpu: GPU }).gpu);
+		const seen: boolean[] = [];
+		define('__null3dHost', {
+			gpu: { setPresentAfterWork: (enabled: boolean) => seen.push(enabled) },
+		});
+		nativeSetPresentAfterWork(true);
+		nativeSetPresentAfterWork(false);
+		expect(seen).toEqual([true, false]);
+		define('__null3dHost', {});
+		expect(() => nativeSetPresentAfterWork(true)).not.toThrow();
+		expect(() => setPresentAfterWork(true)).not.toThrow();
 		const FakeOutOfMemoryError = class {};
 		define('GPUOutOfMemoryError', FakeOutOfMemoryError);
 		expect(nativeOutOfMemory(new FakeOutOfMemoryError())).toBe(true);

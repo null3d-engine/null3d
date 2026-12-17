@@ -715,6 +715,9 @@ JSValueRef GpuGetPreferredCanvasFormat(
 JSValueRef GpuPresentStats(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
+JSValueRef GpuSetPresentAfterWork(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
 JSValueRef GpuSetReplayProfile(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
@@ -937,6 +940,7 @@ JSClassRef GpuClass() {
 		{"requestAdapter", &GpuRequestAdapter, kJSPropertyAttributeNone},
 		{"getPreferredCanvasFormat", &GpuGetPreferredCanvasFormat, kJSPropertyAttributeNone},
 		{"presentStats", &GpuPresentStats, kJSPropertyAttributeNone},
+		{"setPresentAfterWork", &GpuSetPresentAfterWork, kJSPropertyAttributeNone},
 		{"setReplayProfile", &GpuSetReplayProfile, kJSPropertyAttributeNone},
 		{"replayProfile", &GpuReplayProfile, kJSPropertyAttributeNone},
 		{nullptr, nullptr, 0},
@@ -3593,6 +3597,22 @@ JSValueRef GpuPresentStats(
 		return JSValueMakeUndefined(context);
 	}
 	return result;
+}
+
+JSValueRef GpuSetPresentAfterWork(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<GpuHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Gpu, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!holder->bridge) {
+		ThrowError(context, exception, "the WebGPU bridge is not active");
+		return JSValueMakeUndefined(context);
+	}
+	const bool enabled = argc > 0 && JSValueToBoolean(context, argv[0]);
+	holder->bridge->SetPresentAfterWork(enabled);
+	return JSValueMakeUndefined(context);
 }
 
 JSValueRef GpuSetReplayProfile(
