@@ -43,6 +43,10 @@
 				const params = new URLSearchParams(location.search);
 				if (params.has('preflight')) return;
 				Object.defineProperty(globalThis, 'devicePixelRatio', { get: () => 1, configurable: true });
+				// The steady frame-time harness asks the sketch for its camera pose, so it can prove
+				// that the camera stayed pinned during the measurement window.
+				if (params.has('creek-probe'))
+					globalThis.__null3dCreekProbe = { enabled: true };
 				if (params.get('narrow') !== 'off')
 					globalThis.__adapterProfile = {
 						features: [
