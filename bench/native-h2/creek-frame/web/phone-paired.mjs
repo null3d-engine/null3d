@@ -56,6 +56,7 @@ import {
 	CAMERA_TOLERANCE,
 	chromeVersion,
 	createServerLog,
+	frameFigure,
 	HEIGHT,
 	isPose,
 	MAX_ATTEMPTS,
@@ -531,9 +532,9 @@ function nativeConditionProblems(steady, memory, probeOk) {
 		!(camera.delta <= CAMERA_TOLERANCE)
 	)
 		problems.push(`the native camera pose was not pinned: ${JSON.stringify(camera ?? null)}`);
-	if (!(Number(steady.drawCalls) > 0) || !(Number(steady.triangles) > 0))
+	if (!(frameFigure(steady.drawCalls) > 0) || !(frameFigure(steady.triangles) > 0))
 		problems.push(
-			`the native window reported drawCalls ${String(steady.drawCalls)} and triangles ${String(steady.triangles)}`,
+			`the native window reported drawCalls ${JSON.stringify(steady.drawCalls)} and triangles ${JSON.stringify(steady.triangles)}`,
 		);
 	const visibility = steady.visibility;
 	if (

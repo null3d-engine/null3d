@@ -264,6 +264,20 @@ export function poseDelta(before, after) {
 	);
 }
 
+/**
+ * A draw-call or triangle figure from a measurement, which is a number or a summary object with
+ * count, mean, median and percentiles. Non-numeric or missing figures give NaN.
+ */
+export function frameFigure(value) {
+	if (typeof value === 'number') return value;
+	if (value && typeof value === 'object') {
+		for (const key of ['mean', 'median', 'max']) {
+			if (typeof value[key] === 'number' && Number.isFinite(value[key])) return value[key];
+		}
+	}
+	return Number.NaN;
+}
+
 /** Checks a measured steady result for the pinned camera, nonzero drawing and frames drawn. */
 export function webResultProblems(result) {
 	const problems = [];
@@ -278,9 +292,9 @@ export function webResultProblems(result) {
 		!(delta <= CAMERA_TOLERANCE)
 	)
 		problems.push(`the camera pose was not pinned: ${JSON.stringify(camera ?? null)}`);
-	if (!(Number(result.drawCalls) > 0) || !(Number(result.triangles) > 0))
+	if (!(frameFigure(result.drawCalls) > 0) || !(frameFigure(result.triangles) > 0))
 		problems.push(
-			`the window reported drawCalls ${String(result.drawCalls)} and triangles ${String(result.triangles)}`,
+			`the window reported drawCalls ${JSON.stringify(result.drawCalls)} and triangles ${JSON.stringify(result.triangles)}`,
 		);
 	return problems;
 }
