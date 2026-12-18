@@ -776,7 +776,7 @@ The section 8 phone frame-time test was stated before any BrowserStack session f
 source commit is `30c41fd26fd277ebdf40f9f768820e4c7984deee` with engine core SHA-256
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The frozen export is
 `target/ws4/export-30c41fd26`, built from that commit. Harness hashes: `phone-steady.mjs`
-`06abde06...`, `phone-web.mjs` `d2ff8c59...`, `phone-paired.mjs` `a1c15e13...`,
+`06abde06...`, `phone-web.mjs` `f9e748cf...`, `phone-paired.mjs` `a77a78c2...`,
 `reference-phone.html` `eca05e1b...`.
 
 The earlier seven-pair baseline at `da3dd650f` left the frame-budget governor on and the camera
