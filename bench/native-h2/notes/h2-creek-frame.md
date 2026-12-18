@@ -1124,7 +1124,7 @@ limits are unchanged: at most 0.1% of pixels past color threshold 0.1 and mean a
 255, each 32 x 32 tile at most 1% past the threshold and mean at most 1, and neither picture blank.
 
 The four demo sketches were built with `bun tools/native/build-sketch.ts --sketch
-examples/<demo>/sketch.ts --out target/ws2/native-<demo>`, staged with
+examples/<demo>/sketch.ts --out <folder>`, staged with
 `bun tools/native/stage-android-sketch.ts --source <folder>`, and packaged into the live APK with
 `bun tools/native/build-android-lib.ts --live --abi arm64-v8a --reuse-native`. The splats build
 copied its 85 sample files into the APK; terrain and vegetation-wind copied none. Creek's sketch
@@ -1138,9 +1138,9 @@ build copied its 15 sample files.
 | creek | 153,058,556 | `b28250b52f24d8135e96df34912c665275b319b5917d9a9045572e2f8f0f10ce` | `bs://cccf02d050fa751f1616c681f9b334d48fd53ae4` |
 
 Each Pixel 9 normal run uploaded its APK and wrote its SHA-256 into the run record. Each Galaxy S25
-normal and invalid-call run, and each invalid-call run, passed that Pixel 9 record's uploaded app
-URL so the same APK ran. The S25 run records therefore name the uploaded app URL and no APK hash;
-the matching Pixel 9 record names both.
+run and each invalid-call run passed that Pixel 9 record's uploaded app URL, so the same APK ran.
+The S25 run records therefore name the uploaded app URL and no APK hash; the matching Pixel 9
+record names both.
 
 `web/pixel9-live-app.mjs` now takes `--device <name>` and `--demo <name>`, with the Pixel 9 and
 Creek defaults, default output names and evidence format unchanged. It refuses a reference whose
@@ -1200,7 +1200,9 @@ pinned with `pin.mjs`, and checked with `smallest-draw.mjs`. The native replay o
 passed the one-machine limits against its own `web.png` before pinning. The draw tables are
 committed as `bench/native-h2/creek-frame/results/<demo>-pinned-draws.json`. Each control removes
 the smallest visible draw that the check refuses, where visible means at least one pixel past the
-16-level threshold, in the pinned record on this computer's player.
+16-level threshold, in the pinned record on this computer's player. `pin.mjs` now writes the
+frame boundary and frame counts of the last frame of a multi-present record, so a pinned record
+with an earlier frame matches its recorded call counts.
 
 | Demo | Draw line | Call | Pass | Pixels changed | Past 16 levels | Largest | Picture verdict | Table SHA-256 |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- | --- |
