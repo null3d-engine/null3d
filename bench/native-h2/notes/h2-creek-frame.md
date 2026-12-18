@@ -1107,6 +1107,149 @@ evidence files are `reference-chrome-galaxys25-creek.png`, `-second.png`, `.png.
 `reference-chrome-galaxys25-creek-later` and `-later-log.txt` in `results/`. The device screenshot is
 1080 x 2093.
 
+### Phone native pictures and controls for the add-on demos
+
+The section 8 test was stated before the runs, on 2026-12-18, at checkout commit
+`025a479bd743561cf9fc65c66e0ba88563d258d8` with engine core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. Every Chrome reference, the
+four live APKs and every native picture used that core, so no build was reconciled. Each reference
+uses the held page address
+`https://bs-local.com:7431/bench/native-h2/creek-frame/web/reference-phone.html?demo=<demo>&ui=off&preset=low&hold=<hold>&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`
+through `NULL3D_PORT=7430 bun run dev` (HTTPS on 7431) and BrowserStack Local, with the narrowed
+adapter profile and no recorder. Each native picture uses `dev.null3d.nativehost.live/.CreekActivity`
+with `--ez capture true`, where `boot.js` starts the demo's sketch with preset `low`, hold 1 s,
+`input: false` and `maxPixelRatio: 1`. Both sides use a 960 x 540 canvas at pixel ratio 1, the
+WebGPU tier, the indirect draw path with `directDraws: false`, and the governor off. The one-machine
+limits are unchanged: at most 0.1% of pixels past color threshold 0.1 and mean at most 1 level of
+255, each 32 x 32 tile at most 1% past the threshold and mean at most 1, and neither picture blank.
+
+The four demo sketches were built with `bun tools/native/build-sketch.ts --sketch
+examples/<demo>/sketch.ts --out target/ws2/native-<demo>`, staged with
+`bun tools/native/stage-android-sketch.ts --source <folder>`, and packaged into the live APK with
+`bun tools/native/build-android-lib.ts --live --abi arm64-v8a --reuse-native`. The splats build
+copied its 85 sample files into the APK; terrain and vegetation-wind copied none. Creek's sketch
+build copied its 15 sample files.
+
+| Demo | APK bytes | APK SHA-256 | Uploaded app |
+| --- | ---: | --- | --- |
+| terrain | 434,840,294 | `06bac52e4ebc4b26da998d7a347bf84888a4d4fd4a6d7e72976c7388c0165ec1` | `bs://393ca6b324a81308813146c73c9995bcfb3a369e` |
+| vegetation-wind | 438,264,032 | `b3068b9642cf5f57ef9cbe6c3a026edef53dd1e6de3fd320c2319ff8e08a8d16` | `bs://6729f090693bba6578488c788cc9440199ea5e6d` |
+| splats | 462,531,848 | `d0a08af06aaaab2ec24a2d4ab2ead576ee730d51e7f6b10a9cce9526f1add8d2` | `bs://5a4bb49516542540a836f6532a91ef31f244bf68` |
+| creek | 153,058,556 | `b28250b52f24d8135e96df34912c665275b319b5917d9a9045572e2f8f0f10ce` | `bs://cccf02d050fa751f1616c681f9b334d48fd53ae4` |
+
+Each Pixel 9 normal run uploaded its APK and wrote its SHA-256 into the run record. Each Galaxy S25
+normal and invalid-call run, and each invalid-call run, passed that Pixel 9 record's uploaded app
+URL so the same APK ran. The S25 run records therefore name the uploaded app URL and no APK hash;
+the matching Pixel 9 record names both.
+
+`web/pixel9-live-app.mjs` now takes `--device <name>` and `--demo <name>`, with the Pixel 9 and
+Creek defaults, default output names and evidence format unchanged. It refuses a reference whose
+core, demo or device does not match. The nine new Chrome references were captured with
+`web/pixel9-reference.mjs` on the two phones, each after its preflight passed, with two fresh loads
+byte-identical (0.000% of pixels differ, mean 0, max 0) and the canvas versus read-back class check
+passed. The Pixel 9 and Galaxy S25 terrain, vegetation-wind and splats desktop pairs do not separate
+the read-back classes (pairs differ 0.036%, 0.012% and 0.000%), so those class checks record
+classes agree with `savedEvidence.applicable: false`. Creek's existing references keep their
+saved-evidence check.
+
+| Capture | Demo | Device | Hold | Frame | Session | PNG SHA-256 | Phone read-back PNG SHA-256 |
+| --- | --- | --- | ---: | ---: | --- | --- | --- |
+| Pixel 9 later | terrain | Pixel 9 | 1.0166667 | 63 | `29335243ffb6576f38b22548d4012a5851abee1b` | `fe7b3e39df602a7829edeabbf70dfdf3562fb667a8e407170b9d27ff3844ac9f` | `8af826f189a4fe647e4805e323c1b1b3b6a9a06fae8f8ec17ff4daa94afe9fb8` |
+| Pixel 9 later | vegetation-wind | Pixel 9 | 1.0166667 | 63 | `eb7ca9d140eb1bd120acde262ea57475d2ef6760` | `14b622b5340a2b1adfccf16a5f296be380bb53ab03a0daa233d2d70eb3edab69` | `5ca8a09077ee22923f08bd1766a3bdaef14ba44b50add4113ca635836564cf58` |
+| Pixel 9 later | splats | Pixel 9 | 1.0166667 | 63 | `e795304dcf481efdfd576ed761af3dccb70e3b49` | `79088ce60a229be9ca598af2d4244f24f355c8efec6fde2fb5362630437ba9c4` | `733271d6a49a2a7efea978f9d977ff8ab8a0ac198e5e247dbd458c0705e08d8b` |
+| S25 first | terrain | Galaxy S25 | 1 | 61 | `e03b6a53c6b67ee29d6fdf092f15938080b532aa` | `4651bad09fbab63c2b9090d96df0cb69327a78e929e639d879934f0eab65fc2b` | `953584e73b7e5c78232c9a3a6b3b976386c68d2932cc11b902fc8a9586d6fafc` |
+| S25 later | terrain | Galaxy S25 | 1.0166667 | 63 | `25860a3bc6ddf349a41bca17e9c8f1acb406c229` | `23fca469e07d1657b4e4fafc8aaff8804534726aa7ed8ffd5213f17470d1a48b` | `3b7b7b4253e583f2a1ac330502a8515a5dc4e70233bc50fac4ede44082bc23d3` |
+| S25 first | vegetation-wind | Galaxy S25 | 1 | 61 | `94b7c553b314ddd33554c6392073a442ab91288f` | `47e85305cacc5748b524ee0b357f8200ef3efa362be4d78501d561db30217a31` | `09465140ea50269ce08e9cd5d2d93d2fff4706498394a8cd1449b1309a2545c9` |
+| S25 later | vegetation-wind | Galaxy S25 | 1.0166667 | 63 | `923ffb1b9e3fc58787937abe350f00a73d607510` | `6663e71c2180655d5ff110c9be07f5dc52c1232826ab180b127a159cdf4365c0` | `80ba9c49ac78c472a04809b9fbe95cd6b5f7291b2b19fb7e83ea8e5d35462aa8` |
+| S25 first | splats | Galaxy S25 | 1 | 61 | `53e164d0fe506c595f8818dcd65f7e44134a3238` | `ca55dff0157d834a0fc32c125efad391e593f185907fc209db101d3f8f242b11` | `324854521e54a872f2c0aa2034c6238bf5aab32604a662abd0dacd89e7959e75` |
+| S25 later | splats | Galaxy S25 | 1.0166667 | 63 | `133039924e1aa1c5421d261e7a99d4bab499eb48` | `a68b1a2543a58804734a91af830a98513f8973fb237896409badb50fde5a600d` | `ce469a67c5bb51eb03c453a22027e0d0a3fec7e61601decc93334f5ac8fbe9d6` |
+
+The evidence files of each new reference are `reference-chrome-<phone>-<demo>[-later].png`,
+`-second.png`, `.png.device.png`, `.png.load-1-read-back.png`, `.png.json` and `-log.txt` in
+`results/`; the phone tag is `pixel9` or `galaxys25`. The Pixel 9 hold 1 references were captured
+earlier and keep the names and hashes in the section above; S25 Creek's hold 1 and later references
+are in the section above.
+
+The eight native pictures were captured with App Automate on the same Pixel 9 and Galaxy S25, at
+Android 17.0 with Chrome 152.0.0.0 for the references. All held gates passed: hold 1, time 1,
+frame 61, WebGPU tier, `directDraws: false`, canvas 960 x 540 at ratio 1, present deltas of one
+frame, one surface present and zero failures. The invalid GPU call was a second session per
+picture with `--ez capture true --ez invalid_call true`.
+
+| Device | Demo | Session | PNG SHA-256 | RGBA SHA-256 | Colors | Compare mean | Max | Differ | Verdict |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| Pixel 9 | terrain | `5cc945351a511aaf8a4086d219f7cc45e1e3005a` | `e9f4f011f06c786eb0390d85583946fc343693f97a6aba91bdd53076e9f543f6` | `f6d3225b2c122b48fb949e394e8d737d3865e69428eebf8b30fd6116d65d3cdf` | 58592 | 0.0000 | 0 | 0.000% | passed |
+| Pixel 9 | vegetation-wind | `77eb7bfc122ef67f7e17c658a08115822070a1f3` | `ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807` | `7d5522dc7bf919d9db3f05acf14637faf09b4995b38c608fb1e0f22697a857f6` | 123037 | 0.0000 | 1 | 0.001% | passed |
+| Pixel 9 | splats | `f936366a0efb65f4f1b04fa0a20c486f957ace62` | `72ab35ee99d77c960c14e122519b0906c919d7a0446d26a04a61e4238bea35d7` | `b0ffce247b15f03aa88571c17e84b38531232db4d57fb66a2110d942ebb5d72b` | 80990 | 0.0000 | 0 | 0.000% | passed |
+| Pixel 9 | creek | `bf7ec28e0f78bf7b52c8c3394bde6424b83dbf1c` | `1a9a5029823c88fef3f36138163c75abe8c446d88896277f68934e64ea85c5c9` | `89850bac281c6cb9f2ed68a631e6a35021ab60d115ce91abd6bf409613684e58` | 81250 | 0.0014 | 32 | 0.155% | passed |
+| Galaxy S25 | terrain | `3639b3ba1507d02787946f7a1962aaa5b35cdae6` | `0d488afa443bb8d814966fa668fbab77188cc50e04b6bf6d7ffbcd3572ffc056` | `945f108dc5854c5fc222df474cd9d060e13e01f83cfdfa3fd92075f6f151caf4` | 58585 | 0.0000 | 1 | 0.000% | passed |
+| Galaxy S25 | vegetation-wind | `47308a87f23d8a10b608edd657c2123038f6b778` | `163c2c90a9adfe5df44c34e9841579509bb98e6f8fb684b761d058ae5f7c50cc` | `6d573aa6115009fe4bd9947d272920791142dfb42f197ed7554667ffc7176e97` | 122749 | 0.0000 | 1 | 0.002% | passed |
+| Galaxy S25 | splats | `48dbfad047f7034e9f15dcd29af2f9d75f4bdf6e` | `c7aeadf04bfc396a3a02aeb67f65bf8ec5c5de4f8da7cc88d263d4b0d14d4df3` | `1377a334963a724e24be58f5227e893b9b3a9a8d7fa3fef36c9e1fa443812d2e` | 81053 | 0.0000 | 0 | 0.000% | passed |
+| Galaxy S25 | creek | `7ac9a0c5a95640312bce79c31f817e97a745db99` | `57bb25ae6b1159332a2c5058f33e1466845e8fb062e1e6ada33c9c8101dab202` | `26bd6abfa42a10a25b96229b296889293d73f04cd945da5127a2f5452a992dc1` | 81033 | 0.0014 | 32 | 0.165% | passed |
+
+Every verdict reads `0.000% of pixels past the threshold` with mean `0.000` for terrain,
+vegetation-wind and splats, and mean `0.001` on the Pixel 9 and `0.002` on the Galaxy S25 for
+Creek, with no tile past its limits. The comparison files are
+`<phone>-native-<demo>-compare.txt` and the difference pictures are
+`<phone>-native-<demo>-vs-reference-diff.png`; each picture has `-run.json` and `-log.txt`, and
+each invalid call has `-invalid-call.png`, `-invalid-call.json` and `-invalid-call-log.txt`.
+
+For the smallest-draw control, each demo's held frame was recorded in Chrome with `record.mjs`
+using `--query demo=<demo>&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`,
+pinned with `pin.mjs`, and checked with `smallest-draw.mjs`. The native replay of each raw record
+passed the one-machine limits against its own `web.png` before pinning. The draw tables are
+committed as `bench/native-h2/creek-frame/results/<demo>-pinned-draws.json`. Each control removes
+the smallest visible draw that the check refuses, where visible means at least one pixel past the
+16-level threshold, in the pinned record on this computer's player.
+
+| Demo | Draw line | Call | Pass | Pixels changed | Past 16 levels | Largest | Picture verdict | Table SHA-256 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- | --- |
+| terrain | 2055 | `drawIndexedIndirect` | 79 | 352 | 170 | 59 | refused: 4 tiles past limits, worst 864,192 (4.102%, mean 2.60) | `ec76f3b2502d8b6985a84c752b2870da55cf6f3219fa8d8152e72fb3c39e4a30` |
+| vegetation-wind | 1527 | `drawIndexedIndirect` | 62 | 134 | 59 | 54 | refused: 1 tile past limits, worst 512,320 (0.293%, mean 1.70) | `d703766c6e3483deaf84de568af44261ea6b111d067273df41b2cd1776fdd335` |
+| splats | 486 | `drawIndexedIndirect` | 16 | 209 | 55 | 92 | refused: 2 tiles past limits, worst 480,288 (1.465%, mean 1.08) | `e1ac07551a5f24177634fb510272e4e2af8d8fc5c45140baae90b6efe3781e05` |
+| creek | 4649 | `drawIndexedIndirect` | 181 | 243 | 120 | 93 | refused: 2 tiles past limits, worst 576,96 (1.367%, mean 1.49) | `ccbdf9c24dfe99f6e98400b0e8d17421b0c96ef21f6e1a3e8f6a602ac06ec839` |
+
+The draw tables also show the smaller visible draws that the picture limits accept, so the proof
+is for the stated fault size and not smaller: terrain's smallest visible draw is line 550 (125
+pixels, 9 past the threshold, largest 29) and passes; vegetation-wind's is line 1454 (35 pixels, 9
+past, largest 43) and passes; splats' smallest visible draw is line 486 itself and is refused;
+Creek's smallest visible draw is line 4035 (40 pixels, 1 past, largest 19) and passes. On this
+record Creek's old bloom control line 5569 now changes 24,191 pixels with largest difference 8, no
+pixel past the 16-level threshold, and passes the picture limits with mean 0.023; the new control
+uses line 4649 instead. Removing any draw still changes the call count and is refused by the
+counts check. Every full pinned replay passes its picture against its `web.png` and its call
+counts.
+
+All eight control files have `right: true`; `web/reference-controls.mjs` runs the same nine checks
+for any phone picture and stops with a nonzero exit when one is wrong. For every file the reference
+and named picture pass, black and black against black are refused as blank, red and blue swapped
+and a one-pixel shift are refused, and the later frame is refused. The later frame rejects 80
+tiles on the Pixel 9 and 75 on the Galaxy S25 for terrain; 153 and 151 tiles plus 0.306% and 0.307%
+of pixels for vegetation-wind; 2 and 2 tiles for splats; and 38 and 36 tiles for Creek. Each
+invalid call reports one validation error with `detected: true`, `GPUValidationError`,
+`NULL3D_CREEK_CONTROL_OK` and `pictureUnchanged: true`; the eight invalid-call session ids are
+`461c6dc7a50cfdb048e1be40d30885ba9df26486` and `91f1ad3e401372ed328e07be21602dee5bfa5826`
+(terrain), `b748549767cc6e12b35496c3f6f27ddbc66a9b88` and
+`4aaf095237728522b2277c52cac67d06d1f08a3b` (vegetation-wind),
+`d545a65846cb8ba03ec4d7bdf8ee02e1169e9cad` and `71d6ffca6e766e4b547d40d38f1fcf13119ced1e`
+(splats), and `5d8ab34117af22f9bb74241cc189ec8a0213d18c` and
+`99aaf5ec5894ee23e78bde8c34793320670bc884` (Creek), Pixel 9 first in each pair.
+
+| Controls file | SHA-256 |
+| --- | --- |
+| `pixel9-native-terrain-controls.json` | `b2ed8e763d68a54e1cf38589c56d7cc503d4b2559abbd439d51529ccde926c9b` |
+| `galaxys25-native-terrain-controls.json` | `3876408ae0fa21c4e4c7d7110f4d30d1f6665b904bf07cda55267f53fcdd707c` |
+| `pixel9-native-vegetation-wind-controls.json` | `869f9d6686c12a8e04d8990976b500fc25494e085b9d4f154e83eb1a702a816b` |
+| `galaxys25-native-vegetation-wind-controls.json` | `5e4999d02dac4192840a998cfc0192abefa2b6125eb40ad7ca24f6fa26b5ab0c` |
+| `pixel9-native-splats-controls.json` | `1e0c6162d77663842f09de9bcd2d06fc00baa889c8ac02a4bfd2ea8c004c2245` |
+| `galaxys25-native-splats-controls.json` | `2fe22c04c27c2eb338bed9b5739fd0a0d73b328b6a55de007c3326fd71f4dd31` |
+| `pixel9-native-creek-controls.json` | `20485cac6ca5538b9b54683280e223ab31c73e50614dc89730f4da7d9b0056f9` |
+| `galaxys25-native-creek-controls.json` | `add896906039d78404489e8eb79c6d4bf7dc4521db695bc5f84a8e5b98998b91` |
+
+The Pixel 9 Creek picture captured here is from the new APK build and differs from the reference
+with mean 0.0014, max 32. The earlier `pixel9-live-app-low.png` from the older APK remains in the
+results folder with its own run record, log and controls.
+
 ## A1 Galaxy S20 Android 10 small-sketch proof outline
 
 This is an outline only; no S20 test is stated or run yet. Chrome on Android 10 has WebGL2 and no
