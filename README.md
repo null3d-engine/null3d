@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  Faster than three.js. In a battle of animated soldiers, three.js drops below 20 fps at 597 soldiers,
-  and null3D draws 10,000 at 30 fps on the same laptop. Runs well on computers, tablets and phones.
-  Made for coding agents.
+  Faster than three.js. In a battle of soldiers and mechs, each with its own animation, three.js
+  drops below 20 fps at 597. null3D draws 10,000 at 30 fps on the same laptop. Runs well on
+  computers, tablets and phones. Made for coding agents.
 </p>
 
 <div align="center">
@@ -149,11 +149,13 @@ Each speed test draws one scene in both engines. It adds load until the frame ra
 
 | Speed test | null3D | three.js |
 | --- | --- | --- |
-| [Battle](https://null3d.dev/demos/compare/battle/): animated soldiers and mechs | 10,000 at 30 fps, the test's top | Below 20 fps at 597 |
+| [Battle](https://null3d.dev/demos/compare/battle/): soldiers and mechs, each with its own skeleton and animation | 10,000 at 30 fps, the test's top | Below 20 fps at 597 |
 | [Factory](https://null3d.dev/demos/compare/factory/): moving parts of robot arms | 50,000 at 58 fps, the test's top | Below 20 fps at 8,600 |
 | [Night town](https://null3d.dev/demos/compare/night-town/): lights in a rainy town | 1,020 lights at 55.9 fps | 1,020 lights at 22.8 fps |
 
 The top of a test is where the test stops, not a limit of null3D. Each test's page plays a recording of both engines side by side, and **Run it yourself** runs the test live in your browser.
+
+Battle builds its characters the usual way in both engines. Each soldier and mech is its own copy of the model, with its own skeleton and animation. In three.js, each copy has its own `AnimationMixer`. The test does not cover crowds that share poses or draw far characters as flat pictures.
 
 ### Benchmarks
 

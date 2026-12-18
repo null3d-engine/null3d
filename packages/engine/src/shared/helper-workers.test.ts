@@ -4,10 +4,11 @@ import { onEngineStop, startHelperWorkers, stopHelperWorkers } from './helper-wo
 /** Lets every promise reaction that is ready run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('helper workers', () => {
-	// Every test ends with an engine that runs, so a helper that one test stops does not reach the next.
-	afterEach(() => startHelperWorkers());
+// Every test ends with an engine that runs, so a stop does not reach the next test, or the next file
+// of the process: the stopped flag belongs to the thread.
+afterEach(() => startHelperWorkers());
 
+describe('helper workers', () => {
 	test('a stop ends the helpers that it registered', () => {
 		const stopped: string[] = [];
 		onEngineStop(() => stopped.push('first'));
