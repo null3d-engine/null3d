@@ -2,16 +2,13 @@ package dev.null3d.nativehost.live;
 
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
-import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -20,11 +17,7 @@ import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.SceneSurfaceView;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.ByteBuffer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -566,65 +559,9 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     }
 
     private void captureLiveFrame() throws IOException, InterruptedException {
-        final SurfaceView target = view;
-        if (target == null || !target.getHolder().getSurface().isValid()) {
-            throw new IllegalStateException("the capture SurfaceView has no valid surface");
-        }
-        Bitmap bitmap = Bitmap.createBitmap(CAPTURE_WIDTH, CAPTURE_HEIGHT, Bitmap.Config.ARGB_8888);
-        try {
-            final CountDownLatch done = new CountDownLatch(1);
-            final int[] result = {PixelCopy.ERROR_UNKNOWN};
-            PixelCopy.request(
-                    target,
-                    bitmap,
-                    code -> {
-                        result[0] = code;
-                        done.countDown();
-                    },
-                    handler);
-            if (!done.await(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("PixelCopy did not finish within 30 s");
-            }
-            if (result[0] != PixelCopy.SUCCESS) {
-                throw new IllegalStateException("PixelCopy failed with code " + result[0]);
-            }
-            byte[] rgba = new byte[CAPTURE_WIDTH * CAPTURE_HEIGHT * 4];
-            bitmap.copyPixelsToBuffer(ByteBuffer.wrap(rgba));
-            CapturePicture.forceOpaque(rgba);
-            String blankReason = CapturePicture.blankReason(rgba);
-            if (blankReason != null) {
-                throw new IllegalStateException(
-                        "the captured live picture is blank: " + blankReason);
-            }
-            byte[] png = CapturePicture.encodePng(rgba, CAPTURE_WIDTH, CAPTURE_HEIGHT);
-            File externalDir = getExternalFilesDir(null);
-            if (externalDir == null) throw new IOException("no external files folder for capture");
-            File external = new File(externalDir, CAPTURE_FILE);
-            File internal = new File(getFilesDir(), CAPTURE_FILE);
-            for (File file : new File[] {external, internal}) {
-                try (OutputStream out = new FileOutputStream(file)) {
-                    out.write(png);
-                }
-            }
-            Log.i(
-                    TAG,
-                    "NULL3D_CREEK_CAPTURE_PICTURE: "
-                            + "{\"width\":"
-                            + CAPTURE_WIDTH
-                            + ",\"height\":"
-                            + CAPTURE_HEIGHT
-                            + ",\"path\":\""
-                            + external
-                            + "\",\"method\":\"PixelCopy SurfaceView\",\"sha256\":\""
-                            + CapturePicture.sha256(rgba)
-                            + "\",\"pngSha256\":\""
-                            + CapturePicture.sha256(png)
-                            + "\",\"colors\":"
-                            + CapturePicture.colors(rgba)
-                            + "}");
-        } finally {
-            bitmap.recycle();
-        }
+        final LiveCapture.Result picture =
+                LiveCapture.capture(this, view, handler, CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FILE);
+        Log.i(TAG, "NULL3D_CREEK_CAPTURE_PICTURE: " + picture.toJson());
     }
 
     private void runInvalidCallControl(NativeHost host) throws InterruptedException {
@@ -742,11 +679,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     }
 
     private void clearCaptureFiles() {
-        for (File folder : new File[] {getExternalFilesDir(null), getFilesDir()}) {
-            if (folder == null) continue;
-            File file = new File(folder, CAPTURE_FILE);
-            if (file.exists() && !file.delete()) Log.w(TAG, "cannot delete " + file);
-        }
+        LiveCapture.clearFiles(this, CAPTURE_FILE);
     }
 
     private void waitForFlag(
