@@ -1,6 +1,6 @@
-// Runs the live Android app on a BrowserStack App Automate Pixel 9 in capture mode, waits for the
-// held Creek picture, copies the PNG out of the phone and records the hashes and the held-frame
-// facts. With --invalid-call it runs the same capture and then the app's one invalid WebGPU call.
+// Runs the live Android app on a BrowserStack App Automate phone in capture mode, waits for the
+// held picture, copies the PNG out of the phone and records the hashes and the held-frame facts.
+// With --invalid-call it runs the same capture and then the app's one invalid WebGPU call.
 //
 //   node bench/native-h2/creek-frame/web/pixel9-live-app.mjs \
 //     --app platforms/android/live/build/outputs/apk/debug/live-debug.apk \
@@ -8,6 +8,8 @@
 //     --out bench/native-h2/creek-frame/results/pixel9-live-app-low.png \
 //     --run bench/native-h2/creek-frame/results/pixel9-live-app-run.json \
 //     --log bench/native-h2/creek-frame/results/pixel9-live-app-log.txt
+//   node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --demo terrain \
+//     --device "Samsung Galaxy S25" --reference <reference.png> --out <file.png>
 //   node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --invalid-call ...
 //   node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --dry-run
 //
@@ -31,7 +33,7 @@ import {
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { parseOptions } from '../../runner/lib/cli.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { APP_DEVICES, appDeviceProblems } from '../../runner/lib/devices.mjs';
+import { appDeviceProblems } from '../../runner/lib/devices.mjs';
 import { logText, parseMarkerFromLog } from '../../runner/lib/marker.mjs';
 import {
 	buildStamp,
@@ -65,20 +67,45 @@ const LIMITS = {
 	tile: { size: 32, share: 0.01, mean: 1 },
 	blankPictures: 'refused',
 };
+const APP_PHONES = [
+	{
+		key: 'pixel9',
+		platform: 'android',
+		device: 'Google Pixel 9',
+		osVersion: '17.0',
+		automationName: 'UiAutomator2',
+	},
+	{
+		key: 'galaxys24',
+		platform: 'android',
+		device: 'Samsung Galaxy S24',
+		osVersion: '16.0',
+		automationName: 'UiAutomator2',
+	},
+	{
+		key: 'galaxys25',
+		platform: 'android',
+		device: 'Samsung Galaxy S25',
+		osVersion: '17.0',
+		automationName: 'UiAutomator2',
+	},
+];
 
 const USAGE = `usage: node bench/native-h2/creek-frame/web/pixel9-live-app.mjs [options]
 
 Options:
   --app <file|bs://url>  the live APK or an already uploaded app URL
+  --demo <name>          the demo sketch in the APK; default creek
+  --device <name>        the Automate phone; default "Google Pixel 9"
   --out <file.png>       where the pulled picture goes
   --run <file.json>      where the normal picture run record goes
   --log <file.txt>       where the redacted device log goes
-  --reference <file.png> the Pixel 9 Chrome reference for a normal picture run
+  --reference <file.png> the same phone's Chrome reference for a normal picture run
   --invalid-call         run the invalid-GPU-call control with the capture
-  --accepted-run <file>  the accepted normal run for --invalid-call; default pixel9-live-app-run.json
-  --os-version <v>       the Pixel 9 Android version; default 17.0
+  --accepted-run <file>  the accepted normal run for --invalid-call
+  --os-version <v>       the phone's Android version; default 17.0
   --wait <seconds>       how long to wait for the capture and control; default 900
-  --build <name>         the build name on the dashboard; default creek-pixel9-live
+  --build <name>         the build name on the dashboard
   --dry-run              check the account, plan, devices, APK and engine, and start no session
   --help                 print this text`;
 
@@ -189,6 +216,10 @@ function readReference(path) {
 	if (record.classCheck?.passed !== true)
 		fail('the reference did not pass the canvas versus read-back class check');
 	if (record.variation?.passed !== true) fail('the two reference loads did not agree');
+	if (record.demo && record.demo !== demo)
+		fail(`the reference is for the ${record.demo} demo, not ${demo}`);
+	if (record.device && record.device !== device.device)
+		fail(`the reference is from ${record.device}, not ${device.device}`);
 	return {
 		picture: relative(repo, picturePath),
 		pngSha256: sha256File(picturePath),
@@ -271,6 +302,8 @@ async function pullPicture(client, sessionId, log) {
 const parsed = parseOptions(process.argv.slice(2), {
 	values: [
 		'--app',
+		'--demo',
+		'--device',
 		'--out',
 		'--run',
 		'--log',
@@ -293,25 +326,43 @@ const invalidCall = options.invalidCall === true;
 const dryRun = options.dryRun === true;
 const waitSeconds = Number(options.wait ?? 900);
 if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) fail('--wait takes seconds');
-const osVersion = options.osVersion ?? '17.0';
-const buildName = options.build ?? 'creek-pixel9-live';
-const device = APP_DEVICES.find((entry) => entry.key === 'pixel9');
-if (!device) fail('the device matrix has no Pixel 9 entry');
-
-const suffix = invalidCall ? 'pixel9-live-invalid-call' : 'pixel9-live-app-low';
-const outPath = resolve(options.out ?? resolve(RESULTS, `${suffix}.png`));
-const runPath = resolve(
-	options.run ??
-		resolve(RESULTS, invalidCall ? 'pixel9-live-invalid-call.json' : 'pixel9-live-app-run.json'),
-);
-const logPath = resolve(
-	options.log ??
-		resolve(RESULTS, invalidCall ? 'pixel9-live-invalid-call-log.txt' : 'pixel9-live-app-log.txt'),
-);
+const demo = options.demo ?? 'creek';
+if (!/^[a-z0-9-]+$/i.test(demo)) fail(`--demo takes a demo name, not '${demo}'`);
+const deviceName = options.device ?? 'Google Pixel 9';
+const device = APP_PHONES.find((entry) => entry.device === deviceName || entry.key === deviceName);
+if (!device) {
+	fail(
+		`--device takes one of ${APP_PHONES.map((entry) => `"${entry.device}"`).join(' or ')}, not '${deviceName}'`,
+	);
+}
+const osVersion = options.osVersion ?? device.osVersion;
+const isDefault = device.key === 'pixel9' && demo === 'creek';
+const prefix = `${device.key}-native-${demo}`;
+const buildName = options.build ?? (isDefault ? 'creek-pixel9-live' : `${demo}-${device.key}-live`);
+const normalDefaults = isDefault
+	? {
+			out: 'pixel9-live-app-low.png',
+			run: 'pixel9-live-app-run.json',
+			log: 'pixel9-live-app-log.txt',
+		}
+	: { out: `${prefix}.png`, run: `${prefix}-run.json`, log: `${prefix}-log.txt` };
+const invalidDefaults = isDefault
+	? {
+			out: 'pixel9-live-invalid-call.png',
+			run: 'pixel9-live-invalid-call.json',
+			log: 'pixel9-live-invalid-call-log.txt',
+		}
+	: {
+			out: `${prefix}-invalid-call.png`,
+			run: `${prefix}-invalid-call.json`,
+			log: `${prefix}-invalid-call-log.txt`,
+		};
+const defaults = invalidCall ? invalidDefaults : normalDefaults;
+const outPath = resolve(options.out ?? resolve(RESULTS, defaults.out));
+const runPath = resolve(options.run ?? resolve(RESULTS, defaults.run));
+const logPath = resolve(options.log ?? resolve(RESULTS, defaults.log));
 const appSource = options.app ?? DEFAULT_APK;
-const acceptedRunPath = resolve(
-	options.acceptedRun ?? resolve(RESULTS, 'pixel9-live-app-run.json'),
-);
+const acceptedRunPath = resolve(options.acceptedRun ?? resolve(RESULTS, normalDefaults.run));
 
 const build = engineBuild();
 let apkRecord;
@@ -351,7 +402,8 @@ const [plan, listed] = await Promise.all([
 	fetchDevices(credentials, { redact }),
 ]);
 const problems = appDeviceProblems([device], listed);
-if (problems.length > 0) fail(`App Automate has no usable Pixel 9:\n  ${problems.join('\n  ')}`);
+if (problems.length > 0)
+	fail(`App Automate has no usable ${device.device}:\n  ${problems.join('\n  ')}`);
 const freeSessions =
 	Number(plan.parallel_sessions_max_allowed) - Number(plan.parallel_sessions_running);
 if (!(freeSessions >= 1))
@@ -361,7 +413,8 @@ if (!(freeSessions >= 1))
 log(
 	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_max_allowed} parallel sessions, ${plan.parallel_sessions_running} running`,
 );
-log(`device: Google Pixel 9, Android ${osVersion}`);
+log(`demo: ${demo}`);
+log(`device: ${device.device}, Android ${osVersion}`);
 if (apkRecord.sha256)
 	log(
 		`app: ${apkRecord.fileName} (${formatBytes(apkRecord.sizeBytes)}, sha256 ${apkRecord.sha256})`,
@@ -382,7 +435,9 @@ let appUrl = apkRecord.appUrl;
 if (!appUrl) {
 	const bytes = readFileSync(resolve(appSource));
 	const uploaded = await uploadApp(credentials, apkRecord.fileName, bytes, {
-		customId: `creek-pixel9-live-${shortHash(apkRecord.sha256)}`,
+		customId: `${
+			isDefault ? 'creek-pixel9-live' : `${demo}-${device.key}-live`
+		}-${shortHash(apkRecord.sha256)}`,
 		redact,
 	});
 	appUrl = uploaded.appUrl;
@@ -396,7 +451,7 @@ if (!appUrl) {
 }
 
 const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-const sessionName = `${invalidCall ? 'creek pixel9 live invalid call' : 'creek pixel9 live picture'} ${buildStamp()}`;
+const sessionName = `${demo} ${device.key} live ${invalidCall ? 'invalid call' : 'picture'} ${buildStamp()}`;
 const names = { build: buildName, session: sessionName };
 const intentArguments = `--ez capture true${invalidCall ? ' --ez invalid_call true' : ''}`;
 const capabilities = {
@@ -411,7 +466,7 @@ const capabilities = {
 	'bstack:options': {
 		userName: credentials.user,
 		accessKey: credentials.key,
-		projectName: 'null3D Creek trial',
+		projectName: isDefault ? 'null3D Creek trial' : `null3D ${demo} trial`,
 		buildName,
 		sessionName,
 		deviceLogs: true,
@@ -483,6 +538,7 @@ try {
 		const record = {
 			generatedAt: new Date().toISOString(),
 			build: buildName,
+			demo,
 			commit: build.commit,
 			coreSha256: build.coreSha256,
 			apk: apkRecord,
@@ -548,6 +604,7 @@ try {
 			pictureUnchanged;
 		const record = {
 			generatedAt: new Date().toISOString(),
+			demo,
 			commit: build.commit,
 			coreSha256: build.coreSha256,
 			apk: apkRecord,
