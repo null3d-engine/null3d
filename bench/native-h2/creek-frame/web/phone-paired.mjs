@@ -800,6 +800,16 @@ function compareRuns(nativeRun, webRun) {
 			problems.push(
 				`capabilities ${key}: native ${String(nativeCaps[key])} web ${String(webCaps[key])}`,
 			);
+	const nativeDraws = frameFigure(nativeRun.drawCalls);
+	const webDraws = frameFigure(webRun.drawCalls);
+	if (!(nativeDraws > 0) || !(webDraws > 0))
+		problems.push(
+			`mean draw calls missing: native ${JSON.stringify(nativeRun.drawCalls)} web ${JSON.stringify(webRun.drawCalls)}`,
+		);
+	else if (Math.abs(nativeDraws - webDraws) / webDraws > 0.05)
+		problems.push(
+			`mean draw calls differ: native ${nativeDraws.toFixed(2)} web ${webDraws.toFixed(2)}`,
+		);
 	const nativePose = nativeRun.camera?.before;
 	const webPose = webRun.facts?.camera ?? webRun.camera?.before;
 	const poseDifference = poseDelta(nativePose, webPose);
@@ -820,7 +830,15 @@ function compareRuns(nativeRun, webRun) {
 		if (params.get('render-scale') !== '1') problems.push(`${label} do not pin render-scale=1`);
 		if (!params.has('still-route')) problems.push(`${label} do not pin still-route`);
 	}
-	return problems;
+	const summary = {
+		nativeDrawCallsMean: Number.isFinite(nativeDraws) ? nativeDraws : null,
+		webDrawCallsMean: Number.isFinite(webDraws) ? webDraws : null,
+		nativeTrianglesMean: frameFigure(nativeRun.triangles) || null,
+		webTrianglesMean: frameFigure(webRun.triangles) || null,
+		triangleCountNote:
+			'the native Rust replay counts triangles for direct draws only, while the web TypeScript replay counts the indirect draw-list triangles too; draw calls and camera pose carry the scene check',
+	};
+	return { problems, summary };
 }
 
 let record = {
@@ -1062,7 +1080,7 @@ try {
 			}
 			results[kind] = entry;
 		}
-		const problems = compareRuns(results.native, results.web);
+		const { problems, summary } = compareRuns(results.native, results.web);
 		if (problems.length > 0) {
 			const message = `pair ${pair} is not comparable: ${problems.join('; ')}`;
 			record.failedAttempts = [
@@ -1080,6 +1098,7 @@ try {
 			ratio,
 			native: results.native,
 			web: results.web,
+			comparison: summary,
 		});
 		currentRun = null;
 		persist();
