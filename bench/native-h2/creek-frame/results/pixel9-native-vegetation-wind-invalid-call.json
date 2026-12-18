@@ -1,0 +1,58 @@
+{
+	"generatedAt": "2026-12-18T10:29:04.030Z",
+	"demo": "vegetation-wind",
+	"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://6729f090693bba6578488c788cc9440199ea5e6d",
+		"source": "uploaded"
+	},
+	"device": {
+		"key": "pixel9",
+		"device": "Google Pixel 9",
+		"os": "Android 17.0"
+	},
+	"sessionId": "b748549767cc6e12b35496c3f6f27ddbc66a9b88",
+	"session": "https://app-automate.browserstack.com/builds/523b430e49574a042117b2b67d9600fd93c4e2c4/sessions/b748549767cc6e12b35496c3f6f27ddbc66a9b88",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://6729f090693bba6578488c788cc9440199ea5e6d --demo vegetation-wind --device Google Pixel 9 --invalid-call --accepted-run bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-run.json --out bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-invalid-call.png --run bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-invalid-call.json --log bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-invalid-call.png",
+	"pictureSha256AtRun": "ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807",
+	"passedPictureSha256": "ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807",
+	"pictureRgbaSha256AtRun": "7d5522dc7bf919d9db3f05acf14637faf09b4995b38c608fb1e0f22697a857f6",
+	"passedPictureRgbaSha256": "7d5522dc7bf919d9db3f05acf14637faf09b4995b38c608fb1e0f22697a857f6",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

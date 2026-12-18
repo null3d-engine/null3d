@@ -75,6 +75,10 @@ const pinned = ops.flatMap((op) => {
 	const encoder = op[0] === 'end' ? computePasses.get(op[1]) : undefined;
 	return encoder ? [op, ...copies.map((copy) => ['copyBufferToBuffer', encoder, ...copy])] : [op];
 });
+// The last frame starts after the present before the final one, or at the start for one frame.
+// The added calls can sit inside that frame, so the boundary and counts come from the pinned trace.
+const presents = pinned.flatMap((op, index) => (op[0] === 'present' ? [index] : []));
+const frameStart = presents.length > 1 ? presents.at(-2) + 1 : 0;
 
 const pinnedTrace = `${pinned.map((op) => JSON.stringify(op)).join('\n')}\n`;
 const pinnedBlobs = Buffer.concat(parts);
@@ -91,7 +95,8 @@ writeFileSync(
 		...meta,
 		blobs: places,
 		diagnostic: true,
-		counts: { all: countCalls(pinned), frame: countCalls(pinned) },
+		frameStart,
+		counts: { all: countCalls(pinned), frame: countCalls(pinned.slice(frameStart)) },
 		needs: needsOf(pinned),
 		sha256: {
 			trace: sha256(pinnedTrace),
