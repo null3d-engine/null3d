@@ -1,0 +1,10 @@
+right  the Pixel 9 picture against itself: passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits
+right  a black picture: refused: a picture is blank
+right  black against black: refused: a picture is blank
+right  red and blue swapped: refused: 31.657% of pixels differ, and at most 0.100% may; a mean of 31.64 levels, and at most 1.00; 510 tiles past their limits, the worst at 128,352 with 99.902% of pixels and a mean of 52.51
+right  a shift of one pixel: refused: 125 tiles past their limits, the worst at 0,160 with 3.125% of pixels and a mean of 4.86
+right  the frame one step later: refused: 80 tiles past their limits, the worst at 768,192 with 2.344% of pixels and a mean of 2.80
+PASS  the Galaxy S24 terrain picture: passed: 0.000% of pixels past the threshold, mean 0.052, no tile past its limits
+smallest draw removed: right  calls: DIFFERENT; line 2055 changes 352 pixels; refused: 4 tiles past their limits, the worst at 864,192 with 4.102% of pixels and a mean of 2.60
+invalid GPU call: right  1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true
+all controls right; phone picture passed; wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/s24-native-terrain-controls.json

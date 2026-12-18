@@ -794,13 +794,26 @@ WebGPU binding offers `GPUTextureUsage.TRANSIENT_ATTACHMENT`, which Dawn takes o
 without a feature, and the emulator and the Galaxy S24 accept it. Without it, a phone that asks for
 MSAA drew with FXAA, where Chrome on Android keeps MSAA.
 
-On the Galaxy S24, whose Exynos GPU also reports `toward-zero`, terrain and splats pass the same
-limits against the Mac's Chrome pictures, with means of 0.10 and 0.07 levels. Vegetation-wind has 90
-tiles past their limits, all on leaf and trunk edges, the worst at a mean of 2.59, and Creek has a
-mean of 0.92, mostly on foliage and water. Chrome offers the
-S24 no WebGPU, so those pictures are judged by [the rule for a phone with no reference](#a-phone-with-no-reference), which needs a Pixel 9 picture
-first. They are in the same folder, named `-s24`. The Draco page test's sketch passes on the S24 as
-on the emulator.
+On the Galaxy S24, whose Exynos GPU also reports `toward-zero`, four fresh live held frames
+(`s24-native-<demo>.png`) were captured through App Automate from the same four APKs, each with a
+normal session and an invalid-call session. The emulator pictures (`addon-<demo>-emulator.png`) and
+the Pixel 9 pictures (`pixel9-native-<demo>.png`) first passed their own references, then
+`web/limits.mjs` wrote one limits file per frame before the S24 runs
+(`limits-galaxy-s24-addon-<demo>.json`). Terrain and splats pass those limits (means 0.052 and
+0.185 levels, no tile past its limits). Vegetation-wind is refused (28 tiles past their limits, the
+worst at 448,224 with 1.563% of pixels and a mean of 2.59) and Creek is refused (0.393% of pixels
+past the threshold against 0.144%, mean 1.02 against 1.00, 132 tiles, the worst at 768,96 with
+8.008% of pixels and a mean of 8.50 against limits of 3.516% and 3.92). The four controls files
+(`s24-native-<demo>-controls.json`) refuse every wrong picture and detect the invalid GPU call. The
+non-builder look is open for all four frames, so none is yet a reference for the S24. The old
+`-s24` pictures match the fresh ones within one level. The Draco page test's sketch passes on the
+S24 as on the emulator.
+
+The live engine's Creek held frame on the S24, `s24-native-creek.png`, is also the A1 live picture
+for that phone. It is refused by the same rule and figures as A0's refused S24 recorded picture, so
+A1's S24 requirement stays open with the owner's A0 decision. The A0 limits file
+`limits-galaxy-s24.json` and the two refused S24 records are unchanged; neither option A nor option
+B has started.
 
 Chrome references for the four demos on a Google Pixel 9 and a Samsung Galaxy S25 are in
 `bench/native-h2/creek-frame/results/`, at hold 1 and at the later frame hold 1.0166667, with a

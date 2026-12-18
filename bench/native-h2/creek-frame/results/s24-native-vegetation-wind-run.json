@@ -1,0 +1,204 @@
+{
+	"generatedAt": "2026-12-18T12:00:11.691Z",
+	"build": "vegetation-wind-galaxys24-live",
+	"demo": "vegetation-wind",
+	"commit": "54a918e7a9591b99e9ac7a024c181b4f892c5adc",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://6729f090693bba6578488c788cc9440199ea5e6d",
+		"source": "uploaded",
+		"path": "target/ws2/apk/vegetation-wind.apk",
+		"fileName": "vegetation-wind.apk",
+		"sizeBytes": 438264032,
+		"sha256": "b3068b9642cf5f57ef9cbe6c3a026edef53dd1e6de3fd320c2319ff8e08a8d16"
+	},
+	"device": {
+		"key": "galaxys24",
+		"device": "Samsung Galaxy S24",
+		"os": "Android 16.0"
+	},
+	"sessionId": "d6cce5ebfcc8ba02ddcc59d167c1304a87ce4946",
+	"session": "https://app-automate.browserstack.com/builds/77cf55c61467338350e280d1cd8fc32cba0f7f87/sessions/d6cce5ebfcc8ba02ddcc59d167c1304a87ce4946",
+	"intentArguments": "--ez capture true",
+	"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
+	"native": {
+		"picture": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind.png",
+		"pngSha256": "cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54",
+		"rgbaSha256": "f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102",
+		"colors": 122679,
+		"holdFrame": 61,
+		"holdTime": 1,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentBefore": {
+			"frames": 0,
+			"surfacePresents": 0,
+			"surfacePresentFailures": 0
+		},
+		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": 1,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": true
+		},
+		"capabilities": {
+			"tier": "webgpu",
+			"sceneColorRounding": "toward-zero",
+			"threaded": false,
+			"features": [
+				"atomic-vec2u-min-max",
+				"bgra8unorm-storage",
+				"clip-distances",
+				"core-features-and-limits",
+				"depth-clip-control",
+				"depth32float-stencil8",
+				"dual-source-blending",
+				"float32-blendable",
+				"indirect-first-instance",
+				"primitive-index",
+				"rg11b10ufloat-renderable",
+				"shader-f16",
+				"subgroup-size-control",
+				"subgroups",
+				"texture-component-swizzle",
+				"texture-compression-astc",
+				"texture-compression-astc-sliced-3d",
+				"texture-compression-etc2",
+				"texture-compression-unaligned",
+				"texture-formats-tier1",
+				"texture-formats-tier2",
+				"timestamp-query"
+			],
+			"limits": {
+				"maxBindGroups": 4,
+				"maxBindGroupsPlusVertexBuffers": 24,
+				"maxBindingsPerBindGroup": 1000,
+				"maxBufferSize": 2147483648,
+				"maxColorAttachmentBytesPerSample": 256,
+				"maxColorAttachments": 8,
+				"maxComputeInvocationsPerWorkgroup": 1024,
+				"maxComputeWorkgroupSizeX": 1024,
+				"maxComputeWorkgroupSizeY": 1024,
+				"maxComputeWorkgroupSizeZ": 1024,
+				"maxComputeWorkgroupStorageSize": 32768,
+				"maxComputeWorkgroupsPerDimension": 65535,
+				"maxDynamicStorageBuffersPerPipelineLayout": 8,
+				"maxDynamicUniformBuffersPerPipelineLayout": 16,
+				"maxInterStageShaderVariables": 30,
+				"maxSampledTexturesPerShaderStage": 48,
+				"maxSamplersPerShaderStage": 16,
+				"maxStorageBufferBindingSize": 2147483648,
+				"maxStorageBuffersPerShaderStage": 16,
+				"maxStorageBuffersInVertexStage": 16,
+				"maxStorageBuffersInFragmentStage": 16,
+				"maxStorageTexturesPerShaderStage": 8,
+				"maxStorageTexturesInVertexStage": 8,
+				"maxStorageTexturesInFragmentStage": 8,
+				"maxTextureArrayLayers": 8192,
+				"maxTextureDimension1D": 16384,
+				"maxTextureDimension2D": 16384,
+				"maxTextureDimension3D": 8192,
+				"maxUniformBufferBindingSize": 2147483648,
+				"maxUniformBuffersPerShaderStage": 12,
+				"maxVertexAttributes": 30,
+				"maxVertexBufferArrayStride": 2048,
+				"maxVertexBuffers": 8,
+				"minStorageBufferOffsetAlignment": 4,
+				"minUniformBufferOffsetAlignment": 16,
+				"maxImmediateSize": 64
+			},
+			"hdr": true,
+			"halfPrecision": false,
+			"maxInstances": 8388480,
+			"maxMaterials": 1024,
+			"maxCanvasSize": 8192,
+			"depth": "reversed",
+			"directDraws": false,
+			"drawPath": "no-probe"
+		},
+		"method": "PixelCopy SurfaceView",
+		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+		"pullPath": "/sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+		"log": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-log.txt"
+	},
+	"reference": null,
+	"rule": {
+		"kind": "no-browser-reference",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-vegetation-wind.json",
+			"sha256": "20f1606370a2c25cce5b709b916ff8d8e1336704cee2cc44a163082aa47ac263",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 130,
+			"threshold": 0.1,
+			"blankPictures": "refused"
+		},
+		"emulator": {
+			"picture": "bench/native-h2/creek-frame/results/addon-vegetation-wind-emulator.png",
+			"pngSha256": "b17e54af00dc5799b9ffa227c2b1c3035b53e8547b5d05c25d8eb04eae70c745"
+		},
+		"pixel9": {
+			"picture": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind.png",
+			"pngSha256": "ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807"
+		}
+	},
+	"test": {
+		"preset": "low",
+		"holdSeconds": 1,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"governor": false,
+		"nativeAddress": "https://appassets.androidplatform.net/sketch.js",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-vegetation-wind.json",
+			"sha256": "20f1606370a2c25cce5b709b916ff8d8e1336704cee2cc44a163082aa47ac263",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 130,
+			"threshold": 0.1,
+			"blankPictures": "refused",
+			"kind": "no-browser-reference"
+		}
+	}
+}

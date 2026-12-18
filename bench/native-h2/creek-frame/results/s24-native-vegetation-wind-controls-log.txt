@@ -1,0 +1,10 @@
+right  the Pixel 9 picture against itself: passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits
+right  a black picture: refused: a picture is blank
+right  black against black: refused: a picture is blank
+right  red and blue swapped: refused: 38.898% of pixels differ, and at most 0.100% may; a mean of 48.73 levels, and at most 1.00; 510 tiles past their limits, the worst at 64,64 with 99.707% of pixels and a mean of 54.13
+right  a shift of one pixel: refused: 1.566% of pixels differ, and at most 0.100% may; a mean of 4.00 levels, and at most 1.00; 405 tiles past their limits, the worst at 288,288 with 18.652% of pixels and a mean of 15.76
+right  the frame one step later: refused: 0.306% of pixels differ, and at most 0.100% may; 128 tiles past their limits, the worst at 608,64 with 6.641% of pixels and a mean of 8.99
+REFUSED  the Galaxy S24 vegetation-wind picture: refused: 28 tiles past their limits, the worst at 448,224 with 1.563% of pixels and a mean of 2.59
+smallest draw removed: right  calls: DIFFERENT; line 1527 changes 134 pixels; refused: 1 tiles past their limits, the worst at 512,320 with 0.293% of pixels and a mean of 1.70
+invalid GPU call: right  1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true
+all controls right; phone picture refused; wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/s24-native-vegetation-wind-controls.json
