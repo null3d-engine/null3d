@@ -15,6 +15,7 @@ import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.SceneSurfaceView;
 
+import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,12 +23,20 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Runs the small CI sketch at 320 x 180 on the window's surface, waits for its first frame and logs
- * its elapsed time. The activity is the emulator job's test target.
+ * its elapsed time. The activity is the emulator job's test target. With the capture extra, it runs
+ * the held frame at one second on a 320 x 180 canvas and copies the SurfaceView's queued canvas
+ * buffer into a PNG with PixelCopy, without window chrome. With the invalid_call extra it then
+ * makes one invalid WebGPU call and requires a validation error count above zero. With the omit
+ * string extra it passes that draw name to the sketch so a variant can leave one draw out.
  */
 public final class CiActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCi";
     private static final int WIDTH = 320;
     private static final int HEIGHT = 180;
+    private static final int CAPTURE_WIDTH = WIDTH;
+    private static final int CAPTURE_HEIGHT = HEIGHT;
+    private static final int CAPTURE_HOLD_SECONDS = 1;
+    private static final String CAPTURE_FILE = "ci-live.png";
     private static final long TIMEOUT_MS = 90_000;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
@@ -37,12 +46,17 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private Null3dSceneView sceneView;
     private SceneSurfaceView view;
     private Surface surface;
+    private int surfaceWidth;
+    private int surfaceHeight;
     private boolean destroyed;
     private boolean activityPaused;
     private boolean hostPaused;
     private boolean surfaceAttached;
     private volatile boolean stopping;
     private boolean lifecycleProbe;
+    private boolean captureMode;
+    private boolean invalidCallControl;
+    private String omitDraw;
     private final Runnable startCi = this::startPendingCi;
 
     @Override
@@ -57,9 +71,34 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             new Thread(this::runLifecycleProbe, "null3d-ci-lifecycle").start();
             return;
         }
+        captureMode = getIntent().getBooleanExtra("capture", false);
+        invalidCallControl = captureMode && getIntent().getBooleanExtra("invalid_call", false);
+        String requestedOmit = getIntent().getStringExtra("omit");
+        if (requestedOmit != null && !requestedOmit.isEmpty()) {
+            if (!requestedOmit.matches("[a-z0-9-]+")) {
+                throw new IllegalArgumentException(
+                        "omit must be a draw name in lowercase letters, digits or dashes");
+            }
+            omitDraw = requestedOmit;
+        }
         view.getHolder().addCallback(this);
-        setContentView(sceneView, new ViewGroup.LayoutParams(WIDTH, HEIGHT));
-        Log.i(TAG, "NULL3D_CI_START width=" + WIDTH + " height=" + HEIGHT);
+        if (captureMode) {
+            LiveCapture.clearFiles(this, CAPTURE_FILE);
+            setContentView(sceneView, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
+            Log.i(
+                    TAG,
+                    "NULL3D_CI_CAPTURE hold="
+                            + CAPTURE_HOLD_SECONDS
+                            + " width="
+                            + CAPTURE_WIDTH
+                            + " height="
+                            + CAPTURE_HEIGHT
+                            + (invalidCallControl ? " invalid_call=invalid-gpu-call" : "")
+                            + (omitDraw != null ? " omit=" + omitDraw : ""));
+        } else {
+            setContentView(sceneView, new ViewGroup.LayoutParams(WIDTH, HEIGHT));
+            Log.i(TAG, "NULL3D_CI_START width=" + WIDTH + " height=" + HEIGHT);
+        }
     }
 
     @Override
@@ -184,6 +223,8 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
         synchronized (hostLock) {
             if (destroyed) return;
             surface = changed;
+            surfaceWidth = width;
+            surfaceHeight = height;
             final NativeHost current = host;
             if (current == null) {
                 if (!activityPaused) {
@@ -332,11 +373,18 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                 }
             }
             Log.i(TAG, "NULL3D_CI_RUN_START");
-            created = new NativeHost(getApplicationContext().getAssets(), 1f);
+            created =
+                    new NativeHost(
+                            getApplicationContext().getAssets(),
+                            CapturePixelRatio.hostOverride(captureMode));
+            int width;
+            int height;
             synchronized (hostLock) {
                 if (destroyed) return;
                 host = created;
                 assigned = true;
+                width = surfaceWidth;
+                height = surfaceHeight;
                 if (activityPaused || surface == null || !surface.isValid()) {
                     created.pause();
                     hostPaused = true;
@@ -350,9 +398,32 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                 }
             }
             bindSceneView(created);
-            String error = created.runScript(
-                    "globalThis.__null3dSurface = { width: " + WIDTH + ", height: " + HEIGHT + " };",
-                    "ci-surface.js");
+            if (captureMode && (width != CAPTURE_WIDTH || height != CAPTURE_HEIGHT)) {
+                throw new IllegalStateException(
+                        "the capture surface is " + width + "x" + height + ", not "
+                                + CAPTURE_WIDTH + "x" + CAPTURE_HEIGHT);
+            }
+            String setup =
+                    "globalThis.__null3dSurface = { width: "
+                            + (captureMode ? CAPTURE_WIDTH : WIDTH)
+                            + ", height: "
+                            + (captureMode ? CAPTURE_HEIGHT : HEIGHT)
+                            + " };";
+            if (captureMode) {
+                setup +=
+                        "\nglobalThis.__null3dCapture = { hold: "
+                                + CAPTURE_HOLD_SECONDS
+                                + ", width: "
+                                + CAPTURE_WIDTH
+                                + ", height: "
+                                + CAPTURE_HEIGHT
+                                + (invalidCallControl ? ", control: 'invalid-gpu-call'" : "")
+                                + " };";
+            }
+            if (omitDraw != null) {
+                setup += "\nglobalThis.__null3dCiSketchData = { omit: '" + omitDraw + "' };";
+            }
+            String error = created.runScript(setup, "ci-surface.js");
             check(error == null, "the surface size script failed: " + error);
             final NativeHost targetHost = created;
             final CountDownLatch startDone = new CountDownLatch(1);
@@ -384,18 +455,39 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             if (startError.get() != null) {
                 throw new IllegalStateException("CIERR: " + startError.get());
             }
+            final int expectedWidth = captureMode ? CAPTURE_WIDTH : WIDTH;
+            final int expectedHeight = captureMode ? CAPTURE_HEIGHT : HEIGHT;
             waitForFlag(
                     created,
                     "if (globalThis.__null3dCiError) throw new Error('CIERR: ' + globalThis.__null3dCiError);\n"
                             + "var ci = globalThis.__null3dCiFrame;\n"
                             + "if (!ci) throw new Error('PENDING');\n"
-                            + "if (ci.width !== " + WIDTH + " || ci.height !== " + HEIGHT
-                            + ") throw new Error('CIERR: canvas ' + ci.width + 'x' + ci.height + ' does not match " + WIDTH + "x" + HEIGHT + "');\n"
-                            + "if (ci.tier !== 'webgpu' && ci.tier !== 'webgpu-compat') throw new Error('CIERR: tier ' + ci.tier + ' is not WebGPU');",
+                            + "if (ci.width !== "
+                            + expectedWidth
+                            + " || ci.height !== "
+                            + expectedHeight
+                            + ") throw new Error('CIERR: canvas ' + ci.width + 'x' + ci.height"
+                            + " + ' does not match "
+                            + expectedWidth
+                            + "x"
+                            + expectedHeight
+                            + "');\n"
+                            + "if (ci.tier !== 'webgpu' && ci.tier !== 'webgpu-compat')"
+                            + " throw new Error('CIERR: tier ' + ci.tier + ' is not WebGPU');",
                     5000,
                     "the CI sketch drew no first frame");
             final long elapsed = SystemClock.elapsedRealtime() - started;
             Log.i(TAG, "NULL3D_CI_FRAME_OK ms=" + elapsed);
+            if (captureMode) {
+                waitForFlag(
+                        created,
+                        "if (globalThis.__null3dCiError) throw new Error('CIERR: ' + globalThis.__null3dCiError);\n"
+                                + "if (globalThis.__null3dCiReady !== true) throw new Error('PENDING');",
+                        30_000,
+                        "the CI held frame did not pass its gates");
+                captureLiveFrame();
+                if (invalidCallControl) runInvalidCallControl(created);
+            }
         } catch (Throwable failure) {
             if (!stopping) Log.e(TAG, "NULL3D_CI_FAIL: " + Log.getStackTraceString(failure));
         } finally {
@@ -420,6 +512,37 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                 }
             }
         }
+    }
+
+    private void captureLiveFrame() throws IOException, InterruptedException {
+        final LiveCapture.Result picture =
+                LiveCapture.capture(this, view, handler, CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FILE);
+        Log.i(TAG, "NULL3D_CI_CAPTURE_PICTURE: " + picture.toJson());
+    }
+
+    private void runInvalidCallControl(NativeHost host) throws InterruptedException {
+        String error = host.runScript(
+                "if (typeof globalThis.__ciRunInvalidCallControl !== 'function') {\n"
+                        + "  throw new Error('the invalid GPU call control is missing');\n"
+                        + "}\n"
+                        + "globalThis.__ciRunInvalidCallControl();\n",
+                "ci-invalid-call.js");
+        check(error == null, "the invalid GPU call control did not start: " + error);
+        waitForFlag(
+                host,
+                "if (globalThis.__ciControlError) {\n"
+                        + "  throw new Error('CIERR: ' + globalThis.__ciControlError);\n"
+                        + "}\n"
+                        + "if (!globalThis.__ciControl) throw new Error('PENDING');\n"
+                        + "if (!(globalThis.__ciControl.validationErrors > 0) ||\n"
+                        + "    globalThis.__ciControl.detected !== true) {\n"
+                        + "  throw new Error('CIERR: the invalid GPU call control reported ' +\n"
+                        + "    JSON.stringify(globalThis.__ciControl));\n"
+                        + "}\n"
+                        + "if (globalThis.__ciControlReady !== true) throw new Error('PENDING');\n",
+                30_000,
+                "the invalid GPU call control did not finish");
+        Log.i(TAG, "NULL3D_CI_CONTROL_OK control=invalid-gpu-call");
     }
 
     private void bindSceneView(NativeHost target) {

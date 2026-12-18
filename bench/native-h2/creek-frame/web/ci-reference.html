@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<!--
+			The browser reference page for the small CI sketch: a 320 by 180 canvas at pixel ratio one
+			in hold mode. The head script narrows the adapter to the phones' profile, as the other
+			references do, unless ?narrow=off names the whole adapter or ?preflight asks what the
+			device offers. No recorder runs.
+		-->
+		<meta name="viewport" content="width=320, initial-scale=1" />
+		<title>CI sketch reference</title>
+		<style>
+			html,
+			body {
+				margin: 0;
+				background: #000;
+			}
+			canvas {
+				display: block;
+				width: 320px;
+				height: 180px;
+				touch-action: none;
+			}
+		</style>
+		<script>
+			(() => {
+				const params = new URLSearchParams(location.search);
+				if (params.has('preflight')) return;
+				Object.defineProperty(globalThis, 'devicePixelRatio', { get: () => 1, configurable: true });
+				if (params.get('narrow') !== 'off')
+					globalThis.__adapterProfile = {
+						features: [
+							'core-features-and-limits',
+							'rg11b10ufloat-renderable',
+							'texture-compression-etc2',
+							'texture-compression-astc',
+						],
+						limits: { maxStorageBufferBindingSize: 134217728, maxBufferSize: 268435456 },
+						canvasFormat: 'rgba8unorm',
+					};
+			})();
+		</script>
+		<script src="/bench/native-h2/creek-frame/web/profile.js"></script>
+	</head>
+	<body>
+		<canvas></canvas>
+		<script>
+			(() => {
+				const params = new URLSearchParams(location.search);
+				if (!params.has('preflight')) return;
+				(async () => {
+					const result = {
+						secure: isSecureContext,
+						gpu: Boolean(navigator.gpu),
+						userAgent: navigator.userAgent,
+					};
+					try {
+						const adapter = navigator.gpu
+							? await navigator.gpu.requestAdapter({
+									featureLevel: 'compatibility',
+									powerPreference: 'high-performance',
+								})
+							: null;
+						result.adapter = Boolean(adapter);
+						if (adapter) {
+							const info = adapter.info ?? {};
+							result.info = {
+								vendor: info.vendor ?? '',
+								architecture: info.architecture ?? '',
+								device: info.device ?? '',
+								description: info.description ?? '',
+							};
+							result.features = [...adapter.features].sort();
+							result.preferredCanvasFormat = navigator.gpu.getPreferredCanvasFormat?.();
+							const names = [
+								'maxStorageBufferBindingSize',
+								'maxBufferSize',
+								'maxTextureDimension2D',
+								'maxTextureArrayLayers',
+								'maxTextureDimension3D',
+								'maxUniformBufferBindingSize',
+							];
+							result.limits = Object.fromEntries(names.map((name) => [name, adapter.limits[name]]));
+						}
+					} catch (error) {
+						result.error = String(error?.message ?? error);
+					}
+					globalThis.__preflight = result;
+				})();
+			})();
+		</script>
+		<script type="module" src="./ci-reference.ts"></script>
+	</body>
+</html>
