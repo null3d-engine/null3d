@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Pixel 9 live engine and Chrome Creek pictures</title>
+		<style>
+			:root { color-scheme: dark; }
+			body { margin: 1.5rem; background: #111; color: #eee; font: 15px/1.5 system-ui, sans-serif; }
+			h1, h2 { font-weight: 600; }
+			img { max-width: 100%; height: auto; display: block; border: 1px solid #444; }
+			.muted { color: #aaa; max-width: 70rem; }
+			.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+			figure { margin: 0; }
+			figcaption { color: #bbb; font-size: 0.9rem; margin-top: 0.35rem; }
+		</style>
+	</head>
+	<body>
+		<h1>Pixel 9: Creek live engine picture and Chrome reference</h1>
+		<p class="muted">
+			The live Android app and Chrome drew Creek at the Low preset, held at 1 second, at 960 x 540
+			and pixel ratio 1 on a Google Pixel 9 with Android 17.0. Under the repository's one-machine
+			limits the live picture passes against the Pixel 9 Chrome reference: 6 of 518,400 pixels past
+			the color threshold (0.001%, limit 0.1%), mean difference 0.431 levels of 255 (limit 1),
+			largest difference 62, and no 32 x 32 tile past its limits.
+		</p>
+		<h2>Full picture</h2>
+		<p class="muted">
+			Left: Pixel 9 Chrome reference (<code>reference-chrome-pixel9-live.png</code>). Right: Pixel 9
+			live engine picture (<code>pixel9-live-app-low.png</code>).
+		</p>
+		<figure>
+			<img src="pixel9-live-vs-reference-side-by-side.png" alt="Pixel 9 Chrome reference left and live engine picture right" />
+			<figcaption>Pixel 9 Chrome reference (left) and live engine picture (right), 960 x 540 each.</figcaption>
+		</figure>
+		<h2>Difference map</h2>
+		<figure>
+			<img src="pixel9-live-vs-reference-diff.png" alt="Absolute difference between the two pictures, brightened" />
+			<figcaption>Absolute difference between the live picture and the reference, brightened.</figcaption>
+		</figure>
+		<h2>Pictures</h2>
+		<div class="grid">
+			<figure>
+				<img src="reference-chrome-pixel9-live.png" alt="Pixel 9 Chrome reference picture of Creek" />
+				<figcaption>
+					Chrome on the Pixel 9, PNG SHA-256
+					<code>4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149</code>.
+				</figcaption>
+			</figure>
+			<figure>
+				<img src="pixel9-live-app-low.png" alt="Pixel 9 live engine picture of Creek" />
+				<figcaption>
+					Live engine app on the Pixel 9, PNG SHA-256
+					<code>b88f3d7c6368fdc43aff905cd4f8f5071392209db0bd89dcedc97bcc2cc8c8b6</code>, RGBA
+					SHA-256 <code>ddf82f613ac98550aad8caa17d0c0e0be116ecdc50b4ef64e20b1ba471ebada6</code>.
+				</figcaption>
+			</figure>
+		</div>
+		<h2>Picture data</h2>
+		<ul class="muted">
+			<li>Build: APK SHA-256 <code>a1fbe132f7ff5cbe82272bb9bcb8c39185d89d160db083a38571e217307dea26</code>, engine core <code>0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a</code>.</li>
+			<li>Both pictures: 960 x 540, Low preset, hold 1 second, pixel ratio 1, WebGPU tier, indirect draw path.</li>
+			<li>Reference: two fresh loads byte-identical; canvas and read-back identical on the Pixel 9; saved-evidence class check not read-back, correlation 0.0293.</li>
+			<li>Live picture: session <code>7c597e56e2b9d8c3d2e3dde04079e48921e5f945</code>, hold frame 61, present delta 1 frame, 1 surface present, 0 failures, 81,068 colors.</li>
+			<li>Judge: 63.483% of pixels differ by at least one level, 2.504% by more than 1, 0.067% by more than 4, 0.005% by more than 16; max 62.</li>
+			<li>Controls: <code>pixel9-live-controls.json</code>. The reference and live picture pass; black, black against black, red/blue swap, one-pixel shift, the later frame, a missing draw and the invalid GPU call are refused or detected. The invalid-call session is <code>a5bfc3e5047f04320b175d66bee1ad3020f96580</code>: 1 validation error, detected, <code>GPUValidationError</code>, picture unchanged.</li>
+		</ul>
+		<h2>Non-builder look record</h2>
+		<p class="muted">
+			This record is open. A person who did not build the change must look at the two pictures side
+			by side and at the difference picture, then record their name, role, date and verdict here or
+			in a record beside this page. No look is recorded yet, so the Pixel 9 live picture does not
+			yet count as passed under step 7 of the test.
+		</p>
+		<ul class="muted">
+			<li>Name: (to be recorded)</li>
+			<li>Role: (to be recorded)</li>
+			<li>Date: (to be recorded)</li>
+			<li>Verdict: (to be recorded)</li>
+		</ul>
+		<h2>Files</h2>
+		<ul class="muted">
+			<li><code>reference-chrome-pixel9-live.png</code> and <code>.json</code> — Pixel 9 Chrome reference</li>
+			<li><code>reference-chrome-pixel9-live-later.png</code> and <code>.json</code> — later reference</li>
+			<li><code>pixel9-live-app-low.png</code>, <code>pixel9-live-app-run.json</code>, <code>pixel9-live-app-log.txt</code> — live picture and run record</li>
+			<li><code>pixel9-live-compare.txt</code> — judge output</li>
+			<li><code>pixel9-live-vs-reference-side-by-side.png</code> and <code>pixel9-live-vs-reference-diff.png</code> — pictures for the look</li>
+			<li><code>pixel9-live-controls.json</code> — controls record</li>
+			<li><code>pixel9-live-invalid-call.png</code>, <code>.json</code>, <code>-log.txt</code> — invalid GPU call control</li>
+		</ul>
+	</body>
+</html>
