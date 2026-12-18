@@ -1,0 +1,296 @@
+{
+	"generatedAt": "2026-12-18T12:14:21.435Z",
+	"rule": "section 8, a phone with no browser reference",
+	"build": {
+		"engineCommit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"captureScriptCommit": "ca10683f2",
+		"note": "Engine pages and core are unchanged from 025a479bd through the run checkout. The APKs were built from 025a479bd by workstream WS2."
+	},
+	"demos": {
+		"terrain": {
+			"emulator": {
+				"picture": "bench/native-h2/creek-frame/results/addon-terrain-emulator.png",
+				"pngSha256": "539256272a938d0dc24d141f294591bb9eeaf907fad6f28e49400b23edd99afe",
+				"reference": "bench/native-h2/creek-frame/results/addon-terrain-chrome.png",
+				"referencePngSha256": "7e9053cab86c43214a0732993404976ac184b9b490e669c016e577dad4ec23d0",
+				"compare": "mean 0.0010 of 255, max 31, pixels that differ 0.083%, by more than 1: 0.023%, 4: 0.010%, 16: 0.002%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+				}
+			},
+			"pixel9": {
+				"picture": "bench/native-h2/creek-frame/results/pixel9-native-terrain.png",
+				"pngSha256": "e9f4f011f06c786eb0390d85583946fc343693f97a6aba91bdd53076e9f543f6",
+				"run": "bench/native-h2/creek-frame/results/pixel9-native-terrain-run.json",
+				"sessionId": "5cc945351a511aaf8a4086d219f7cc45e1e3005a",
+				"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+				"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+				"device": {
+					"key": "pixel9",
+					"device": "Google Pixel 9",
+					"os": "Android 17.0"
+				},
+				"holdTime": 1,
+				"holdFrame": 61,
+				"tier": "webgpu",
+				"directDraws": false,
+				"apkSha256": "06bac52e4ebc4b26da998d7a347bf84888a4d4fd4a6d7e72976c7388c0165ec1",
+				"reference": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-terrain.png",
+				"referencePngSha256": "9f95f5a0819f4eaef9efc01afb9eae7255861981a82de6c07eb9f823a55dd4f3",
+				"referenceRecord": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-terrain.png.json",
+				"referenceDevice": "Google Pixel 9",
+				"referenceHold": 1,
+				"referenceHeld": {
+					"ok": true,
+					"ready": true,
+					"error": null,
+					"time": 1,
+					"frame": 61,
+					"tier": "webgpu",
+					"directDraws": false,
+					"width": 960,
+					"height": 540
+				},
+				"compare": "mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+				}
+			},
+			"limits": {
+				"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-terrain.json",
+				"pngSha256": "55c2bced748e5549c4f42c308e8800bce95d52ba81866f3114dd6b14bece10dc",
+				"whole": {
+					"share": 0.001,
+					"mean": 1
+				},
+				"raisedTiles": 0,
+				"tiles": 510
+			},
+			"later": {
+				"picture": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-terrain-later.png",
+				"pngSha256": "fe7b3e39df602a7829edeabbf70dfdf3562fb667a8e407170b9d27ff3844ac9f",
+				"compare": "mean 0.3986 of 255, max 63, pixels that differ 51.801%, by more than 1: 10.886%, 4: 1.269%, 16: 0.202%",
+				"verdictUnderWrittenLimits": {
+					"passed": false,
+					"text": "refused: 80 tiles past their limits, the worst at 768,192 with 2.344% of pixels and a mean of 2.80"
+				}
+			}
+		},
+		"vegetation-wind": {
+			"emulator": {
+				"picture": "bench/native-h2/creek-frame/results/addon-vegetation-wind-emulator.png",
+				"pngSha256": "b17e54af00dc5799b9ffa227c2b1c3035b53e8547b5d05c25d8eb04eae70c745",
+				"reference": "bench/native-h2/creek-frame/results/addon-vegetation-wind-chrome.png",
+				"referencePngSha256": "da6e62002f7a1b83bcdcd883748764f98b6bcd68e6501cfbba7f10ce3ab326ec",
+				"compare": "mean 0.0004 of 255, max 18, pixels that differ 0.068%, by more than 1: 0.008%, 4: 0.002%, 16: 0.000%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+				}
+			},
+			"pixel9": {
+				"picture": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind.png",
+				"pngSha256": "ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807",
+				"run": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind-run.json",
+				"sessionId": "77eb7bfc122ef67f7e17c658a08115822070a1f3",
+				"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+				"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+				"device": {
+					"key": "pixel9",
+					"device": "Google Pixel 9",
+					"os": "Android 17.0"
+				},
+				"holdTime": 1,
+				"holdFrame": 61,
+				"tier": "webgpu",
+				"directDraws": false,
+				"apkSha256": "b3068b9642cf5f57ef9cbe6c3a026edef53dd1e6de3fd320c2319ff8e08a8d16",
+				"reference": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-vegetation-wind.png",
+				"referencePngSha256": "5fc46f5127a39e2aca3322b155a065753266663c6dc32a2d51adfb69576092ff",
+				"referenceRecord": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-vegetation-wind.png.json",
+				"referenceDevice": "Google Pixel 9",
+				"referenceHold": 1,
+				"referenceHeld": {
+					"ok": true,
+					"ready": true,
+					"error": null,
+					"time": 1,
+					"frame": 61,
+					"tier": "webgpu",
+					"directDraws": false,
+					"width": 960,
+					"height": 540
+				},
+				"compare": "mean 0.0000 of 255, max 1, pixels that differ 0.001%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+				}
+			},
+			"limits": {
+				"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-vegetation-wind.json",
+				"pngSha256": "20f1606370a2c25cce5b709b916ff8d8e1336704cee2cc44a163082aa47ac263",
+				"whole": {
+					"share": 0.001,
+					"mean": 1
+				},
+				"raisedTiles": 130,
+				"tiles": 510
+			},
+			"later": {
+				"picture": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-vegetation-wind-later.png",
+				"pngSha256": "14b622b5340a2b1adfccf16a5f296be380bb53ab03a0daa233d2d70eb3edab69",
+				"compare": "mean 0.6114 of 255, max 135, pixels that differ 21.111%, by more than 1: 11.203%, 4: 5.024%, 16: 1.378%",
+				"verdictUnderWrittenLimits": {
+					"passed": false,
+					"text": "refused: 0.306% of pixels differ, and at most 0.100% may; 128 tiles past their limits, the worst at 608,64 with 6.641% of pixels and a mean of 8.99"
+				}
+			}
+		},
+		"splats": {
+			"emulator": {
+				"picture": "bench/native-h2/creek-frame/results/addon-splats-emulator.png",
+				"pngSha256": "24a4647ea36258c78b6b682d1645e9cf5252fc0ee9caa563f258f6a74e371ebe",
+				"reference": "bench/native-h2/creek-frame/results/addon-splats-chrome.png",
+				"referencePngSha256": "709679bbd9f0b5ebab16e9a1b478127378bd1316f89d96c47e224fa84b1afd3c",
+				"compare": "mean 0.0000 of 255, max 1, pixels that differ 0.006%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+				}
+			},
+			"pixel9": {
+				"picture": "bench/native-h2/creek-frame/results/pixel9-native-splats.png",
+				"pngSha256": "72ab35ee99d77c960c14e122519b0906c919d7a0446d26a04a61e4238bea35d7",
+				"run": "bench/native-h2/creek-frame/results/pixel9-native-splats-run.json",
+				"sessionId": "f936366a0efb65f4f1b04fa0a20c486f957ace62",
+				"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+				"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+				"device": {
+					"key": "pixel9",
+					"device": "Google Pixel 9",
+					"os": "Android 17.0"
+				},
+				"holdTime": 1,
+				"holdFrame": 61,
+				"tier": "webgpu",
+				"directDraws": false,
+				"apkSha256": "d0a08af06aaaab2ec24a2d4ab2ead576ee730d51e7f6b10a9cce9526f1add8d2",
+				"reference": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-splats.png",
+				"referencePngSha256": "810fab7963eac133ef47787c04ea8295493be6c805aa7a6bf19496e69736f4fc",
+				"referenceRecord": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-splats.png.json",
+				"referenceDevice": "Google Pixel 9",
+				"referenceHold": 1,
+				"referenceHeld": {
+					"ok": true,
+					"ready": true,
+					"error": null,
+					"time": 1,
+					"frame": 61,
+					"tier": "webgpu",
+					"directDraws": false,
+					"width": 960,
+					"height": 540
+				},
+				"compare": "mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+				}
+			},
+			"limits": {
+				"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-splats.json",
+				"pngSha256": "bc9e5f0814b7be20a843d24c044abd6801b512241e3165e939b8d7f54392b3f0",
+				"whole": {
+					"share": 0.001,
+					"mean": 1
+				},
+				"raisedTiles": 5,
+				"tiles": 510
+			},
+			"later": {
+				"picture": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-splats-later.png",
+				"pngSha256": "79088ce60a229be9ca598af2d4244f24f355c8efec6fde2fb5362630437ba9c4",
+				"compare": "mean 0.0145 of 255, max 129, pixels that differ 0.103%, by more than 1: 0.087%, 4: 0.067%, 16: 0.030%",
+				"verdictUnderWrittenLimits": {
+					"passed": false,
+					"text": "refused: 2 tiles past their limits, the worst at 512,288 with 5.371% of pixels and a mean of 5.48"
+				}
+			}
+		},
+		"creek": {
+			"emulator": {
+				"picture": "bench/native-h2/creek-frame/results/addon-creek-emulator.png",
+				"pngSha256": "bea82cbd8f5321942a0f5c50bb2817790fab6359ae357be6c2c86575406bed52",
+				"reference": "bench/native-h2/creek-frame/results/addon-creek-chrome.png",
+				"referencePngSha256": "93800cb6ca7d82dd264b911ebd92726286618e617855876f935de0f3b95b8933",
+				"compare": "mean 0.0090 of 255, max 38, pixels that differ 0.860%, by more than 1: 0.207%, 4: 0.052%, 16: 0.003%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.011, no tile past its limits"
+				}
+			},
+			"pixel9": {
+				"picture": "bench/native-h2/creek-frame/results/pixel9-native-creek.png",
+				"pngSha256": "1a9a5029823c88fef3f36138163c75abe8c446d88896277f68934e64ea85c5c9",
+				"run": "bench/native-h2/creek-frame/results/pixel9-native-creek-run.json",
+				"sessionId": "bf7ec28e0f78bf7b52c8c3394bde6424b83dbf1c",
+				"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+				"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+				"device": {
+					"key": "pixel9",
+					"device": "Google Pixel 9",
+					"os": "Android 17.0"
+				},
+				"holdTime": 1,
+				"holdFrame": 61,
+				"tier": "webgpu",
+				"directDraws": false,
+				"apkSha256": "b28250b52f24d8135e96df34912c665275b319b5917d9a9045572e2f8f0f10ce",
+				"reference": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-creek.png",
+				"referencePngSha256": "4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149",
+				"referenceRecord": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-creek.png.json",
+				"referenceDevice": "Google Pixel 9",
+				"referenceHold": 1,
+				"referenceHeld": {
+					"ok": true,
+					"ready": true,
+					"error": null,
+					"time": 1,
+					"frame": 61,
+					"tier": "webgpu",
+					"directDraws": false,
+					"width": 960,
+					"height": 540
+				},
+				"compare": "mean 0.0014 of 255, max 32, pixels that differ 0.155%, by more than 1: 0.024%, 4: 0.003%, 16: 0.001%",
+				"verdict": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+				}
+			},
+			"limits": {
+				"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-creek.json",
+				"pngSha256": "bfce74d198835c9f81388177640186c928ef27e6238a925bd5009b1440db9d48",
+				"whole": {
+					"share": 0.0014409722222222224,
+					"mean": 1
+				},
+				"raisedTiles": 82,
+				"tiles": 510
+			},
+			"later": {
+				"picture": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png",
+				"pngSha256": "0e56c08976ef10c5e3f395a1314cd16936815c8db55f9b8b0e29975acb919dde",
+				"compare": "mean 0.2393 of 255, max 175, pixels that differ 14.805%, by more than 1: 3.925%, 4: 1.339%, 16: 0.278%",
+				"verdictUnderWrittenLimits": {
+					"passed": false,
+					"text": "refused: 16 tiles past their limits, the worst at 672,448 with 4.199% of pixels and a mean of 4.54"
+				}
+			}
+		}
+	}
+}

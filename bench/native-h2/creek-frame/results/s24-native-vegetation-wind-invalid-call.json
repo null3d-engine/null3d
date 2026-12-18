@@ -1,0 +1,89 @@
+{
+	"generatedAt": "2026-12-18T12:01:40.580Z",
+	"demo": "vegetation-wind",
+	"commit": "54a918e7a9591b99e9ac7a024c181b4f892c5adc",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://6729f090693bba6578488c788cc9440199ea5e6d",
+		"source": "uploaded",
+		"path": "target/ws2/apk/vegetation-wind.apk",
+		"fileName": "vegetation-wind.apk",
+		"sizeBytes": 438264032,
+		"sha256": "b3068b9642cf5f57ef9cbe6c3a026edef53dd1e6de3fd320c2319ff8e08a8d16"
+	},
+	"device": {
+		"key": "galaxys24",
+		"device": "Samsung Galaxy S24",
+		"os": "Android 16.0"
+	},
+	"rule": {
+		"kind": "no-browser-reference",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-vegetation-wind.json",
+			"sha256": "20f1606370a2c25cce5b709b916ff8d8e1336704cee2cc44a163082aa47ac263",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 130,
+			"threshold": 0.1,
+			"blankPictures": "refused"
+		},
+		"emulator": {
+			"picture": "bench/native-h2/creek-frame/results/addon-vegetation-wind-emulator.png",
+			"pngSha256": "b17e54af00dc5799b9ffa227c2b1c3035b53e8547b5d05c25d8eb04eae70c745"
+		},
+		"pixel9": {
+			"picture": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind.png",
+			"pngSha256": "ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807"
+		}
+	},
+	"sessionId": "d3b8eff0a1c15bf7e40be47003a581d102726169",
+	"session": "https://app-automate.browserstack.com/builds/77cf55c61467338350e280d1cd8fc32cba0f7f87/sessions/d3b8eff0a1c15bf7e40be47003a581d102726169",
+	"intentArguments": "--ez capture true --ez invalid_call true",
+	"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://6729f090693bba6578488c788cc9440199ea5e6d --apk target/ws2/apk/vegetation-wind.apk --demo vegetation-wind --device Samsung Galaxy S24 --invalid-call --accepted-run bench/native-h2/creek-frame/results/s24-native-vegetation-wind-run.json --out bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.png --run bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.json --log bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call-log.txt",
+	"pullCommand": "Appium legacy pull_file /sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+	"picture": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind.png",
+	"capturedPicture": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.png",
+	"pictureSha256AtRun": "cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54",
+	"passedPictureSha256": "cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54",
+	"pictureRgbaSha256AtRun": "f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102",
+	"passedPictureRgbaSha256": "f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102",
+	"pictureUnchanged": true,
+	"log": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call-log.txt",
+	"control": {
+		"control": "invalid-gpu-call",
+		"validationErrors": 1,
+		"detected": true,
+		"errorName": "GPUValidationError",
+		"error": "Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"
+	},
+	"controlOk": true,
+	"validationErrors": 1,
+	"detected": true,
+	"right": true,
+	"held": {
+		"hold": 1,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		}
+	}
+}

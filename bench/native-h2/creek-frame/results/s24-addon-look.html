@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Galaxy S24 and Pixel 9 add-on held-frame pictures</title>
+		<style>
+			:root { color-scheme: dark; }
+			body { margin: 1.5rem; background: #111; color: #eee; font: 15px/1.5 system-ui, sans-serif; }
+			h1, h2, h3 { font-weight: 600; }
+			img { max-width: 100%; height: auto; display: block; border: 1px solid #444; }
+			.muted { color: #aaa; max-width: 70rem; }
+			.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+			figure { margin: 0; }
+			figcaption { color: #bbb; font-size: 0.9rem; margin-top: 0.35rem; }
+			table { border-collapse: collapse; margin: 0.75rem 0; }
+			th, td { border: 1px solid #444; padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+			code { color: #ddd; overflow-wrap: anywhere; }
+		</style>
+	</head>
+	<body>
+		<h1>Galaxy S24 and Pixel 9: add-on held frames</h1>
+		<p class="muted">
+			These four held frames were judged under section 8's rule for a phone with no browser
+			reference. The emulator host-GPU picture and the Pixel 9 native picture each first passed
+			their own browser reference. Each frame's written limits file was made from those two
+			pictures at 1.5 times their own tile and whole figures, never below the one-machine limits,
+			and was kept unchanged before the Galaxy S24 run. The controls under each limits file
+			refuse black, black against black, red and blue swapped, a one-pixel shift, the frame one
+			step later, the frame without its smallest visible draw, and an invalid GPU call with a
+			validation error count above zero.
+		</p>
+		<p class="muted">
+			Galaxy S24 pictures were captured on a Samsung Galaxy S24 with Android 16.0 through
+			BrowserStack App Automate from the APKs built at source commit
+			<code>025a479bd</code> (engine core <code>0ebc8cd5</code>), with Low preset, hold 1 second,
+			960 x 540, pixel ratio 1, WebGPU tier and the indirect draw path. Each frame has a separate
+			normal session and invalid-call session. The non-builder look is open for every frame.
+		</p>
+		<h2>Verdicts</h2>
+		<table>
+			<tr>
+				<th>Frame</th>
+				<th>Verdict under written limits</th>
+				<th>Whole figures</th>
+				<th>Failing tiles</th>
+				<th>Worst tile</th>
+			</tr>
+			<tr>
+				<td>terrain</td>
+				<td>Passes</td>
+				<td>0.000% of pixels past the threshold (limit 0.100%), mean 0.052 (limit 1.00)</td>
+				<td>0 of 510</td>
+				<td>none</td>
+			</tr>
+			<tr>
+				<td>vegetation-wind</td>
+				<td>Refused</td>
+				<td>0.062% of pixels past the threshold (limit 0.100%), mean 0.426 (limit 1.00)</td>
+				<td>28 of 510</td>
+				<td>448,224: 1.563% (limit 1.000%) and mean 2.59 (limit 1.00)</td>
+			</tr>
+			<tr>
+				<td>splats</td>
+				<td>Passes</td>
+				<td>0.000% of pixels past the threshold (limit 0.100%), mean 0.185 (limit 1.00)</td>
+				<td>0 of 510</td>
+				<td>none</td>
+			</tr>
+			<tr>
+				<td>Creek</td>
+				<td>Refused</td>
+				<td>0.393% of pixels past the threshold (limit 0.144%), mean 1.02 (limit 1.00)</td>
+				<td>132 of 510</td>
+				<td>768,96: 8.008% (limit 3.516%) and mean 8.50 (limit 3.92)</td>
+			</tr>
+		</table>
+		<p class="muted">
+			Terrain and splats pass step 5 of the rule; the non-builder look is still open. The
+			vegetation-wind and Creek pictures do not pass step 5 and are not references for those
+			frames. Their limits were not changed. The vegetation-wind difference lies on leaf and
+			trunk edges; the Creek difference lies mostly on tree canopies and water edges.
+		</p>
+
+		<h2>terrain</h2>
+		<p class="muted">
+			Left in the side-by-side picture: Pixel 9 (<code>pixel9-native-terrain.png</code>, PNG
+			SHA-256 <code>e9f4f011f06c786eb0390d85583946fc343693f97a6aba91bdd53076e9f543f6</code>).
+			Right: Galaxy S24 (<code>s24-native-terrain.png</code>, PNG SHA-256
+			<code>0f006cb2160fc52457d4c1ba182845fb14daa3362ee4da1e532994f1a1a53e38</code>, RGBA SHA-256
+			<code>92d50a315ce9cca1ff91157543343005f275f6d436a18e43102ebcdbc85661df</code>, session
+			<code>f37fc3bdd4cec4af0e6150fb7a34f3594b792834</code>).
+		</p>
+		<figure>
+			<img src="s24-native-terrain-vs-pixel9-side-by-side.png" alt="Pixel 9 terrain left and Galaxy S24 terrain right" />
+			<figcaption>Pixel 9 (left) and Galaxy S24 (right), 960 x 540 each.</figcaption>
+		</figure>
+		<figure>
+			<img src="s24-native-terrain-vs-pixel9-diff.png" alt="Terrain difference times 16" />
+			<figcaption>Absolute difference, multiplied by 16.</figcaption>
+		</figure>
+
+		<h2>vegetation-wind</h2>
+		<p class="muted">
+			Left: Pixel 9 (<code>pixel9-native-vegetation-wind.png</code>, PNG SHA-256
+			<code>ed779aeb8c1fb531d9109245bc8c7265d3cab4a4009041c85ec2dc8d0d742807</code>). Right:
+			Galaxy S24 (<code>s24-native-vegetation-wind.png</code>, PNG SHA-256
+			<code>cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54</code>, RGBA SHA-256
+			<code>f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102</code>, session
+			<code>d6cce5ebfcc8ba02ddcc59d167c1304a87ce4946</code>). Refused: 28 tiles, worst at 448,224.
+		</p>
+		<figure>
+			<img src="s24-native-vegetation-wind-vs-pixel9-side-by-side.png" alt="Pixel 9 vegetation-wind left and Galaxy S24 vegetation-wind right" />
+			<figcaption>Pixel 9 (left) and Galaxy S24 (right), 960 x 540 each.</figcaption>
+		</figure>
+		<figure>
+			<img src="s24-native-vegetation-wind-vs-pixel9-diff.png" alt="Vegetation-wind difference times 16" />
+			<figcaption>Absolute difference, multiplied by 16.</figcaption>
+		</figure>
+
+		<h2>splats</h2>
+		<p class="muted">
+			Left: Pixel 9 (<code>pixel9-native-splats.png</code>, PNG SHA-256
+			<code>72ab35ee99d77c960c14e122519b0906c919d7a0446d26a04a61e4238bea35d7</code>). Right:
+			Galaxy S24 (<code>s24-native-splats.png</code>, PNG SHA-256
+			<code>c5d2aa0a3bdff691b52bd83d4ac61acb57f5d51e1c31d10fe3816572fdb80091</code>, RGBA SHA-256
+			<code>66192703ca87ca9cc7fee9453373fdacbc0decff9732e13d26ad5cd6c9afa8af</code>, session
+			<code>1b95feaba68944f8f16d04d4fc5e46c20f7a576b</code>).
+		</p>
+		<figure>
+			<img src="s24-native-splats-vs-pixel9-side-by-side.png" alt="Pixel 9 splats left and Galaxy S24 splats right" />
+			<figcaption>Pixel 9 (left) and Galaxy S24 (right), 960 x 540 each.</figcaption>
+		</figure>
+		<figure>
+			<img src="s24-native-splats-vs-pixel9-diff.png" alt="Splats difference times 16" />
+			<figcaption>Absolute difference, multiplied by 16.</figcaption>
+		</figure>
+
+		<h2>Creek</h2>
+		<p class="muted">
+			Left: Pixel 9 (<code>pixel9-native-creek.png</code>, PNG SHA-256
+			<code>1a9a5029823c88fef3f36138163c75abe8c446d88896277f68934e64ea85c5c9</code>). Right:
+			Galaxy S24 (<code>s24-native-creek.png</code>, PNG SHA-256
+			<code>baf918886725b72ad7df3b1e8531204b425e7f32f9c2c0f228d1063779240512</code>, RGBA SHA-256
+			<code>04882d1aa17d9ea5780ddde712e7993f111f4049a6c97dcf758366d33997022d</code>, session
+			<code>cb0351495f36f35f7e62dbc9de016dfbceae6112</code>). Refused: 132 tiles, worst at
+			768,96.
+		</p>
+		<figure>
+			<img src="s24-native-creek-vs-pixel9-side-by-side.png" alt="Pixel 9 Creek left and Galaxy S24 Creek right" />
+			<figcaption>Pixel 9 (left) and Galaxy S24 (right), 960 x 540 each.</figcaption>
+		</figure>
+		<figure>
+			<img src="s24-native-creek-vs-pixel9-diff.png" alt="Creek difference times 16" />
+			<figcaption>Absolute difference, multiplied by 16.</figcaption>
+		</figure>
+
+		<h2>Non-builder look record</h2>
+		<p class="muted">
+			This record is open for all four frames. A person who did not build the change must look at
+			each Pixel 9 and Galaxy S24 picture side by side and at its difference picture, then record
+			their name, role, date and verdict for each frame here or in a record beside this page. No
+			look is recorded yet, so none of these pictures counts as passed under step 5 of the rule.
+		</p>
+		<ul class="muted">
+			<li>terrain — Name: (to be recorded); Role: (to be recorded); Date: (to be recorded); Verdict: (to be recorded)</li>
+			<li>vegetation-wind — Name: (to be recorded); Role: (to be recorded); Date: (to be recorded); Verdict: (to be recorded)</li>
+			<li>splats — Name: (to be recorded); Role: (to be recorded); Date: (to be recorded); Verdict: (to be recorded)</li>
+			<li>Creek — Name: (to be recorded); Role: (to be recorded); Date: (to be recorded); Verdict: (to be recorded)</li>
+		</ul>
+
+		<h2>Files</h2>
+		<ul class="muted">
+			<li><code>limits-galaxy-s24-addon-&lt;demo&gt;.json</code> — written limits for each frame</li>
+			<li><code>s24-addon-inputs.json</code> — emulator and Pixel 9 picture facts and their reference verdicts</li>
+			<li><code>s24-native-&lt;demo&gt;.png</code>, <code>-run.json</code>, <code>-log.txt</code>, <code>-compare.txt</code> — Galaxy S24 picture and verdict</li>
+			<li><code>s24-native-&lt;demo&gt;-controls.json</code> and <code>-controls-log.txt</code> — controls under the written limits</li>
+			<li><code>s24-native-&lt;demo&gt;-invalid-call.png</code>, <code>.json</code>, <code>-log.txt</code> — invalid GPU call control</li>
+			<li><code>s24-native-&lt;demo&gt;-failing-tiles.json</code> — failing tiles and their figures</li>
+			<li><code>s24-native-&lt;demo&gt;-vs-pixel9-side-by-side.png</code> and <code>-diff.png</code> — pictures for the look</li>
+		</ul>
+	</body>
+</html>

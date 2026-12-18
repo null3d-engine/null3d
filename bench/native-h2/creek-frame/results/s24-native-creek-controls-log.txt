@@ -1,0 +1,10 @@
+right  the Pixel 9 picture against itself: passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits
+right  a black picture: refused: a picture is blank
+right  black against black: refused: a picture is blank
+right  red and blue swapped: refused: 9.041% of pixels differ, and at most 0.144% may; a mean of 12.37 levels, and at most 1.00; 500 tiles past their limits, the worst at 352,224 with 94.141% of pixels and a mean of 74.97
+right  a shift of one pixel: refused: 2.507% of pixels differ, and at most 0.144% may; a mean of 4.87 levels, and at most 1.00; 399 tiles past their limits, the worst at 704,64 with 34.277% of pixels and a mean of 27.64
+right  the frame one step later: refused: 16 tiles past their limits, the worst at 672,448 with 4.199% of pixels and a mean of 4.54
+REFUSED  the Galaxy S24 Creek picture: refused: 0.393% of pixels differ, and at most 0.144% may; a mean of 1.02 levels, and at most 1.00; 132 tiles past their limits, the worst at 768,96 with 8.008% of pixels and a mean of 8.50
+smallest draw removed: right  calls: DIFFERENT; line 4649 changes 243 pixels; refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.49
+invalid GPU call: right  1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true
+all controls right; phone picture refused; wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/s24-native-creek-controls.json

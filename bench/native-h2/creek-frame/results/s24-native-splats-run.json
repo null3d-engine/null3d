@@ -1,0 +1,204 @@
+{
+	"generatedAt": "2026-12-18T12:02:53.289Z",
+	"build": "splats-galaxys24-live",
+	"demo": "splats",
+	"commit": "54a918e7a9591b99e9ac7a024c181b4f892c5adc",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"apk": {
+		"appUrl": "bs://5a4bb49516542540a836f6532a91ef31f244bf68",
+		"source": "uploaded",
+		"path": "target/ws2/apk/splats.apk",
+		"fileName": "splats.apk",
+		"sizeBytes": 462531848,
+		"sha256": "d0a08af06aaaab2ec24a2d4ab2ead576ee730d51e7f6b10a9cce9526f1add8d2"
+	},
+	"device": {
+		"key": "galaxys24",
+		"device": "Samsung Galaxy S24",
+		"os": "Android 16.0"
+	},
+	"sessionId": "1b95feaba68944f8f16d04d4fc5e46c20f7a576b",
+	"session": "https://app-automate.browserstack.com/builds/0e319d67c23ab2f75689f34e06e2b6b349999fb1/sessions/1b95feaba68944f8f16d04d4fc5e46c20f7a576b",
+	"intentArguments": "--ez capture true",
+	"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
+	"native": {
+		"picture": "bench/native-h2/creek-frame/results/s24-native-splats.png",
+		"pngSha256": "c5d2aa0a3bdff691b52bd83d4ac61acb57f5d51e1c31d10fe3816572fdb80091",
+		"rgbaSha256": "66192703ca87ca9cc7fee9453373fdacbc0decff9732e13d26ad5cd6c9afa8af",
+		"colors": 80534,
+		"holdFrame": 61,
+		"holdTime": 1,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 960,
+			"height": 540,
+			"cssWidth": 960,
+			"cssHeight": 540,
+			"ratio": 1
+		},
+		"presentBefore": {
+			"frames": 0,
+			"surfacePresents": 0,
+			"surfacePresentFailures": 0
+		},
+		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": 1,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": true
+		},
+		"capabilities": {
+			"tier": "webgpu",
+			"sceneColorRounding": "toward-zero",
+			"threaded": false,
+			"features": [
+				"atomic-vec2u-min-max",
+				"bgra8unorm-storage",
+				"clip-distances",
+				"core-features-and-limits",
+				"depth-clip-control",
+				"depth32float-stencil8",
+				"dual-source-blending",
+				"float32-blendable",
+				"indirect-first-instance",
+				"primitive-index",
+				"rg11b10ufloat-renderable",
+				"shader-f16",
+				"subgroup-size-control",
+				"subgroups",
+				"texture-component-swizzle",
+				"texture-compression-astc",
+				"texture-compression-astc-sliced-3d",
+				"texture-compression-etc2",
+				"texture-compression-unaligned",
+				"texture-formats-tier1",
+				"texture-formats-tier2",
+				"timestamp-query"
+			],
+			"limits": {
+				"maxBindGroups": 4,
+				"maxBindGroupsPlusVertexBuffers": 24,
+				"maxBindingsPerBindGroup": 1000,
+				"maxBufferSize": 2147483648,
+				"maxColorAttachmentBytesPerSample": 256,
+				"maxColorAttachments": 8,
+				"maxComputeInvocationsPerWorkgroup": 1024,
+				"maxComputeWorkgroupSizeX": 1024,
+				"maxComputeWorkgroupSizeY": 1024,
+				"maxComputeWorkgroupSizeZ": 1024,
+				"maxComputeWorkgroupStorageSize": 32768,
+				"maxComputeWorkgroupsPerDimension": 65535,
+				"maxDynamicStorageBuffersPerPipelineLayout": 8,
+				"maxDynamicUniformBuffersPerPipelineLayout": 16,
+				"maxInterStageShaderVariables": 30,
+				"maxSampledTexturesPerShaderStage": 48,
+				"maxSamplersPerShaderStage": 16,
+				"maxStorageBufferBindingSize": 2147483648,
+				"maxStorageBuffersPerShaderStage": 16,
+				"maxStorageBuffersInVertexStage": 16,
+				"maxStorageBuffersInFragmentStage": 16,
+				"maxStorageTexturesPerShaderStage": 8,
+				"maxStorageTexturesInVertexStage": 8,
+				"maxStorageTexturesInFragmentStage": 8,
+				"maxTextureArrayLayers": 8192,
+				"maxTextureDimension1D": 16384,
+				"maxTextureDimension2D": 16384,
+				"maxTextureDimension3D": 8192,
+				"maxUniformBufferBindingSize": 2147483648,
+				"maxUniformBuffersPerShaderStage": 12,
+				"maxVertexAttributes": 30,
+				"maxVertexBufferArrayStride": 2048,
+				"maxVertexBuffers": 8,
+				"minStorageBufferOffsetAlignment": 4,
+				"minUniformBufferOffsetAlignment": 16,
+				"maxImmediateSize": 64
+			},
+			"hdr": true,
+			"halfPrecision": false,
+			"maxInstances": 8388480,
+			"maxMaterials": 1024,
+			"maxCanvasSize": 8192,
+			"depth": "reversed",
+			"directDraws": false,
+			"drawPath": "no-probe"
+		},
+		"method": "PixelCopy SurfaceView",
+		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+		"pullPath": "/sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
+		"log": "bench/native-h2/creek-frame/results/s24-native-splats-log.txt"
+	},
+	"reference": null,
+	"rule": {
+		"kind": "no-browser-reference",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-splats.json",
+			"sha256": "bc9e5f0814b7be20a843d24c044abd6801b512241e3165e939b8d7f54392b3f0",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 5,
+			"threshold": 0.1,
+			"blankPictures": "refused"
+		},
+		"emulator": {
+			"picture": "bench/native-h2/creek-frame/results/addon-splats-emulator.png",
+			"pngSha256": "24a4647ea36258c78b6b682d1645e9cf5252fc0ee9caa563f258f6a74e371ebe"
+		},
+		"pixel9": {
+			"picture": "bench/native-h2/creek-frame/results/pixel9-native-splats.png",
+			"pngSha256": "72ab35ee99d77c960c14e122519b0906c919d7a0446d26a04a61e4238bea35d7"
+		}
+	},
+	"test": {
+		"preset": "low",
+		"holdSeconds": 1,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"governor": false,
+		"nativeAddress": "https://appassets.androidplatform.net/sketch.js",
+		"limits": {
+			"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-splats.json",
+			"sha256": "bc9e5f0814b7be20a843d24c044abd6801b512241e3165e939b8d7f54392b3f0",
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"raisedTiles": 5,
+			"threshold": 0.1,
+			"blankPictures": "refused",
+			"kind": "no-browser-reference"
+		}
+	}
+}

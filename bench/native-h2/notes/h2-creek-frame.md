@@ -1252,6 +1252,117 @@ The Pixel 9 Creek picture captured here is from the new APK build and differs fr
 with mean 0.0014, max 32. The earlier `pixel9-live-app-low.png` from the older APK remains in the
 results folder with its own run record, log and controls.
 
+## Galaxy S24 add-on held frames under the no-browser-reference rule
+
+This test was stated before any S24 run, on 2026-12-18 19:56 +08, in
+`target/ws3/test-statement.md`. The APKs and engine pages are from source commit
+`025a479bd743561cf9fc65c66e0ba88563d258d8` with core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`; the run checkout was
+`54a918e7a` and its engine pages and core are unchanged. Each S24 picture is a live held frame
+from the same demo APK as its Pixel 9 and Galaxy S25 pictures, captured through BrowserStack App
+Automate on a Samsung Galaxy S24 with Android 16.0, Low preset, hold 1 second, 960 x 540, pixel
+ratio 1, WebGPU tier and the indirect draw path. Every run logged `sceneColorRounding:
+toward-zero`, hold frame 61, present deltas of one frame, one surface present and zero failures.
+
+### Inputs and written limits
+
+Each emulator picture `addon-<demo>-emulator.png` passes its Chrome on Mac reference
+`addon-<demo>-chrome.png` under the one-machine limits: terrain mean 0.001, max 31; vegetation-wind
+mean 0.0004, max 18; splats mean 0.0000, max 1; Creek mean 0.009, max 38, with no tile past its
+limits. Each Pixel 9 native picture `pixel9-native-<demo>.png` passes its Pixel 9 Chrome reference
+`reference-chrome-pixel9-<demo>.png`: terrain and splats byte-identical (mean 0.0000, max 0),
+vegetation-wind mean 0.0000, max 1, and Creek mean 0.0014, max 32. All four pass with 0.000% of
+pixels past the threshold and no tile past its limits. The complete input facts and hashes are in
+`results/s24-addon-inputs.json`.
+
+The four limits files were written at 19:05 with
+`web/limits.mjs --first results/addon-<demo>-emulator.png --second results/pixel9-native-<demo>.png --out results/limits-galaxy-s24-addon-<demo>.json`,
+before any S24 run, and were not changed afterward. Each tile's limit is 1.5 times its own
+emulator-to-Pixel-9 figure, never below 1% of pixels and one level; the whole limit is 1.5 times
+its own figure, never below the one-machine limits.
+
+| Demo | Limits file | Whole limit | Raised tiles of 510 | Limits SHA-256 |
+| --- | --- | --- | ---: | --- |
+| terrain | `limits-galaxy-s24-addon-terrain.json` | 0.1000% of pixels, mean 1 | 0 | `55c2bced748e5549c4f42c308e8800bce95d52ba81866f3114dd6b14bece10dc` |
+| vegetation-wind | `limits-galaxy-s24-addon-vegetation-wind.json` | 0.1000% of pixels, mean 1 | 130 | `20f1606370a2c25cce5b709b916ff8d8e1336704cee2cc44a163082aa47ac263` |
+| splats | `limits-galaxy-s24-addon-splats.json` | 0.1000% of pixels, mean 1 | 5 | `bc9e5f0814b7be20a843d24c044abd6801b512241e3165e939b8d7f54392b3f0` |
+| Creek | `limits-galaxy-s24-addon-creek.json` | 0.1441% of pixels, mean 1 | 82 | `bfce74d198835c9f81388177640186c928ef27e6238a925bd5009b1440db9d48` |
+
+### Controls under the written limits
+
+`web/addon-controls.mjs` ran under each written limits file with the Pixel 9 picture as the
+reference. All four controls files have `right: true`:
+`results/s24-native-<demo>-controls.json` and `-controls-log.txt`. The Pixel 9 picture passes
+against itself. A black picture and black against black are refused as blank; red and blue
+swapped and a one-pixel shift are refused; the frame one step later (Pixel 9 Chrome at hold
+1.0166667) is refused. Under the written limits it rejects 80 tiles for terrain (worst 768,192
+with 2.344% and mean 2.80), 128 tiles plus 0.306% of pixels for vegetation-wind (worst 608,64 with
+6.641% and mean 8.99), 2 tiles for splats (worst 512,288 with 5.371% and mean 5.48) and 16 tiles
+for Creek (worst 672,448 with 4.199% and mean 4.54).
+
+The frame without its smallest visible draw was replayed from each demo's pinned record in
+`target/ws2/records/<demo>-pinned/` without the draw named in `<demo>-pinned-draws.json`: terrain
+line 2055 (352 pixels changed, largest 59), vegetation-wind line 1527 (134 pixels, largest 54),
+splats line 486 (209 pixels, largest 92) and Creek line 4649 (243 pixels, largest 93). Each
+replay reported `calls: DIFFERENT`, no validation errors, and its picture is refused under the
+written limits: terrain 4 tiles, worst 864,192 (4.102%, mean 2.60); vegetation-wind 1 tile,
+worst 512,320 (0.293%, mean 1.70); splats 2 tiles, worst 480,288 (1.465%, mean 1.08); Creek 2
+tiles, worst 576,96 (1.367%, mean 1.49). The smaller accepted visible draws named in the Pixel 9
+section pass the pictured limits, so the proof is for the stated fault size and not smaller.
+
+Each S24 invalid-call session reported one validation error with `detected: true`,
+`GPUValidationError`, `NULL3D_CREEK_CONTROL_OK` and the accepted picture unchanged; the session
+ids are `4b7c2b5eacc7191f232980aaffc2ec04626a4995` (terrain),
+`d3b8eff0a1c15bf7e40be47003a581d102726169` (vegetation-wind),
+`201a6f172240530d39f1c91ea5f848f8a1ac796c` (splats) and
+`8123b2c7a0607f3c85b40e6c8bea0405e28e08de` (Creek).
+
+The erased-patch check from section 8 was repeated on the first Pixel 9 add-on picture, terrain,
+under its written limits: black square patches were accepted in 35 of 920 8 x 8 positions (3.8%),
+2 of 880 16 x 16 positions (0.2%) and 0 of 880 24 x 24 positions (0.0%); the accepted positions
+are in `results/s24-native-terrain-controls.json`. The earlier A0 Creek Pixel 9 erased-patch check
+remains in `results/s24-controls.json` (29 of 920, 1 of 880 and 0 of 880).
+
+### S24 pictures and verdicts
+
+Each demo also has an invalid-call session. The normal run records name the APK SHA-256 and the
+written limits file; the four APKs are the ones in the Pixel 9 section above.
+
+| Demo | Normal session | PNG SHA-256 | RGBA SHA-256 | Colors | Verdict under written limits |
+| --- | --- | --- | --- | ---: | --- |
+| terrain | `f37fc3bdd4cec4af0e6150fb7a34f3594b792834` | `0f006cb2160fc52457d4c1ba182845fb14daa3362ee4da1e532994f1a1a53e38` | `92d50a315ce9cca1ff91157543343005f275f6d436a18e43102ebcdbc85661df` | 58650 | passed: 0.000% past threshold, mean 0.052, no tile past its limits |
+| vegetation-wind | `d6cce5ebfcc8ba02ddcc59d167c1304a87ce4946` | `cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54` | `f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102` | 122679 | refused: 28 tiles, worst 448,224 (1.563%, mean 2.59) |
+| splats | `1b95feaba68944f8f16d04d4fc5e46c20f7a576b` | `c5d2aa0a3bdff691b52bd83d4ac61acb57f5d51e1c31d10fe3816572fdb80091` | `66192703ca87ca9cc7fee9453373fdacbc0decff9732e13d26ad5cd6c9afa8af` | 80534 | passed: 0.000% past threshold, mean 0.185, no tile past its limits |
+| Creek | `cb0351495f36f35f7e62dbc9de016dfbceae6112` | `baf918886725b72ad7df3b1e8531204b425e7f32f9c2c0f228d1063779240512` | `04882d1aa17d9ea5780ddde712e7993f111f4049a6c97dcf758366d33997022d` | 81644 | refused: 0.393% past threshold (limit 0.144%), mean 1.02 (limit 1.00), 132 tiles, worst 768,96 (8.008%, mean 8.50) |
+
+Terrain and splats pass steps 1 to 4 and the picture part of step 5; the person look in step 5 is
+open, so neither is yet a reference for the S24. The vegetation-wind and Creek pictures do not pass
+step 5 and are not references for those frames; their limits were not changed. The full
+comparisons are in `results/s24-native-<demo>-compare.txt`, the failing-tile records in
+`results/s24-native-<demo>-failing-tiles.json`, and the difference pictures in
+`results/s24-native-<demo>-vs-pixel9-diff.png`. The old `addon-*-s24.png` pictures match the fresh
+ones: terrain and Creek differ at most one level, and vegetation-wind and splats are byte-identical.
+The fresh pictures carry the run records, logs and controls.
+
+The non-builder look page for all four frames is `results/s24-addon-look.html`. It shows the side
+by side Pixel 9 and S24 pictures, the difference maps and the verdicts, and has blank look
+fields. No person's look is recorded yet, and none is fabricated.
+
+### A1 Galaxy S24 live-engine picture
+
+A1 requires the live engine to draw A0's frame and pass section 8 on the same devices. The fresh
+Creek S24 run is that live-engine picture: the live app drew Creek at Low, hold 1 into the same
+held frame, and `s24-native-creek.png` matches the earlier live `addon-creek-s24.png` at most one
+level. It is refused under the no-browser-reference rule with the same figures as A0's refused S24
+recorded picture: 0.393% of pixels past the threshold against 0.144%, mean 1.02 against 1.00, 132
+tiles past their limits, worst 768,96 at 8.008% and mean 8.50. The emulator live picture
+(`live-emulator-low.png`) passed its Chrome reference, and the Pixel 9 live picture
+(`pixel9-live-app-low.png`) passed one-machine limits and its controls (the Pixel 9 section above;
+its non-builder look is open). The S24 live-engine picture therefore exists and does not pass
+section 8; A1's S24 requirement stays open and is blocked by the owner's A0 decision. The existing
+A0 limits file `results/limits-galaxy-s24.json` and the two refused A0 S24 records are unchanged,
+and neither option A nor option B has started.
+
 ## A1 Galaxy S20 Android 10 small-sketch proof outline
 
 This is an outline only; no S20 test is stated or run yet. Chrome on Android 10 has WebGL2 and no

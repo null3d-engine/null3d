@@ -1,0 +1,1336 @@
+{
+	"demo": "creek",
+	"reference": "pixel9-native-creek.png",
+	"picture": "s24-native-creek.png",
+	"limits": "limits-galaxy-s24-addon-creek.json",
+	"whole": {
+		"left": 0,
+		"top": 0,
+		"share": 0.00392554012345679,
+		"mean": 1.0172492283950618
+	},
+	"totalTiles": 510,
+	"failingCount": 132,
+	"failing": [
+		{
+			"left": 768,
+			"top": 96,
+			"share": 0.080078125,
+			"mean": 8.5,
+			"limitShare": 0.03515625,
+			"limitMean": 3.91552734375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 576,
+			"top": 64,
+			"share": 0.068359375,
+			"mean": 7.2275390625,
+			"limitShare": 0.01904296875,
+			"limitMean": 2.61474609375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 64,
+			"share": 0.064453125,
+			"mean": 6.482421875,
+			"limitShare": 0.0263671875,
+			"limitMean": 2.48583984375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 64,
+			"share": 0.064453125,
+			"mean": 6.0966796875,
+			"limitShare": 0.02197265625,
+			"limitMean": 2.619140625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 96,
+			"share": 0.060546875,
+			"mean": 7.0693359375,
+			"limitShare": 0.0205078125,
+			"limitMean": 3.34423828125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 576,
+			"top": 32,
+			"share": 0.060546875,
+			"mean": 6.2568359375,
+			"limitShare": 0.03076171875,
+			"limitMean": 3.29736328125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 544,
+			"top": 32,
+			"share": 0.0595703125,
+			"mean": 6.4296875,
+			"limitShare": 0.02490234375,
+			"limitMean": 2.74951171875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 544,
+			"top": 64,
+			"share": 0.0576171875,
+			"mean": 6.8759765625,
+			"limitShare": 0.02197265625,
+			"limitMean": 2.8798828125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 512,
+			"top": 64,
+			"share": 0.0556640625,
+			"mean": 7.431640625,
+			"limitShare": 0.04833984375,
+			"limitMean": 4.96875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 64,
+			"share": 0.052734375,
+			"mean": 6.48828125,
+			"limitShare": 0.02490234375,
+			"limitMean": 3.36181640625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 64,
+			"share": 0.05078125,
+			"mean": 5.1396484375,
+			"limitShare": 0.02197265625,
+			"limitMean": 1.82373046875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 832,
+			"top": 160,
+			"share": 0.0498046875,
+			"mean": 6.0517578125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 96,
+			"share": 0.0458984375,
+			"mean": 4.689453125,
+			"limitShare": 0.017578125,
+			"limitMean": 2.3291015625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 32,
+			"share": 0.04296875,
+			"mean": 4.6943359375,
+			"limitShare": 0.03515625,
+			"limitMean": 3.46728515625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 224,
+			"top": 128,
+			"share": 0.0400390625,
+			"mean": 4.3017578125,
+			"limitShare": 0.01025390625,
+			"limitMean": 1.61279296875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 96,
+			"share": 0.0390625,
+			"mean": 6.01953125,
+			"limitShare": 0.01025390625,
+			"limitMean": 2.0654296875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 256,
+			"share": 0.0380859375,
+			"mean": 5.57421875,
+			"limitShare": 0.01318359375,
+			"limitMean": 2.40087890625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 288,
+			"top": 96,
+			"share": 0.0380859375,
+			"mean": 4.716796875,
+			"limitShare": 0.01171875,
+			"limitMean": 1.99365234375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 512,
+			"top": 32,
+			"share": 0.0380859375,
+			"mean": 4.66796875,
+			"limitShare": 0.01,
+			"limitMean": 1.14404296875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 64,
+			"share": 0.037109375,
+			"mean": 5.1005859375,
+			"limitShare": 0.01,
+			"limitMean": 1.60986328125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 288,
+			"top": 64,
+			"share": 0.0361328125,
+			"mean": 4.6669921875,
+			"limitShare": 0.02490234375,
+			"limitMean": 2.7158203125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 768,
+			"top": 128,
+			"share": 0.03515625,
+			"mean": 4.9482421875,
+			"limitShare": 0.01611328125,
+			"limitMean": 1.822265625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 96,
+			"share": 0.0341796875,
+			"mean": 5.203125,
+			"limitShare": 0.01,
+			"limitMean": 1.365234375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 96,
+			"share": 0.03125,
+			"mean": 4.875,
+			"limitShare": 0.0146484375,
+			"limitMean": 2.79345703125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 192,
+			"top": 192,
+			"share": 0.029296875,
+			"mean": 6.8486328125,
+			"limitShare": 0.01171875,
+			"limitMean": 3.416015625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 288,
+			"share": 0.029296875,
+			"mean": 4.1201171875,
+			"limitShare": 0.01,
+			"limitMean": 1.39599609375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 32,
+			"share": 0.0283203125,
+			"mean": 3.0302734375,
+			"limitShare": 0.0205078125,
+			"limitMean": 1.88232421875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 160,
+			"top": 192,
+			"share": 0.0263671875,
+			"mean": 4.8671875,
+			"limitShare": 0.01,
+			"limitMean": 1.53515625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 192,
+			"share": 0.025390625,
+			"mean": 5.095703125,
+			"limitShare": 0.01,
+			"limitMean": 1.6904296875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 224,
+			"share": 0.025390625,
+			"mean": 4.0966796875,
+			"limitShare": 0.01,
+			"limitMean": 1.2041015625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 128,
+			"share": 0.0244140625,
+			"mean": 4.2353515625,
+			"limitShare": 0.017578125,
+			"limitMean": 3.16552734375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 192,
+			"share": 0.0224609375,
+			"mean": 6.552734375,
+			"limitShare": 0.01171875,
+			"limitMean": 3.3955078125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 64,
+			"share": 0.0224609375,
+			"mean": 2.3408203125,
+			"limitShare": 0.01318359375,
+			"limitMean": 1.48681640625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 160,
+			"share": 0.021484375,
+			"mean": 6.29296875,
+			"limitShare": 0.01,
+			"limitMean": 2.173828125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 768,
+			"top": 192,
+			"share": 0.0205078125,
+			"mean": 5.5947265625,
+			"limitShare": 0.01,
+			"limitMean": 2.09912109375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 32,
+			"share": 0.0205078125,
+			"mean": 2.2119140625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 64,
+			"share": 0.01953125,
+			"mean": 2.6328125,
+			"limitShare": 0.01171875,
+			"limitMean": 1.2802734375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 160,
+			"top": 160,
+			"share": 0.0185546875,
+			"mean": 5.5302734375,
+			"limitShare": 0.01,
+			"limitMean": 2.5166015625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 64,
+			"share": 0.0185546875,
+			"mean": 2.5673828125,
+			"limitShare": 0.0146484375,
+			"limitMean": 2.07421875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 96,
+			"share": 0.017578125,
+			"mean": 4.3994140625,
+			"limitShare": 0.01,
+			"limitMean": 1.51904296875,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 256,
+			"share": 0.017578125,
+			"mean": 4.134765625,
+			"limitShare": 0.01,
+			"limitMean": 1.8955078125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 224,
+			"share": 0.015625,
+			"mean": 4.6025390625,
+			"limitShare": 0.01,
+			"limitMean": 1.85009765625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 480,
+			"share": 0.015625,
+			"mean": 3.162109375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 256,
+			"share": 0.0146484375,
+			"mean": 2.798828125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 192,
+			"top": 224,
+			"share": 0.0146484375,
+			"mean": 2.7646484375,
+			"limitShare": 0.01,
+			"limitMean": 1.125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 32,
+			"share": 0.0146484375,
+			"mean": 1.802734375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 288,
+			"share": 0.013671875,
+			"mean": 3.6328125,
+			"limitShare": 0.01,
+			"limitMean": 1.3564453125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 64,
+			"share": 0.0126953125,
+			"mean": 2.880859375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 96,
+			"share": 0.0126953125,
+			"mean": 2.6630859375,
+			"limitShare": 0.01,
+			"limitMean": 1.35791015625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 160,
+			"share": 0.01171875,
+			"mean": 5.4248046875,
+			"limitShare": 0.01,
+			"limitMean": 1.32861328125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 256,
+			"share": 0.01171875,
+			"mean": 4.9384765625,
+			"limitShare": 0.01,
+			"limitMean": 1.55712890625,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 256,
+			"share": 0.01171875,
+			"mean": 4.3095703125,
+			"limitShare": 0.01,
+			"limitMean": 1.5205078125,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 192,
+			"share": 0.01171875,
+			"mean": 4.0947265625,
+			"limitShare": 0.01,
+			"limitMean": 2.35693359375,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 256,
+			"share": 0.01171875,
+			"mean": 3.6103515625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 160,
+			"share": 0.01171875,
+			"mean": 2.619140625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": true,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 224,
+			"share": 0.009765625,
+			"mean": 4.9873046875,
+			"limitShare": 0.01,
+			"limitMean": 1.4296875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 768,
+			"top": 224,
+			"share": 0.009765625,
+			"mean": 2.841796875,
+			"limitShare": 0.01,
+			"limitMean": 1.107421875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 224,
+			"share": 0.0087890625,
+			"mean": 5.5078125,
+			"limitShare": 0.01,
+			"limitMean": 2.9267578125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 192,
+			"top": 160,
+			"share": 0.0087890625,
+			"mean": 4.052734375,
+			"limitShare": 0.01,
+			"limitMean": 1.119140625,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 832,
+			"top": 192,
+			"share": 0.0087890625,
+			"mean": 1.3037109375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 256,
+			"top": 96,
+			"share": 0.0087890625,
+			"mean": 1.203125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 192,
+			"top": 128,
+			"share": 0.0078125,
+			"mean": 1.5390625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 224,
+			"top": 96,
+			"share": 0.0078125,
+			"mean": 1.1953125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 224,
+			"top": 192,
+			"share": 0.0068359375,
+			"mean": 4.22265625,
+			"limitShare": 0.01,
+			"limitMean": 1.86474609375,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 224,
+			"share": 0.0068359375,
+			"mean": 3.423828125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 288,
+			"top": 224,
+			"share": 0.0068359375,
+			"mean": 3.3232421875,
+			"limitShare": 0.01,
+			"limitMean": 1.52197265625,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 192,
+			"share": 0.0068359375,
+			"mean": 2.8583984375,
+			"limitShare": 0.01,
+			"limitMean": 1.3798828125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 256,
+			"top": 128,
+			"share": 0.005859375,
+			"mean": 1.966796875,
+			"limitShare": 0.01,
+			"limitMean": 1.47216796875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 128,
+			"share": 0.005859375,
+			"mean": 1.3681640625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 128,
+			"top": 192,
+			"share": 0.005859375,
+			"mean": 1.193359375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 224,
+			"top": 224,
+			"share": 0.0048828125,
+			"mean": 2.9716796875,
+			"limitShare": 0.01,
+			"limitMean": 1.70654296875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 256,
+			"share": 0.0048828125,
+			"mean": 2.771484375,
+			"limitShare": 0.01,
+			"limitMean": 1.2041015625,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 800,
+			"top": 160,
+			"share": 0.0048828125,
+			"mean": 2.568359375,
+			"limitShare": 0.01,
+			"limitMean": 1.3623046875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 128,
+			"top": 160,
+			"share": 0.0048828125,
+			"mean": 2.140625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 256,
+			"top": 224,
+			"share": 0.00390625,
+			"mean": 3.642578125,
+			"limitShare": 0.01,
+			"limitMean": 1.3359375,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 800,
+			"top": 192,
+			"share": 0.00390625,
+			"mean": 2.8330078125,
+			"limitShare": 0.01,
+			"limitMean": 1.453125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 768,
+			"top": 160,
+			"share": 0.00390625,
+			"mean": 2.69140625,
+			"limitShare": 0.01,
+			"limitMean": 2.0185546875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 192,
+			"share": 0.00390625,
+			"mean": 2.2724609375,
+			"limitShare": 0.01,
+			"limitMean": 1.06201171875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 256,
+			"top": 160,
+			"share": 0.00390625,
+			"mean": 1.8916015625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 160,
+			"share": 0.00390625,
+			"mean": 1.42578125,
+			"limitShare": 0.01,
+			"limitMean": 1.318359375,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 288,
+			"share": 0.00390625,
+			"mean": 1.4033203125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 512,
+			"top": 96,
+			"share": 0.0029296875,
+			"mean": 2.345703125,
+			"limitShare": 0.01,
+			"limitMean": 1.0048828125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 32,
+			"share": 0.0029296875,
+			"mean": 1.9521484375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 192,
+			"share": 0.0029296875,
+			"mean": 1.8603515625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 224,
+			"share": 0.0029296875,
+			"mean": 1.806640625,
+			"limitShare": 0.01,
+			"limitMean": 1.54833984375,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 128,
+			"share": 0.0029296875,
+			"mean": 1.7451171875,
+			"limitShare": 0.01,
+			"limitMean": 1.58642578125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 192,
+			"share": 0.0029296875,
+			"mean": 1.7392578125,
+			"limitShare": 0.01,
+			"limitMean": 1.01220703125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 224,
+			"top": 160,
+			"share": 0.0029296875,
+			"mean": 1.4482421875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 224,
+			"share": 0.0029296875,
+			"mean": 1.349609375,
+			"limitShare": 0.01,
+			"limitMean": 1.00048828125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 160,
+			"share": 0.0029296875,
+			"mean": 1.1904296875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 736,
+			"top": 224,
+			"share": 0.001953125,
+			"mean": 2.275390625,
+			"limitShare": 0.01,
+			"limitMean": 1.01513671875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 416,
+			"top": 128,
+			"share": 0.001953125,
+			"mean": 1.634765625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 192,
+			"share": 0.001953125,
+			"mean": 1.427734375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 128,
+			"share": 0.001953125,
+			"mean": 1.203125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 0,
+			"share": 0.001953125,
+			"mean": 1.2001953125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 288,
+			"top": 256,
+			"share": 0.001953125,
+			"mean": 1.2001953125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 224,
+			"share": 0.001953125,
+			"mean": 1.091796875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 448,
+			"top": 128,
+			"share": 0.0009765625,
+			"mean": 1.49609375,
+			"limitShare": 0.01,
+			"limitMean": 1.1220703125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 128,
+			"share": 0.0009765625,
+			"mean": 1.4873046875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 288,
+			"share": 0.0009765625,
+			"mean": 1.3154296875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 224,
+			"share": 0.0009765625,
+			"mean": 1.169921875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 160,
+			"share": 0.0009765625,
+			"mean": 1.0908203125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 832,
+			"top": 416,
+			"share": 0,
+			"mean": 5.7470703125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 288,
+			"share": 0,
+			"mean": 3.423828125,
+			"limitShare": 0.01,
+			"limitMean": 1.41357421875,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 800,
+			"top": 416,
+			"share": 0,
+			"mean": 3.19921875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 864,
+			"top": 448,
+			"share": 0,
+			"mean": 2.896484375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 672,
+			"top": 480,
+			"share": 0,
+			"mean": 2.7626953125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 480,
+			"share": 0,
+			"mean": 2.6015625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 64,
+			"share": 0,
+			"mean": 2.4111328125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 448,
+			"share": 0,
+			"mean": 2.365234375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 384,
+			"top": 512,
+			"share": 0,
+			"mean": 2.328125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 352,
+			"top": 512,
+			"share": 0,
+			"mean": 1.890625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 832,
+			"top": 448,
+			"share": 0,
+			"mean": 1.837890625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 768,
+			"top": 448,
+			"share": 0,
+			"mean": 1.6845703125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 128,
+			"share": 0,
+			"mean": 1.568359375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 96,
+			"top": 256,
+			"share": 0,
+			"mean": 1.5234375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 96,
+			"top": 352,
+			"share": 0,
+			"mean": 1.498046875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 576,
+			"top": 128,
+			"share": 0,
+			"mean": 1.4755859375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 480,
+			"share": 0,
+			"mean": 1.4599609375,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 128,
+			"share": 0,
+			"mean": 1.40234375,
+			"limitShare": 0.01,
+			"limitMean": 1.1103515625,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 288,
+			"top": 288,
+			"share": 0,
+			"mean": 1.384765625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 864,
+			"top": 416,
+			"share": 0,
+			"mean": 1.3798828125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 480,
+			"top": 128,
+			"share": 0,
+			"mean": 1.341796875,
+			"limitShare": 0.01,
+			"limitMean": 1.265625,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 704,
+			"top": 96,
+			"share": 0,
+			"mean": 1.3134765625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 800,
+			"top": 448,
+			"share": 0,
+			"mean": 1.2626953125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 128,
+			"top": 352,
+			"share": 0,
+			"mean": 1.166015625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 608,
+			"top": 160,
+			"share": 0,
+			"mean": 1.15625,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 192,
+			"top": 256,
+			"share": 0,
+			"mean": 1.1396484375,
+			"limitShare": 0.01,
+			"limitMean": 1.08251953125,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 320,
+			"top": 512,
+			"share": 0,
+			"mean": 1.1316964285714286,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 256,
+			"top": 192,
+			"share": 0,
+			"mean": 1.1279296875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 96,
+			"top": 288,
+			"share": 0,
+			"mean": 1.07421875,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		},
+		{
+			"left": 640,
+			"top": 128,
+			"share": 0,
+			"mean": 1.03125,
+			"limitShare": 0.01,
+			"limitMean": 1,
+			"overShare": false,
+			"overMean": true
+		}
+	]
+}

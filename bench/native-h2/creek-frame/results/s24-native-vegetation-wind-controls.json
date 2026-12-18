@@ -1,0 +1,105 @@
+{
+	"command": "node bench/native-h2/creek-frame/web/addon-controls.mjs --limits bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-vegetation-wind.json --reference bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind.png --picture bench/native-h2/creek-frame/results/s24-native-vegetation-wind.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-vegetation-wind-later.png --run-record bench/native-h2/creek-frame/results/s24-native-vegetation-wind-run.json --invalid-call bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.json --pinned-record target/ws2/records/vegetation-wind-pinned --draw-line 1527 --label the Galaxy S24 vegetation-wind picture --out bench/native-h2/creek-frame/results/s24-native-vegetation-wind-controls.json",
+	"limits": {
+		"file": "bench/native-h2/creek-frame/results/limits-galaxy-s24-addon-vegetation-wind.json",
+		"kind": "no-browser-reference",
+		"threshold": 0.1,
+		"whole": {
+			"share": 0.001,
+			"mean": 1
+		},
+		"raisedTiles": 130,
+		"blankPictures": "refused"
+	},
+	"reference": "bench/native-h2/creek-frame/results/pixel9-native-vegetation-wind.png",
+	"picture": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind.png",
+	"later": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-vegetation-wind-later.png",
+	"invalidGpuCallResult": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.json",
+	"invalidGpuCallLog": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call-log.txt",
+	"right": true,
+	"phonePicture": {
+		"label": "the Galaxy S24 vegetation-wind picture",
+		"passed": false,
+		"text": "refused: 28 tiles past their limits, the worst at 448,224 with 1.563% of pixels and a mean of 2.59",
+		"whole": {
+			"share": 0.0006172839506172839,
+			"mean": 0.4258622685185185
+		}
+	},
+	"controls": {
+		"referenceItself": {
+			"wanted": true,
+			"passed": true,
+			"right": true,
+			"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+		},
+		"black": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"blackVersusBlack": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: a picture is blank"
+		},
+		"redBlueSwap": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 38.898% of pixels differ, and at most 0.100% may; a mean of 48.73 levels, and at most 1.00; 510 tiles past their limits, the worst at 64,64 with 99.707% of pixels and a mean of 54.13"
+		},
+		"onePixelShift": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 1.566% of pixels differ, and at most 0.100% may; a mean of 4.00 levels, and at most 1.00; 405 tiles past their limits, the worst at 288,288 with 18.652% of pixels and a mean of 15.76"
+		},
+		"frameOneStepLater": {
+			"wanted": false,
+			"passed": false,
+			"right": true,
+			"text": "refused: 0.306% of pixels differ, and at most 0.100% may; 128 tiles past their limits, the worst at 608,64 with 6.641% of pixels and a mean of 8.99"
+		},
+		"smallestDrawRemoved": {
+			"line": 1527,
+			"call": "drawIndexedIndirect",
+			"pass": 62,
+			"pixelsChanged": 134,
+			"pastThreshold": 59,
+			"maxDifference": 54,
+			"drawsTableVerdict": "refused: 1 tiles past their limits, the worst at 512,320 with 0.293% of pixels and a mean of 1.70",
+			"record": "target/ws2/records/vegetation-wind-pinned",
+			"reference": "target/ws2/records/vegetation-wind-pinned/web.png",
+			"validationErrors": 0,
+			"counts": "calls: DIFFERENT",
+			"stopped": null,
+			"picture": {
+				"passed": false,
+				"text": "refused: 1 tiles past their limits, the worst at 512,320 with 0.293% of pixels and a mean of 1.70"
+			},
+			"right": true,
+			"text": "calls: DIFFERENT"
+		},
+		"invalidGpuCall": {
+			"file": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.json",
+			"log": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call-log.txt",
+			"runRecord": "bench/native-h2/creek-frame/results/s24-native-vegetation-wind-run.json",
+			"command": "node bench/native-h2/creek-frame/web/pixel9-live-app.mjs --app bs://6729f090693bba6578488c788cc9440199ea5e6d --apk target/ws2/apk/vegetation-wind.apk --demo vegetation-wind --device Samsung Galaxy S24 --invalid-call --accepted-run bench/native-h2/creek-frame/results/s24-native-vegetation-wind-run.json --out bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.png --run bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call.json --log bench/native-h2/creek-frame/results/s24-native-vegetation-wind-invalid-call-log.txt",
+			"validationErrors": 1,
+			"detected": true,
+			"errorName": "GPUValidationError",
+			"controlOk": true,
+			"pictureUnchanged": true,
+			"capturedMatches": true,
+			"pictureSha256": "cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54",
+			"pictureRgbaSha256": "f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102",
+			"recordedPngSha256": "cd007b3972ee5e55b323041739d47bc8699feca468d82364e1b318f68be3bc54",
+			"recordedRgbaSha256": "f8ffbc993fbda8ed993abf83cb9504022354a537f3f7736260605081a8acf102",
+			"right": true,
+			"text": "1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true"
+		}
+	}
+}
