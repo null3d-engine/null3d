@@ -512,7 +512,7 @@ The work is one matrix product per joint, however many vertices the mesh has.
 
 ## Crowds
 
-A crowd of copies of one model draws in one instanced draw per part. Its cost is the work of its animation and its vertices. The [battle comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle) draws hundreds of animated soldiers and mechs.
+A crowd of copies of one model draws in one instanced draw per part. Its cost is the work of its animation and its vertices. The [battle comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle) draws hundreds of soldiers and mechs, each with its own skeleton and animation.
 
 `animator.setUpdateInterval(frames)` sets the frames between two updates of one character's pose. The value 1, the default, updates it in every frame. A larger number, up to 64, samples and composes it once every that many frames. It holds the last pose in between.
 

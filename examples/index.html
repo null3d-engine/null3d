@@ -1028,6 +1028,9 @@
 				font-size: 14px;
 				line-height: 1.45;
 			}
+			/* The intro card, the one with the details line, shows before any scene draws, so it may
+			   take the stage's whole height. Its buttons then stay in view on a short screen. */
+			.walkthrough:has(.walkthrough__detail) { max-height: calc(100% - 1.5rem); }
 			.walkthrough[hidden] { display: none; }
 			.walkthrough h2 { margin: 0.1rem 0 0.4rem; font-size: 1.1rem; }
 			.walkthrough p { margin: 0.4rem 0 0; }
