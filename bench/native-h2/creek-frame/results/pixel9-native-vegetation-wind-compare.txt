@@ -1,0 +1,2 @@
+mean 0.0000 of 255, max 1, pixels that differ 0.001%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%
+passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits
