@@ -770,6 +770,55 @@ Both phones show about 15.4% sample standard deviation, far above the 5% target,
 supports the A2 phone pass as run here. Section 8 needs more pairs or longer runs. Records:
 `results/frame-time-web-web-pixel9.json` and `results/frame-time-web-web-galaxys25.json`.
 
+## A2 phone frame-time test, stated before the runs
+
+The section 8 phone frame-time test was stated before any BrowserStack session for it. Its web
+harness and phone page are from commit `8ee8737ce871d4cfbd5e5a80a41a65695772804c` with engine core
+SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The frozen export is
+built from the commit that adds this statement, whose served web files are unchanged from that
+commit. Harness hashes: `phone-steady.mjs` `06abde06...`, `phone-web.mjs` `d2ff8c59...`,
+`phone-paired.mjs` `a1c15e13...`, `reference-phone.html` `eca05e1b...`.
+
+The earlier seven-pair baseline at `da3dd650f` left the frame-budget governor on and the camera
+route unpinned. On a phone the governor runs by default, and the recorded per-second frame rates
+show its steps (13 to 60 fps by second 48 on the Pixel 9). This test pins both: Creek's
+`render-scale=1` sets the render scale to 1 and `governor: false`, and `still-route` holds the
+camera at the route's opening pose. Both builds must report the same camera pose at the start and
+end of every window, with zero movement, or the run fails.
+
+Pinned conditions: Low preset; WebGPU tier; indirect draw path (`directDraws: false`); whole
+adapter (`narrow=off`); 960 x 540 canvas in CSS and backing pixels at pixel ratio 1; single build
+with sketch and render on the main thread and 0 job workers; fresh page load or fresh app process
+before every run; 60 s window with `engine.measure(60, { slowMs: 50 })`; frame time is measured
+seconds times 1000 divided by frames drawn.
+
+Web query:
+`demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off&narrow=off&render-scale=1&still-route&creek-probe`.
+
+Native app address: `dev.null3d.nativehost.live/.CreekActivity` with `--ez steady_probe true
+--ei steady_seconds 60 --es preset low`. The app lays out a fixed 960 x 540 surface at pixel ratio 1
+and starts the sketch with `render-scale=1&still-route`. The steady result records the view size,
+pixel ratio, mode, capabilities, camera pose and start options, and the run fails if any differs
+from the web side.
+
+Baseline: `web/phone-steady.mjs` on Google Pixel 9 and Samsung Galaxy S25, Android 17.0, Chrome
+152, served from the frozen export through BrowserStack Local, seven pairs of 60 s per phone. The
+old per-run series has an about 8-minute cycle (lag-4 autocorrelation about -0.5 and lag-7 about
++0.3 on both phones), and 120 s and 180 s block averages did not lower the ratio spread (rolling
+sample SD 15-22%), so longer runs are not the lever. If a phone's own sample standard deviation `s`
+of the pair ratios exceeds 5%, the section 8 rule needs more pairs: the pre-stated escalation is
+`N = max(7, ceil(21 * (s / 0.10)^2))` total pairs, which reproduces the section's 21-pair figure
+at a 10% SD for 97% both ways. `--resume` adds pairs to the record.
+
+Native against web: `web/phone-paired.mjs` on both phones, Android 17.0. Odd pairs run native
+first and even pairs web first; each run has a fresh process or page load and its own session (App
+Automate for the native app, Automate Mobile for Chrome), one session at a time. The pair count is
+the larger of 7 and the baseline's escalation `N`. Frame time ratio is native over web. The native
+build passes when the median pair ratio is 1.05 or less. The median, mean, population and sample SD
+and median standard error are reported, and the verdict is reported beside them. The harness checks
+that both builds drew the same sizes, preset, threads, draw path and camera pose, and fails
+otherwise.
+
 ## A1 Pixel 9 live engine picture test, stated before the run
 
 This test is stated before any BrowserStack session for the Pixel 9 live engine picture. No cloud
