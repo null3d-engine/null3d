@@ -1,0 +1,99 @@
+{
+	"fixture": "regenerated pinned record of the Pixel 9 live frame",
+	"ruling": "The pre-stated step 6 named the bloom draw from the A0 pinned record. That fixture was missing in the worktree, so the requirement owner amended the control to the smallest visible draw that the one-machine check refuses on the regenerated pinned record. Visible means at least one pixel past the 16-level threshold, and the proof is for that fault size and not smaller. The old A0 result stays recorded as a different fixture.",
+	"regeneration": {
+		"reason": "target/native-h2/creek-frame/low and low-pinned were absent at session start",
+		"process": "HTTP dev server on port 5193, node bench/native-h2/creek-frame/web/record.mjs, node bench/native-h2/creek-frame/web/pin.mjs; player built with bench/native-h2/creek-frame/scripts/build-host.sh",
+		"recordCommit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+	},
+	"record": {
+		"path": "target/native-h2/creek-frame/low",
+		"traceSha256": "430acd3c189aff7d165efc0f087d643548dbd42881b8d959cd6d3ecc8fdfeeaf",
+		"blobsSha256": "5730bfca725cb6efaafbaddc410e2702ad9cb4bc099cc1819fc30b6ff1de69ac",
+		"webPngSha256": "9a0846cefcb9232a1fe56f7ddfce02fd1f78681da7f39b26345cfca9176f8351",
+		"pictureRgbaSha256": "66b896e429f07dff0f1d772ad24421405a2ab5f960e13b57c97806b4e66ed301",
+		"metaSha256": "9e1d61cc2b3ae1acb2ddf90e4655bd10b1857460fc0ddbbe7be31a0560958d2c"
+	},
+	"pinned": {
+		"path": "target/native-h2/creek-frame/low-pinned",
+		"traceSha256": "b1a5972bfe1abd365dffd8350156fff0e2bd52b06ae91911a047b6fb1e118cce",
+		"blobsSha256": "30af7f9dae04ae18a9679309862c2d20711ed440ed4b05d10e43fbab2ebc38a3",
+		"webPngSha256": "1dabf1b0da1b30820cab8ee1822e4e7259d5954200704e71fe1f972f3feb726c",
+		"pictureRgbaSha256": "d5e86ca42efe701d14e1318efcd4a12e10cd013a14a26870aa6bebdde3083825",
+		"metaSha256": "ef214e401be1cc8d329180d459578fadbbc97b0a33be84cd3f1802f6ef3b5e88"
+	},
+	"player": {
+		"path": "target/native-h2/creek-frame/creek-frame",
+		"sha256": "128b852c632de3ba73169c35f8bd4a01d474251607f32f1ae06ac8174c0e38c4"
+	},
+	"exportMatch": {
+		"source": "git archive of commit c6d9cf893, served with crate sources synced to the core build",
+		"lowBlobsSha256": "306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec",
+		"noteBlobsSha256": "306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec",
+		"lowTraceSha256": "cb4c2dccffa90a0cb628725c1c6142b4d81c9141d87e6d3d6f8e8099280b914d",
+		"lowWebPngSha256": "ec5c25afb43d2520cfefa2798de08f4dc385534bece6ee61d2662af4731ebea9",
+		"pinnedWebPngSha256": "563293f1572558c0369d4699e2db42cb7c83724705c03477292904f0c244b617",
+		"pictureVsReference": "mean 0.006 levels, no tile past its limits",
+		"baseReplay": "byte-identical to pinned web.png",
+		"bloomDraw5569": {
+			"changed": 24151,
+			"over16": 0,
+			"max": 8,
+			"worstTile": { "left": 128, "top": 224, "mean": 0.8789 },
+			"passed": true
+		}
+	},
+	"scan": {
+		"command": "node bench/native-h2/creek-frame/web/smallest-draw.mjs --record target/native-h2/creek-frame/low-pinned",
+		"file": "bench/native-h2/creek-frame/results/low-regenerated-pinned-draws.json",
+		"sha256": "9a130dee47684d2ab480cee8474cbd31a8164a042ac029428434387b387abf11",
+		"draws": 1011,
+		"visible": 363,
+		"visibleDefinition": "at least one pixel past the 16-level threshold",
+		"refused": 190,
+		"acceptedVisible": 173,
+		"smallestVisibleRefused": {
+			"line": 4244,
+			"call": "drawIndexedIndirect",
+			"pass": 180,
+			"changed": 1095,
+			"over16": 1,
+			"max": 43,
+			"verdict": "refused: 1 tiles past their limits, the worst at 288,192 with 0.000% of pixels and a mean of 1.15",
+			"liveControlsChanged": 1095
+		},
+		"smallerVisiblePassCount": 37,
+		"smallestVisibleAccepted": {
+			"line": 5200,
+			"call": "drawIndexed",
+			"pass": 193,
+			"changed": 45,
+			"over16": 1,
+			"max": 30
+		},
+		"bloomLine5569": {
+			"changed": 24159,
+			"over16": 0,
+			"max": 8,
+			"passed": true,
+			"verdict": "passed: 0.000% of pixels past the threshold, mean 0.023, no tile past its limits"
+		}
+	},
+	"originalA0": {
+		"fixturePresent": false,
+		"documentedLow": {
+			"traceSha256": "7a7ea9195bcc5f1247c33771a3f774434f4611bb27eb22edfae650924fb20c41",
+			"blobsSha256": "306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec",
+			"referencePngSha256": "de1a620cfeee3625f058b4409b49ec497b2d39285c2b8ad26e8d5deef06699d5"
+		},
+		"tableFile": "bench/native-h2/creek-frame/results/low-pinned-draws.json",
+		"tableSha256": "cc9b529e716f914214437d1d1f2235b23942a6a532912f3626e5fb303388acbb",
+		"bloomDraw5569": {
+			"changed": 26059,
+			"over16": 4,
+			"max": 19,
+			"verdict": "refused: 1 tiles past their limits, the worst at 128,224 with 0.000% of pixels and a mean of 1.09"
+		}
+	}
+}

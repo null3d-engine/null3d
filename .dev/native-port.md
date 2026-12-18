@@ -619,10 +619,15 @@ On the Google Pixel 9, the live engine app's held Creek picture passes the one-m
 against Chrome on the same phone: 0.001% of pixels past the threshold against 0.1%, mean 0.431
 against 1, max 62, and no tile past its limits. The controls record passes too: the reference and
 the picture pass, the wrong pictures are refused, and an invalid GPU call is detected with one
-validation error while the picture stays unchanged. The missing-draw control uses the smallest draw
-that the one-machine check refuses on the regenerated pinned record. A person who did not build the
-change has not yet recorded their look at the reference, the live picture and the difference
-picture. The Pixel 9 live proof therefore stays open until that look is recorded. The review page is
+validation error while the picture stays unchanged. The pre-stated missing-draw control named the
+bloom draw from the A0 pinned record, which was missing at the start of the run. The requirement
+owner amended the control to the smallest visible draw that the check refuses on the regenerated
+pinned record. A fresh replay without each draw gives line 4244, the `drawIndexedIndirect` of pass
+180: 1,095 pixels changed, 1 past the 16-level threshold, max 43, refused at tile 288,192 with mean
+1.15. Smaller visible draws pass, so the proof is for that fault size and not smaller. The old A0
+bloom figure stays recorded as a different fixture. A person who did not build the change has not
+yet recorded their look at the reference, the live picture and the difference picture. The Pixel 9
+live proof therefore stays open until that look is recorded. The review page is
 `bench/native-h2/creek-frame/results/pixel9-look.html`; the evidence and controls are in that
 folder and in `bench/native-h2/notes/h2-creek-frame.md`.
 

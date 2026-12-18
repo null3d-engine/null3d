@@ -68,7 +68,7 @@
 			"line": 4244,
 			"call": "drawIndexedIndirect",
 			"pass": 180,
-			"changed": 1148,
+			"changed": 1095,
 			"over16": 1,
 			"max": 43,
 			"record": "target/native-h2/creek-frame/low-pinned",
