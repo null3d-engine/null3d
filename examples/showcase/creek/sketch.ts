@@ -691,6 +691,7 @@ export default defineSketch(async (ctx) => {
 	const film = createCinematic(ctx, camera, {
 		shots: WATER_CLOSE ? [CLOSE_SHOT] : SHOTS,
 		start: routeStart(params),
+		holdRoute: CASCADE_PROBE || STILL_ROUTE,
 		target,
 		groups: controls.groups,
 		bounds: { ...BOUNDS, ground: cameraFloor },

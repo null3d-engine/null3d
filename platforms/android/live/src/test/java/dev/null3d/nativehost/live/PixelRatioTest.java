@@ -31,7 +31,7 @@ public final class PixelRatioTest {
     }
 
     @Test
-    public void givesFixedRatioOnlyInCaptureMode() {
+    public void givesFixedRatioForAFixedSurface() {
         assertEquals(1f, CapturePixelRatio.hostOverride(true), 0f);
         assertEquals(0f, CapturePixelRatio.hostOverride(false), 0f);
         assertEquals(

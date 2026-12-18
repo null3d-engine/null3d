@@ -264,6 +264,12 @@ export interface CinematicOptions {
 	 * loops as usual. A time past the loop's end wraps. The default is 0, the route's first shot.
 	 */
 	start?: number;
+	/**
+	 * True holds the Auto camera at the route's start pose, or at `start` when one is given,
+	 * instead of playing the route. Frame-time and cloud probes that need one fixed view use it,
+	 * so the camera stays still and the route's clearance guards do not run.
+	 */
+	holdRoute?: boolean;
 	/** The mutable point that the camera looks at, which the depth-of-field lens focuses on. */
 	target: [number, number, number];
 	/**
@@ -669,6 +675,10 @@ export function createCinematic(
 	let mode: 'auto' | 'manual' = 'auto';
 	/** The shift that keeps the route's phase, from its start and after a glide has landed on it. */
 	let phaseShift = options.start ?? 0;
+	/** True holds the Auto camera on one route pose, with no route step and no clearance guard. */
+	const holdRoute = options.holdRoute === true;
+	/** The route phase of that held pose. */
+	const heldPhase = options.start ?? 0;
 	/** How far the glide has gone, from 0 to 1; 1 means the route drives the camera. */
 	let glide = 1;
 	/** The phase that a glide resumes from. */
@@ -686,6 +696,7 @@ export function createCinematic(
 	];
 	/** Where the camera is in the route now, in seconds from its start, within one loop. */
 	const routeNow = (): number => {
+		if (holdRoute) return ((heldPhase % total) + total) % total || 0;
 		const at = glide < 1 ? glideFrom + (time.now - glideStart) : time.now + phaseShift;
 		return ((at % total) + total) % total || 0;
 	};
@@ -1228,6 +1239,11 @@ export function createCinematic(
 				options.target[0] = controls.target[0] as number;
 				options.target[1] = controls.target[1] as number;
 				options.target[2] = controls.target[2] as number;
+				return;
+			}
+			if (holdRoute) {
+				routePose(heldPhase, pose);
+				apply(pose);
 				return;
 			}
 			if (glide < 1) {
