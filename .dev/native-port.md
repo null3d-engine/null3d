@@ -615,6 +615,17 @@ PixelCopy after a successful present.
 
 The causes and evidence are recorded in `bench/native-h2/notes/h2-creek-frame.md`.
 
+On the Google Pixel 9, the live engine app's held Creek picture passes the one-machine limits
+against Chrome on the same phone: 0.001% of pixels past the threshold against 0.1%, mean 0.431
+against 1, max 62, and no tile past its limits. The controls record passes too: the reference and
+the picture pass, the wrong pictures are refused, and an invalid GPU call is detected with one
+validation error while the picture stays unchanged. The missing-draw control uses the smallest draw
+that the one-machine check refuses on the regenerated pinned record. A person who did not build the
+change has not yet recorded their look at the reference, the live picture and the difference
+picture. The Pixel 9 live proof therefore stays open until that look is recorded. The review page is
+`bench/native-h2/creek-frame/results/pixel9-look.html`; the evidence and controls are in that
+folder and in `bench/native-h2/notes/h2-creek-frame.md`.
+
 With `capture` and the `invalid_call` boolean extra, the app runs the same picture capture and then
 makes one deliberately invalid WebGPU texture call inside a validation error scope. It logs
 `NULL3D_CREEK_CONTROL` with the validation error count and requires a count above zero; the activity
@@ -791,15 +802,42 @@ S24 no WebGPU, so those pictures are judged by [the rule for a phone with no ref
 first. They are in the same folder, named `-s24`. The Draco page test's sketch passes on the S24 as
 on the emulator.
 
-Chrome references on a Pixel 9 for terrain, vegetation-wind and splats are in
-`bench/native-h2/creek-frame/results/reference-chrome-pixel9-<demo>.png`, with a `.json` record
-beside each. The `pixel9-reference.mjs` script with `--demo <name>` captures them; the native Pixel 9
-pictures that these references judge still wait for App Automate time.
+Chrome references for the four demos on a Google Pixel 9 and a Samsung Galaxy S25 are in
+`bench/native-h2/creek-frame/results/`, at hold 1 and at the later frame hold 1.0166667, with a
+`.json` record, log and load and read-back pictures beside each. They are named
+`reference-chrome-pixel9-<demo>.png`, `reference-chrome-pixel9-<demo>-later.png`,
+`reference-chrome-galaxys25-<demo>.png` and `reference-chrome-galaxys25-<demo>-later.png`; Creek's
+hold 1 Pixel 9 pictures are `reference-chrome-pixel9-live.png` and
+`reference-chrome-pixel9-live-later.png`. `pixel9-reference.mjs` captures them with `--demo <name>`
+and `--device <name>`. Every reference has core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`.
 
-Chrome references for Creek on a Samsung Galaxy S25 are in
-`bench/native-h2/creek-frame/results/reference-chrome-galaxys25-creek.png` and the later frame in
-`reference-chrome-galaxys25-creek-later.png`, each with a `.json` record. The same script captures
-them with `--device <name>`; native S25 pictures wait for App Automate time.
+Native held frames from all four demo sketches on both phones pass the same limits against their
+same-phone references. Terrain, vegetation-wind and splats differ with a mean of 0.0000 levels and
+a largest difference of one level or none, and Creek differs with a mean of 0.0014 levels and a
+largest difference of 32 levels on both phones. The pictures are `pixel9-native-<demo>.png` and
+`galaxys25-native-<demo>.png` in the same results folder, each with `-run.json`, `-log.txt`,
+`-invalid-call.png`, `-invalid-call.json`, `-invalid-call-log.txt`, `-compare.txt`,
+`-vs-reference-diff.png` and `-controls.json` beside it. The live APKs were built from source commit
+`025a479bd743561cf9fc65c66e0ba88563d258d8` with core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a` for the four demo sketches and
+have SHA-256 `06bac52e4ebc4b26da998d7a347bf84888a4d4fd4a6d7e72976c7388c0165ec1` (terrain),
+`b3068b9642cf5f57ef9cbe6c3a026edef53dd1e6de3fd320c2319ff8e08a8d16` (vegetation-wind),
+`d0a08af06aaaab2ec24a2d4ab2ead576ee730d51e7f6b10a9cce9526f1add8d2` (splats) and
+`b28250b52f24d8135e96df34912c665275b319b5917d9a9045572e2f8f0f10ce` (Creek). Each phone ran the
+APK uploaded from that build. `web/pixel9-live-app.mjs` takes `--device <name>` and `--demo <name>`,
+keeps the Pixel 9 Creek defaults, and records the normal picture and the invalid GPU call.
+
+All controls pass for each of the eight pictures under the one-machine limits: the reference
+itself and the named picture pass; a black picture, black against black, red and blue swapped, a
+one-pixel shift, the frame one step later, the frame without its smallest visible draw from the
+demo's pinned native replay record, and one invalid GPU call are refused or detected. The draw
+tables are `bench/native-h2/creek-frame/results/<demo>-pinned-draws.json`; the smallest visible
+refused draw changes 352 pixels for terrain (line 2055), 134 for vegetation-wind (line 1527), 209
+for splats (line 486) and 243 for Creek (line 4649). The invalid GPU call reports one validation
+error each time in `-invalid-call.json` and `-invalid-call-log.txt`. `web/reference-controls.mjs`
+runs these controls, and the details, smaller accepted draws and hashes are in
+`bench/native-h2/notes/h2-creek-frame.md`.
 
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service

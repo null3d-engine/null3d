@@ -865,11 +865,12 @@ Exact commands for the cloud runs, one at a time after approval:
 5. Judge the picture without custom limits:
    `node bench/native-h2/creek-frame/web/compare.mjs bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png bench/native-h2/creek-frame/results/pixel9-live-app-low.png --diff bench/native-h2/creek-frame/results/pixel9-live-vs-reference-diff.png`.
 6. Run all controls under the same one-machine limits:
-   `node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --label "the Pixel 9 live engine picture" --out bench/native-h2/creek-frame/results/pixel9-live-controls.json`.
+   `node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --smallest-draw-line 4244 --smallest-draw-name "the drawIndexedIndirect of pass 180" --label "the Pixel 9 live engine picture" --out bench/native-h2/creek-frame/results/pixel9-live-controls.json`.
    The reference itself and the named picture must pass. A black picture, black against black, red
-   and blue swapped, a shift of one pixel, the frame one step later, the bloom-draw-removed
-   smallest draw from the pinned record and the invalid GPU call must all be refused or detected
-   as right. The checker exits nonzero if a control result, log, picture hash or recorded hash is
+   and blue swapped, a shift of one pixel, the frame one step later, the missing draw from the
+   pinned record and the invalid GPU call must all be refused or detected as right. By default the
+   missing draw is the draw of the bloom pass; `--smallest-draw-line <line>` names another draw of
+   the pinned trace, for a record whose smallest refused draw differs. The checker exits nonzero if a control result, log, picture hash or recorded hash is
    missing or changed. The bloom-draw control needs the local player and pinned record from the
    A0 proof at `target/native-h2/creek-frame/`.
 7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
@@ -882,16 +883,15 @@ The expected evidence files are `pixel9-live-app-low.png`, `pixel9-live-app-run.
 `pixel9-live-invalid-call.json`, `pixel9-live-invalid-call-log.txt`, `pixel9-live-vs-reference-diff.png`,
 `pixel9-live-controls.json`, and a non-builder look record or page.
 
-### A1 Pixel 9 live engine picture result (partial: invalid-call control blocked)
+### A1 Pixel 9 live engine picture result (controls complete; non-builder look open)
 
 The Pixel 9 references and live picture ran at checkout commit
 `40773d9605212af7fe8d66d03e8d11624965f137` with the approved APK
 `a1fbe132f7ff5cbe82272bb9bcb8c39185d89d160db083a38571e217307dea26` (source
 `cd32437d158d83ccc277a0c9e5e8b7c30018517b`, core
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`). The picture passes the
-one-machine limits against the Pixel 9 Chrome reference. The invalid-GPU-call control is blocked by
-BrowserStack App Automate testing time, so the full controls file and the non-builder look are
-pending. This test is not yet complete.
+one-machine limits against the Pixel 9 Chrome reference. The controls record is complete, including
+the invalid GPU call control. The non-builder look is the one remaining open item.
 
 - **Reference at hold 1 (Automate Mobile session `b1b57b81`).** The preflight passed, two fresh
   loads were byte-identical, and the PNG SHA-256 is
@@ -925,29 +925,37 @@ pending. This test is not yet complete.
   verdict is passed: 6 of 518,400 pixels past the threshold (0.001%, limit 0.1%), mean 0.431 (limit
   1), max 62, and no tile past its limits. Evidence: `pixel9-live-compare.txt`,
   `pixel9-live-vs-reference-diff.png`, `pixel9-live-vs-reference-side-by-side.png`.
-- **Controls.** The full `live-controls.mjs` run and `pixel9-live-controls.json` are pending because
-  the invalid-call result is missing. The other controls were checked locally on the Pixel 9 pair:
-  the reference itself and the live picture pass; black, black against black, red/blue swap and
-  one-pixel shift are refused; the later frame is refused with 38 tiles past their limits; the
-  bloom-draw-removed smallest draw from the pinned record is refused at 128,224 with mean 1.09.
-- **Invalid-call blocker.** The invalid GPU call session could not start. The upload attempt
-  answered 403: `ApiError: the app upload failed with 403:
-  {"error":"[BROWSERSTACK_TESTING_TIME_LIMIT_EXHAUSTED]App Automate testing time has expired.
-  Contact BrowserStack Support at https://www.browserstack.com/contact for extending your Free
-  Trial."}`. Retrying with the already uploaded app URL answered at `POST /session`:
-  `AppiumError: POST /session: App Automate testing time has expired. Contact BrowserStack Support
-  at https://www.browserstack.com/contact for extending your Free Trial.` The retry error file was
-  written at 2026-12-15 06:47:44 +08. The App Automate plan at that time was `Free`, with 5 parallel
-  sessions allowed and 0 running; the separate Automate Mobile plan was still available. No
-  invalid-call result or log exists, and no alternative control was substituted. The error is kept
-  in `pixel9-live-invalid-call-error.txt`.
-- **Pending.** When App Automate testing time is extended, run step 4 once with APK `a1fbe132…` or
-  the uploaded `bs://4310e704…` app, then `live-controls.mjs` and the non-builder look. There is no
-  need to rerun the references or the picture. The picture pass stands; controls and look remain
-  open.
-
-The non-builder look page is not made yet; `pixel9-live-vs-reference-side-by-side.png` and
-`pixel9-live-vs-reference-diff.png` are ready for that look.
+- **Controls.** `pixel9-live-controls.json` runs all controls under the one-machine limits with
+  `live-controls.mjs` and `--smallest-draw-line 4244 --smallest-draw-name "the drawIndexedIndirect
+  of pass 180"`: the reference itself and the live picture pass; black, black against black, red
+  and blue swapped, a one-pixel shift, the frame one step later (38 tiles), the missing draw and
+  the invalid GPU call are refused or detected as right. All entries are `right: true`.
+- **Missing draw record.** `target/native-h2/creek-frame/low` and `low-pinned` were absent at the
+  start of this run. They were regenerated with the documented process: HTTP dev server on port
+  5193, `web/record.mjs`, then `web/pin.mjs`; the player was built with `scripts/build-host.sh`.
+  A recording from a `git archive` export of `c6d9cf893` reproduced `blobs.bin` SHA-256
+  `306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec` exactly, and its picture
+  matched `reference-chrome-live.png` at mean 0.006; its trace differs in call order. On the pinned
+  record, removing the bloom draw at line 5569 changes 24,151 pixels, max 8, none past 16 levels,
+  and the one-machine limits accept it (worst tile 128,224 mean 0.879). The committed scan
+  `results/low-pinned-draws.json` recorded that draw refused at mean 1.09, and that refusal does not
+  reproduce on the regenerated record. The smallest draw that the check refuses on the regenerated
+  record is line 4244 of the pinned trace, the `drawIndexedIndirect` of pass 180. Removing it
+  changes 1,148 pixels in the recorded run, 1 past 16 levels, max 43, and the check refuses it at
+  tile 288,192 with mean 1.15. The committed scan lists line 4244 as the next smallest refused draw
+  after line 5569.
+- **Invalid GPU call (App Automate session `a5bfc3e5`).** A second App Automate session used the
+  uploaded app `bs://4310e7047ea35cf7a09a79da2f82f0f691784369`, the accepted APK `a1fbe132…`, with
+  the `capture` and `invalid_call` intent extras at commit `025a479bd`. The log shows
+  `validationErrors: 1`, `detected: true`, `errorName: GPUValidationError`,
+  `NULL3D_CREEK_CONTROL_OK control=invalid-gpu-call`, and the captured picture PNG SHA-256
+  `b88f3d7c…` and RGBA SHA-256 `ddf82f61…` equal the accepted picture. The result has
+  `pictureUnchanged: true` and `right: true`. Evidence: `pixel9-live-invalid-call.png`,
+  `pixel9-live-invalid-call.json` and `pixel9-live-invalid-call-log.txt`.
+- **Remaining open item: non-builder look.** `results/pixel9-look.html` shows the Pixel 9 reference
+  and live picture side by side, the difference picture and the picture data. No person who did
+  not build the change has yet recorded their name, role, date and verdict. The picture and
+  controls pass; the non-builder look remains open.
 
 ### Pixel 9 Chrome references for the add-on demos
 
@@ -957,8 +965,8 @@ session and build names, and the saved `.json` metadata. The default record fold
 `target/native-h2/creek-frame/pixel9/reference-<demo>.png`; creek keeps
 `target/native-h2/creek-frame/low` and `target/native-h2/creek-frame/pixel9/reference.png`. The
 script requires the record's `meta.json` to hold `engine.coreSha256` and refuses a different core.
-`web/reference-phone.html` is a generic demo page. These are Chrome references only: no native
-Pixel 9 add-on picture exists yet, and the native pictures they judge wait for App Automate time.
+`web/reference-phone.html` is a generic demo page. The native Pixel 9 pictures judged against
+these references are in the section on the add-on demo pictures below.
 
 Each record folder `target/native-h2/creek-frame/<demo>/` holds `meta.json` with that demo's
 preflight needs and the engine build it was made with (`engine.commit` and `engine.coreSha256`). It
@@ -1021,8 +1029,8 @@ byte.
 `web/pixel9-reference.mjs` takes `--device <name>`, default `Google Pixel 9`. The device name goes
 into the Automate listing check, the session capabilities, the saved `.json` `device` field, the log
 and error lines, and the session and build names. The Pixel 9 default and its behaviour are
-unchanged. These are Chrome references only: no native S25 picture exists yet, and the native S25
-pictures wait for App Automate time.
+unchanged. The native S25 pictures judged against the Creek references and the S25 references for
+the other demos are in the section on the add-on demo pictures below.
 
 Creek ran on a Samsung Galaxy S25 with Android 17.0, Chrome 152.0.0.0 and a Qualcomm Adreno-8xx
 adapter, against the Creek desktop pair in `target/native-h2/creek-frame/creek/`. The preflight

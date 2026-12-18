@@ -4,10 +4,11 @@
 //     --out bench/native-h2/creek-frame/results/live-controls.json
 //
 // The reference is Chrome's picture from the same test and the accepted picture is a live engine
-// capture. Black, swapped, shifted, one-frame-later and bloom-draw-removed pictures must all be
-// refused. The later frame comes from the same browser capture at hold 1.0166667. The
-// bloom-draw-removed picture comes from replaying the pinned record without its bloom draw on this
-// computer's player. The run record names the accepted picture and reference hashes.
+// capture. Black, swapped, shifted, one-frame-later and missing-draw pictures must all be refused.
+// The later frame comes from the same browser capture at hold 1.0166667. The missing-draw picture
+// comes from replaying the pinned record without one draw on this computer's player: by default
+// the draw of the bloom pass, or the trace line that --smallest-draw-line names. The run record
+// names the accepted picture and reference hashes.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,7 +16,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { writeJson } from '../../runner/lib/util.mjs';
 import { readRecord, writeChanged } from './broken.mjs';
-import { judge } from './compare.mjs';
+import { compare, judge } from './compare.mjs';
 import { loadPng, option, repo } from './page.mjs';
 
 const results = resolve(repo, 'bench/native-h2/creek-frame/results');
@@ -30,6 +31,8 @@ const invalidCallPath = resolve(
 const player = resolve(target, 'creek-frame');
 const out = resolve(option('--out', resolve(results, 'live-controls.json')));
 const label = option('--label', 'the live emulator picture');
+const smallestDrawLine = option('--smallest-draw-line');
+const smallestDrawName = option('--smallest-draw-name');
 const reference = loadPng(referencePath);
 const picture = loadPng(picturePath);
 const { width, height, rgb } = reference;
@@ -83,8 +86,18 @@ function bloomDrawAt(folder) {
 	return ops.findIndex((op) => op[0] === 'draw' && op[1] === pass);
 }
 const pinnedParts = readRecord(pinnedRecord);
-const bloomDraw = bloomDrawAt(pinnedRecord);
-if (bloomDraw < 0) throw new Error('no bloom draw in the record');
+const bloomDraw =
+	smallestDrawLine === undefined ? bloomDrawAt(pinnedRecord) : Number(smallestDrawLine) - 1;
+if (!Number.isInteger(bloomDraw) || bloomDraw < 0 || bloomDraw >= pinnedParts.ops.length)
+	throw new Error(`no draw at line ${smallestDrawLine ?? bloomDraw + 1} of the pinned record`);
+if (smallestDrawLine !== undefined && !/^draw/.test(pinnedParts.ops[bloomDraw][0]))
+	throw new Error(`line ${smallestDrawLine} of the pinned record is not a draw`);
+const passes = new Map();
+for (const op of pinnedParts.ops) if (op[0] === 'beginRenderPass') passes.set(op[1], passes.size);
+const drawPass = passes.get(pinnedParts.ops[bloomDraw][1]);
+const drawName =
+	smallestDrawName ??
+	(smallestDrawLine === undefined ? 'the bloom draw' : `the draw at line ${bloomDraw + 1}`);
 const bloomFolder = resolve(target, 'live-bloom-draw-removed');
 writeChanged(pinnedRecord, bloomFolder, {
 	ops: pinnedParts.ops.filter((_, i) => i !== bloomDraw),
@@ -107,8 +120,15 @@ const bloomPicture = {
 };
 const bloomReference = loadPng(resolve(pinnedRecord, 'web.png'));
 const bloomJudged = judge(bloomReference, bloomPicture);
-controls.bloomDrawRemoved = {
+const bloomChange = compare(bloomReference, bloomPicture);
+controls.smallestDrawRemoved = {
+	name: drawName,
 	line: bloomDraw + 1,
+	call: pinnedParts.ops[bloomDraw][0],
+	pass: drawPass ?? null,
+	changed: bloomChange.worst.reduce((count, value) => count + (value > 0 ? 1 : 0), 0),
+	over16: bloomChange.worst.reduce((count, value) => count + (value > 16 ? 1 : 0), 0),
+	max: bloomChange.max,
 	record: relative(repo, pinnedRecord),
 	reference: relative(repo, resolve(pinnedRecord, 'web.png')),
 	validationErrors: errors ? Number(errors[1]) : null,
@@ -123,7 +143,7 @@ controls.bloomDrawRemoved = {
 	text: stopped ?? counts ?? 'no count line',
 };
 console.log(
-	`bloom draw removed: ${controls.bloomDrawRemoved.right ? 'right' : 'WRONG'}  ${controls.bloomDrawRemoved.text}; ${bloomJudged.text}`,
+	`${drawName} removed: ${controls.smallestDrawRemoved.right ? 'right' : 'WRONG'}  ${controls.smallestDrawRemoved.text}; changed ${controls.smallestDrawRemoved.changed} pixels, ${controls.smallestDrawRemoved.over16} past 16 levels, max ${controls.smallestDrawRemoved.max}; ${bloomJudged.text}`,
 );
 rmSync(bloomFolder, { recursive: true, force: true });
 
@@ -226,7 +246,7 @@ const right = [
 	'redBlueSwap',
 	'onePixelShift',
 	'frameOneStepLater',
-	'bloomDrawRemoved',
+	'smallestDrawRemoved',
 	'invalidGpuCall',
 ].every((name) => controls[name].right);
 writeJson(out, {
