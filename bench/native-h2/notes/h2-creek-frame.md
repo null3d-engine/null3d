@@ -931,11 +931,13 @@ Exact commands for the cloud runs, one at a time after approval:
    `node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --smallest-draw-line 4244 --smallest-draw-name "the drawIndexedIndirect of pass 180" --label "the Pixel 9 live engine picture" --out bench/native-h2/creek-frame/results/pixel9-live-controls.json`.
    The reference itself and the named picture must pass. A black picture, black against black, red
    and blue swapped, a shift of one pixel, the frame one step later, the missing draw from the
-   pinned record and the invalid GPU call must all be refused or detected as right. By default the
-   missing draw is the draw of the bloom pass; `--smallest-draw-line <line>` names another draw of
-   the pinned trace, for a record whose smallest refused draw differs. The checker exits nonzero if a control result, log, picture hash or recorded hash is
-   missing or changed. The bloom-draw control needs the local player and pinned record from the
-   A0 proof at `target/native-h2/creek-frame/`.
+   pinned record and the invalid GPU call must all be refused or detected as right. The requirement
+   owner amended this control to the smallest visible draw that the one-machine check refuses on
+   the regenerated pinned record, after the A0 fixture was lost; the fresh scan gives line 4244. By
+   default the missing draw is the draw of the bloom pass; `--smallest-draw-line <line>` names
+   another draw of the pinned trace. The checker exits nonzero if a control result, log, picture
+   hash or recorded hash is missing or changed. The missing-draw control needs the local player and
+   pinned record at `target/native-h2/creek-frame/`.
 7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
    picture side by side, and at the difference picture, then records their name, role, date and
    whether the look matches. This is required before the Pixel 9 picture counts as passed.
@@ -955,6 +957,17 @@ The Pixel 9 references and live picture ran at checkout commit
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`). The picture passes the
 one-machine limits against the Pixel 9 Chrome reference. The controls record is complete, including
 the invalid GPU call control. The non-builder look is the one remaining open item.
+
+The pre-stated missing-draw control named the bloom draw because the A0 scan
+`results/low-pinned-draws.json` had line 5569 as the smallest visible draw that the check refused:
+26,059 pixels changed, 4 past the 16-level threshold, largest 19, tile 128,224 mean 1.09. The
+original `target/native-h2/creek-frame/low-pinned` fixture was missing from this worktree at the
+start of the run. The requirement owner ruled that the pre-stated missing-draw control is amended
+to the smallest visible draw that the one-machine check refuses on the regenerated pinned record of
+the Pixel 9 live frame. Visible keeps its rule meaning: at least one pixel past the 16-level
+threshold. The proof is for that fault size and not smaller, and the old A0 bloom result stays
+recorded. The old and regenerated draw tables belong to different fixtures, so their figures are
+not contradictions.
 
 - **Reference at hold 1 (Automate Mobile session `b1b57b81`).** The preflight passed, two fresh
   loads were byte-identical, and the PNG SHA-256 is
@@ -992,21 +1005,44 @@ the invalid GPU call control. The non-builder look is the one remaining open ite
   `live-controls.mjs` and `--smallest-draw-line 4244 --smallest-draw-name "the drawIndexedIndirect
   of pass 180"`: the reference itself and the live picture pass; black, black against black, red
   and blue swapped, a one-pixel shift, the frame one step later (38 tiles), the missing draw and
-  the invalid GPU call are refused or detected as right. All entries are `right: true`.
-- **Missing draw record.** `target/native-h2/creek-frame/low` and `low-pinned` were absent at the
-  start of this run. They were regenerated with the documented process: HTTP dev server on port
-  5193, `web/record.mjs`, then `web/pin.mjs`; the player was built with `scripts/build-host.sh`.
-  A recording from a `git archive` export of `c6d9cf893` reproduced `blobs.bin` SHA-256
-  `306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec` exactly, and its picture
-  matched `reference-chrome-live.png` at mean 0.006; its trace differs in call order. On the pinned
-  record, removing the bloom draw at line 5569 changes 24,151 pixels, max 8, none past 16 levels,
-  and the one-machine limits accept it (worst tile 128,224 mean 0.879). The committed scan
-  `results/low-pinned-draws.json` recorded that draw refused at mean 1.09, and that refusal does not
-  reproduce on the regenerated record. The smallest draw that the check refuses on the regenerated
-  record is line 4244 of the pinned trace, the `drawIndexedIndirect` of pass 180. Removing it
-  changes 1,148 pixels in the recorded run, 1 past 16 levels, max 43, and the check refuses it at
-  tile 288,192 with mean 1.15. The committed scan lists line 4244 as the next smallest refused draw
-  after line 5569.
+  the invalid GPU call are refused or detected as right. All entries are `right: true`. The
+  missing-draw entry changes 1,095 pixels, 1 past the 16-level threshold, largest difference 43,
+  calls `DIFFERENT`, and is refused at tile 288,192 with mean 1.15. Repeated player replays of the
+  removed-draw picture give 1,095 to 1,148 changed pixels with the same threshold count, largest
+  difference and verdict.
+- **Regenerated fixture provenance.** `target/native-h2/creek-frame/low` and `low-pinned` were
+  absent at the start of this run. They were regenerated at commit `025a479bd` with the documented
+  process: HTTP dev server on port 5193, `web/record.mjs`, then `web/pin.mjs`; the player
+  was built with `scripts/build-host.sh`. The record `low` has trace SHA-256
+  `430acd3c189aff7d165efc0f087d643548dbd42881b8d959cd6d3ecc8fdfeeaf`, `blobs.bin`
+  `5730bfca725cb6efaafbaddc410e2702ad9cb4bc099cc1819fc30b6ff1de69ac`, `web.png`
+  `9a0846cefcb9232a1fe56f7ddfce02fd1f78681da7f39b26345cfca9176f8351` and picture RGBA
+  `66b896e429f07dff0f1d772ad24421405a2ab5f960e13b57c97806b4e66ed301`. The pinned record has
+  trace `b1a5972bfe1abd365dffd8350156fff0e2bd52b06ae91911a047b6fb1e118cce`, blobs
+  `30af7f9dae04ae18a9679309862c2d20711ed440ed4b05d10e43fbab2ebc38a3`, `web.png`
+  `1dabf1b0da1b30820cab8ee1822e4e7259d5954200704e71fe1f972f3feb726c` and picture RGBA
+  `d5e86ca42efe701d14e1318efcd4a12e10cd013a14a26870aa6bebdde3083825`; the player binary SHA-256
+  is `128b852c632de3ba73169c35f8bd4a01d474251607f32f1ae06ac8174c0e38c4`. The full facts are in
+  `results/low-regenerated-pinned-fixture.json`. A recording from a `git archive` export of
+  `c6d9cf893` reproduced the A0 note's `blobs.bin` SHA-256
+  `306cd3defbf0d094660547dbf624ab5e388b5655bd5913b24d2fa5539cd80cec` exactly; its trace differs
+  only in call order (`cb4c2dcc…`) and its picture matches `reference-chrome-live.png` at mean
+  0.006. Both the regenerated record and the export give the same bloom removal result: about
+  24,151 to 24,159 changed pixels, none past the 16-level threshold, largest difference 8, worst
+  tile 128,224 mean 0.879, accepted by the picture limits. The old A0 bloom row was a different
+  fixture, with 26,059 changed pixels, 4 past the threshold, largest 19 and tile mean 1.09.
+- **Fresh smallest-draw scan.** `node
+  bench/native-h2/creek-frame/web/smallest-draw.mjs --record target/native-h2/creek-frame/low-pinned`
+  replayed the frame without each of its 1,011 draws on the player. The table is
+  `results/low-regenerated-pinned-draws.json`, SHA-256
+  `9a130dee47684d2ab480cee8474cbd31a8164a042ac029428434387b387abf11`. It has 363 visible draws
+  (at least one pixel past the 16-level threshold), of which the check refuses 190 and accepts 173.
+  The smallest visible refused draw is line 4244, `drawIndexedIndirect` of pass 180: 1,095 pixels
+  changed, 1 past the threshold, largest 43, refused at tile 288,192 with mean 1.15. Thirty-seven
+  smaller visible draws pass the picture limits, the smallest being line 5200 (`drawIndexed` of
+  pass 193, 45 pixels changed, 1 past the threshold, largest 30), so the proof is for the line 4244
+  fault size and not smaller. The bloom draw at line 5569 is in this table too:
+  24,159 pixels changed, none past the threshold, largest 8, and accepted.
 - **Invalid GPU call (App Automate session `a5bfc3e5`).** A second App Automate session used the
   uploaded app `bs://4310e7047ea35cf7a09a79da2f82f0f691784369`, the accepted APK `a1fbe132…`, with
   the `capture` and `invalid_call` intent extras at commit `025a479bd`. The log shows

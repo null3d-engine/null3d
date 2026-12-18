@@ -1,0 +1,9351 @@
+[
+	{
+		"line": 318,
+		"call": "draw",
+		"pass": 0,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 586,
+		"call": "draw",
+		"pass": 1,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 599,
+		"call": "draw",
+		"pass": 2,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 618,
+		"call": "draw",
+		"pass": 3,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 631,
+		"call": "draw",
+		"pass": 4,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 644,
+		"call": "draw",
+		"pass": 5,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 657,
+		"call": "draw",
+		"pass": 6,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 670,
+		"call": "draw",
+		"pass": 7,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 683,
+		"call": "draw",
+		"pass": 8,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 696,
+		"call": "draw",
+		"pass": 9,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 709,
+		"call": "draw",
+		"pass": 10,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 722,
+		"call": "draw",
+		"pass": 11,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 735,
+		"call": "draw",
+		"pass": 12,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 748,
+		"call": "draw",
+		"pass": 13,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 761,
+		"call": "draw",
+		"pass": 14,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 774,
+		"call": "draw",
+		"pass": 15,
+		"label": "",
+		"changed": 36,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 1298,
+		"call": "draw",
+		"pass": 16,
+		"label": "",
+		"changed": 72788,
+		"clear": 46362,
+		"max": 104,
+		"passed": false,
+		"verdict": "refused: 5.592% of pixels differ, and at most 0.100% may; a mean of 3.73 levels, and at most 1.00; 139 tiles past their limits, the worst at 608,224 with 79.590% of pixels and a mean of 44.56"
+	},
+	{
+		"line": 1303,
+		"call": "draw",
+		"pass": 17,
+		"label": "",
+		"changed": 70586,
+		"clear": 46357,
+		"max": 104,
+		"passed": false,
+		"verdict": "refused: 5.583% of pixels differ, and at most 0.100% may; a mean of 3.72 levels, and at most 1.00; 139 tiles past their limits, the worst at 608,224 with 79.590% of pixels and a mean of 44.56"
+	},
+	{
+		"line": 1308,
+		"call": "draw",
+		"pass": 18,
+		"label": "",
+		"changed": 70094,
+		"clear": 45321,
+		"max": 104,
+		"passed": false,
+		"verdict": "refused: 5.315% of pixels differ, and at most 0.100% may; a mean of 3.62 levels, and at most 1.00; 138 tiles past their limits, the worst at 608,224 with 79.590% of pixels and a mean of 44.55"
+	},
+	{
+		"line": 1313,
+		"call": "draw",
+		"pass": 19,
+		"label": "",
+		"changed": 65898,
+		"clear": 28676,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: 2.285% of pixels differ, and at most 0.100% may; a mean of 2.11 levels, and at most 1.00; 111 tiles past their limits, the worst at 512,128 with 51.758% of pixels and a mean of 30.87"
+	},
+	{
+		"line": 1318,
+		"call": "draw",
+		"pass": 20,
+		"label": "",
+		"changed": 27085,
+		"clear": 6178,
+		"max": 85,
+		"passed": false,
+		"verdict": "refused: 0.385% of pixels differ, and at most 0.100% may; 49 tiles past their limits, the worst at 512,128 with 24.023% of pixels and a mean of 17.09"
+	},
+	{
+		"line": 1323,
+		"call": "draw",
+		"pass": 21,
+		"label": "",
+		"changed": 4647,
+		"clear": 351,
+		"max": 53,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 480,96 with 3.516% of pixels and a mean of 4.60"
+	},
+	{
+		"line": 1328,
+		"call": "draw",
+		"pass": 22,
+		"label": "",
+		"changed": 380,
+		"clear": 8,
+		"max": 30,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 1333,
+		"call": "draw",
+		"pass": 23,
+		"label": "",
+		"changed": 133,
+		"clear": 4,
+		"max": 30,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 1370,
+		"call": "draw",
+		"pass": 24,
+		"label": "",
+		"changed": 67025,
+		"clear": 21973,
+		"max": 72,
+		"passed": false,
+		"verdict": "refused: 0.968% of pixels differ, and at most 0.100% may; a mean of 1.39 levels, and at most 1.00; 125 tiles past their limits, the worst at 512,192 with 42.090% of pixels and a mean of 29.12"
+	},
+	{
+		"line": 1375,
+		"call": "draw",
+		"pass": 25,
+		"label": "",
+		"changed": 67041,
+		"clear": 21973,
+		"max": 72,
+		"passed": false,
+		"verdict": "refused: 0.978% of pixels differ, and at most 0.100% may; a mean of 1.39 levels, and at most 1.00; 125 tiles past their limits, the worst at 704,288 with 42.383% of pixels and a mean of 25.44"
+	},
+	{
+		"line": 1380,
+		"call": "draw",
+		"pass": 26,
+		"label": "",
+		"changed": 66628,
+		"clear": 21083,
+		"max": 72,
+		"passed": false,
+		"verdict": "refused: 0.911% of pixels differ, and at most 0.100% may; a mean of 1.34 levels, and at most 1.00; 125 tiles past their limits, the worst at 512,192 with 42.090% of pixels and a mean of 29.12"
+	},
+	{
+		"line": 1385,
+		"call": "draw",
+		"pass": 27,
+		"label": "",
+		"changed": 61173,
+		"clear": 13043,
+		"max": 72,
+		"passed": false,
+		"verdict": "refused: 0.351% of pixels differ, and at most 0.100% may; 111 tiles past their limits, the worst at 256,224 with 32.910% of pixels and a mean of 15.14"
+	},
+	{
+		"line": 1390,
+		"call": "draw",
+		"pass": 28,
+		"label": "",
+		"changed": 27511,
+		"clear": 7610,
+		"max": 64,
+		"passed": false,
+		"verdict": "refused: 0.164% of pixels differ, and at most 0.100% may; 53 tiles past their limits, the worst at 512,128 with 12.109% of pixels and a mean of 11.00"
+	},
+	{
+		"line": 1395,
+		"call": "draw",
+		"pass": 29,
+		"label": "",
+		"changed": 4987,
+		"clear": 523,
+		"max": 50,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 544,96 with 0.586% of pixels and a mean of 1.08"
+	},
+	{
+		"line": 1400,
+		"call": "draw",
+		"pass": 30,
+		"label": "",
+		"changed": 371,
+		"clear": 8,
+		"max": 28,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 1405,
+		"call": "draw",
+		"pass": 31,
+		"label": "",
+		"changed": 114,
+		"clear": 3,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 1442,
+		"call": "draw",
+		"pass": 32,
+		"label": "",
+		"changed": 70433,
+		"clear": 45472,
+		"max": 109,
+		"passed": false,
+		"verdict": "refused: 3.737% of pixels differ, and at most 0.100% may; a mean of 2.59 levels, and at most 1.00; 139 tiles past their limits, the worst at 704,288 with 54.004% of pixels and a mean of 22.86"
+	},
+	{
+		"line": 1447,
+		"call": "draw",
+		"pass": 33,
+		"label": "",
+		"changed": 70446,
+		"clear": 45472,
+		"max": 109,
+		"passed": false,
+		"verdict": "refused: 3.719% of pixels differ, and at most 0.100% may; a mean of 2.59 levels, and at most 1.00; 139 tiles past their limits, the worst at 512,128 with 47.168% of pixels and a mean of 22.00"
+	},
+	{
+		"line": 1452,
+		"call": "draw",
+		"pass": 34,
+		"label": "",
+		"changed": 69911,
+		"clear": 44272,
+		"max": 103,
+		"passed": false,
+		"verdict": "refused: 3.484% of pixels differ, and at most 0.100% may; a mean of 2.52 levels, and at most 1.00; 138 tiles past their limits, the worst at 512,128 with 47.168% of pixels and a mean of 22.00"
+	},
+	{
+		"line": 1457,
+		"call": "draw",
+		"pass": 35,
+		"label": "",
+		"changed": 64347,
+		"clear": 23280,
+		"max": 86,
+		"passed": false,
+		"verdict": "refused: 1.641% of pixels differ, and at most 0.100% may; a mean of 1.57 levels, and at most 1.00; 106 tiles past their limits, the worst at 512,128 with 47.363% of pixels and a mean of 22.04"
+	},
+	{
+		"line": 1462,
+		"call": "draw",
+		"pass": 36,
+		"label": "",
+		"changed": 26592,
+		"clear": 4507,
+		"max": 82,
+		"passed": false,
+		"verdict": "refused: 0.256% of pixels differ, and at most 0.100% may; 46 tiles past their limits, the worst at 480,96 with 17.285% of pixels and a mean of 11.17"
+	},
+	{
+		"line": 1467,
+		"call": "draw",
+		"pass": 37,
+		"label": "",
+		"changed": 4228,
+		"clear": 136,
+		"max": 65,
+		"passed": false,
+		"verdict": "refused: 3 tiles past their limits, the worst at 480,96 with 0.293% of pixels and a mean of 2.07"
+	},
+	{
+		"line": 1472,
+		"call": "draw",
+		"pass": 38,
+		"label": "",
+		"changed": 358,
+		"clear": 15,
+		"max": 42,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 1477,
+		"call": "draw",
+		"pass": 39,
+		"label": "",
+		"changed": 116,
+		"clear": 2,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 1514,
+		"call": "draw",
+		"pass": 40,
+		"label": "",
+		"changed": 175853,
+		"clear": 47591,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: 2.072% of pixels differ, and at most 0.100% may; a mean of 3.87 levels, and at most 1.00; 215 tiles past their limits, the worst at 576,192 with 43.066% of pixels and a mean of 24.32"
+	},
+	{
+		"line": 1519,
+		"call": "draw",
+		"pass": 41,
+		"label": "",
+		"changed": 175030,
+		"clear": 32033,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: 1.546% of pixels differ, and at most 0.100% may; a mean of 3.22 levels, and at most 1.00; 215 tiles past their limits, the worst at 576,192 with 43.066% of pixels and a mean of 24.32"
+	},
+	{
+		"line": 1524,
+		"call": "draw",
+		"pass": 42,
+		"label": "",
+		"changed": 79173,
+		"clear": 10507,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 1.106% of pixels differ, and at most 0.100% may; a mean of 1.15 levels, and at most 1.00; 141 tiles past their limits, the worst at 576,192 with 43.066% of pixels and a mean of 24.32"
+	},
+	{
+		"line": 1529,
+		"call": "draw",
+		"pass": 43,
+		"label": "",
+		"changed": 24835,
+		"clear": 7490,
+		"max": 79,
+		"passed": false,
+		"verdict": "refused: 0.781% of pixels differ, and at most 0.100% may; 55 tiles past their limits, the worst at 800,224 with 25.000% of pixels and a mean of 14.08"
+	},
+	{
+		"line": 1534,
+		"call": "draw",
+		"pass": 44,
+		"label": "",
+		"changed": 18163,
+		"clear": 4363,
+		"max": 78,
+		"passed": false,
+		"verdict": "refused: 0.347% of pixels differ, and at most 0.100% may; 48 tiles past their limits, the worst at 704,128 with 14.063% of pixels and a mean of 10.83"
+	},
+	{
+		"line": 1539,
+		"call": "draw",
+		"pass": 45,
+		"label": "",
+		"changed": 8798,
+		"clear": 1322,
+		"max": 64,
+		"passed": false,
+		"verdict": "refused: 26 tiles past their limits, the worst at 544,128 with 3.613% of pixels and a mean of 2.48"
+	},
+	{
+		"line": 1544,
+		"call": "draw",
+		"pass": 46,
+		"label": "",
+		"changed": 3602,
+		"clear": 211,
+		"max": 41,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 640,96 with 0.195% of pixels and a mean of 1.00"
+	},
+	{
+		"line": 1549,
+		"call": "draw",
+		"pass": 47,
+		"label": "",
+		"changed": 1205,
+		"clear": 30,
+		"max": 39,
+		"passed": true,
+		"verdict": "passed: 0.001% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 1586,
+		"call": "draw",
+		"pass": 48,
+		"label": "",
+		"changed": 182163,
+		"clear": 94221,
+		"max": 109,
+		"passed": false,
+		"verdict": "refused: 8.700% of pixels differ, and at most 0.100% may; a mean of 5.94 levels, and at most 1.00; 214 tiles past their limits, the worst at 800,288 with 87.988% of pixels and a mean of 38.86"
+	},
+	{
+		"line": 1591,
+		"call": "draw",
+		"pass": 49,
+		"label": "",
+		"changed": 182276,
+		"clear": 88351,
+		"max": 109,
+		"passed": false,
+		"verdict": "refused: 8.597% of pixels differ, and at most 0.100% may; a mean of 5.88 levels, and at most 1.00; 214 tiles past their limits, the worst at 800,320 with 89.648% of pixels and a mean of 39.52"
+	},
+	{
+		"line": 1596,
+		"call": "draw",
+		"pass": 50,
+		"label": "",
+		"changed": 91400,
+		"clear": 24327,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 1.850% of pixels differ, and at most 0.100% may; a mean of 1.77 levels, and at most 1.00; 177 tiles past their limits, the worst at 160,288 with 31.836% of pixels and a mean of 16.36"
+	},
+	{
+		"line": 1601,
+		"call": "draw",
+		"pass": 51,
+		"label": "",
+		"changed": 28494,
+		"clear": 9008,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 0.607% of pixels differ, and at most 0.100% may; 80 tiles past their limits, the worst at 608,96 with 36.719% of pixels and a mean of 20.72"
+	},
+	{
+		"line": 1606,
+		"call": "draw",
+		"pass": 52,
+		"label": "",
+		"changed": 17007,
+		"clear": 4646,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 0.269% of pixels differ, and at most 0.100% may; 47 tiles past their limits, the worst at 544,96 with 10.254% of pixels and a mean of 7.80"
+	},
+	{
+		"line": 1611,
+		"call": "draw",
+		"pass": 53,
+		"label": "",
+		"changed": 11498,
+		"clear": 1636,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 25 tiles past their limits, the worst at 576,160 with 3.320% of pixels and a mean of 2.45"
+	},
+	{
+		"line": 1616,
+		"call": "draw",
+		"pass": 54,
+		"label": "",
+		"changed": 3659,
+		"clear": 337,
+		"max": 47,
+		"passed": true,
+		"verdict": "passed: 0.007% of pixels past the threshold, mean 0.034, no tile past its limits"
+	},
+	{
+		"line": 1621,
+		"call": "draw",
+		"pass": 55,
+		"label": "",
+		"changed": 1331,
+		"clear": 66,
+		"max": 43,
+		"passed": true,
+		"verdict": "passed: 0.002% of pixels past the threshold, mean 0.009, no tile past its limits"
+	},
+	{
+		"line": 1658,
+		"call": "draw",
+		"pass": 56,
+		"label": "",
+		"changed": 189730,
+		"clear": 75729,
+		"max": 170,
+		"passed": false,
+		"verdict": "refused: 6.096% of pixels differ, and at most 0.100% may; a mean of 5.57 levels, and at most 1.00; 217 tiles past their limits, the worst at 800,320 with 89.160% of pixels and a mean of 34.78"
+	},
+	{
+		"line": 1663,
+		"call": "draw",
+		"pass": 57,
+		"label": "",
+		"changed": 184218,
+		"clear": 61473,
+		"max": 144,
+		"passed": false,
+		"verdict": "refused: 3.835% of pixels differ, and at most 0.100% may; a mean of 4.63 levels, and at most 1.00; 215 tiles past their limits, the worst at 640,416 with 53.125% of pixels and a mean of 27.89"
+	},
+	{
+		"line": 1668,
+		"call": "draw",
+		"pass": 58,
+		"label": "",
+		"changed": 82881,
+		"clear": 9799,
+		"max": 103,
+		"passed": false,
+		"verdict": "refused: 0.605% of pixels differ, and at most 0.100% may; a mean of 1.11 levels, and at most 1.00; 158 tiles past their limits, the worst at 608,96 with 13.379% of pixels and a mean of 16.86"
+	},
+	{
+		"line": 1673,
+		"call": "draw",
+		"pass": 59,
+		"label": "",
+		"changed": 26760,
+		"clear": 5134,
+		"max": 103,
+		"passed": false,
+		"verdict": "refused: 0.327% of pixels differ, and at most 0.100% may; 67 tiles past their limits, the worst at 608,96 with 14.258% of pixels and a mean of 17.18"
+	},
+	{
+		"line": 1678,
+		"call": "draw",
+		"pass": 60,
+		"label": "",
+		"changed": 16147,
+		"clear": 2677,
+		"max": 100,
+		"passed": false,
+		"verdict": "refused: 0.166% of pixels differ, and at most 0.100% may; 46 tiles past their limits, the worst at 608,96 with 6.641% of pixels and a mean of 10.65"
+	},
+	{
+		"line": 1683,
+		"call": "draw",
+		"pass": 61,
+		"label": "",
+		"changed": 8592,
+		"clear": 1061,
+		"max": 89,
+		"passed": false,
+		"verdict": "refused: 20 tiles past their limits, the worst at 800,224 with 3.125% of pixels and a mean of 2.74"
+	},
+	{
+		"line": 1688,
+		"call": "draw",
+		"pass": 62,
+		"label": "",
+		"changed": 5848,
+		"clear": 364,
+		"max": 58,
+		"passed": false,
+		"verdict": "refused: 3 tiles past their limits, the worst at 800,224 with 1.172% of pixels and a mean of 0.96"
+	},
+	{
+		"line": 1693,
+		"call": "draw",
+		"pass": 63,
+		"label": "",
+		"changed": 1214,
+		"clear": 84,
+		"max": 51,
+		"passed": true,
+		"verdict": "passed: 0.004% of pixels past the threshold, mean 0.011, no tile past its limits"
+	},
+	{
+		"line": 1730,
+		"call": "draw",
+		"pass": 64,
+		"label": "",
+		"changed": 279264,
+		"clear": 6767,
+		"max": 72,
+		"passed": false,
+		"verdict": "refused: 0.438% of pixels differ, and at most 0.100% may; a mean of 2.15 levels, and at most 1.00; 217 tiles past their limits, the worst at 320,512 with 93.862% of pixels and a mean of 37.63"
+	},
+	{
+		"line": 1735,
+		"call": "draw",
+		"pass": 65,
+		"label": "",
+		"changed": 285117,
+		"clear": 10745,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 0.400% of pixels differ, and at most 0.100% may; a mean of 2.43 levels, and at most 1.00; 216 tiles past their limits, the worst at 320,512 with 93.862% of pixels and a mean of 37.63"
+	},
+	{
+		"line": 1740,
+		"call": "draw",
+		"pass": 66,
+		"label": "",
+		"changed": 293317,
+		"clear": 15727,
+		"max": 90,
+		"passed": false,
+		"verdict": "refused: 0.131% of pixels differ, and at most 0.100% may; a mean of 2.93 levels, and at most 1.00; 212 tiles past their limits, the worst at 928,512 with 32.031% of pixels and a mean of 24.33"
+	},
+	{
+		"line": 1745,
+		"call": "draw",
+		"pass": 67,
+		"label": "",
+		"changed": 324955,
+		"clear": 12178,
+		"max": 90,
+		"passed": false,
+		"verdict": "refused: a mean of 2.96 levels, and at most 1.00; 218 tiles past their limits, the worst at 320,96 with 1.660% of pixels and a mean of 7.21"
+	},
+	{
+		"line": 1750,
+		"call": "draw",
+		"pass": 68,
+		"label": "",
+		"changed": 306306,
+		"clear": 11939,
+		"max": 90,
+		"passed": false,
+		"verdict": "refused: a mean of 2.85 levels, and at most 1.00; 213 tiles past their limits, the worst at 320,96 with 1.660% of pixels and a mean of 7.21"
+	},
+	{
+		"line": 1755,
+		"call": "draw",
+		"pass": 69,
+		"label": "",
+		"changed": 162605,
+		"clear": 11166,
+		"max": 90,
+		"passed": false,
+		"verdict": "refused: a mean of 1.94 levels, and at most 1.00; 123 tiles past their limits, the worst at 320,96 with 1.563% of pixels and a mean of 6.26"
+	},
+	{
+		"line": 1760,
+		"call": "draw",
+		"pass": 70,
+		"label": "",
+		"changed": 124498,
+		"clear": 53,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: a mean of 1.08 levels, and at most 1.00; 109 tiles past their limits, the worst at 768,128 with 0.098% of pixels and a mean of 2.84"
+	},
+	{
+		"line": 1765,
+		"call": "draw",
+		"pass": 71,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 1802,
+		"call": "draw",
+		"pass": 72,
+		"label": "",
+		"changed": 5480,
+		"clear": 504,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 672,288 with 17.090% of pixels and a mean of 10.24"
+	},
+	{
+		"line": 1807,
+		"call": "draw",
+		"pass": 73,
+		"label": "",
+		"changed": 5473,
+		"clear": 504,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 672,288 with 17.090% of pixels and a mean of 10.24"
+	},
+	{
+		"line": 1812,
+		"call": "draw",
+		"pass": 74,
+		"label": "",
+		"changed": 5463,
+		"clear": 504,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 672,288 with 17.090% of pixels and a mean of 10.24"
+	},
+	{
+		"line": 1817,
+		"call": "draw",
+		"pass": 75,
+		"label": "",
+		"changed": 5448,
+		"clear": 466,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 672,288 with 9.863% of pixels and a mean of 8.85"
+	},
+	{
+		"line": 1822,
+		"call": "draw",
+		"pass": 76,
+		"label": "",
+		"changed": 5097,
+		"clear": 197,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 672,288 with 1.270% of pixels and a mean of 2.97"
+	},
+	{
+		"line": 1827,
+		"call": "draw",
+		"pass": 77,
+		"label": "",
+		"changed": 4181,
+		"clear": 146,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 672,288 with 1.367% of pixels and a mean of 1.58"
+	},
+	{
+		"line": 1832,
+		"call": "draw",
+		"pass": 78,
+		"label": "",
+		"changed": 8311,
+		"clear": 111,
+		"max": 51,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 672,288 with 0.488% of pixels and a mean of 1.06"
+	},
+	{
+		"line": 1837,
+		"call": "draw",
+		"pass": 79,
+		"label": "",
+		"changed": 2151,
+		"clear": 32,
+		"max": 41,
+		"passed": true,
+		"verdict": "passed: 0.001% of pixels past the threshold, mean 0.008, no tile past its limits"
+	},
+	{
+		"line": 1874,
+		"call": "draw",
+		"pass": 80,
+		"label": "",
+		"changed": 5192,
+		"clear": 549,
+		"max": 66,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 672,288 with 4.102% of pixels and a mean of 6.44"
+	},
+	{
+		"line": 1879,
+		"call": "draw",
+		"pass": 81,
+		"label": "",
+		"changed": 5077,
+		"clear": 548,
+		"max": 66,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 672,288 with 4.102% of pixels and a mean of 6.44"
+	},
+	{
+		"line": 1884,
+		"call": "draw",
+		"pass": 82,
+		"label": "",
+		"changed": 5077,
+		"clear": 548,
+		"max": 66,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 672,288 with 4.102% of pixels and a mean of 6.44"
+	},
+	{
+		"line": 1889,
+		"call": "draw",
+		"pass": 83,
+		"label": "",
+		"changed": 5085,
+		"clear": 547,
+		"max": 66,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 672,288 with 4.980% of pixels and a mean of 6.53"
+	},
+	{
+		"line": 1894,
+		"call": "draw",
+		"pass": 84,
+		"label": "",
+		"changed": 4878,
+		"clear": 235,
+		"max": 74,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 160,192 with 0.488% of pixels and a mean of 1.24"
+	},
+	{
+		"line": 1899,
+		"call": "draw",
+		"pass": 85,
+		"label": "",
+		"changed": 3933,
+		"clear": 123,
+		"max": 53,
+		"passed": true,
+		"verdict": "passed: 0.003% of pixels past the threshold, mean 0.019, no tile past its limits"
+	},
+	{
+		"line": 1904,
+		"call": "draw",
+		"pass": 86,
+		"label": "",
+		"changed": 3393,
+		"clear": 68,
+		"max": 55,
+		"passed": true,
+		"verdict": "passed: 0.002% of pixels past the threshold, mean 0.014, no tile past its limits"
+	},
+	{
+		"line": 1909,
+		"call": "draw",
+		"pass": 87,
+		"label": "",
+		"changed": 2147,
+		"clear": 34,
+		"max": 40,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 1946,
+		"call": "draw",
+		"pass": 88,
+		"label": "",
+		"changed": 5060,
+		"clear": 165,
+		"max": 67,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 160,192 with 0.879% of pixels and a mean of 1.34"
+	},
+	{
+		"line": 1951,
+		"call": "draw",
+		"pass": 89,
+		"label": "",
+		"changed": 4487,
+		"clear": 163,
+		"max": 67,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 160,192 with 0.879% of pixels and a mean of 1.34"
+	},
+	{
+		"line": 1956,
+		"call": "draw",
+		"pass": 90,
+		"label": "",
+		"changed": 4378,
+		"clear": 162,
+		"max": 67,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 160,192 with 0.879% of pixels and a mean of 1.34"
+	},
+	{
+		"line": 1961,
+		"call": "draw",
+		"pass": 91,
+		"label": "",
+		"changed": 4370,
+		"clear": 162,
+		"max": 67,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 160,192 with 0.879% of pixels and a mean of 1.34"
+	},
+	{
+		"line": 1966,
+		"call": "draw",
+		"pass": 92,
+		"label": "",
+		"changed": 4087,
+		"clear": 125,
+		"max": 67,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 160,192 with 0.781% of pixels and a mean of 1.32"
+	},
+	{
+		"line": 1971,
+		"call": "draw",
+		"pass": 93,
+		"label": "",
+		"changed": 3168,
+		"clear": 77,
+		"max": 67,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 160,192 with 0.684% of pixels and a mean of 1.06"
+	},
+	{
+		"line": 1976,
+		"call": "draw",
+		"pass": 94,
+		"label": "",
+		"changed": 2399,
+		"clear": 47,
+		"max": 63,
+		"passed": true,
+		"verdict": "passed: 0.002% of pixels past the threshold, mean 0.010, no tile past its limits"
+	},
+	{
+		"line": 1981,
+		"call": "draw",
+		"pass": 95,
+		"label": "",
+		"changed": 1456,
+		"clear": 26,
+		"max": 56,
+		"passed": true,
+		"verdict": "passed: 0.001% of pixels past the threshold, mean 0.006, no tile past its limits"
+	},
+	{
+		"line": 2018,
+		"call": "draw",
+		"pass": 96,
+		"label": "",
+		"changed": 61,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2023,
+		"call": "draw",
+		"pass": 97,
+		"label": "",
+		"changed": 61,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2028,
+		"call": "draw",
+		"pass": 98,
+		"label": "",
+		"changed": 2436,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 2033,
+		"call": "draw",
+		"pass": 99,
+		"label": "",
+		"changed": 61,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2038,
+		"call": "draw",
+		"pass": 100,
+		"label": "",
+		"changed": 60,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2043,
+		"call": "draw",
+		"pass": 101,
+		"label": "",
+		"changed": 29,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2048,
+		"call": "draw",
+		"pass": 102,
+		"label": "",
+		"changed": 7,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2053,
+		"call": "draw",
+		"pass": 103,
+		"label": "",
+		"changed": 443,
+		"clear": 2,
+		"max": 22,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 2082,
+		"call": "draw",
+		"pass": 104,
+		"label": "",
+		"changed": 71,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2087,
+		"call": "draw",
+		"pass": 105,
+		"label": "",
+		"changed": 71,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2092,
+		"call": "draw",
+		"pass": 106,
+		"label": "",
+		"changed": 71,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2097,
+		"call": "draw",
+		"pass": 107,
+		"label": "",
+		"changed": 109,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2102,
+		"call": "draw",
+		"pass": 108,
+		"label": "",
+		"changed": 88,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2107,
+		"call": "draw",
+		"pass": 109,
+		"label": "",
+		"changed": 807,
+		"clear": 4,
+		"max": 22,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.004, no tile past its limits"
+	},
+	{
+		"line": 2144,
+		"call": "draw",
+		"pass": 110,
+		"label": "",
+		"changed": 176,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 2149,
+		"call": "draw",
+		"pass": 111,
+		"label": "",
+		"changed": 191,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 2154,
+		"call": "draw",
+		"pass": 112,
+		"label": "",
+		"changed": 294,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 2159,
+		"call": "draw",
+		"pass": 113,
+		"label": "",
+		"changed": 162,
+		"clear": 0,
+		"max": 13,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 2164,
+		"call": "draw",
+		"pass": 114,
+		"label": "",
+		"changed": 42,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2169,
+		"call": "draw",
+		"pass": 115,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2174,
+		"call": "draw",
+		"pass": 116,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2179,
+		"call": "draw",
+		"pass": 117,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2208,
+		"call": "draw",
+		"pass": 118,
+		"label": "",
+		"changed": 104,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2213,
+		"call": "draw",
+		"pass": 119,
+		"label": "",
+		"changed": 104,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2218,
+		"call": "draw",
+		"pass": 120,
+		"label": "",
+		"changed": 104,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2223,
+		"call": "draw",
+		"pass": 121,
+		"label": "",
+		"changed": 104,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2228,
+		"call": "draw",
+		"pass": 122,
+		"label": "",
+		"changed": 111,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2233,
+		"call": "draw",
+		"pass": 123,
+		"label": "",
+		"changed": 244,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 2266,
+		"call": "draw",
+		"pass": 124,
+		"label": "",
+		"changed": 37329,
+		"clear": 104,
+		"max": 42,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 608,64 with 0.000% of pixels and a mean of 1.09"
+	},
+	{
+		"line": 2271,
+		"call": "draw",
+		"pass": 125,
+		"label": "",
+		"changed": 242,
+		"clear": 43,
+		"max": 42,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 2276,
+		"call": "draw",
+		"pass": 126,
+		"label": "",
+		"changed": 112,
+		"clear": 42,
+		"max": 42,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 2281,
+		"call": "draw",
+		"pass": 127,
+		"label": "",
+		"changed": 127,
+		"clear": 42,
+		"max": 42,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 2286,
+		"call": "draw",
+		"pass": 128,
+		"label": "",
+		"changed": 169,
+		"clear": 42,
+		"max": 42,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 2291,
+		"call": "draw",
+		"pass": 129,
+		"label": "",
+		"changed": 111,
+		"clear": 29,
+		"max": 35,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 2296,
+		"call": "draw",
+		"pass": 130,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2321,
+		"call": "draw",
+		"pass": 131,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2326,
+		"call": "draw",
+		"pass": 132,
+		"label": "",
+		"changed": 13,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2331,
+		"call": "draw",
+		"pass": 133,
+		"label": "",
+		"changed": 2408,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 2336,
+		"call": "draw",
+		"pass": 134,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2341,
+		"call": "draw",
+		"pass": 135,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2374,
+		"call": "draw",
+		"pass": 136,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2379,
+		"call": "draw",
+		"pass": 137,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2384,
+		"call": "draw",
+		"pass": 138,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 2389,
+		"call": "draw",
+		"pass": 139,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2394,
+		"call": "draw",
+		"pass": 140,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 2399,
+		"call": "draw",
+		"pass": 141,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2404,
+		"call": "draw",
+		"pass": 142,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2425,
+		"call": "draw",
+		"pass": 143,
+		"label": "",
+		"changed": 69,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2430,
+		"call": "draw",
+		"pass": 144,
+		"label": "",
+		"changed": 84,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2435,
+		"call": "draw",
+		"pass": 145,
+		"label": "",
+		"changed": 84,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2440,
+		"call": "draw",
+		"pass": 146,
+		"label": "",
+		"changed": 69,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2461,
+		"call": "draw",
+		"pass": 147,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2466,
+		"call": "draw",
+		"pass": 148,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2471,
+		"call": "draw",
+		"pass": 149,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2476,
+		"call": "draw",
+		"pass": 150,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2513,
+		"call": "draw",
+		"pass": 151,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2518,
+		"call": "draw",
+		"pass": 152,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2523,
+		"call": "draw",
+		"pass": 153,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2528,
+		"call": "draw",
+		"pass": 154,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2533,
+		"call": "draw",
+		"pass": 155,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2538,
+		"call": "draw",
+		"pass": 156,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2543,
+		"call": "draw",
+		"pass": 157,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2548,
+		"call": "draw",
+		"pass": 158,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2669,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2673,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 2,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2677,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 25,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2681,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 23556,
+		"clear": 9,
+		"max": 62,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.026, no tile past its limits"
+	},
+	{
+		"line": 2685,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 149692,
+		"clear": 63,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 42 tiles past their limits, the worst at 736,96 with 0.195% of pixels and a mean of 1.07"
+	},
+	{
+		"line": 2689,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 216157,
+		"clear": 84,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 168 tiles past their limits, the worst at 736,96 with 0.195% of pixels and a mean of 1.65"
+	},
+	{
+		"line": 2693,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 14067,
+		"clear": 4,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.014, no tile past its limits"
+	},
+	{
+		"line": 2697,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 22,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2701,
+		"call": "draw",
+		"pass": 159,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2726,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 8,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2730,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 28,
+		"clear": 0,
+		"max": 8,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2734,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 14,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2738,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 24431,
+		"clear": 6,
+		"max": 55,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.031, no tile past its limits"
+	},
+	{
+		"line": 2742,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 150744,
+		"clear": 95,
+		"max": 56,
+		"passed": false,
+		"verdict": "refused: 64 tiles past their limits, the worst at 288,96 with 0.098% of pixels and a mean of 2.25"
+	},
+	{
+		"line": 2746,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 210610,
+		"clear": 179,
+		"max": 117,
+		"passed": false,
+		"verdict": "refused: 222 tiles past their limits, the worst at 288,64 with 0.293% of pixels and a mean of 1.25"
+	},
+	{
+		"line": 2750,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 20354,
+		"clear": 4,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.021, no tile past its limits"
+	},
+	{
+		"line": 2754,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 33,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2758,
+		"call": "draw",
+		"pass": 160,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2783,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2787,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2791,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 1,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2795,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 20496,
+		"clear": 6,
+		"max": 60,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.023, no tile past its limits"
+	},
+	{
+		"line": 2799,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 174607,
+		"clear": 48,
+		"max": 122,
+		"passed": false,
+		"verdict": "refused: 49 tiles past their limits, the worst at 480,128 with 0.000% of pixels and a mean of 1.91"
+	},
+	{
+		"line": 2803,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 242969,
+		"clear": 73,
+		"max": 122,
+		"passed": false,
+		"verdict": "refused: 180 tiles past their limits, the worst at 608,160 with 0.098% of pixels and a mean of 2.83"
+	},
+	{
+		"line": 2807,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 12634,
+		"clear": 5,
+		"max": 55,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.012, no tile past its limits"
+	},
+	{
+		"line": 2811,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 23,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2815,
+		"call": "draw",
+		"pass": 161,
+		"label": "",
+		"changed": 19,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2840,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2844,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2848,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2852,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 12753,
+		"clear": 8,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.014, no tile past its limits"
+	},
+	{
+		"line": 2856,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 115560,
+		"clear": 68,
+		"max": 49,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 608,416 with 0.000% of pixels and a mean of 1.22"
+	},
+	{
+		"line": 2860,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 170245,
+		"clear": 119,
+		"max": 62,
+		"passed": false,
+		"verdict": "refused: 109 tiles past their limits, the worst at 736,96 with 0.195% of pixels and a mean of 1.16"
+	},
+	{
+		"line": 2864,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 16453,
+		"clear": 4,
+		"max": 36,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.015, no tile past its limits"
+	},
+	{
+		"line": 2868,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 26,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2872,
+		"call": "draw",
+		"pass": 162,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2897,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 2901,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2905,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2909,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 31156,
+		"clear": 9,
+		"max": 36,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.036, no tile past its limits"
+	},
+	{
+		"line": 2913,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 209769,
+		"clear": 80,
+		"max": 124,
+		"passed": false,
+		"verdict": "refused: 117 tiles past their limits, the worst at 576,64 with 0.195% of pixels and a mean of 1.08"
+	},
+	{
+		"line": 2917,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 274684,
+		"clear": 98,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: a mean of 1.44 levels, and at most 1.00; 282 tiles past their limits, the worst at 288,96 with 0.195% of pixels and a mean of 2.76"
+	},
+	{
+		"line": 2921,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 23989,
+		"clear": 13,
+		"max": 55,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.026, no tile past its limits"
+	},
+	{
+		"line": 2925,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 42,
+		"clear": 0,
+		"max": 12,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2929,
+		"call": "draw",
+		"pass": 163,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 2954,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 144,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2958,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 158,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2962,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 181,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2966,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 28026,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.039, no tile past its limits"
+	},
+	{
+		"line": 2970,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 122991,
+		"clear": 271,
+		"max": 114,
+		"passed": false,
+		"verdict": "refused: 75 tiles past their limits, the worst at 672,32 with 0.391% of pixels and a mean of 1.47"
+	},
+	{
+		"line": 2974,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 177141,
+		"clear": 241,
+		"max": 70,
+		"passed": false,
+		"verdict": "refused: 150 tiles past their limits, the worst at 672,32 with 0.293% of pixels and a mean of 1.73"
+	},
+	{
+		"line": 2978,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 15106,
+		"clear": 4,
+		"max": 36,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.015, no tile past its limits"
+	},
+	{
+		"line": 2982,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 37,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 2986,
+		"call": "draw",
+		"pass": 164,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3011,
+		"call": "draw",
+		"pass": 165,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3018,
+		"call": "draw",
+		"pass": 166,
+		"label": "",
+		"changed": 19,
+		"clear": 0,
+		"max": 12,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3025,
+		"call": "draw",
+		"pass": 167,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3032,
+		"call": "draw",
+		"pass": 168,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3039,
+		"call": "draw",
+		"pass": 169,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3046,
+		"call": "draw",
+		"pass": 170,
+		"label": "",
+		"changed": 244,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3053,
+		"call": "draw",
+		"pass": 171,
+		"label": "",
+		"changed": 184,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3060,
+		"call": "draw",
+		"pass": 172,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3067,
+		"call": "draw",
+		"pass": 173,
+		"label": "",
+		"changed": 226,
+		"clear": 0,
+		"max": 12,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3074,
+		"call": "draw",
+		"pass": 174,
+		"label": "",
+		"changed": 184,
+		"clear": 0,
+		"max": 16,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3081,
+		"call": "draw",
+		"pass": 175,
+		"label": "",
+		"changed": 400,
+		"clear": 1,
+		"max": 37,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3088,
+		"call": "draw",
+		"pass": 176,
+		"label": "",
+		"changed": 260472,
+		"clear": 2141,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: a mean of 1.75 levels, and at most 1.00; 254 tiles past their limits, the worst at 288,96 with 0.684% of pixels and a mean of 7.23"
+	},
+	{
+		"line": 3095,
+		"call": "draw",
+		"pass": 177,
+		"label": "",
+		"changed": 322105,
+		"clear": 30937,
+		"max": 98,
+		"passed": false,
+		"verdict": "refused: 0.114% of pixels differ, and at most 0.100% may; a mean of 6.01 levels, and at most 1.00; 332 tiles past their limits, the worst at 448,352 with 5.957% of pixels and a mean of 16.79"
+	},
+	{
+		"line": 3443,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3445,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2536,
+		"clear": 5,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3447,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3449,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3451,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3453,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3455,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3457,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3459,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3461,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 6,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3463,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3465,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3467,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3469,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3471,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3473,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3475,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3477,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3479,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3481,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3483,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3485,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3487,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3492,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 3,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3494,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3496,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 284,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3498,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 40,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3500,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2403,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3502,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3504,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2400,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3506,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3508,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3510,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3512,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3514,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3516,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3518,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3520,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3522,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 54,
+		"clear": 0,
+		"max": 6,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3524,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3526,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3528,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3530,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3532,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3534,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3536,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3538,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 10,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3544,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3546,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3548,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3550,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3552,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3554,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3557,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3559,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3561,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3564,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3566,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 5,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3568,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3574,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3576,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3578,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3580,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3582,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3584,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3586,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3588,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3590,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3593,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3595,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3597,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 16,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3600,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3602,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3604,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3606,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3608,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3610,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3616,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3618,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3620,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3622,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3624,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3626,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3628,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3630,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3632,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3634,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3636,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2428,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3638,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 53,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3640,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3642,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3644,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3646,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3648,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3650,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3652,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3654,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3656,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3662,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 122,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3664,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 290,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3666,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 27,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3668,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3670,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3672,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 3,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3676,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3678,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3680,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 4956,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 3683,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3685,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3687,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 110,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3693,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3695,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3697,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 2,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3699,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3701,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3703,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3705,
+		"call": "drawIndexedIndirect",
+		"pass": 178,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3713,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3715,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 60539,
+		"clear": 13445,
+		"max": 47,
+		"passed": false,
+		"verdict": "refused: 0.369% of pixels differ, and at most 0.100% may; a mean of 1.08 levels, and at most 1.00; 89 tiles past their limits, the worst at 512,384 with 33.008% of pixels and a mean of 23.62"
+	},
+	{
+		"line": 3717,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 7232,
+		"clear": 220,
+		"max": 33,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 128,160 with 0.195% of pixels and a mean of 1.30"
+	},
+	{
+		"line": 3719,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3721,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1340,
+		"clear": 42,
+		"max": 35,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 704,128 with 0.000% of pixels and a mean of 1.75"
+	},
+	{
+		"line": 3723,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1254,
+		"clear": 91,
+		"max": 41,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 704,128 with 0.098% of pixels and a mean of 2.89"
+	},
+	{
+		"line": 3725,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1007,
+		"clear": 1,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.004, no tile past its limits"
+	},
+	{
+		"line": 3727,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1107,
+		"clear": 4,
+		"max": 25,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3729,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1084,
+		"clear": 2,
+		"max": 45,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 3731,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 820,
+		"clear": 1,
+		"max": 17,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 3733,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3735,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3737,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 324,
+		"clear": 1,
+		"max": 21,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3739,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3741,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3743,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3745,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3747,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 116,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3749,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3751,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3753,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 11,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3755,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 22,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3757,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3762,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3764,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 84,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3766,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 7,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3768,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 7,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3770,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3772,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 37241,
+		"clear": 62,
+		"max": 35,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 608,64 with 0.000% of pixels and a mean of 1.09"
+	},
+	{
+		"line": 3774,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3776,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2407,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3778,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3780,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 47,
+		"clear": 10,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 3782,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3784,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1916,
+		"clear": 361,
+		"max": 88,
+		"passed": false,
+		"verdict": "refused: 3 tiles past their limits, the worst at 672,32 with 7.031% of pixels and a mean of 6.52"
+	},
+	{
+		"line": 3786,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 5,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3788,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 4519,
+		"clear": 1290,
+		"max": 51,
+		"passed": false,
+		"verdict": "refused: 13 tiles past their limits, the worst at 352,288 with 10.254% of pixels and a mean of 6.51"
+	},
+	{
+		"line": 3790,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1929,
+		"clear": 660,
+		"max": 71,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 640,160 with 19.434% of pixels and a mean of 10.56"
+	},
+	{
+		"line": 3792,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3794,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3796,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 439,
+		"clear": 3,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 3798,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3800,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1112,
+		"clear": 33,
+		"max": 27,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 544,224 with 0.000% of pixels and a mean of 1.16"
+	},
+	{
+		"line": 3802,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3804,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1557,
+		"clear": 52,
+		"max": 40,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 224,160 with 0.098% of pixels and a mean of 1.12"
+	},
+	{
+		"line": 3806,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3808,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 3160,
+		"clear": 83,
+		"max": 47,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 576,256 with 0.781% of pixels and a mean of 1.80"
+	},
+	{
+		"line": 3814,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3816,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3818,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3820,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 645,
+		"clear": 11,
+		"max": 24,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 832,192 with 0.000% of pixels and a mean of 1.10"
+	},
+	{
+		"line": 3822,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3824,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1402,
+		"clear": 60,
+		"max": 45,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 320,128 with 1.367% of pixels and a mean of 2.42"
+	},
+	{
+		"line": 3827,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3829,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3831,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 800,
+		"clear": 6,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3834,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3836,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3838,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 17322,
+		"clear": 570,
+		"max": 119,
+		"passed": false,
+		"verdict": "refused: 19 tiles past their limits, the worst at 256,128 with 0.586% of pixels and a mean of 1.69"
+	},
+	{
+		"line": 3844,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3846,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3848,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3850,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3852,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 1001,
+		"clear": 1,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.004, no tile past its limits"
+	},
+	{
+		"line": 3854,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3856,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2195,
+		"clear": 62,
+		"max": 46,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 832,160 with 0.000% of pixels and a mean of 1.13"
+	},
+	{
+		"line": 3858,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3860,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2752,
+		"clear": 86,
+		"max": 50,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 352,128 with 0.195% of pixels and a mean of 1.73"
+	},
+	{
+		"line": 3863,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3865,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3867,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 5712,
+		"clear": 73,
+		"max": 33,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 224,256 with 0.000% of pixels and a mean of 1.78"
+	},
+	{
+		"line": 3870,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3872,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 4956,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 3874,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3876,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 3329,
+		"clear": 83,
+		"max": 42,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 640,128 with 0.195% of pixels and a mean of 1.55"
+	},
+	{
+		"line": 3878,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3880,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 8127,
+		"clear": 304,
+		"max": 42,
+		"passed": false,
+		"verdict": "refused: 12 tiles past their limits, the worst at 256,256 with 0.977% of pixels and a mean of 3.46"
+	},
+	{
+		"line": 3886,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 113,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3888,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 53,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3890,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3892,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3894,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3896,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3898,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3900,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3902,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 5187,
+		"clear": 966,
+		"max": 52,
+		"passed": false,
+		"verdict": "refused: 11 tiles past their limits, the worst at 640,192 with 7.324% of pixels and a mean of 9.59"
+	},
+	{
+		"line": 3904,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 25,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3906,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3908,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3910,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3912,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3914,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2305,
+		"clear": 141,
+		"max": 73,
+		"passed": false,
+		"verdict": "refused: 3 tiles past their limits, the worst at 480,32 with 0.684% of pixels and a mean of 2.60"
+	},
+	{
+		"line": 3916,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 29,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3918,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 18,
+		"clear": 0,
+		"max": 15,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3920,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 14,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3922,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3924,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 21,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3926,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 4670,
+		"clear": 325,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 288,96 with 0.586% of pixels and a mean of 4.36"
+	},
+	{
+		"line": 3932,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3934,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3936,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3938,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 4567,
+		"clear": 318,
+		"max": 46,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 352,288 with 2.930% of pixels and a mean of 4.30"
+	},
+	{
+		"line": 3940,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3942,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 21940,
+		"clear": 669,
+		"max": 48,
+		"passed": false,
+		"verdict": "refused: 38 tiles past their limits, the worst at 352,160 with 1.660% of pixels and a mean of 2.93"
+	},
+	{
+		"line": 3946,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3948,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3950,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 9661,
+		"clear": 1170,
+		"max": 60,
+		"passed": false,
+		"verdict": "refused: 26 tiles past their limits, the worst at 256,224 with 2.344% of pixels and a mean of 2.47"
+	},
+	{
+		"line": 3953,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3955,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3957,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 3401,
+		"clear": 529,
+		"max": 61,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 352,192 with 3.809% of pixels and a mean of 3.24"
+	},
+	{
+		"line": 3963,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3965,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3967,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 4956,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 3969,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3971,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 9,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3973,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3975,
+		"call": "drawIndexedIndirect",
+		"pass": 179,
+		"label": "",
+		"changed": 33428,
+		"clear": 5268,
+		"max": 107,
+		"passed": false,
+		"verdict": "refused: 0.116% of pixels differ, and at most 0.100% may; 51 tiles past their limits, the worst at 448,128 with 8.008% of pixels and a mean of 9.26"
+	},
+	{
+		"line": 3984,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 3986,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 3988,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3990,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3992,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 3994,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4000,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 207,
+		"clear": 2,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4002,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4004,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4007,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4009,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4011,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 224,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4014,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4016,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4018,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 251,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4021,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4023,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 544,
+		"clear": 0,
+		"max": 6,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4025,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4028,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4030,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4032,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 234,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4035,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4037,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4039,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4041,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4043,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 365,
+		"clear": 8,
+		"max": 20,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 320,192 with 0.000% of pixels and a mean of 1.37"
+	},
+	{
+		"line": 4045,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1067,
+		"clear": 1,
+		"max": 24,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 4048,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4050,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4052,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4054,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4056,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 91,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4058,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1660,
+		"clear": 14,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.006, no tile past its limits"
+	},
+	{
+		"line": 4061,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 54,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4063,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2403,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4065,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 4458,
+		"clear": 7,
+		"max": 31,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 416,224 with 0.000% of pixels and a mean of 1.28"
+	},
+	{
+		"line": 4071,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 76,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4073,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 21,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4075,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 18,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4077,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4079,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 5637,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.022, no tile past its limits"
+	},
+	{
+		"line": 4081,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 556,
+		"clear": 0,
+		"max": 8,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 4083,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 341,
+		"clear": 2,
+		"max": 23,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4085,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 38,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4091,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4093,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4095,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 84,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4098,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 22,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4100,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4102,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4105,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4107,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4109,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 7,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4112,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4114,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 10,
+		"clear": 0,
+		"max": 8,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4116,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4119,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4121,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 142,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4123,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4126,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4128,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4130,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4132,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4134,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4136,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4139,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4141,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4143,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4145,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4147,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4149,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4152,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4154,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4156,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4162,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4164,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 136,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4166,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1421,
+		"clear": 0,
+		"max": 10,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 4168,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4170,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4172,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4174,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4178,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 197,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4180,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4182,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4184,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4186,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4188,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4190,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4192,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4198,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4200,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4202,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4204,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4206,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 22,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4208,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 708,
+		"clear": 12,
+		"max": 31,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 320,192 with 0.000% of pixels and a mean of 1.40"
+	},
+	{
+		"line": 4211,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4213,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4215,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 594,
+		"clear": 0,
+		"max": 15,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4218,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4220,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 63,
+		"clear": 0,
+		"max": 10,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4222,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2814,
+		"clear": 5,
+		"max": 25,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.006, no tile past its limits"
+	},
+	{
+		"line": 4228,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4230,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4232,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 13,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4234,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 43,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4236,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 390,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4238,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4240,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4242,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4244,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1095,
+		"clear": 1,
+		"max": 43,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 288,192 with 0.000% of pixels and a mean of 1.15"
+	},
+	{
+		"line": 4247,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 36,
+		"clear": 0,
+		"max": 7,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4249,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4251,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 40,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4254,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4256,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4258,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4260,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 128,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4262,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 7,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4264,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1122,
+		"clear": 0,
+		"max": 12,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 4270,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4272,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4274,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4276,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4278,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4280,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4282,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4284,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4286,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1074,
+		"clear": 0,
+		"max": 6,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 4288,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2442,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4290,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4292,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4294,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4296,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4298,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4300,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4302,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4304,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4306,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4308,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 9,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4310,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 238,
+		"clear": 0,
+		"max": 15,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4316,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4318,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4320,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4322,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4324,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4326,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4329,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4331,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4333,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4336,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4338,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4340,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4346,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4348,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4350,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4352,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4354,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4356,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4358,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4360,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4362,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4365,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4367,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4369,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4372,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 1,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4374,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4376,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4378,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4380,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4382,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4385,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4387,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4389,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4391,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 376,
+		"clear": 0,
+		"max": 13,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4393,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4395,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 729,
+		"clear": 2,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 4399,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4401,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4403,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 83,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4406,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4408,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4410,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 576,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 4416,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2429,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4418,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4420,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4422,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2400,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4424,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2402,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4426,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4428,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 2461,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4434,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 207,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4436,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4438,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4440,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4442,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 29,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4444,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4448,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 37249,
+		"clear": 62,
+		"max": 35,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 608,64 with 0.000% of pixels and a mean of 1.09"
+	},
+	{
+		"line": 4450,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4452,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4455,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 3,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4457,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4459,
+		"call": "drawIndexedIndirect",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4463,
+		"call": "draw",
+		"pass": 180,
+		"label": "",
+		"changed": 8322,
+		"clear": 11,
+		"max": 29,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 288,192 with 0.000% of pixels and a mean of 2.15"
+	},
+	{
+		"line": 4469,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 8824,
+		"clear": 541,
+		"max": 34,
+		"passed": false,
+		"verdict": "refused: 11 tiles past their limits, the worst at 288,192 with 1.953% of pixels and a mean of 7.15"
+	},
+	{
+		"line": 4471,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4477,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4480,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4483,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4486,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4489,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 2,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4492,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4495,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 4956,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 4498,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4501,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 189,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4504,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 130,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4507,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4510,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4513,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 23,
+		"clear": 0,
+		"max": 10,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4516,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4519,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 54,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4523,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4526,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4529,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 24,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4532,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4535,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 72,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4538,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4541,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 67,
+		"clear": 1,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4545,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 20,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4549,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4552,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4555,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 2402,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4558,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4561,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4564,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4566,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4568,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4570,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4572,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4574,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 37245,
+		"clear": 62,
+		"max": 35,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 608,64 with 0.000% of pixels and a mean of 1.09"
+	},
+	{
+		"line": 4576,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4578,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 16,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4580,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4582,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 134,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4584,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 60,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4586,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 4,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4588,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4590,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4592,
+		"call": "drawIndexed",
+		"pass": 180,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4601,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2596,
+		"clear": 13,
+		"max": 40,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 4603,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2620,
+		"clear": 4,
+		"max": 30,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.006, no tile past its limits"
+	},
+	{
+		"line": 4605,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2459,
+		"clear": 14,
+		"max": 65,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.006, no tile past its limits"
+	},
+	{
+		"line": 4607,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2893,
+		"clear": 30,
+		"max": 44,
+		"passed": true,
+		"verdict": "passed: 0.001% of pixels past the threshold, mean 0.009, no tile past its limits"
+	},
+	{
+		"line": 4609,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2636,
+		"clear": 17,
+		"max": 34,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 4611,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2820,
+		"clear": 23,
+		"max": 85,
+		"passed": true,
+		"verdict": "passed: 0.001% of pixels past the threshold, mean 0.008, no tile past its limits"
+	},
+	{
+		"line": 4617,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4619,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4621,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1065,
+		"clear": 792,
+		"max": 162,
+		"passed": false,
+		"verdict": "refused: 0.117% of pixels differ, and at most 0.100% may; 7 tiles past their limits, the worst at 608,64 with 15.723% of pixels and a mean of 8.57"
+	},
+	{
+		"line": 4624,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4626,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4628,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 9144,
+		"clear": 3674,
+		"max": 194,
+		"passed": false,
+		"verdict": "refused: 0.589% of pixels differ, and at most 0.100% may; 7 tiles past their limits, the worst at 640,32 with 75.195% of pixels and a mean of 68.67"
+	},
+	{
+		"line": 4631,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2966,
+		"clear": 8,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 4633,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4635,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4118,
+		"clear": 2499,
+		"max": 84,
+		"passed": false,
+		"verdict": "refused: 0.174% of pixels differ, and at most 0.100% may; 11 tiles past their limits, the worst at 320,288 with 16.406% of pixels and a mean of 9.69"
+	},
+	{
+		"line": 4638,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4640,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2284,
+		"clear": 1907,
+		"max": 115,
+		"passed": false,
+		"verdict": "refused: 0.239% of pixels differ, and at most 0.100% may; 5 tiles past their limits, the worst at 576,128 with 46.387% of pixels and a mean of 33.71"
+	},
+	{
+		"line": 4642,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4645,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4647,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 22,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4649,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 224,
+		"clear": 120,
+		"max": 93,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+	},
+	{
+		"line": 4652,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4654,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4656,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 7,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4658,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4660,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4410,
+		"clear": 1377,
+		"max": 193,
+		"passed": false,
+		"verdict": "refused: 0.157% of pixels differ, and at most 0.100% may; 9 tiles past their limits, the worst at 352,160 with 17.383% of pixels and a mean of 9.83"
+	},
+	{
+		"line": 4662,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1271,
+		"clear": 756,
+		"max": 91,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 512,224 with 15.137% of pixels and a mean of 11.15"
+	},
+	{
+		"line": 4665,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4667,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4669,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4671,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4673,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1494,
+		"clear": 778,
+		"max": 176,
+		"passed": false,
+		"verdict": "refused: 8 tiles past their limits, the worst at 512,192 with 12.109% of pixels and a mean of 10.94"
+	},
+	{
+		"line": 4675,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2245,
+		"clear": 1172,
+		"max": 142,
+		"passed": false,
+		"verdict": "refused: 0.115% of pixels differ, and at most 0.100% may; 11 tiles past their limits, the worst at 448,224 with 10.352% of pixels and a mean of 7.04"
+	},
+	{
+		"line": 4678,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 95,
+		"clear": 0,
+		"max": 12,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4680,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4682,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 11781,
+		"clear": 4142,
+		"max": 154,
+		"passed": false,
+		"verdict": "refused: 0.369% of pixels differ, and at most 0.100% may; 29 tiles past their limits, the worst at 416,192 with 16.992% of pixels and a mean of 9.59"
+	},
+	{
+		"line": 4688,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 9093,
+		"clear": 3185,
+		"max": 185,
+		"passed": false,
+		"verdict": "refused: 0.222% of pixels differ, and at most 0.100% may; 35 tiles past their limits, the worst at 224,288 with 13.672% of pixels and a mean of 9.17"
+	},
+	{
+		"line": 4690,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 592,
+		"clear": 209,
+		"max": 59,
+		"passed": false,
+		"verdict": "refused: 3 tiles past their limits, the worst at 672,96 with 4.395% of pixels and a mean of 2.89"
+	},
+	{
+		"line": 4692,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1807,
+		"clear": 582,
+		"max": 59,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 672,128 with 2.441% of pixels and a mean of 3.00"
+	},
+	{
+		"line": 4694,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1805,
+		"clear": 647,
+		"max": 76,
+		"passed": false,
+		"verdict": "refused: 6 tiles past their limits, the worst at 672,128 with 3.906% of pixels and a mean of 4.25"
+	},
+	{
+		"line": 4696,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2877,
+		"clear": 1574,
+		"max": 83,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 608,96 with 16.699% of pixels and a mean of 15.07"
+	},
+	{
+		"line": 4698,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3903,
+		"clear": 839,
+		"max": 98,
+		"passed": false,
+		"verdict": "refused: 10 tiles past their limits, the worst at 544,192 with 12.891% of pixels and a mean of 8.20"
+	},
+	{
+		"line": 4700,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4460,
+		"clear": 537,
+		"max": 116,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 672,288 with 8.496% of pixels and a mean of 6.25"
+	},
+	{
+		"line": 4702,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4047,
+		"clear": 330,
+		"max": 115,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 672,288 with 7.227% of pixels and a mean of 4.33"
+	},
+	{
+		"line": 4708,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4710,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4712,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4715,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4956,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 4717,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 23235,
+		"clear": 33,
+		"max": 33,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.052, no tile past its limits"
+	},
+	{
+		"line": 4719,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4722,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4724,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4726,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4729,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4731,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4733,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4736,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4738,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4740,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4743,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4745,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4747,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 14,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4749,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4751,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4753,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4756,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4758,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4760,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4762,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4764,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4766,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4769,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4771,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4773,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4779,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4781,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4783,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 72649,
+		"clear": 51140,
+		"max": 196,
+		"passed": false,
+		"verdict": "refused: 7.638% of pixels differ, and at most 0.100% may; a mean of 8.08 levels, and at most 1.00; 139 tiles past their limits, the worst at 608,224 with 86.035% of pixels and a mean of 116.93"
+	},
+	{
+		"line": 4785,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4787,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4789,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4791,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4795,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 190291,
+		"clear": 165101,
+		"max": 201,
+		"passed": false,
+		"verdict": "refused: 30.877% of pixels differ, and at most 0.100% may; a mean of 40.64 levels, and at most 1.00; 210 tiles past their limits, the worst at 416,416 with 100.000% of pixels and a mean of 169.14"
+	},
+	{
+		"line": 4797,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 35,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4799,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4801,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4803,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4805,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4807,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 46,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4809,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 189,
+		"clear": 2,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4815,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4817,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4819,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4821,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1103,
+		"clear": 578,
+		"max": 186,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 480,64 with 21.387% of pixels and a mean of 20.96"
+	},
+	{
+		"line": 4823,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4825,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2225,
+		"clear": 982,
+		"max": 181,
+		"passed": false,
+		"verdict": "refused: 0.125% of pixels differ, and at most 0.100% may; 8 tiles past their limits, the worst at 736,96 with 21.875% of pixels and a mean of 20.21"
+	},
+	{
+		"line": 4828,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4830,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4832,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1088,
+		"clear": 327,
+		"max": 89,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 288,256 with 9.180% of pixels and a mean of 6.01"
+	},
+	{
+		"line": 4835,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4837,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4839,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 18322,
+		"clear": 5406,
+		"max": 176,
+		"passed": false,
+		"verdict": "refused: 0.514% of pixels differ, and at most 0.100% may; 54 tiles past their limits, the worst at 704,64 with 36.426% of pixels and a mean of 34.24"
+	},
+	{
+		"line": 4845,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4847,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4849,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4851,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 212,
+		"clear": 2,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4853,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 720,
+		"clear": 86,
+		"max": 58,
+		"passed": true,
+		"verdict": "passed: 0.003% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 4855,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4857,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1498,
+		"clear": 801,
+		"max": 186,
+		"passed": false,
+		"verdict": "refused: 0.115% of pixels differ, and at most 0.100% may; 8 tiles past their limits, the worst at 480,32 with 18.262% of pixels and a mean of 20.40"
+	},
+	{
+		"line": 4859,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4861,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 1897,
+		"clear": 857,
+		"max": 188,
+		"passed": false,
+		"verdict": "refused: 0.106% of pixels differ, and at most 0.100% may; 11 tiles past their limits, the worst at 288,64 with 8.984% of pixels and a mean of 8.92"
+	},
+	{
+		"line": 4864,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4866,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4868,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 5851,
+		"clear": 389,
+		"max": 50,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 192,256 with 0.781% of pixels and a mean of 2.13"
+	},
+	{
+		"line": 4871,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 6,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4873,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4875,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 30,
+		"clear": 0,
+		"max": 6,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4877,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3327,
+		"clear": 485,
+		"max": 116,
+		"passed": false,
+		"verdict": "refused: 9 tiles past their limits, the worst at 672,160 with 1.563% of pixels and a mean of 2.55"
+	},
+	{
+		"line": 4879,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4881,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4868,
+		"clear": 2612,
+		"max": 134,
+		"passed": false,
+		"verdict": "refused: 0.184% of pixels differ, and at most 0.100% may; 20 tiles past their limits, the worst at 256,288 with 12.793% of pixels and a mean of 14.46"
+	},
+	{
+		"line": 4887,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4889,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4891,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4893,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4895,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4897,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4899,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4901,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4903,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3727,
+		"clear": 2569,
+		"max": 110,
+		"passed": false,
+		"verdict": "refused: 0.302% of pixels differ, and at most 0.100% may; 12 tiles past their limits, the worst at 288,224 with 47.852% of pixels and a mean of 29.97"
+	},
+	{
+		"line": 4905,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 191,
+		"clear": 0,
+		"max": 16,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 4907,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4909,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 8,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4911,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4913,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4915,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2555,
+		"clear": 1634,
+		"max": 170,
+		"passed": false,
+		"verdict": "refused: 0.232% of pixels differ, and at most 0.100% may; 9 tiles past their limits, the worst at 480,64 with 40.625% of pixels and a mean of 37.50"
+	},
+	{
+		"line": 4917,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 23124,
+		"clear": 32,
+		"max": 33,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.051, no tile past its limits"
+	},
+	{
+		"line": 4919,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4921,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 12,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4923,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4925,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4927,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3909,
+		"clear": 2564,
+		"max": 190,
+		"passed": false,
+		"verdict": "refused: 0.359% of pixels differ, and at most 0.100% may; 15 tiles past their limits, the worst at 288,96 with 32.813% of pixels and a mean of 24.21"
+	},
+	{
+		"line": 4933,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4935,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4937,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4939,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 14,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4941,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4943,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4946,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4948,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4950,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4953,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4955,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4957,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4963,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 35,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4965,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4967,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2428,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 4969,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 56,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4971,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4973,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4975,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4977,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4979,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4982,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 115,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 4984,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4986,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4989,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4991,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4993,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4995,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4997,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 4999,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5002,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5004,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5006,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 770,
+		"clear": 202,
+		"max": 48,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 384,288 with 3.027% of pixels and a mean of 2.67"
+	},
+	{
+		"line": 5008,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 3724,
+		"clear": 1509,
+		"max": 72,
+		"passed": false,
+		"verdict": "refused: 16 tiles past their limits, the worst at 672,224 with 9.375% of pixels and a mean of 6.08"
+	},
+	{
+		"line": 5010,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5012,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 19686,
+		"clear": 10830,
+		"max": 108,
+		"passed": false,
+		"verdict": "refused: 0.887% of pixels differ, and at most 0.100% may; 79 tiles past their limits, the worst at 480,288 with 23.926% of pixels and a mean of 18.84"
+	},
+	{
+		"line": 5016,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5018,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5020,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 7960,
+		"clear": 4419,
+		"max": 167,
+		"passed": false,
+		"verdict": "refused: 0.503% of pixels differ, and at most 0.100% may; 46 tiles past their limits, the worst at 768,224 with 19.141% of pixels and a mean of 13.18"
+	},
+	{
+		"line": 5023,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5025,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5027,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2063,
+		"clear": 894,
+		"max": 92,
+		"passed": false,
+		"verdict": "refused: 11 tiles past their limits, the worst at 608,288 with 9.277% of pixels and a mean of 7.79"
+	},
+	{
+		"line": 5033,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 4956,
+		"clear": 18,
+		"max": 38,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 5035,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5037,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 2399,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.005, no tile past its limits"
+	},
+	{
+		"line": 5039,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5041,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5043,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 17,
+		"clear": 0,
+		"max": 15,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5045,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 34182,
+		"clear": 26770,
+		"max": 195,
+		"passed": false,
+		"verdict": "refused: 3.593% of pixels differ, and at most 0.100% may; a mean of 2.70 levels, and at most 1.00; 74 tiles past their limits, the worst at 352,224 with 73.828% of pixels and a mean of 49.43"
+	},
+	{
+		"line": 5051,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5053,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5055,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5057,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 17,
+		"clear": 0,
+		"max": 15,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5059,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 225,
+		"clear": 2,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5061,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 45,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5065,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 10,
+		"clear": 0,
+		"max": 8,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5067,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5069,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5072,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5074,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5076,
+		"call": "drawIndexedIndirect",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5080,
+		"call": "draw",
+		"pass": 181,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5085,
+		"call": "draw",
+		"pass": 182,
+		"label": "",
+		"changed": 10204,
+		"clear": 6052,
+		"max": 105,
+		"passed": false,
+		"verdict": "refused: 0.913% of pixels differ, and at most 0.100% may; 26 tiles past their limits, the worst at 576,256 with 73.633% of pixels and a mean of 52.25"
+	},
+	{
+		"line": 5128,
+		"call": "draw",
+		"pass": 183,
+		"label": "",
+		"changed": 9752,
+		"clear": 149,
+		"max": 42,
+		"passed": false,
+		"verdict": "refused: 21 tiles past their limits, the worst at 672,288 with 0.098% of pixels and a mean of 2.44"
+	},
+	{
+		"line": 5133,
+		"call": "draw",
+		"pass": 184,
+		"label": "",
+		"changed": 2164,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.008, no tile past its limits"
+	},
+	{
+		"line": 5138,
+		"call": "draw",
+		"pass": 185,
+		"label": "",
+		"changed": 333,
+		"clear": 0,
+		"max": 4,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5143,
+		"call": "draw",
+		"pass": 186,
+		"label": "",
+		"changed": 100,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5148,
+		"call": "draw",
+		"pass": 187,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5153,
+		"call": "draw",
+		"pass": 188,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5158,
+		"call": "draw",
+		"pass": 189,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5163,
+		"call": "draw",
+		"pass": 190,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5168,
+		"call": "draw",
+		"pass": 191,
+		"label": "",
+		"changed": 194,
+		"clear": 2,
+		"max": 31,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5173,
+		"call": "draw",
+		"pass": 192,
+		"label": "",
+		"changed": 334953,
+		"clear": 306892,
+		"max": 206,
+		"passed": false,
+		"verdict": "refused: 57.777% of pixels differ, and at most 0.100% may; a mean of 78.59 levels, and at most 1.00; 364 tiles past their limits, the worst at 352,128 with 100.000% of pixels and a mean of 173.01"
+	},
+	{
+		"line": 5181,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5183,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5188,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 288320,
+		"clear": 110647,
+		"max": 183,
+		"passed": false,
+		"verdict": "refused: 15.396% of pixels differ, and at most 0.100% may; a mean of 16.59 levels, and at most 1.00; 300 tiles past their limits, the worst at 832,512 with 100.000% of pixels and a mean of 155.55"
+	},
+	{
+		"line": 5194,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 130,
+		"clear": 13,
+		"max": 55,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5197,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 489,
+		"clear": 175,
+		"max": 158,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 384,96 with 7.910% of pixels and a mean of 7.60"
+	},
+	{
+		"line": 5200,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 45,
+		"clear": 1,
+		"max": 30,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5203,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 718,
+		"clear": 324,
+		"max": 184,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 512,96 with 8.789% of pixels and a mean of 10.44"
+	},
+	{
+		"line": 5206,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 156,
+		"clear": 21,
+		"max": 78,
+		"passed": true,
+		"verdict": "passed: 0.002% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5209,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 503,
+		"clear": 187,
+		"max": 156,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 352,96 with 8.203% of pixels and a mean of 8.76"
+	},
+	{
+		"line": 5212,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 142,
+		"clear": 10,
+		"max": 32,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5215,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 440,
+		"clear": 113,
+		"max": 116,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 288,96 with 3.320% of pixels and a mean of 3.47"
+	},
+	{
+		"line": 5218,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 436,
+		"clear": 29,
+		"max": 39,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.004, no tile past its limits"
+	},
+	{
+		"line": 5221,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 488,
+		"clear": 238,
+		"max": 156,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 256,96 with 12.402% of pixels and a mean of 12.93"
+	},
+	{
+		"line": 5224,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 1138,
+		"clear": 77,
+		"max": 36,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 416,128 with 0.293% of pixels and a mean of 1.29"
+	},
+	{
+		"line": 5227,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 1077,
+		"clear": 573,
+		"max": 172,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 704,96 with 12.793% of pixels and a mean of 13.38"
+	},
+	{
+		"line": 5230,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 159,
+		"clear": 5,
+		"max": 33,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5232,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 220,
+		"clear": 9,
+		"max": 32,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5235,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 153,
+		"clear": 7,
+		"max": 28,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5238,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 88,
+		"clear": 1,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5240,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 113,
+		"clear": 10,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5243,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 2696,
+		"clear": 22,
+		"max": 27,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 416,128 with 0.000% of pixels and a mean of 1.04"
+	},
+	{
+		"line": 5247,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 1198,
+		"clear": 694,
+		"max": 171,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 160,128 with 27.734% of pixels and a mean of 33.20"
+	},
+	{
+		"line": 5250,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 123,
+		"clear": 6,
+		"max": 30,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5253,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 246,
+		"clear": 18,
+		"max": 36,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 5256,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 278,
+		"clear": 19,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 5259,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 248,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5262,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 246,
+		"clear": 14,
+		"max": 44,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 96,160 with 0.293% of pixels and a mean of 1.12"
+	},
+	{
+		"line": 5264,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 98,
+		"clear": 3,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5267,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 232,
+		"clear": 7,
+		"max": 29,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5270,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 194,
+		"clear": 8,
+		"max": 26,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5273,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 284,
+		"clear": 3,
+		"max": 22,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 128,160 with 0.000% of pixels and a mean of 1.17"
+	},
+	{
+		"line": 5276,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 151,
+		"clear": 6,
+		"max": 22,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5282,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 2701,
+		"clear": 376,
+		"max": 130,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 128,256 with 6.641% of pixels and a mean of 5.83"
+	},
+	{
+		"line": 5284,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 7936,
+		"clear": 698,
+		"max": 142,
+		"passed": false,
+		"verdict": "refused: 7 tiles past their limits, the worst at 128,256 with 11.523% of pixels and a mean of 9.02"
+	},
+	{
+		"line": 5290,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 338,
+		"clear": 10,
+		"max": 34,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 192,160 with 0.000% of pixels and a mean of 1.20"
+	},
+	{
+		"line": 5293,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 260,
+		"clear": 5,
+		"max": 41,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5295,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 524,
+		"clear": 16,
+		"max": 36,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 448,160 with 0.000% of pixels and a mean of 1.04"
+	},
+	{
+		"line": 5297,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 161,
+		"clear": 11,
+		"max": 33,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5300,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 787,
+		"clear": 381,
+		"max": 164,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 800,160 with 8.398% of pixels and a mean of 8.03"
+	},
+	{
+		"line": 5303,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 528,
+		"clear": 37,
+		"max": 39,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 288,160 with 0.098% of pixels and a mean of 1.86"
+	},
+	{
+		"line": 5309,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 71,
+		"clear": 1,
+		"max": 18,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5314,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 53,
+		"clear": 1,
+		"max": 17,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5320,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 61,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5325,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 723,
+		"clear": 188,
+		"max": 57,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 768,160 with 3.809% of pixels and a mean of 6.45"
+	},
+	{
+		"line": 5331,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5337,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5343,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 1,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5348,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 258,
+		"clear": 13,
+		"max": 27,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 672,160 with 0.000% of pixels and a mean of 1.27"
+	},
+	{
+		"line": 5351,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 1873,
+		"clear": 619,
+		"max": 153,
+		"passed": false,
+		"verdict": "refused: 5 tiles past their limits, the worst at 800,160 with 14.258% of pixels and a mean of 14.37"
+	},
+	{
+		"line": 5357,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5362,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 93,
+		"clear": 1,
+		"max": 23,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5364,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 327,
+		"clear": 13,
+		"max": 24,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 5370,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5376,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 15,
+		"clear": 0,
+		"max": 5,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5381,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 225,
+		"clear": 4,
+		"max": 27,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5388,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 10110,
+		"clear": 4251,
+		"max": 122,
+		"passed": false,
+		"verdict": "refused: 0.421% of pixels differ, and at most 0.100% may; 23 tiles past their limits, the worst at 288,192 with 38.965% of pixels and a mean of 26.22"
+	},
+	{
+		"line": 5394,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 1357,
+		"clear": 515,
+		"max": 118,
+		"passed": false,
+		"verdict": "refused: 4 tiles past their limits, the worst at 224,192 with 13.770% of pixels and a mean of 13.15"
+	},
+	{
+		"line": 5400,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 79,
+		"clear": 2,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5406,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 0
+	},
+	{
+		"line": 5411,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 469,
+		"clear": 36,
+		"max": 32,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 672,224 with 0.000% of pixels and a mean of 1.23"
+	},
+	{
+		"line": 5417,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 40,
+		"clear": 7,
+		"max": 33,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5422,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 2754,
+		"clear": 30,
+		"max": 33,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 672,224 with 0.000% of pixels and a mean of 1.83"
+	},
+	{
+		"line": 5428,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 35,
+		"clear": 0,
+		"max": 3,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5433,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 23,
+		"clear": 0,
+		"max": 13,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5439,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 10,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5445,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 72,
+		"clear": 35,
+		"max": 42,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5450,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 400,
+		"clear": 66,
+		"max": 36,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 736,256 with 0.098% of pixels and a mean of 1.72"
+	},
+	{
+		"line": 5453,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 418,
+		"clear": 25,
+		"max": 32,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.003, no tile past its limits"
+	},
+	{
+		"line": 5459,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 3621,
+		"clear": 1251,
+		"max": 141,
+		"passed": false,
+		"verdict": "refused: 0.158% of pixels differ, and at most 0.100% may; 9 tiles past their limits, the worst at 672,384 with 18.066% of pixels and a mean of 10.04"
+	},
+	{
+		"line": 5461,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 4907,
+		"clear": 2934,
+		"max": 168,
+		"passed": false,
+		"verdict": "refused: 0.397% of pixels differ, and at most 0.100% may; 12 tiles past their limits, the worst at 704,320 with 41.699% of pixels and a mean of 32.82"
+	},
+	{
+		"line": 5467,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 209,
+		"clear": 6,
+		"max": 20,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits"
+	},
+	{
+		"line": 5469,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 97,
+		"clear": 0,
+		"max": 16,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5471,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 395,
+		"clear": 29,
+		"max": 39,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 160,256 with 0.488% of pixels and a mean of 1.46"
+	},
+	{
+		"line": 5474,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 2641,
+		"clear": 1461,
+		"max": 90,
+		"passed": false,
+		"verdict": "refused: 0.136% of pixels differ, and at most 0.100% may; 6 tiles past their limits, the worst at 192,256 with 30.469% of pixels and a mean of 19.80"
+	},
+	{
+		"line": 5477,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 316,
+		"clear": 12,
+		"max": 29,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 256,256 with 0.000% of pixels and a mean of 1.04"
+	},
+	{
+		"line": 5483,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 119,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+	},
+	{
+		"line": 5488,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 693,
+		"clear": 28,
+		"max": 44,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.006, no tile past its limits"
+	},
+	{
+		"line": 5492,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 2700,
+		"clear": 1431,
+		"max": 126,
+		"passed": false,
+		"verdict": "refused: 0.150% of pixels differ, and at most 0.100% may; 6 tiles past their limits, the worst at 544,256 with 26.074% of pixels and a mean of 18.75"
+	},
+	{
+		"line": 5495,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 624,
+		"clear": 28,
+		"max": 26,
+		"passed": false,
+		"verdict": "refused: 1 tiles past their limits, the worst at 256,288 with 0.000% of pixels and a mean of 2.36"
+	},
+	{
+		"line": 5501,
+		"call": "draw",
+		"pass": 193,
+		"label": "",
+		"changed": 176,
+		"clear": 0,
+		"max": 14,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits"
+	},
+	{
+		"line": 5506,
+		"call": "drawIndexed",
+		"pass": 193,
+		"label": "",
+		"changed": 482,
+		"clear": 43,
+		"max": 31,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 352,288 with 0.000% of pixels and a mean of 1.72"
+	},
+	{
+		"line": 5513,
+		"call": "draw",
+		"pass": 194,
+		"label": "",
+		"changed": 27334,
+		"clear": 54,
+		"max": 29,
+		"passed": false,
+		"verdict": "refused: 2 tiles past their limits, the worst at 128,224 with 0.098% of pixels and a mean of 2.60"
+	},
+	{
+		"line": 5520,
+		"call": "draw",
+		"pass": 195,
+		"label": "",
+		"changed": 23096,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.020, no tile past its limits"
+	},
+	{
+		"line": 5527,
+		"call": "draw",
+		"pass": 196,
+		"label": "",
+		"changed": 20803,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.017, no tile past its limits"
+	},
+	{
+		"line": 5534,
+		"call": "draw",
+		"pass": 197,
+		"label": "",
+		"changed": 20210,
+		"clear": 4,
+		"max": 19,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.019, no tile past its limits"
+	},
+	{
+		"line": 5541,
+		"call": "draw",
+		"pass": 198,
+		"label": "",
+		"changed": 15507,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.013, no tile past its limits"
+	},
+	{
+		"line": 5548,
+		"call": "draw",
+		"pass": 199,
+		"label": "",
+		"changed": 8956,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.007, no tile past its limits"
+	},
+	{
+		"line": 5555,
+		"call": "draw",
+		"pass": 200,
+		"label": "",
+		"changed": 13970,
+		"clear": 0,
+		"max": 1,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.011, no tile past its limits"
+	},
+	{
+		"line": 5562,
+		"call": "draw",
+		"pass": 201,
+		"label": "",
+		"changed": 20770,
+		"clear": 0,
+		"max": 2,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.018, no tile past its limits"
+	},
+	{
+		"line": 5569,
+		"call": "draw",
+		"pass": 202,
+		"label": "",
+		"changed": 24159,
+		"clear": 0,
+		"max": 8,
+		"passed": true,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.023, no tile past its limits"
+	},
+	{
+		"line": 5576,
+		"call": "draw",
+		"pass": 203,
+		"label": "",
+		"changed": 518382,
+		"clear": 487040,
+		"max": 221,
+		"passed": false,
+		"verdict": "refused: a picture is blank"
+	}
+]

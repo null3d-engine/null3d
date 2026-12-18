@@ -63,7 +63,7 @@
 			<li>Reference: two fresh loads byte-identical; canvas and read-back identical on the Pixel 9; saved-evidence class check not read-back, correlation 0.0293.</li>
 			<li>Live picture: session <code>7c597e56e2b9d8c3d2e3dde04079e48921e5f945</code>, hold frame 61, present delta 1 frame, 1 surface present, 0 failures, 81,068 colors.</li>
 			<li>Judge: 63.483% of pixels differ by at least one level, 2.504% by more than 1, 0.067% by more than 4, 0.005% by more than 16; max 62.</li>
-			<li>Controls: <code>pixel9-live-controls.json</code>. The reference and live picture pass; black, black against black, red/blue swap, one-pixel shift, the later frame, a missing draw and the invalid GPU call are refused or detected. The invalid-call session is <code>a5bfc3e5047f04320b175d66bee1ad3020f96580</code>: 1 validation error, detected, <code>GPUValidationError</code>, picture unchanged.</li>
+			<li>Controls: <code>pixel9-live-controls.json</code>. The reference and live picture pass; black, black against black, red/blue swap, one-pixel shift, the later frame, the missing draw and the invalid GPU call are refused or detected. The missing draw is line 4244 of the regenerated pinned record, the <code>drawIndexedIndirect</code> of pass 180: 1,095 pixels changed, 1 past 16 levels, max 43, refused at tile 288,192 with mean 1.15. The invalid-call session is <code>a5bfc3e5047f04320b175d66bee1ad3020f96580</code>: 1 validation error, detected, <code>GPUValidationError</code>, picture unchanged.</li>
 		</ul>
 		<h2>Non-builder look record</h2>
 		<p class="muted">
