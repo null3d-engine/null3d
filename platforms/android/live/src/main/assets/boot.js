@@ -890,9 +890,31 @@
 					inputProbeError = formatValue(error);
 				}
 			}
+			const cameraPosition = () => {
+				const probe = globalThis.__null3dCreekProbe;
+				if (!probe || typeof probe.cameraPosition !== 'function') return null;
+				try {
+					const pose = probe.cameraPosition();
+					if (!Array.isArray(pose) || pose.length < 3) return null;
+					const values = [Number(pose[0]), Number(pose[1]), Number(pose[2])];
+					return values.every((value) => Number.isFinite(value)) ? values : null;
+				} catch (error) {
+					return null;
+				}
+			};
+			const cameraDelta = (before, after) =>
+				before && after
+					? Math.max(
+							Math.abs(before[0] - after[0]),
+							Math.abs(before[1] - after[1]),
+							Math.abs(before[2] - after[2]),
+						)
+					: null;
 			try {
 				await waitForProbeFlag('__creekSteadyStartCaptured');
+				const cameraBefore = cameraPosition();
 				const result = await engine.measure(seconds, { slowMs: 50 });
+				const cameraAfter = cameraPosition();
 				stopInputProbe();
 				stopInputProbe = () => {};
 				globalThis.__creekSteadyMeasured = true;
@@ -933,7 +955,16 @@
 						JSON.stringify({
 							inlineWorkers: steadyConfig.inlineWorkers === true,
 							inputProbe: steadyConfig.inputProbe === true,
+							urlOptions:
+								typeof globalThis.__null3dStartOptions === 'string'
+									? globalThis.__null3dStartOptions
+									: null,
+							userAgent:
+								typeof navigator === 'object' && navigator
+									? String(navigator.userAgent ?? '')
+									: null,
 							seconds: round(result.seconds),
+							secondsExact: result.seconds,
 							frameTimeMs:
 								result.frames > 0 ? round((result.seconds * 1000) / result.frames) : null,
 							frames: result.frames,
@@ -962,6 +993,12 @@
 							inputProbeError,
 							mainThread: result.mainThread ?? null,
 							mode: engine.mode,
+							capabilities: engine.capabilities,
+							camera: {
+								before: cameraBefore,
+								after: cameraAfter,
+								delta: cameraDelta(cameraBefore, cameraAfter),
+							},
 						}),
 				);
 				log(

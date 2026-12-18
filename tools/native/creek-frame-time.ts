@@ -19,7 +19,7 @@ const WEB_STEADY = join(ROOT, 'bench/native-h2/creek-frame/web/steady.mjs');
 const PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
 type CreekPreset = (typeof PRESETS)[number];
 const DEFAULT_QUERY = (preset: CreekPreset) =>
-	`demo=creek&ui=off&preset=${preset}&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off`;
+	`demo=creek&ui=off&preset=${preset}&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off&render-scale=1&still-route`;
 const FAILURE_MARKERS = [
 	'NULL3D_CREEK_FAIL',
 	'NULL3D_CREEK_BOOT_FAIL',

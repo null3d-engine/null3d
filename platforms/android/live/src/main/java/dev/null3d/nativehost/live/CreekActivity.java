@@ -33,9 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * it records frame intervals and an engine measurement during engine start and scene loading. With
  * the inline_workers extra it sets the test-only native switch that runs helper workers on the main
  * event loop thread. With the ts_replay extra it keeps the TypeScript replay instead of the native
- * replay for parity runs. With the steady_probe extra it measures a fixed window after the scene
- * settles. With the interaction_probe extra it drives and checks the live controls, scene input,
- * rotation and lifecycle.
+ * replay for parity runs. With the steady_probe extra it lays out a fixed 960 x 540 surface at
+ * pixel ratio 1, pins the render scale and camera route through the sketch start options, and
+ * measures a fixed window after the scene settles. With the interaction_probe extra it drives and
+ * checks the live controls, scene input, rotation and lifecycle.
  */
 public final class CreekActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DCreek";
@@ -45,6 +46,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static final int CAPTURE_HEIGHT = 540;
     private static final int CAPTURE_HOLD_SECONDS = 1;
     private static final String CAPTURE_FILE = "creek-live.png";
+    private static final String STEADY_URL_OPTIONS = "render-scale=1&still-route";
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -122,8 +124,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 }
                             });
         }
-        if (captureMode) {
-            clearCaptureFiles();
+        if (captureMode || steadyProbe) {
+            if (captureMode) clearCaptureFiles();
             setContentView(sceneView, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
             Log.i(
                     TAG,
@@ -383,7 +385,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             created =
                     new NativeHost(
                             getApplicationContext().getAssets(),
-                            CapturePixelRatio.hostOverride(captureMode));
+                            CapturePixelRatio.hostOverride(captureMode || steadyProbe));
             int width;
             int height;
             synchronized (hostLock) {
@@ -405,15 +407,16 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 }
             }
             bindSceneView(created);
-            if (captureMode && (width != CAPTURE_WIDTH || height != CAPTURE_HEIGHT)) {
+            if ((captureMode || steadyProbe)
+                    && (width != CAPTURE_WIDTH || height != CAPTURE_HEIGHT)) {
                 throw new IllegalStateException(
-                        "the capture surface is " + width + "x" + height + ", not 960x540");
+                        "the fixed surface is " + width + "x" + height + ", not 960x540");
             }
             String setup =
                     "globalThis.__null3dSurface = { width: "
-                            + (captureMode ? CAPTURE_WIDTH : width)
+                            + (captureMode || steadyProbe ? CAPTURE_WIDTH : width)
                             + ", height: "
-                            + (captureMode ? CAPTURE_HEIGHT : height)
+                            + (captureMode || steadyProbe ? CAPTURE_HEIGHT : height)
                             + " };\n"
                             + "globalThis.__null3dCreekInput = "
                             + interactive
@@ -450,7 +453,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 + steadyPreset
                                 + "\" };";
             }
-            if (interactionProbe) setup += "\nglobalThis.__null3dCreekProbe = { enabled: true };";
+            if (interactionProbe || steadyProbe)
+                setup += "\nglobalThis.__null3dCreekProbe = { enabled: true };";
             String error = created.runScript(setup, "creek-surface.js");
             check(error == null, "the surface size script failed: " + error);
 
@@ -468,6 +472,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 options.preset = steadyPreset;
                 options.input = interactive;
                 options.startScript = "boot.js";
+                if (steadyProbe) options.urlOptions = STEADY_URL_OPTIONS;
                 sceneView.start(options, new Null3dSceneView.StartCallback() {
                     @Override
                     public void onReady() {
