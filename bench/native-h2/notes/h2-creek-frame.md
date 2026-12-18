@@ -811,10 +811,15 @@ in the APK. The native core library and the web core were built from the same cr
 commit, and the frozen export's single-build wasm matches core `0ebc8cd5...`.
 
 Baseline: `web/phone-steady.mjs` on Google Pixel 9 and Samsung Galaxy S25, Android 17.0, Chrome
-152, served from the frozen export through BrowserStack Local, seven pairs of 60 s per phone. The
-old per-run series has an about 8-minute cycle (lag-4 autocorrelation about -0.5 and lag-7 about
-+0.3 on both phones), and 120 s and 180 s block averages did not lower the ratio spread (rolling
-sample SD 15-22%), so longer runs are not the lever. If a phone's own sample standard deviation `s`
+152, served from the frozen export through BrowserStack Local, seven pairs of 60 s per phone, with
+a fresh Automate session for every run (`--session-runs 1`). A session that runs several 60 s
+windows heats the device and its frame time climbs: on the Pixel 9 the first two windows measured
+68.0 and 68.2 ms, the third 85.7 ms and the fourth 100.0 ms, and the next session repeated the ramp
+(68.3, 68.1, 76.0, 89.6, 89.3 ms). The paired harness gives every run a fresh session too, so the
+baseline uses one session per run to measure the same noise. The old per-run series has an about
+8-minute cycle (lag-4 autocorrelation about -0.5 and lag-7 about +0.3 on both phones), and 120 s
+and 180 s block averages did not lower the ratio spread (rolling sample SD 15-22%), so longer runs
+are not the lever. If a phone's own sample standard deviation `s`
 of the pair ratios exceeds 5%, the section 8 rule needs more pairs: the pre-stated escalation is
 `N = max(7, ceil(21 * (s / 0.10)^2))` total pairs, which reproduces the section's 21-pair figure
 at a 10% SD for 97% both ways. `--resume` adds pairs to the record.
