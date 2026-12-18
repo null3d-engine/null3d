@@ -7,6 +7,7 @@
 //   --out <folder>      Where the record goes. Default target/native-h2/creek-frame/<label>.
 //   --label <text>      The record's name. Default "low".
 //   --query <text>      The page's address switches. The default is in `defaultQuery` below.
+//   --path <path>       The page address under the dev server. Default /examples/index.html.
 //   --width, --height   The canvas in pixels. Default 960 by 540.
 //
 // It needs this checkout's dev server over plain HTTP:
@@ -31,6 +32,7 @@ const defaultQuery =
 	'demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off';
 const label = option('--label', 'low');
 const query = option('--query', defaultQuery);
+const pagePath = option('--path', '/examples/index.html');
 const out = resolve(option('--out', resolve(repo, 'target/native-h2/creek-frame', label)));
 const width = Number(option('--width', '960'));
 const height = Number(option('--height', '540'));
@@ -39,7 +41,7 @@ const { browser, page, logs } = await launch(width, height);
 try {
 	await narrowAdapter(page);
 	await page.addInitScript({ path: new URL('recorder.js', import.meta.url).pathname });
-	const url = `${base}/examples/index.html?${query}`;
+	const url = `${base}${pagePath}?${query}`;
 	await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
 
 	// A held page stops drawing once its frame is whole, so the record ends when no frame comes.
