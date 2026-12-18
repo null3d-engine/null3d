@@ -95,12 +95,16 @@ const USAGE = `usage: node bench/native-h2/creek-frame/web/pixel9-live-app.mjs [
 
 Options:
   --app <file|bs://url>  the live APK or an already uploaded app URL
+  --apk <file>           the local APK whose hash and size the record names for a bs:// URL
   --demo <name>          the demo sketch in the APK; default creek
   --device <name>        the Automate phone; default "Google Pixel 9"
   --out <file.png>       where the pulled picture goes
   --run <file.json>      where the normal picture run record goes
   --log <file.txt>       where the redacted device log goes
   --reference <file.png> the same phone's Chrome reference for a normal picture run
+  --limits <file>        the written limits for a phone without a browser reference
+  --emulator <file.png>  the emulator host-GPU picture for the no-reference rule
+  --pixel9 <file.png>    the Pixel 9 picture for the no-reference rule
   --invalid-call         run the invalid-GPU-call control with the capture
   --accepted-run <file>  the accepted normal run for --invalid-call
   --os-version <v>       the phone's Android version; default 17.0
@@ -302,12 +306,16 @@ async function pullPicture(client, sessionId, log) {
 const parsed = parseOptions(process.argv.slice(2), {
 	values: [
 		'--app',
+		'--apk',
 		'--demo',
 		'--device',
 		'--out',
 		'--run',
 		'--log',
 		'--reference',
+		'--limits',
+		'--emulator',
+		'--pixel9',
 		'--accepted-run',
 		'--os-version',
 		'--wait',
@@ -368,7 +376,20 @@ const build = engineBuild();
 let apkRecord;
 if (/^bs:\/\//.test(appSource)) {
 	apkRecord = { appUrl: appSource, source: 'uploaded' };
+	if (options.apk) {
+		const appPath = resolve(options.apk);
+		if (!existsSync(appPath) || !statSync(appPath).isFile()) fail(`no app file at ${appPath}`);
+		const bytes = readFileSync(appPath);
+		apkRecord = {
+			...apkRecord,
+			path: relative(repo, appPath),
+			fileName: basename(appPath),
+			sizeBytes: bytes.length,
+			sha256: sha256(bytes),
+		};
+	}
 } else {
+	if (options.apk) fail('--apk names the local file only with a bs:// --app URL');
 	const appPath = resolve(appSource);
 	if (!existsSync(appPath) || !statSync(appPath).isFile()) fail(`no app file at ${appPath}`);
 	const bytes = readFileSync(appPath);
@@ -392,6 +413,43 @@ if (invalidCall) {
 		fail('the accepted picture run used a different engine core');
 }
 const reference = !invalidCall && options.reference ? readReference(options.reference) : null;
+
+/** Reads the written limits and the two pictures of the rule for a phone with no reference. */
+function readRule() {
+	if (invalidCall || options.reference) return null;
+	for (const [name, value] of [
+		['--limits', options.limits],
+		['--emulator', options.emulator],
+		['--pixel9', options.pixel9],
+	]) {
+		if (!value) fail(`without --reference, ${name} is required for the no-browser-reference rule`);
+	}
+	const limitsPath = resolve(options.limits);
+	if (!existsSync(limitsPath)) fail(`no limits file at ${limitsPath}`);
+	const limits = JSON.parse(readFileSync(limitsPath, 'utf8'));
+	if (!limits.whole || !Array.isArray(limits.tiles) || limits.tiles.length !== 510)
+		fail(`the limits file ${limitsPath} does not hold a whole limit and 510 tiles`);
+	const picture = (path, name) => {
+		const picturePath = resolve(path);
+		if (!existsSync(picturePath)) fail(`no ${name} picture at ${picturePath}`);
+		return { picture: relative(repo, picturePath), pngSha256: sha256File(picturePath) };
+	};
+	return {
+		kind: 'no-browser-reference',
+		limits: {
+			file: relative(repo, limitsPath),
+			sha256: sha256File(limitsPath),
+			whole: limits.whole,
+			tile: { size: 32, share: 0.01, mean: 1 },
+			raisedTiles: limits.tiles.filter((tile) => tile.share > 0.01 || tile.mean > 1).length,
+			threshold: 0.1,
+			blankPictures: 'refused',
+		},
+		emulator: picture(options.emulator, 'emulator'),
+		pixel9: picture(options.pixel9, 'Pixel 9'),
+	};
+}
+const rule = readRule();
 
 const credentials = readCredentials();
 const redact = makeRedactor(credentials);
@@ -422,6 +480,11 @@ if (apkRecord.sha256)
 else log(`app: ${appSource}`);
 log(`engine: commit ${build.commit}, core sha256 ${build.coreSha256}`);
 if (reference) log(`reference: ${reference.picture} (sha256 ${reference.pngSha256})`);
+if (rule) {
+	log(
+		`rule: no browser reference; limits ${rule.limits.file} (sha256 ${rule.limits.sha256}); emulator ${rule.emulator.picture}; Pixel 9 ${rule.pixel9.picture}`,
+	);
+}
 if (invalidCall) log(`accepted picture: ${acceptedRun.native.picture}`);
 log(
 	`intent arguments: --ez capture true${invalidCall ? ' --ez invalid_call true' : ''} (capture file ${CAPTURE_FILE})`,
@@ -573,6 +636,7 @@ try {
 				log: relative(repo, logPath),
 			},
 			reference,
+			...(rule ? { rule } : {}),
 			test: {
 				preset: 'low',
 				holdSeconds: 1,
@@ -582,7 +646,7 @@ try {
 				drawPath: 'indirect',
 				governor: false,
 				nativeAddress: 'https://appassets.androidplatform.net/sketch.js',
-				limits: LIMITS,
+				limits: rule ? { ...rule.limits, kind: rule.kind } : LIMITS,
 			},
 		};
 		outcome = { kind: 'picture', record };
@@ -613,6 +677,7 @@ try {
 				device: device.device,
 				os: `Android ${osVersion}`,
 			},
+			...(acceptedRun.rule ? { rule: acceptedRun.rule } : {}),
 			sessionId,
 			session: null,
 			intentArguments,
