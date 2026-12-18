@@ -772,19 +772,20 @@ supports the A2 phone pass as run here. Section 8 needs more pairs or longer run
 
 ## A2 phone frame-time test, stated before the runs
 
-The section 8 phone frame-time test was stated before any BrowserStack session for it. Its web
-harness and phone page are from commit `8ee8737ce871d4cfbd5e5a80a41a65695772804c` with engine core
-SHA-256 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The frozen export is
-built from the commit that adds this statement, whose served web files are unchanged from that
-commit. Harness hashes: `phone-steady.mjs` `06abde06...`, `phone-web.mjs` `d2ff8c59...`,
-`phone-paired.mjs` `a1c15e13...`, `reference-phone.html` `eca05e1b...`.
+The section 8 phone frame-time test was stated before any BrowserStack session for it. The tested
+source commit is `30c41fd26fd277ebdf40f9f768820e4c7984deee` with engine core SHA-256
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The frozen export is
+`target/ws4/export-30c41fd26`, built from that commit. Harness hashes: `phone-steady.mjs`
+`06abde06...`, `phone-web.mjs` `d2ff8c59...`, `phone-paired.mjs` `a1c15e13...`,
+`reference-phone.html` `eca05e1b...`.
 
 The earlier seven-pair baseline at `da3dd650f` left the frame-budget governor on and the camera
 route unpinned. On a phone the governor runs by default, and the recorded per-second frame rates
 show its steps (13 to 60 fps by second 48 on the Pixel 9). This test pins both: Creek's
-`render-scale=1` sets the render scale to 1 and `governor: false`, and `still-route` holds the
-camera at the route's opening pose. Both builds must report the same camera pose at the start and
-end of every window, with zero movement, or the run fails.
+`render-scale=1` sets the render scale to 1 and `governor: false`, and `still-route` passes
+`holdRoute` to the cinematic camera, which holds the route's start pose with no route step or
+clearance guard. Both builds must report the same camera pose at the start and end of every
+window, with zero movement, or the run fails.
 
 Pinned conditions: Low preset; WebGPU tier; indirect draw path (`directDraws: false`); whole
 adapter (`narrow=off`); 960 x 540 canvas in CSS and backing pixels at pixel ratio 1; single build
@@ -800,6 +801,14 @@ Native app address: `dev.null3d.nativehost.live/.CreekActivity` with `--ez stead
 and starts the sketch with `render-scale=1&still-route`. The steady result records the view size,
 pixel ratio, mode, capabilities, camera pose and start options, and the run fails if any differs
 from the web side.
+
+The native build is the live APK `target/ws4/live-debug.apk` (148,317,792 bytes), SHA-256
+`a08e74fcbbcd730ba5e6b2303dee4570c03326168599faabf7e0e3d2d5ba7869`, built from that committed tree
+with `build-android-lib.ts --live --abi arm64-v8a --reuse-native`. Its staged assets are `boot.js`
+SHA-256 `2b6b108e...`, `sketch.js` `2ee3aae1...`, `worker.js` `3a478179...` and native core
+library `libnull3d_native.so` `99dd4758...`, each equal to the frozen export's copy and packaged
+in the APK. The native core library and the web core were built from the same crates at the
+commit, and the frozen export's single-build wasm matches core `0ebc8cd5...`.
 
 Baseline: `web/phone-steady.mjs` on Google Pixel 9 and Samsung Galaxy S25, Android 17.0, Chrome
 152, served from the frozen export through BrowserStack Local, seven pairs of 60 s per phone. The
@@ -1353,15 +1362,18 @@ fields. No person's look is recorded yet, and none is fabricated.
 A1 requires the live engine to draw A0's frame and pass section 8 on the same devices. The fresh
 Creek S24 run is that live-engine picture: the live app drew Creek at Low, hold 1 into the same
 held frame, and `s24-native-creek.png` matches the earlier live `addon-creek-s24.png` at most one
-level. It is refused under the no-browser-reference rule with the same figures as A0's refused S24
-recorded picture: 0.393% of pixels past the threshold against 0.144%, mean 1.02 against 1.00, 132
-tiles past their limits, worst 768,96 at 8.008% and mean 8.50. The emulator live picture
-(`live-emulator-low.png`) passed its Chrome reference, and the Pixel 9 live picture
-(`pixel9-live-app-low.png`) passed one-machine limits and its controls (the Pixel 9 section above;
-its non-builder look is open). The S24 live-engine picture therefore exists and does not pass
-section 8; A1's S24 requirement stays open and is blocked by the owner's A0 decision. The existing
-A0 limits file `results/limits-galaxy-s24.json` and the two refused A0 S24 records are unchanged,
-and neither option A nor option B has started.
+level. The Pixel 9 picture paired with it under the rule is `pixel9-native-creek.png`, from the
+same `creek.apk` and run build; the earlier `pixel9-live-app-low.png` also passes its Pixel 9
+reference (0.001% past threshold, mean 0.431) but comes from an older APK and is not the same
+build. The S24 picture is refused under the no-browser-reference rule with the same figures as
+A0's refused S24 recorded picture: 0.393% of pixels past the threshold against 0.144%, mean 1.02
+against 1.00, 132 tiles past their limits, worst 768,96 at 8.008% and mean 8.50. The emulator live
+picture (`live-emulator-low.png`) passed its Chrome reference (0.001% past threshold, mean 0.441),
+and the Pixel 9 live picture (`pixel9-live-app-low.png`) passed one-machine limits and its
+controls (the Pixel 9 section above; its non-builder look is open). The S24 live-engine picture
+therefore exists and does not pass section 8; A1's S24 requirement stays open and is blocked by
+the owner's A0 decision. The existing A0 limits file `results/limits-galaxy-s24.json` and the two
+refused A0 S24 records are unchanged, and neither option A nor option B has started.
 
 ## A1 Galaxy S20 Android 10 small-sketch proof outline
 
