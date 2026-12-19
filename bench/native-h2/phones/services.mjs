@@ -1,6 +1,6 @@
 // The device services that the runner can use. A service answers four questions: whether it can give
 // the phone now, where an app file lives once it is uploaded, how to open a phone with that app, and
-// how to close it. Everything that happens on the phone goes through Appium, which every service
+// how to close it and get its whole log. Everything that happens on the phone goes through Appium, which every service
 // here speaks, so a second service needs only its own address, sign-in and capabilities.
 
 import { basename } from 'node:path';
@@ -27,6 +27,10 @@ const REORDER_TO_FRONT = '0x00020000';
 export function appiumPhone(client, session) {
 	const run = (script, options) => client.execute(session, script, [options]);
 	return {
+		/** What the phone says of itself: its maker, its model and its Android version. */
+		facts: () => run('mobile: deviceInfo', {}),
+		/** The screen as it is now, as the bytes of a PNG. */
+		screenshot: async () => Buffer.from(await client.screenshot(session), 'base64'),
 		/** Opens a screen of the app with start options, after it stops the app. */
 		open: (component, extras) =>
 			run('mobile: startActivity', { component, stop: true, wait: true, extras }),
@@ -105,8 +109,8 @@ export function browserStack() {
 			const id = await client.newSession(capabilities);
 			return { id, names, ...appiumPhone(client, id) };
 		},
-		/** Ends a session, marks it on the dashboard and returns the whole device log. */
-		async close(session, phone, passed) {
+		/** Ends a session and returns the whole device log, with the way to mark its verdict. */
+		async close(session, phone) {
 			await client.deleteSession(session.id).catch(() => {});
 			const details = await findSessionByBuild(credentials, {
 				buildName: session.names.build,
@@ -114,11 +118,14 @@ export function browserStack() {
 				device: phone.device,
 				redact,
 			}).catch(() => undefined);
-			if (!details?.hashed_id) return '';
-			await markSession(credentials, details.hashed_id, passed, 'the pass list', { redact }).catch(
-				() => {},
-			);
-			return fetchDeviceLog(credentials, details, { redact }).catch(() => '');
+			if (!details?.hashed_id) return { log: '', mark: async () => {} };
+			return {
+				log: await fetchDeviceLog(credentials, details, { redact }).catch(() => ''),
+				mark: (passed) =>
+					markSession(credentials, details.hashed_id, passed, 'the pass list', { redact }).catch(
+						() => {},
+					),
+			};
 		},
 	};
 }

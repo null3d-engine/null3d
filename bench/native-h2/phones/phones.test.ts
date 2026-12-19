@@ -2,17 +2,32 @@
 // the table must count no phone that failed. No test here reaches a phone or a service.
 
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { loadPng } from '../creek-frame/web/page.mjs';
-import { phonesOf, takePhone } from './phone.mjs';
-import { brokenCopies, judgeRun, LIMITS, LINES, playMemoryLimitKb, RUNS } from './rules.mjs';
+import { lockPhone, phonesOf, takePhone } from './phone.mjs';
+import {
+	brokenCopies,
+	deathIn,
+	judgeRun,
+	kindOf,
+	LIMITS,
+	LINES,
+	lateFailure,
+	playMemoryLimitKb,
+	RUNS,
+	sceneReference,
+	wrongPhone,
+} from './rules.mjs';
 import { takeRun } from './runs.mjs';
 import { appiumPhone } from './services.mjs';
-import { coverage, rowState, tableOf } from './table.mjs';
+import { coverage, rowState, tableOf, withLook, withSetAside } from './table.mjs';
 
 /** A phone of the class table. */
 interface Phone {
+	readonly device: string;
+	readonly later?: boolean;
 	readonly key: string;
 }
 
@@ -20,10 +35,15 @@ const RESULTS = resolve(import.meta.dir, '../creek-frame/results');
 const read = (name: string) => readFileSync(resolve(RESULTS, name), 'utf8');
 const table = JSON.parse(readFileSync(resolve(import.meta.dir, 'classes.json'), 'utf8'));
 
+/** The time that a test of whole game pictures may take, in milliseconds. */
+const WHOLE_PICTURES_MS = 60_000;
+
 const PHONE = {
 	key: 'galaxy-s20',
 	device: 'Samsung Galaxy S20',
 	osVersion: '10.0',
+	brand: 'Samsung',
+	gpu: 'Mali-G77',
 	tier: 'webgpu',
 	targetFps: 60,
 	class: 'any',
@@ -42,6 +62,81 @@ const pictureRun = () => ({
 	reference: loadPng(resolve(RESULTS, 'pixel9-ci.png')),
 	limits: JSON.parse(read('limits-galaxy-s20-ci.json')),
 });
+
+interface Picture {
+	width: number;
+	height: number;
+	rgb: Uint8Array;
+}
+interface SceneRun {
+	log: string;
+	holds: { log: string; picture?: Picture }[];
+	reference: Picture;
+	limits: { whole: object; tiles: object[] };
+}
+
+/** The evidence of three holds: one picture twice, and then a picture of a later time. */
+function threeHolds(log: string, picture: Picture, later = turned(picture)) {
+	const [first, again, third] = LIMITS.scene.holds;
+	const at = (time?: number) =>
+		log.replaceAll('"hold":1,', `"hold":${time},`).replaceAll('"time":1,', `"time":${time},`);
+	return [
+		{ log: at(first), picture },
+		{ log: at(again), picture },
+		{ log: at(third), picture: later },
+	];
+}
+
+/** A picture whose rows start some pixels further on, as after a move of the camera. */
+const turned = ({ rgb, ...size }: Picture): Picture => ({
+	...size,
+	rgb: Buffer.concat([rgb.subarray(30), rgb.subarray(0, 30)]),
+});
+
+/** The game picture of a Galaxy S25 that its own browser's picture already confirmed. */
+const sceneRun = (picture = 'galaxys25-native-creek.png'): SceneRun => {
+	const log = read('galaxys25-native-creek-log.txt');
+	return {
+		log,
+		holds: threeHolds(log, loadPng(resolve(RESULTS, picture))),
+		reference: loadPng(resolve(RESULTS, 'pixel9-native-creek.png')),
+		limits: JSON.parse(read('limits-release-creek.json')),
+	};
+};
+
+/** The top left part of a game picture's evidence, of some tiles, which is judged much faster. */
+function partOf(run: SceneRun, across = 4, down = 3, side = 32) {
+	const cut = ({ width, rgb }: Picture) => ({
+		width: across * side,
+		height: down * side,
+		rgb: Buffer.concat(
+			Array.from({ length: down * side }, (_, y) =>
+				rgb.subarray(y * width * 3, (y * width + across * side) * 3),
+			),
+		),
+	});
+	const rowTiles = Math.ceil(run.reference.width / side);
+	return {
+		...run,
+		holds: run.holds.map(({ log, picture }) => ({ log, picture: picture && cut(picture) })),
+		reference: cut(run.reference),
+		limits: {
+			...run.limits,
+			tiles: Array.from({ length: down }, (_, y) =>
+				run.limits.tiles.slice(y * rowTiles, y * rowTiles + across),
+			).flat(),
+		},
+	};
+}
+
+/** A small picture with a pattern, of which `moved` pixels have another color. */
+function screen(moved = 0) {
+	const [width, height] = [40, 50];
+	const rgb = Buffer.from(Array.from({ length: width * height * 3 }, (_, i) => (i * 7) % 200));
+	for (let i = 0; i < moved * 3; i++) rgb[i] = (rgb[i] ?? 0) + 50;
+	return { width, height, rgb };
+}
+const SCREENS = [screen(), screen(200)];
 
 const CHECKS = [
 	'touch-drag',
@@ -99,14 +194,12 @@ function longLog({ start, steady, memory, held, more = '', ended = true }: LongR
 				})}`,
 			),
 		);
-	const rate = { secondsExact: 60, frames: 3590, refreshHz: 60 };
+	const rate = { secondsExact: 60, frames: 3590, refreshHz: 60, slowMs: 50, slowFrames: 4 };
 	lines.push(line('null3d', `NULL3D_CREEK_RUN_START ${JSON.stringify({ ...rate, ...start })}`));
 	lines.push(more);
 	if (ended) {
 		const last = {
 			...rate,
-			slowMs: 50,
-			slowFrames: 4,
 			gpuLosses: 0,
 			updateErrors: 0,
 			mode: { preset: 'low' },
@@ -142,12 +235,20 @@ describe('a good run passes every line', () => {
 			pause: true,
 		});
 		expect(passes('sound', { log: soundLog() })).toEqual({ sound: true });
-		expect(passes('long', { log: longLog() })).toEqual({
-			'long-run': true,
-			memory: true,
-			'frame-rate': true,
-		});
+		for (const run of ['long', 'long-again'])
+			expect(passes(run, { log: longLog(), screens: SCREENS })).toEqual({
+				'long-run': true,
+				memory: true,
+				'frame-rate': true,
+			});
 	});
+	test(
+		'the recorded game picture of a Galaxy S25',
+		() => {
+			expect(passes('scene', sceneRun())).toEqual({ scene: true });
+		},
+		WHOLE_PICTURES_MS,
+	);
 });
 
 describe('every line refuses a broken run', () => {
@@ -180,6 +281,82 @@ describe('every line refuses a broken run', () => {
 			limits: { whole: wide, tiles: good.limits.tiles.map(() => wide) },
 		});
 	});
+	test(
+		'game picture',
+		() => {
+			const good = sceneRun();
+			refused('scene', 'scene', sceneRun('s24-native-creek.png'));
+			const part = partOf(good);
+			const picture = part.holds[0]?.picture as Picture;
+			const holding = (first: Picture) => ({ ...part, holds: threeHolds(good.log, first) });
+			expect(passes('scene', part)).toEqual({ scene: true });
+			for (const copy of Object.values(brokenCopies(picture)))
+				refused('scene', 'scene', holding(copy as Picture));
+			refused('scene', 'scene', { ...part, holds: [] });
+			refused('scene', 'scene', part, { ...PHONE, tier: 'webgpu-compat' });
+		},
+		WHOLE_PICTURES_MS,
+	);
+	test('game picture: one time gives one picture, and another time another one', () => {
+		const good = sceneRun();
+		const part = partOf(good);
+		const [first, again, third] = part.holds;
+		const picture = first?.picture as Picture;
+		const late = third?.log ?? '';
+		const holding = (...holds: object[]) => ({ ...part, holds });
+		// The game stands still: a later time gives the first picture again.
+		refused('scene', 'scene', holding(...threeHolds(good.log, picture, picture)));
+		// One pixel of the second picture differs.
+		const other = {
+			...picture,
+			rgb: Uint8Array.from(picture.rgb, (v, i) => (i === 9 ? v ^ 1 : v)),
+		};
+		refused('scene', 'scene', holding({ ...first }, { ...again, picture: other }, { ...third }));
+		// The app held another time than the runner asked for, or gave fewer pictures.
+		refused('scene', 'scene', holding({ ...first }, { log: late, picture }, { ...third }));
+		refused('scene', 'scene', holding({ ...first }, { ...again }, { ...third, log: good.log }));
+		refused('scene', 'scene', holding({ ...first }, { ...again }));
+		refused('scene', 'scene', {
+			...part,
+			log: `${good.log}\n${creek('NULL3D_CREEK_SKETCH_ERROR TypeError')}`,
+		});
+	});
+	test(
+		"game picture: the phone's own Chrome is the reference, where it has WebGPU",
+		() => {
+			const phone = { ...PHONE, device: 'Samsung Galaxy S25', osVersion: '17.0' };
+			const record = JSON.parse(read('reference-chrome-galaxys25-creek.png.json'));
+			const drawn = resolve(RESULTS, 'reference-chrome-galaxys25-creek.png');
+			const browser = { ...record, picture: loadPng(drawn) };
+			const good = sceneRun();
+			const line = judgeRun('scene', { ...good, browser }, phone).scene;
+			expect(line.passed).toBe(true);
+			expect(line.figures.against).toContain('own Chrome');
+			// The other phone's wide limits accept its own picture, and one GPU's limits do not.
+			const other = threeHolds(good.log, loadPng(resolve(RESULTS, 'pixel9-native-creek.png')));
+			expect(passes('scene', { ...good, holds: other })).toEqual({ scene: true });
+			refused('scene', 'scene', { ...good, holds: other, browser }, phone);
+			const asked = (change?: object) =>
+				sceneReference({ ...good, browser: change && { ...browser, ...change } }, phone);
+			expect(asked().problem).toBeDefined();
+			for (const change of [
+				{ device: 'Google Pixel 9' },
+				{ osVersion: '15.0' },
+				{ picture: undefined },
+				{ held: { ...record.held, time: 3 } },
+				{ held: { ...record.held, tier: 'webgpu-compat' } },
+			])
+				expect(asked(change).problem).toBeDefined();
+			// A browser without the app's GPU path leaves the other phone's picture, and the text says so.
+			const without = asked({ webgpu: false, offered: 'only the compatibility mode' });
+			expect(without.limits).toBe(good.limits);
+			expect(without.text).toContain('only the compatibility mode');
+			const old = sceneReference(good, { ...phone, osVersion: '11.0' });
+			expect(old.reference).toBe(good.reference);
+			expect(old.text).toContain('Android 11');
+		},
+		WHOLE_PICTURES_MS,
+	);
 	test('touch, rotation, and pause, each alone', () => {
 		const without = (name: string) => ({ log: playLog(CHECKS.filter((one) => one !== name)) });
 		expect(passes('play', without('finger'))).toEqual({
@@ -207,19 +384,51 @@ describe('every line refuses a broken run', () => {
 		refused('sound', 'sound', { log: soundLog(at30({ running: false })) });
 		refused('sound', 'sound', { log: soundLog().split('\n').slice(1).join('\n') });
 	});
+	test('a long run whose screen is missing, blank or still', () => {
+		const log = longLog();
+		const blank = { ...screen(), rgb: Buffer.alloc(screen().rgb.length) };
+		refused('long', 'long-run', { log });
+		refused('long', 'long-run', { log, screens: [screen()] });
+		refused('long', 'long-run', { log, screens: [screen(), blank] });
+		refused('long', 'long-run', { log, screens: [screen(), screen()] });
+		refused('long', 'long-run', { log, screens: [screen(), screen(10)] });
+	});
 	test('long run', () => {
-		refused('long', 'long-run', { log: longLog({ ended: false }) });
-		refused('long', 'long-run', { log: longLog({ steady: { gpuLosses: 1 } }) });
-		refused('long', 'long-run', { log: longLog({ steady: { updateErrors: 1 } }) });
-		refused('long', 'long-run', { log: longLog({ memory: { elapsedMs: 599_000 } }) });
+		refused('long', 'long-run', { screens: SCREENS, log: longLog({ ended: false }) });
+		refused('long', 'long-run', { screens: SCREENS, log: longLog({ steady: { gpuLosses: 1 } }) });
 		refused('long', 'long-run', {
+			screens: SCREENS,
+			log: longLog({ steady: { updateErrors: 1 } }),
+		});
+		refused('long', 'long-run', {
+			screens: SCREENS,
+			log: longLog({ memory: { elapsedMs: 599_000 } }),
+		});
+		refused('long', 'long-run', {
+			screens: SCREENS,
 			log: longLog({ steady: { visibility: { changes: 1, hiddenAtEnd: false } } }),
 		});
 		refused('long', 'long-run', {
+			screens: SCREENS,
 			log: longLog({
 				more: line('null3d', 'null3D: the browser took the GPU away (x); the engine started'),
 			}),
 		});
+		// The sketch can fail at one place of the route alone, and the app then draws on.
+		refused('long', 'long-run', {
+			screens: SCREENS,
+			log: longLog({ more: line('null3d', '[warn] NULL3D_CREEK_SKETCH_ERROR TypeError: null') }),
+		});
+	});
+	test('the long run takes the camera through the whole route more than once', () => {
+		const shots = resolve(import.meta.dir, '../../../examples/showcase/creek/route.ts');
+		const route = [...readFileSync(shots, 'utf8').matchAll(/\bseconds: ([\d.]+)/g)].reduce(
+			(total, [, seconds]) => total + Number(seconds),
+			0,
+		);
+		// The route lasts more than a minute, so a smaller sum means that the text changed its form.
+		expect(route).toBeGreaterThan(60);
+		expect(LIMITS.runSeconds).toBeGreaterThan(2 * route);
 	});
 	test('memory', () => {
 		const leak = (second: number) => 600_000 + second * 100;
@@ -231,11 +440,60 @@ describe('every line refuses a broken run', () => {
 		refused('long', 'frame-rate', { log: longLog({ start: { frames: 3200 } }) });
 		refused('long', 'frame-rate', { log: longLog({ steady: { frames: 3200 } }) });
 		refused('long', 'frame-rate', { log: longLog({ steady: { slowFrames: 1000 } }) });
+		refused('long', 'frame-rate', { log: longLog({ start: { slowFrames: 1000 } }) });
 		refused('long', 'frame-rate', { log: longLog({ steady: { mode: {} } }) });
+		refused('long', 'frame-rate', {
+			log: longLog({ steady: { view: { canvasWidth: 64, canvasHeight: 64 } } }),
+		});
+		const slowDisplay = { frames: 1190, refreshHz: 20 };
+		refused('long', 'frame-rate', { log: longLog({ start: slowDisplay, steady: slowDisplay }) });
 		const half = { log: longLog({ start: { frames: 1800 }, steady: { frames: 1800 } }) };
 		refused('long', 'frame-rate', half);
 		expect(passes('long', half, { ...PHONE, targetFps: 30 })['frame-rate']).toBe(true);
 	});
+});
+
+describe('a death of the app', () => {
+	const app = '12-19 11:16:42.534 14624 14650 I null3d  : drawing';
+	const found = (more: string) => deathIn(`${app}\n${more}`) !== undefined;
+
+	test('shows in each form of the log', () => {
+		expect(found('12-19 11:17:00.000 E/AndroidRuntime(14624): FATAL EXCEPTION: main')).toBe(true);
+		expect(found('12-19 11:17:00.000 14624 14650 F libc    : Fatal signal 11 (SIGSEGV)')).toBe(
+			true,
+		);
+		expect(
+			found(
+				"12-19 11:17:00.000 I/lowmemorykiller(  567): Kill 'dev.null3d.nativehost.live' (14624)",
+			),
+		).toBe(true);
+		expect(
+			found('12-19 11:17:00.000 E/ActivityManager( 900): ANR in dev.null3d.nativehost.live'),
+		).toBe(true);
+	});
+	test("is not another app's crash, nor the normal end of a session", () => {
+		expect(found('12-19 11:17:00.000 E/AndroidRuntime(999): FATAL EXCEPTION: main')).toBe(false);
+		expect(
+			found(
+				'12-19 11:17:00.000 I/ActivityManager( 900): Process dev.null3d.nativehost.live (pid 14624) has died: fg TOP',
+			),
+		).toBe(false);
+	});
+});
+
+test('another phone than the one of the table is refused', () => {
+	const facts = { manufacturer: 'samsung', model: 'SM-G981B', platformVersion: '10' };
+	const wrong = (change: object, more = {}) =>
+		wrongPhone(PHONE, { ...facts, ...change }, more).length > 0;
+	expect(wrong({}, { model: 'SM-G981B', gpu: 'Mali-G77' })).toBe(false);
+	expect(wrong({ manufacturer: 'Xiaomi' })).toBe(true);
+	expect(wrong({ platformVersion: '11' })).toBe(true);
+	expect(wrong({ model: 'SM-A125F' }, { model: 'SM-G981B' })).toBe(true);
+	expect(wrong({}, { gpu: 'PowerVR Rogue GE8320' })).toBe(true);
+	expect(wrong({}, { gpu: null })).toBe(true);
+	const two = { ...PHONE, gpu: 'Xclipse 920 or Adreno 730' };
+	expect(wrongPhone(two, facts, { gpu: 'Adreno (TM) 730' })).toEqual([]);
+	expect(wrongPhone(two, facts, { gpu: 'Samsung Xclipse 920' })).toEqual([]);
 });
 
 test("Play's memory limit follows the phone's total memory", () => {
@@ -259,6 +517,11 @@ describe('the runs on a phone', () => {
 			did,
 			id: 'session',
 			open: async (component: string) => act(`open ${component.split('.').at(-1)}`),
+			facts: async () => ({ manufacturer: 'samsung', model: 'SM-G981B', platformVersion: '10' }),
+			screenshot: async () => {
+				act('screenshot');
+				return Buffer.from('screen');
+			},
 			readLog: async () => queue.shift() ?? '',
 			pull: async () => Buffer.from('picture'),
 			drag: async () => act('drag'),
@@ -294,21 +557,72 @@ describe('the runs on a phone', () => {
 		expect(phone.did).toEqual(['open CreekActivity', 'drag', 'drag', 'home', 'back']);
 		expect(log).toContain('NULL3D_CREEK_INTERACTION_OK');
 	});
-	test('a silent app ends the wait, and the row fails', async () => {
-		const phone = fakePhone({});
-		const closed: boolean[] = [];
+	test('the long run takes two pictures of the screen between its two measured parts', async () => {
+		const time = clock();
+		const phone = fakePhone({
+			'open CreekActivity': [line('null3d', 'NULL3D_CREEK_RUN_START {}')],
+		});
+		const at: number[] = [];
+		const shot = phone.screenshot;
+		phone.screenshot = async () => {
+			at.push(Math.round(time.now() / 1000));
+			return shot();
+		};
+		const given = (await takeRun('long', phone, time)) as { screenBytes: Buffer[] };
+		expect(given.screenBytes).toHaveLength(2);
+		expect(at.map((second) => Math.abs(second - (at[0] ?? 0)))).toEqual([0, 170]);
+	});
+	test('the game picture is copied once the app has saved it', async () => {
+		const phone = fakePhone({
+			'open CreekActivity': LIMITS.scene.holds.map(() => creek('NULL3D_CREEK_CAPTURE_PICTURE: {}')),
+		});
+		interface Given {
+			pictureBytes: Buffer | null;
+			holds: { pictureBytes: Buffer | null }[];
+		}
+		const given = (await takeRun('scene', phone, clock())) as Given;
+		expect(given.pictureBytes?.toString()).toBe('picture');
+		expect(given.holds).toHaveLength(LIMITS.scene.holds.length);
+		const silent = (await takeRun('scene', fakePhone({}), clock())) as Given;
+		expect(silent.pictureBytes).toBeNull();
+		expect(silent.holds).toHaveLength(1);
+	});
+
+	/** Takes one sound run on a phone that the test describes, and gives the run of the row. */
+	function taker({
+		log = soundLog(),
+		whole = log,
+		facts,
+		opens = true,
+	}: {
+		log?: string;
+		whole?: string;
+		facts?: object;
+		opens?: boolean;
+	} = {}) {
+		const marked: boolean[] = [];
+		const uploads: unknown[] = [];
+		const uploaded = new Map();
 		const service = {
 			name: 'fake',
 			redact: (text: string) => text,
-			upload: async () => 'app',
-			open: async () => phone,
-			close: async (_session: object, _phone: object, passed: boolean) => {
-				closed.push(passed);
-				return '';
+			upload: async (app: unknown) => uploads.push(app),
+			open: async () => {
+				if (!opens) throw new Error('no free phone');
+				const phone = fakePhone({
+					'open SoundActivity': [`${log}\n${creek('NULL3D_SOUND_END')}`],
+				});
+				return facts ? { ...phone, facts: async () => facts } : phone;
 			},
+			close: async () => ({
+				log: whole,
+				mark: async (passed: boolean) => {
+					marked.push(passed);
+				},
+			}),
 		};
 		const app = { record: { commit: 'c', sha256: 's' } };
-		const take = (row: object) =>
+		const take = async (row: object = {}) =>
 			takePhone({
 				service,
 				phone: PHONE,
@@ -318,12 +632,70 @@ describe('the runs on a phone', () => {
 				evidenceOf: (_run: string, given: object) => given,
 				log: () => {},
 				clock: clock(),
+				uploaded,
 			});
-		const first = await take({});
-		expect(first.runs.sound.lines.sound.passed).toBe(false);
-		expect(closed).toEqual([false]);
-		const second = await take(first);
-		expect(second.runs.sound.earlier).toHaveLength(1);
+		return { take, marked, uploads };
+	}
+
+	test('a good run passes, and the app file is sent once', async () => {
+		const { take, marked, uploads } = taker();
+		const row = await take(await take());
+		expect(row.runs.sound.lines.sound.passed).toBe(true);
+		expect(row.runs.sound.facts.model).toBe('SM-G981B');
+		expect(row.runs.sound.earlier).toHaveLength(1);
+		expect(marked).toEqual([true, true]);
+		expect(uploads).toHaveLength(1);
+	});
+	test('a silent app ends the wait, and the try counts against it', async () => {
+		const { take, marked } = taker({ log: creek('NULL3D_CREEK_START') });
+		const { sound } = (await take()).runs;
+		expect(sound.lines.sound.passed).toBe(false);
+		expect(sound.fault).toBeUndefined();
+		expect(marked).toEqual([false]);
+	});
+	test('a crash after the last mark fails the run', async () => {
+		const crash = '12-19 11:20:00.000 E/AndroidRuntime(14624): FATAL EXCEPTION: main';
+		const { sound } = (await taker({ whole: `${soundLog()}\n${crash}` }).take()).runs;
+		expect(sound.lines.sound.passed).toBe(false);
+		expect(sound.lines.sound.text).toContain('FATAL EXCEPTION');
+		expect(sound.fault).toBeUndefined();
+	});
+	test('a sketch error after the last mark fails the run', async () => {
+		const error = creek('[warn] NULL3D_CREEK_SKETCH_ERROR TypeError: null');
+		const { sound } = (await taker({ whole: `${soundLog()}\n${error}` }).take()).runs;
+		expect(sound.lines.sound.passed).toBe(false);
+		expect(sound.lines.sound.text).toContain('SKETCH_ERROR');
+	});
+	test('only the small sketch may have a rejected GPU call, which it makes on purpose', () => {
+		const rejected = line('null3d', 'null3D: the GPU rejected a command');
+		expect(lateFailure('picture', rejected)).toBeUndefined();
+		for (const run of RUNS.filter((one) => one !== 'picture'))
+			expect(lateFailure(run, rejected)).toContain('rejected');
+	});
+	test('a run with no whole log passes nothing, and counts as a fault of the service', async () => {
+		const { sound } = (await taker({ whole: '' }).take()).runs;
+		expect(sound.lines.sound.passed).toBe(false);
+		expect(sound.fault).toBe(true);
+		const bad = (await taker({ log: creek('NULL3D_CREEK_START'), whole: '' }).take()).runs.sound;
+		expect(bad.fault).toBeUndefined();
+	});
+	test('another phone passes nothing', async () => {
+		const facts = { manufacturer: 'samsung', model: 'SM-A125F', platformVersion: '12' };
+		const { sound } = (await taker({ facts }).take()).runs;
+		expect(sound.lines.sound.passed).toBe(false);
+		expect(sound.fault).toBe(true);
+	});
+	test('a session that never opens is in the row', async () => {
+		const { sound } = (await taker({ opens: false }).take()).runs;
+		expect(sound.lines.sound.text).toContain('no free phone');
+		expect(sound.fault).toBe(true);
+	});
+	test('one runner at a time takes a phone', () => {
+		const path = resolve(mkdtempSync(resolve(tmpdir(), 'phones-')), 'lock');
+		const unlock = lockPhone(path);
+		expect(() => lockPhone(path)).toThrow('already takes this phone');
+		unlock();
+		lockPhone(path)();
 	});
 	test('a drag goes through the input system of the phone', async () => {
 		const calls: unknown[] = [];
@@ -338,64 +710,137 @@ describe('the runs on a phone', () => {
 });
 
 describe('the table', () => {
-	const goodRow = (commit = 'c') => ({
-		look: { passed: true, by: 'an agent', text: 'the same' },
-		runs: Object.fromEntries(
-			RUNS.map((run) => [
-				run,
-				{
-					commit,
-					minutes: 1,
-					lines: Object.fromEntries(
-						LINES.filter((one) => one.run === run).map(({ id }) => [
-							id,
-							{ passed: true, text: '' },
-						]),
-					),
-				},
+	interface Run {
+		commit: string;
+		pictureSha256?: string;
+		fault?: boolean;
+		earlier?: object[];
+		lines: Record<string, { passed: boolean; text: string }>;
+	}
+	const goodRun = (run: string): Run => ({
+		commit: 'c',
+		...(['picture', 'scene'].includes(run) && { pictureSha256: `${run}-1` }),
+		lines: Object.fromEntries(
+			LINES.filter((one) => one.run === kindOf(run)).map(({ id }) => [
+				id,
+				{ passed: true, text: '' },
 			]),
+		),
+	});
+	const look = { by: 'an agent', verdict: 'same', text: 'the same' };
+	/** A row that passes, with one of its runs changed after the look. */
+	function rowWith(run = 'sound', change: (old: Run) => Run | undefined = (old) => old) {
+		const row = withLook(
+			{ runs: Object.fromEntries(RUNS.map((one) => [one, goodRun(one)])) },
+			look,
+		);
+		const changed = change(goodRun(run));
+		const { [run]: _, ...others } = row.runs;
+		return { ...row, runs: changed ? { ...others, [run]: changed } : others };
+	}
+	const failed = (old: Run): Run => ({
+		...old,
+		lines: Object.fromEntries(
+			Object.keys(old.lines).map((id) => [id, { passed: false, text: '' }]),
 		),
 	});
 	const every = (change: (key: string) => object | undefined) =>
 		Object.fromEntries(phonesOf(table).map((phone: Phone) => [phone.key, change(phone.key)]));
 
 	test('a row passes only with every line, one commit and a look', () => {
-		expect(rowState(goodRow())).toBe('pass');
+		expect(rowState(rowWith())).toBe('pass');
 		expect(rowState(undefined)).toBe('not run');
-		expect(rowState({ ...goodRow(), look: undefined })).toBe('look open');
-		const failed = goodRow();
-		(failed.runs.sound as { lines: Record<string, object> }).lines.sound = {
-			passed: false,
-			text: '',
-		};
-		expect(rowState(failed)).toBe('fail');
-		const partly = goodRow();
-		delete (partly.runs as Record<string, unknown>).long;
-		expect(rowState(partly)).toBe('not complete');
-		const mixed = goodRow();
-		(mixed.runs.long as { commit: string }).commit = 'd';
-		expect(rowState(mixed)).toBe('apps of two commits');
+		expect(rowState({ ...rowWith(), look: undefined })).toBe('look open');
+		expect(rowState(rowWith('sound', failed))).toBe('fail');
+		expect(rowState(rowWith('long', () => undefined))).toBe('not complete');
+		expect(rowState(rowWith('long', (old) => ({ ...old, commit: 'd' })))).toBe(
+			'apps of two commits',
+		);
 	});
-	test('only phones that pass count for the share', () => {
+	test('the frame rate needs both long runs', () => {
+		expect(rowState(rowWith('long-again', () => undefined))).toBe('not complete');
+		expect(rowState(rowWith('long-again', failed))).toBe('fail');
+	});
+	test('a look holds only for the pictures that it saw', () => {
+		for (const run of ['picture', 'scene'])
+			expect(rowState(rowWith(run, (old) => ({ ...old, pictureSha256: 'new' })))).toBe('look open');
+		const different = withLook(rowWith(), { ...look, verdict: 'different' });
+		expect(rowState(different)).toBe('fail');
+	});
+	test('a run cannot be repeated until it passes', () => {
+		const again = (earlier: object) =>
+			rowState(rowWith('long', (old) => ({ ...old, earlier: [earlier] })));
+		const bad = failed(goodRun('long'));
+		expect(again(bad)).toBe('fail');
+		expect(again({ ...bad, commit: 'older' })).toBe('pass');
+		expect(again({ ...bad, fault: true })).toBe('pass');
+	});
+	test('a try is set aside only with a reason, and only when it failed', () => {
+		const row = rowWith('long', failed);
+		const why = { by: 'an agent', text: 'the runner read the wrong file' };
+		const aside = withSetAside(row, 'long', why);
+		expect(aside.runs.long.setAside).toEqual(why);
+		expect(rowState(aside)).toBe('not complete');
+		expect(() => withSetAside(rowWith(), 'long', why)).toThrow('passed');
+	});
+	test('the phones of a later round are named as not run, and add nothing to the share', () => {
+		const later = phonesOf(table).filter((phone: Phone) => phone.later);
+		expect(later.length).toBeGreaterThan(0);
+		const now = every((key) =>
+			later.some((one: Phone) => one.key === key) ? undefined : rowWith(),
+		);
+		const first = coverage(table, now);
+		expect(first.later).toEqual(later.map((phone: Phone) => phone.device));
+		expect(first.brands).not.toContain('Infinix');
+		expect(first.brandShare).toBeLessThan(90);
+		const text = tableOf(table, now);
+		expect(text).toContain('does not reach the goal');
+		for (const phone of later) expect(text).toContain(phone.device);
 		const all = coverage(
 			table,
-			every(() => goodRow()),
+			every(() => rowWith()),
 		);
-		expect(all.brands).toBeGreaterThan(90);
-		expect(all.versions).toBeGreaterThan(90);
-		expect(coverage(table, {})).toEqual({ brands: 0, versions: 0, jointAtLeast: 0 });
-		const withoutSamsung = coverage(
+		expect(all.later).toEqual([]);
+		expect(all.brandShare).toBeGreaterThan(90);
+		expect(all.versionShare).toBeGreaterThan(90);
+	});
+	test('a phone of a later round that fails keeps every share away', () => {
+		const rows = every((key) => rowWith('sound', key === 'infinix-smart-8' ? failed : undefined));
+		expect(coverage(table, rows).brandShare).toBeNull();
+	});
+	test('no share shows before every phone of the round passes', () => {
+		for (const group of table.classes) {
+			const keys = group.phones
+				.filter((phone: Phone) => !phone.later)
+				.map((phone: Phone) => phone.key);
+			const rows = every((key) => (keys.includes(key) ? undefined : rowWith()));
+			const without = coverage(table, rows);
+			expect(without.brandShare).toBeNull();
+			expect(without.openClasses).toEqual([group.name]);
+			const text = tableOf(table, rows);
+			expect(text).toContain(`${phonesOf(table).length - keys.length} of`);
+			expect(text).toContain(group.name);
+			expect(text).not.toContain('%');
+		}
+	});
+	test('a brand counts only when each of its phones passes', () => {
+		const one = coverage(
 			table,
-			every((key) => (key.startsWith('galaxy') ? undefined : goodRow())),
+			every((key) => (key === 'galaxy-m32' ? undefined : rowWith())),
 		);
-		expect(withoutSamsung.brands).toBeLessThan(90);
+		expect(one.brands).not.toContain('Samsung');
+		expect(one.brands).toContain('Xiaomi');
+		expect(one.versions).not.toContain('11');
 	});
 	test('every phone has a class, a service and a source for its GPU', () => {
 		const phones = phonesOf(table);
 		expect(new Set(phones.map((phone: Phone) => phone.key)).size).toBe(phones.length);
 		for (const phone of phones) {
-			expect(phone.gpuSource ?? '').toMatch(/^https:\/\//);
+			const sources = [phone.gpuSource].flat();
+			expect(sources).toHaveLength(phone.gpu.split(' or ').length);
+			for (const source of sources) expect(source).toMatch(/^https:\/\//);
 			expect(Object.keys(table.services)).toContain(phone.service);
+			expect(Object.keys(table.listed)).toContain(phone.listed);
 			expect(Object.keys(table.brands.shares)).toContain(phone.brand);
 			expect([30, 60]).toContain(phone.targetFps);
 			expect(['webgpu', 'webgpu-compat']).toContain(phone.tier);

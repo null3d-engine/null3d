@@ -1266,43 +1266,58 @@ browser run can go side by side. Run one session at a time on each, and keep eac
 A game that a developer puts in an app store must work on the phones that people have. So a release
 needs a pass on classes of phone that together hold over 90% of the Android devices in use
 ([D-482](decisions/D-482-native-release-devices.md)). Xiaomi and Huawei phones are in that set, as
-long as they run Android. Huawei's newer phones run HarmonyOS without Android apps, so they are out.
+long as they run Android. Huawei's phones with HarmonyOS 5 or later run no Android app, so they are out.
 
 No list of models reaches 90%, because thousands of models share the market. The set counts classes.
 A class is a GPU family with its driver age, an Android version, a memory size and a brand. Each
 class has one phone or more, and cheap phones with little memory count as much as fast ones.
 
-BrowserStack App Automate does not hold enough of these phones. Its list has Samsung, Pixel, OnePlus
-and Motorola phones and one Huawei phone, and none from Xiaomi, Oppo or Vivo. The work has this order:
+BrowserStack App Automate does not hold enough of these phones. It has Samsung, Pixel, OnePlus and
+Motorola phones and one Huawei phone, and none from Xiaomi, Oppo or vivo. The work has this order:
 
 1. The table of classes names the share, its source and the phones. It is in the decision record, and
    `bench/native-h2/phones/classes.json` holds the same table for the tools.
-2. Choose the services for the missing brands. The set needs Google's partner device labs for Infinix and
-   Tecno, and TestMu AI for Huawei and Honor. The owner approves the cost.
-3. One runner takes a phone through the pass list, and one tool writes the table over all phones.
-4. Run the whole set when the Android features are complete, and fix what fails.
+2. One runner takes a phone through the pass list, and one tool writes the table over all phones.
+3. The first wide round runs on BrowserStack and TestMu AI when the Android features are complete. Its
+   25 phones are of brands with 82.08% of Android devices, so it does not reach the goal alone.
+4. Google's device labs come after it, for Infinix, Tecno and more cheap phones. With them the brands
+   hold 91.01%. The table marks these phones as later, and names them as not run.
+
+A share of brands is not a count of phones that were proved to work. The decision record gives the
+conditions of both figures.
 
 #### The pass list
 
 Every phone must pass each line. The numbers were set before the first run, and a result never moves
 one. `bench/native-h2/phones/rules.mjs` holds them. Every line is read from the device log, because some
-services give only Appium and that log. The picture is the one file that comes off the phone.
+services give only Appium and that log. Only pictures come off the phone as files.
 
 | Line | The phone passes when |
 | --- | --- |
 | Starts | The small CI sketch draws its first picture within 10 seconds. No crash shows in the log, and the phone names the Android version of the run |
 | Right picture | The picture of that sketch passes [the limits for a phone with no reference](#a-phone-with-no-reference) against the Pixel 9's, on the GPU path of its class. Black, red and blue swapped, and a shift of one pixel are each refused, and one wrong GPU call gives an error. A person or a separate agent then looks at it |
+| Right game picture | Creek holds its frame at 1 second, again at 1 second and at 3 seconds, each in a new start. The first picture passes against this phone's own Chrome, by [the limits for one GPU](#when-a-picture-counts). The first two pictures are equal to the byte. In the third, at least 1% of the pixels have another color, so the game does not stand still |
 | Touch | In Creek, a drag, a pinch, a split of two fingers and a drag on the panel each do their work. One more drag comes through the phone's own input system |
 | Rotation | Creek turns to landscape and to portrait, keeps its view and its settings, and a drag works in both |
 | Pause and resume | Creek leaves the screen on Home and comes back still drawing. A finger held down does not stay down, and a lost focus does no harm |
 | Sound | [The sound scene](#when-sound-counts) plays for 60 seconds, with no underrun after the first second and no silent second |
 | Long run | Creek runs for 600 seconds on the whole screen, at the preset that the engine picks. The app does not crash, freeze or leave the screen, the GPU device is never lost, and no update fails |
 | Memory | Over the middle 480 seconds of that run, memory grows by 32 MiB at most: the median of the last quarter less that of the first. At no time is it over Google Play's limit |
-| Frame rate | In the first minute and in the last minute of that run, the mean is at least 90% of the target. The target is the class's 30 or 60 frames a second, or the display's rate when that is lower. At most a quarter of the frames take longer than 50 ms |
+| Frame rate | In the first minute and in the last minute of that run, the mean is at least 90% of the target. The target is the class's 30 or 60 frames a second, or the display's rate when that is lower. At most a quarter of the frames take longer than 50 ms. Two sessions must pass, because a cloud phone can be warm |
+
+Chrome on some phones cannot draw Creek on the app's GPU path. It has no WebGPU on Android 10 and 11 and
+on phones with Xclipse, and only the compatibility mode on an Adreno 610. There the Pixel 9's picture
+is the reference, under limits that were fixed before any run (`limits-release-creek.json`), and the
+row says so. The runner does not assume this on Android 12 or later: the phone's Chrome must be asked,
+and its answer is kept.
+
+The whole log of each run counts, also what comes after the last check. A crash, a line that the app
+does not respond, a kill for memory, an error of the sketch or a lost GPU fails every line of that run.
 
 Memory means the anonymous memory of the process and its swapped memory, added together. Google Play
 sets [a limit on it for games](https://developer.android.com/games/optimize/vitals) from 15 February
-2027, on Android 13 and later. Here it holds on every version:
+2027, on Android 13 and later. Play judges a high percentile over a day, and here one run must stay below the
+limit all the time, on every version:
 <!-- outside date -->
 
 | Total memory of the phone | Limit |
@@ -1319,8 +1334,9 @@ frames is Play's for a [slow session](https://developer.android.com/topic/perfor
 Creek is a heavy scene, so a phone that fails this line may still run a lighter game well.
 
 The list has three gaps. GPU memory is in no figure, because an app cannot read it on every phone. No
-microphone hears the sound, so a person listens on one phone. And a cloud phone can be warm, so the
-frame rate needs the same result from two sessions.
+microphone hears the sound, so a person listens on one phone. And the script for Chrome's picture knows
+only BrowserStack, though TestMu AI gives Chrome on its phones too. Until it knows both, the game
+picture fails on TestMu AI's phones with Android 12 or later.
 
 #### The runner
 
@@ -1335,13 +1351,39 @@ bun bench/native-h2/phones/table.mjs
 
 It needs three live apps from one clean commit, each with its build record beside it: Creek, the CI
 sketch and the sound scene. `apps.json` names them as `creek`, `picture` and `sound`. The runner makes
-four runs: `picture`, `play`, `sound` and `long`. Each has a session of its own, so a run that fails can
-be taken again alone. The new result replaces the old one, which the row keeps under `earlier`. A row
-passes only when all its lines pass, its apps come from one commit, and someone looked at the picture.
+six runs, and each has a session of its own:
 
-The last command writes the table over all phones. It adds up the brands and the Android versions of
-the phones that pass. `services.mjs` holds what differs between services: the sign-in, the upload, and how a
-session opens and closes. `phones.test.ts` gives each line a broken run, which it must refuse.
+| Run | What it proves |
+| --- | --- |
+| `picture` | The start and the small picture |
+| `scene` | The game picture |
+| `play` | Touch, rotation, and pause and resume |
+| `sound` | The sound |
+| `long`, `long-again` | The long run, the memory and the frame rate, twice. Each also takes two pictures of the screen, which must differ |
+
+The picture from the phone's own Chrome comes first, from the same commit:
+
+```sh
+node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek --base <address> \
+  --device "Samsung Galaxy S25" --os-version 15.0 \
+  --out bench/native-h2/phones/results/galaxy-s25/chrome-creek.png
+```
+
+These rules keep a row honest:
+
+- The phone must be the one that the row names. The runner checks the model, the Android version and the
+  GPU, and that every run of a row had the same model.
+- Every try counts. A new result replaces the old one, which the row keeps under `earlier`. A failed try
+  of the same commit still fails the row. A fault of the service does not count. Nor does a try that
+  `table.mjs set-aside` sets aside with a name and a reason.
+- A look belongs to the pictures that it saw. When a picture changes, the look is open again.
+- A row passes only when all its lines pass, its apps come from one commit, and someone looked.
+
+The last command writes the table over all phones. It lists each class with its phones. A brand counts
+only when all its phones in the round pass, and the table gives no share before every phone passes. A
+phone that is marked as later is named as not run. `services.mjs` holds what differs between services:
+the sign-in, the upload, and how a session opens and closes. `phones.test.ts` gives each line a broken
+run, which it must refuse.
 
 iOS follows when Android is complete, with the same rule and the same pass list. App Automate already
 lists iPhones and iPads of many ages. Android and iOS are the only platforms in this work.
