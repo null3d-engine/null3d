@@ -21,7 +21,7 @@
 //   --local-id <id>        the BrowserStack Local tunnel identifier, when one names it
 //   --out <file>           where the JSON record goes; default
 //                          bench/native-h2/creek-frame/results/frame-time-native-web-<device>.json
-//   --baseline <file>      the phone's web-against-web record; sets the minimum pairs from its
+//   --baseline <file>      the phone's web-against-web record; sets the number of pairs from its
 //                          sample standard deviation by the section 8 escalation rule
 //   --seconds <n>          each measurement window in seconds; default 60
 //   --pairs <n>            the number of pairs; default 7
@@ -316,9 +316,9 @@ function readBaseline(path) {
 }
 
 const baseline = baselinePath ? readBaseline(baselinePath) : null;
-if (baseline && pairs < baseline.requiredPairs)
+if (baseline && pairs !== baseline.requiredPairs)
 	throw new Error(
-		`the phone baseline's sample SD ${baseline.sampleStandardDeviation.toFixed(4)} needs at least ${baseline.requiredPairs} pairs, not ${pairs}`,
+		`the phone baseline's sample SD ${baseline.sampleStandardDeviation.toFixed(4)} sets ${baseline.requiredPairs} pairs, not ${pairs}`,
 	);
 
 const credentials = readCredentials();
