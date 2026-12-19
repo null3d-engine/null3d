@@ -226,7 +226,9 @@ two kinds, whose last passes take about 0.5 ms and 12.5 ms, so a window's median
 this reason the mean is the figure. That choice was made from the control, before any form ran. The control also shows
 that the swap reaches 26 pipelines in every window, and that no draw is left out.
 
-### What the blend costs
+### The first round, without the light maps: replaced
+
+This round swapped only the scene's pipelines. The round with all pipelines, below, replaces it.
 
 All nine sessions count, on 19 December from 21:44 to 22:12. No session was refused or run again. No draw
 was left out, and every window had 26 swapped pipelines. The largest noise is 1.3%. The control gives 0.998.
@@ -249,10 +251,7 @@ The skip was meant to save time, and it costs the most. Most of its time is in t
 opaque objects: 1.6 ms more there, against 0.5 ms for two reads. The likely reason is the branch in the shader,
 which costs this GPU more than the read that it saves. No test has shown that reason.
 
-"Two reads" has the better picture: 258 pixels over 16 levels against 450 for "mixed", with 19 failing tiles
-each. The cost does not separate the two, because 1.0% is less than the noise. All of this is at Low, with the display's limit in place, on one model of phone. The frame
-rate did not change with any form. The figures of every window are in
-`creek-frame/results/mip-blend-cost-galaxys24-pairs.json`.
+The figures of every window are in `creek-frame/results/mip-blend-cost-galaxys24-pairs.json`.
 
 ### Whether the rewritten shaders draw the whole scene, stated before the check
 
@@ -290,8 +289,10 @@ calls. The rule of this check was written after the results of the nine sessions
 The nine sessions leave a part out, as the reviewer suspected. The app makes 33 rewritten pipelines, and the
 swap reached the 26 in the engine's numbered slots, which draw the scene. The other 7 build the sky's light
 maps. Two short sessions, `5b7876db…` and `5a1c8629…`, counted their passes. Three of the 7 also run during
-play, when the sky changes: 93 to 185 small passes in a window of 240 frames. An engine that corrects the
-blend would correct those reads too. So the nine sessions show the cost of the scene's pipelines alone.
+play, when the sky changes: 45 to 89 small passes in a window of 240 frames. One of the three, the prefilter,
+reads between two levels, 13 to 26 times in a window. An engine that corrects the blend would correct that
+read too. The other two read no texture or only whole levels. The tool rewrites a read of whole levels as
+well, so its figure can be a little too high. The nine sessions show the cost of the scene's pipelines alone.
 
 The tool now swaps all 33, and every session has the checks above. The conditions, the windows, the figure
 and the rule for "slower" stay the same. The control runs first, once. Then "two reads" and "mixed" run in
@@ -300,6 +301,31 @@ show. The skip runs once, as its check, because it already costs far more. A ses
 off is reported, and run again. Two forms differ in cost only when their medians differ by more
 than the noise and the ranges of their three sessions do not overlap. The app file's SHA-256 is
 `7bdc24bb…270d40a990`.
+
+### What the blend costs
+
+The control and the seven sessions ran on 19 December from 22:51 to 23:16. No session was refused or run
+again. Every log holds the planned GPU error and no other. Every window has 528 to 776 draw calls, and 26
+pipelines swapped in the slots. The control gives 0.997, and the plain frame takes about 22 ms of GPU time.
+
+| Form | Mean GPU time of a frame against plain, in each session | Result | Added time | By the rule |
+| --- | --- | ---: | ---: | --- |
+| Two reads | 1.031, 1.032, 1.039 | +3.2% | 0.7 ms | Slower |
+| Mixed | 1.040, 1.039, 1.023 | +3.9% | 0.9 ms | Slower |
+| Two reads with the skip | 1.098 | +9.8% | 2.2 ms | One session only, as its check |
+
+The largest noise is 2.0%, from the last session of "mixed". The statement did not say whether the noise of
+the first round counts too. The reviewer asked this before reading the results, but they had already been
+seen here. It changes nothing, because the first round's largest noise is 1.3%.
+
+Two reads and "mixed" do not differ in cost by the rule: 0.7% is less than the noise, and their ranges
+overlap. Two reads has the better picture, with 258 pixels over 16 levels against 450, and 19 failing tiles
+each. So two reads is the best form that was tested. The skip was meant to save time, and it costs the most.
+
+All of this is at Low, with the display's limit in place and the camera held, on one model of phone in a
+device cloud, with test shaders. The frame rate did not change with any form. The sky's work shows only in
+the total, because most frames have none. The figures of every window are in
+`creek-frame/results/mip-blend-cost-galaxys24-all.json`.
 
 ### Earlier statements and runs, which give no result
 
