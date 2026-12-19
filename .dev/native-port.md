@@ -918,6 +918,24 @@ fails when its process ends, when the log names a refused window or an app that 
 when the picture stands still. `tests/native/window.cpp` checks the rules without a device, as part
 of `bun tools/native/build-host.ts`.
 
+### Events and scripts
+
+The UI thread never waits for a script. `HostHandle` keeps the rule with two locks:
+
+- An event (a touch, a key, a pause, a resize, a focus change, a message, the sound button) holds the
+  event lock only while the native host queues it. The UI thread may send events at any time.
+- A script call (`runScript`, `restartScriptContext`, an asset read, a platform check) holds the script
+  lock until the JavaScript thread has done its work, which can take as long as a scene load. It
+  belongs on a worker thread. `close()` takes this lock last.
+- The one wait of the UI thread is the release of the window, with the limit above.
+
+The host delivers touches, keys, lifecycle changes and view changes in the order in which they came
+(`Host::PostInOrder`). Events that come during a long script wait for its end. The input queue then
+joins moves of one pointer and holds 1024 events. When it is full, it drops moves first, and a
+release last.
+
+`HostHandleTest`, the host test and the Android smoke test check these rules.
+
 ### Events after the end
 
 Android still sends events to a view whose scene has failed or stopped. `HostHandle` guards the

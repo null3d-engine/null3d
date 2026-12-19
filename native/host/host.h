@@ -232,6 +232,7 @@ public:
 
 	// Posts a frame request to the platform frame clock.
 	void RequestPlatformFrame();
+	// The main JavaScript loop, for its own thread.
 	EventLoop* main_loop() const { return main_loop_.get(); }
 
 	// Worker hooks for the main JavaScript context.
@@ -306,6 +307,13 @@ private:
 		JSContextRef context, const InputEvent& event, JSValueRef* exception);
 	bool EnsureGamepadCache(JSContextRef context, JSValueRef* exception);
 	void ClearGamepadCache();
+	// Runs a view or lifecycle change on the main JavaScript thread, after the input that arrived
+	// before it and before the input that arrives later. Any thread may call this, and it never
+	// waits for a script. Returns false when the loop is stopping.
+	bool PostInOrder(const std::shared_ptr<EventLoop>& loop, std::function<void()> change);
+	// Takes the oldest input event or change. Returns false when none waits.
+	bool TakeEvent(InputEvent* input, std::function<void()>* change);
+	void DeliverEvents(EventLoop& loop);
 	void DrainInput(const std::weak_ptr<EventLoop>& weak_loop,
 		const std::shared_ptr<std::atomic<bool>>& pending);
 	void DeliverInputEvent(EventLoop& loop, const InputEvent& event);
@@ -333,6 +341,19 @@ private:
 	Platform& platform_;
 	AppSound sound_;
 	std::shared_ptr<FrameHub> frame_hub_;
+	// The main JavaScript loop, for any thread. A restart replaces it while events arrive.
+	std::shared_ptr<EventLoop> SharedMainLoop() const;
+	void SetMainLoop(std::shared_ptr<EventLoop> loop);
+
+	// One view or lifecycle change, and the input that arrived after the change before it.
+	struct OrderedChange {
+		std::deque<InputEvent> input;
+		std::function<void()> change;
+	};
+	std::mutex changes_mutex_;
+	std::deque<OrderedChange> changes_;
+
+	mutable std::mutex main_loop_mutex_;
 	std::shared_ptr<EventLoop> main_loop_;
 	std::map<uint64_t, std::shared_ptr<WorkerHandle>> workers_;
 	uint64_t next_worker_id_ = 1;

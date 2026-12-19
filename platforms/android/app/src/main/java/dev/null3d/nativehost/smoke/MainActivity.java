@@ -33,6 +33,10 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DSmoke";
+    /** The native input queue's numbers for a touch. */
+    private static final int TOUCH_DOWN = 2;
+    private static final int TOUCH_UP = 3;
+    private static final int TOUCH_POINTER = 2;
     /** The longest wait for one step, which a busy machine can stretch far beyond its usual time. */
     private static final long WAIT_LIMIT_MS = 20_000;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
@@ -850,6 +854,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "__null3dHost.input.pointerLocked(3) === false",
                     WAIT_LIMIT_MS);
 
+            checkEventsDuringScript(host, surface, width, height);
             checkEventsAfterClose(host, surface, width, height);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
@@ -865,6 +870,73 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 closing.close();
             }
         }
+    }
+
+    /**
+     * Sends the events of a pause, a lost window, a return and a touch while a script holds the
+     * JavaScript thread. The UI thread must not wait for the script, and the script must then see
+     * the events in their order.
+     */
+    private void checkEventsDuringScript(
+            NativeHost host, Surface surface, int width, int height) throws Exception {
+        String error = host.runScript(
+                "globalThis.__smokeOrder = [];\n"
+                        + "const order = (name) => { __smokeOrder.push(name); };\n"
+                        + "__null3dHost.lifecycle.observe(order);\n"
+                        + "__null3dHost.input.observeScene(3, (event) => order(event.kind));",
+                "smoke-order-setup.js");
+        check(error == null, "the event order setup failed: " + error);
+        final long scriptMs = 3000;
+        final AtomicBoolean ended = new AtomicBoolean();
+        final Thread script = new Thread(() -> {
+            host.runScript(
+                    "const end = Date.now() + " + scriptMs + "; while (Date.now() < end);",
+                    "smoke-busy.js");
+            ended.set(true);
+        }, "null3d-smoke-script");
+        script.start();
+        Thread.sleep(scriptMs / 6);
+        final long[] waitedMs = {0};
+        onMain(() -> {
+            final long started = SystemClock.uptimeMillis();
+            sendTouch(host, TOUCH_DOWN);
+            host.pause();
+            host.releaseSurface();
+            check(host.attachSurface(surface), "attaching during a script failed");
+            host.resume();
+            check(host.configureSurface(width, height, false), "configure during a script failed");
+            sendTouch(host, TOUCH_UP);
+            host.emitLifecycle(NativeHost.LIFECYCLE_FOCUS_LOST);
+            host.setSoundMuted(false);
+            waitedMs[0] = SystemClock.uptimeMillis() - started;
+        });
+        final boolean waited = ended.get();
+        script.join();
+        check(!waited, "the UI thread waited for a script");
+        check(waitedMs[0] < scriptMs / 3, "the UI thread waited " + waitedMs[0] + " ms");
+        waitFor(
+                host,
+                "__smokeOrder.join() === 'pointerdown,hidden,shown,pointerup,hidden'",
+                WAIT_LIMIT_MS);
+        Log.i(TAG, "NULL3D_ANDROID_SMOKE_UI_WAIT_MS " + waitedMs[0]);
+    }
+
+    private static void sendTouch(NativeHost host, int type) {
+        host.sendInputEvent(
+                type,
+                10f,
+                10f,
+                1,
+                0,
+                type == TOUCH_DOWN ? 1 : 0,
+                0,
+                TOUCH_POINTER,
+                true,
+                false,
+                "",
+                false,
+                0f,
+                0f);
     }
 
     /** Android still sends events to a view whose scene has ended. None of them may throw. */

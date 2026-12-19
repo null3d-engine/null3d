@@ -205,6 +205,72 @@ bool WaitForScript(
 	return false;
 }
 
+// Sends touches, focus changes and a resize while a script holds the JavaScript thread. Each call
+// must come back at once, and the script must see the events in the order of the calls.
+bool EventsKeepTheirOrder(null3d::host::HeadlessPlatform& platform, null3d::host::Host& host) {
+	using null3d::host::InputEventType;
+	using null3d::host::LifecycleEvent;
+	platform.EmitLifecycle(LifecycleEvent::Shown);
+	std::string error;
+	if (!host.RunScript(
+			R"JS(globalThis.__order = [];
+const order = (name) => { __order.push(name); };
+const offs = [
+  __null3dHost.input.observeScene(1, (event) => order(event.kind + event.pointerId)),
+  __null3dHost.lifecycle.observe(order),
+  __null3dHost.view.observe(1, () => order('view')),
+];
+globalThis.__orderOff = () => { for (const off of offs) off(); };)JS",
+			"event-order-setup.js", &error)) {
+		std::fprintf(stderr, "the event order setup failed: %s\n", error.c_str());
+		return false;
+	}
+	std::atomic<bool> script_ended{false};
+	std::thread script([&] {
+		host.RunScript(
+			"globalThis.__busy = true; const end = Date.now() + 1000; while (Date.now() < end);",
+			"busy.js", nullptr);
+		script_ended.store(true);
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	const auto touch = [&](InputEventType type, int32_t id) {
+		null3d::host::InputEvent event;
+		event.type = type;
+		event.pointer_id = id;
+		event.pointer.kind = null3d::host::PointerKind::Touch;
+		platform.PushInput(event);
+	};
+	touch(InputEventType::PointerDown, 21);
+	platform.EmitLifecycle(LifecycleEvent::FocusLost);
+	touch(InputEventType::PointerUp, 21);
+	null3d::host::ViewInfo view = platform.View();
+	view.width += 10;
+	view.serial += 1;
+	platform.SetViewInfo(view);
+	touch(InputEventType::PointerDown, 22);
+	host.Pause();
+	host.Resume();
+	touch(InputEventType::PointerUp, 22);
+	platform.EmitLifecycle(LifecycleEvent::FocusGained);
+	touch(InputEventType::PointerDown, 23);
+	const bool waited = script_ended.load();
+	script.join();
+	if (waited) {
+		std::fprintf(stderr, "an event waited for a running script\n");
+		return false;
+	}
+	if (!WaitForScript(
+			host,
+			"if (__order.join() !== 'view,pointerdown21,hidden,pointerup21,view,pointerdown22,"
+			"shown,pointerup22,pointerdown23') throw new Error(__order.join());\n"
+			"__orderOff();",
+			2000, &error)) {
+		std::fprintf(stderr, "the events lost their order: %s\n", error.c_str());
+		return false;
+	}
+	return true;
+}
+
 bool RunLiveHost(const std::string& asset_dir) {
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_dir;
@@ -2561,6 +2627,7 @@ __null3dHost.input.requestPointerLock(
 			std::fprintf(stderr, "input unsubscribe check failed: %s\n", error.c_str());
 			return 1;
 		}
+		if (!EventsKeepTheirOrder(platform, host)) return 1;
 	}
 
 	{

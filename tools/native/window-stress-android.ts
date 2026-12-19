@@ -69,11 +69,25 @@ const START = `am start -W -a android.intent.action.MAIN -c android.intent.categ
 let waits = 0;
 const settle = () => Bun.sleep(PAUSES[waits++ % PAUSES.length] ?? 0);
 
+/** The window that takes the keys, or an empty text while the system changes it. */
+const focus = () => shell('dumpsys window').match(/mCurrentFocus=Window\{(.*)\}/)?.[1] ?? '';
+const dialogInFront = () => /Resolver|Chooser/.test(focus());
+
+async function until(done: () => boolean, what: string): Promise<void> {
+	const deadline = Date.now() + 20_000;
+	while (!done()) {
+		if (Date.now() > deadline) throw new Error(`${what}; the window in front is ${focus()}`);
+		await Bun.sleep(100);
+	}
+}
+
 async function systemDialog(): Promise<void> {
 	shell('am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT hi');
-	await Bun.sleep(900);
+	// The back key without a dialog would close the app.
+	await until(dialogInFront, 'the system dialog did not open');
 	await settle();
 	key('BACK');
+	await until(() => !dialogInFront(), 'the system dialog did not close');
 }
 
 async function homeAndBack(): Promise<void> {
@@ -129,9 +143,10 @@ function screen(): Uint8Array {
 	return bytes.subarray(Math.floor(bytes.length * 0.15), Math.floor(bytes.length * 0.85));
 }
 
-/** Whether the app shows a picture that moves within the time limit. */
-async function pictureMoves(limitMs: number): Promise<boolean> {
+/** Returns null when the app shows a picture that moves within the time limit, or what it saw. */
+async function stillPicture(limitMs: number): Promise<string | null> {
 	const deadline = Date.now() + limitMs;
+	let seen = '';
 	let before = screen();
 	while (Date.now() < deadline) {
 		await Bun.sleep(1500);
@@ -143,21 +158,22 @@ async function pictureMoves(limitMs: number): Promise<boolean> {
 			levels.add(after[at] ?? 0);
 			if (Math.abs((after[at] ?? 0) - (before[at] ?? 0)) > 2) changed++;
 		}
-		const inFront = shell('dumpsys window')
-			.match(/mCurrentFocus=.*/)?.[0]
-			?.includes(PACKAGE);
-		if (before.length === after.length && changed > 200 && levels.size > 32 && inFront) return true;
+		const front = focus();
+		const moves = before.length === after.length && changed > 200 && levels.size > 32;
+		if (moves && front.includes(PACKAGE)) return null;
+		seen = `${changed} samples changed, ${levels.size} levels, in front: ${front}`;
 		before = after;
 	}
-	return false;
+	return seen;
 }
 
-const readLog = () => readFileSync(logPath, 'utf8');
+const logOf = (index: number) => logPath.replace(/(\.\w+)?$/, `-${index}$1`);
 
 async function launch(index: number): Promise<string[]> {
+	const readLog = () => readFileSync(logOf(index), 'utf8');
 	shell(`am force-stop ${PACKAGE}`);
 	device.adb(['logcat', '-c']);
-	const file = openSync(logPath, 'w');
+	const file = openSync(logOf(index), 'w');
 	const logcat = Bun.spawn([findAdb(), '-s', serial, 'logcat', '-v', 'threadtime'], {
 		stdout: file,
 		stderr: 'ignore',
@@ -178,12 +194,14 @@ async function launch(index: number): Promise<string[]> {
 		console.log(`launch ${index}: changes while the scene loaded: ${loading.join(', ')}`);
 		while (!ended() && Date.now() < deadline) await Bun.sleep(500);
 		if (!readLog().includes(READY)) problems.push('the scene did not become ready');
-		else if (!(await pictureMoves(30_000))) problems.push('the picture stood still after the load');
-		for (let at = 1; at <= rounds && problems.length === 0; at++) {
-			await round();
-			if (!(await pictureMoves(30_000))) problems.push(`the picture stood still after round ${at}`);
+		for (let at = 0; at <= rounds && problems.length === 0; at++) {
+			if (at > 0) await round();
+			const seen = await stillPicture(30_000);
+			if (seen !== null) problems.push(`the picture stood still after round ${at}: ${seen}`);
 		}
 		const last = shell(`pidof ${PACKAGE}`).trim();
+		const starts = readLog().split('NULL3D_CREEK_START').length - 1;
+		if (starts !== 1) problems.push(`the app opened ${starts} times in one launch`);
 		if (last !== pid) problems.push(`the process changed from ${pid} to ${last || 'none'}`);
 	} finally {
 		logcat.kill();
@@ -206,7 +224,8 @@ try {
 	if (!args.includes('--no-install')) device.adb(['install', '-r', apk]);
 	for (let index = 1; index <= launches; index++) {
 		const problems = await launch(index);
-		for (const [, frames] of readLog().matchAll(/the window is ready after (\d+) frames/g)) {
+		const log = readFileSync(logOf(index), 'utf8');
+		for (const [, frames] of log.matchAll(/the window is ready after (\d+) frames/g)) {
 			offScreen += Number(frames);
 		}
 		console.log(`launch ${index}: ${problems.length === 0 ? 'pass' : 'fail'}`);
