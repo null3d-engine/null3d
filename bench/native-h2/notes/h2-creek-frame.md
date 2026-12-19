@@ -1020,7 +1020,7 @@ was known. The two means differ by 1.7%, inside the stated 5%. This supports the
 without the rule. It is no full proof. The forced-on arm never gave a time, so no Chrome run shows what
 the rule costs there. Each arm is only two runs, and the phones were not identified. One more session of
 the left-alone arm, `c84e6a88`, gave no figure. The engine on its page did not start within 900 s, while
-the Mac that served it was at a load of about 50.
+the computer that served it was at a load of about 50.
 
 ### The change, and its pictures
 
@@ -1316,7 +1316,7 @@ The proof is for that fault size and not smaller.
   agreed byte for byte, which is the least that the rule allows, and their picture equals `web.png`.
   The 3 odd ones changed 4, 9 and 15 pixels, by 4 levels at most, and all 3 pass. Without the draw 5
   of 7 agreed, with the picture of the table of draws. The 2 odd ones changed 226 and 556 pixels,
-  and both are refused. The load average of the Mac was 43 to 45. An earlier judged run, at 18:27
+  and both are refused. The load average of the computer was 43 to 45. An earlier judged run, at 18:27
   and before the turns and the table checks, had 5 of 7 for both.
 - **Regenerated fixture provenance.** `target/native-h2/creek-frame/low` and `low-pinned` were
   absent at the start of this run. They were regenerated at commit `025a479bd` with the documented

@@ -1549,7 +1549,7 @@ Pixel 9 is refused for silence alone. The records are in `bench/native-h2/sound/
 has listened yet, so the third check is open until someone does.
 
 An emulator on a busy computer fails this check. Three runs of the same app failed on an Android 16
-emulator while the Mac's load was 43 to 55: they took 45.4, 30.0 and 13.7 seconds of samples, with 2
+emulator while the computer's load was 43 to 55: they took 45.4, 30.0 and 13.7 seconds of samples, with 2
 to 4 underruns after the first second. A plain AAudio program with none of the project's code fails
 there in the same way. It took 14.8 seconds of samples in 40 with no app running, with about 600
 underruns. The emulator is therefore the cause, not the mixer. No emulator run of this app has passed
