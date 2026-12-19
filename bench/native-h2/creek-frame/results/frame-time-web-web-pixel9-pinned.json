@@ -7,7 +7,7 @@
 	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
 	"source": "frozen-export",
 	"sourceDirty": false,
-	"serveDir": "/Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/target/ws4/export-30c41fd26",
+	"serveDir": "target/ws4/export-30c41fd26",
 	"servedCoreVerified": true,
 	"harness": {
 		"path": "bench/native-h2/creek-frame/web/phone-steady.mjs",

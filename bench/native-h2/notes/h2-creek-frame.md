@@ -952,6 +952,130 @@ Android still held its drawing window for an earlier connection. The rerun of pa
 device log of the refused attempt, so only its figures remain. From pair 9, each chunk writes its
 logs to a folder of its own.
 
+### Why the native frame was slower on the Pixel 9
+
+The app was slower because of one default of Dawn, the graphics library. Dawn's setting
+`use_spirv_reconvergence_mode` gives each shader a strict rule for how a group of pixels comes back
+together after a branch. With the rule on, the Creek frame takes about 77 ms on the Pixel 9. With it
+off, it takes about 66 ms. The extra time is in the pixel shaders. The main drawing step ends at 29.1
+to 29.8 ms with the rule on and at 22.2 to 22.6 ms with it off.
+
+All runs in this section are uncounted. They lie between the counted pairs and the new test, they use
+diagnostic copies of the app except the last one, and no figure from them enters a verdict. Each run is one window of 60 s
+on a Pixel 9 with Android 17, with the conditions of the counted pairs. The frame time is the seconds
+divided by the frames.
+
+| Run | Session | Phone | Rule | Frame time |
+| --- | --- | --- | --- | ---: |
+| trace only | `c2fb09a4` | not logged | on | 77.43 ms |
+| time of each drawing step | `8b5d6a9e` | E | on | 77.24 ms |
+| no GPU timing | `21e44b32` | E | on | 76.52 ms |
+| list of passes and objects | `f43fba2a` | D | on | 77.49 ms |
+| other present mode | `3a27c451` | C | on | 77.84 ms |
+| driver memory checks off | `187cc375` | A, hot | on | 92.20 ms |
+| rule off | `6e7f91ed` | A | off | 66.54 ms |
+| control | `bd660b43` | B | on | 76.75 ms |
+| driver memory checks off for uniform data | `d0f9fd73` | C | on | 77.13 ms |
+| rule off, repeat | `13636598` | D | off | 66.25 ms |
+| control, repeat | `426cdb32` | C | on | 77.13 ms |
+| rule off, color-read extension off | `2ee7ada1` | A | off | 66.03 ms |
+| the app with the change below, no diagnostics | `1d3d3dc2` | not logged | off | 65.76 ms |
+
+The letters name the phones. The logs hold no serial number, so a phone is known by the time it was
+last started. The runs that logged it used five phones, and phone D ran both ways. The GPU clock read 940 MHz in every run
+that logged it except the hot one, where it fell to 649 MHz. That run decides nothing.
+
+What the runs rule out:
+
+- The processor is not the limit. The next frame is always submitted before the GPU ends the last one,
+  and the GPU is never idle.
+- GPU timing, the present mode, the driver's memory checks on uniform data and the color-read extension
+  do not explain the gap. The memory checks stay on.
+- The app and Chrome record the same passes, formats and samplers. The app makes two more shaders and
+  three more small textures, for probes and for one table.
+
+Why the rule was on: Dawn turns it on when a program gives it no list of features, and the app gives
+none. Dawn added it in July 2026 as a trial. Chrome 152 passes its own list, and its source leaves the
+rule off. The page `chrome://gpu` lists the rule as on, because that page starts a copy of Dawn without
+Chrome's list. It shows Dawn's own defaults, and they turn the rule on for the Pixel 9, the Galaxy S25
+and the Galaxy S24.
+
+The rule protects operations that compare or share values between nearby pixels. null3D's shader builder
+refuses the sharing operations (subgroups), and the engine does not ask the device for them. The rule
+can also affect how pixels are compared after a branch, so the pictures below were needed.
+
+Chrome was then timed on the Pixel 9 with the rule set by a start option. Each arm had two windows of
+60 s, each in its own session.
+
+| Chrome | Frame times |
+| --- | --- |
+| rule forced on | none; the GPU was lost in 3 of 3 sessions |
+| left alone | 67.49 and 66.97 ms |
+| rule forced off | 68.57 and 68.27 ms |
+
+The meaning of each outcome was written down before the last two arms were read, but after the first
+was known. The two means differ by 1.7%, inside the stated 5%. This supports the reading that Chrome runs
+without the rule. It is no full proof. The forced-on arm never gave a time, so no Chrome run shows what
+the rule costs there. Each arm is only two runs, and the phones were not identified. One more session of
+the left-alone arm, `c84e6a88`, gave no figure. The engine on its page did not start within 900 s, while
+the Mac that served it was at a load of about 50.
+
+### The change, and its pictures
+
+The app now turns the rule off when it creates its GPU device. Chrome's behavior does not decide this.
+The app is faster without the rule, and its pictures do not change. A later Dawn version splits the
+setting into two names and would ignore the old one. The Android build therefore stops when the Dawn
+library does not know the name.
+
+The pictures come from the counted app's commit, `30c41fd26`, with this one change. The APK has SHA-256
+`3c3df777f035157029e50ec0f6005c27396931c586a64399f3f627525b76c383`, and only the host library in it
+differs among the native libraries. The pass rules were written down before the first picture.
+
+| Phone | Session | Judged against | Verdict | Against the saved picture with the rule on |
+| --- | --- | --- | --- | --- |
+| Pixel 9 | `c27b2d63` | its Chrome reference, one-machine limits | passed: 0.000% past the threshold, mean 0.001 | identical |
+| Galaxy S25 | `90c3caf6` | its Chrome reference, one-machine limits | passed: 0.000% past the threshold, mean 0.002 | identical |
+| Galaxy S24 | `df72fd63` | the Pixel 9 picture, the S24 limits | refused, as before: 0.393% past the threshold, 0.144% allowed | identical |
+
+The S24 was refused with the same figures before the change, so the change neither causes nor cures that
+fault.
+
+One Creek frame is thin evidence for a setting that touches every shader. So the team lead asked for
+terrain, splats and vegetation-wind too, before the commit. The rules were added before the first of
+these pictures. Each app is the same commit and change, with the scene files of the accepted runs.
+
+| Scene | Phone | Session | APK SHA-256 | Against its Chrome reference | Against the saved picture with the rule on |
+| --- | --- | --- | --- | --- | --- |
+| terrain | Pixel 9 | `9889554b` | `6d084344...` | passed: 0.000%, mean 0.000, largest difference 0 | identical |
+| terrain | Galaxy S25 | `b191fa57` | `6d084344...` | passed: 0.000%, mean 0.000, largest difference 1 | identical |
+| splats | Pixel 9 | `1066867d` | `43b83dec...` | passed: 0.000%, mean 0.000, largest difference 0 | identical |
+| splats | Galaxy S25 | `080b0371` | `43b83dec...` | passed: 0.000%, mean 0.000, largest difference 0 | identical |
+| vegetation-wind | Pixel 9 | `c0e0c89a` | `b1bf3e55...` | passed: 0.000%, mean 0.000, largest difference 1 | identical |
+| vegetation-wind | Galaxy S25 | `e626cb65` | `b1bf3e55...` | passed: 0.000%, mean 0.000, largest difference 1 | identical |
+
+The percentages are the pixels past the threshold, and the differences are levels of 255. Each picture
+is one held frame at the Low preset. No moving scene and no other preset was compared.
+
+The first pass rules also asked for an emulator picture under its unchanged limits. The team lead
+dropped that condition for this change, because the picture cannot test it. The host-GPU emulators
+draw on the GPU of an Apple M3 Max, which offers neither extension behind the rule. Dawn therefore
+keeps the rule off there with or without the change. The app that ships still gets its normal
+emulator check.
+
+### The counted Pixel 9 series ends at 8 pairs
+
+By the rule stated with the pause, a change to the app ends the counted series. It ended at 8 of 59
+pairs, and it has no verdict. The eight ratios are 1.1250, 1.1552, 1.2193, 1.2868, 1.1894, 1.1505,
+1.0346 and 1.1178. They are kept in `results/frame-time-native-web-pixel9-partial.json`, with the two
+refused attempts. The new test starts at pair 1, with the same 59 pairs, limit and statistic, once the
+app's other open changes have landed. Its commit and APK are stated before its first pair.
+
+After the series ended, the folder of the served pages was made relative in this record, in the four
+web-against-web records and in `phone-web.mjs`, which writes it. The full path named a personal home
+folder. No figure changed. The hashes stored in the partial record are those from before this edit. The
+new ones are `29f3b6c8...` for `phone-web.mjs`, `54afe4d1...` for the Pixel 9 pinned baseline and
+`7ab0f8a2...` for the Galaxy S25 pinned baseline.
+
 ## A1 Pixel 9 live engine picture test, stated before the run
 
 This test is stated before any BrowserStack session for the Pixel 9 live engine picture. No cloud

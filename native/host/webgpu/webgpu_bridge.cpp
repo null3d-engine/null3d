@@ -1651,6 +1651,13 @@ void Adapter::RequestDevice(
 		required_limits.nextInChain = &required_compatibility.chain;
 		descriptor.requiredLimits = &required_limits;
 	}
+	// The strict rule for how pixels rejoin after a shader branch slows heavy pixel shaders on some
+	// phones. Chrome's source leaves it off, and engine shaders use no subgroup operations.
+	const char* const disabled_toggles[] = {"use_spirv_reconvergence_mode"};
+	WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+	toggles.disabledToggleCount = std::size(disabled_toggles);
+	toggles.disabledToggles = disabled_toggles;
+	descriptor.nextInChain = &toggles.chain;
 	descriptor.uncapturedErrorCallbackInfo = error_callback;
 	descriptor.deviceLostCallbackInfo = lost_callback;
 	WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
