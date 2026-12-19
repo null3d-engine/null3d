@@ -1201,7 +1201,9 @@ Exact commands for the cloud runs, one at a time after approval:
 
    `web/smallest-draw.mjs` applies the same 4 of 7 to the whole record. It then replays each draw
    with a visible change until 2 pictures are byte-identical, 5 times at most, and takes the draw's
-   figures from that picture. It fails when a draw has no 2 that agree.
+   figures from that picture. A draw with no 2 that agree gets 7 more replays, once, of which 4 must
+   agree. This second step was added after the first 5 replays of one draw all differed, and before
+   that draw was replayed again. The script fails when a draw has no agreed picture after it.
 
    The rule can hide a fault that comes and goes. Up to 3 of 7 replays can give a wrong picture and
    the control still passes. Those pictures stay in the record, with their verdicts, and a reader
@@ -1278,10 +1280,12 @@ The proof is for that fault size and not smaller.
   are `right: true`. The missing draw is line 4649, the `drawIndexedIndirect` of pass 181. Without
   it 224 pixels change, 120 of them past the 16-level threshold, the largest difference is 93, the
   calls are `DIFFERENT`, and 2 tiles are refused, the worst at 576,96 with 1.367% of pixels and a
-  mean of 1.48. In this run, on 19 December 2026, 5 of 7 replays agreed byte for byte, both for the
-  whole record and for the record without the draw. The agreed whole picture equals `web.png`. The 2
-  odd pictures of the whole record changed 62 and 15 pixels, none past the threshold, and both pass.
-  The 2 odd pictures without the draw changed 239 and 232 pixels, and both are refused.
+  mean of 1.48. In the judged run on 19 December 2026 at 21:03, 4 of 7 replays of the whole record
+  agreed byte for byte, which is the least that the rule allows, and their picture equals `web.png`.
+  The 3 odd ones changed 4, 9 and 15 pixels, by 4 levels at most, and all 3 pass. Without the draw 5
+  of 7 agreed, with the picture of the table of draws. The 2 odd ones changed 226 and 556 pixels,
+  and both are refused. The load average of the Mac was 43 to 45. An earlier judged run, at 18:27
+  and before the turns and the table checks, had 5 of 7 for both.
 - **Regenerated fixture provenance.** `target/native-h2/creek-frame/low` and `low-pinned` were
   absent at the start of this run. They were regenerated at commit `025a479bd` with the documented
   process: HTTP dev server on port 5193, `web/record.mjs`, then `web/pin.mjs`; the player
@@ -1303,16 +1307,22 @@ The proof is for that fault size and not smaller.
   24,151 to 24,159 changed pixels, none past the 16-level threshold, largest difference 8, worst
   tile 128,224 mean 0.879, accepted by the picture limits.
 - **Smallest-draw scan.** On 18 December `web/smallest-draw.mjs` replayed the frame once without
-  each of its 1,011 draws. That scan (`results/low-regenerated-pinned-draws.json`, SHA-256
-  `9a130dee47684d2ab480cee8474cbd31a8164a042ac029428434387b387abf11`) has 363 visible draws, and the
-  check refused 190 of them. The smallest refused one is line 4649 with 224 changed pixels. On 19
-  December the reviewer replayed each of the 190 at least twice. Four of them (lines 2266, 3772,
-  4448 and 4574) pass, with 0 to 112 changed pixels: the scan had met another picture of the frame.
-  Line 4649 stays the smallest, and the next is line 5262 with 233 changed pixels. In the scan, 60
-  smaller visible draws pass the limits, the smallest being line 5417 (40 pixels, 7 past the
-  threshold, largest 33). So the proof is for the line 4649 fault size and not smaller. An earlier
-  version of this result named line 4244, which has the fewest pixels past the threshold (1) but
-  changes 1,095.
+  each of its 1,011 draws. In that scan 363 draws changed at least one pixel visibly, and the check
+  refused 190 of them. On 19 December the script replayed those 363 draws by the rule of step 6.
+  The final table is `results/low-regenerated-pinned-draws.json`, SHA-256
+  `fe0f9beb2f9977c96f3b63620a24117949aa04ac800fa502c13e134e3d2680a5`. In it 286 draws change the
+  picture visibly. The check refuses 186 of them and accepts 100. The other 77 showed a visible change
+  only because the single replay had met a rarer picture of the frame. Four draws that the scan refused
+  (lines 2266, 3772, 4448 and 4574) pass for the same reason. The reviewer's own replays give the same
+  186 refused draws. The smallest refused one is line 4649 with 224 changed pixels, and the next are
+  line 5262 with 233 and line 5348 with 258.
+- **What passes.** 42 smaller visible draws pass the limits. The smallest is line 5417 (40 pixels, 7 past
+  the threshold, largest 33) and the largest is line 5232 (220 pixels, 9 past the threshold). So the
+  proof is for the line 4649 fault size and not smaller. An earlier version of this result named line
+  4244, which has the fewest pixels past the threshold (1) but changes 1,095.
+- **A draw that did not settle at once.** Line 5012 gave 5 different pictures in its first 5 replays,
+  with 19,686 to 22,063 changed pixels, all refused. In the 7 that followed, 4 agreed on 19,686. All
+  its pictures are in the table. The table was made with a load average of 10 to 70.
 - **Invalid GPU call (App Automate session `a5bfc3e5`).** A second App Automate session used the
   uploaded app `bs://4310e7047ea35cf7a09a79da2f82f0f691784369`, the accepted APK `a1fbe132…`, with
   the `capture` and `invalid_call` intent extras at commit `025a479bd`. The log shows

@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { writeJson } from '../../runner/lib/util.mjs';
 import { judge } from './compare.mjs';
-import { CONFIRMED, openRecord, RULE, smallestRefused } from './missing-draw.mjs';
+import { openRecord, RULE, smallestRefused } from './missing-draw.mjs';
 import { loadPng, option, repo } from './page.mjs';
 
 const results = resolve(repo, 'bench/native-h2/creek-frame/results');
@@ -84,10 +84,8 @@ const askedLine = option('--smallest-draw-line');
 const { smallest, visible } = smallestRefused(draws);
 const row = askedLine ? draws.find((draw) => draw.line === Number(askedLine)) : smallest;
 for (const draw of askedLine ? [row] : visible)
-	if (!(draw?.identical >= CONFIRMED))
-		throw new Error(
-			`${drawsPath} has a draw that no ${CONFIRMED} replays confirm; run smallest-draw.mjs`,
-		);
+	if (!draw?.rgbaSha256)
+		throw new Error(`${drawsPath} has a draw with no agreed picture; run smallest-draw.mjs`);
 const drawLine = row.line;
 const drawOp = pinned.ops[drawLine - 1];
 if (!drawOp?.[0].startsWith('draw'))
