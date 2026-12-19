@@ -4,7 +4,7 @@
 // merged into one mesh per grid cell. The cards draw with the package's material, which the engine
 // compiles from the WGSL that ships here; the merged meshes are `geometry.fromArrays`. Both draw on
 // WebGPU and WebGL2.
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { VERSION } from './version';
 
 checkAddonVersion('@null3d/impostors', VERSION);

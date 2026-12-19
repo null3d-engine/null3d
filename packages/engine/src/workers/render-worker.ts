@@ -13,6 +13,7 @@ import {
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
+import { prefetchStartFiles } from '../page/start-files';
 import { captureFrame, captureImage, startDrawing, startEarly } from '../render/draw';
 import type { EarlyStart } from '../render/renderer';
 import { controlViews } from '../shared/control';
@@ -54,6 +55,7 @@ startWorker(
 		const message = event.data;
 		if (message.type === 'load-shaders') {
 			releaseEarly();
+			prefetchStartFiles(message.startFiles);
 			early = startEarly(message);
 		} else if (message.type === 'init') {
 			const started = early;

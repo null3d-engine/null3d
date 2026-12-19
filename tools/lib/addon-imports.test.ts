@@ -18,6 +18,7 @@ describe('importProblem', () => {
 	test('allows the public entry points and other packages', () => {
 		for (const specifier of [
 			'@null3d/engine',
+			'@null3d/engine/version',
 			'@null3d/engine/stats',
 			'@null3d/engine/math',
 			'@null3d/engine/math/vec3',

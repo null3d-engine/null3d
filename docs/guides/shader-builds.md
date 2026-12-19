@@ -52,7 +52,7 @@ A page that builds more of its scene as the visitor scrolls needs `--scroll`. Th
 
 So each stage that a scroll reveals has loaded its shaders, and its pipelines have asked for their words.
 
-A game page that starts its engine on a click needs `--live` pages and `--click <selector>`, such as `--click "#play"`. Pages that another server serves take `--base <url>`. That server must serve a development build, because a production build ignores the recording switch. The [deploying guide](deploying.md#build-the-engine-files-into-one-folder-for-a-game) gives the full sequence for a game.
+A game page that starts its engine on a click needs `--live` pages and `--click <selector>`, such as `--click "#play"`. Pages that another server serves take `--base <url>`. That server must serve a development build, because a production build ignores the recording switch. The [existing-websites guide](existing-websites.md#record-the-shader-list) gives the full sequence for a site.
 
 A state that no page reaches during the recording goes into the list by hand. An example is a feature that a visitor turns on later. Add its word with `--extra`, or add a line to the file:
 
@@ -259,6 +259,6 @@ The build still holds the JavaScript of both GPU paths, which is a small part of
 
 - [The asset pipeline](assets-pipeline.md): the `assets` command, which writes a model's own shader words into its extras.
 - [The `null3d` command](../cli/null3d.md#shaders-record): every option of `shaders record` and `shaders verify`.
-- [Deploying](deploying.md#build-the-engine-files-into-one-folder-for-a-game): the full sequence for a game.
+- [Add null3D to an existing website](existing-websites.md#record-the-shader-list): the full sequence for a site.
 - [GPU tiers and backends](../concepts/backends.md): the path that a device draws with.
 - [Loading screens and warm-up](loading-screens.md): when a pipeline arrives.

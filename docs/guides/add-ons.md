@@ -65,7 +65,9 @@ The engine's own add-ons leave the range out and pin the engine version exactly 
 
 ## Import only the public entry points
 
-Every shipped file may import `@null3d/engine`, `@null3d/engine/stats` and the maths entry: `@null3d/engine/math` and its sub-paths `/vec3`, `/quat`, `/mat4` and `/math`. The check refuses any other engine entry point, and the engine's source files ([public-entries.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/public-entries.js)). When the add-on needs something that the API lacks, that is a hook to build in the engine, so another developer can build the same add-on.
+Every shipped file may import `@null3d/engine`, `@null3d/engine/version`, `@null3d/engine/stats` and the maths entry: `@null3d/engine/math` and its sub-paths `/vec3`, `/quat`, `/mat4` and `/math`. The `@null3d/engine/version` entry holds the version checks and loads no page code. An add-on that only returns data then loads in plain Node as well as in a page.
+
+The check refuses any other engine entry point, and the engine's source files ([public-entries.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/public-entries.js)). When the add-on needs something that the API lacks, that is a hook to build in the engine, so another developer can build the same add-on.
 
 ## Put the hot path in Rust
 

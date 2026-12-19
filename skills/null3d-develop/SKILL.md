@@ -4,7 +4,7 @@ description: Build, extend, debug and speed up 3D web experiences made with the 
 compatibility: Needs Node.js 20.19 or a later 20 release, or Node.js 22.12 or newer, and a null3D project. The engine docs ship inside the engine package, so their version always matches the installed engine.
 metadata:
   skill-version: 0.1.0
-  engine-versions: "0.1"
+  engine-versions: "0.3.2"
 ---
 
 # Building with null3D
@@ -13,7 +13,7 @@ null3D is a high-performance browser 3D engine with a Rust core compiled to WebA
 
 ## 1. Find the docs that match the installed engine
 
-The engine docs are the source of truth. This skill describes null3D 0.1.0. A project may use another version: check it first.
+The engine docs are the source of truth. This skill describes null3D 0.3.2. A project may use another version: check it first.
 
 1. Find the engine version: `bunx @null3d/cli --version`, or the `@null3d/engine` entry in `package.json`.
 2. Read docs pages by ID, in this order:
@@ -194,6 +194,7 @@ Interaction:
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
 | A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
+| A scene on an existing website | Engine and sketch as one static folder; load with `webpackIgnore` | `guides/existing-websites` |
 | Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
 
 Effects:

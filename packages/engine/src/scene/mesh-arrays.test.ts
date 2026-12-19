@@ -61,6 +61,17 @@ describe('the shape checks of geometry.fromArrays', () => {
 		expect(arraysProblem(soup)).toBeUndefined();
 	});
 
+	test('take null for an absent array, as an omitted option is', () => {
+		const arrays = {
+			...QUAD,
+			colors: null,
+			uvs: null,
+			normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+		} as unknown as MeshArrays;
+		expect(arraysProblem(arrays)).toBeUndefined();
+		expect(arraysProblem({ ...QUAD, colors: null } as unknown as MeshArrays)).toBeUndefined();
+	});
+
 	test('name the array or option at fault', () => {
 		const cases: [MeshArrays, string][] = [
 			[{ ...QUAD, positions: [] }, 'got no positions.'],
@@ -253,6 +264,14 @@ describe('meshes from arrays in engine memory', () => {
 		expect(Array.from(floats.subarray(24, 32))).toEqual([0, 0, 1, 0, 1, 1, 0, 1]);
 		expect(floats[32]).toBe(0.5);
 		expect(Array.from(new Uint32Array(memory.buffer, 256 + 48 * 4, 6))).toEqual([0, 1, 2, 0, 2, 3]);
+	});
+
+	test('skip an attribute that is null, as one that is absent', () => {
+		const { core, asked } = fakeCore();
+		const arrays = { ...QUAD, colors: null, uvs: null } as unknown as MeshArrays;
+		expect(meshFromArrays(core, arrays, 'geometry.fromArrays')).toBe(7);
+		expect(asked[0]?.layout).toBe(MESH_ARRAYS_NORMALS | MESH_ARRAYS_INDICES);
+		expect(asked[0]?.words).toBe(12 + 12 + 6);
 	});
 
 	test('stage the record as four floats after the other attributes', () => {

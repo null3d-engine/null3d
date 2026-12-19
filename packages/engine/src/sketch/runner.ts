@@ -313,6 +313,13 @@ export interface SketchCore {
 	 */
 	texturesResident?(): void;
 	/**
+	 * Tells the page that the scene is built after its first frame: no load runs, no texture waits
+	 * for its full chain, no pipeline builds and no work that the sketch named with
+	 * `ctx.engine.settleAfter` runs, for a short quiet time, without waiting for the preset check.
+	 * It reports once per engine.
+	 */
+	built?(): void;
+	/**
 	 * Tells the page that the scene has settled after its first frame: no load runs, no texture
 	 * waits for its full chain, no pipeline builds, the preset check has ended and no work that the
 	 * sketch named with `ctx.engine.settleAfter` runs, for a short quiet time. It reports once per
@@ -696,8 +703,12 @@ export class SketchRunner {
 	private settleScene = 0;
 	/** True once the host heard that the scene settled, which it hears once per engine. */
 	private settledReported = false;
+	/** True once the host heard that the scene was built, which it hears once per engine. */
+	private builtReported = false;
 	/** When the scene last became quiet, on the sketch's clock, or -1 while work runs. */
 	private quietSince = -1;
+	/** When the scene last became built, on the sketch's clock, or -1 while work runs. */
+	private builtQuietSince = -1;
 	/**
 	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
 	 * for group `n`.
@@ -1670,6 +1681,7 @@ export class SketchRunner {
 		// The old scene's quiet time was read on the clock that restarts, and the work that it named
 		// may never end once its scene is gone, so neither holds the new scene.
 		this.quietSince = -1;
+		this.builtQuietSince = -1;
 		this.settleHolds = 0;
 		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
@@ -1863,24 +1875,35 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Tells the host once that the scene has settled: after its first frame, nothing loads, uploads
-	 * or builds, the preset check has ended and the sketch's named work is done, for a quiet time
-	 * that a frame alone cannot span. A frame calls it after its residency check.
+	 * Tells the host once that the scene is built and once that it has settled: after its first
+	 * frame, nothing loads, uploads or builds and the sketch's named work is done, for a quiet time
+	 * that a frame alone cannot span. The built report comes without waiting for the preset check;
+	 * the settled report waits for it to end. A frame calls it after its residency check.
 	 */
 	private checkSettled(): void {
 		if (this.settledReported || !this.setUp || this.firstFramePending) return;
 		const busy =
 			this.settleHolds > 0 ||
-			this.checking ||
 			!this.allFullResident ||
 			this.residency.loads !== 0 ||
 			this.textures.waitingFullGroups !== 0 ||
 			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0;
-		if (busy) {
+		const now = this.clock.ms;
+		if (!this.builtReported) {
+			if (busy) {
+				this.builtQuietSince = -1;
+			} else {
+				if (this.builtQuietSince < 0) this.builtQuietSince = now;
+				if (now - this.builtQuietSince >= SETTLE_QUIET_MS) {
+					this.builtReported = true;
+					this.sketch.built?.();
+				}
+			}
+		}
+		if (busy || this.checking) {
 			this.quietSince = -1;
 			return;
 		}
-		const now = this.clock.ms;
 		if (this.quietSince < 0) this.quietSince = now;
 		if (now - this.quietSince < SETTLE_QUIET_MS) return;
 		this.settledReported = true;

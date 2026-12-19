@@ -37,50 +37,9 @@ bunx vite preview
 
 `bunx vite preview` serves the build with the same headers and caching as a well-set host. Test a start there, never on the dev server ([A fast start](start-time.md#test-a-production-build)).
 
-## Build the engine files into one folder for a game
+## Add null3D to an existing website
 
-A game can take null3D's files as one folder: the engine's code, its workers, its cores, its shader modules and the sketch. This suits a game whose page module another build makes. A Vite build with the null3D plugin writes the folder from a two-line entry, and the game's own module imports the entry.
-
-```ts
-// engine-entry.ts
-export { createEngine } from '@null3d/engine';
-export const SKETCH = new URL('./sketch.ts', import.meta.url);
-```
-
-```ts
-// vite.config.ts
-import null3d from '@null3d/vite-plugin';
-import { defineConfig } from 'vite';
-
-export default defineConfig({
-  base: './', // the folder works from any address
-  plugins: [null3d()],
-  build: {
-    outDir: 'dist/engine',
-    modulePreload: false, // the entry is a module that another module imports, not a page
-    rollupOptions: {
-      input: { entry: 'engine-entry.ts' },
-      preserveEntrySignatures: 'exports-only', // keep the entry's exports
-      output: { entryFileNames: 'entry.js' },
-    },
-  },
-});
-```
-
-The game's module then imports `createEngine` and `SKETCH` from the folder's `entry.js`, and passes `SKETCH` as the `sketch` option. The plugin also writes `null3d-files.json`, which lists the files that the start loads and those of each feature, as [Offline play](offline-play.md) describes.
-
-The shader modules decide most of the folder's size. Copy only the builds of the shader permutation words that the game draws with:
-
-1. Build a development copy of the folder (`bunx vite build --mode development`). A production build ignores `?permutations`, `?gpu` and `?preset`, so a recording of it holds nothing.
-2. Record the words from a run of the game's page, as [Build only the shader permutations you draw with](shader-builds.md#build-only-the-shader-permutations-you-draw-with) shows. The game's engine starts on a click, so name its page with `--live` and give the recorder the start control. Serve the game with its development folder, and give the recorder its address: `bunx @null3d/cli shaders record --base http://localhost:8080 --live /game.html --click "#play"`. The recorder's browser drives the page on each GPU path: WebGPU, its compatibility mode and WebGL2.
-3. Name the list in the engine folder's config, as `null3d({ shaders: { list: 'shader-permutations.txt' } })`, and build the folder in production again. The build copies only the listed builds, from the release asset. It compiles none of the engine's shaders, and compiles the game's own custom materials, effects and tone curves for the listed words alone. Of those that its add-ons ship compiled, it ships the listed builds alone.
-4. Record the states that a player opens, such as each level and menu. Use `--steps` with the game's own steps, `--manual`, or a browser test, as [Ship only the shaders you draw with](shader-builds.md) shows. A single load of the game reaches only its first state.
-
-With null3D 0.1.0's shader set, a small scene drew with 6 words. Its build copied 218 shader files and 17 MB, against 7,597 files and 4,115 MB without a list. Build the set again after each engine upgrade.
-
-The shader modules in a release asset are the full set. A game that builds against that asset without a list copies every module into its files folder. The build then warns with the size that it copied. That can exceed the folder's file and byte limits.
-
-Record again after the game gains a feature that turns on a new word. Check the production build with `bunx @null3d/cli shaders verify`, which drives the pages on every GPU path: WebGPU, its compatibility mode and WebGL2. It fails on a word that the list lacks. The engine skips the pipeline or pass whose word is missing, and reports the word.
+A website that has its own build, or a game whose page module another build makes, can take null3D as one folder of static files. [Add null3D to an existing website](existing-websites.md) gives the folder's Vite build and the page's load of it. It also covers state, navigation and the shader list.
 
 ## Send the two headers
 
@@ -141,6 +100,7 @@ To shorten the start, begin the first view's downloads at the top of the setup. 
 ## Related pages
 
 - [Hosting and cross-origin isolation](../getting-started/hosting.md)
+- [Add null3D to an existing website](existing-websites.md)
 - [Offline play](offline-play.md)
 - [Desktop apps with Electron](electron.md)
 - [A fast start](start-time.md)

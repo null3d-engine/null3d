@@ -24,6 +24,7 @@
 //   @null3d/engine/quality-presets
 //   @null3d/engine/stats
 //   @null3d/engine/texture-memory
+//   @null3d/engine/version
 //   @null3d/engine/wasm/*
 // Plugin interface version: 1
 
@@ -584,6 +585,7 @@ export interface Engine {
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	saveRecording(): Promise<Uint8Array | undefined>;
+	readonly sceneBuilt: Promise<void>;
 	setPaused(paused: boolean): void;
 	readonly settled: Promise<void>;
 	simulateGpuLoss(): void;
@@ -4273,6 +4275,14 @@ export declare function fullChain(width: number, height: number): number;
 export declare function ktx2Format(families: FormatFamilies, data: Ktx2Data, webgl2?: boolean): Ktx2Format;
 export declare function readKtx2Header(file: Uint8Array, itemBytes: number): Ktx2Header;
 export declare function textureBytes(format: TextureMemoryFormat, width: number, height: number, layers: number, levels: number): number;
+
+// Entry point @null3d/engine/version
+
+export { PLUGIN_INTERFACE_VERSION } from '@null3d/engine';
+export { PluginInterfaceRange } from '@null3d/engine';
+export { VERSION } from '@null3d/engine';
+export { checkAddonVersion } from '@null3d/engine';
+export { checkPluginInterface } from '@null3d/engine';
 
 // Entry point @null3d/engine/wasm/*
 

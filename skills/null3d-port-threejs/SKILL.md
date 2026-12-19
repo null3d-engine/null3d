@@ -4,7 +4,7 @@ description: Port three.js projects, scenes, examples, components and shaders to
 compatibility: The scanner script needs Node.js 18 or newer. Porting needs a null3D project as the target; the null3d-develop skill covers null3D itself.
 metadata:
   skill-version: 0.1.0
-  engine-versions: "0.1"
+  engine-versions: "0.3.2"
 ---
 
 # Porting three.js to null3D
@@ -12,6 +12,8 @@ metadata:
 A good port looks like the original, runs faster, and reads like null3D code. Translating line by line reaches the first goal at best. Some three.js habits keep the original's speed problems. Among them are objects changed every frame, per-object update methods, allocations in the render loop, and DOM access next to scene code. Many of them do not work at all, because null3D sketch code runs in a worker. So port by intent: work out what each part of the original does, then write that the null3D way.
 
 ## A port is a rewrite
+
+> **Do not rebuild the old scene's threading.** If the three.js scene drew in a worker of its own, delete that worker. Call `createEngine` with the canvas, put the scene code in the sketch, and let the engine choose its threads. On a page without cross-origin isolation the engine falls back to one thread by itself. A project rule such as "keep 3D off the main thread" is a reason to turn isolation on and to measure the fallback. It is not a reason to ask for another thread mode.
 
 No layer runs three.js code on null3D. `@null3d/three-compat` holds three.js's Reinhard and Cineon tone curves and `OutlinePass`'s soft outline, and nothing more. It takes no three.js scene, object, material or shader (`api/three-compat`). So a request such as "port my site" means a rewrite in null3D's own API. Say so to the user before you start:
 
@@ -36,6 +38,8 @@ Custom shaders meet these limits. Find them in the inventory and agree each work
    - `manual`: rewrite by hand (shaders, render hooks, some material maps).
    - `unsupported`: null3D has no equivalent; use the workaround in the note.
 
+   The files `references/api-mapping.md` and `references/threejs-mapping.json` are generated, and git does not keep them. In a null3D repository checkout, `bun run docs` writes them, and `docs/data/threejs-mapping.json` holds the same data. In another project, the installed engine ships the table at `node_modules/@null3d/engine/docs/porting/threejs-mapping.md` and the JSON at `node_modules/@null3d/engine/docs/data/threejs-mapping.json`. Give the scanner the JSON with `--mapping` when the copy beside the skill is missing.
+
 ## 2. Workflow
 
 ### Phase 1: Inventory
@@ -44,7 +48,7 @@ Custom shaders meet these limits. Find them in the inventory and agree each work
 node <this-skill-dir>/scripts/analyze-threejs.mjs <three-project-dir> --md PORTING-INVENTORY.md --json porting-inventory.json
 ```
 
-The scanner lists every three.js feature it finds, grouped by status, with file and line references and the null3D equivalent. It also gives warnings (per-frame allocations, DOM access, GLSL, React Three Fiber) and a rough effort size. A mapping note also names what the null3D equivalent does not do, such as options with no equivalent. It matches text patterns, so read the code to confirm each row.
+The scanner lists every three.js feature it finds, grouped by status, with file and line references and the null3D equivalent. It also gives warnings (per-frame allocations, DOM access, GLSL, React Three Fiber) and a rough effort size. A mapping note also names what the null3D equivalent does not do, such as options with no equivalent. It matches text patterns, so read the code to confirm each row. Without `references/threejs-mapping.json`, pass `--mapping node_modules/@null3d/engine/docs/data/threejs-mapping.json`.
 
 Then tell the user, before writing any code:
 - which features need a hand rewrite, which are `unsupported`, and the workaround you propose for each;
@@ -58,7 +62,7 @@ Capture reference images and timings from the running three.js app at fixed came
 
 ### Phase 3: Split the architecture
 
-In null3D, a 3D scene is called a sketch, and it lives in `sketch.ts`. Decide what stays on the page: DOM, HTML UI, GUI panels, the start of the audio, video elements and storage. The rest moves to `sketch.ts`: the scene, the loop, input handling, controls, and state such as scores or selections. Design the few messages between them. Read `references/architecture-and-loop.md`; for React Three Fiber apps, `references/react-three-fiber.md`.
+In null3D, a 3D scene is called a sketch, and it lives in `sketch.ts`. Decide what stays on the page: DOM, HTML UI, GUI panels, the start of the audio, video elements and storage. The rest moves to `sketch.ts`: the scene, the loop, input handling, controls, and state such as scores or selections. Design the few messages between them. Read `references/architecture-and-loop.md`; for React Three Fiber apps, `references/react-three-fiber.md`. For a scene on a product or marketing page, follow `guides/content-pages` for stills, the fallback page, scroll-driven cameras and pausing off screen; when the site has its own build, `guides/existing-websites` shows how its static folder holds the engine and the sketch.
 
 For a large app, a two-step route lowers risk. First port with `createEngine({ sketchThread: 'main' })`, so sketch code runs on the main thread, where it can still reach the DOM. Then move it to the worker once parity holds.
 
@@ -126,7 +130,7 @@ Write `PORTING-REPORT.md` with the template in `references/verification.md`. It 
 | Frame counters on `requestAnimationFrame`, `renderer.waitForGPU()` or `onSubmittedWorkDone` | `engine.measure(seconds)`: `completedFps`, `presentedFps` and `gpuLatencyMs` | The engine tracks every frame to the GPU's finish. three.js r186 removed `waitForGPU()` |
 | Many `InstancedMesh` objects merged into fewer, to cut shader builds | Batches and objects split as the scene needs | Up to three.js r186, each instanced mesh's id is in its shader cache key, so each one builds its own shaders in every pass. r187 shares them between instanced meshes of the same kind. null3D builds a pipeline per shading model and vertex format, never per object |
 | A worker renderer of the app's own, through `transferControlToOffscreen` | Delete it, and pass the canvas to `createEngine` | The engine draws from a worker already. A canvas that has a context cannot move to a worker, so draw nothing on it first |
-| A scheduler that yields with `setTimeout(0)` or a `MessageChannel` while the scene builds | The setup builds the first view; later heavy work runs in a task on the job workers (`runTask`), or in slices per frame | The setup runs in the sketch worker, so the page stays responsive (section 11 of the null3d-develop skill's performance reference) |
+| A scheduler that yields with `setTimeout(0)` or a `MessageChannel` while the scene builds | The setup builds the first view; later heavy work runs in a task on the job workers (`runTask`), or in slices per frame | The setup runs in the sketch worker, so the page stays responsive. In the single-threaded build the setup runs on the page's main thread, so split long setup work into short slices. `runTask` still runs in a task worker there (section 11 of the null3d-develop skill's performance reference) |
 
 ## 4. Settings that change the look
 
@@ -216,8 +220,9 @@ The resize handler, the pixel-ratio call, `scene.add` and the render call disapp
 
 ## 7. References in this skill
 
-- `references/api-mapping.md`: the full mapping table, grouped by area. Search it for a class or property name.
-- `references/threejs-mapping.json`: the same data, used by the scanner.
+- `references/api-mapping.md`: the full mapping table, generated from `docs/data/threejs-mapping.json`. Run `bun run docs` in a null3D checkout to write it, or read `node_modules/@null3d/engine/docs/porting/threejs-mapping.md` in a project.
+- `references/threejs-mapping.json`: the same data, used by the scanner. Give the scanner `--mapping node_modules/@null3d/engine/docs/data/threejs-mapping.json` when the copy is missing.
+- `guides/content-pages` and `guides/existing-websites`: a scene on a marketing or product page, and a site whose build is not Vite.
 - `scripts/analyze-threejs.mjs`: the scanner (phase 1).
 - `scripts/map-bloom.mjs`: maps `UnrealBloomPass`, `bloom()` and pmndrs `BloomEffect` settings onto null3D's bloom for a canvas size (`references/post-processing.md`, section 5).
 - `references/architecture-and-loop.md`: what goes on the page and what goes in the sketch; loops, input, messages, per-object classes.

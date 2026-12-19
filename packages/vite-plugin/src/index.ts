@@ -110,6 +110,7 @@ import {
 	shiftedMappings,
 	shiftedMapText,
 } from './source-map-edits.ts';
+import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
@@ -1344,6 +1345,18 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						fileName: FILES_LIST,
 						source: `${JSON.stringify(files, null, '\t')}\n`,
 					});
+					const manifest = startFilesManifest(listed);
+					const early =
+						earlyCoreId === undefined
+							? undefined
+							: Object.values(bundle).find(
+									(file): file is Rollup.OutputChunk =>
+										file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
+								);
+					if (early && Object.keys(manifest).length > 0) {
+						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
+						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
+					}
 				}
 				if (notices) this.emitFile({ type: 'asset', fileName: NOTICES_FILE, source: notices });
 			},

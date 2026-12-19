@@ -1,8 +1,8 @@
 // Finds imports that break the add-on rules of D-173: add-ons reach the engine only through its
 // public entry points, and the example add-ons are not packages that a package may depend on. The
 // shipped code of every package beside the engine, and every file of the examples, may import
-// `@null3d/engine` and its public sub-paths, the stats panel and the maths entry, never another
-// engine entry point or the engine's source files. An import from any package into `examples/` is
+// `@null3d/engine` and its public sub-paths, the version entry, the stats panel and the maths entry,
+// never another engine entry point or the engine's source files. An import from any package into `examples/` is
 // refused, because a shipped package cannot carry an example with it. Tests may read engine source,
 // and the build tools are not add-ons, so neither takes the public-entry rule. One add-on reaches
 // another by its package name or an exported sub-path, never by a relative path into its folder, so

@@ -412,6 +412,8 @@ await engine.settled;
 loader.hide();
 ```
 
+When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
+
 Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
 
 The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A game that should be playable at once reveals at the first frame instead. A content page waits for `engine.settled` too, but behind stills of the scene, not a loader ([3D scenes on content pages](content-pages.md#show-the-canvas-once-the-scene-has-built)).

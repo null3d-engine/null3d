@@ -18,6 +18,7 @@ import {
 	reportPermutations,
 	stopRecordingPermutations,
 } from '../gpu/variants';
+import { prefetchStartFiles } from '../page/start-files';
 import { type DrawModule, loadDrawModule, preloadDrawing } from '../render/load-draw';
 import type { EarlyStart, Tier } from '../render/renderer';
 import type { GltfWorkerHost } from '../scene/gltf';
@@ -110,6 +111,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 	} else if (message.type === 'load-shaders') {
 		drawLoad ??= loadDrawModule();
 		releaseEarly();
+		prefetchStartFiles(message.startFiles);
 		early = preloadDrawing(drawLoad, message);
 	} else if (message.type === 'load-sketch') {
 		// A development build hears each add-on that the module loads from before its import begins,
@@ -215,6 +217,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					groupLoads: (loading) => replyToPage({ type: 'group-loads', loading }),
 					residentFull: (group) => replyToPage({ type: 'resident-full', group }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
+					built: () => replyToPage({ type: 'built' }),
 					settled: () => replyToPage({ type: 'settled' }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),

@@ -17,7 +17,9 @@ function entry(
 	name: string,
 	{ importCheck = true, call = `checkAddonVersion('${name}', VERSION);` } = {},
 ) {
-	const imported = importCheck ? "import { checkAddonVersion } from '@null3d/engine';\n" : '';
+	const imported = importCheck
+		? "import { checkAddonVersion } from '@null3d/engine/version';\n"
+		: '';
 	return `${imported}import { VERSION } from './version';\n\n${call}\n`;
 }
 
@@ -63,7 +65,7 @@ describe('addonVersionProblems', () => {
 			...addon('nocheck', entry('@null3d/nocheck', { importCheck: false })),
 		});
 		expect(addonVersionProblems(root).problems).toEqual([
-			'packages/nocheck/src/index.ts: imports no checkAddonVersion from the engine',
+			'packages/nocheck/src/index.ts: imports no checkAddonVersion from @null3d/engine/version',
 			'packages/silent/src/index.ts: loads no checkAddonVersion(name, VERSION) call',
 			'packages/wrong/src/index.ts: checks itself as "@null3d/other", and its package is @null3d/wrong',
 		]);

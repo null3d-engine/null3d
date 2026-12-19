@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { EngineError } from '../errors/engine-error';
-import { FirstFrame, ResidentGroups, SceneSettled, TexturesResident } from './first-frame';
+import {
+	FirstFrame,
+	ResidentGroups,
+	SceneBuilt,
+	SceneSettled,
+	TexturesResident,
+} from './first-frame';
 
 describe('FirstFrame', () => {
 	it('resolves once the GPU has finished the first frame, and a later stop changes nothing', async () => {
@@ -72,6 +78,37 @@ describe('TexturesResident', () => {
 		]);
 		resident.reached();
 		await expect(resident.promise).resolves.toBeUndefined();
+	});
+});
+
+describe('SceneBuilt', () => {
+	it('resolves once the scene is built, and a later stall or stop changes nothing', async () => {
+		const built = new SceneBuilt();
+		built.reached();
+		built.stalled(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
+		built.stopped(new EngineError('E1404', 'the render worker failed.'));
+		await expect(built.promise).resolves.toBeUndefined();
+	});
+
+	it('rejects with the stall error, and a later report that the scene was built changes nothing', async () => {
+		const built = new SceneBuilt();
+		const failure = new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.');
+		built.stalled(failure);
+		built.reached();
+		await expect(built.promise).rejects.toBe(failure);
+	});
+
+	it('rejects with the failure that ended the frames, or with E1420 for a stop that none caused', async () => {
+		const failed = new SceneBuilt();
+		const failure = new EngineError('E1404', 'the render worker failed.');
+		failed.stopped(failure);
+		await expect(failed.promise).rejects.toBe(failure);
+		const ended = new SceneBuilt();
+		ended.stopped();
+		const error = await ended.promise.catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(EngineError);
+		expect((error as EngineError).code).toBe('E1420');
+		expect((error as EngineError).message).toContain('before its scene was built');
 	});
 });
 

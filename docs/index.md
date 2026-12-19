@@ -33,7 +33,7 @@ Each `api/` page links to its API reference, which the engine's doc comments gen
 - New to null3D: [Install null3D](getting-started/install.md), then [Your first scene](getting-started/first-scene.md). To use one HTML file with no bundler, after a build from source, see [A page with no bundler: the CDN build](getting-started/cdn.md). To start from a template, [Project structure](getting-started/project-structure.md).
 - Porting from three.js: [Porting from three.js](porting/threejs-overview.md), with the [three.js to null3D mapping](porting/threejs-mapping.md) as the lookup table.
 - Working with a coding agent: [Working with AI agents](guides/agents.md).
-- Shipping: [Hosting and cross-origin isolation](getting-started/hosting.md) and [Deploying](guides/deploying.md).
+- Shipping: [Hosting and cross-origin isolation](getting-started/hosting.md) and [Deploying](guides/deploying.md). To add a scene to a website that has its own build, see [Add null3D to an existing website](guides/existing-websites.md).
 - A slow scene: the [performance guide](guides/performance.md), [Phones and tablets](guides/phones.md) and [Quality presets](concepts/quality-presets.md).
 - Common tasks: the [Cookbook](cookbook/index.md).
 - Writing an add-on: [Building an add-on](guides/add-ons.md), then [Add-on feature descriptions](api/features.md).

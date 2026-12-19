@@ -39,10 +39,11 @@ const MAX_BODY_LINES = 500;
 /**
  * About 5,000 tokens: the budget for a skill body. It fits the feature rows, the feature-intake
  * section and the table that names every foundation add-on, the sound add-on's among them, each
- * of which belongs in the body. A body that outgrows it trims, or raises this figure with its
- * reason beside it.
+ * of which belongs in the body. The extra room holds the row that points a scene on an existing
+ * website to guides/existing-websites. A body that outgrows it trims, or raises this figure with
+ * its reason beside it.
  */
-const BODY_WORD_BUDGET = 4050;
+const BODY_WORD_BUDGET = 4100;
 
 export function skillNames(root: string): string[] {
 	const dir = join(root, SKILLS_DIR);
