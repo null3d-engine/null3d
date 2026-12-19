@@ -113,6 +113,7 @@ const KILLED = /Killing \d+:dev\.null3d\.nativehost\.live\S* \([^)]*\): (?!stop 
 /** Whether a line of the system says that the app hung, crashed or was killed for its memory. */
 const namesDeath = (line) =>
 	KILLED.test(line) ||
+	line.includes(`Process: ${PACKAGE}, PID: `) ||
 	line.includes(`Process ${PACKAGE} (pid `) ||
 	line.includes(`ANR in ${PACKAGE}`) ||
 	line.includes(`>>> ${PACKAGE} <<<`) ||
@@ -562,7 +563,8 @@ const gpuModel = (name) =>
 /**
  * What shows that this is another phone than the one of the table, or nothing. `facts` is what the
  * phone says of itself, `model` is the model that earlier runs of the row had, and `gpu` is the name
- * that the engine read, which only the small sketch logs.
+ * that the engine read, which only the small sketch logs. Some services read the name of the GPU
+ * from the phone's system too, and then it must fit in every run.
  */
 export function wrongPhone(phone, facts, { model, gpu } = {}) {
 	const problems = [];
@@ -577,10 +579,14 @@ export function wrongPhone(phone, facts, { model, gpu } = {}) {
 	if (!facts?.model) problems.push('the phone named no model');
 	else if (model && model !== facts.model)
 		problems.push(`the phone is a ${facts.model}, and earlier runs had a ${model}`);
-	if (gpu !== undefined && !phone.modelOpen) {
+	const system = facts?.gpu?.renderer;
+	if (!phone.modelOpen) {
 		const known = phone.gpu.split(' or ').map(gpuModel);
-		if (!known.includes(gpuModel(gpu)))
-			problems.push(`the GPU is ${gpu}, and the table names ${phone.gpu}`);
+		for (const name of [gpu, system])
+			if (name !== undefined && !known.includes(gpuModel(name)))
+				problems.push(`the GPU is ${name}, and the table names ${phone.gpu}`);
 	}
+	if (gpu && system && gpuModel(gpu) !== gpuModel(system))
+		problems.push(`the engine runs on ${gpu}, and the phone's system names ${system}`);
 	return problems;
 }

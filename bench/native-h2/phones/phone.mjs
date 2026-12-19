@@ -111,7 +111,10 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	} catch (error) {
 		broke = service.redact(error.message);
 	}
-	const { log: whole, mark } = await service.close(session, phone);
+	const shown = [given.log, given.invalidLog].filter(Boolean).join('\n');
+	const ended = reachesEnd(run, shown);
+	const isWhole = ended ? (text) => reachesEnd(run, text) : hasAppLines;
+	const { log: whole, mark, notClosed } = await service.close(session, phone, isWhole);
 	let lines;
 	try {
 		lines = judgeRun(run, evidenceOf(run, given), phone);
@@ -125,7 +128,7 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	const other = facts ? wrongPhone(phone, facts, { model, gpu }) : [];
 	problems.push(...other);
 	const late = lateFailure(run, whole);
-	const cut = reachesEnd(run, given.log) && !reachesEnd(run, whole);
+	const cut = ended && !reachesEnd(run, whole);
 	const none = !hasAppLines(whole);
 	const logged = !none && !cut;
 	if (late) problems.push(`the whole log names a fault: ${late}`);
@@ -148,7 +151,7 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 		!failureIn(whole) &&
 		(broke !== undefined || other.length > 0 || (!logged && good));
 	const fault = excused ? problems.join('; ') : undefined;
-	return { given, whole, lines, facts, fault };
+	return { given, whole, lines, facts, fault, notClosed };
 }
 
 /**
@@ -202,11 +205,13 @@ export async function takePhone({
 			},
 			...(result.given && { pictures: hashesOf(picturesIn(run, result.given)) }),
 			...(result.fault && { fault: result.fault }),
+			...(result.notClosed && { notClosed: result.notClosed }),
 			lines: result.lines,
 			...(last.lines && { earlier: [...earlier, last] }),
 		};
 		for (const [id, line] of Object.entries(result.lines))
 			log(`${line.passed ? 'pass' : 'FAIL'}  ${id}: ${line.text}`);
+		if (result.notClosed) log(`WARNING  ${result.notClosed}`);
 	}
 	return next;
 }
@@ -348,6 +353,13 @@ async function main() {
 	};
 	const rowPath = resolve(ROWS, `${phone.key}.json`);
 	const unlock = lockPhone(resolve(tmpdir(), `null3d-phone-${phone.key}.lock`));
+	// A stopped run must not leave a phone open, because an open session blocks the next one.
+	const stop = async () => {
+		for (const fault of await service.closeAll()) log(`WARNING  ${fault}`);
+		unlock();
+		process.exit(130);
+	};
+	for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);
 	try {
 		let row = existsSync(rowPath) ? readJson(rowPath) : {};
 		const uploaded = new Map();

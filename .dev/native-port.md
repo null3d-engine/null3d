@@ -1411,9 +1411,13 @@ TestMu's account is in `~/.testmu-user` and `~/.testmu`, which only their owner 
 leaves out busy phones and some phones that open all the same, so the runner asks for a phone even when the
 list lacks it. `testmu.test.ts` runs this service against a fake one.
 
-The web firewall in front of TestMu refuses the upload of the Creek app and of the sound app, and accepts
-the app of the small sketch. The size is not the cause, because TestMu takes files of up to 1 GB. Only
-TestMu's support can allow these files. Until then, only the `picture` run works there.
+The service may give the log of a session before it is whole. The runner asks again, for up to three minutes,
+until the log holds the end of the run. A session that does not close after three tries stays in the row and
+on the screen as a warning, because the plan allows one session at a time.
+
+The web firewall in front of TestMu refuses the upload of most of our apps, the Creek app among them. It
+answers before TestMu does, and the size is not the cause, because TestMu takes files of up to 1 GB. Only
+TestMu's support can allow these files. Until then, the runner cannot take a phone through the list there.
 
 These rules keep a row honest:
 
