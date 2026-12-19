@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Galaxy S20 and Pixel 9 small-sketch pictures</title>
+		<style>
+			:root { color-scheme: dark; }
+			body { margin: 1.5rem; background: #111; color: #eee; font: 15px/1.5 system-ui, sans-serif; }
+			h1, h2 { font-weight: 600; }
+			img { width: 100%; max-width: 80rem; height: auto; image-rendering: pixelated; display: block; border: 1px solid #444; }
+			.muted { color: #aaa; max-width: 70rem; }
+			.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+			figure { margin: 0; }
+			figcaption { color: #bbb; font-size: 0.9rem; margin-top: 0.35rem; }
+		</style>
+	</head>
+	<body>
+		<h1>Galaxy S20 (Android 10) and Pixel 9: the CI job's small sketch</h1>
+		<p class="muted">
+			The live Android app drew the small sketch on both phones at the Low preset, held at 1 second, at
+			320 x 180 and pixel ratio 1. Under the limits written before the run
+			(<code>limits-galaxy-s20-ci.json</code>) the Galaxy S20 picture passes: no pixel is past the color
+			threshold (limit 0.1%), the mean difference is 0.011 levels of 255 (limit 1), the largest
+			difference is 7 levels, and no 32 x 32 tile is past its limits.
+		</p>
+		<h2>Full picture</h2>
+		<p class="muted">
+			Left: Pixel 9 (<code>pixel9-ci.png</code>). Right: Galaxy S20 (<code>galaxys20-ci.png</code>). The
+			page enlarges both without smoothing.
+		</p>
+		<figure>
+			<img src="galaxys20-ci-vs-pixel9-side-by-side.png" alt="Pixel 9 picture left and Galaxy S20 picture right" />
+			<figcaption>Pixel 9 (left) and Galaxy S20 (right), 320 x 180 each.</figcaption>
+		</figure>
+		<h2>Each picture</h2>
+		<div class="grid">
+			<figure>
+				<img src="pixel9-ci.png" alt="Small sketch on the Pixel 9" />
+				<figcaption>Pixel 9, Android 17, Mali-G715.</figcaption>
+			</figure>
+			<figure>
+				<img src="galaxys20-ci.png" alt="Small sketch on the Galaxy S20" />
+				<figcaption>Galaxy S20 (SM-G981B), Android 10, Mali-G77.</figcaption>
+			</figure>
+			<figure>
+				<img src="galaxys20-ci-vs-pixel9-diff.png" alt="Absolute difference between the two pictures, brightened" />
+				<figcaption>Absolute difference, brightened.</figcaption>
+			</figure>
+		</div>
+		<h2>What to check</h2>
+		<ul class="muted">
+			<li>Does every object in one picture appear in the other, at the same place and size? The objects are the mirror sphere on its block, the striped ground, the two posts, the glowing sphere with its shadow, and the small dot on the left.</li>
+			<li>Do the colors, the glow, the reflections and the shadow match?</li>
+			<li>Does either picture have a hole, a seam, noise or a wrong edge?</li>
+		</ul>
+		<h2>Look record</h2>
+		<p class="muted">
+			This record is open. Someone who did not build the change looks at both pictures. The owner allows
+			a separate reviewer agent to do it, and the record says whether a person or an agent looked.
+		</p>
+		<ul class="muted">
+			<li>Name: (to be recorded)</li>
+			<li>Person or agent: (to be recorded)</li>
+			<li>Date: (to be recorded)</li>
+			<li>Verdict: (to be recorded)</li>
+		</ul>
+		<h2>Files</h2>
+		<ul class="muted">
+			<li><code>galaxys20-ci-run.json</code>, <code>galaxys20-ci-log.txt</code>: run record and device log</li>
+			<li><code>galaxys20-ci-compare.txt</code>: the comparison under the written limits</li>
+			<li><code>galaxys20-ci-invalid-call.json</code>: the invalid GPU call on the same phone model</li>
+			<li><code>limits-galaxy-s20-ci.json</code>, <code>ci-controls.json</code>: the limits and the wrong pictures that they refuse</li>
+		</ul>
+	</body>
+</html>

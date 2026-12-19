@@ -1,0 +1,202 @@
+{
+	"generatedAt": "2026-12-19T11:16:50.696Z",
+	"kind": "ci-app-capture",
+	"build": "creek-ci-live",
+	"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"tool": {
+		"commit": "2794ceb0c7c98a2056560e1deef3e5a1fcd5a892"
+	},
+	"apk": {
+		"path": "target/ws5/ci-arm64-clean.apk",
+		"fileName": "ci-arm64-clean.apk",
+		"sizeBytes": 75278633,
+		"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+		"dirty": false,
+		"sha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"nativeLibrarySha256": "99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550",
+		"sketchSha256": "d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3",
+		"ciBootSha256": "a05ff05cee04eb406f15edbbce54040d7d142729c03280f500ca2e08bf8978dc",
+		"appUrl": "bs://48850e8537521ac6bcdf976908d851e14c2707c4",
+		"customId": "creek-ci-d3ca9499",
+		"uploadedAt": "2026-12-19T11:16:03.291Z"
+	},
+	"device": {
+		"key": "samsunggalaxys20",
+		"device": "Samsung Galaxy S20",
+		"os": "Android 10.0",
+		"tier": "Tier 3",
+		"reported": {
+			"manufacturer": "samsung",
+			"model": "SM-G981B",
+			"device": "x1s",
+			"hardware": "exynos990",
+			"release": "10",
+			"apiLevel": 29
+		},
+		"gpu": {
+			"vendor": "arm",
+			"architecture": "valhall",
+			"device": "Mali-G77",
+			"description": "Mali-G77: v1.r20p0-01rel0.###other-sha0123456789ABCDEF0### 20.0.0"
+		}
+	},
+	"sessionId": "c7e12203a8640d5a47d0eb45c2f0ffd13464852e",
+	"session": "https://app-automate.browserstack.com/builds/8b69a3d231083f2255acf4a45b59281fb6af18ee/sessions/c7e12203a8640d5a47d0eb45c2f0ffd13464852e",
+	"intentArguments": "--ez capture true",
+	"method": "PixelCopy SurfaceView latest queued 320x180 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
+	"native": {
+		"picture": "bench/native-h2/creek-frame/results/galaxys20-ci.png",
+		"pngSha256": "8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df",
+		"rgbaSha256": "cc65b85a1981f10d292d79117637d59e64e11a6636e4e77e5bf086d333360d92",
+		"colors": 4435,
+		"holdFrame": 61,
+		"holdTime": 1,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 320,
+			"height": 180,
+			"cssWidth": 320,
+			"cssHeight": 180,
+			"ratio": 1
+		},
+		"presentBefore": {
+			"frames": 0,
+			"surfacePresents": 0,
+			"surfacePresentFailures": 0
+		},
+		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": 1,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": true
+		},
+		"capabilities": {
+			"tier": "webgpu",
+			"sceneColorRounding": "nearest",
+			"threaded": false,
+			"features": [
+				"bgra8unorm-storage",
+				"core-features-and-limits",
+				"depth-clip-control",
+				"float32-filterable",
+				"indirect-first-instance",
+				"primitive-index",
+				"rg11b10ufloat-renderable",
+				"shader-f16",
+				"texture-component-swizzle",
+				"texture-compression-astc",
+				"texture-compression-astc-sliced-3d",
+				"texture-compression-etc2",
+				"texture-compression-unaligned",
+				"texture-formats-tier1",
+				"texture-formats-tier2",
+				"timestamp-query"
+			],
+			"limits": {
+				"maxBindGroups": 4,
+				"maxBindGroupsPlusVertexBuffers": 24,
+				"maxBindingsPerBindGroup": 1000,
+				"maxBufferSize": 11359133696,
+				"maxColorAttachmentBytesPerSample": 256,
+				"maxColorAttachments": 8,
+				"maxComputeInvocationsPerWorkgroup": 512,
+				"maxComputeWorkgroupSizeX": 512,
+				"maxComputeWorkgroupSizeY": 512,
+				"maxComputeWorkgroupSizeZ": 512,
+				"maxComputeWorkgroupStorageSize": 32768,
+				"maxComputeWorkgroupsPerDimension": null,
+				"maxDynamicStorageBuffersPerPipelineLayout": 4,
+				"maxDynamicUniformBuffersPerPipelineLayout": 8,
+				"maxInterStageShaderVariables": 30,
+				"maxSampledTexturesPerShaderStage": 48,
+				"maxSamplersPerShaderStage": 16,
+				"maxStorageBufferBindingSize": 268435456,
+				"maxStorageBuffersPerShaderStage": 16,
+				"maxStorageBuffersInVertexStage": 16,
+				"maxStorageBuffersInFragmentStage": 16,
+				"maxStorageTexturesPerShaderStage": 8,
+				"maxStorageTexturesInVertexStage": 8,
+				"maxStorageTexturesInFragmentStage": 8,
+				"maxTextureArrayLayers": 256,
+				"maxTextureDimension1D": 16384,
+				"maxTextureDimension2D": 8192,
+				"maxTextureDimension3D": 4096,
+				"maxUniformBufferBindingSize": 65536,
+				"maxUniformBuffersPerShaderStage": 12,
+				"maxVertexAttributes": 16,
+				"maxVertexBufferArrayStride": 2048,
+				"maxVertexBuffers": 8,
+				"minStorageBufferOffsetAlignment": 256,
+				"minUniformBufferOffsetAlignment": 16,
+				"maxImmediateSize": 64
+			},
+			"hdr": true,
+			"halfPrecision": false,
+			"maxInstances": 4194304,
+			"maxMaterials": 1024,
+			"maxCanvasSize": 8192,
+			"depth": "reversed",
+			"directDraws": false,
+			"drawPath": "no-probe"
+		},
+		"method": "PixelCopy SurfaceView",
+		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
+		"pullPath": "/sdcard/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
+		"log": "bench/native-h2/creek-frame/results/galaxys20-ci-log.txt",
+		"drawMs": 3851,
+		"firstFrame": {
+			"width": 320,
+			"height": 180,
+			"tier": "webgpu",
+			"line": "12-19 11:16:46.604 I/null3d  (14624): [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu"
+		},
+		"frameOk": "12-19 11:16:46.611 I/Null3DCi(14624): NULL3D_CI_FRAME_OK ms=3851"
+	},
+	"reference": null,
+	"test": {
+		"preset": "low",
+		"holdSeconds": 1,
+		"width": 320,
+		"height": 180,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"governor": false,
+		"activity": "dev.null3d.nativehost.live/.CiActivity",
+		"omit": null,
+		"nativeAddress": "https://appassets.androidplatform.net/sketch.js",
+		"limits": {
+			"threshold": 0.1,
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"blankPictures": "refused"
+		}
+	}
+}

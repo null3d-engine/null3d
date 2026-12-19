@@ -1,0 +1,103 @@
+12-19 11:17:42.424 I/nativehost.liv(10907): Late-enabling -Xcheck:jni
+12-19 11:17:42.436 E/nativehost.liv(10907): Unknown bits set in runtime_flags: 0x8000
+12-19 11:17:42.443 D/ActivityThread(10907): setConscryptValidator
+12-19 11:17:42.443 D/ActivityThread(10907): setConscryptValidator - put
+12-19 11:17:42.500 I/MultiWindowDecorSupport(10907): updateCaptionType >> DecorView@6fd6529[], isFloating: false, isApplication: true, hasWindowDecorCaption: false, hasWindowControllerCallback: true
+12-19 11:17:42.500 D/MultiWindowDecorSupport(10907): setCaptionType = 0, DecorView = DecorView@6fd6529[]
+12-19 11:17:42.504 I/Null3DCi(10907): NULL3D_CI_CAPTURE hold=1 width=320 height=180 invalid_call=invalid-gpu-call
+12-19 11:17:42.504 I/Null3DCi(10907): NULL3D_CI_DEVICE: {"manufacturer":"samsung","model":"SM-G981B","device":"x1s","hardware":"exynos990","release":"10","apiLevel":29}
+12-19 11:17:42.513 D/ViewRootImpl@633706b[CiActivity](10907): setView = com.android.internal.policy.DecorView@6fd6529 TM=false MM=false
+12-19 11:17:42.517 D/SurfaceView(10907): onWindowVisibilityChanged(0) true dev.null3d.nativehost.SceneSurfaceView{a4b9061 VFE...... ......I. 0,0-0,0} of ViewRootImpl@633706b[CiActivity]
+12-19 11:17:42.523 D/ViewRootImpl@633706b[CiActivity](10907): Relayout returned: old=(0,0,1080,2400) new=(0,0,1080,2400) req=(1080,2400)0 dur=3 res=0x6 s={true 485584105472} ch=true
+12-19 11:17:42.523 D/OpenGLRenderer(10907): createReliableSurface : 0x710f0dee40(0x710f117000)
+12-19 11:17:42.533 D/SurfaceView(10907): surfaceCreated 1 #8 dev.null3d.nativehost.SceneSurfaceView{a4b9061 VFE...... .F....ID 0,0-320,180}
+12-19 11:17:42.533 D/SurfaceView(10907): surfaceChanged (320,180) 1 #8 dev.null3d.nativehost.SceneSurfaceView{a4b9061 VFE...... .F....ID 0,0-320,180}
+12-19 11:17:42.535 D/OpenGLRenderer(10907): makeCurrent EglSurface : 0x0 -> 0x0
+12-19 11:17:42.537 I/mali_winsys(10907): new_window_surface() [1080x2400] return: 0x3000
+12-19 11:17:42.538 D/OpenGLRenderer(10907): makeCurrent EglSurface : 0x0 -> 0x708051b400
+12-19 11:17:42.542 W/Gralloc3(10907): mapper 3.x is not supported
+12-19 11:17:42.543 I/gralloc (10907): Arm Module v1.0
+12-19 11:17:42.569 D/ViewRootImpl@633706b[CiActivity](10907): Relayout returned: old=(0,0,1080,2400) new=(0,0,1080,2400) req=(1080,2400)0 dur=6 res=0x0 s={true 485584105472} ch=false
+12-19 11:17:42.571 D/ViewRootImpl@633706b[CiActivity](10907): MSG_WINDOW_FOCUS_CHANGED 1 0
+12-19 11:17:42.575 D/InputMethodManager(10907): prepareNavigationBarInfo() DecorView@6fd6529[CiActivity]
+12-19 11:17:42.575 D/InputMethodManager(10907): getNavigationBarColor() -855310
+12-19 11:17:42.575 D/InputMethodManager(10907): prepareNavigationBarInfo() DecorView@6fd6529[CiActivity]
+12-19 11:17:42.575 D/InputMethodManager(10907): getNavigationBarColor() -855310
+12-19 11:17:42.576 V/InputMethodManager(10907): Starting input: tba=dev.null3d.nativehost.live ic=null mNaviBarColor -855310 mIsGetNaviBarColorSuccess true , NavVisible : true , NavTrans : false
+12-19 11:17:42.576 D/InputMethodManager(10907): startInputInner - Id : 0
+12-19 11:17:42.576 I/InputMethodManager(10907): startInputInner - mService.startInputOrWindowGainedFocus
+12-19 11:17:42.584 D/InputDispatcher( 6326): Focus entered window (10907): cf7e080 in display 0 0
+12-19 11:17:42.592 D/ViewRootImpl@633706b[CiActivity](10907): MSG_RESIZED: frame=(0,0,1080,2400) ci=(0,78,0,144) vi=(0,78,0,144) or=1
+12-19 11:17:42.592 D/InputMethodManager(10907): prepareNavigationBarInfo() DecorView@6fd6529[CiActivity]
+12-19 11:17:42.592 D/InputMethodManager(10907): getNavigationBarColor() -855310
+12-19 11:17:42.592 V/InputMethodManager(10907): Starting input: tba=dev.null3d.nativehost.live ic=null mNaviBarColor -855310 mIsGetNaviBarColorSuccess true , NavVisible : true , NavTrans : false
+12-19 11:17:42.593 D/InputMethodManager(10907): startInputInner - Id : 0
+12-19 11:17:42.734 I/Null3DCi(10907): NULL3D_CI_RUN_START
+12-19 11:17:42.753 W/linker  (10907): Warning: "/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/base.apk!/lib/arm64-v8a/libc++_shared.so" unused DT entry: unknown processor-specific (type 0x70000001 arg 0x0) (ignoring)
+12-19 11:17:42.753 W/linker  (10907): Warning: "/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/base.apk!/lib/arm64-v8a/libc++_shared.so" unused DT entry: unknown processor-specific (type 0x70000001 arg 0x0) (ignoring)
+12-19 11:17:42.917 D/vulkan  (10907): searching for layers in '/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/lib/arm64'
+12-19 11:17:42.917 D/vulkan  (10907): searching for layers in '/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/base.apk!/lib/arm64-v8a'
+12-19 11:17:43.029 I/ExynosConfigStore(10907): vendor::samsung_slsi::hardware::configstore::V1_0::IExynosHWCConfigs::getGrallocVersion retrieved: 0 (default)
+12-19 11:17:43.044 I/nativehost.liv(10907): Explicit concurrent copying GC freed 15070(6561KB) AllocSpace objects, 0(0B) LOS objects, 82% free, 1275KB/7419KB, paused 192us total 13.555ms
+12-19 11:17:43.225 I/nativehost.liv(10907): Explicit concurrent copying GC freed 3965(144KB) AllocSpace objects, 1(20KB) LOS objects, 82% free, 1274KB/7418KB, paused 21us total 4.824ms
+12-19 11:17:47.248 I/null3d  (10907): [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu
+12-19 11:17:47.253 I/null3d  (10907): [info] NULL3D_CI_GPU {"vendor":"arm","architecture":"valhall","device":"Mali-G77","description":"Mali-G77: v1.r20p0-01rel0.###other-sha0123456789ABCDEF0### 20.0.0"}
+12-19 11:17:47.253 I/null3d  (10907): [info] NULL3D_CI_HOLD {"hold":1,"time":1,"frame":61,"width":320,"height":180,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":320,"height":180,"cssWidth":320,"cssHeight":180,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"nearest","threaded":false,"features":["bgra8unorm-storage","core-features-and-limits","depth-clip-control","float32-filterable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":11359133696,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":512,"maxComputeWorkgroupSizeX":512,"maxComputeWorkgroupSizeY":512,"maxComputeWorkgroupSizeZ":512,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":null,"maxDynamicStorageBuffersPerPipelineLayout":4,"maxDynamicUniformBuffersPerPipelineLayout":8,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":268435456,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":256,"maxTextureDimension1D":16384,"maxTextureDimension2D":8192,"maxTextureDimension3D":4096,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":16,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":256,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":4194304,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-19 11:17:47.255 I/Null3DCi(10907): NULL3D_CI_FRAME_OK ms=4521
+12-19 11:17:47.409 W/nativehost.liv(10907): JNI critical lock held for 127.739ms on Thread[22,tid=11020,Runnable,Thread*=0x7073c18c00,peer=0x12c809c0,"null3d-ci"]
+12-19 11:17:47.453 W/nativehost.liv(10907): JNI critical lock held for 43.980ms on Thread[22,tid=11020,Runnable,Thread*=0x7073c18c00,peer=0x12c809c0,"null3d-ci"]
+12-19 11:17:47.495 I/Null3DCi(10907): NULL3D_CI_CAPTURE_PICTURE: {"width":320,"height":180,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png","method":"PixelCopy SurfaceView","sha256":"cc65b85a1981f10d292d79117637d59e64e11a6636e4e77e5bf086d333360d92","pngSha256":"8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df","colors":4435}
+12-19 11:17:47.500 I/null3d  (10907): [info] NULL3D_CI_CONTROL {"control":"invalid-gpu-call","validationErrors":1,"detected":true,"errorName":"GPUValidationError","error":"Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"}
+12-19 11:17:47.500 I/Null3DCi(10907): NULL3D_CI_CONTROL_OK control=invalid-gpu-call
+
+12-19 11:17:42.424 I/nativehost.liv(10907): Late-enabling -Xcheck:jni
+12-19 11:17:42.436 E/nativehost.liv(10907): Unknown bits set in runtime_flags: 0x8000
+12-19 11:17:42.443 D/ActivityThread(10907): setConscryptValidator
+12-19 11:17:42.443 D/ActivityThread(10907): setConscryptValidator - put
+12-19 11:17:42.500 I/MultiWindowDecorSupport(10907): updateCaptionType >> DecorView@6fd6529[], isFloating: false, isApplication: true, hasWindowDecorCaption: false, hasWindowControllerCallback: true
+12-19 11:17:42.500 D/MultiWindowDecorSupport(10907): setCaptionType = 0, DecorView = DecorView@6fd6529[]
+12-19 11:17:42.504 I/Null3DCi(10907): NULL3D_CI_CAPTURE hold=1 width=320 height=180 invalid_call=invalid-gpu-call
+12-19 11:17:42.504 I/Null3DCi(10907): NULL3D_CI_DEVICE: {"manufacturer":"samsung","model":"SM-G981B","device":"x1s","hardware":"exynos990","release":"10","apiLevel":29}
+12-19 11:17:42.513 D/ViewRootImpl@633706b[CiActivity](10907): setView = com.android.internal.policy.DecorView@6fd6529 TM=false MM=false
+12-19 11:17:42.517 D/SurfaceView(10907): onWindowVisibilityChanged(0) true dev.null3d.nativehost.SceneSurfaceView{a4b9061 VFE...... ......I. 0,0-0,0} of ViewRootImpl@633706b[CiActivity]
+12-19 11:17:42.523 D/ViewRootImpl@633706b[CiActivity](10907): Relayout returned: old=(0,0,1080,2400) new=(0,0,1080,2400) req=(1080,2400)0 dur=3 res=0x6 s={true 485584105472} ch=true
+12-19 11:17:42.523 D/OpenGLRenderer(10907): createReliableSurface : 0x710f0dee40(0x710f117000)
+12-19 11:17:42.533 D/SurfaceView(10907): surfaceCreated 1 #8 dev.null3d.nativehost.SceneSurfaceView{a4b9061 VFE...... .F....ID 0,0-320,180}
+12-19 11:17:42.533 D/SurfaceView(10907): surfaceChanged (320,180) 1 #8 dev.null3d.nativehost.SceneSurfaceView{a4b9061 VFE...... .F....ID 0,0-320,180}
+12-19 11:17:42.535 D/OpenGLRenderer(10907): makeCurrent EglSurface : 0x0 -> 0x0
+12-19 11:17:42.537 I/mali_winsys(10907): new_window_surface() [1080x2400] return: 0x3000
+12-19 11:17:42.538 D/OpenGLRenderer(10907): makeCurrent EglSurface : 0x0 -> 0x708051b400
+12-19 11:17:42.542 W/Gralloc3(10907): mapper 3.x is not supported
+12-19 11:17:42.543 I/gralloc (10907): Arm Module v1.0
+12-19 11:17:42.569 D/ViewRootImpl@633706b[CiActivity](10907): Relayout returned: old=(0,0,1080,2400) new=(0,0,1080,2400) req=(1080,2400)0 dur=6 res=0x0 s={true 485584105472} ch=false
+12-19 11:17:42.571 D/ViewRootImpl@633706b[CiActivity](10907): MSG_WINDOW_FOCUS_CHANGED 1 0
+12-19 11:17:42.575 D/InputMethodManager(10907): prepareNavigationBarInfo() DecorView@6fd6529[CiActivity]
+12-19 11:17:42.575 D/InputMethodManager(10907): getNavigationBarColor() -855310
+12-19 11:17:42.575 D/InputMethodManager(10907): prepareNavigationBarInfo() DecorView@6fd6529[CiActivity]
+12-19 11:17:42.575 D/InputMethodManager(10907): getNavigationBarColor() -855310
+12-19 11:17:42.576 V/InputMethodManager(10907): Starting input: tba=dev.null3d.nativehost.live ic=null mNaviBarColor -855310 mIsGetNaviBarColorSuccess true , NavVisible : true , NavTrans : false
+12-19 11:17:42.576 D/InputMethodManager(10907): startInputInner - Id : 0
+12-19 11:17:42.576 I/InputMethodManager(10907): startInputInner - mService.startInputOrWindowGainedFocus
+12-19 11:17:42.584 D/InputDispatcher( 6326): Focus entered window (10907): cf7e080 in display 0 0
+12-19 11:17:42.592 D/ViewRootImpl@633706b[CiActivity](10907): MSG_RESIZED: frame=(0,0,1080,2400) ci=(0,78,0,144) vi=(0,78,0,144) or=1
+12-19 11:17:42.592 D/InputMethodManager(10907): prepareNavigationBarInfo() DecorView@6fd6529[CiActivity]
+12-19 11:17:42.592 D/InputMethodManager(10907): getNavigationBarColor() -855310
+12-19 11:17:42.592 V/InputMethodManager(10907): Starting input: tba=dev.null3d.nativehost.live ic=null mNaviBarColor -855310 mIsGetNaviBarColorSuccess true , NavVisible : true , NavTrans : false
+12-19 11:17:42.593 D/InputMethodManager(10907): startInputInner - Id : 0
+12-19 11:17:42.734 I/Null3DCi(10907): NULL3D_CI_RUN_START
+12-19 11:17:42.753 W/linker  (10907): Warning: "/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/base.apk!/lib/arm64-v8a/libc++_shared.so" unused DT entry: unknown processor-specific (type 0x70000001 arg 0x0) (ignoring)
+12-19 11:17:42.753 W/linker  (10907): Warning: "/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/base.apk!/lib/arm64-v8a/libc++_shared.so" unused DT entry: unknown processor-specific (type 0x70000001 arg 0x0) (ignoring)
+12-19 11:17:42.917 D/vulkan  (10907): searching for layers in '/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/lib/arm64'
+12-19 11:17:42.917 D/vulkan  (10907): searching for layers in '/data/app/dev.null3d.nativehost.live-Z5hPEgUq235qGRNDOLep_A==/base.apk!/lib/arm64-v8a'
+12-19 11:17:43.029 I/ExynosConfigStore(10907): vendor::samsung_slsi::hardware::configstore::V1_0::IExynosHWCConfigs::getGrallocVersion retrieved: 0 (default)
+12-19 11:17:43.044 I/nativehost.liv(10907): Explicit concurrent copying GC freed 15070(6561KB) AllocSpace objects, 0(0B) LOS objects, 82% free, 1275KB/7419KB, paused 192us total 13.555ms
+12-19 11:17:43.225 I/nativehost.liv(10907): Explicit concurrent copying GC freed 3965(144KB) AllocSpace objects, 1(20KB) LOS objects, 82% free, 1274KB/7418KB, paused 21us total 4.824ms
+12-19 11:17:47.248 I/null3d  (10907): [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu
+12-19 11:17:47.253 I/null3d  (10907): [info] NULL3D_CI_GPU {"vendor":"arm","architecture":"valhall","device":"Mali-G77","description":"Mali-G77: v1.r20p0-01rel0.###other-sha0123456789ABCDEF0### 20.0.0"}
+12-19 11:17:47.253 I/null3d  (10907): [info] NULL3D_CI_HOLD {"hold":1,"time":1,"frame":61,"width":320,"height":180,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":320,"height":180,"cssWidth":320,"cssHeight":180,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"nearest","threaded":false,"features":["bgra8unorm-storage","core-features-and-limits","depth-clip-control","float32-filterable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":11359133696,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":512,"maxComputeWorkgroupSizeX":512,"maxComputeWorkgroupSizeY":512,"maxComputeWorkgroupSizeZ":512,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":null,"maxDynamicStorageBuffersPerPipelineLayout":4,"maxDynamicUniformBuffersPerPipelineLayout":8,"maxInterStageShaderVariables":30,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":268435456,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":256,"maxTextureDimension1D":16384,"maxTextureDimension2D":8192,"maxTextureDimension3D":4096,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":16,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":256,"minUniformBufferOffsetAlignment":16,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":4194304,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-19 11:17:47.255 I/Null3DCi(10907): NULL3D_CI_FRAME_OK ms=4521
+12-19 11:17:47.409 W/nativehost.liv(10907): JNI critical lock held for 127.739ms on Thread[22,tid=11020,Runnable,Thread*=0x7073c18c00,peer=0x12c809c0,"null3d-ci"]
+12-19 11:17:47.453 W/nativehost.liv(10907): JNI critical lock held for 43.980ms on Thread[22,tid=11020,Runnable,Thread*=0x7073c18c00,peer=0x12c809c0,"null3d-ci"]
+12-19 11:17:47.495 I/Null3DCi(10907): NULL3D_CI_CAPTURE_PICTURE: {"width":320,"height":180,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png","method":"PixelCopy SurfaceView","sha256":"cc65b85a1981f10d292d79117637d59e64e11a6636e4e77e5bf086d333360d92","pngSha256":"8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df","colors":4435}
+12-19 11:17:47.500 I/null3d  (10907): [info] NULL3D_CI_CONTROL {"control":"invalid-gpu-call","validationErrors":1,"detected":true,"errorName":"GPUValidationError","error":"Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"}
+12-19 11:17:47.500 I/Null3DCi(10907): NULL3D_CI_CONTROL_OK control=invalid-gpu-call

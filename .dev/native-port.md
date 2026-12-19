@@ -448,6 +448,14 @@ limit. The 16 KB emulator records are
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
 `bench/native-h2/android/results/native-host-creek-frame.json`.
 
+On a Galaxy S20 (`SM-G981B`, Android 10, Mali-G77), `CiActivity` starts and draws the CI sketch on
+the WebGPU tier in 3851 ms. Its picture passes against the Pixel 9's under limits written before the
+run (section 8): no pixel past the color threshold, largest difference 7 levels. The look by someone
+who did not build the change is open, so A1's Galaxy S20 part is not yet passed. The test and the
+figures are in `bench/native-h2/notes/h2-creek-frame.md`. `web/ci-live-app.mjs` in
+`bench/native-h2/creek-frame/` runs the sketch on a cloud phone: the cloud opens only launcher
+activities, so the tool starts `CiActivity` itself.
+
 The Galaxy S24+ (`SM-S926B`, API 37, 4096-byte pages) records and screenshots have the
 `-s24plus.json` and `-s24plus.png` suffixes under `bench/native-h2/android/results/`. They cover
 the production Creek frame, interaction, network, smoke, label probe and CI frame. The phone is
@@ -1268,8 +1276,7 @@ path, so it is no reference. These phones are judged by how far two other GPUs a
    says whether a person or an agent looked.
 
 A picture that passes all five becomes the phone's reference for that frame. Every new demo and every
-intended change of the picture starts again from step 1. No limit has a number yet, because no
-correct picture from a Pixel 9 exists to measure.
+intended change of the picture starts again from step 1.
 
 Each tile needs its own limits because foliage and water differ most between GPUs. One limit for all
 tiles comes from the noisiest one, and then a calm tile can lose an object. A test on three Creek
