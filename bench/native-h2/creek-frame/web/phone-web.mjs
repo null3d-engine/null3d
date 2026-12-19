@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { sleep } from '../../runner/lib/util.mjs';
 import { engineBuild, repo } from './page.mjs';
 
@@ -50,7 +50,7 @@ export function sourceBuild({ serveDir, commitOption, coreOption }) {
 			coreSha256,
 			source: 'frozen-export',
 			sourceDirty: false,
-			serveDir,
+			serveDir: relative(repo, serveDir),
 			servedCoreVerified: true,
 		};
 	}
@@ -75,7 +75,7 @@ export function sourceBuild({ serveDir, commitOption, coreOption }) {
 			coreSha256: servedCore,
 			source: 'checkout',
 			sourceDirty: false,
-			serveDir,
+			serveDir: relative(repo, serveDir),
 			servedCoreVerified: true,
 		};
 	}

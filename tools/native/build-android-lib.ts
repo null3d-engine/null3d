@@ -106,6 +106,14 @@ const replayLibrary = REUSE_NATIVE
 console.log(`replay library: ${replayLibrary}`);
 const dawn = await prepareDawn('android', ABI);
 console.log(`dawn library: ${dawn.library}`);
+// The host turns these settings off by name, and the library ignores a name that it does not know.
+for (const setting of ['use_spirv_reconvergence_mode']) {
+	if (!readFileSync(dawn.library).includes(`\0${setting}\0`)) {
+		throw new Error(
+			`the Dawn library has no setting named ${setting}; update the names in webgpu_bridge.cpp and here`,
+		);
+	}
+}
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
 const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
 const cxxShared = androidCxxShared(ABI);
