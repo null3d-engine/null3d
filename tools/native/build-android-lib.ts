@@ -147,26 +147,34 @@ requireFile(APK, 'the Gradle build wrote no smoke APK');
 if (WITH_LIVE) requireFile(LIVE_APK, 'the Gradle build wrote no live APK');
 
 const remap = rustMachine(ROOT);
+
+/**
+ * Checks one packed library's page size, its pinned bytes and that it holds no folder of this
+ * machine, and returns its hash. Dawn comes ready-made from a release that names the folders of its
+ * own build, which can have this machine's names, so its pinned hash takes the folder check's place.
+ */
+function checkLibrary(label: string, name: string, bytes: Uint8Array): string {
+	checkLibraryPageSize(`${label} ${name}`, bytes);
+	const hash = hashBytes(bytes);
+	if (name === 'libjsc.so' && hash !== jsc.sha256)
+		throw new Error(`${label}'s libjsc.so has SHA-256 ${hash}, expected ${jsc.sha256}`);
+	if (name === 'libwebgpu_dawn.so') {
+		if (hash !== dawn.library_sha256)
+			throw new Error(
+				`${label}'s libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
+			);
+	} else checkNoMachineFolders(bytes, remap.folders, `${label} ${name}`);
+	return hash;
+}
+
 const aarBytes = readFileSync(AAR);
 const aarEntries = readZipEntries(aarBytes);
 const aarLibraries = new Map<string, string>();
 for (const entry of aarEntries) {
 	if (!/^jni\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
-	const bytes = readZipEntryBytes(aarBytes, entry);
 	const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
 	if (aarLibraries.has(name)) throw new Error(`the AAR holds two ${name} libraries`);
-	checkLibraryPageSize(`AAR ${entry.name}`, bytes);
-	checkNoMachineFolders(bytes, remap.folders, `AAR ${entry.name}`);
-	const hash = hashBytes(bytes);
-	if (name === 'libjsc.so' && hash !== jsc.sha256) {
-		throw new Error(`the AAR's libjsc.so has SHA-256 ${hash}, expected ${jsc.sha256}`);
-	}
-	if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
-		throw new Error(
-			`the AAR's libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
-		);
-	}
-	aarLibraries.set(name, hash);
+	aarLibraries.set(name, checkLibrary('the AAR', name, readZipEntryBytes(aarBytes, entry)));
 }
 for (const name of REQUIRED_LIBRARIES) {
 	if (!aarLibraries.has(name)) throw new Error(`the AAR lacks ${name}`);
@@ -211,20 +219,9 @@ function checkApk(
 	const libraries = new Map<string, string>();
 	for (const entry of entries) {
 		if (!/^lib\/[^/]+\/[^/]+\.so$/.test(entry.name)) continue;
-		const content = readZipEntryBytes(bytes, entry);
 		const name = entry.name.slice(entry.name.lastIndexOf('/') + 1);
 		if (libraries.has(name)) throw new Error(`${label} holds two ${name} libraries`);
-		checkLibraryPageSize(`${label} ${entry.name}`, content);
-		checkNoMachineFolders(content, remap.folders, `${label} ${entry.name}`);
-		const hash = hashBytes(content);
-		if (name === 'libjsc.so' && hash !== jsc.sha256) {
-			throw new Error(`${label}'s libjsc.so has SHA-256 ${hash}, expected ${jsc.sha256}`);
-		}
-		if (name === 'libwebgpu_dawn.so' && hash !== dawn.library_sha256) {
-			throw new Error(
-				`${label}'s libwebgpu_dawn.so has SHA-256 ${hash}, expected the pinned Dawn build ${dawn.library_sha256}`,
-			);
-		}
+		const hash = checkLibrary(label, name, readZipEntryBytes(bytes, entry));
 		const packaged = aarLibraries.get(name);
 		if (packaged === undefined) throw new Error(`${label} packs ${name}, which the AAR lacks`);
 		if (packaged !== hash) throw new Error(`${label}'s ${name} differs from the AAR's copy`);
