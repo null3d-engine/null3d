@@ -1377,10 +1377,8 @@ picture runs and the speed runs hold the camera at the start, so a fault further
 them. One did: an effect that only that view draws stopped the sketch
 ([the test on a Pixel 9](../bench/native-h2/notes/h2-creek-frame.md)).
 
-The list has three gaps. GPU memory is in no figure, because an app cannot read it on every phone. No
-microphone hears the sound, so a person listens on one phone. And the script for Chrome's picture knows
-only BrowserStack, though TestMu AI gives Chrome on its phones too. Until it knows both, the game
-picture fails on TestMu AI's phones with Android 12 or later.
+The list has two gaps. GPU memory is in no figure, because an app cannot read it on every phone. And no
+microphone hears the sound, so a person listens on one phone.
 
 #### The runner
 
@@ -1415,6 +1413,12 @@ node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek --base <a
   --device "Samsung Galaxy S25" --os-version 15.0 \
   --out bench/native-h2/phones/results/galaxy-s25/chrome-creek.png
 ```
+
+On TestMu AI, start its tunnel program with a name of your own, and add `--service testmu --local-id <name>`.
+The address is then `https://localhost.lambdatest.com:<port>`. Chrome there warns about the development
+certificate, and the script goes on to the page. The tunnel can lose one of the page's hundreds of files, so
+the script opens the page up to three times. Its Creek picture from a Pixel 9 there agrees with the one from
+BrowserStack's Pixel 9. Eight of the 518,400 pixels differ by more than 16 of 255 levels.
 
 The runner opens phones on BrowserStack and on TestMu AI. The table names the service of each phone.
 TestMu's account is in `~/.testmu-user` and `~/.testmu`, which only their owner may read. Its list

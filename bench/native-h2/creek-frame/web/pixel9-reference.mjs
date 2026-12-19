@@ -1,8 +1,8 @@
-// Captures a demo's reference picture from Chrome on a BrowserStack Automate phone, through
-// BrowserStack Local, with the same limited GPU profile, page address and engine build as the
-// desktop reference. Before it loads the demo page it opens a one-page preflight that asks the
-// phone's Chrome for a WebGPU adapter and checks the features and limits the record needs; a phone
-// that fails the check stops the run before the page loads.
+// Captures a demo's reference picture from Chrome on a cloud phone, through the tunnel of its
+// service (BrowserStack Local, or TestMu AI's tunnel), with the same limited GPU profile, page
+// address and engine build as the desktop reference. Before it loads the demo page it opens a
+// one-page preflight that asks the phone's Chrome for a WebGPU adapter and checks the features and
+// limits the record needs; a phone that fails the check stops the run before the page loads.
 //
 //   node bench/native-h2/creek-frame/web/pixel9-reference.mjs --base https://bs-local.com:5173 \
 //     --demo terrain --out target/native-h2/creek-frame/pixel9/reference-terrain.png
@@ -13,7 +13,9 @@
 //
 // Options:
 //   --demo <name>      the demo that the page draws; default creek
-//   --device <name>    the Automate phone; default "Google Pixel 9"
+//   --service <name>   browserstack or testmu; default browserstack. TestMu's phones reach this
+//                      computer as https://localhost.lambdatest.com, and need --local-id
+//   --device <name>    the phone; default "Google Pixel 9"
 //   --base <url>       the HTTPS dev server address the phone opens through the tunnel
 //   --out <file>       where the reference picture goes; default
 //                      target/native-h2/creek-frame/pixel9/reference-<demo>.png, or
@@ -24,7 +26,7 @@
 //   --hold <seconds>   the time that the page holds; default 1
 //   --gpu <path>       the GPU path that the page draws on, webgpu or compat; default webgpu
 //   --os-version <v>   the phone's Android version; default 17.0
-//   --local-id <id>    the BrowserStack Local tunnel identifier, when one names it
+//   --local-id <id>    the name of the tunnel, when it has one
 //   --wait <seconds>   how long to wait for the preflight and the held frame; default 900
 //   --dry-run          check the account, plan, device list and engine build, and start no session
 //   --preflight-only   start a session, run only the preflight check, and end the session
@@ -34,6 +36,12 @@ import { dirname, relative, resolve } from 'node:path';
 import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
+import {
+	readTestMuCredentials,
+	HUB_URL as TESTMU_HUB,
+	testMuApi,
+	testMuCapabilities,
+} from '../../runner/lib/testmu.mjs';
 import { buildStamp, sha256, sleep, writeJson } from '../../runner/lib/util.mjs';
 import {
 	canvasReadBackClass,
@@ -75,6 +83,12 @@ const waitSeconds = Number(optionValue('--wait', '900'));
 const dryRun = process.argv.includes('--dry-run');
 const preflightOnly = process.argv.includes('--preflight-only');
 
+const serviceName = optionValue('--service', 'browserstack');
+if (!['browserstack', 'testmu'].includes(serviceName))
+	throw new Error('--service takes browserstack or testmu');
+if (serviceName === 'testmu' && !localIdentifier)
+	throw new Error('--service testmu needs --local-id, the name of the tunnel');
+
 if (!Number.isFinite(hold) || hold <= 0) throw new Error('--hold takes a positive time in seconds');
 if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) throw new Error('--wait takes seconds');
 if (!dryRun && !base)
@@ -95,7 +109,7 @@ if (meta.engine.coreSha256 !== build.coreSha256)
 		`this checkout's engine core ${build.coreSha256} is not the record's ${meta.engine.coreSha256}; build the record's engine first`,
 	);
 
-const credentials = readCredentials();
+const credentials = serviceName === 'testmu' ? readTestMuCredentials() : readCredentials();
 const redact = makeRedactor(credentials);
 const log = (line) => console.log(redact(line));
 
@@ -120,54 +134,83 @@ async function apiCall(path) {
 	return JSON.parse(text);
 }
 
-const plan = await apiCall('/plan.json');
-const browsers = await fetchBrowsers(credentials, { redact });
-const listed = (browsers ?? []).some(
-	(entry) =>
-		String(entry?.os).toLowerCase() === 'android' &&
-		entry?.device === device &&
-		String(entry?.os_version) === osVersion &&
-		entry?.real_mobile === true,
-);
-const running = Number(plan.parallel_sessions_running);
-const allowed = Number(plan.parallel_sessions_max_allowed);
-const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
+/** Checks the BrowserStack plan and phone, and returns how to open Chrome there. */
+async function browserStackChrome() {
+	const plan = await apiCall('/plan.json');
+	const browsers = await fetchBrowsers(credentials, { redact });
+	const listed = (browsers ?? []).some(
+		(entry) =>
+			String(entry?.os).toLowerCase() === 'android' &&
+			entry?.device === device &&
+			String(entry?.os_version) === osVersion &&
+			entry?.real_mobile === true,
+	);
+	const running = Number(plan.parallel_sessions_running);
+	const allowed = Number(plan.parallel_sessions_max_allowed);
+	const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
+	log(
+		`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
+	);
+	log(
+		`device: ${device}, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`,
+	);
+	if (!listed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
+	const planOk = /automate/i.test(String(plan.automate_plan ?? ''));
+	if (!planOk) throw new Error(`the account's plan '${plan.automate_plan}' does not name Automate`);
+	if (!sessionFree) throw new Error('no BrowserStack parallel session is free');
+	return {
+		hub: HUB_URL,
+		capabilities: {
+			browserName: 'chrome',
+			acceptInsecureCerts: true,
+			'bstack:options': {
+				userName: credentials.user,
+				accessKey: credentials.key,
+				deviceName: device,
+				osVersion,
+				realMobile: 'true',
+				acceptInsecureCerts: 'true',
+				local: 'true',
+				...(localIdentifier && { localIdentifier }),
+				projectName: `null3D ${demo} trial`,
+				buildName: `${demo}-${deviceTag}-reference`,
+				sessionName,
+				idleTimeout: 300,
+				video: 'false',
+				consoleLogs: 'info',
+			},
+		},
+	};
+}
+
+/** Checks the TestMu plan, and returns how to open Chrome there. Its phone list is not complete. */
+async function testMuChrome() {
+	const api = testMuApi(credentials, { redact });
+	await api.check();
+	const phone = { device, osVersion };
+	const region = await api.regionOf(phone);
+	log(
+		`device: ${device}, Android ${osVersion}: ${region ? `listed in ${region}` : 'not listed now'}`,
+	);
+	const names = {
+		build: `${demo}-${deviceTag}-reference`,
+		session: sessionName,
+		tunnel: localIdentifier,
+	};
+	return { hub: TESTMU_HUB, capabilities: testMuCapabilities(phone, undefined, names, region) };
+}
+
 log(`demo: ${demo}; record: ${relative(repo, record)}`);
-log(
-	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
-);
-log(`device: ${device}, Android ${osVersion}: ${listed ? 'listed for real mobile' : 'NOT listed'}`);
-if (!listed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
-const planOk = /automate/i.test(String(plan.automate_plan ?? ''));
-if (!planOk) throw new Error(`the account's plan '${plan.automate_plan}' does not name Automate`);
-if (!sessionFree) throw new Error('no BrowserStack parallel session is free');
+const sessionName = `${demo} ${deviceTag} preflight ${buildStamp()}`;
+const { hub, capabilities } = await (serviceName === 'testmu'
+	? testMuChrome()
+	: browserStackChrome());
 if (dryRun) {
 	log('dry run: no session was started');
 	process.exit(0);
 }
 
-const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-const sessionName = `${demo} ${deviceTag} preflight ${buildStamp()}`;
-const capabilities = {
-	browserName: 'chrome',
-	acceptInsecureCerts: true,
-	'bstack:options': {
-		userName: credentials.user,
-		accessKey: credentials.key,
-		deviceName: device,
-		osVersion,
-		realMobile: 'true',
-		acceptInsecureCerts: 'true',
-		local: 'true',
-		...(localIdentifier && { localIdentifier }),
-		projectName: `null3D ${demo} trial`,
-		buildName: `${demo}-${deviceTag}-reference`,
-		sessionName,
-		idleTimeout: 300,
-		video: 'false',
-		consoleLogs: 'info',
-	},
-};
+const client = appiumClient(hub, authHeaders(credentials), { redact });
 
 /** Reads the phone's page through a script, with the account's secrets removed from errors. */
 async function execute(session, script, args = []) {
@@ -267,34 +310,47 @@ function preflightProblems(result) {
 	return problems;
 }
 
+const PAGE_TRIES = 3;
+/** The page's error when one of its files did not arrive, which a tunnel can cause among hundreds of files. */
+const LOST_FILE = /Failed to fetch/;
+
+/** Opens the demo page and returns what it says of its held frame. A page that lost a file is opened again. */
+async function openHeldPage(session, load) {
+	const url = `${base}${PAGE}?${QUERY}`;
+	for (let attempt = 1; ; attempt++) {
+		log(`opening ${url} (load ${load}, try ${attempt})`);
+		if (load > 1 || attempt > 1) await client.navigate(session, 'about:blank');
+		await client.navigate(session, url);
+		await answerPrompt(session);
+		const held = await waitFor(
+			session,
+			`const value = globalThis.__null3dHold;
+			return value ? JSON.stringify({
+				ok: value.ok !== false,
+				ready: Boolean(value.pixels),
+				error: value.error ?? null,
+				time: value.time ?? null,
+				frame: value.frame ?? null,
+				tier: value.tier ?? null,
+				directDraws: value.directDraws ?? null,
+				width: value.width ?? null,
+				height: value.height ?? null,
+			}) : "";`,
+			(value) =>
+				typeof value === 'string' &&
+				value.startsWith('{') &&
+				(JSON.parse(value).ready || JSON.parse(value).error),
+			{ label: `the held frame of load ${load}`, timeoutMs: waitSeconds * 1000, prompt: true },
+		);
+		const state = JSON.parse(held);
+		if (attempt === PAGE_TRIES || !LOST_FILE.test(state.error ?? '')) return state;
+		log(`a file of the page did not arrive: ${state.error.slice(0, 200)}`);
+	}
+}
+
 /** Loads the demo page once and returns its exact 960 x 540 canvas PNG and page facts, with the page's read-back PNG on the first load. */
 async function loadAndCapture(session, load) {
-	const url = `${base}${PAGE}?${QUERY}`;
-	log(`opening ${url} (load ${load})`);
-	if (load > 1) await client.navigate(session, 'about:blank');
-	await client.navigate(session, url);
-	await answerPrompt(session);
-	const held = await waitFor(
-		session,
-		`const value = globalThis.__null3dHold;
-		return value ? JSON.stringify({
-			ok: value.ok !== false,
-			ready: Boolean(value.pixels),
-			error: value.error ?? null,
-			time: value.time ?? null,
-			frame: value.frame ?? null,
-			tier: value.tier ?? null,
-			directDraws: value.directDraws ?? null,
-			width: value.width ?? null,
-			height: value.height ?? null,
-		}) : "";`,
-		(value) =>
-			typeof value === 'string' &&
-			value.startsWith('{') &&
-			(JSON.parse(value).ready || JSON.parse(value).error),
-		{ label: `the held frame of load ${load}`, timeoutMs: waitSeconds * 1000, prompt: true },
-	);
-	const state = JSON.parse(held);
+	const state = await openHeldPage(session, load);
 	if (!state.ready || state.error)
 		throw new Error(`the page did not hold its frame: ${state.error ?? 'no pixels'}`);
 	if (state.tier !== 'webgpu')
@@ -435,6 +491,14 @@ function pngSize(bytes) {
 	return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
+/**
+ * Chrome on TestMu's phones stops at this computer's development certificate, whatever the session's
+ * options say. This goes on from Chrome's warning to the page, and the choice holds for the session.
+ */
+const PASS_WARNING = `const link = location.protocol === 'chrome-error:' && document.getElementById('proceed-link');
+if (link) link.click();
+return Boolean(link);`;
+
 let session;
 let preflight;
 try {
@@ -442,6 +506,7 @@ try {
 	log(`session: ${session}`);
 	const preflightUrl = `${base}${PAGE}?preflight`;
 	await client.navigate(session, preflightUrl);
+	if (await client.execute(session, PASS_WARNING)) log('went on past the certificate warning');
 	preflight = await waitFor(
 		session,
 		'return globalThis.__preflight ? JSON.stringify(globalThis.__preflight) : "";',
@@ -462,6 +527,7 @@ try {
 			demo,
 			webgpu: false,
 			offered: preflight.adapter ? 'only the compatibility mode' : 'no WebGPU',
+			service: serviceName,
 			device,
 			osVersion,
 			userAgent: preflight.userAgent ?? null,
@@ -619,6 +685,7 @@ try {
 			hold,
 			method: 'WebGPU canvas.toBlob after the held frame, two loads',
 			held: first.held,
+			service: serviceName,
 			device,
 			osVersion,
 			userAgent: preflight.userAgent ?? null,

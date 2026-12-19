@@ -34,14 +34,17 @@ const REORDER_TO_FRONT = '0x00020000';
 const CLOSE_TRIES = 3;
 const CLOSE_WAIT_MS = 3000;
 /** What a service answers about a session that ended already. */
-const GONE = /invalid session id|no such session|session (is )?(not found|already|terminated)/i;
+const GONE =
+	/invalid session id|no such session|session[- ](is )?(not[- ]found|already|terminated)/i;
 
 /**
  * The sessions that one client holds open. `close` tries again after a fault, and returns the
  * reason when the session may still be open, or undefined. `closeAll` is for a run that is stopped.
+ * It also waits for a phone that is still opening, because the service would open it all the same.
  */
 export function openSessions(client, sleep = realSleep) {
 	const ids = new Set();
+	const opening = new Set();
 	const close = async (id) => {
 		let fault;
 		for (let attempt = 1; attempt <= CLOSE_TRIES; attempt++) {
@@ -61,12 +64,22 @@ export function openSessions(client, sleep = realSleep) {
 	};
 	return {
 		async open(capabilities) {
-			const id = await client.newSession(capabilities);
-			ids.add(id);
-			return id;
+			const started = client.newSession(capabilities).then((id) => {
+				ids.add(id);
+				return id;
+			});
+			opening.add(started);
+			try {
+				return await started;
+			} finally {
+				opening.delete(started);
+			}
 		},
 		close,
-		closeAll: async () => (await Promise.all([...ids].map(close))).filter(Boolean),
+		async closeAll() {
+			await Promise.allSettled([...opening]);
+			return (await Promise.all([...ids].map(close))).filter(Boolean);
+		},
 	};
 }
 

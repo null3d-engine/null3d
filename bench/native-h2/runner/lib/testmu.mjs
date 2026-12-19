@@ -83,7 +83,7 @@ export function testMuPhone(phone) {
 export function testMuCapabilities(phone, appUrl, names, region) {
 	return {
 		platformName: 'android',
-		...(!appUrl && { browserName: 'chrome', acceptInsecureCerts: true }),
+		...(!appUrl && { browserName: 'chrome' }),
 		'LT:Options': {
 			w3c: true,
 			isRealMobile: true,
@@ -266,16 +266,18 @@ export function testMuApi(credentials, options = {}) {
 		/**
 		 * The whole device log of a session that ended, from every file of its archive, because the
 		 * service cuts the plain text after its first megabyte. It is asked for again until `isWhole`
-		 * accepts it. When the time is over, this returns the last text that came, or an empty one.
+		 * accepts it and it no longer grows, because a last line can arrive late. When the time is over,
+		 * this returns the last text that came, or an empty one.
 		 */
 		async deviceLog(id, isWhole = (text) => text.trim() !== '') {
 			const url = `${API_BASE}${sessionPath(id)}/log/devicelogzip`;
 			let text = '';
 			for (let attempt = 1; attempt <= LOG_TRIES; attempt++) {
 				try {
-					text = filesOf(await call('the device log', url)).join('\n') || text;
+					const next = filesOf(await call('the device log', url)).join('\n');
+					if (next === text && isWhole(text)) return text;
+					text = next || text;
 				} catch {}
-				if (isWhole(text)) return text;
 				if (attempt < LOG_TRIES) await sleep(LOG_WAIT_MS);
 			}
 			return text;

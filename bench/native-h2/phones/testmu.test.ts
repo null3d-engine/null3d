@@ -10,7 +10,7 @@ import { readTestMuCredentials, testMuCapabilities, testMuPhone } from '../runne
 import { takePhone } from './phone.mjs';
 import { deathIn, lateFailure, wrongPhone } from './rules.mjs';
 import { takeRun } from './runs.mjs';
-import { testMu } from './services.mjs';
+import { openSessions, testMu } from './services.mjs';
 
 const ACCOUNT = { user: 'a-fake-user', key: 'a-fake-key' };
 const PHONE = { key: 'moto', device: 'Motorola Moto G54 5G', osVersion: '15.0' };
@@ -152,7 +152,7 @@ describe('a whole run on the fake service', () => {
 		expect((await session.pull(['/sdcard/a.png'])).toString()).toBe('a file');
 		const { log, mark } = await service.close(session);
 		expect(log).toBe('the whole log');
-		expect(waits.length).toBe(2);
+		expect(waits.length).toBe(3);
 		await mark(true);
 
 		const body = (route: string) => sent.find((one) => one.route === route)?.body;
@@ -272,7 +272,19 @@ describe('the log of a session that ended', () => {
 		});
 		const session = await service.open('lt://APP1', PHONE, NAMES);
 		expect((await service.close(session, PHONE, atEnd)).log).toContain('CONTROL_OK');
-		expect(waits.length).toBe(3);
+		expect(waits.length).toBe(4);
+	});
+	test('a crash line that the service adds after the end of the run is still read', async () => {
+		const crash = '12-19 15:28:00.000  4242  4242 F libc    : Fatal signal 11 (SIGSEGV)';
+		const { service } = fakeService({
+			// The second answer is a fault, which does not show that the log stopped growing.
+			[archive]: (_sent, times) =>
+				times === 2
+					? { status: 404, body: 'not now' }
+					: { body: zipOf(times < 2 ? END_LINE : `${END_LINE}\n${crash}`) },
+		});
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		expect((await service.close(session, PHONE, atEnd)).log).toContain('Fatal signal 11');
 	});
 	test('after three minutes the last text comes back, and it stays incomplete', async () => {
 		const { service, waits } = fakeService({ [archive]: () => ({ body: zipOf(APP_LINE) }) });
@@ -307,8 +319,12 @@ describe('a session that does not close', () => {
 		expect(notClosed).toContain('busy');
 		expect(always.count(close)).toBe(3);
 	});
-	test('counts as closed when the service no longer knows it', async () => {
-		const gone = { status: 404, body: { value: { error: 'invalid session id', message: 'x' } } };
+	// The second answer is the one that TestMu gave for a session that had ended.
+	test.each([
+		['invalid session id', 'x'],
+		['session-not-found', 'Unable to find the session info for particular sessionId'],
+	])('counts as closed when the service answers %s', async (error, message) => {
+		const gone = { status: 404, body: { value: { error, message } } };
 		const { service, count } = fakeService({ [close]: () => gone });
 		const session = await service.open('lt://APP1', PHONE, NAMES);
 		expect((await service.close(session, PHONE)).notClosed).toBeUndefined();
@@ -323,6 +339,24 @@ describe('a session that does not close', () => {
 		expect(await service.closeAll()).toEqual([]);
 		expect(count(close)).toBe(2);
 	});
+});
+
+test('a run that is stopped while the phone opens closes it as soon as it is open', async () => {
+	const closed: string[] = [];
+	let opened = (_id: string) => {};
+	const sessions = openSessions({
+		newSession: () =>
+			new Promise<string>((resolve) => {
+				opened = resolve;
+			}),
+		deleteSession: async (id: string) => void closed.push(id),
+	});
+	const opening = sessions.open({});
+	const closing = sessions.closeAll();
+	opened(ID);
+	expect(await opening).toBe(ID);
+	expect(await closing).toEqual([]);
+	expect(closed).toEqual([ID]);
 });
 
 describe('two runs in one round', () => {
@@ -370,7 +404,7 @@ describe('two runs in one round', () => {
 			[route]: (_sent, times) => ({ body: zipOf(times < 3 ? APP_LINE : parts.join('\n')) }),
 		});
 		const row = await take(service, [run]);
-		expect(count(route)).toBe(3);
+		expect(count(route)).toBe(4);
 		expect(JSON.stringify(row.runs[run])).not.toContain('lacks the end');
 	});
 	test('a session that stays open is in the row and on the screen, and blocks the next run', async () => {
@@ -465,7 +499,7 @@ test('a phone that no region lists opens in the region that the service takes', 
 
 test('Chrome opens without an app, and reaches this computer through the named tunnel', () => {
 	const options = testMuCapabilities(PHONE, undefined, { ...NAMES, tunnel: 'own-tunnel' });
-	expect(options).toMatchObject({ browserName: 'chrome', acceptInsecureCerts: true });
+	expect(options).toMatchObject({ browserName: 'chrome' });
 	expect(options['LT:Options']).toMatchObject({ tunnel: true, tunnelName: 'own-tunnel' });
 	expect(options['LT:Options']).not.toHaveProperty('app');
 	expect(testMuCapabilities(PHONE, 'lt://APP1', NAMES)['LT:Options']).not.toHaveProperty('tunnel');
