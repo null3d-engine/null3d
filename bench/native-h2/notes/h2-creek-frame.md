@@ -1954,10 +1954,11 @@ On 2026-12-19 the app started on a Galaxy S20 with Android 10, drew the small sk
 tier, and its picture passed under the limits written before the run. The limits were committed in
 `37697fe56` at 19:08; the Galaxy S20 session ran at 19:16. Their SHA-256 did not change.
 
-Two items of the stated test are open: the look by someone who did not build the change, and the
-SwiftShader time. The test above asks for a look by a person. That rule changed after the test was
-stated and before the Galaxy S20 run: section 8 now lets a separate reviewer agent look, by the
-owner's decision, and the record must say whether a person or an agent looked. Until the look is recorded, the Galaxy S20 part of A1 does not yet count as passed.
+Every item of the stated test passes, so the Galaxy S20 part of A1 is passed. The last two were the
+look by someone who did not build the change, and the SwiftShader time below. The test above asks for
+a look by a person. That rule changed after the test was stated and before the Galaxy S20 run:
+section 8 now lets a separate reviewer agent look, by the owner's decision, and the record must say
+whether a person or an agent looked. An agent looked.
 
 | Picture | Device and GPU | First frame | PNG SHA-256 | Compared with | Result |
 | --- | --- | ---: | --- | --- | --- |
@@ -1996,8 +1997,16 @@ was detected as `GPUValidationError`, and the picture stayed the same byte for b
 runs. Two of them went over the 60 s limit: the first after the emulator started, at 90.1 s, and one
 at 79.2 s. Four runs of this sketch took turns with four of the sketch from before the moving sphere
 and the dot. Their means are 54.3 s and 59.2 s, so the additions did not slow it. Load from other jobs
-moves this time by more than the margin, so it settles nothing about CI. The CI job's own run
-must show it, and that job has not run on this branch. `ci-swiftshader-times.json` has each
-run; the first two have no run record, and the file says where their times come from.
+moves this time by more than the margin, so it settles nothing about CI. `ci-swiftshader-times.json`
+has each of these runs; the first two have no run record, and the file says where their times come
+from.
 
-The look page is `results/s20-look.html`. Its record is open.
+The CI job settles it. In CI run 50498717825, on commit `d3209f4f7`, the `native-android` job drew
+the first frame in 9982 ms at 320 x 180 on the WebGPU tier. Its emulator has Android 11 (API 30,
+x86_64) and SwiftShader. The run before it, 50491797650, drew a frame too, but at 183 x 103, and the
+size check refused it: the app took the display's pixel ratio of 2.625, and the Low preset draws at
+most 1.5 pixels for each page unit. `41c9822a4` fixes the ratio at 1. The pictures above are not
+affected, because the picture mode always had ratio 1.
+
+The look page is `results/s20-look.html`. A separate agent filled in its record on 19 December 2026:
+the same scene, drawn right.
