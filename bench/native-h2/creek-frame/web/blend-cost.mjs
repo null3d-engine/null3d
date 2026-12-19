@@ -42,6 +42,9 @@ const BOOT = 'assets/boot.js';
 const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
 const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
 const WINDOW = 'NULL3D_BLEND_WINDOW ';
+/** The line before the one GPU error that the app makes on purpose. */
+const PLANNED = 'NULL3D_BLEND_PLANNED_ERROR';
+const ERROR_LINE = '[error]';
 /** The lines of the boot script that the packed app changes. */
 const MEASURE = 'const result = await engine.measure(seconds, { slowMs: 50 });';
 const HUD = "if (name === 'hud') {\n";
@@ -100,12 +103,9 @@ const PRELUDE = `(() => {
 		totals.pipelines++;
 		return pipeline;
 	};
-	// The app's graphics layer drops a GPU error that nobody listens for.
-	const errors = [];
 	let gpu;
 	const wrapDevice = (device) => {
 		gpu = device;
-		device.onuncapturederror = ({ error }) => errors.push(String(error?.message ?? error).slice(0, 300));
 		const { createShaderModule, createRenderPipeline, createRenderPipelineAsync } = device;
 		const plainDevice = {
 			createRenderPipelineAsync: (descriptor) => createRenderPipelineAsync.call(device, descriptor),
@@ -170,11 +170,11 @@ const PRELUDE = `(() => {
 				drawCalls: { min: result.drawCalls.min, max: result.drawCalls.max, mean: result.drawCalls.mean },
 			}));
 		}
-		const seen = errors.splice(0);
-		// A buffer that can be mapped for reading and for writing is not allowed, so it shows that the listener hears an error.
+		// The engine logs a GPU error. A buffer that can be mapped for reading and for writing is not allowed,
+		// so it shows that the log hears one.
+		log('info', '${PLANNED}');
 		gpu.createBuffer({ size: 16, usage: 1 | 2 });
 		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
-		log('info', 'NULL3D_BLEND_ERRORS ' + JSON.stringify({ errors: seen, listens: errors.length > 0 }));
 		return result;
 	};
 	const requestAdapter = navigator.gpu.requestAdapter;
@@ -349,7 +349,7 @@ function readWindows(text, form) {
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
 	const [drawn] = linesOf(text, 'NULL3D_BLEND_SHADERS ');
 	const windows = linesOf(text, WINDOW);
-	const [heard] = linesOf(text, 'NULL3D_BLEND_ERRORS ');
+	const [before, after = ''] = text.split(PLANNED);
 	const problems = [];
 	const expect = (name, actual, wanted) => {
 		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
@@ -362,8 +362,8 @@ function readWindows(text, form) {
 	expect('the page hidden', result.view.hidden, false);
 	expect('the form', drawn?.form, form.name);
 	expect('the number of windows', windows.length, WINDOWS);
-	expect('the listener for GPU errors', heard?.listens, true);
-	expect('the GPU errors', heard?.errors.join('; '), '');
+	expect('the planned error in the log', after.includes(ERROR_LINE), true);
+	expect('an error before it', before.includes(ERROR_LINE), false);
 	const plainDraws = windows.filter(({ second }) => !second).map(({ drawCalls }) => drawCalls);
 	const fewest = Math.min(...plainDraws.map(({ min }) => min));
 	const most = Math.max(...plainDraws.map(({ max }) => max));
