@@ -126,3 +126,56 @@ vegetation-wind. The fair comparison is therefore rewritten against rewritten:
 
 The old shares past the threshold are 0.393% for Creek and 0.084% for vegetation-wind. The figures
 against the old references are reported as well, and decide nothing.
+
+## The cost of the shader's blend, stated before the phone run
+
+`web/blend-cost.mjs` measures live Creek on the Galaxy S24. The app is the live app of the A2 frame-time
+test, built from the clean commit `30c41fd26`, with one change to its boot script. A start that asks for
+an odd number of seconds rewrites every engine shader with `web/blended-reads.mjs`. An even number leaves
+the shaders alone. So one app file holds both versions, and the engine's source does not change.
+
+| Item | Value |
+| --- | --- |
+| Conditions | Low preset, 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
+| Window | 20 s after the scene settles |
+| Order | Plain, blended, blended, plain, then the same again, with a new app process each time |
+| Amount | Two sessions of four pairs |
+| Figures | Frame time, as the measured time over the frames drawn, and the median GPU time of a frame |
+
+The ratio of a pair is blended over plain. The result is the median of the eight ratios, with the least
+and the most. The blend counts as slower when at least seven of the eight ratios are above 1. With
+fewer, the run says only that the cost is below the phone's own noise. When the plain frame time is
+within 5% of the display's period, the display hides the cost, and the GPU time alone is the answer.
+The test has no limit to pass. It gives the owner a figure.
+
+The rewrite is a first version, not the engine's fix. It works out the level of detail in the shader
+for every read, and it names the samplers that have anisotropy 2 in the recorded frame. A real fix could
+cost less.
+
+## A plain floor, stated before the phone run
+
+`web/floor-record.mjs` writes a floor of stone tiles that runs to the horizon. It has one RGBA8 texture
+of 512 x 512 texels with its ten levels, at anisotropy 1. Each level is the mean light of the level
+before it. The phone draws the floor as it is and with the shader's blend, in the replay app.
+
+This is for the eye and has no verdict. The owner sees full-size crops of the reference, the Galaxy S24
+as it is, and the Galaxy S24 with the shader's blend, for this floor and for Creek. The reference is the
+Pixel 9's picture. The crops of Creek are chosen by a rule and not by taste: the three tiles of
+160 x 160 pixels that hold the most pixels more than 16 levels from the Pixel 9, without overlap. The
+floor is shown whole, with one crop at the place where the two Galaxy S24 pictures differ most.
+
+## How much of the old difference a short blend explains
+
+`web/blended-reads.mjs --ramp 0.4555,0.5443` gives a record the Galaxy S24's short blend on a GPU that
+does not have it. The ramp comes from the probe's curve. On the Mac, against the Galaxy S24's
+pictures:
+
+| Mac picture | Creek, pixels more than 16 levels apart | Vegetation-wind |
+| --- | ---: | ---: |
+| Hardware blend | 1.214% | 0.501% |
+| Shader blend, even | 1.256% | 0.743% |
+| Shader blend, short | 0.497% | 0.849% |
+
+In Creek the short blend brings the Mac's shader picture 60% nearer to the Galaxy S24's. In
+vegetation-wind it brings the picture no nearer. This says little by itself, because the rewrite also
+moves the Mac's picture. The phones' rewritten pictures answer the question, by the table above.
