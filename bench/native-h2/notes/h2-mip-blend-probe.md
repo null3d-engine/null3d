@@ -175,39 +175,54 @@ worst one of the old run as well.
 ## The cost of the shader's blend, stated before the phone run
 
 `web/blend-cost.mjs` measures live Creek on the Galaxy S24. The app is the live app of the A2 frame-time
-test, built from the clean commit `30c41fd26`, with one change to its boot script. The last digit of the
+test, built from the clean commit `30c41fd26`, with two changes to its boot script. The last digit of the
 seconds that a start asks for names a form of the blend. The script then rewrites the engine's shaders
-with `web/blended-reads.mjs`. One app file holds every form, and the engine's source does not change.
+with `web/blended-reads.mjs`. It also leaves out the log line of the page's controls, which came six times
+a second. One app file holds every form, and the engine's source does not change. The app file's SHA-256
+is `c116b32d…fc8dcf`.
 
 | Form | What it does |
 | --- | --- |
 | Plain | The shaders as they are |
 | Both | Two reads of whole levels for every read with mip levels, mixed in the shader |
-| Cutout | The same, only in shaders that discard pixels, which are those of leaves and their shadows |
-| Skip | As "both", with one read where the other level has at most a sixteenth of the share |
 | Window | One read, at a level that is moved into the phone's own short ramp |
+| Window-skip | As "window", but at a whole level where the other level has at most a sixteenth of the share |
 
 The "window" form uses the fault itself. The phone does blend two levels evenly between 0.4555 and
 0.5443 of the way. A shader that maps the whole way onto that part gets an even blend from one read.
 
 | Item | Value |
 | --- | --- |
-| Conditions | Low preset, 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
+| Conditions | 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
+| Preset | Low. See the rule below for a phone that reaches its display's limit |
 | Window of time | 20 s after the scene settles |
-| Order | One block is the five forms in turn and then the five in the opposite order, with a new app process each time. A phone that warms steadily then adds the same time to each form |
-| Amount | Four blocks, each in its own session |
+| Order | One session is three starts of the app: plain, one form, plain |
+| Amount | Three sessions for each form |
 | Figures | Frame time, as the measured time over the frames drawn, and the median GPU time of a frame |
 
-The ratio of a block is the sum of a form's two runs over the sum of the two plain runs. The result is
-the median of the four ratios, with all four beside it. A form counts as slower when all four ratios
-are above 1. Otherwise the run says only that its cost is below the phone's own noise. When the plain
-frame time is within 5% of the display's period, the display hides the cost, and the GPU time alone is
-the answer. The test has no limit to pass. It gives the owner figures.
+The ratio of a session is the form's figure over the mean of the two plain figures around it. The result
+is the median of the three ratios, with all three beside it. The second plain figure over the first is
+the phone's own noise. A form counts as slower when all three ratios are above 1 and above the largest
+noise of its sessions. Otherwise the run says only that its cost is below the noise.
 
-An earlier statement, in `1da6f687d`, had pairs of "plain" and "both" alone. No phone ran it.
+When the plain frame time is within 5% of the display's period, the display hides the cost. A GPU that
+waits for the display also lowers its clock, so its GPU time can then mislead in both directions. The
+first session at Low decides. If the display hides the cost there, all sessions run at High, and at Ultra
+if High still reaches the display's limit. The result is then a cost for that preset. The GPU times at
+Low are printed with this warning, and they decide nothing. If Ultra also reaches the limit, the test
+says that it found no cost in frame time. The test has no limit to pass. It gives the owner figures.
+
+Two earlier statements did not run to a result. The one in `1da6f687d` had pairs of "plain" and "both"
+alone, and no phone ran it. The one in `4f42150e3` had five forms in blocks of ten starts. Its only
+session, `fe2d64bb…`, gave no figure. The app did not receive the settings of the measurement, so it
+opened as the version for players and never measured. The tool named the app's screen with Appium's
+`intent` option. It now uses `component`, as `web/ci-live-app.mjs` does, and it stops at once when the
+app draws at another size. The new set of forms drops "cutout" and "skip" and adds "window-skip", and a
+session is shorter. These changes were made before any figure was seen.
 
 The rewrite is a first version, not the engine's fix. It works out the level of detail in the shader
-for every read, and it names the samplers that have anisotropy 2 in the recorded frame.
+for every read. It names the samplers that have anisotropy 2 in the recorded frame, and it gives them the
+preset's own limit at High and Ultra.
 
 ## The third test: one read in the window, stated before its run
 

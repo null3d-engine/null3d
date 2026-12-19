@@ -1,15 +1,19 @@
 // Measures what it costs a phone to blend two mip levels in the shader, with live Creek in the native
 // app. One app holds each form of the blend. The last digit of the seconds that a start asks for names
 // the form, and the boot script rewrites each shader with blended-reads.mjs. The digit 0 leaves the
-// shaders alone. A block starts the app once for each form, and then once more in the opposite order,
-// so that a phone that warms steadily adds the same time to every form.
+// shaders alone. A session starts the app three times: with the unchanged shaders, with one form, and
+// with the unchanged shaders again. The form is compared with the mean of the two runs around it, so
+// that a phone that warms steadily does not count against the form.
 //
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --pack <live.apk> --app <out.apk>
-//   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --device <name> --os-version <v>
-//       --out <file.json> [--blocks <n>] [--seconds <n>] [--logs <folder>] [--serial <adb serial>]
+//   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --upload
+//   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --app-url <bs://...>
+//       --device <name> --os-version <v> --form <name> --out <file.json> [--preset <name>]
+//       [--seconds <n>] [--logs <folder>]
+//   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --serial <adb serial>
+//       --form <name> --out <file.json> [--preset <name>] [--seconds <n>] [--logs <folder>]
 //
-// With --serial it drives a connected device or an emulator through adb, and no cloud session. The
-// output file grows with each session: a second run adds its blocks.
+// The output file grows with each session.
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -34,21 +38,26 @@ import { option } from './page.mjs';
 const BOOT = 'assets/boot.js';
 const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
 const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
+const HUD = "if (name === 'hud') {\n";
+/** The size of the canvas that the app draws to when it got the settings of a measurement. */
+const CANVAS = { width: 960, height: 540 };
+const STARTED = /NULL3D_CREEK_INFO .*?"canvas":\{"width":(\d+),"height":(\d+)/;
 const FAILED = /CREEK_FAIL|BOOT_FAIL|STEADY_FAIL|FATAL EXCEPTION|Fatal signal/;
-const RUN_LIMIT_MS = 300_000;
+/** The time that the three runs of one session may take together. */
+const SESSION_LIMIT_MS = 240_000;
 
 /** The forms of the blend, with the unchanged shaders first. */
 const FORMS = [
 	{ name: 'plain' },
 	{ name: 'both', way: 'both', ramp: RAMP },
-	{ name: 'cutout', way: 'both', ramp: RAMP, cutout: true },
-	{ name: 'skip', way: 'skip', ramp: RAMP },
 	{ name: 'window', way: 'window', ramp: RAMP },
+	{ name: 'window-skip', way: 'window-skip', ramp: RAMP },
 ];
 
 /**
  * The part of the boot script that rewrites the page's shaders. A module does not say which sampler
- * a draw binds, so the materials that the recorded Creek frame draws at anisotropy 2 are named here.
+ * a draw binds, so the materials that the recorded Creek frame draws with anisotropy are named here.
+ * They get the highest anisotropy of the preset.
  */
 const PRELUDE = `(() => {
 	const config = globalThis.__null3dSteadyProbe;
@@ -58,8 +67,9 @@ const PRELUDE = `(() => {
 	${Object.entries(REWRITE)
 		.map(([name, code]) => `const ${name} = ${code};`)
 		.join('\n\t')}
+	const limit = { low: 2, medium: 4, high: 8, ultra: 16 }[config.preset];
 	const anisotropyOf = (name) =>
-		/^(detail|detailOrm|detailNormal)Sampler$|^(base_color|metal_rough|normal)_sampler$/.test(name) ? 2 : 1;
+		/^(detail|detailOrm|detailNormal)Sampler$|^(base_color|metal_rough|normal)_sampler$/.test(name) ? limit : 1;
 	const totals = { form: form.name, shaders: 0, reads: 0 };
 	globalThis.__blendTotals = totals;
 	if (!form.way) return;
@@ -94,12 +104,16 @@ function pack(from, to) {
 		copyFileSync(from, draft);
 		const boot = execFileSync('unzip', ['-p', from, BOOT], { encoding: 'utf8' });
 		const result = "'NULL3D_CREEK_STEADY ' +\n\t\t\t\t\t\tJSON.stringify({\n";
-		if (boot.split(result).length !== 2)
-			throw new Error('the boot script logs its result in another way');
+		if (boot.split(result).length !== 2 || boot.split(HUD).length !== 2)
+			throw new Error('the boot script logs its result or its messages in another way');
 		mkdirSync(join(work, 'assets'));
 		writeFileSync(
 			join(work, BOOT),
-			PRELUDE + boot.replace(result, `${result}blend: globalThis.__blendTotals,`),
+			PRELUDE +
+				boot
+					.replace(result, `${result}blend: globalThis.__blendTotals,`)
+					// The page sends its controls several times a second, which would fill the log.
+					.replace(HUD, `${HUD}return;\n`),
 		);
 		execFileSync('zip', ['-q', '-0', draft, BOOT], { cwd: work });
 		execFileSync(resolve(tools, 'zipalign'), ['-f', '-P', '16', '4', draft, to]);
@@ -129,7 +143,7 @@ function adbDriver(serial, app) {
 		async open() {
 			adb('install', '-r', app);
 		},
-		async start(seconds) {
+		async start(seconds, preset) {
 			adb('logcat', '-c');
 			const extras = [
 				'--ez',
@@ -140,7 +154,7 @@ function adbDriver(serial, app) {
 				`${seconds}`,
 				'--es',
 				'preset',
-				'low',
+				preset,
 			];
 			adb('shell', 'am', 'start', '-S', '-n', ACTIVITY, ...extras);
 		},
@@ -152,18 +166,12 @@ function adbDriver(serial, app) {
 }
 
 /** Starts and reads the app in one App Automate session. */
-function cloudDriver(device, osVersion, app) {
+function cloudDriver(device, osVersion, appUrl) {
 	const credentials = readCredentials();
 	const redact = makeRedactor(credentials);
 	const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
 	const driver = {
 		async open() {
-			const bytes = readFileSync(app);
-			const customId = `blend-cost-${sha256(bytes).slice(0, 12)}`;
-			const { appUrl } = await uploadApp(credentials, 'blend-cost.apk', bytes, {
-				customId,
-				redact,
-			});
 			driver.name = await client.newSession({
 				platformName: 'android',
 				'appium:deviceName': device,
@@ -184,15 +192,15 @@ function cloudDriver(device, osVersion, app) {
 				},
 			});
 		},
-		async start(seconds) {
+		async start(seconds, preset) {
 			await client.getLog(driver.name, 'logcat');
 			const extras = [
 				['z', 'steady_probe', 'true'],
 				['i', 'steady_seconds', `${seconds}`],
-				['s', 'preset', 'low'],
+				['s', 'preset', preset],
 			];
 			await client.execute(driver.name, 'mobile: startActivity', [
-				{ intent: ACTIVITY, stop: true, extras },
+				{ component: ACTIVITY, stop: true, wait: true, extras },
 			]);
 		},
 		read: async () => ({ more: logText(await client.getLog(driver.name, 'logcat')) }),
@@ -203,16 +211,18 @@ function cloudDriver(device, osVersion, app) {
 	return driver;
 }
 
+const sizeOf = ({ width, height }) => `${width}x${height}`;
+
 /** What makes one window unfit to compare, as a list of lines. */
-function problemsOf(result, form, seconds) {
+function problemsOf(result, form, seconds, preset) {
 	const problems = [];
 	const expect = (name, actual, wanted) => {
 		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
 	};
-	expect('the canvas', `${result.view.canvasWidth}x${result.view.canvasHeight}`, '960x540');
+	expect('the canvas', `${result.view.canvasWidth}x${result.view.canvasHeight}`, sizeOf(CANVAS));
 	expect('the GPU path', result.capabilities.tier, 'webgpu');
 	expect('direct draws', result.capabilities.directDraws, false);
-	expect('the preset', result.mode.preset, 'low');
+	expect('the preset', result.mode.preset, preset);
 	expect('the start options', result.urlOptions, 'render-scale=1&still-route');
 	expect('the camera movement', result.camera.delta, 0);
 	expect('the page hidden', result.view.hidden, false);
@@ -224,14 +234,21 @@ function problemsOf(result, form, seconds) {
 	return problems;
 }
 
-async function runOnce(driver, form, seconds, logFile) {
-	await driver.start(seconds + FORMS.indexOf(form));
-	const deadline = Date.now() + RUN_LIMIT_MS;
+async function runOnce(driver, form, seconds, preset, deadline, logFile) {
+	await driver.start(seconds + FORMS.indexOf(form), preset);
 	let text = '';
+	const stopReason = () => {
+		if (FAILED.test(text)) return 'the app reported a failure';
+		const [, width, height] = text.match(STARTED) ?? [];
+		if (width && sizeOf({ width, height }) !== sizeOf(CANVAS))
+			return `the app drew at ${width}x${height}, so it did not get the settings of the measurement`;
+		if (Date.now() > deadline) return 'the app did not finish';
+	};
 	while (!text.includes(DONE)) {
-		if (FAILED.test(text) || Date.now() > deadline) {
+		const reason = stopReason();
+		if (reason) {
 			if (logFile) writeFileSync(logFile, text);
-			throw new Error(FAILED.test(text) ? 'the app reported a failure' : 'the app did not finish');
+			throw new Error(reason);
 		}
 		await sleep(2000);
 		const { whole, more } = await driver.read();
@@ -239,13 +256,13 @@ async function runOnce(driver, form, seconds, logFile) {
 	}
 	if (logFile) writeFileSync(logFile, text);
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
-	const problems = problemsOf(result, form, seconds);
+	const problems = problemsOf(result, form, seconds, preset);
 	if (problems.length > 0) throw new Error(`the window does not count: ${problems.join('; ')}`);
 	const { frames, secondsExact, gpuMs, cpuMs, intervalMs, refreshHz, blend, userAgent, perSecond } =
 		result;
 	const frameMs = (secondsExact * 1000) / frames;
 	console.log(
-		`${form.name.padEnd(7)} ${frameMs.toFixed(2)} ms a frame, GPU median ${gpuMs?.median?.toFixed(2)} ms, CPU median ${cpuMs.median.toFixed(2)} ms, ${refreshHz} Hz, ${blend.shaders} shaders with ${blend.reads} reads`,
+		`${form.name.padEnd(11)} ${frameMs.toFixed(2)} ms a frame, GPU median ${gpuMs?.median?.toFixed(2)} ms, CPU median ${cpuMs.median.toFixed(2)} ms, ${refreshHz} Hz, ${blend.shaders} shaders with ${blend.reads} reads`,
 	);
 	return {
 		form: form.name,
@@ -268,57 +285,69 @@ const median = (values) => {
 	return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 };
 
-/** What each form takes over the unchanged shaders, as a ratio in each block and the median of them. */
-function ratios(blocks, figureOf) {
-	const total = ({ runs }, name) =>
-		runs.filter((run) => run.form === name).reduce((sum, run) => sum + figureOf(run), 0);
-	return Object.fromEntries(
-		FORMS.slice(1).map(({ name }) => {
-			const each = blocks.map((block) => total(block, name) / total(block, FORMS[0].name));
-			return [name, { median: median(each), each }];
-		}),
-	);
+/** What one session says: the form over the mean of the plain runs around it, and the plain runs apart. */
+function ratiosOf([before, middle, after], figureOf) {
+	const [first, form, last] = [before, middle, after].map(figureOf);
+	return { form: (2 * form) / (first + last), plain: last / first };
 }
 
 const app = resolve(option('--app'));
 if (option('--pack')) pack(resolve(option('--pack')), app);
-else {
+else if (process.argv.includes('--upload')) {
+	const credentials = readCredentials();
+	const { appUrl } = await uploadApp(credentials, 'blend-cost.apk', readFileSync(app), {
+		redact: makeRedactor(credentials),
+	});
+	console.log(appUrl);
+} else {
 	const out = resolve(option('--out'));
 	const seconds = Number(option('--seconds', '20'));
 	const logs = option('--logs');
 	if (logs) mkdirSync(resolve(logs), { recursive: true });
 	const appSha256 = sha256(readFileSync(app));
+	const preset = option('--preset', 'low');
+	const conditions = { appSha256, seconds, preset };
 	const record = existsSync(out)
 		? JSON.parse(readFileSync(out, 'utf8'))
-		: { appSha256, seconds, blocks: [] };
+		: { conditions, sessions: [] };
 	if (seconds % 10 !== 0) throw new Error('the window must be a multiple of 10 seconds');
-	if (record.appSha256 !== appSha256 || record.seconds !== seconds)
-		throw new Error('the output file holds blocks of another app or of another window length');
+	if (JSON.stringify(record.conditions) !== JSON.stringify(conditions))
+		throw new Error('the output file holds sessions of another app, window length or preset');
+	const [plain, ...others] = FORMS;
+	const wanted = others.find(({ name }) => name === option('--form'));
+	if (!wanted) throw new Error(`--form is one of ${others.map(({ name }) => name).join(', ')}`);
 	const serial = option('--serial');
 	const driver = serial
 		? adbDriver(serial, app)
-		: cloudDriver(option('--device'), option('--os-version'), app);
+		: cloudDriver(option('--device'), option('--os-version'), option('--app-url'));
 	try {
 		await driver.open();
 		console.log(`session ${driver.name}`);
-		for (let n = 0; n < Number(option('--blocks', '1')); n++) {
-			const runs = [];
-			for (const form of [...FORMS, ...FORMS.toReversed()]) {
-				const logFile =
-					logs && resolve(logs, `${driver.name}-${n}-${runs.length}-${form.name}.log`);
-				runs.push(await runOnce(driver, form, seconds, logFile));
-			}
-			record.blocks.push({ session: driver.name, runs });
-			record.frameTime = ratios(record.blocks, (run) => run.frameMs);
-			record.gpuTime = ratios(record.blocks, (run) => run.gpuMs.median);
-			writeJson(out, record);
+		const deadline = Date.now() + SESSION_LIMIT_MS;
+		const runs = [];
+		for (const form of [plain, wanted, plain]) {
+			const logFile = logs && resolve(logs, `${driver.name}-${runs.length}-${form.name}.log`);
+			runs.push(await runOnce(driver, form, seconds, preset, deadline, logFile));
 		}
+		const session = {
+			session: driver.name,
+			form: wanted.name,
+			frameTime: ratiosOf(runs, (run) => run.frameMs),
+			gpuTime: ratiosOf(runs, (run) => run.gpuMs.median),
+			runs,
+		};
+		record.sessions.push(session);
+		writeJson(out, record);
 	} finally {
 		await driver.close();
 	}
 	for (const figure of ['frameTime', 'gpuTime'])
-		for (const [name, { median: middle, each }] of Object.entries(record[figure]))
+		for (const { name } of others) {
+			const each = record.sessions.filter(({ form }) => form === name).map((one) => one[figure]);
+			if (each.length === 0) continue;
+			const list = (key) => each.map((ratio) => ratio[key].toFixed(3)).join(', ');
 			console.log(
-				`${figure}, ${name} over plain: median ${middle.toFixed(3)} of ${each.map((ratio) => ratio.toFixed(3)).join(', ')}`,
+				`${figure}, ${name} over plain: median ${median(each.map(({ form }) => form)).toFixed(3)} of ${list('form')}; plain over plain: ${list('plain')}`,
 			);
+		}
 }

@@ -10,6 +10,7 @@
 //   both    reads the two whole levels and mixes them; this is the default
 //   skip    reads one whole level where the other has at most a sixteenth of the share
 //   window  reads once, at a level that is moved into the GPU's own short ramp
+//   window-skip  as window, but at a whole level where the other has at most a sixteenth of the share
 //   short   mixes two whole levels over the ramp alone, which copies the fault onto another GPU
 // --cutout rewrites only the shaders that discard pixels, such as those of leaves.
 
@@ -46,6 +47,10 @@ function blendLines(way, [start, end], read) {
 	if (way === 'both') return mixed('part');
 	if (way === 'short') return mixed(`saturate((part - ${start}) / ${end - start})`);
 	if (way === 'window') return `return ${read(`near + ${start} + part * ${end - start}`)};`;
+	if (way === 'window-skip')
+		return `let inside = ${start} + part * ${end - start};
+	let moved = select(select(inside, 0.0, part < 0.0625), 1.0, part > 0.9375);
+	return ${read('near + moved')};`;
 	if (way === 'skip')
 		return `if (part < 0.0625) { return ${read('near')}; }
 	if (part > 0.9375) { return ${read('near + 1.0')}; }
