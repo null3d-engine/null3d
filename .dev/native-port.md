@@ -1340,17 +1340,22 @@ brightness error of one level. The look in step 5 is the only check for these. T
 phone, so repeat it on the first Pixel 9 picture.
 
 The Galaxy S24 refuses two frames by this rule, Creek and vegetation-wind. On Creek's leaves it
-differs from the emulator, the Pixel 9 and the Galaxy S25, which agree with each other far better. One
-possible cause is that its GPU does not blend between the sizes of an ETC2 texture. No phone test has
-shown that yet. The work has this order, so that a new frame cannot hide a fault:
+differs from the emulator, the Pixel 9 and the Galaxy S25, which agree with each other far better. The
+cause on Creek is a fault of the phone's driver. Its linear mip filter blends two levels over only a
+twelfth of the way between them. Every texture format that was tested has the fault, and no sampler
+setting turns it off. Chrome on the same phone shows it too. [Driver bug reports](driver-bugs.md#xclipse-940-a-linear-mip-filter-blends-two-levels-over-a-twelfth-of-the-way-between-them)
+describes it. [The probe's note](../bench/native-h2/notes/h2-mip-blend-probe.md) holds the tests, the
+pictures and the test of what a correction costs.
 
-1. Test the blend on the phone, with the same picture as ETC2, ASTC and plain RGBA. The Pixel 9 and
-   the emulator run the same test as controls.
-2. If the fault is real, fix the engine. It must choose the format from a measurement on the device,
-   and keep the format of devices that blend correctly.
-3. Judge the two old frames again, under their old limits.
-4. Record a new reference frame, as the owner decided, only for a frame that is still refused. Choose
-   it before any run on the Galaxy S24, and keep leaves with ETC2 textures in it.
+With the blend made in the shader, Creek still fails 19 tiles in the mist and at a waterfall, which is a
+second fault. On vegetation-wind the share of the mip blend is not clear. The order of the work keeps a
+new frame from hiding a fault:
+
+1. The owner chooses the fix: a blend in the shader, a reference with the same short blend, or a new
+   frame. This is open.
+2. Judge the two old frames again after the fix, under their old limits.
+3. Record a new reference frame only for a frame that is still refused. Choose it before any run on the
+   Galaxy S24, and keep leaves in it.
 
 ### Prove that the check can fail
 

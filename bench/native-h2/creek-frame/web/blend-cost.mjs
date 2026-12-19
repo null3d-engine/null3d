@@ -1,22 +1,22 @@
 // Measures what it costs a phone to blend two mip levels in the shader, with live Creek in the native
-// app. One app holds each form of the blend. The last digit of the seconds that a start asks for names
-// the form, and the boot script rewrites each shader with blended-reads.mjs. The digit 0 leaves the
-// shaders alone. A session starts the app five times, and the unchanged shaders and one form take
-// turns. Each run of the form is compared with the mean of the two plain runs around it, so that a
-// phone that warms steadily does not count against the form. The plain run in the middle is compared
-// with the plain runs around it in the same way, which gives the phone's own noise.
+// app. The app makes each pipeline twice: with the engine's shaders, and with the shaders that
+// blended-reads.mjs rewrites in one form. It then switches between the two sets while it runs, so both
+// meet the same warm phone. The windows alternate and start and end with the engine's shaders. A window
+// of the form is compared with the mean of the two windows around it.
+//
+// The display's limit stays in place, so the figure is the mean GPU time of a frame, at the clock that
+// the phone chooses.
 //
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --pack <live.apk> --app <out.apk>
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --upload
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --app-url <bs://...>
-//       --device <name> --os-version <v> --form <name> --out <file.json> [--preset <name>]
-//       [--seconds <n>] [--logs <folder>] [--uncapped]
+//       --device <name> --os-version <v> --form <name> --out <file.json> [--logs <folder>]
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --serial <adb serial>
-//       --form <name> --out <file.json> [--preset <name>] [--seconds <n>] [--logs <folder>]
+//       --form <name> --out <file.json> [--logs <folder>]
+//   node bench/native-h2/creek-frame/web/blend-cost.mjs --read <phone log> --form <name> --out <file.json>
 //
-// With --uncapped each frame starts when the one before it has left the GPU, and no frame is shown.
-// The frame time is then the cost, because no display rounds it up. The output file grows with each
-// session.
+// The last digit of the seconds that a start asks for names the form. The output file grows with each
+// session. --read takes the windows from a log that a session left.
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -29,7 +29,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { HUB_URL, uploadApp } from '../../runner/lib/api.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
@@ -41,78 +41,135 @@ import { option } from './page.mjs';
 const BOOT = 'assets/boot.js';
 const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
 const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
-const SETTLED = 'globalThis.__creekReady = true;\n\t\tif (steadyConfig';
+const WINDOW = 'NULL3D_BLEND_WINDOW ';
+/** The lines of the boot script that the packed app changes. */
+const MEASURE = 'const result = await engine.measure(seconds, { slowMs: 50 });';
 const HUD = "if (name === 'hud') {\n";
 /** The size of the canvas that the app draws to when it got the settings of a measurement. */
 const CANVAS = { width: 960, height: 540 };
 const STARTED = /NULL3D_CREEK_INFO .*?"canvas":\{"width":(\d+),"height":(\d+)/;
 const FAILED = /CREEK_FAIL|BOOT_FAIL|STEADY_FAIL|FATAL EXCEPTION|Fatal signal/;
-/** The time that the runs of one session may take together. */
-const SESSION_LIMIT_MS = 255_000;
+/** The time that one start of the app may take. */
+const RUN_LIMIT_MS = 240_000;
+const WINDOWS = 15;
+const WINDOW_SECONDS = 8;
+/** The pause after a switch, in which the frames in flight leave. */
+const SWITCH_SECONDS = 0.5;
+/** The seconds that the app's own probe waits for before it looks for the end of the windows. */
+const PROBE_SECONDS = 120;
 
-/** This much is added to a form's digit for a run that does not wait for the display. */
-const UNCAPPED = 5;
-
-/** The forms of the blend, with the unchanged shaders first. */
+/** The forms of the blend. The first one is the control: its second set is a copy of the first. */
 const FORMS = [
 	{ name: 'plain' },
 	{ name: 'both', way: 'both', ramp: RAMP },
-	{ name: 'window', way: 'window', ramp: RAMP },
-	{ name: 'window-skip', way: 'window-skip', ramp: RAMP },
+	{ name: 'skip', way: 'skip', ramp: RAMP },
+	{ name: 'mixed', way: 'mixed', ramp: RAMP },
 ];
 
 /**
- * The part of the boot script that rewrites the page's shaders. A module does not say which sampler
- * a draw binds, so the materials that the recorded Creek frame draws with anisotropy are named here.
- * They get the highest anisotropy of the preset.
+ * The part of the boot script that makes the second set of pipelines and switches to it. A module does
+ * not say which sampler a draw binds, so the materials that the recorded Creek frame draws with
+ * anisotropy are named here. The engine keeps its pipelines in numbered slots of the app's draw replay,
+ * and a switch changes what the slots hold.
  */
 const PRELUDE = `(() => {
 	const config = globalThis.__null3dSteadyProbe;
 	if (!config) return;
-	const digit = config.seconds % 10;
-	const form = ${JSON.stringify(FORMS)}[digit % ${UNCAPPED}];
-	const uncapped = digit >= ${UNCAPPED};
-	config.seconds -= digit;
+	const form = ${JSON.stringify(FORMS)}[config.seconds % 10];
+	config.seconds -= config.seconds % 10;
 	${Object.entries(REWRITE)
 		.map(([name, code]) => `const ${name} = ${code};`)
 		.join('\n\t')}
-	const limit = { low: 2, medium: 4, high: 8, ultra: 16 }[config.preset];
 	const anisotropyOf = (name) =>
-		/^(detail|detailOrm|detailNormal)Sampler$|^(base_color|metal_rough|normal)_sampler$/.test(name) ? limit : 1;
-	const totals = { form: form.name, uncapped, shaders: 0, reads: 0 };
+		/^(detail|detailOrm|detailNormal)Sampler$|^(base_color|metal_rough|normal)_sampler$/.test(name) ? 2 : 1;
+	const control = ${JSON.stringify(FORMS[1])};
+	const totals = { form: form.name, shaders: 0, reads: 0, pipelines: 0 };
 	globalThis.__blendTotals = totals;
-	if (!form.way && !uncapped) return;
-	let device;
-	// The scene has settled: from here each frame starts when the one before it has left the GPU. The
-	// frames go into a texture that nobody sees, because a display takes them at its own rate.
-	globalThis.__blendSettled = (canvas, hooks) => {
-		if (!uncapped) return;
-		const context = canvas.getContext('webgpu');
-		const { format, usage } = context.getConfiguration();
-		const size = [canvas.width, canvas.height];
-		const renderAttachment = 16;
-		const hidden = device.createTexture({ size, format, usage: usage | renderAttachment });
-		context.getCurrentTexture = () => hidden;
-		hooks.requestFrame = (callback) => hooks.setTimeout(() => callback(hooks.now()), 0);
-		hooks.cancelFrame = hooks.clearTimeout;
+	const modules = new Map();
+	// The second pipeline of each first one, and what each of the engine's numbered slots holds.
+	const seconds = new Map();
+	const slots = new Map();
+	let swapped = 0;
+	const addSecond = (device, descriptor, pipeline) => {
+		const module = modules.get(descriptor.fragment?.module);
+		if (!module) return pipeline;
+		const fragment = { ...descriptor.fragment, module };
+		seconds.set(pipeline, device.createRenderPipelineAsync({ ...descriptor, fragment }));
+		totals.pipelines++;
+		return pipeline;
+	};
+	const wrapDevice = (device) => {
+		const { createShaderModule, createRenderPipeline, createRenderPipelineAsync } = device;
+		const plainDevice = {
+			createRenderPipelineAsync: (descriptor) => createRenderPipelineAsync.call(device, descriptor),
+		};
+		device.createShaderModule = (descriptor) => {
+			const module = createShaderModule.call(device, descriptor);
+			// The control gets a second copy of the same shader, so it switches pipelines as a form does.
+			const changed = blendedReads(descriptor.code, anisotropyOf, form.way ? form : control);
+			if (changed.reads > 0) {
+				const code = form.way ? changed.code : descriptor.code;
+				modules.set(module, createShaderModule.call(device, { ...descriptor, code }));
+				totals.shaders++;
+				totals.reads += changed.reads;
+			}
+			return module;
+		};
+		device.createRenderPipeline = (descriptor) =>
+			addSecond(plainDevice, descriptor, createRenderPipeline.call(device, descriptor));
+		device.createRenderPipelineAsync = async (descriptor) =>
+			addSecond(plainDevice, descriptor, await createRenderPipelineAsync.call(device, descriptor));
+		return device;
+	};
+	const replay = globalThis.__null3dHost.gpuReplay;
+	const createReplay = replay.create;
+	replay.create = (...needs) => {
+		const session = createReplay.apply(replay, needs);
+		const setRenderPipeline = session.setRenderPipeline;
+		session.setRenderPipeline = (id, pipeline, lines) => {
+			slots.set(id, { session, setRenderPipeline, pipeline, lines });
+			return setRenderPipeline.call(session, id, pipeline, lines);
+		};
+		return session;
+	};
+	/** Puts the first or the second pipelines into the slots that have both. */
+	const useSet = async (second) => {
+		swapped = 0;
+		for (const [id, { session, setRenderPipeline, pipeline, lines }] of slots) {
+			const other = pipeline && seconds.get(pipeline);
+			if (!other) continue;
+			setRenderPipeline.call(session, id, second ? await other : pipeline, lines);
+			swapped++;
+		}
+	};
+	globalThis.__blendWindows = async (engine, hooks, log) => {
+		await Promise.all(seconds.values());
+		log('info', 'NULL3D_BLEND_SHADERS ' + JSON.stringify(totals));
+		let result;
+		for (let n = 0; n < ${WINDOWS}; n++) {
+			const second = n % 2 === 1;
+			await useSet(second);
+			await new Promise((resolve) => hooks.setTimeout(resolve, ${SWITCH_SECONDS * 1000}));
+			result = await engine.measure(${WINDOW_SECONDS}, { slowMs: 50 });
+			log('info', '${WINDOW}' + JSON.stringify({
+				n,
+				second,
+				swapped,
+				frames: result.frames,
+				seconds: result.seconds,
+				gpu: result.gpuMs && { count: result.gpuMs.count, median: result.gpuMs.median, mean: result.gpuMs.mean },
+				passes: Object.fromEntries((result.gpuPassMs ?? []).map((pass) => [pass.name, pass.ms.median])),
+				skippedDraws: result.skippedDraws,
+			}));
+		}
+		return result;
 	};
 	const requestAdapter = navigator.gpu.requestAdapter;
 	navigator.gpu.requestAdapter = async (...options) => {
 		const adapter = await requestAdapter.apply(navigator.gpu, options);
 		const requestDevice = adapter?.requestDevice;
 		if (requestDevice)
-			adapter.requestDevice = async (...needs) => {
-				device = await requestDevice.apply(adapter, needs);
-				if (!form.way) return device;
-				const createShaderModule = device.createShaderModule;
-				device.createShaderModule = (descriptor) => {
-					const { code, reads } = blendedReads(descriptor.code, anisotropyOf, form);
-					if (reads > 0) totals.shaders++;
-					totals.reads += reads;
-					return createShaderModule.call(device, { ...descriptor, code });
-				};
-				return device;
-			};
+			adapter.requestDevice = async (...needs) => wrapDevice(await requestDevice.apply(adapter, needs));
 		return adapter;
 	};
 })();
@@ -127,16 +184,14 @@ function pack(from, to) {
 		const draft = join(work, 'draft.apk');
 		copyFileSync(from, draft);
 		const boot = execFileSync('unzip', ['-p', from, BOOT], { encoding: 'utf8' });
-		const result = "'NULL3D_CREEK_STEADY ' +\n\t\t\t\t\t\tJSON.stringify({\n";
-		if ([result, HUD, SETTLED].some((text) => boot.split(text).length !== 2))
+		if ([MEASURE, HUD].some((text) => boot.split(text).length !== 2))
 			throw new Error('the boot script is not the one that this tool changes');
 		mkdirSync(join(work, 'assets'));
 		writeFileSync(
 			join(work, BOOT),
 			PRELUDE +
 				boot
-					.replace(result, `${result}blend: globalThis.__blendTotals,`)
-					.replace(SETTLED, `globalThis.__blendSettled?.(canvas, hooks);\n\t\t${SETTLED}`)
+					.replace(MEASURE, 'const result = await globalThis.__blendWindows(engine, hooks, log);')
 					// The page sends its controls several times a second, which would fill the log.
 					.replace(HUD, `${HUD}return;\n`),
 		);
@@ -168,7 +223,7 @@ function adbDriver(serial, app) {
 		async open() {
 			adb('install', '-r', app);
 		},
-		async start(seconds, preset) {
+		async start(seconds) {
 			adb('logcat', '-c');
 			const extras = [
 				'--ez',
@@ -179,7 +234,7 @@ function adbDriver(serial, app) {
 				`${seconds}`,
 				'--es',
 				'preset',
-				preset,
+				'low',
 			];
 			adb('shell', 'am', 'start', '-S', '-n', ACTIVITY, ...extras);
 		},
@@ -217,12 +272,12 @@ function cloudDriver(device, osVersion, appUrl) {
 				},
 			});
 		},
-		async start(seconds, preset) {
+		async start(seconds) {
 			await client.getLog(driver.name, 'logcat');
 			const extras = [
 				['z', 'steady_probe', 'true'],
 				['i', 'steady_seconds', `${seconds}`],
-				['s', 'preset', preset],
+				['s', 'preset', 'low'],
 			];
 			await client.execute(driver.name, 'mobile: startActivity', [
 				{ component: ACTIVITY, stop: true, wait: true, extras },
@@ -238,31 +293,10 @@ function cloudDriver(device, osVersion, appUrl) {
 
 const sizeOf = ({ width, height }) => `${width}x${height}`;
 
-/** What makes one window unfit to compare, as a list of lines. */
-function problemsOf(result, form, { seconds, preset, uncapped }) {
-	const problems = [];
-	const expect = (name, actual, wanted) => {
-		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
-	};
-	expect('the canvas', `${result.view.canvasWidth}x${result.view.canvasHeight}`, sizeOf(CANVAS));
-	expect('the GPU path', result.capabilities.tier, 'webgpu');
-	expect('direct draws', result.capabilities.directDraws, false);
-	expect('the preset', result.mode.preset, preset);
-	expect('the start options', result.urlOptions, 'render-scale=1&still-route');
-	expect('the camera movement', result.camera.delta, 0);
-	expect('the page hidden', result.view.hidden, false);
-	expect('the form', result.blend?.form, form.name);
-	expect('a run that does not wait for the display', result.blend?.uncapped, uncapped);
-	expect('rewritten shaders', result.blend?.shaders > 0, Boolean(form.way));
-	// A slow last frame makes the window longer, and the frame time counts that.
-	if (result.secondsExact < seconds * 0.98 || result.secondsExact > seconds * 1.25)
-		problems.push(`the window ran ${result.secondsExact} s, not ${seconds} s`);
-	return problems;
-}
-
-async function runOnce(driver, form, conditions, deadline, logFile) {
-	const { seconds, preset, uncapped } = conditions;
-	await driver.start(seconds + FORMS.indexOf(form) + (uncapped ? UNCAPPED : 0), preset);
+/** Starts the app once and gives its log when the windows have ended. */
+async function runOnce(driver, form, logFile) {
+	await driver.start(PROBE_SECONDS + FORMS.indexOf(form));
+	const deadline = Date.now() + RUN_LIMIT_MS;
 	let text = '';
 	const stopReason = () => {
 		if (FAILED.test(text)) return 'the app reported a failure';
@@ -273,37 +307,55 @@ async function runOnce(driver, form, conditions, deadline, logFile) {
 	};
 	while (!text.includes(DONE)) {
 		const reason = stopReason();
-		if (reason) {
-			if (logFile) writeFileSync(logFile, text);
-			throw new Error(reason);
-		}
+		if (reason) throw new Error(reason);
 		await sleep(2000);
 		const { whole, more } = await driver.read();
 		text = whole ?? `${text}${more}\n`;
+		if (logFile) writeFileSync(logFile, text);
 	}
-	if (logFile) writeFileSync(logFile, text);
+	return text;
+}
+
+/** The objects that the log's lines of one kind hold. */
+const linesOf = (text, marker) =>
+	text
+		.split('\n')
+		.filter((line) => line.includes(marker))
+		.map((line) => JSON.parse(line.slice(line.indexOf(marker) + marker.length)));
+
+/** Each value over the mean of its two neighbours, for the places that `from` and `step` give. */
+function overNeighbours(values, from, step, reach) {
+	const out = [];
+	for (let at = from; at + reach < values.length; at += step)
+		out.push((2 * values[at]) / (values[at - reach] + values[at + reach]));
+	return out;
+}
+
+/** What the windows of one log say about a form. */
+function readWindows(text, form) {
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
-	const problems = problemsOf(result, form, conditions);
-	if (problems.length > 0) throw new Error(`the window does not count: ${problems.join('; ')}`);
-	const { frames, secondsExact, gpuMs, cpuMs, intervalMs, refreshHz, blend, userAgent, perSecond } =
-		result;
-	const frameMs = (secondsExact * 1000) / frames;
-	console.log(
-		`${form.name.padEnd(11)} ${frameMs.toFixed(2)} ms a frame, GPU median ${gpuMs?.median?.toFixed(2)} ms, CPU median ${cpuMs.median.toFixed(2)} ms, ${refreshHz} Hz, ${blend.shaders} shaders with ${blend.reads} reads`,
-	);
-	return {
-		form: form.name,
-		frameMs,
-		frames,
-		seconds: secondsExact,
-		gpuMs,
-		cpuMs,
-		intervalMs,
-		refreshHz,
-		blend,
-		userAgent,
-		perSecond: perSecond.map((each) => each.presentedFps),
+	const [drawn] = linesOf(text, 'NULL3D_BLEND_SHADERS ');
+	const windows = linesOf(text, WINDOW);
+	const problems = [];
+	const expect = (name, actual, wanted) => {
+		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
 	};
+	expect('the canvas', `${result.view.canvasWidth}x${result.view.canvasHeight}`, sizeOf(CANVAS));
+	expect('the GPU path', result.capabilities.tier, 'webgpu');
+	expect('the preset', result.mode.preset, 'low');
+	expect('the start options', result.urlOptions, 'render-scale=1&still-route');
+	expect('the camera movement', result.camera.delta, 0);
+	expect('the page hidden', result.view.hidden, false);
+	expect('the form', drawn?.form, form.name);
+	expect('the number of windows', windows.length, WINDOWS);
+	for (const { n, second, swapped, gpu, skippedDraws } of windows) {
+		expect(`window ${n} with the second set`, second, n % 2 === 1);
+		expect(`window ${n} with swapped pipelines`, swapped > 0, true);
+		expect(`window ${n} with GPU times`, gpu?.count > 0, true);
+		expect(`draws that window ${n} skipped`, skippedDraws, 0);
+	}
+	if (problems.length > 0) throw new Error(`the session does not count: ${problems.join('; ')}`);
+	return { drawn, windows, userAgent: result.userAgent };
 }
 
 const median = (values) => {
@@ -311,18 +363,34 @@ const median = (values) => {
 	const half = sorted.length >> 1;
 	return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 };
+const listed = (ratios) => ratios.map((ratio) => ratio.toFixed(3)).join(' ');
 
-/** What one session says: the form over the plain runs around it, and the same for the middle plain run. */
-function ratiosOf(runs, figureOf) {
-	const [first, form, middle, formAgain, last] = runs.map(figureOf);
-	const over = (one, before, after) => (2 * one) / (before + after);
-	return {
-		form: (over(form, first, middle) + over(formAgain, middle, last)) / 2,
-		plain: over(middle, first, last),
-	};
+/** Adds one log's windows to the output file and prints every pass, so that nothing is picked. */
+function record(text, form, session, out, appSha256) {
+	const { drawn, windows, userAgent } = readWindows(text, form);
+	const gpu = windows.map((window) => window.gpu.mean);
+	const pairs = overNeighbours(gpu, 1, 2, 1);
+	const plain = overNeighbours(gpu, 2, 2, 2);
+	// Frames come in kinds that take turns, so their median jumps between the kinds and the mean does not.
+	console.log(`mean GPU ms of each window: ${gpu.map((ms) => ms.toFixed(2)).join(' ')}`);
+	console.log(`${form.name} over plain: median ${median(pairs).toFixed(3)} of ${listed(pairs)}`);
+	console.log(`plain over plain: median ${median(plain).toFixed(3)} of ${listed(plain)}`);
+	for (const name of Object.keys(windows[0].passes)) {
+		const each = windows.map((window) => window.passes[name] ?? Number.NaN);
+		const ratio = median(overNeighbours(each, 1, 2, 1));
+		console.log(`  ${name.padEnd(24)} ${median(each).toFixed(3)} ms, ${ratio.toFixed(3)}`);
+	}
+	const { sessions } = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : { sessions: [] };
+	sessions.push({ session, form: form.name, appSha256, userAgent, drawn, pairs, plain, windows });
+	writeJson(out, { sessions });
 }
 
-const app = resolve(option('--app'));
+const app = option('--app') && resolve(option('--app'));
+const formNamed = () => {
+	const form = FORMS.find(({ name }) => name === option('--form'));
+	if (!form) throw new Error(`--form is one of ${FORMS.map(({ name }) => name).join(', ')}`);
+	return form;
+};
 if (option('--pack')) pack(resolve(option('--pack')), app);
 else if (process.argv.includes('--upload')) {
 	const credentials = readCredentials();
@@ -330,56 +398,33 @@ else if (process.argv.includes('--upload')) {
 		redact: makeRedactor(credentials),
 	});
 	console.log(appUrl);
+} else if (option('--read')) {
+	const from = resolve(option('--read'));
+	record(readFileSync(from, 'utf8'), formNamed(), basename(from), resolve(option('--out')), null);
 } else {
-	const out = resolve(option('--out'));
-	const seconds = Number(option('--seconds', '10'));
+	const form = formNamed();
 	const logs = option('--logs');
 	if (logs) mkdirSync(resolve(logs), { recursive: true });
-	const appSha256 = sha256(readFileSync(app));
-	const preset = option('--preset', 'low');
-	const uncapped = process.argv.includes('--uncapped');
-	const conditions = { appSha256, seconds, preset, uncapped };
-	const record = existsSync(out)
-		? JSON.parse(readFileSync(out, 'utf8'))
-		: { conditions, sessions: [] };
-	if (seconds % 10 !== 0) throw new Error('the window must be a multiple of 10 seconds');
-	if (JSON.stringify(record.conditions) !== JSON.stringify(conditions))
-		throw new Error('the output file holds sessions of another app or of other conditions');
-	const [plain, ...others] = FORMS;
-	const wanted = others.find(({ name }) => name === option('--form'));
-	if (!wanted) throw new Error(`--form is one of ${others.map(({ name }) => name).join(', ')}`);
 	const serial = option('--serial');
 	const driver = serial
 		? adbDriver(serial, app)
 		: cloudDriver(option('--device'), option('--os-version'), option('--app-url'));
+	// A caller's time limit must not leave the phone taken.
+	process.once('SIGTERM', async () => {
+		await driver.close().catch(() => {});
+		process.exit(143);
+	});
+	let text;
 	try {
 		await driver.open();
 		console.log(`session ${driver.name}`);
-		const deadline = Date.now() + SESSION_LIMIT_MS;
-		const runs = [];
-		for (const form of [plain, wanted, plain, wanted, plain]) {
-			const logFile = logs && resolve(logs, `${driver.name}-${runs.length}-${form.name}.log`);
-			runs.push(await runOnce(driver, form, conditions, deadline, logFile));
-		}
-		const session = {
-			session: driver.name,
-			form: wanted.name,
-			frameTime: ratiosOf(runs, (run) => run.frameMs),
-			gpuTime: ratiosOf(runs, (run) => run.gpuMs.median),
-			runs,
-		};
-		record.sessions.push(session);
-		writeJson(out, record);
+		text = await runOnce(
+			driver,
+			form,
+			logs && resolve(logs, `${driver.name}-pairs-${form.name}.log`),
+		);
 	} finally {
 		await driver.close();
 	}
-	for (const figure of ['frameTime', 'gpuTime'])
-		for (const { name } of others) {
-			const each = record.sessions.filter(({ form }) => form === name).map((one) => one[figure]);
-			if (each.length === 0) continue;
-			const list = (key) => each.map((ratio) => ratio[key].toFixed(3)).join(', ');
-			console.log(
-				`${figure}, ${name} over plain: median ${median(each.map(({ form }) => form)).toFixed(3)} of ${list('form')}; plain over plain: ${list('plain')}`,
-			);
-		}
+	record(text, form, driver.name, resolve(option('--out')), sha256(readFileSync(app)));
 }

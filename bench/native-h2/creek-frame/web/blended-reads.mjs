@@ -39,8 +39,11 @@ function callArguments(code, open) {
 	throw new Error('a call in a shader has no end');
 }
 
-/** The part of the way between two levels over which the Galaxy S24 blends, from the level probe. */
-export const RAMP = [0.4555, 0.5443];
+/**
+ * The part of the way between two levels over which the Galaxy S24 blends. The level probe shows a
+ * slope of 12 around the middle.
+ */
+export const RAMP = [11 / 24, 13 / 24];
 
 /** The lines that blend two levels, from `near`, `part` and a function that reads at a level. */
 function blendLines(way, [start, end], read) {
