@@ -949,10 +949,12 @@ a failed scene from the `onError` callback of its start, not from a later event.
 The shared host runs every JavaScript context on its own thread with an event loop. Scripts,
 timers, frame callbacks, image decode completions and worker messages run on that context's
 thread. JavaScriptCore drains microtasks when each script or callback returns, so Promise
-continuations advance before the next callback. A due timer and a posted task take turns, so timers whose
-callbacks outlast their delay cannot hold back worker messages, as a browser's event loop does not
-let them. Hold mode ran into that: its timers stayed due and the level-of-detail answers never
-reached the page.
+continuations advance before the next callback. Each turn of the loop runs one due timer, looks for
+finished GPU work when that is due, and runs one posted task. So timers that are always due cannot
+hold back a finished frame or a worker message, and a worker that shares the thread gets its turn
+too. Hold mode ran into that: its timers stayed due and the level-of-detail answers never reached the
+page. As in a browser, a timer that five others led to waits at least 4 ms. Microtasks may still hold
+back the rest, also as in a browser.
 
 The host installs its services on `globalThis.__null3dHost` beside the job controls:
 

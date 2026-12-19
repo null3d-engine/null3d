@@ -119,6 +119,8 @@ private:
 		double interval_ms = 0;
 		bool repeating = false;
 		bool firing = false;
+		// How many timers led to this one, each set by the one before it.
+		int nesting = 0;
 		bool cancelled = false;
 	};
 
@@ -136,7 +138,11 @@ private:
 	void RunLoop();
 	void Cleanup();
 	bool CreateContext(std::function<bool(std::string*)>& setup, std::string* error);
+	// One fair turn: one due timer, the native poller when it is due, and one posted task. Returns
+	// false when nothing was waiting.
+	bool RunTurn();
 	bool RunDueTimer();
+	bool RunDuePoller();
 	bool PumpInline();
 	std::chrono::steady_clock::time_point NextTimerDeadline() const;
 	std::chrono::steady_clock::time_point NextInlineDeadline();
@@ -174,14 +180,14 @@ private:
 	bool stopping_state_ = false;
 	bool inline_mode_ = false;
 	bool inline_wake_ = false;
-	// True when a posted task goes before the next due timer, which a timer that just ran sets.
-	bool task_turn_ = false;
 	std::weak_ptr<EventLoop> inline_driver_;
 	std::mutex inline_mutex_;
 	std::vector<std::weak_ptr<EventLoop>> inline_loops_;
 
 	uint64_t next_id_ = 1;
 	std::map<uint64_t, Timer> timers_;
+	// The nesting of the timer whose callback runs, or zero outside a timer callback.
+	int timer_nesting_ = 0;
 	std::map<uint64_t, JSObjectRef> frame_callbacks_;
 	std::function<void()> poller_;
 	std::chrono::milliseconds poller_interval_{4};

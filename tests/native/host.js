@@ -2109,6 +2109,25 @@ async function runHostHookTests() {
 		spinning = false;
 	}
 
+	// Each of the first timers of a chain may fire at once, and every later one waits 4 ms.
+	const chained = (count, set) => {
+		const start = host.now();
+		return new Promise((resolve) => set(count, () => resolve(host.now() - start)));
+	};
+	const timeouts = await chained(25, (left, done) => {
+		const step = () => (--left > 0 ? host.setTimeout(step, 0) : done());
+		host.setTimeout(step, 0);
+	});
+	check(timeouts >= 19 * 4, `25 nested timers without a delay took only ${timeouts} ms`);
+	const repeats = await chained(25, (left, done) => {
+		const id = host.setInterval(() => {
+			if (--left > 0) return;
+			host.clearInterval(id);
+			done();
+		}, 0);
+	});
+	check(repeats >= 19 * 4, `25 turns of an interval without a delay took only ${repeats} ms`);
+
 	const sharedMemory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
 	const sharedTag = Object.prototype.toString.call(sharedMemory.buffer);
 	host.log('info', `shared WebAssembly memory buffer: ${sharedTag}`);
@@ -3769,6 +3788,27 @@ fn main() {
 	}
 }
 
+/** Timers that are always due must not hold back the news that the GPU has finished its work. */
+async function finishesBehindBusyTimers(hooks, queue) {
+	let busy = true;
+	let turns = 0;
+	const spin = () => {
+		turns++;
+		const end = hooks.now() + 3;
+		while (hooks.now() < end) {
+			// Busy for so long that another of these timers is due when this one ends.
+		}
+		if (busy) hooks.setTimeout(spin, 0);
+	};
+	for (let timer = 0; timer < 4; timer++) hooks.setTimeout(spin, 0);
+	const finished = await Promise.race([
+		queue.onSubmittedWorkDone().then(() => true),
+		new Promise((resolve) => hooks.setTimeout(() => resolve(false), 3000)),
+	]);
+	busy = false;
+	check(finished, `busy timers held back finished GPU work for ${turns} turns`);
+}
+
 async function runWebGpuTests() {
 	const hooks = globalThis.__null3dHost;
 	const gpu = hooks.gpu;
@@ -4311,6 +4351,7 @@ async function runWebGpuTests() {
 	check(uncaptured.name.startsWith('GPU'), 'uncaptured error name differs');
 	device.onuncapturederror = null;
 	check(device.onuncapturederror === null, 'onuncapturederror null setter differs');
+	await finishesBehindBusyTimers(hooks, device.queue);
 
 	const canvasContext = hooks.createCanvasContext();
 	check(
