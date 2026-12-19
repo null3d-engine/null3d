@@ -19,6 +19,7 @@ import { appCapabilities, appDeviceProblems } from '../runner/lib/devices.mjs';
 import { logText } from '../runner/lib/marker.mjs';
 import {
 	gpuOf,
+	hidingFetch,
 	readTestMuCredentials,
 	HUB_URL as TESTMU_HUB_URL,
 	testMuApi,
@@ -30,6 +31,44 @@ import { appLines } from './rules.mjs';
 const HOME_KEY = 3;
 /** The Android flag that brings a running screen to the front and keeps its state. */
 const REORDER_TO_FRONT = '0x00020000';
+const CLOSE_TRIES = 3;
+const CLOSE_WAIT_MS = 3000;
+/** What a service answers about a session that ended already. */
+const GONE = /invalid session id|no such session|session (is )?(not found|already|terminated)/i;
+
+/**
+ * The sessions that one client holds open. `close` tries again after a fault, and returns the
+ * reason when the session may still be open, or undefined. `closeAll` is for a run that is stopped.
+ */
+export function openSessions(client, sleep = realSleep) {
+	const ids = new Set();
+	const close = async (id) => {
+		let fault;
+		for (let attempt = 1; attempt <= CLOSE_TRIES; attempt++) {
+			if (attempt > 1) await sleep(CLOSE_WAIT_MS);
+			try {
+				await client.deleteSession(id);
+				fault = undefined;
+			} catch (error) {
+				fault = GONE.test(error.message) ? undefined : error.message;
+			}
+			if (fault === undefined) {
+				ids.delete(id);
+				return undefined;
+			}
+		}
+		return `the session ${id} may still be open: ${fault}`;
+	};
+	return {
+		async open(capabilities) {
+			const id = await client.newSession(capabilities);
+			ids.add(id);
+			return id;
+		},
+		close,
+		closeAll: async () => (await Promise.all([...ids].map(close))).filter(Boolean),
+	};
+}
 
 /** What the runner does on an open phone, through one Appium session. */
 export function appiumPhone(client, session) {
@@ -80,7 +119,9 @@ export function appiumPhone(client, session) {
 export function browserStack() {
 	const credentials = readCredentials();
 	const redact = makeRedactor(credentials);
-	const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
+	const fetchFn = hidingFetch(fetch, redact);
+	const client = appiumClient(HUB_URL, authHeaders(credentials), { fetchFn, redact });
+	const sessions = openSessions(client);
 	const named = (phone) => ({
 		key: phone.key,
 		platform: 'android',
@@ -91,6 +132,7 @@ export function browserStack() {
 	return {
 		name: 'BrowserStack App Automate',
 		redact,
+		closeAll: sessions.closeAll,
 		async check(phone) {
 			const [plan, devices] = await Promise.all([
 				fetchPlan(credentials, { redact }),
@@ -114,25 +156,29 @@ export function browserStack() {
 				// The screens that the runner opens are not the app's launcher screen.
 				'appium:autoLaunch': false,
 			};
-			const id = await client.newSession(capabilities);
+			const id = await sessions.open(capabilities);
 			return { id, names, ...appiumPhone(client, id) };
 		},
-		/** Ends a session and returns the whole device log, with the way to mark its verdict. */
+		/**
+		 * Ends a session and returns the whole device log, with the way to mark its verdict, and with
+		 * the reason when the session may still be open.
+		 */
 		async close(session, phone) {
-			await client.deleteSession(session.id).catch(() => {});
+			const notClosed = await sessions.close(session.id);
 			const details = await findSessionByBuild(credentials, {
 				buildName: session.names.build,
 				sessionName: session.names.session,
 				device: phone.device,
 				redact,
 			}).catch(() => undefined);
-			if (!details?.hashed_id) return { log: '', mark: async () => {} };
+			if (!details?.hashed_id) return { log: '', mark: async () => {}, notClosed };
 			return {
 				log: await fetchDeviceLog(credentials, details, { redact }).catch(() => ''),
 				mark: (passed) =>
 					markSession(credentials, details.hashed_id, passed, 'the pass list', { redact }).catch(
 						() => {},
 					),
+				notClosed,
 			};
 		},
 	};
@@ -146,23 +192,36 @@ export function testMu({
 } = {}) {
 	const redact = makeRedactor(credentials);
 	const api = testMuApi(credentials, { fetchFn, redact, sleep });
-	const client = appiumClient(TESTMU_HUB_URL, authHeaders(credentials), { fetchFn, redact });
+	const client = appiumClient(TESTMU_HUB_URL, authHeaders(credentials), {
+		fetchFn: hidingFetch(fetchFn, redact),
+		redact,
+	});
+	const sessions = openSessions(client, sleep);
+	/** Why the service refused an app file, by the file's hash. It refuses the same file each time. */
+	const refusals = new Map();
 	return {
 		name: 'TestMu AI',
 		redact,
+		closeAll: sessions.closeAll,
 		/** Checks the plan alone, because the service's list leaves out phones that it can open. */
-		async check() {
-			const limit = await api.limit();
-			if (limit.most === 0)
-				throw new Error('the TestMu plan allows no app session on a real phone');
-			if (limit.running + limit.queued >= limit.most)
-				throw new Error('every session of the TestMu plan is in use');
+		check: () => api.check(),
+		/** Uploads an app file. A file that the service refuses is sent one time only. */
+		async upload(app) {
+			const { path, sha256 } = app.record;
+			const refusal = refusals.get(sha256);
+			if (refusal) throw refusal;
+			try {
+				return await api.upload(basename(path), app.bytes, `phones-${shortHash(sha256)}`);
+			} catch (error) {
+				if (error.status === 403) refusals.set(sha256, error);
+				throw error;
+			}
 		},
-		upload: (app) =>
-			api.upload(basename(app.record.path), app.bytes, `phones-${shortHash(app.record.sha256)}`),
 		async open(app, phone, names) {
-			const region = await api.regionOf(phone);
-			const id = await client.newSession(testMuCapabilities(phone, app, names, region));
+			await api.waitForRoom();
+			// The list only helps to choose a data center, so a phone opens without it too.
+			const region = await api.regionOf(phone).catch(() => undefined);
+			const id = await sessions.open(testMuCapabilities(phone, app, names, region));
 			const opened = appiumPhone(client, id);
 			return {
 				id,
@@ -173,12 +232,17 @@ export function testMu({
 				readLog: async () => appLines(await opened.readLog()),
 			};
 		},
-		/** Ends a session and returns the whole device log, with the way to mark its verdict. */
-		async close(session) {
-			await client.deleteSession(session.id).catch(() => {});
+		/**
+		 * Ends a session and returns the whole device log, with the way to mark its verdict, and with
+		 * the reason when the session may still be open. The service may give a log before it is
+		 * whole, so `isWhole` says when a text is enough.
+		 */
+		async close(session, _phone, isWhole) {
+			const notClosed = await sessions.close(session.id);
 			return {
-				log: await api.deviceLog(session.id),
+				log: await api.deviceLog(session.id, isWhole),
 				mark: (passed) => api.mark(session.id, passed).catch(() => {}),
+				notClosed,
 			};
 		},
 	};

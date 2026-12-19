@@ -6,7 +6,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { readTestMuCredentials, testMuPhone } from '../runner/lib/testmu.mjs';
+import { readTestMuCredentials, testMuCapabilities, testMuPhone } from '../runner/lib/testmu.mjs';
+import { takePhone } from './phone.mjs';
+import { deathIn, lateFailure, wrongPhone } from './rules.mjs';
+import { takeRun } from './runs.mjs';
 import { testMu } from './services.mjs';
 
 const ACCOUNT = { user: 'a-fake-user', key: 'a-fake-key' };
@@ -31,22 +34,32 @@ type Answers = Record<string, (sent: Sent, times: number) => Answer>;
 
 const value = (body: unknown): Answer => ({ body: { value: body } });
 
-/** A zip archive with one compressed file, with the header fields that a reader needs. */
-function zipOf(text: string) {
-	const name = Buffer.from('device.log');
-	const data = deflateRawSync(text);
-	const local = Buffer.alloc(30);
-	local.write('PK\x03\x04', 'latin1');
-	local.writeUInt16LE(name.length, 26);
-	const entry = Buffer.alloc(46);
-	entry.write('PK\x01\x02', 'latin1');
-	entry.writeUInt16LE(8, 10);
-	entry.writeUInt32LE(data.length, 20);
-	entry.writeUInt16LE(name.length, 28);
+/** A zip archive of compressed files, with the header fields that a reader needs. */
+function zipOf(...texts: string[]) {
+	const files: Buffer[] = [];
+	const list: Buffer[] = [];
+	let offset = 0;
+	for (const [i, text] of texts.entries()) {
+		const name = Buffer.from(`device-${i}.log`);
+		const data = deflateRawSync(text);
+		const local = Buffer.alloc(30);
+		local.write('PK\x03\x04', 'latin1');
+		local.writeUInt16LE(name.length, 26);
+		const entry = Buffer.alloc(46);
+		entry.write('PK\x01\x02', 'latin1');
+		entry.writeUInt16LE(8, 10);
+		entry.writeUInt32LE(data.length, 20);
+		entry.writeUInt16LE(name.length, 28);
+		entry.writeUInt32LE(offset, 42);
+		files.push(local, name, data);
+		list.push(entry, name);
+		offset += local.length + name.length + data.length;
+	}
 	const end = Buffer.alloc(22);
 	end.write('PK\x05\x06', 'latin1');
-	end.writeUInt32LE(local.length + name.length + data.length, 16);
-	return Buffer.concat([local, name, data, entry, name, end]);
+	end.writeUInt16LE(texts.length, 10);
+	end.writeUInt32LE(offset, 16);
+	return Buffer.concat([...files, ...list, end]);
 }
 
 /** A service that answers like the real one, with some answers changed. */
@@ -201,6 +214,21 @@ describe('what stops a run before it opens a phone', () => {
 		);
 		expect(await errorOf(() => fakeService(limit(1, 1)).service.check())).toContain('in use');
 	});
+	test('an answer without figures', async () => {
+		const { service } = fakeService({ 'GET /org/concurrency': () => ({ body: { data: {} } }) });
+		expect(await errorOf(() => service.check())).toContain('without figures');
+	});
+	test('each session waits for a free place, and opens none when the place stays taken', async () => {
+		const route = 'GET /org/concurrency';
+		const busy = { body: { data: { max_concurrency: 1, running: 1, queued: 0 } } };
+		const free = { body: { data: { max_concurrency: 1, running: 0, queued: 0 } } };
+		const soon = fakeService({ [route]: (_sent, times) => (times < 3 ? busy : free) });
+		await soon.service.open('lt://APP1', PHONE, NAMES);
+		expect(soon.waits).toEqual([5000, 5000]);
+		const never = fakeService({ [route]: () => busy });
+		expect(await errorOf(() => never.service.open('lt://APP1', PHONE, NAMES))).toContain('in use');
+		expect(never.count('POST /session')).toBe(0);
+	});
 	test('a refused account is not tried again', async () => {
 		const { service, count } = fakeService({
 			'GET /org/concurrency': () => ({ status: 401, body: 'no' }),
@@ -228,12 +256,219 @@ describe('what stops a run before it opens a phone', () => {
 	});
 });
 
+/** The log of a small run, up to some line. */
+const logLine = (text: string, pid = 4242) =>
+	`12-19 15:27:08.821  ${pid}  ${pid} I null3d  : ${text}`;
+const END_LINE = logLine('NULL3D_CI_CONTROL_OK control=invalid-gpu-call');
+
+describe('the log of a session that ended', () => {
+	const archive = `GET /sessions/${ID}/log/devicelogzip`;
+	const atEnd = (text: string) => text.includes('CONTROL_OK');
+	test('an archive that came too early is asked for again until the run is whole', async () => {
+		const { service, waits } = fakeService({
+			[archive]: (_sent, times) => ({
+				body: times < 4 ? zipOf(APP_LINE) : zipOf(`${APP_LINE}\n${END_LINE}`),
+			}),
+		});
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		expect((await service.close(session, PHONE, atEnd)).log).toContain('CONTROL_OK');
+		expect(waits.length).toBe(3);
+	});
+	test('after three minutes the last text comes back, and it stays incomplete', async () => {
+		const { service, waits } = fakeService({ [archive]: () => ({ body: zipOf(APP_LINE) }) });
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		expect((await service.close(session, PHONE, atEnd)).log).toBe(APP_LINE);
+		expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(175_000);
+	});
+	test('a crash in the second file of the archive counts', async () => {
+		const crash = '12-19 15:28:00.000  4242  4242 F libc    : Fatal signal 11 (SIGSEGV)';
+		const { service } = fakeService({
+			[archive]: () => ({ body: zipOf(`${APP_LINE}\n${END_LINE}`, crash) }),
+		});
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		const { log } = await service.close(session, PHONE, atEnd);
+		expect(lateFailure('picture', log)).toContain('Fatal signal 11');
+	});
+});
+
+describe('a session that does not close', () => {
+	const close = `DELETE /session/${ID}`;
+	const fault = { status: 500, body: { value: { error: 'unknown error', message: 'busy' } } };
+	test('is closed again, and only a lasting fault is named', async () => {
+		const once = fakeService({ [close]: (_s, times) => (times === 1 ? fault : value(null)) });
+		const session = await once.service.open('lt://APP1', PHONE, NAMES);
+		expect((await once.service.close(session, PHONE)).notClosed).toBeUndefined();
+		expect(once.count(close)).toBe(2);
+
+		const always = fakeService({ [close]: () => fault });
+		const open = await always.service.open('lt://APP1', PHONE, NAMES);
+		const { notClosed } = await always.service.close(open, PHONE);
+		expect(notClosed).toContain(`the session ${ID} may still be open`);
+		expect(notClosed).toContain('busy');
+		expect(always.count(close)).toBe(3);
+	});
+	test('counts as closed when the service no longer knows it', async () => {
+		const gone = { status: 404, body: { value: { error: 'invalid session id', message: 'x' } } };
+		const { service, count } = fakeService({ [close]: () => gone });
+		const session = await service.open('lt://APP1', PHONE, NAMES);
+		expect((await service.close(session, PHONE)).notClosed).toBeUndefined();
+		expect(count(close)).toBe(1);
+	});
+	test('a stopped run closes what is open, and nothing that closed before', async () => {
+		const { service, count } = fakeService();
+		await service.close(await service.open('lt://APP1', PHONE, NAMES), PHONE);
+		expect(await service.closeAll()).toEqual([]);
+		expect(count(close)).toBe(1);
+		await service.open('lt://APP1', PHONE, NAMES);
+		expect(await service.closeAll()).toEqual([]);
+		expect(count(close)).toBe(2);
+	});
+});
+
+describe('two runs in one round', () => {
+	const runs = ['picture', 'long'];
+	const bytes = Buffer.from('app');
+	const apps = {
+		picture: { record: { path: 'a/picture.apk', sha256: 'a'.repeat(64), commit: 'c' }, bytes },
+		creek: { record: { path: 'a/creek.apk', sha256: 'b'.repeat(64), commit: 'c' }, bytes },
+	};
+	const take = (service: ReturnType<typeof testMu>, list: string[], lines: string[] = []) => {
+		let now = 0;
+		const sleep = async (ms: number) => {
+			now += ms;
+		};
+		return takePhone({
+			service,
+			phone: { ...PHONE, brand: 'Motorola', gpu: 'PowerVR BXM-8-256' },
+			apps,
+			runs: list,
+			row: {},
+			evidenceOf: (_run: string, given: unknown) => given,
+			log: (line: string) => void lines.push(line),
+			clock: { sleep, now: () => now },
+		});
+	};
+	test('a file that the firewall refuses is sent one time, with one reason for both', async () => {
+		const route = 'POST /app/upload/realDevice';
+		const refused = () => ({ status: 403, body: '<html>Attention Required! | Cloudflare</html>' });
+		const { service, count } = fakeService({ [route]: refused });
+		const row = await take(service, ['long', 'long-again']);
+		expect(count(route)).toBe(1);
+		const faults = Object.values(row.runs).map((run) => (run as { fault: string }).fault);
+		expect(faults[0]).toContain('web firewall');
+		expect(faults[1]).toBe(faults[0] ?? '');
+		expect(count('POST /session')).toBe(0);
+	});
+	test.each([
+		['long', [logLine('NULL3D_CREEK_STEADY_PROBE_OK')]],
+		// The small scene starts two times, and its end stands in the log of the second start.
+		['picture', [logLine('NULL3D_CI_CAPTURE_FAIL x'), END_LINE]],
+	])('the log of %s is asked for until it holds the end of the run', async (run, parts) => {
+		const route = `GET /sessions/${ID}/log/devicelogzip`;
+		const { service, count } = fakeService({
+			[`POST /session/${ID}/log`]: (_sent, times) => value([{ message: parts[times - 1] ?? '' }]),
+			[route]: (_sent, times) => ({ body: zipOf(times < 3 ? APP_LINE : parts.join('\n')) }),
+		});
+		const row = await take(service, [run]);
+		expect(count(route)).toBe(3);
+		expect(JSON.stringify(row.runs[run])).not.toContain('lacks the end');
+	});
+	test('a session that stays open is in the row and on the screen, and blocks the next run', async () => {
+		let open = 0;
+		const fault = { status: 500, body: { value: { error: 'unknown error', message: 'busy' } } };
+		const crash = `E AndroidRuntime: Process: dev.null3d.nativehost.live, PID: 4242`;
+		const { service, count } = fakeService({
+			'GET /org/concurrency': () => ({
+				body: { data: { max_concurrency: 1, running: open, queued: 0 } },
+			}),
+			'POST /session': () => {
+				open = 1;
+				return value({ sessionId: ID, capabilities: {} });
+			},
+			[`POST /session/${ID}/log`]: () =>
+				value([{ message: `12-19 15:27:08.820 4242 4242 ${crash}` }]),
+			[`DELETE /session/${ID}`]: () => fault,
+		});
+		const lines: string[] = [];
+		const row = await take(service, runs, lines);
+		expect(row.runs.picture.notClosed).toContain('may still be open');
+		expect(lines.some((line) => line.startsWith('WARNING') && line.includes(ID))).toBe(true);
+		expect(row.runs.long.fault).toContain('every session of the TestMu plan is in use');
+		expect(count('POST /session')).toBe(1);
+	});
+});
+
+test('a crash before the first line of the app ends the wait at once', async () => {
+	const start = '12-19 15:27:08.820  4242  4242 E AndroidRuntime:';
+	const { service } = fakeService({
+		[`POST /session/${ID}/log`]: () =>
+			value([
+				{ message: `${start} FATAL EXCEPTION: main` },
+				{ message: `${start} Process: dev.null3d.nativehost.live, PID: 4242` },
+			]),
+	});
+	const session = await service.open('lt://APP1', PHONE, NAMES);
+	let now = 0;
+	const sleep = async (ms: number) => {
+		now += ms;
+	};
+	const { log } = await takeRun('long', session, { sleep, now: () => now });
+	expect(now).toBe(0);
+	expect(deathIn(log)).toContain('Process: dev.null3d.nativehost.live');
+	expect(deathIn(`${start} Process: com.other.app, PID: 4242`)).toBeUndefined();
+});
+
+test('the GPU that the phone names must fit the table and the engine in each run', () => {
+	const phone = { ...PHONE, brand: 'Motorola', gpu: 'PowerVR BXM-8-256' };
+	const facts = (renderer: string) => ({ ...DEVICE, gpu: { renderer } });
+	expect(wrongPhone(phone, facts('PowerVR B-Series BXM-8-256'))).toEqual([]);
+	expect(wrongPhone(phone, { ...DEVICE, gpu: null })).toEqual([]);
+	expect(wrongPhone(phone, facts('Mali-G57 MC2')).join()).toContain('Mali-G57 MC2');
+	const open = { ...phone, modelOpen: true };
+	const two = (gpu: string) => wrongPhone(open, facts('Adreno (TM) 710'), { gpu }).join();
+	expect(two('Adreno (TM) 710')).toBe('');
+	expect(two('Mali-G57')).toContain("the phone's system names Adreno (TM) 710");
+});
+
+describe('a text that the runner cuts', () => {
+	// The limit cuts the text inside the key, so a cut before the hiding would leave a part of it.
+	const around = (limit: number) => `${'x'.repeat(limit - 5)}${ACCOUNT.key} more`;
+	test('hides the account first, in the interface and in the phone commands', async () => {
+		const own = fakeService({
+			'GET /org/concurrency': () => ({ status: 400, body: around(300) }),
+		});
+		const hub = fakeService({ 'POST /session': () => ({ status: 500, body: around(400) }) });
+		for (const text of [
+			await errorOf(() => own.service.check()),
+			await errorOf(() => hub.service.open('lt://APP1', PHONE, NAMES)),
+		]) {
+			expect(text).toContain('xxx');
+			expect(text).not.toContain(ACCOUNT.key.slice(0, 5));
+		}
+	});
+});
+
+test('a phone list that is down does not stop the open', async () => {
+	const { service, sent } = fakeService({ 'GET /list': () => ({ status: 400, body: 'down' }) });
+	await service.open('lt://APP1', PHONE, NAMES);
+	const body = JSON.stringify(sent.find((one) => one.route === 'POST /session')?.body);
+	expect(body).not.toContain('region');
+});
+
 test('a phone that no region lists opens in the region that the service takes', async () => {
 	const { service, sent } = fakeService();
 	await service.open('lt://APP1', { ...PHONE, osVersion: '14' }, NAMES);
 	const body = JSON.stringify(sent.find((one) => one.route === 'POST /session')?.body);
 	expect(body).toContain('"platformVersion":"14"');
 	expect(body).not.toContain('region');
+});
+
+test('Chrome opens without an app, and reaches this computer through the named tunnel', () => {
+	const options = testMuCapabilities(PHONE, undefined, { ...NAMES, tunnel: 'own-tunnel' });
+	expect(options).toMatchObject({ browserName: 'chrome', acceptInsecureCerts: true });
+	expect(options['LT:Options']).toMatchObject({ tunnel: true, tunnelName: 'own-tunnel' });
+	expect(options['LT:Options']).not.toHaveProperty('app');
+	expect(testMuCapabilities(PHONE, 'lt://APP1', NAMES)['LT:Options']).not.toHaveProperty('tunnel');
 });
 
 test('a phone name loses only the makers that the service leaves out', () => {

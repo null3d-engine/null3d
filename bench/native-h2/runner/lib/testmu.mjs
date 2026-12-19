@@ -26,9 +26,12 @@ const QUEUE_SECONDS = 300;
 const CALL_TIMEOUT_MS = 60_000;
 const UPLOAD_TIMEOUT_MS = 15 * 60_000;
 const TRIES = 3;
-/** The service stores the log of a session some time after its end. */
-const LOG_TRIES = 20;
-const LOG_WAIT_MS = 3000;
+/** The service stores the log of a session some time after its end, and may add to it: three minutes of tries. */
+const LOG_TRIES = 36;
+const LOG_WAIT_MS = 5000;
+/** A session that just ended counts as running for a short time: one minute of tries. */
+const ROOM_TRIES = 12;
+const ROOM_WAIT_MS = 5000;
 
 /** An error that the service's own interface answered with, with the HTTP status when it had one. */
 export class TestMuError extends Error {
@@ -75,12 +78,12 @@ export function testMuPhone(phone) {
 
 /**
  * The session options for a phone, with an app, or with Chrome when there is no app. Without a data
- * center the service takes the nearest one.
+ * center the service takes the nearest one. A tunnel name lets the phone reach this computer.
  */
 export function testMuCapabilities(phone, appUrl, names, region) {
 	return {
 		platformName: 'android',
-		...(!appUrl && { browserName: 'chrome' }),
+		...(!appUrl && { browserName: 'chrome', acceptInsecureCerts: true }),
 		'LT:Options': {
 			w3c: true,
 			isRealMobile: true,
@@ -93,6 +96,7 @@ export function testMuCapabilities(phone, appUrl, names, region) {
 			...(appUrl && { app: appUrl, autoLaunch: false }),
 			build: names.build,
 			name: names.session,
+			...(names.tunnel && { tunnel: true, tunnelName: names.tunnel }),
 			devicelog: true,
 			video: true,
 			queueTimeout: QUEUE_SECONDS,
@@ -114,16 +118,36 @@ export async function gpuOf(client, session) {
 	return { vendor, renderer, driver: driver.join(', ') };
 }
 
-/** The bytes of the first file in a zip archive. */
-function firstFileOf(zip) {
+/** The bytes of every file in a zip archive, in the order of its list. */
+function filesOf(zip) {
 	const end = zip.lastIndexOf('PK\x05\x06', undefined, 'latin1');
 	if (end < 0) throw new Error('the answer is not a zip archive');
-	const entry = zip.readUInt32LE(end + 16);
-	const size = zip.readUInt32LE(entry + 20);
-	const file = zip.readUInt32LE(entry + 42);
-	const start = file + 30 + zip.readUInt16LE(file + 26) + zip.readUInt16LE(file + 28);
-	const bytes = zip.subarray(start, start + size);
-	return zip.readUInt16LE(entry + 10) === 0 ? bytes : inflateRawSync(bytes);
+	let entry = zip.readUInt32LE(end + 16);
+	return Array.from({ length: zip.readUInt16LE(end + 10) }, () => {
+		const packed = zip.readUInt16LE(entry + 10) !== 0;
+		const size = zip.readUInt32LE(entry + 20);
+		const file = zip.readUInt32LE(entry + 42);
+		const start = file + 30 + zip.readUInt16LE(file + 26) + zip.readUInt16LE(file + 28);
+		const bytes = zip.subarray(start, start + size);
+		entry +=
+			46 +
+			zip.readUInt16LE(entry + 28) +
+			zip.readUInt16LE(entry + 30) +
+			zip.readUInt16LE(entry + 32);
+		return packed ? inflateRawSync(bytes) : bytes;
+	});
+}
+
+/**
+ * A fetch that hides the account in the text of each refused answer, before a reader of that text
+ * can cut it in the middle of a secret.
+ */
+export function hidingFetch(fetchFn, redact) {
+	return async (url, request) => {
+		const response = await fetchFn(url, request);
+		if (response.ok) return response;
+		return new Response(redact(await response.text()), { status: response.status });
+	};
 }
 
 /** The calls to the service's own interface, for one account. */
@@ -162,7 +186,7 @@ export function testMuApi(credentials, options = {}) {
 				);
 			failure = new TestMuError(
 				redact(
-					`TestMu answered ${what} with ${response.status}: ${bytes.toString('utf8', 0, 300)}`,
+					`TestMu answered ${what} with ${response.status}: ${redact(bytes.toString()).slice(0, 300)}`,
 				),
 				response.status,
 			);
@@ -177,7 +201,24 @@ export function testMuApi(credentials, options = {}) {
 		/** How many sessions the plan allows at a time, and how many run or wait now. */
 		async limit() {
 			const { data } = await read('the session limit', '/org/concurrency');
-			return { most: data.max_concurrency, running: data.running, queued: data.queued };
+			const limit = { most: data?.max_concurrency, running: data?.running, queued: data?.queued };
+			if (!Object.values(limit).every(Number.isInteger))
+				throw new TestMuError('TestMu answered the session limit without figures');
+			return limit;
+		},
+		/** Refuses when the plan has no free app session, after `tries` looks with a pause between them. */
+		async check(tries = 1) {
+			for (let attempt = 1; ; attempt++) {
+				const { most, running, queued } = await this.limit();
+				if (most === 0) throw new Error('the TestMu plan allows no app session on a real phone');
+				if (running + queued < most) return;
+				if (attempt >= tries) throw new Error('every session of the TestMu plan is in use');
+				await sleep(ROOM_WAIT_MS);
+			}
+		},
+		/** Waits for a free session, because one that just ended still counts for a short time. */
+		waitForRoom() {
+			return this.check(ROOM_TRIES);
 		},
 		/**
 		 * The data center that lists a phone now, or undefined. The list is not complete: it leaves out
@@ -223,19 +264,21 @@ export function testMuApi(credentials, options = {}) {
 			});
 		},
 		/**
-		 * The whole device log of a session that ended, or an empty text when none arrives. It comes as
-		 * an archive, because the service cuts the plain text after its first megabyte.
+		 * The whole device log of a session that ended, from every file of its archive, because the
+		 * service cuts the plain text after its first megabyte. It is asked for again until `isWhole`
+		 * accepts it. When the time is over, this returns the last text that came, or an empty one.
 		 */
-		async deviceLog(id) {
+		async deviceLog(id, isWhole = (text) => text.trim() !== '') {
 			const url = `${API_BASE}${sessionPath(id)}/log/devicelogzip`;
+			let text = '';
 			for (let attempt = 1; attempt <= LOG_TRIES; attempt++) {
 				try {
-					const text = String(firstFileOf(await call('the device log', url)));
-					if (text.trim()) return text;
+					text = filesOf(await call('the device log', url)).join('\n') || text;
 				} catch {}
+				if (isWhole(text)) return text;
 				if (attempt < LOG_TRIES) await sleep(LOG_WAIT_MS);
 			}
-			return '';
+			return text;
 		},
 	};
 }
