@@ -35,12 +35,12 @@ import {
 	MAP_SLOT_EMISSIVE,
 } from '../generated/core';
 import { dracoDecoderUrl, meshoptDecoderUrl } from '../host/services/assets';
+import { gltfWorker } from '../host/services/gltf-thread';
 import { logWarn } from '../host/services/log';
 import { createMessageChannel, workerPostMessage } from '../host/services/messaging';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
 import { moduleForWorker } from '../host/services/worker-wasm';
-import { gltfWorker } from '../host/services/workers';
 import { DEV } from '../shared/dev';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { importOnce } from '../shared/import-once';
