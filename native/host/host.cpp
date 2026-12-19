@@ -487,7 +487,6 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 	default:
 		break;
 	}
-	ApplyLifecycleHidden(event);
 	if (visibility &&
 		lifecycle_notified_hidden_.exchange(hidden, std::memory_order_acq_rel) == hidden)
 		return;
@@ -2288,6 +2287,10 @@ bool Host::StartMainLoop(std::string* error) {
 			});
 		}
 	});
+	// The listener may bring a newer state at once, so the first state goes in before it.
+	const bool hidden = platform_.LifecycleHidden();
+	lifecycle_hidden_.store(hidden, std::memory_order_release);
+	lifecycle_notified_hidden_.store(hidden, std::memory_order_release);
 	platform_.SetLifecycleListener([weak_loop](LifecycleEvent event) {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->host().ApplyLifecycleHidden(event);
@@ -2297,9 +2300,6 @@ bool Host::StartMainLoop(std::string* error) {
 			});
 		}
 	});
-	lifecycle_hidden_.store(platform_.LifecycleHidden(), std::memory_order_release);
-	lifecycle_notified_hidden_.store(
-		lifecycle_hidden_.load(std::memory_order_acquire), std::memory_order_release);
 	platform_.SetGamepadChangeListener([weak_loop]() {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->Post([weak_loop]() {
