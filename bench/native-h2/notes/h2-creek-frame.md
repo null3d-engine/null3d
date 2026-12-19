@@ -1759,7 +1759,7 @@ The invalid GPU call gave one validation error on the emulator, the Pixel 9 and 
 was detected as `GPUValidationError`, and the picture stayed the same byte for byte.
 
 **SwiftShader time.** On the shared development computer the first frame took 42.7 to 90.1 s in seven
-runs, and two of them passed the 60 s limit: the first after the emulator started, at 90.1 s, and one
+runs. Two of them went over the 60 s limit: the first after the emulator started, at 90.1 s, and one
 at 79.2 s. Four runs of this sketch took turns with four of the sketch from before the moving sphere
 and the dot. Their means are 54.3 s and 59.2 s, so the additions did not slow it. Load from other jobs
 moves this time by more than the margin, so it settles nothing about CI. The CI job's own run
