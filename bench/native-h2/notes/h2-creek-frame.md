@@ -352,6 +352,11 @@ threshold is the `mipmaps` draw at line 1899, the only draw of its mipmaps pass:
 limits. The counts check refuses every missing draw, including the 188 that the picture limits accept,
 because the call count is different. The full table is `creek-frame/results/low-pinned-draws.json`.
 
+This table came from one replay for each draw, against a `web.png` from one replay. Later replays
+showed that the bloom refusal was not the bloom draw's doing: see
+[One record, several pictures](#one-record-several-pictures). Without it, the bloom draw changes no
+pixel by more than 16 levels, and the limits accept its absence.
+
 ## Sizes
 
 | File | Bytes |
@@ -1056,12 +1061,10 @@ The pre-stated missing-draw control named the bloom draw because the A0 scan
 `results/low-pinned-draws.json` had line 5569 as the smallest visible draw that the check refused:
 26,059 pixels changed, 4 past the 16-level threshold, largest 19, tile 128,224 mean 1.09. The
 original `target/native-h2/creek-frame/low-pinned` fixture was missing from this worktree at the
-start of the run. The requirement owner ruled that the pre-stated missing-draw control is amended
-to the smallest visible draw that the one-machine check refuses on the regenerated pinned record of
-the Pixel 9 live frame. Visible keeps its rule meaning: at least one pixel past the 16-level
-threshold. The proof is for that fault size and not smaller, and the old A0 bloom result stays
-recorded. The old and regenerated draw tables belong to different fixtures, so their figures are
-not contradictions.
+start of the run. The requirement owner ruled that the control takes the smallest visible draw that
+the one-machine check refuses on the regenerated pinned record. Visible means at least one pixel
+past the 16-level threshold, and smallest means the fewest changed pixels, as for the add-on demos.
+The proof is for that fault size and not smaller.
 
 - **Reference at hold 1 (Automate Mobile session `b1b57b81`).** The preflight passed, two fresh
   loads were byte-identical, and the PNG SHA-256 is
@@ -1096,14 +1099,16 @@ not contradictions.
   1), max 62, and no tile past its limits. Evidence: `pixel9-live-compare.txt`,
   `pixel9-live-vs-reference-diff.png`, `pixel9-live-vs-reference-side-by-side.png`.
 - **Controls.** `pixel9-live-controls.json` runs all controls under the one-machine limits with
-  `live-controls.mjs` and `--smallest-draw-line 4244 --smallest-draw-name "the drawIndexedIndirect
-  of pass 180"`: the reference itself and the live picture pass; black, black against black, red
-  and blue swapped, a one-pixel shift, the frame one step later (38 tiles), the missing draw and
-  the invalid GPU call are refused or detected as right. All entries are `right: true`. The
-  missing-draw entry changes 1,095 pixels, 1 past the 16-level threshold, largest difference 43,
-  calls `DIFFERENT`, and is refused at tile 288,192 with mean 1.15. Repeated player replays of the
-  removed-draw picture give 1,095 to 1,148 changed pixels with the same threshold count, largest
-  difference and verdict.
+  `live-controls.mjs`, by the replay rule of step 6. The reference itself and the live picture pass;
+  black, black against black, red and blue swapped, a one-pixel shift, the frame one step later (38
+  tiles), the missing draw and the invalid GPU call are refused or detected as right. All entries
+  are `right: true`. The missing draw is line 4649, the `drawIndexedIndirect` of pass 181. Without
+  it 224 pixels change, 120 of them past the 16-level threshold, the largest difference is 93, the
+  calls are `DIFFERENT`, and 2 tiles are refused, the worst at 576,96 with 1.367% of pixels and a
+  mean of 1.48. In this run, on 19 December 2026, 5 of 7 replays agreed byte for byte, both for the
+  whole record and for the record without the draw. The agreed whole picture equals `web.png`. The 2
+  odd pictures of the whole record changed 62 and 15 pixels, none past the threshold, and both pass.
+  The 2 odd pictures without the draw changed 239 and 232 pixels, and both are refused.
 - **Regenerated fixture provenance.** `target/native-h2/creek-frame/low` and `low-pinned` were
   absent at the start of this run. They were regenerated at commit `025a479bd` with the documented
   process: HTTP dev server on port 5193, `web/record.mjs`, then `web/pin.mjs`; the player
@@ -1123,20 +1128,18 @@ not contradictions.
   only in call order (`cb4c2dcc…`) and its picture matches `reference-chrome-live.png` at mean
   0.006. Both the regenerated record and the export give the same bloom removal result: about
   24,151 to 24,159 changed pixels, none past the 16-level threshold, largest difference 8, worst
-  tile 128,224 mean 0.879, accepted by the picture limits. The old A0 bloom row was a different
-  fixture, with 26,059 changed pixels, 4 past the threshold, largest 19 and tile mean 1.09.
-- **Fresh smallest-draw scan.** `node
-  bench/native-h2/creek-frame/web/smallest-draw.mjs --record target/native-h2/creek-frame/low-pinned`
-  replayed the frame without each of its 1,011 draws on the player. The table is
-  `results/low-regenerated-pinned-draws.json`, SHA-256
-  `9a130dee47684d2ab480cee8474cbd31a8164a042ac029428434387b387abf11`. It has 363 visible draws
-  (at least one pixel past the 16-level threshold), of which the check refuses 190 and accepts 173.
-  The smallest visible refused draw is line 4244, `drawIndexedIndirect` of pass 180: 1,095 pixels
-  changed, 1 past the threshold, largest 43, refused at tile 288,192 with mean 1.15. Thirty-seven
-  smaller visible draws pass the picture limits, the smallest being line 5200 (`drawIndexed` of
-  pass 193, 45 pixels changed, 1 past the threshold, largest 30), so the proof is for the line 4244
-  fault size and not smaller. The bloom draw at line 5569 is in this table too:
-  24,159 pixels changed, none past the threshold, largest 8, and accepted.
+  tile 128,224 mean 0.879, accepted by the picture limits.
+- **Smallest-draw scan.** On 18 December `web/smallest-draw.mjs` replayed the frame once without
+  each of its 1,011 draws. That scan (`results/low-regenerated-pinned-draws.json`, SHA-256
+  `9a130dee47684d2ab480cee8474cbd31a8164a042ac029428434387b387abf11`) has 363 visible draws, and the
+  check refused 190 of them. The smallest refused one is line 4649 with 224 changed pixels. On 19
+  December the reviewer replayed each of the 190 at least twice. Four of them (lines 2266, 3772,
+  4448 and 4574) pass, with 0 to 112 changed pixels: the scan had met another picture of the frame.
+  Line 4649 stays the smallest, and the next is line 5262 with 233 changed pixels. In the scan, 60
+  smaller visible draws pass the limits, the smallest being line 5417 (40 pixels, 7 past the
+  threshold, largest 33). So the proof is for the line 4649 fault size and not smaller. An earlier
+  version of this result named line 4244, which has the fewest pixels past the threshold (1) but
+  changes 1,095.
 - **Invalid GPU call (App Automate session `a5bfc3e5`).** A second App Automate session used the
   uploaded app `bs://4310e7047ea35cf7a09a79da2f82f0f691784369`, the accepted APK `a1fbe132…`, with
   the `capture` and `invalid_call` intent extras at commit `025a479bd`. The log shows
@@ -1146,9 +1149,42 @@ not contradictions.
   `pictureUnchanged: true` and `right: true`. Evidence: `pixel9-live-invalid-call.png`,
   `pixel9-live-invalid-call.json` and `pixel9-live-invalid-call-log.txt`.
 - **Remaining open item: non-builder look.** `results/pixel9-look.html` shows the Pixel 9 reference
-  and live picture side by side, the difference picture and the picture data. No person who did
-  not build the change has yet recorded their name, role, date and verdict. The picture and
+  and live picture side by side, the difference picture and the picture data. By the owner's
+  decision of 19 December 2026, a separate reviewer agent that did not build the change makes this
+  look and records its name, role, date and verdict. No look is recorded yet. The picture and
   controls pass; the non-builder look remains open.
+
+### One record, several pictures
+
+The calls and uploads of a pinned record are fixed, but the picture is not. This was found on 19
+December 2026, when a controls run recorded 37,415 changed pixels for the draw at line 4649, against
+224 in the scan. On this Mac (Apple M3 Max, macOS 26.2) the whole record of `low-pinned`, with no
+draw removed, gives its `web.png` in most replays and a slightly different picture in the others:
+
+| Replays of the whole record | Equal to `web.png` | Pixels that change in the others |
+| --- | ---: | --- |
+| 8, one at a time | 8 | None |
+| 32, four at once | 18 | 5 to 23 pixels (10 replays), about 2,400 (2), 4,956 (2) |
+| 32, four at once, uploads moved ahead of the passes | 24 | 6 to 105 pixels (5 replays), 2,399 (1), 4,956 (1), 37,241 (1) |
+| 40, four at once, culling results uploaded, no compute pass | 25 | 1 to 322 pixels (13 replays), 2,399 (1), 37,254 (1) |
+
+The largest one changes 37,241 pixels, 62 of them past 16 levels, by 35 levels at most, and the
+one-machine limits refuse it with 2 tiles. Added to the 224 pixels and 120 past the threshold of the
+missing draw, it gives the 37,415 and 182 of the odd controls run. Chrome does the same: one of its 3
+replays gave a picture that the Mac program also gave, byte for byte. So the cause lies below both
+programs, and the order of the culled instances is not the cause.
+
+The `web.png` of a pinned record can itself be one of the rarer pictures, because `web/pin.mjs` used
+to take one replay. Two earlier results show it:
+
+- The A0 scan. The reviewer judged the record without the bloom draw against the picture that differs
+  by about 2,400 pixels. That gives 26,055 changed pixels, 4 past the threshold, largest 19 and a
+  refused tile at 128,224 with mean 1.09, which are the A0 figures within 4 pixels. Against the usual
+  picture the bloom draw passes.
+- The add-on Creek record `target/ws2/records/creek-pinned`. Its `web.png` differs by 15 pixels from
+  the picture that 11 of 16 replays give. Its 243 changed pixels for line 4649 hold that difference.
+
+The checks now take a picture only when most replays agree on it, as step 6 says.
 
 ### Pixel 9 Chrome references for the add-on demos
 

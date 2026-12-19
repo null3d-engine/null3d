@@ -1,6 +1,6 @@
 {
 	"fixture": "regenerated pinned record of the Pixel 9 live frame",
-	"ruling": "The pre-stated step 6 named the bloom draw from the A0 pinned record. That fixture was missing in the worktree, so the requirement owner amended the control to the smallest visible draw that the one-machine check refuses on the regenerated pinned record. Visible means at least one pixel past the 16-level threshold, and the proof is for that fault size and not smaller. The old A0 result stays recorded as a different fixture.",
+	"ruling": "The pre-stated step 6 named the bloom draw from the A0 pinned record. That fixture was missing in the worktree, so the requirement owner amended the control to the smallest visible draw that the one-machine check refuses on the regenerated pinned record. Smallest means the fewest changed pixels, visible means at least one pixel past the 16-level threshold, and the proof is for that fault size and not smaller.",
 	"regeneration": {
 		"reason": "target/native-h2/creek-frame/low and low-pinned were absent at session start",
 		"process": "HTTP dev server on port 5193, node bench/native-h2/creek-frame/web/record.mjs, node bench/native-h2/creek-frame/web/pin.mjs; player built with bench/native-h2/creek-frame/scripts/build-host.sh",
@@ -40,7 +40,11 @@
 			"changed": 24151,
 			"over16": 0,
 			"max": 8,
-			"worstTile": { "left": 128, "top": 224, "mean": 0.8789 },
+			"worstTile": {
+				"left": 128,
+				"top": 224,
+				"mean": 0.8789
+			},
 			"passed": true
 		}
 	},
@@ -54,23 +58,23 @@
 		"refused": 190,
 		"acceptedVisible": 173,
 		"smallestVisibleRefused": {
-			"line": 4244,
+			"line": 4649,
 			"call": "drawIndexedIndirect",
-			"pass": 180,
-			"changed": 1095,
-			"over16": 1,
-			"max": 43,
-			"verdict": "refused: 1 tiles past their limits, the worst at 288,192 with 0.000% of pixels and a mean of 1.15",
-			"liveControlsChanged": 1095
+			"pass": 181,
+			"changed": 224,
+			"over16": 120,
+			"max": 93,
+			"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48",
+			"liveControlsChanged": 224
 		},
-		"smallerVisiblePassCount": 37,
+		"smallerVisiblePassCount": 60,
 		"smallestVisibleAccepted": {
-			"line": 5200,
-			"call": "drawIndexed",
+			"line": 5417,
+			"call": "draw",
 			"pass": 193,
-			"changed": 45,
-			"over16": 1,
-			"max": 30
+			"changed": 40,
+			"over16": 7,
+			"max": 33
 		},
 		"bloomLine5569": {
 			"changed": 24159,
@@ -78,6 +82,14 @@
 			"max": 8,
 			"passed": true,
 			"verdict": "passed: 0.000% of pixels past the threshold, mean 0.023, no tile past its limits"
+		},
+		"reviewerCheck": {
+			"replays": "each of the 190 refused draws at least twice on 2026-12-19",
+			"refusedInTheScanButPassing": [2266, 3772, 4448, 4574],
+			"nextSmallestRefused": {
+				"line": 5262,
+				"changed": 233
+			}
 		}
 	},
 	"originalA0": {
@@ -93,7 +105,13 @@
 			"changed": 26059,
 			"over16": 4,
 			"max": 19,
-			"verdict": "refused: 1 tiles past their limits, the worst at 128,224 with 0.000% of pixels and a mean of 1.09"
+			"verdict": "refused: 1 tiles past their limits, the worst at 128,224 with 0.000% of pixels and a mean of 1.09",
+			"explained": "The web.png of that record was one of the rarer pictures of the frame. Judged against such a picture, the regenerated record without the bloom draw gives 26,055 changed pixels, 4 past the threshold, largest 19 and the same refused tile with mean 1.09."
 		}
+	},
+	"replayRule": {
+		"why": "The GPU draws the same pinned record in several slightly different ways, so one replay is no proof.",
+		"controls": "7 replays, one after another, of the whole record and of the record without the draw; at least 4 of each 7 byte-identical, or the control fails; the agreed whole picture equals web.png",
+		"code": "bench/native-h2/creek-frame/web/missing-draw.mjs"
 	}
 }
