@@ -627,9 +627,10 @@ pinned record, by the rule of the add-on demos. That is line 4649, the `drawInde
 576,96 with a mean of 1.48. Smaller visible draws pass, so the proof is for that fault size and not
 smaller. The GPU draws one record in several slightly different ways, so the control takes a
 replayed picture only when at least 4 of 7 replays agree byte for byte. The old A0 bloom refusal
-came from such a difference and not from the bloom draw. A separate reviewer who did not build the
-change has not yet recorded their look at the reference, the live picture and the difference
-picture. The Pixel 9 live proof therefore stays open until that look is recorded. The review page is
+very likely came from such a difference and not from the bloom draw. A separate reviewer who did not
+build the change has not yet recorded their look at the reference, the live picture and the
+difference picture. The Pixel 9 live proof therefore stays open until that look is recorded. The
+review page is
 `bench/native-h2/creek-frame/results/pixel9-look.html`; the evidence and controls are in that
 folder and in `bench/native-h2/notes/h2-creek-frame.md`.
 

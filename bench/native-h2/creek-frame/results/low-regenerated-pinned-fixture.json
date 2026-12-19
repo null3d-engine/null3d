@@ -106,7 +106,7 @@
 			"over16": 4,
 			"max": 19,
 			"verdict": "refused: 1 tiles past their limits, the worst at 128,224 with 0.000% of pixels and a mean of 1.09",
-			"explained": "The web.png of that record was one of the rarer pictures of the frame. Judged against such a picture, the regenerated record without the bloom draw gives 26,055 changed pixels, 4 past the threshold, largest 19 and the same refused tile with mean 1.09."
+			"explained": "Very likely, the web.png of that record was one of the rarer pictures of the frame; it is lost, so this is inferred. Judged against such a picture, the regenerated record without the bloom draw gives 26,055 changed pixels, 4 past the threshold, largest 19 and the same refused tile with mean 1.09."
 		}
 	},
 	"replayRule": {

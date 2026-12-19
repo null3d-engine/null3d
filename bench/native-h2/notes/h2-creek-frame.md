@@ -353,9 +353,9 @@ limits. The counts check refuses every missing draw, including the 188 that the 
 because the call count is different. The full table is `creek-frame/results/low-pinned-draws.json`.
 
 This table came from one replay for each draw, against a `web.png` from one replay. Later replays
-showed that the bloom refusal was not the bloom draw's doing: see
-[One record, several pictures](#one-record-several-pictures). Without it, the bloom draw changes no
-pixel by more than 16 levels, and the limits accept its absence.
+showed that the bloom refusal was very likely not the bloom draw's doing: see
+[One record, several pictures](#one-record-several-pictures). On the regenerated record the bloom
+draw changes no pixel by more than 16 levels, and the limits accept its absence.
 
 ## Sizes
 
@@ -1164,9 +1164,14 @@ draw removed, gives its `web.png` in most replays and a slightly different pictu
 | Replays of the whole record | Equal to `web.png` | Pixels that change in the others |
 | --- | ---: | --- |
 | 8, one at a time | 8 | None |
+| 24, one at a time | 22 | Two other pictures (1 each) |
+| 45, one at a time | 36 | 2,399 (3), 15 (2), 37,241 (1) and three other pictures (1 each) |
 | 32, four at once | 18 | 5 to 23 pixels (10 replays), about 2,400 (2), 4,956 (2) |
 | 32, four at once, uploads moved ahead of the passes | 24 | 6 to 105 pixels (5 replays), 2,399 (1), 4,956 (1), 37,241 (1) |
 | 40, four at once, culling results uploaded, no compute pass | 25 | 1 to 322 pixels (13 replays), 2,399 (1), 37,254 (1) |
+
+One at a time, 66 of 77 replays (86%) equal `web.png`; four at once, 67 of 104 (64%). Other work ran
+on the machine during all of them, with a load average of 10 to 34. The reviewer counted 42 of 59.
 
 The largest one changes 37,241 pixels, 62 of them past 16 levels, by 35 levels at most, and the
 one-machine limits refuse it with 2 tiles. Added to the 224 pixels and 120 past the threshold of the
@@ -1174,13 +1179,48 @@ missing draw, it gives the 37,415 and 182 of the odd controls run. Chrome does t
 replays gave a picture that the Mac program also gave, byte for byte. So the cause lies below both
 programs, and the order of the culled instances is not the cause.
 
+A scratch copy of the player read every target, and copied the targets of the scene passes as they
+ended. These are the results:
+
+- **The first pass that differs is a scene pass.** The shadow maps, the environment map and the
+  reflection were identical in all 101 replays that were read. The 37,241 and 4,956 pixel pictures
+  start in pass 181, which draws the solid objects. The others start in pass 193, which draws the
+  transparent objects on top. The depth of pass 181 is the same in the 37,241 pixel picture, so the
+  same surfaces show, and only their shading differs.
+- **The state of the GPU picks the picture.** When the player waits for an idle GPU just before pass
+  181, the 37,241 pixel picture comes in 5 of 7 replays, and `web.png` in none. With a wait just
+  after pass 181, all 7 replays give `web.png`. One pass at a time also has an idle GPU
+  before pass 181, so it gives the 37,241 pixel picture.
+- **It needs much geometry in one pass.** Without the draws of pass 193 the result repeats exactly: 3
+  of 3 replays give one picture with the wait, and 3 of 3 give another without it. With the first
+  116 draws of pass 181 (456,442 triangles) the wait changes nothing. With draw 117 (485,402
+  triangles) it changes 19,819 pixels. The whole pass has 202 draws and 597,740 triangles.
+- **The shading that differs uses screen-space derivatives.** With all samplers held at the largest
+  texture level and each derivative call multiplied by zero, the wait changes nothing. With the
+  samplers alone held there, it still changes 21,290 pixels.
+- **A cut pass is steady.** Pass 181 cut in two before draw 102, with its targets stored and loaded
+  again, gave one picture in 6 of 6 replays, with and without the wait.
+
+The smallest case is pass 181 with its first 117 draws after the reflection pass, once with a wait
+between the two passes and once without. The likely cause is the Mac GPU's memory for the triangles
+of a pass. When a pass fills it, the GPU draws the part that it has and then goes on, and the memory
+that earlier work still holds decides where that happens. Pixels at the edges of triangles then get
+other derivatives. That last step is inferred, because Metal does not report it.
+
+No engine choice was found that breaks a rule of WebGPU. No shader that draws writes a storage
+buffer or a storage texture, and no pass loads a target that nothing drew. A reflection depth
+texture that is not transient still gives two pictures. The engine could make the picture steadier
+on such a GPU by putting fewer triangles in one pass. This test did not measure the cost of that,
+and used no phone.
+
 The `web.png` of a pinned record can itself be one of the rarer pictures, because `web/pin.mjs` used
-to take one replay. Two earlier results show it:
+to take one replay. Two earlier results point to it:
 
 - The A0 scan. The reviewer judged the record without the bloom draw against the picture that differs
   by about 2,400 pixels. That gives 26,055 changed pixels, 4 past the threshold, largest 19 and a
-  refused tile at 128,224 with mean 1.09, which are the A0 figures within 4 pixels. Against the usual
-  picture the bloom draw passes.
+  refused tile at 128,224 with mean 1.09, which are the A0 figures within 4 pixels. Five other draws
+  match the A0 table within 13 changed pixels in the same way. Against the usual picture the bloom
+  draw passes. The A0 picture is lost, so this cause is inferred and not proved.
 - The add-on Creek record `target/ws2/records/creek-pinned`. Its `web.png` differs by 15 pixels from
   the picture that 11 of 16 replays give. Its 243 changed pixels for line 4649 hold that difference.
 
