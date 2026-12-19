@@ -794,7 +794,7 @@ Each service is one part of the host interface:
   `audio_decode.cpp` reads WAV files and brings every file to the output's rate, as Chrome's decoder
   does. The phone's own decoders read every other format, on a thread of the host. On the sample
   sounds, all MP3, they give the same length as Chrome and differ by 54 dB or more under the sound;
-  `bun tests/native/sound-android.ts --serial <device>` compares them.
+  `bun --conditions=null3d-source tests/native/sound-android.ts --serial <device>` compares them.
 
   `packages/sound/src/native-player.ts` takes the place of the add-on's page file. It loads each
   file once and drives the mixer through `__null3dHost.audio` (`sound_hooks.cpp`). `app_sound.cpp`
@@ -1435,6 +1435,12 @@ Sound has no picture, so it has three checks of its own:
   add-on may log no warning, or the rain could hide a file that did not load. `--silent` plays every
   sound at level zero, which the check must refuse for silence alone. One added underrun, a missing
   second, a stopped output, a silent second and a file that did not load must each fail too.
+
+The app of commit 3354959d5 passes on a Pixel 9 with Android 17 and on a Galaxy S20 with Android 10.
+Each played 60 seconds with no underrun, and at most 1.7% of a second was silent. The silent run on the
+Pixel 9 is refused for silence alone. The records are in `bench/native-h2/sound/results/`. No person
+has listened yet, so the third check is open until someone does. An emulator on a busy computer can
+fail this check, because its sound then runs late.
 
 A sample may be over full scale, 1.0, when it leaves the limiter: the limiter's attack lets the start
 of a loud sound through. Chrome's render of the scene does the same. In both, the same 54 of its

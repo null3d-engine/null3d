@@ -1,0 +1,568 @@
+{
+	"at": "2026-12-19T12:09:53.253Z",
+	"device": {
+		"model": "Google Pixel 9",
+		"android": "17.0"
+	},
+	"apk": {
+		"name": "sound-3354959d54424449b9790421999785deec9adf59.apk",
+		"sha256": "5d8d5155530f06d87fc98e5afd8c2dfcb1c22b2eac97bdf5c952aa27a038ac42"
+	},
+	"control": null,
+	"passes": true,
+	"problems": [],
+	"refusedFaults": [
+		"one underrun",
+		"a missing second",
+		"a stopped output",
+		"a silent second",
+		"a file that did not load"
+	],
+	"readings": [
+		{
+			"second": 1,
+			"silent": false,
+			"frames": 48768,
+			"silentFrames": 41,
+			"peak": 0.7707979679107666,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 2,
+			"silent": false,
+			"frames": 47360,
+			"silentFrames": 10,
+			"peak": 0.602188229560852,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 3,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 3,
+			"peak": 0.4801044464111328,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 4,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 2,
+			"peak": 1.129663109779358,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 5,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 0,
+			"peak": 1.1090458631515503,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 6,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 64,
+			"peak": 0.5245391130447388,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 7,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 89,
+			"peak": 0.22370603680610657,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 8,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 144,
+			"peak": 0.3170873522758484,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 9,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 111,
+			"peak": 0.15187792479991913,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 10,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 43,
+			"peak": 0.15040628612041473,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 11,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 58,
+			"peak": 0.17263349890708923,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 12,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 28,
+			"peak": 0.4047628939151764,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 13,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 11,
+			"peak": 0.4911106526851654,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 14,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 775,
+			"peak": 0.6191282868385315,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 15,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 8,
+			"peak": 0.846794605255127,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 16,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 6,
+			"peak": 0.5712853074073792,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 17,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 12,
+			"peak": 0.511623203754425,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 18,
+			"silent": false,
+			"frames": 47232,
+			"silentFrames": 3,
+			"peak": 1.1444517374038696,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 19,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 1,
+			"peak": 1.0862085819244385,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 20,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 72,
+			"peak": 0.5443049669265747,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 21,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 128,
+			"peak": 0.23639462888240814,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 22,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 174,
+			"peak": 0.343230277299881,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 23,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 154,
+			"peak": 0.15860538184642792,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 24,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 84,
+			"peak": 0.14500533044338226,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 25,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 80,
+			"peak": 0.17128366231918335,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 26,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 56,
+			"peak": 0.4554082751274109,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 27,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 13,
+			"peak": 0.5137855410575867,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 28,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 773,
+			"peak": 0.5528799295425415,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 29,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 3,
+			"peak": 0.8413388729095459,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 30,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 4,
+			"peak": 0.6269440054893494,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 31,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 10,
+			"peak": 0.5313498377799988,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 32,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 3,
+			"peak": 1.1450120210647583,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 33,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 0,
+			"peak": 1.1253520250320435,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 34,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 50,
+			"peak": 0.6160389184951782,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 35,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 111,
+			"peak": 0.23129768669605255,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 36,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 140,
+			"peak": 0.3327943980693817,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 37,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 142,
+			"peak": 0.15291768312454224,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 38,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 54,
+			"peak": 0.1494908332824707,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 39,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 77,
+			"peak": 0.1609291136264801,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 40,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 61,
+			"peak": 0.44888070225715637,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 41,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 16,
+			"peak": 0.48446598649024963,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 42,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 774,
+			"peak": 0.6951301693916321,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 43,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 6,
+			"peak": 0.9072188138961792,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 44,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 12,
+			"peak": 0.7242105603218079,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 45,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 7,
+			"peak": 0.5227644443511963,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 46,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 4,
+			"peak": 1.1468623876571655,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 47,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 0,
+			"peak": 1.159670114517212,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 48,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 72,
+			"peak": 0.6128908395767212,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 49,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 123,
+			"peak": 0.23638920485973358,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 50,
+			"silent": false,
+			"frames": 47232,
+			"silentFrames": 159,
+			"peak": 0.33797505497932434,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 51,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 157,
+			"peak": 0.16673125326633453,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 52,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 86,
+			"peak": 0.1307496428489685,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 53,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 77,
+			"peak": 0.17426039278507233,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 54,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 52,
+			"peak": 0.454931378364563,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 55,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 17,
+			"peak": 0.46668922901153564,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 56,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 521,
+			"peak": 0.780524492263794,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 57,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 6,
+			"peak": 0.8801640272140503,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 58,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 3,
+			"peak": 0.7052415013313293,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 59,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 6,
+			"peak": 0.5456091165542603,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 60,
+			"silent": false,
+			"frames": 48128,
+			"silentFrames": 2,
+			"peak": 1.1408346891403198,
+			"underruns": 0,
+			"running": true
+		}
+	],
+	"log": [
+		"12-19 12:08:48.745 I/Null3DSound(26712): NULL3D_SOUND_DEVICE Pixel 9, API 37",
+		"12-19 12:08:49.692 I/Null3DSound(26712): NULL3D_SOUND_READY",
+		"12-19 12:09:49.962 I/null3d  (26712): [info] NULL3D_SOUND_END"
+	]
+}
