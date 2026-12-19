@@ -16,9 +16,8 @@ import {
 	setsOf,
 	shaderKey,
 	TONE_MAP,
-	withoutGlsl,
 } from './material-builds';
-import { LOAD_BUILDS, ShaderPack } from './pack';
+import { LOAD_BUILDS, ShaderPack, withoutGlsl } from './pack';
 import type {
 	CompiledEffect,
 	CompiledMaterial,
