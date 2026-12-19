@@ -18,14 +18,19 @@ import { join } from 'node:path';
 import { tableLayout } from '../../packages/sound/src/layout.ts';
 import type { SoundSpec } from '../../packages/sound/src/protocol.ts';
 import { chromeRender } from './sound-chrome.ts';
-import { type NativeSound, nativeSound, type SoundCore, webSoundCore } from './sound-library.ts';
+import {
+	type NativeSound,
+	nativeSound,
+	type SoundCore,
+	VALUES,
+	VOICES,
+	webSoundCore,
+} from './sound-library.ts';
 import { checkMixer } from './sound-mixer.ts';
 import { nativeRender } from './sound-native.ts';
 import { blockLevels, compareLevels, MOST_APART, SCENE_RATE, SILENT_VOICE } from './sound-scene.ts';
 
 const RATE = 48_000;
-const VOICES = 32;
-const VALUES = 5;
 const STOPPED = 1;
 const MOVING = 2;
 
@@ -83,7 +88,7 @@ interface Compared {
  * Plays the scripted scene on both builds and compares every value of every block. `nudge` changes
  * one level of the second build's table by the smallest step of a float, after the scene's start.
  */
-function compareCores(a: SoundCore, b: SoundCore, nudge = false): Compared {
+export function compareCores(a: SoundCore, b: SoundCore, nudge = false): Compared {
 	const layout = tableLayout(64);
 	const both = [a, b];
 	const table = new Float32Array(layout.length);
@@ -199,9 +204,12 @@ async function writeReference(): Promise<void> {
 	);
 }
 
+/** Reads the levels that Chrome gave. */
+export const readReference = async (): Promise<Reference> => Bun.file(REFERENCE).json();
+
 /** Compares the native mixer's render of the scene with Chrome's, and its controls. */
 async function checkMixedSound({ mixer }: NativeSound): Promise<void> {
-	const reference = (await Bun.file(REFERENCE).json()) as Reference;
+	const reference = await readReference();
 	const { samples, voices } = await nativeRender(mixer);
 	const found = compareLevels(reference.levels, blockLevels(samples));
 	const worst = `${found.worst.toFixed(3)} dB at ${found.worstAt}`;

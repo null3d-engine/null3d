@@ -70,12 +70,13 @@ export interface SoundCore {
 	readonly maxFrames: number;
 }
 
-const KINDS = { loop: 0, group: 1, shot: 2 } as const;
+/** The mixer's number for each kind of sound. */
+export const KINDS = { loop: 0, group: 1, shot: 2 } as const;
 /** The most samples of one channel that a test file decodes to. */
 const RATE_ROOM = 1 << 20;
 /** The most voices and the values of each voice besides its gain. */
-const VOICES = 32;
-const VALUES = 5;
+export const VOICES = 32;
+export const VALUES = 5;
 
 type Call = (...args: number[]) => number;
 /** The Rust functions by the part of their names that both builds share. */
@@ -277,6 +278,9 @@ export class NativeMixer {
 		return { frames, silentFrames, peak };
 	}
 }
+
+/** The calls that play a scene on the mixer. */
+export type Mixer = Omit<NativeMixer, 'allowsSecond' | 'decode' | 'mute'>;
 
 export type NativeSound = Awaited<ReturnType<typeof nativeSound>>;
 
