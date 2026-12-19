@@ -53,6 +53,8 @@ const FAILED = /CREEK_FAIL|BOOT_FAIL|STEADY_FAIL|FATAL EXCEPTION|Fatal signal/;
 const RUN_LIMIT_MS = 240_000;
 const WINDOWS = 15;
 const WINDOW_SECONDS = 8;
+/** The share by which the mean draw calls of a window may differ from those of the plain windows. */
+const SAME_DRAWS = 0.01;
 /** The pause after a switch, in which the frames in flight leave. */
 const SWITCH_SECONDS = 0.5;
 /** The seconds that the app's own probe waits for before it looks for the end of the windows. */
@@ -98,7 +100,12 @@ const PRELUDE = `(() => {
 		totals.pipelines++;
 		return pipeline;
 	};
+	// The app's graphics layer drops a GPU error that nobody listens for.
+	const errors = [];
+	let gpu;
 	const wrapDevice = (device) => {
+		gpu = device;
+		device.onuncapturederror = ({ error }) => errors.push(String(error?.message ?? error).slice(0, 300));
 		const { createShaderModule, createRenderPipeline, createRenderPipelineAsync } = device;
 		const plainDevice = {
 			createRenderPipelineAsync: (descriptor) => createRenderPipelineAsync.call(device, descriptor),
@@ -160,8 +167,14 @@ const PRELUDE = `(() => {
 				gpu: result.gpuMs && { count: result.gpuMs.count, median: result.gpuMs.median, mean: result.gpuMs.mean },
 				passes: Object.fromEntries((result.gpuPassMs ?? []).map((pass) => [pass.name, pass.ms.median])),
 				skippedDraws: result.skippedDraws,
+				drawCalls: { min: result.drawCalls.min, max: result.drawCalls.max, mean: result.drawCalls.mean },
 			}));
 		}
+		const seen = errors.splice(0);
+		// A buffer that can be mapped for reading and for writing is not allowed, so it shows that the listener hears an error.
+		gpu.createBuffer({ size: 16, usage: 1 | 2 });
+		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
+		log('info', 'NULL3D_BLEND_ERRORS ' + JSON.stringify({ errors: seen, listens: errors.length > 0 }));
 		return result;
 	};
 	const requestAdapter = navigator.gpu.requestAdapter;
@@ -336,6 +349,7 @@ function readWindows(text, form) {
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
 	const [drawn] = linesOf(text, 'NULL3D_BLEND_SHADERS ');
 	const windows = linesOf(text, WINDOW);
+	const [heard] = linesOf(text, 'NULL3D_BLEND_ERRORS ');
 	const problems = [];
 	const expect = (name, actual, wanted) => {
 		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
@@ -348,11 +362,22 @@ function readWindows(text, form) {
 	expect('the page hidden', result.view.hidden, false);
 	expect('the form', drawn?.form, form.name);
 	expect('the number of windows', windows.length, WINDOWS);
-	for (const { n, second, swapped, gpu, skippedDraws } of windows) {
+	expect('the listener for GPU errors', heard?.listens, true);
+	expect('the GPU errors', heard?.errors.join('; '), '');
+	const plainDraws = windows.filter(({ second }) => !second).map(({ drawCalls }) => drawCalls);
+	const fewest = Math.min(...plainDraws.map(({ min }) => min));
+	const most = Math.max(...plainDraws.map(({ max }) => max));
+	const usual = plainDraws.reduce((sum, { mean }) => sum + mean, 0) / plainDraws.length;
+	for (const { n, second, swapped, gpu, skippedDraws, drawCalls } of windows) {
 		expect(`window ${n} with the second set`, second, n % 2 === 1);
 		expect(`window ${n} with swapped pipelines`, swapped > 0, true);
 		expect(`window ${n} with GPU times`, gpu?.count > 0, true);
 		expect(`draws that window ${n} skipped`, skippedDraws, 0);
+		const whole =
+			drawCalls.min >= fewest &&
+			drawCalls.max <= most &&
+			Math.abs(drawCalls.mean / usual - 1) <= SAME_DRAWS;
+		expect(`window ${n} with the draw calls of the plain windows`, whole, true);
 	}
 	if (problems.length > 0) throw new Error(`the session does not count: ${problems.join('; ')}`);
 	return { drawn, windows, userAgent: result.userAgent };

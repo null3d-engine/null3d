@@ -159,8 +159,9 @@ S24) for Chrome. The evidence is `results/mip-blend-2-*`.
 | Vegetation-wind, Mac against Pixel 9, both rewritten | 0.058% | 0.294 | 6 |
 
 **Creek: the short blend is the main cause.** The share falls to less than a fiftieth. The whole picture is then
-inside the old limits. The 19 tiles that are left all lie where the mist meets the foot of the cliffs. No
-tile on a tree is left. Dark dots in that mist are a second fault, which has its own study. This
+inside the old limits. Of the 19 tiles that are left, 15 lie low in the picture, where the mist meets the foot
+of the cliffs, and 4 lie at the left waterfall (96-128, 256-352). No tile on a tree is left. Dark dots in the
+mist are a second fault, which has its own study. This
 computer's rewritten picture is also refused, for 3 tiles, so the rewrite itself adds a little.
 
 **Vegetation-wind: not clear.** The statement gave a wrong old share. Its 0.084% is the Galaxy S24
@@ -171,6 +172,12 @@ The wrong figure would have said that it is. That frame was never refused for it
 the old limit of 0.1%. It was refused for 28 tiles, and 27 of them pass when both phones blend in the
 shader. The rule did not look at tiles, so it cannot settle this frame. The last tile is at 448,224, the
 worst one of the old run as well.
+
+Part of that gain can come from the Pixel 9. At an anisotropy above 1 it blends only from 0.26 to 0.75 of the
+way, this scene uses anisotropy 8, and the rewrite makes both phones blend evenly. With the Pixel 9 as it is
+and only the Galaxy S24 rewritten, 112 tiles fail. On a Mac with an Apple GPU the short blend brings the
+picture no nearer to the Galaxy S24's, as a section below shows. So the tiles and the share disagree, and the
+two tests disagree too.
 
 ## The cost of the shader's blend, stated before the counted runs
 
@@ -246,6 +253,23 @@ which costs this GPU more than the read that it saves. No test has shown that re
 lowest cost. All of this is at Low, with the display's limit in place, on one model of phone. The frame
 rate did not change with any form. The figures of every window are in
 `creek-frame/results/mip-blend-cost-galaxys24-pairs.json`.
+
+### Whether the rewritten shaders draw the whole scene, stated before the check
+
+The reviewer asked for this check before the counted runs, and the builder read the request after them. The
+nine sessions show that all 33 second pipelines were built, because a failed one stops the test. They also
+show that the engine skipped no draw. They do not show that the GPU reported no error. The app's graphics layer drops
+an error that nobody listens for, and the engine does not listen. The message of commit `55a549ed9` says that
+the control had no validation error. That had no proof.
+
+The tool now listens for GPU errors and records the draw calls of each window. At the end it asks for a buffer
+that is not allowed, to show that the listener works. Each form runs once more on the Galaxy S24 with the
+same shaders and windows. The app file's SHA-256 is `5eaf0eba…53706be4c9`.
+
+A session passes when the listener hears the planned error and no other, and when every window of the form has
+the draw calls of the plain windows: inside their smallest and largest count, with a mean within 1% of theirs.
+A form that fails loses its three counted sessions. The cost that a check session prints is reported, and it
+does not change the results above.
 
 ### Earlier statements and runs, which give no result
 
