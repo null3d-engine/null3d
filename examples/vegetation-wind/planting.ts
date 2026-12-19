@@ -5,6 +5,7 @@
 // trees on the hills gives the view its depth; it stands past the sway distance, so its shadows
 // stay cached.
 import { type InstanceBatch, type Material, math, type SketchContext } from '@null3d/engine';
+import { addressFlight } from '../lib/cinematic';
 import { ringLandArrays } from '../lib/land';
 import { meshOf, smooth, TURN } from '../lib/trees';
 import { type Crown, crownArrays } from './crowns';
@@ -17,6 +18,29 @@ export function land(x: number, z: number) {
 	const hills = 22 + 14 * Math.sin(a * 3 + 0.5) + 7 * Math.sin(a * 7 + 2) + 5 * Math.sin(x * 0.02);
 	return roll + smooth(110, 520, Math.hypot(x, z)) * hills;
 }
+
+/**
+ * What the page address sets: the camera's flight with `?route=`, the hour of the day that lights
+ * the scene with `?hour=`, the brightness as a share of the hour's own with `?exposure=`, and grass
+ * thick enough to hide the ground with `?grass=thick`.
+ */
+export function addressOptions(params: URLSearchParams) {
+	const thick = params.get('grass') === 'thick';
+	return {
+		flight: addressFlight(params),
+		hour: Number(params.get('hour')) || 15.2,
+		exposure: Number(params.get('exposure')) || 1.3,
+		tufts: {
+			area: GRASS_AREA,
+			...(thick
+				? { count: Number(params.get('n')) || 700_000, blades: Number(params.get('b')) || 28 }
+				: { count: 90_000, blades: 14 }),
+		},
+	};
+}
+
+/** The square that the meadow's grass fills, in meters. */
+const GRASS_AREA = { x: 0, z: -4, size: 96 } as const;
 
 /**
  * The land out to `far` meters, with texture coordinates every 4 m. Its colors run from the
@@ -36,7 +60,17 @@ export function landArrays(far: number) {
 			const patch = 0.85 + 0.15 * Math.sin(x * 0.21) * Math.sin(z * 0.17);
 			const mix = (meadow: number, straw: number, under: number) =>
 				((meadow * (1 - dry) + straw * dry) * (1 - wood) + under * wood) * patch;
-			return [mix(0.15, 0.3, 0.035), mix(0.24, 0.27, 0.055), mix(0.06, 0.1, 0.022)];
+			const land = [mix(0.15, 0.3, 0.035), mix(0.24, 0.27, 0.055), mix(0.06, 0.1, 0.022)] as const;
+			// Under the grass the ground takes the shade of the blades' roots, so no bare earth shows
+			// between the tufts. It fades into the open land at the grass's edge.
+			const { x: gx, z: gz, size } = GRASS_AREA;
+			const edge = size / 2 - Math.max(Math.abs(x - gx), Math.abs(z - gz));
+			const grown = smooth(0, 8, edge);
+			return [
+				land[0] + (0.01 * patch - land[0]) * grown,
+				land[1] + (0.06 * patch - land[1]) * grown,
+				land[2] + (0.008 * patch - land[2]) * grown,
+			];
 		},
 	});
 }

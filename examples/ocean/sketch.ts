@@ -3,16 +3,21 @@
 // transform adds and the sky's mirror in the slopes all move through the picture.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
+import { addressFlight } from '../lib/cinematic';
 import { interact } from '../lib/interact';
 
 // A cost page spells one change at a time on the sketch's address: ?still holds the camera at one
 // point of its circle, so a pair of pages can price what a moving view draws.
 const params = new URL(import.meta.url).searchParams;
 const STILL = params.has('still');
+/** The camera's flight, when the page address gives one with `?route=`. */
+const flight = addressFlight(params);
+/** The hour of the day that lights the sea. `?hour=` sets another one, such as a low evening sun. */
+const HOUR = Number(params.get('hour')) || 15.4;
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, post, time } = ctx;
-	const day = timeOfDay(15.4, { heading: -2 });
+	const day = timeOfDay(HOUR, { heading: -2 });
 	scene.setBackground({ sky: day.sky }, { intensity: day.skyIntensity });
 	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity });
 	scene.setFog({ color: day.fog.color, density: 0.0012, sunGlow: day.fog.sunGlow });
@@ -31,7 +36,8 @@ export default defineSketch(async (ctx) => {
 	return {
 		onUpdate(dt) {
 			const angle = STILL ? 1.57 : time.now * 0.06;
-			if (!view.userCamera) {
+			if (flight) flight(time.now, camera);
+			else if (!view.userCamera) {
 				camera.setPosition(
 					Math.cos(angle) * 56,
 					STILL ? 12 : 12 + 4 * Math.sin(time.now * 0.21),

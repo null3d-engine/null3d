@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { quat, vec3 } from '@null3d/engine';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { SHOTS } from '../showcase/island/sketch';
-import { type Cinematic, createCinematic, routeStart } from './cinematic';
+import { type Cinematic, createCinematic, routeShots, routeStart } from './cinematic';
 
 /** How far the camera may move at the switch, and over the frames after it, in meters. */
 const EPSILON = 1e-3;
@@ -201,6 +201,16 @@ test('the address gives the route its start time, and an unreadable time starts 
 	expect(of('')).toBe(0);
 	expect(of('at=-3')).toBe(0);
 	expect(of('at=soon')).toBe(0);
+});
+
+test('the address gives the route its own shots, and an unreadable list keeps the demo’s', () => {
+	const of = (search: string) => routeShots(new URLSearchParams(search), SHOTS);
+	expect(of('route=0,5,9,0,1,0,2;4,5,-6.5,0,1,0,3,1')).toEqual([
+		{ position: [0, 5, 9], target: [0, 1, 0], seconds: 2 },
+		{ position: [4, 5, -6.5], target: [0, 1, 0], seconds: 3, through: true },
+	]);
+	for (const search of ['', 'route=', 'route=1,2,3', 'route=0,5,9,0,1,0,2;4,5,here,0,1,0,3'])
+		expect(of(search)).toBe(SHOTS);
 });
 
 test('the route slider moves the Auto camera to its time, and the route plays on from there', () => {

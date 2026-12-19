@@ -36,7 +36,7 @@
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-still.png" />
       <source type="image/avif" srcset="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-720.avif" />
-      <img src="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-960.webp" alt="A looping video of null3D demos. In a speed test on one laptop, three.js draws 14 fps and null3D 120 fps. The same scene then runs on a laptop, a tablet and a phone. The video ends on an island at sunset under the null3D logo." width="880" />
+      <img src="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-960.webp" alt="A looping video of null3D demos. The camera flies over an island, from the open sea to a church, up to a hilltop tower, and down an avenue of cypresses. In a speed test on one laptop, three.js draws 14 fps and null3D 120 fps. The video then shows a misty creek, a wind-blown meadow and a city at night. The same scene runs on a laptop, a tablet and a phone. The video ends on the evening sea under the null3D logo." width="880" />
     </picture>
   </a>
   <br />

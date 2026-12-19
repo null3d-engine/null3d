@@ -195,6 +195,32 @@ export function routeStart(params: URLSearchParams): number {
 }
 
 /**
+ * The shots that a demo's Auto camera plays: the ones that the page address gives, or the demo's
+ * own. `?route=` lists them as `x,y,z,tx,ty,tz,seconds`, joined by semicolons: the camera's place,
+ * the point it looks at and the shot's length. An eighth value of 1 marks a shot that may pass
+ * through a surface, such as a dive into water. A recording tool flies its own path this way. An
+ * empty or unreadable list keeps the demo's own shots.
+ */
+export function routeShots(params: URLSearchParams, own: readonly Shot[]): readonly Shot[] {
+	const shots = (params.get('route') ?? '').split(';').map((text): Shot | undefined => {
+		const values = text.split(',').map(Number);
+		if ((values.length !== 7 && values.length !== 8) || !values.every(Number.isFinite))
+			return undefined;
+		const [x, y, z, tx, ty, tz, seconds, through] = values as [
+			...[number, number, number, number, number, number, number],
+			number?,
+		];
+		return {
+			position: [x, y, z],
+			target: [tx, ty, tz],
+			seconds,
+			...(through === 1 && { through: true }),
+		};
+	});
+	return shots.length > 1 && shots.every((shot) => shot !== undefined) ? shots : own;
+}
+
+/**
  * Writes the route's pose at a phase into `out`: the camera's position, then the point it looks at.
  * The phase wraps around the loop, and a shot that holds keeps its own pose for its whole length.
  * This is the one interpolation of a route, so a test that samples the route checks what the player
@@ -635,6 +661,33 @@ const PINCH_DEADZONE = 1;
 const SAMPLES = 240;
 /** How much the look-at target counts against the camera's position, in the search. */
 const TARGET_WEIGHT = 0.6;
+
+/**
+ * Flies a small demo's camera along the route that the page address gives. The result poses the
+ * camera at a scene time in seconds. It is undefined without a route, and the demo then keeps its
+ * own camera.
+ */
+export function addressFlight(
+	params: URLSearchParams,
+): ((seconds: number, camera: PerspectiveCamera) => void) | undefined {
+	const shots = routeShots(params, []);
+	if (shots.length === 0) return undefined;
+	const route = routeTimeline(shots);
+	const pose = new Float32Array(6);
+	return (seconds, camera) => {
+		routePosition(route, seconds, pose);
+		const [x, y, z, tx, ty, tz] = pose as unknown as [
+			number,
+			number,
+			number,
+			number,
+			number,
+			number,
+		];
+		camera.setPosition(x, y, z);
+		camera.lookAt(tx, ty, tz);
+	};
+}
 
 /**
  * Makes a cinematic camera. The scene gives the shots of its route and the point its lens focuses

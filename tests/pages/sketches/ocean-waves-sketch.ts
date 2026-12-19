@@ -36,6 +36,7 @@ export default defineSketch((ctx) => {
 		gpu: number[][];
 		slopes: number[][];
 		frames: number[];
+		edges: number[][];
 	}[] = [];
 	const finish = (): void => {
 		if (posted || round < 2) return;
@@ -53,6 +54,7 @@ export default defineSketch((ctx) => {
 				stamps: second?.stamps ?? [],
 			},
 			frames: first?.frames ?? [],
+			edges: first?.edges ?? [],
 			tiles: ocean.bands.map((band) => band.tile),
 			grid,
 		});
@@ -101,8 +103,14 @@ export default defineSketch((ctx) => {
 		const reads = ocean.bands.map((_, layer) =>
 			render.readPass(ocean.bandsPass, { x: FROM, y: FROM, width: SIDE, height: SIDE, layer }),
 		);
-		void Promise.all(reads).then((found) => {
-			const first = found;
+		// The texture's first column and the one past its last, which must hold the same sea.
+		const columns = ocean.bands.flatMap((_, layer) =>
+			[0, grid].map((x) =>
+				render.readPass(ocean.bandsPass, { x, y: FROM, width: 1, height: SIDE, layer }),
+			),
+		);
+		void Promise.all([...reads, ...columns]).then((found) => {
+			const first = found.slice(0, reads.length);
 			results.push({
 				time: at,
 				stamps: first.map((result) => result.data[3] as number),
@@ -118,6 +126,7 @@ export default defineSketch((ctx) => {
 					return values;
 				}),
 				frames: first.map((result) => result.frames),
+				edges: found.slice(reads.length).map((result) => [...result.data]),
 			});
 			round++;
 			finish();

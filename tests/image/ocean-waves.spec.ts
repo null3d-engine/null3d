@@ -20,6 +20,8 @@ interface WavesResult {
 	slopes: number[][];
 	cpuSlopes: number[][];
 	frames: number[];
+	/** Each band's texels along the tile's first column, then along the border past its last one. */
+	edges: number[][];
 	later: { time: number; gpu: number[][]; stamps: number[] };
 	tiles: number[];
 	grid: number;
@@ -146,6 +148,11 @@ for (const { tier, query } of TIERS) {
 				`${tier} band ${band}: slopes to ${slopeCpu.toFixed(3)}, the worst differs by ${slopeWorst.toFixed(4)}`,
 			);
 			expect(slopeWorst).toBeLessThan(SLOPE_TOLERANCE);
+			// The surface blends between texels, so two tiles meet without a line only when the
+			// border past the tile's last column repeats its first.
+			const [edge, border] = result.edges.slice(band * 2, band * 2 + 2) as [number[], number[]];
+			expect(edge.some((value) => Math.abs(value) > 0.001)).toBe(true);
+			expect(border).toEqual(edge);
 		}
 	});
 }
