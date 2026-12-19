@@ -1144,9 +1144,9 @@ export const owner = () => state.owner;`;
 
 	it('does so too when it shares a CommonJS module with a part that loads later', async () => {
 		const library = `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
-exports.state = { owner: 'nobody' };`;
-		const later = `import { state } from './library.cjs';
-export const owner = () => state.owner;`;
+const state = { owner: 'nobody' };
+module.exports = { state, owner: () => state.owner };`;
+		const later = "export { owner } from './library.cjs';";
 		const call = "import('./later.js').then(({ owner }) => owner())";
 		const files = {
 			'library.cjs': library,
