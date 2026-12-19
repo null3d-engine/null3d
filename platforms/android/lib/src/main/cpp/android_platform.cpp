@@ -30,6 +30,10 @@ namespace {
 
 constexpr const char* kLogTag = "null3d";
 
+// The longest that the main thread waits for a graphics call on a window that goes away. One call
+// takes a few display frames at most; the system reports an app that blocks for several seconds.
+constexpr std::chrono::milliseconds kWindowChangeLimit{500};
+
 void SetError(std::string* error, const std::string& message) {
 	if (error != nullptr) *error = message;
 }
@@ -120,13 +124,23 @@ void AndroidPlatform::AttachSurface(ANativeWindow* window) {
 		ReleaseSurface();
 		return;
 	}
+	ReplaceWindow(window);
+}
+
+void AndroidPlatform::ReplaceWindow(ANativeWindow* window) {
 	ANativeWindow* previous = nullptr;
 	{
 		std::lock_guard<std::mutex> lock(surface_mutex_);
 		previous = surface_window_;
-		surface_window_ = window;
-		surface_configured_ = false;
-		surface_generation_.fetch_add(1, std::memory_order_release);
+		if (window != previous) {
+			surface_window_ = window;
+			surface_configured_ = false;
+		}
+	}
+	// A window that takes the place of itself keeps its graphics surface: a window takes only one.
+	if (window != previous && !window_gate_.Change(kWindowChangeLimit)) {
+		const std::string message = "a graphics call still used the window when the window changed";
+		Log(message.data(), message.size());
 	}
 	if (previous != nullptr) ANativeWindow_release(previous);
 }
@@ -207,17 +221,7 @@ bool AndroidPlatform::ConfigureSurface(
 	return true;
 }
 
-void AndroidPlatform::ReleaseSurface() {
-	ANativeWindow* released = nullptr;
-	{
-		std::lock_guard<std::mutex> lock(surface_mutex_);
-		surface_configured_ = false;
-		released = surface_window_;
-		surface_window_ = nullptr;
-		surface_generation_.fetch_add(1, std::memory_order_release);
-	}
-	if (released != nullptr) ANativeWindow_release(released);
-}
+void AndroidPlatform::ReleaseSurface() { ReplaceWindow(nullptr); }
 
 bool AndroidPlatform::CurrentSurface(SurfaceConfiguration* config) const {
 	std::lock_guard<std::mutex> lock(surface_mutex_);
@@ -233,7 +237,11 @@ SurfaceHandle AndroidPlatform::NativeSurfaceHandle() const {
 }
 
 uint64_t AndroidPlatform::SurfaceGeneration() const {
-	return surface_generation_.load(std::memory_order_acquire);
+	return window_gate_.generation();
+}
+
+WindowGate::Entry AndroidPlatform::EnterWindow(uint64_t generation) {
+	return window_gate_.Enter(generation);
 }
 
 WGPUSurface AndroidPlatform::CreateDawnSurface(WGPUInstance instance) {
@@ -1322,7 +1330,6 @@ bool AndroidPlatform::DecodeAudio(
 void AndroidPlatform::Pause() {
 	if (paused_.exchange(true, std::memory_order_acq_rel)) return;
 	lifecycle_hidden_.store(true, std::memory_order_release);
-	ReleaseSurface();
 	{
 		std::lock_guard<std::mutex> lock(frame_mutex_);
 		frame_requested_ = false;

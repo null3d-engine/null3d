@@ -137,6 +137,7 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
     public void surfaceDestroyed(SurfaceHolder holder) {
         surface = null;
         hide();
+        if (host != null) host.releaseSurface();
     }
 
     @Override

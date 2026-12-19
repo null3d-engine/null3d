@@ -743,10 +743,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "if (__null3dHost.lifecycle.hidden() !== false) throw new Error('host resume did not show');",
                     "smoke-resume-shown.js");
             check(error == null, "the host resume shown check failed: " + error);
-            check(!host.configureSurface(width, height, false),
-                    "configure succeeded after resume before attaching a surface");
-            check(host.attachSurface(surface), "reattachSurface failed");
+            check(host.configureSurface(width, height, false),
+                    "the window did not stay attached through a pause");
+            check(host.attachSurface(surface), "attaching the same window again failed");
             check(host.configureSurface(width, height, false), "reconfigure after resume failed");
+            // The finish script draws to the window again, so its first surface must be gone by then.
+            host.releaseSurface();
+            check(!host.configureSurface(width, height, false),
+                    "configure succeeded after the window was released");
+            check(host.attachSurface(surface), "attaching the released window again failed");
+            check(host.configureSurface(width, height, false),
+                    "reconfigure after the release failed");
 
             error = host.runPlatformSelfCheck();
             check(error == null, "the platform self check after resume failed: " + error);
