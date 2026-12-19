@@ -424,6 +424,9 @@ async function runSoundHookTests(host, waitFor) {
 	expectThrow(() => audio.copy(new Float64Array(layout.length)), Error, 'Float32Array');
 	check(step() === true, 'the mixer refused the first copy of the table');
 	globalThis.__soundStep = step;
+	globalThis.__soundLevel = (level) => {
+		table[layout.levels] = level;
+	};
 
 	await expectRejects(audio.decode(new Uint8Array([1, 2, 3, 4]).buffer), 'no audio decoder');
 	const file = squareWav(24000, 12000, 240);

@@ -1436,6 +1436,15 @@ Sound has no picture, so it has three checks of its own:
   sound at level zero, which the check must refuse for silence alone. One added underrun, a missing
   second, a stopped output, a silent second and a file that did not load must each fail too.
 
+A sample may be over full scale, 1.0, when it leaves the limiter: the limiter's attack lets the start
+of a loud sound through. Chrome's render of the scene does the same. In both, the same 54 of its
+1,344,000 samples are over full scale, with a peak of 1.215. They come in runs of one or two samples,
+at most 0.04 ms each. What the cut takes away lies at least 35 dB under the sound of the same 20 ms.
+Chrome cuts each sample to ±1.0 before it gives it to the device
+(`Float32SampleTypeTraits` in `media/base/audio_sample_types.h`), and `AppSound` does the same. So a
+phone gets the samples that Chrome would give it, and no phone has to limit them in its own way. The
+peak in a phone's readings is the one before the cut.
+
 To build that app, write the sound files, build the sketch and stage it, and then build the live app:
 
 ```sh

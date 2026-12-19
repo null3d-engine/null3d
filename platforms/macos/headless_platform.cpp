@@ -694,6 +694,9 @@ bool HeadlessPlatform::StartAudio(
 		auto next = std::chrono::steady_clock::now();
 		while (!audio_stops_.load(std::memory_order_acquire) &&
 			   !audio_lost_.load(std::memory_order_acquire) && callback(samples.data(), frames)) {
+			float peak = audio_peak_.load(std::memory_order_relaxed);
+			for (const float sample : samples) peak = std::max(peak, std::abs(sample));
+			audio_peak_.store(peak, std::memory_order_release);
 			next += kPeriod;
 			std::this_thread::sleep_until(next);
 		}

@@ -107,6 +107,8 @@ public:
 	AudioOutputState AudioState() override;
 	// Test helper: ends the output as an unplugged device does.
 	void LoseAudio() { audio_lost_.store(true, std::memory_order_release); }
+	// Test helper: the largest sample that an output took, over the platform's life.
+	float AudioPeak() const { return audio_peak_.load(std::memory_order_acquire); }
 	// Test helper: the outputs that started, over the platform's life.
 	uint32_t AudioStarts() const { return audio_starts_.load(std::memory_order_acquire); }
 
@@ -208,6 +210,7 @@ private:
 	std::atomic<bool> audio_stops_{false};
 	std::atomic<bool> audio_lost_{false};
 	std::atomic<uint32_t> audio_starts_{0};
+	std::atomic<float> audio_peak_{0};
 
 	mutable std::mutex view_mutex_;
 	ViewInfo view_info_;

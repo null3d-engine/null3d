@@ -1462,6 +1462,15 @@ int main(int argc, char** argv) {
 			return 1;
 		host.sound().SetMuted(false);
 		if (!play_until("an app stayed muted", "stats.peak > 0.3")) return 1;
+		// The limiter lets the start of a sudden loud sound through, over full scale.
+		if (!play_until("a loud sound stays under full scale", "__soundLevel(8), stats.peak > 1"))
+			return 1;
+		for (int i = 0; i < 100 && platform.AudioPeak() < 1.0f; i++)
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		if (platform.AudioPeak() != 1.0f) {
+			std::fprintf(stderr, "the output took a sample of %f\n", platform.AudioPeak());
+			return 1;
+		}
 	}
 	if (host.active_workers() != 0) {
 		std::fprintf(stderr, "host left %zu worker JavaScript threads\n", host.active_workers());
