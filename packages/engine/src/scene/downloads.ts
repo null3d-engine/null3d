@@ -14,9 +14,9 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
-import { createBlob } from '../host/services/blob';
 import { logError } from '../host/services/log';
 import { fetch as hostFetch } from '../host/services/network';
+import { createOwnedBlob } from '../host/services/owned-blob';
 import { setTimeout } from '../host/services/timers';
 import { url as hostUrl } from '../host/services/url';
 import type { HostResponseLike } from '../host/types';
@@ -537,7 +537,7 @@ export class Downloads {
 			this.loadedBytes += chunk.byteLength;
 			this.report(address.href);
 		}
-		return createBlob(chunks) as unknown as Blob;
+		return createOwnedBlob(chunks) as unknown as Blob;
 	}
 
 	/** The bytes, total and address that the handlers last saw, so a repeat reports nothing. */
