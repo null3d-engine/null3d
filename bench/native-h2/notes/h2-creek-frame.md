@@ -1064,6 +1064,36 @@ draw on the GPU of an Apple M3 Max, which offers neither extension behind the ru
 keeps the rule off there with or without the change. The app that ships still gets its normal
 emulator check.
 
+### The PowerVR setting, and its picture
+
+The app also turns on Dawn's `vulkan_relax_max_inter_stage_shader_variables`. [The port
+guide](../../../.dev/native-port.md#the-webgpu-binding) gives the reason. The pinned Dawn source reads
+the setting in one place, behind a test for PowerVR, so the Pixel 9's picture must not change.
+
+The app is commit `51831cee1` with this one change. Its APK has SHA-256
+`a412f340da8ba5949ef97396f486956802c12a6e2e3378b2110ccad87fadaa1e`. One held frame on a Pixel 9,
+session `fa69aa48`, differs in 0 bytes from `results/pixel9-native-creek.png`. That is the accepted
+picture of this scene, from an app without the setting. The log names no GPU error.
+
+The test did not go as it was written, in two ways:
+
+- **The reference was changed after the run.** The written test named `results/pixel9-live-app-low.png`.
+  The new picture differs from that file in 469,558 of 1,555,200 color values, by 62 levels at most. So
+  the test failed as it was written. The file comes from an older app, so it was the wrong one to name.
+- **A build that the test asked for was skipped.** For a picture that differs, the test asked for a
+  second app from the same commit without the change, and a picture from it. That app was not built. The
+  reason: the accepted picture already comes from an app without the setting, and the new picture equals
+  it. But that app is from an earlier commit, `025a479bd`, so no pair of pictures from one commit
+  exists.
+
+The message of commit `8eb079861` says that the named file shows an older Creek scene. That is wrong.
+Both files show the same scene and were judged against the same Chrome picture. The likely cause of the
+difference is the rounding of the scene's color. The run record of the older app holds no measured
+rounding, and the two newer ones hold `toward-zero`. Commit `bea0c53c2` added that measurement between
+them. No build tested this cause alone.
+
+No phone with the PowerVR driver that needs the setting has run the app.
+
 ### The counted Pixel 9 series ends at 8 pairs
 
 By the rule stated with the pause, a change to the app ends the counted series. It ended at 8 of 59
