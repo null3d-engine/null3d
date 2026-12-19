@@ -5,5 +5,11 @@
 		"noUncheckedIndexedAccess": false
 	},
 	"include": ["**/*.ts"],
-	"exclude": ["vite.build.config.ts", "node_modules", "**/*.test.ts"]
+	"exclude": [
+		"vite.build.config.ts",
+		"node_modules",
+		"**/*.test.ts",
+		// A tool that runs in Bun, so it checks with the tests.
+		"showcase/island/write-layout.ts"
+	]
 }

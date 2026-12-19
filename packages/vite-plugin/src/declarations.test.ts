@@ -57,7 +57,7 @@ describe('wgslDeclaration', () => {
 			{ name: 'größe', type: 'u32', offset: 4 },
 		] as const;
 		expect(wgslDeclaration('/project/src/glow.wgsl', material(uniforms))).toBe(`${HEADER}\
-import type { CompiledMaterial } from '@null3d/vite-plugin';
+import type { CompiledMaterial } from '@null3d/vite-plugin/shader-types';
 
 declare const shader: CompiledMaterial<
 	{
@@ -89,7 +89,7 @@ export default shader;
 
 	it('gives a whole shader its own type', () => {
 		expect(wgslDeclaration('glow.wgsl', SHADER)).toBe(`${HEADER}\
-import type { CompiledShader } from '@null3d/vite-plugin';
+import type { CompiledShader } from '@null3d/vite-plugin/shader-types';
 
 declare const shader: CompiledShader;
 export default shader;
@@ -113,7 +113,7 @@ describe('the declarations of effects and tone curves', () => {
 			pieces: { group: {}, fold: {} },
 		};
 		expect(wgslDeclaration('/project/src/glow.wgsl', effect)).toBe(`${HEADER}\
-import type { CompiledEffect } from '@null3d/vite-plugin';
+import type { CompiledEffect } from '@null3d/vite-plugin/shader-types';
 
 declare const shader: CompiledEffect<
 	{
@@ -137,7 +137,7 @@ export default shader;
 			pieces: { group: {}, fold: {} },
 		};
 		expect(wgslDeclaration('glow.wgsl', curve)).toContain(
-			"import type { CompiledToneCurve } from '@null3d/vite-plugin';\n\ndeclare const shader: CompiledToneCurve;",
+			"import type { CompiledToneCurve } from '@null3d/vite-plugin/shader-types';\n\ndeclare const shader: CompiledToneCurve;",
 		);
 	});
 });
