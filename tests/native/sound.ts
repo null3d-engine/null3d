@@ -1,17 +1,27 @@
 // Checks the native sound against the web's, with no audio device. Run from the repository root,
 // after a build of the WebAssembly files:
 //   bun run test:native-sound
+//   bun run test:native-sound --chrome    render the reference in Chrome again
 //
 // The first check sends one scripted scene through the two builds of the sound add-on's Rust code:
 // the WebAssembly module that the worklet runs, and the native library that the mixer calls. Every
 // gain, place, rate and cutoff of every voice must be equal bit for bit, in every frame of every
-// block, and so must every report. The other checks hold the mixer and the WAV decoder to known
+// block, and so must every report. The second check holds the mixer and the WAV decoder to known
 // answers.
+//
+// The third check compares the mixed sound with Chrome's. Chrome renders the scene of sound-scene.ts
+// with the add-on's own page code and worklet, and sound-reference.json keeps the level of each
+// block and channel that it gave, so the check needs no browser. The native render has to fail the
+// same rule with each voice missing in turn, with its channels swapped, and when it comes late.
 
+import { join } from 'node:path';
 import { tableLayout } from '../../packages/sound/src/layout.ts';
 import type { SoundSpec } from '../../packages/sound/src/protocol.ts';
-import { nativeSound, type SoundCore, webSoundCore } from './sound-library.ts';
+import { chromeRender } from './sound-chrome.ts';
+import { type NativeSound, nativeSound, type SoundCore, webSoundCore } from './sound-library.ts';
 import { checkMixer } from './sound-mixer.ts';
+import { nativeRender } from './sound-native.ts';
+import { blockLevels, compareLevels, MOST_APART, SCENE_RATE, SILENT_VOICE } from './sound-scene.ts';
 
 const RATE = 48_000;
 const VOICES = 32;
@@ -169,7 +179,61 @@ function compareCores(a: SoundCore, b: SoundCore, nudge = false): Compared {
 	return result;
 }
 
-/** Runs every check and returns how many there were. */
+/** The level of each block and channel in Chrome's render of the scene. */
+interface Reference {
+	readonly chrome: string;
+	readonly levels: readonly number[];
+}
+const REFERENCE = join(import.meta.dir, 'sound-reference.json');
+
+/** How late the control's sound comes, in seconds. */
+const LATE_BY = 0.1;
+
+/** Renders the scene in Chrome and keeps its levels as the reference. */
+async function writeReference(): Promise<void> {
+	const { samples, version } = await chromeRender();
+	const levels = blockLevels(samples).map((level) => Number(level.toFixed(3)));
+	await Bun.write(
+		REFERENCE,
+		`${JSON.stringify({ chrome: version, levels } satisfies Reference)}\n`,
+	);
+}
+
+/** Compares the native mixer's render of the scene with Chrome's, and its controls. */
+async function checkMixedSound({ mixer }: NativeSound): Promise<void> {
+	const reference = (await Bun.file(REFERENCE).json()) as Reference;
+	const { samples, voices } = await nativeRender(mixer);
+	const found = compareLevels(reference.levels, blockLevels(samples));
+	const worst = `${found.worst.toFixed(3)} dB at ${found.worstAt}`;
+	if (found.apart > 0)
+		throw new Error(
+			`${found.apart} of ${found.compared} blocks of the mixed sound are over ${MOST_APART} dB from Chrome's, the worst by ${worst}`,
+		);
+	console.log(
+		`the mixed sound: ${found.compared} blocks of 20 ms, each channel, are within ${MOST_APART} dB of Chrome ${reference.chrome}; the worst is ${worst}, the mean ${found.mean.toFixed(4)} dB`,
+	);
+
+	const late = new Float32Array(samples.length);
+	late.set(
+		samples.subarray(0, samples.length - LATE_BY * SCENE_RATE * 2),
+		LATE_BY * SCENE_RATE * 2,
+	);
+	const controls: [string, Float32Array][] = [
+		['swapped channels', samples.map((_, i) => samples[i ^ 1] as number)],
+		['a sound 100 ms late', late],
+	];
+	for (const voice of voices)
+		if (voice !== SILENT_VOICE)
+			controls.push([`no voice ${voice}`, (await nativeRender(mixer, voice)).samples]);
+	const caught = controls.map(([name, changed]) => {
+		const { apart, worst } = compareLevels(reference.levels, blockLevels(changed));
+		if (apart === 0) throw new Error(`the comparison with Chrome passes with ${name}`);
+		return `${name} ${apart} (${worst.toFixed(1)} dB)`;
+	});
+	console.log(`the blocks over the limit in each control: ${caught.join(', ')}`);
+}
+
+/** Runs every check. */
 export async function checkSound(): Promise<void> {
 	const web = await webSoundCore();
 	const native = await nativeSound();
@@ -191,6 +255,10 @@ export async function checkSound(): Promise<void> {
 
 	const checks = checkMixer(native);
 	console.log(`the native sound mixer: ${checks} checks pass`);
+	await checkMixedSound(native);
 }
 
-if (import.meta.main) await checkSound();
+if (import.meta.main) {
+	if (process.argv.includes('--chrome')) await writeReference();
+	await checkSound();
+}

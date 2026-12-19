@@ -11,6 +11,7 @@ import type { QuatLike, SketchContext, Vec3Like } from '@null3d/engine';
 import { crossOriginIsolated } from '@null3d/engine/host/services/device';
 import { isUrl } from '@null3d/engine/host/services/url';
 import { SOUND_CODES, soundError } from './errors';
+import { offerSounds } from './host/services/link';
 import {
 	CONNECT_MESSAGE,
 	type ConnectData,
@@ -336,7 +337,7 @@ class SoundSystem implements Sound {
 	}
 
 	/** Takes the page's link, and sends it the table and every sound. */
-	private connect(data: ConnectData): void {
+	connect(data: ConnectData): void {
 		if (this.destroyed) return;
 		if (this.link && this.link !== data.port) {
 			// Another page half asked: the one that held the link stops, rather than ask again.
@@ -648,5 +649,6 @@ export function createSound(ctx: SketchContext, options: SoundOptions): Sound {
 		);
 	const system = new SoundSystem(ctx, listener, capacity, volume);
 	live.set(ctx.page, system);
+	offerSounds((data) => system.connect(data));
 	return system;
 }

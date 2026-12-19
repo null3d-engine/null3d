@@ -217,6 +217,17 @@ function checkPlay(mixer: NativeMixer): void {
 	check('a muted mixer goes silent', rms(muted.play(1).slice(-RATE / 2), 0) < 1e-4);
 	mixer.mute(false);
 	check('and sounds again', rms(muted.play(1).slice(-RATE / 2), 0) > 0.2);
+	const hushed = new Sketch(mixer);
+	mixer.mute(true);
+	mixer.add({ ...SOUND });
+	mixer.loop(0, mixer.clip(tone)?.clip ?? 0, 0, 0.1, 0);
+	check(
+		'a mixer that starts muted is silent',
+		hushed.play(1).every((value) => value === 0),
+	);
+	mixer.mute(false);
+	const loud = hushed.play(1);
+	check('and sounds once it is unmuted', rms(loud.slice(-RATE / 2), 0) > 0.2);
 	let stops = 0;
 	for (let i = 0; i < 500; i++) if (!mixer.render(512).runs) stops++;
 	check('a sketch whose frames stop is reported once', stops === 1, stops);

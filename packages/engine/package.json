@@ -76,6 +76,11 @@
 			"types": "./lib/host/services/device.d.ts",
 			"default": "./lib/host/services/device.js"
 		},
+		"./host/services/audio": {
+			"null3d-source": "./src/host/services/audio.ts",
+			"types": "./lib/host/services/audio.d.ts",
+			"default": "./lib/host/services/audio.js"
+		},
 		"./host/services/blob": {
 			"null3d-source": "./src/host/services/blob.ts",
 			"types": "./lib/host/services/blob.d.ts",
