@@ -174,6 +174,73 @@ describe('the HTTPS server', () => {
 	});
 });
 
+describe('the early core script', () => {
+	/** A project whose engine entry, and the module it shares with the early script, name the core. */
+	function earlyProject(): string {
+		const engine = 'node_modules/@null3d/engine';
+		return fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'index.html': '<script type="module" src="/main.js"></script>',
+			'main.js': "import { core } from '@null3d/engine';\nconsole.log(core);\n",
+			[`${engine}/package.json`]: JSON.stringify({
+				name: '@null3d/engine',
+				exports: {
+					'.': './lib/index.js',
+					'./early-core': './src/page/early-core.ts',
+					'./wasm/*': './dist/wasm/*',
+					'./package.json': './package.json',
+				},
+			}),
+			[`${engine}/lib/index.js`]:
+				"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+			[`${engine}/src/page/early-core.ts`]: readFileSync(
+				join(import.meta.dir, '../../engine/src/page/early-core.ts'),
+				'utf8',
+			),
+			[`${engine}/src/shared/dev.ts`]: readFileSync(
+				join(import.meta.dir, '../../engine/src/shared/dev.ts'),
+				'utf8',
+			),
+			[`${engine}/dist/wasm/threaded/null3d.js`]: 'x',
+			[`${engine}/dist/wasm/threaded/null3d_bg.wasm`]: 'x',
+			[`${engine}/dist/wasm/single/null3d.js`]: 'x',
+			[`${engine}/dist/wasm/single/null3d_bg.wasm`]: 'x',
+		});
+	}
+
+	function filesIn(folder: string): string[] {
+		return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+			const path = join(folder, entry.name);
+			return entry.isDirectory() ? filesIn(path) : [path];
+		});
+	}
+
+	it.each(['index.html', 'main.js'] as const)(
+		'writes an early script with no imports for the %s build',
+		async (input) => {
+			const root = earlyProject();
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: {
+					rolldownOptions: {
+						input: join(root, input),
+						preserveEntrySignatures: 'exports-only',
+					},
+				},
+				plugins: [null3d()],
+			});
+			const files = filesIn(join(root, 'dist'));
+			const early = files.find((path) => /early-core-[A-Za-z0-9_-]+\.js$/.test(path));
+			expect(early).toBeDefined();
+			const text = readFileSync(early as string, 'utf8');
+			expect(text).not.toMatch(/(?:^|[;}\n])\s*import\s*(?:[{*'"]|[A-Za-z_$])/);
+			expect(text).not.toMatch(/dev-[A-Za-z0-9_-]+\.js/);
+		},
+	);
+});
+
 describe('earlyCoreTag', () => {
 	const chunk = (fileName: string, code: string, imports: string[] = []) =>
 		({ type: 'chunk', fileName, code, imports }) as unknown as Rollup.OutputChunk;
