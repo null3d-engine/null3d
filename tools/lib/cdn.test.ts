@@ -24,6 +24,7 @@ import {
 	filesNamingConstants,
 	packageEntries,
 	packageImportsMadeRelative,
+	removeNativeOnly,
 	shownSize,
 	splitEntries,
 } from './cdn';
@@ -227,6 +228,48 @@ const PRODUCTION = { __NULL3D_DEV__: false, __NULL3D_URL_SWITCHES__: false } as 
 
 /** The fixture's files that pages import. */
 const ENTRIES = ['lib/index.js', 'lib/stats.js', 'addons/terrain/lib/index.js'];
+
+describe('the code that only the native build runs', () => {
+	const NATIVE = {
+		'lib/services/log.js': 'export const log = 1;\n',
+		'lib/services/log.native.js':
+			"import { hook } from '../host/hook.js';\nimport { vec } from '../math/vec.js';\nconst PROBE = __NULL3D_LABEL_PROBE__;\nexport const log = [hook, vec, PROBE];\n",
+		'lib/host/page.js': "import { log } from '../services/log.native.js';\nexport { log };\n",
+		'lib/host/hook.js': "import { deep } from './deep.js';\nexport const hook = deep;\n",
+		'lib/host/deep.js': 'export const deep = 1;\n',
+	};
+
+	it('leaves out each native variant, what imports it, and what only they name', () => {
+		const out = build(NATIVE);
+		expect(removeNativeOnly(out, ENTRIES)).toEqual([
+			'lib/host/deep.js',
+			'lib/host/hook.js',
+			'lib/host/page.js',
+			'lib/services/log.native.js',
+		]);
+		// The web's code stays, with the module that the web and the native build share.
+		expect(existsSync(join(out, 'lib/services/log.js'))).toBe(true);
+		expect(existsSync(join(out, 'lib/math/vec.js'))).toBe(true);
+		splitEntries(out, PRODUCTION, ENTRIES);
+		expect(filesNamingConstants(out)).toEqual([]);
+	});
+
+	it('keeps a file that pages import, which a native file names too', () => {
+		const out = build({
+			...NATIVE,
+			'lib/host/hook.js': "import '../stats.js';\nexport const hook = 1;\n",
+		});
+		expect(removeNativeOnly(out, ENTRIES)).not.toContain('lib/stats.js');
+		expect(existsSync(join(out, 'lib/stats.js'))).toBe(true);
+	});
+
+	it('refuses a page entry that loads native code', () => {
+		const out = build({ ...NATIVE, 'lib/stats.js': "import './services/log.native.js';\n" });
+		expect(() => removeNativeOnly(out, ENTRIES)).toThrow(
+			/lib\/stats\.js loads code that only the native build runs/,
+		);
+	});
+});
 
 describe('the two entries', () => {
 	it('defines each constant as a bundler would', () => {
