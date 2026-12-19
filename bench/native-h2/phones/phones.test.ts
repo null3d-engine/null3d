@@ -807,6 +807,10 @@ describe('the runs on a phone', () => {
 		expect(broken.closed).toBe('app');
 		expect(broken.fault).toBeUndefined();
 		expect(broken.lines.sound.text).toContain('does not install or start');
+		const launch = await soundOf({ noSession: 'App could not be launched' });
+		expect(launch.closed).toBe('app');
+		const helper = 'Could not install io.appium.uiautomator2.server';
+		expect((await soundOf({ noSession: helper })).closed).toBe('unknown');
 	});
 	test('an app that stops before it names its GPU fails, and is not another phone', async () => {
 		const whole = line('null3d', 'NULL3D_CI_START');
@@ -1055,6 +1059,23 @@ describe('the table', () => {
 		// Three tries in one hour say only that the phone is in use.
 		expect(count(noPhone(3, 20), rowWith()).brandShare).toBeNull();
 		expect(tableOf(table, { [key]: noPhone(3) })).toContain('Never opened by the service');
+	});
+	test('starts that fail again and again stop the row, also when someone sets them aside', () => {
+		const start = (closed: string, change: object) => ({
+			...failed(goodRun('long')),
+			session: null,
+			closed,
+			...change,
+		});
+		const after = (one: object, count: number) =>
+			rowState(rowWith('long', (old) => ({ ...old, earlier: Array(count).fill(one) })));
+		const odd = start('unknown', { fault: 'no session opened: status 502' });
+		const aside = start('app', { setAside: { by: 'an agent', text: 'a wrong file' } });
+		for (const one of [odd, aside]) {
+			expect(after(one, 2)).toBe('pass');
+			expect(after(one, 3)).toBe('too many excused tries');
+		}
+		expect(after(start('upload', { fault: 'refused' }), 9)).toBe('pass');
 	});
 	test('a try is set aside only with a reason, and only when it failed', () => {
 		const row = rowWith('long', failed);

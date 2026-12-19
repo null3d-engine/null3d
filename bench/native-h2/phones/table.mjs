@@ -20,7 +20,10 @@ const ROWS = resolve(import.meta.dirname, 'results');
 const WEB_RESULTS = resolve(import.meta.dirname, '../creek-frame/results');
 const CLASSES = resolve(import.meta.dirname, 'classes.json');
 
-/** The most tries of one run and commit that may be excused, once its session is open. */
+/**
+ * The most tries of one run and commit that may be excused. A try that found no free phone or whose
+ * app file the service refused does not count to them, because it says nothing about the app.
+ */
 const EXCUSED_MOST = 2;
 /** The tries that found no free phone after which the stand-in of a phone takes its place. */
 const CLOSED_TRIES = 3;
@@ -52,7 +55,7 @@ export function excusedIn(row) {
 			.map((one) => ({
 				run: name,
 				commit: one.commit,
-				opened: !one.closed,
+				closed: one.closed,
 				why: one.setAside ? `set aside by ${one.setAside.by}: ${one.setAside.text}` : one.fault,
 				said: one.setAside && Object.values(one.lines).find((line) => !line.passed)?.text,
 			})),
@@ -99,7 +102,7 @@ export function rowState(row) {
 	const tries = runs.flatMap((run) => triesOf(run).filter((one) => one.commit === run.commit));
 	const bad = tries.filter((one) => counts(one) && !passed(one));
 	if (bad.length > 0) return bad.every((one) => one.closed) ? CLOSED_STATES.app : 'fail';
-	const excused = excusedIn(row).filter((one) => one.opened);
+	const excused = excusedIn(row).filter(({ closed }) => !['phone', 'upload'].includes(closed));
 	const tooMany = Object.entries(row.runs).some(
 		([name, { commit }]) =>
 			excused.filter((one) => one.run === name && one.commit === commit).length > EXCUSED_MOST,

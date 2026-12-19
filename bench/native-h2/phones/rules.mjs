@@ -372,7 +372,9 @@ function judgeScene({ log, holds = [], ...given }, phone) {
 
 /** What a service says when an app does not install or start while the session opens. */
 const APP_FAULT =
-	/INSTALL_|\binstall|never started|cannot start the|app (?:launch|crash)|has crashed/i;
+	/INSTALL_|\binstall|never started|cannot start the|app (?:launch|crash)|has crashed|could not be launched/i;
+/** The app that the service itself puts on the phone, whose faults are not ours. */
+const SERVICE_APP = /io\.appium\./i;
 /** What a service says when it has no free phone of the kind. */
 const NO_PHONE =
 	/currently unavailable|device (?:is )?(?:busy|offline|not (?:available|found))|QUEUE_TIMEOUT|could not find (?:a |any )?device/i;
@@ -382,7 +384,7 @@ const NO_PHONE =
  * 'phone' when the service had no free phone, and 'unknown' for every other answer.
  */
 export function closedBy(message) {
-	if (APP_FAULT.test(message)) return 'app';
+	if (APP_FAULT.test(message) && !SERVICE_APP.test(message)) return 'app';
 	return NO_PHONE.test(message) ? 'phone' : 'unknown';
 }
 
