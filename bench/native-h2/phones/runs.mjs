@@ -1,4 +1,4 @@
-// The four app runs that give the evidence for the pass list. Each one opens a screen of the app,
+// The app runs that give the evidence for the pass list. Each one opens a screen of the app,
 // reads the device log until the run ends, and returns what the phone gave. It judges nothing.
 
 import {
@@ -6,13 +6,16 @@ import {
 	CI_PULL_PATHS,
 	ciMarkersFromLog,
 	firstFailure,
+	pullPaths,
 } from '../creek-frame/web/ci-shared.mjs';
 import { sleep as realSleep } from '../runner/lib/util.mjs';
-import { LIMITS } from './rules.mjs';
+import { kindOf, LIMITS } from './rules.mjs';
 
 const PACKAGE = 'dev.null3d.nativehost.live';
 const CREEK = `${PACKAGE}/.CreekActivity`;
 const SOUND = `${PACKAGE}/.SoundActivity`;
+/** The file that holds the app's held game picture. */
+const SCENE_FILE = 'creek-live.png';
 const on = (name) => ['z', name, 'true'];
 
 /** The marks that end a run early, because nothing more can come. */
@@ -20,10 +23,16 @@ const CRASH = /FATAL EXCEPTION|Fatal signal|NULL3D_CREEK_(BOOT_)?FAIL|NULL3D_CRE
 /** The longest wait for each run, in seconds. A slow phone may need minutes to load the scene. */
 const WAIT_SECONDS = {
 	picture: 180,
+	scene: 420,
 	play: 600,
 	sound: 300,
 	long: LIMITS.runSeconds + 600,
 };
+/**
+ * When the long run takes its two pictures of the screen, in milliseconds after its first minute:
+ * between the two parts whose memory is compared, so that a picture can move neither.
+ */
+const SCREENS_AT_MS = [130_000, 300_000];
 /** How often the log is read, in milliseconds. */
 const READ_EVERY_MS = 2000;
 /** The wait between two drags, for a phone that missed the first. */
@@ -63,6 +72,25 @@ async function picture(phone, clock) {
 		(marks) => marks.control && marks.controlOk,
 	);
 	return { log, pictureBytes: bytes, invalidLog };
+}
+
+async function scene(phone, clock) {
+	const saved = (text) => text.includes('NULL3D_CREEK_CAPTURE_PICTURE');
+	const holds = [];
+	for (const hold of LIMITS.scene.holds) {
+		await phone.open(CREEK, [on('capture'), ['i', 'hold_seconds', String(hold)]]);
+		const log = await follow(phone, WAIT_SECONDS.scene, saved, clock);
+		holds.push({
+			log,
+			pictureBytes: saved(log) ? await phone.pull(pullPaths(SCENE_FILE)) : null,
+		});
+		if (!saved(log)) break;
+	}
+	return {
+		log: holds.map(({ log }) => log).join('\n'),
+		pictureBytes: holds[0].pictureBytes,
+		holds,
+	};
 }
 
 async function play(phone, clock) {
@@ -114,28 +142,36 @@ async function long(phone, clock) {
 		['i', 'steady_seconds', String(LIMITS.runSeconds)],
 		['s', 'preset', 'auto'],
 	]);
-	return {
-		log: await follow(
-			phone,
-			WAIT_SECONDS.long,
-			(text) => text.includes('NULL3D_CREEK_STEADY_PROBE_OK'),
-			clock,
-		),
+	const screens = [];
+	let started;
+	const step = async (log) => {
+		if (!log.includes('NULL3D_CREEK_RUN_START')) return;
+		started ??= clock.now();
+		if (clock.now() - started >= SCREENS_AT_MS[screens.length])
+			screens.push(await phone.screenshot());
 	};
+	const log = await follow(
+		phone,
+		WAIT_SECONDS.long,
+		(text) => text.includes('NULL3D_CREEK_STEADY_PROBE_OK'),
+		{ ...clock, step },
+	);
+	return { log, screenBytes: screens };
 }
 
 /** Each run, with the app file that holds its scene. */
 const STEPS = {
 	picture: { app: 'picture', act: picture },
+	scene: { app: 'creek', act: scene },
 	play: { app: 'creek', act: play },
 	sound: { app: 'sound', act: sound },
 	long: { app: 'creek', act: long },
 };
 
 /** The app file that a run needs: `picture`, `creek` or `sound`. */
-export const appOf = (run) => STEPS[run].app;
+export const appOf = (run) => STEPS[kindOf(run)].app;
 
 /** Takes an open phone through one run and returns the evidence. */
 export function takeRun(run, phone, { sleep = realSleep, now = Date.now } = {}) {
-	return STEPS[run].act(phone, { sleep, now });
+	return STEPS[kindOf(run)].act(phone, { sleep, now });
 }

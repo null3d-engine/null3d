@@ -7,22 +7,35 @@
 //   --phone <key>       a phone of classes.json
 //   --apps <file.json>  the app files by scene: { "picture": ..., "creek": ..., "sound": ... }, each
 //                       with its build record beside it; all from one clean commit
-//   --runs <list>       the runs to take, of picture,play,sound,long; default all of them
-//   --reference <file>  the run record of the reference picture; default the Pixel 9's
-//   --limits <file>     the limits of the picture; default those of the two reference GPUs
+//   --runs <list>       the runs to take, of picture,scene,play,sound,long,long-again;
+//                       default all of them
+//   --reference <file>  the run record of the small sketch's reference; default the Pixel 9's
+//   --limits <file>     the limits of that picture; default those of the reference GPUs
+//   --scene-reference, --scene-limits   the same two for the game picture
+//   --browser <file>    the record of the game picture from this phone's own Chrome, which
+//                       pixel9-reference.mjs writes; default results/<key>/chrome-creek.png.json
 //   --logs <folder>     where the whole device logs go; default target/phones
 //   --dry-run           check the files and the service, and open no phone
 //
 // Each run has a session of its own, so a run that fails can be taken again alone. A new result
 // replaces the old one in the row, which keeps the old verdict under `earlier`.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { ciMarkersFromLog, readApk, verifyCaptureFile } from '../creek-frame/web/ci-shared.mjs';
 import { loadPng, repo } from '../creek-frame/web/page.mjs';
 import { listOption, parseOptions } from '../runner/lib/cli.mjs';
+import { parseMarkerFromLog } from '../runner/lib/marker.mjs';
 import { buildStamp, readJson, sha256, writeJson, writeText } from '../runner/lib/util.mjs';
-import { appLines, judgeRun, RUNS } from './rules.mjs';
+import {
+	appLines,
+	failureIn,
+	hasAppLines,
+	judgeRun,
+	lateFailure,
+	RUNS,
+	wrongPhone,
+} from './rules.mjs';
 import { appOf, takeRun } from './runs.mjs';
 import { SERVICES } from './services.mjs';
 
@@ -42,61 +55,119 @@ export function phonesOf(table) {
 	);
 }
 
+/** The lines of a run that gave no evidence: each one fails, and says why. */
+const noLines = (run, phone, text) =>
+	Object.fromEntries(
+		Object.keys(judgeRun(run, { log: '' }, phone)).map((id) => [
+			id,
+			{ passed: false, text, figures: {} },
+		]),
+	);
+
+/** The model that the runs of a row had, or undefined. */
+const modelOf = (runs) => Object.values(runs).find((run) => run.facts?.model)?.facts.model;
+
+/**
+ * Takes an open phone through one run and judges it. Nothing passes when the service broke the run
+ * off, when the phone is another one, or when the whole log names a fault that came later than the
+ * lines that the run waited for.
+ */
+async function judgedRun({ service, session, phone, run, model, evidenceOf, clock }) {
+	let given = { log: '' };
+	let facts;
+	let broke;
+	try {
+		facts = await session.facts();
+		given = await takeRun(run, session, clock);
+	} catch (error) {
+		broke = service.redact(error.message);
+	}
+	const { log: whole, mark } = await service.close(session, phone);
+	let lines;
+	try {
+		lines = judgeRun(run, evidenceOf(run, given), phone);
+	} catch (error) {
+		lines = noLines(run, phone, service.redact(error.message));
+	}
+	const good = Object.values(lines).every((line) => line.passed);
+	const problems = [];
+	if (broke) problems.push(`the run broke off: ${broke}`);
+	const gpu = run === 'picture' ? (ciMarkersFromLog(given.log).gpu?.device ?? null) : undefined;
+	const other = facts ? wrongPhone(phone, facts, { model, gpu }) : [];
+	problems.push(...other);
+	const late = lateFailure(run, whole);
+	const logged = hasAppLines(whole);
+	if (late) problems.push(`the whole log names a fault: ${late}`);
+	else if (!logged) problems.push('the service gave no whole log, so a later crash would not show');
+	if (problems.length > 0)
+		for (const line of Object.values(lines)) {
+			line.passed = false;
+			line.text = [...problems, line.text].filter(Boolean).join('; ');
+		}
+	await mark(Object.values(lines).every((line) => line.passed));
+	// A try counts against the app unless the service gave no run, no log or another phone. A fault
+	// of the app can end a session too, so a log that shows one always counts.
+	const fault =
+		!failureIn(given.log) &&
+		!failureIn(whole) &&
+		(broke !== undefined || other.length > 0 || (!logged && good));
+	return { given, whole, lines, facts, fault };
+}
+
 /**
  * Takes a phone through some runs and returns the row with their results. `evidenceOf` turns what
- * the phone gave into what the rules read, and keeps the files of the run.
+ * the phone gave into what the rules read, and keeps the files of the run. `uploaded` holds the app
+ * files that the service already has. A try whose session never opened is recorded too.
  */
-export async function takePhone({ service, phone, apps, runs, row, evidenceOf, log, clock }) {
-	const uploaded = new Map();
+export async function takePhone({
+	service,
+	phone,
+	apps,
+	runs,
+	row,
+	evidenceOf,
+	log,
+	clock,
+	uploaded = new Map(),
+}) {
 	const next = { ...row, phone, service: service.name, runs: { ...row?.runs } };
 	for (const run of runs) {
 		const app = apps[appOf(run)];
-		if (!uploaded.has(app)) uploaded.set(app, await service.upload(app));
-		const names = { build: `phones-${buildStamp()}`, session: `${phone.key} ${run}` };
 		const startedAt = Date.now();
-		const session = await service.open(uploaded.get(app), phone, names);
-		let given = { log: '' };
-		let fault;
+		const names = { build: `phones-${buildStamp()}`, session: `${phone.key} ${run}` };
+		const { [run]: old, ...others } = next.runs;
+		let session;
+		let result;
 		try {
-			given = await takeRun(run, session, clock);
+			if (!uploaded.has(app)) uploaded.set(app, await service.upload(app));
+			session = await service.open(uploaded.get(app), phone, names);
 		} catch (error) {
-			fault = service.redact(error.message);
+			const text = `no session opened: ${service.redact(error.message)}`;
+			result = { lines: noLines(run, phone, text), fault: true };
 		}
-		const judged = () => judgeRun(run, evidenceOf(run, given), phone);
-		let lines;
-		try {
-			lines = judged();
-		} catch (error) {
-			const text = service.redact(error.message);
-			lines = Object.fromEntries(
-				Object.keys(judgeRun(run, { log: '' }, phone)).map((id) => [
-					id,
-					{ passed: false, text, figures: {} },
-				]),
-			);
+		if (session) {
+			const model = modelOf(others);
+			result = await judgedRun({ service, session, phone, run, model, evidenceOf, clock });
+			evidenceOf.keep?.(run, result.given, result.whole);
 		}
-		// A run that a fault of the service or the phone ended proves nothing, so no line passes.
-		if (fault)
-			for (const line of Object.values(lines)) {
-				line.passed = false;
-				line.text = `the run broke off: ${fault}; ${line.text}`;
-			}
-		const passed = Object.values(lines).every((line) => line.passed);
-		const whole = await service.close(session, phone, passed);
-		evidenceOf.keep?.(run, given, whole);
-		const { earlier = [], ...old } = row?.runs?.[run] ?? {};
+		const { earlier = [], ...last } = old ?? {};
 		next.runs[run] = {
 			at: new Date(startedAt).toISOString(),
 			minutes: Number(((Date.now() - startedAt) / 60_000).toFixed(1)),
-			session: session.id,
+			session: session?.id ?? null,
 			commit: app.record.commit,
 			app: app.record.sha256,
-			lines,
-			...((old.lines || earlier.length > 0) && {
-				earlier: [...earlier, ...(old.lines ? [old] : [])],
-			}),
+			facts: result.facts && {
+				manufacturer: result.facts.manufacturer,
+				model: result.facts.model,
+				platformVersion: result.facts.platformVersion,
+			},
+			...(result.given?.pictureBytes && { pictureSha256: sha256(result.given.pictureBytes) }),
+			...(result.fault && { fault: true }),
+			lines: result.lines,
+			...(last.lines && { earlier: [...earlier, last] }),
 		};
-		for (const [id, line] of Object.entries(lines))
+		for (const [id, line] of Object.entries(result.lines))
 			log(`${line.passed ? 'pass' : 'FAIL'}  ${id}: ${line.text}`);
 	}
 	return next;
@@ -112,9 +183,57 @@ export function readApps(list, folder, coreSha256) {
 	return apps;
 }
 
+/** A reference picture with its limits and the engine core that drew it. */
+function heldPicture(recordPath, limitsPath) {
+	const { native, coreSha256 } = readJson(resolve(recordPath));
+	const path = resolve(repo, native.picture);
+	if (sha256(readFileSync(path)) !== native.pngSha256)
+		throw new Error(`the reference ${path} is not the picture that its record names`);
+	return { reference: loadPng(path), limits: readJson(resolve(limitsPath)), coreSha256 };
+}
+
+/**
+ * The record of a phone's own browser with its picture, or undefined when there is none. The picture
+ * must come from the engine core of the apps. A browser without the GPU path has a record and no picture.
+ */
+export function browserRecord(path, coreSha256) {
+	if (!existsSync(path)) return undefined;
+	const record = readJson(path);
+	if (record.webgpu === false) return record;
+	if (record.coreSha256 !== coreSha256)
+		throw new Error(`${path} comes from another build of the engine core`);
+	if (!record.variation?.passed || !record.classCheck?.passed)
+		throw new Error(`${path} says that its own checks failed`);
+	return { ...record, picture: loadPng(path.replace(/\.json$/, '')) };
+}
+
+/** Keeps a second runner off a phone's row, and returns what gives the row free again. */
+export function lockPhone(path) {
+	mkdirSync(dirname(path), { recursive: true });
+	try {
+		writeFileSync(path, String(process.pid), { flag: 'wx' });
+	} catch (error) {
+		if (error.code !== 'EEXIST') throw error;
+		throw new Error(
+			`process ${readFileSync(path, 'utf8')} already takes this phone; delete ${path} if it has ended`,
+		);
+	}
+	return () => rmSync(path, { force: true });
+}
+
 async function main() {
 	const { options } = parseOptions(process.argv.slice(2), {
-		values: ['--phone', '--apps', '--runs', '--reference', '--limits', '--logs'],
+		values: [
+			'--phone',
+			'--apps',
+			'--runs',
+			'--reference',
+			'--limits',
+			'--scene-reference',
+			'--scene-limits',
+			'--browser',
+			'--logs',
+		],
 		flags: ['--dry-run'],
 	});
 	const phones = phonesOf(readJson(resolve(HERE, 'classes.json')));
@@ -127,18 +246,24 @@ async function main() {
 	const unknown = runs.filter((run) => !RUNS.includes(run));
 	if (unknown.length > 0) throw new Error(`no such run: ${unknown.join(', ')}`);
 
-	const referenceRun = readJson(
-		resolve(options.reference ?? resolve(WEB_RESULTS, 'pixel9-ci-run.json')),
-	);
-	const referencePath = resolve(repo, referenceRun.native.picture);
-	if (sha256(readFileSync(referencePath)) !== referenceRun.native.pngSha256)
-		throw new Error('the reference picture is not the one that its record names');
-	const reference = loadPng(referencePath);
-	const limits = readJson(
-		resolve(options.limits ?? resolve(WEB_RESULTS, 'limits-galaxy-s20-ci.json')),
+	const held = {
+		picture: heldPicture(
+			options.reference ?? resolve(WEB_RESULTS, 'pixel9-ci-run.json'),
+			options.limits ?? resolve(WEB_RESULTS, 'limits-galaxy-s20-ci.json'),
+		),
+		scene: heldPicture(
+			options.sceneReference ?? resolve(WEB_RESULTS, 'pixel9-native-creek-run.json'),
+			options.sceneLimits ?? resolve(WEB_RESULTS, 'limits-release-creek.json'),
+		),
+	};
+	if (held.picture.coreSha256 !== held.scene.coreSha256)
+		throw new Error('the two reference pictures come from two builds of the engine core');
+	held.scene.browser = browserRecord(
+		resolve(options.browser ?? resolve(ROWS, phone.key, 'chrome-creek.png.json')),
+		held.scene.coreSha256,
 	);
 	const list = resolve(options.apps);
-	const apps = readApps(readJson(list), dirname(list), referenceRun.coreSha256);
+	const apps = readApps(readJson(list), dirname(list), held.picture.coreSha256);
 	const service = SERVICES[phone.service]();
 	const log = (line) => console.log(service.redact(String(line)));
 	await service.check(phone);
@@ -149,11 +274,32 @@ async function main() {
 	const logs = resolve(options.logs ?? resolve(repo, 'target/phones'), phone.key);
 	mkdirSync(folder, { recursive: true });
 	const evidenceOf = (run, given) => {
-		if (run !== 'picture' || !given.pictureBytes) return given;
-		const path = resolve(folder, 'picture.png');
+		if (given.screenBytes)
+			return { ...given, screens: given.screenBytes.map((bytes, i) => screen(run, bytes, i)) };
+		if (given.holds)
+			return { ...given, ...held[run], holds: given.holds.map((hold, i) => heldFrame(hold, i)) };
+		if (!given.pictureBytes) return given;
+		const path = resolve(folder, `${run}.png`);
 		writeFileSync(path, given.pictureBytes);
 		verifyCaptureFile(path, ciMarkersFromLog(given.log).capture);
-		return { ...given, picture: loadPng(path), reference, limits };
+		return { ...given, picture: loadPng(path), ...held[run] };
+	};
+	/** A held game picture. The row keeps the first one, and the logs folder keeps the others. */
+	const heldFrame = ({ log: text, pictureBytes }, i) => {
+		if (!pictureBytes) return { log: text };
+		const path = i === 0 ? resolve(folder, 'scene.png') : resolve(logs, `scene-${i + 1}.png`);
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, pictureBytes);
+		const named = parseMarkerFromLog(text, 'NULL3D_CREEK_CAPTURE_PICTURE')?.pngSha256;
+		if (named !== sha256(pictureBytes))
+			throw new Error('the copied game picture is not the one that the app wrote');
+		return { log: text, picture: loadPng(path) };
+	};
+	const screen = (run, bytes, i) => {
+		const path = resolve(logs, `${run}-screen-${i + 1}.png`);
+		mkdirSync(logs, { recursive: true });
+		writeFileSync(path, bytes);
+		return loadPng(path);
 	};
 	evidenceOf.keep = (run, given, whole) => {
 		const text = [given.log, given.invalidLog].filter(Boolean).join('\n');
@@ -161,11 +307,26 @@ async function main() {
 		writeText(resolve(logs, `${run}-${buildStamp()}.txt`), service.redact(`${text}\n${whole}`));
 	};
 	const rowPath = resolve(ROWS, `${phone.key}.json`);
-	let row = existsSync(rowPath) ? readJson(rowPath) : {};
-	// The row is written after each run, so that a later fault loses no result.
-	for (const run of runs) {
-		row = await takePhone({ service, phone, apps, runs: [run], row, evidenceOf, log });
-		writeJson(rowPath, row);
+	const unlock = lockPhone(resolve(logs, 'lock'));
+	try {
+		let row = existsSync(rowPath) ? readJson(rowPath) : {};
+		const uploaded = new Map();
+		// The row is written after each run, so that a later fault loses no result.
+		for (const run of runs) {
+			row = await takePhone({
+				service,
+				phone,
+				apps,
+				runs: [run],
+				row,
+				evidenceOf,
+				log,
+				uploaded,
+			});
+			writeJson(rowPath, row);
+		}
+	} finally {
+		unlock();
 	}
 	log(`wrote ${relative(repo, rowPath)}`);
 }

@@ -89,7 +89,7 @@
 					'the held frame time differs from the requested hold: ' +
 						JSON.stringify({ requested: hold, held: held.time }),
 				);
-			if (held.tier !== 'webgpu')
+			if (held.tier !== 'webgpu' && held.tier !== 'webgpu-compat')
 				throw new Error('the held frame did not draw on the WebGPU tier: ' + held.tier);
 			if (held.directDraws !== false)
 				throw new Error(

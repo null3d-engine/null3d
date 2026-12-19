@@ -495,7 +495,7 @@
 						JSON.stringify({ requested: hold, held: held.time }),
 				);
 			}
-			if (held.tier !== 'webgpu') {
+			if (held.tier !== 'webgpu' && held.tier !== 'webgpu-compat') {
 				throw new Error('the held frame did not draw on the WebGPU tier: ' + held.tier);
 			}
 			if (held.directDraws !== false) {
@@ -928,6 +928,8 @@
 								frames: first.frames,
 								presentedFps: round(first.presentedFps),
 								refreshHz: first.refreshHz,
+								slowMs: 50,
+								slowFrames: first.slow ? first.slow.length : null,
 								preset: engine.mode.preset,
 							}),
 					);

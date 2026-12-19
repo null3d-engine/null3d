@@ -1,9 +1,10 @@
-// Sets the limits for a phone that has no browser reference, from how far two other GPUs differ.
+// Sets the limits for a phone that has no browser reference, from how far other GPUs differ.
 //
-//   node bench/native-h2/creek-frame/web/limits.mjs --first <a.png> --second <b.png> --out <file>
+//   node bench/native-h2/creek-frame/web/limits.mjs --first <a.png> --second <b.png>[,<c.png>] --out <file>
 //
-// Both pictures show the same record and must first pass against a browser on their own GPU. Each
-// tile's limits are one and a half times that tile's own figures, because a third GPU can lie
+// The first picture is the one that phones are compared with. All pictures show the same record and
+// must first pass against a browser on their own GPU. Each tile's limits are one and a half times
+// the largest figures that any other picture has in that tile, because the phone's GPU can lie
 // further away. The whole picture follows the same rule. No limit goes below that of two pictures
 // from one GPU. Write the file before the phone runs, and keep it.
 
@@ -14,21 +15,32 @@ import { loadPng, option } from './page.mjs';
 
 const ROOM = 1.5;
 
-/** The limits that the differences between two pictures give. */
-export function limitsFrom(first, second) {
-	const { whole, tiles } = measure(first, second);
-	const widen = ({ share, mean }, floor) => ({
-		share: Math.max(share * ROOM, floor.share),
-		mean: Math.max(mean * ROOM, floor.mean),
+/** The limits that the differences between a picture and the same frame of other GPUs give. */
+export function limitsFrom(first, ...others) {
+	const measured = others.map((other) => measure(first, other));
+	const widen = (figures, floor) => ({
+		share: Math.max(...figures.map(({ share }) => share * ROOM), floor.share),
+		mean: Math.max(...figures.map(({ mean }) => mean * ROOM), floor.mean),
 	});
 	return {
-		whole: widen(whole, ONE_GPU),
-		tiles: tiles.map((tile) => widen(tile, TILE_LIMITS)),
+		whole: widen(
+			measured.map(({ whole }) => whole),
+			ONE_GPU,
+		),
+		tiles: measured[0].tiles.map((_, i) =>
+			widen(
+				measured.map(({ tiles }) => tiles[i]),
+				TILE_LIMITS,
+			),
+		),
 	};
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-	const limits = limitsFrom(loadPng(option('--first')), loadPng(option('--second')));
+	const limits = limitsFrom(
+		loadPng(option('--first')),
+		...option('--second').split(',').map(loadPng),
+	);
 	writeJson(resolve(option('--out')), limits);
 	const raised = limits.tiles.filter(
 		({ share, mean }) => share > TILE_LIMITS.share || mean > TILE_LIMITS.mean,

@@ -1,14 +1,14 @@
 # D-482: A native release passes on classes of phone that hold over 90% of the market
 
-Status: the owner decided the rule. The table of classes, the pass list and the runner are written. The
-wide run waits for the Android features. Two services can supply the missing brands; neither is tried,
-and the owner has not approved a cost. One question is open for the owner: what the 90% counts. iOS
-follows Android.
+Status: the owner decided the rule and the services. The table of classes, the pass list and the runner
+are written. The first wide round runs on BrowserStack and TestMu AI when the Android features are
+complete. Google's device labs come after it. The first round alone does not meet the 90%. iOS follows
+Android.
 
 Summary: A release of the native build needs a pass on current devices that stand for over 90% of the
-Android devices in use, Xiaomi and Huawei phones with Android among them. The set counts
-classes of phone, not models. BrowserStack App Automate alone cannot supply it. The same rule then
-holds for iOS.
+Android devices in use, Xiaomi and Huawei phones with Android among them. The set counts classes of
+phone, not models. BrowserStack and TestMu AI reach brands that hold 82.08%. Google's labs add Infinix
+and Tecno, which makes 91.01%. The same rule then holds for iOS.
 
 ## Question
 
@@ -23,29 +23,45 @@ The share must come from a named source. Where no source gives a share, the tabl
 ## What the 90% counts
 
 No public source gives the share of a brand on one Android version, of a GPU family, or of a memory
-size. So no figure here is a share of classes. The set is checked on two separate counts: the brands of
-its phones, and their Android versions. Each must pass 90%.
+size. So no figure here is a share of classes, and none says that so many phones were proved to work.
+The set is checked on two separate counts: the brands of its phones, and their Android versions. Each
+must pass 90%.
 
 | Count | Share of Android devices | Source and age |
 | --- | ---: | --- |
-| Samsung 30.37, Xiaomi 16.03, vivo 10.71, Oppo 9.15, Honor 5.32, realme 4.79, Infinix 4.58, Tecno 4.35, Motorola 2.14, Huawei 2.11, Google 0.78, OnePlus 0.68 | **91.01%** | [AppBrain](https://www.appbrain.com/stats/top-manufacturers), December 2026, over 100 million monthly users. It counts tablets and TV sticks too |
+| First round: Samsung 30.37, Xiaomi 16.03, vivo 10.71, Oppo 9.15, Honor 5.32, realme 4.79, Motorola 2.14, Huawei 2.11, Google 0.78, OnePlus 0.68 | **82.08%** | [AppBrain](https://www.appbrain.com/stats/top-manufacturers), December 2026, over 100 million monthly users |
+| With Google's labs: the same, with Infinix 4.58 and Tecno 4.35 | **91.01%** | The same page |
 | Android 10 5.7, 11 10.5, 12 9.6, 13 11.8, 14 15.3, 15 14.7, 16 25.4, 17 0.9 | **93.9%** | Google's [figures for Android Studio](https://dl.google.com/android/studio/metadata/distributions.json), 1 October 2026 |
 | Vulkan 1.1 or later, which the app needs | 88.77% | Google's [dashboard](https://developer.android.com/about/dashboards), 28 days to 24 November 2025, phones and other handhelds |
+<!-- outside date -->
+
+The 91.01% is the share of all the brands on the list. It holds only under these conditions:
+
+- AppBrain counts devices that run an app with its kit, tablets and TV sticks among them.
+- A brand counts in full, with its old and its cheap models, when the few phones of it pass.
+- Infinix and Tecno each have a second name on that page, "Infinix mobility limited" and "Tecno mobile
+  limited". Without the second names the sum is 89.71%. The page's figures for October 2026 give
+  90.87% with them and 89.65% without.
+<!-- outside date -->
+
+So the margin over 90% is thin, and it depends on how the names are counted. The way of counting was
+set before any run, and a result does not change it.
 <!-- outside date -->
 
 Two readings of the rule give two answers:
 
 - **Android phones that meet the engine's minimum.** The minimum is Android 10, Vulkan 1.1 and a 64-bit
   system. Every Android version of this group has a phone in the set, and the brands hold 91.01% of
-  all Android devices. No source gives the brands' share inside this group. The set needs each of its
-  big brands: without Infinix or Tecno, the brands fall below 90%.
+  all Android devices. No source gives the brands' share inside this group.
 - **All Android devices in use.** Brand and version together hold for at least 84.9% and at most
-  91.01%. In November 2025 at most 88.77% of handhelds had Vulkan 1.1, so no set of phones could reach
-  90% with this app then. No newer Vulkan figure is public.
+  91.01%. With Vulkan added, the least is 73.68% and the most is 88.77%. In November 2025 at most
+  88.77% of handhelds had Vulkan 1.1, so no set of phones could reach 90% with this app then. No newer
+  Vulkan figure is public.
 <!-- outside date -->
 
-The work goes on with the first reading until the owner decides. A game's own page in Play Console,
-"Reach and devices", gives joint shares, but only to its owner.
+The work goes on with the first reading until the owner decides. The goal stays open until Google's
+labs bring Infinix and Tecno. A game's own page in Play Console, "Reach and devices", gives joint
+shares, but only to its owner.
 
 Page views count differently. In StatCounter's
 [share of phone brands](https://gs.statcounter.com/vendor-market-share/mobile) for November 2026,
@@ -61,54 +77,82 @@ StatCounter can count China too low.
 | Vulkan 1.0 or none, 11.23% in November 2025, such as Mali-T8xx phones | Dawn refuses a device below Vulkan 1.1 | An OpenGL ES path in the native host. The web build has a WebGL2 path |
 | 32-bit systems on cheap phones | The app holds 64-bit code only. No source gives their share | A 32-bit build of every native library |
 | Phones with PowerVR BXM-8-256 and an older driver, such as the Moto G54 5G and G73 5G | Dawn needs room for 72 components between two shader stages, and this driver offers 64 | [One setting of Dawn](../native-port.md#the-webgpu-binding), which accepts 14 variables between stages. The host now sets it. No phone with this GPU has run the app, so they count as outside until one does |
-| Huawei's newer phones, with HarmonyOS | They run no Android app | A build for HarmonyOS |
+| Huawei's newer phones, with HarmonyOS 5 or later | They run no Android app. [HarmonyOS 4 and older still do](https://en.wikipedia.org/wiki/HarmonyOS_5) | A build for HarmonyOS |
+
+The Nova 11 SE runs HarmonyOS 4 in some markets, and BrowserStack gives it as Android 12. The runner
+records the version that the phone itself reports.
 
 ## The classes
 
 A class is a GPU family with its driver age and its memory. The phones of a class differ in brand and
-Android version. The frame rate is the target of the class, in frames a second. Each GPU links to its
-source: a driver report of that model, or the phone's data sheet. Infinix and Tecno stand for any model
-that Google's labs offer, so their GPU is the expected one.
+Android version. The frame rate is the target of the class, in frames a second.
+
+Each GPU links to its source: a driver report of that model, or the phone's data sheet. A report proves
+the GPU. It does not prove the age of the driver on the cloud phone. By these reports each phone meets
+the engine's minimum.
+
+Where a model was sold with two GPUs, the table names both, and the run shows which one the phone has.
+A script has opened the Redmi Note 13 Pro on TestMu AI, and it named an Adreno 710. The same model name
+also exists with another GPU, so the runner reads the GPU of each phone.
+
+B is BrowserStack and T is TestMu AI, the two services of the first round. G is Google's labs, later. A
+star marks a phone that the service's page promises and its list for automatic tests does not yet show.
 
 | Class | Target | Memory | Phones |
 | --- | ---: | --- | --- |
-| Cheap Mali: G52 and G57 | 30 | 2 to 6 GB | Galaxy M32 (Android 11, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=20641)); Vivo Y22 (Android 14, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53567)); Vivo Y20g (Android 11, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=27954)); Infinix, such as X6880 (Android 15, [Mali-G57 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53693)); Tecno, such as KN4 (Android 16, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53900)) |
-| Cheap Adreno: 610, 618 and 619 | 30 | 4 to 8 GB | Huawei Nova 11 SE (Android 12, [Adreno 610](https://gadgets.beebom.com/mobile/huawei-nova-11-se)); Moto G71 5G (Android 11, [Adreno 619](https://www.gsmarena.com/motorola_moto_g71_5g-11223.php)); Galaxy Tab A9 Plus (Android 14, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=45634)); Redmi Note 10 Pro (Android 11, [Adreno 618](https://vulkan.gpuinfo.org/displayreport.php?id=46209)); Oppo A96 (Android 13, [Adreno 610](https://vulkan.gpuinfo.org/displayreport.php?id=18754)); Honor X9a 5G (Android 13, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=27178)) |
-| Old cheap PowerVR: GE8320 | 30 | 2 to 4 GB | Redmi 9A (Android 10, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=40698)); Oppo A54 (Android 11, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=36238)); Moto G22 (Android 12, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=19627)) |
-| Cheap PowerVR with narrow stages: BXM-8-256 | 30 | 4 to 12 GB | Moto G54 5G (Android 15, [PowerVR BXM-8-256](https://vulkan.gpuinfo.org/displayreport.php?id=46943)) |
-| Middle: Mali-G68 and G76, Adreno 710 and 810 | 30 | 6 to 12 GB | Redmi Note 8 Pro (Android 11, [Mali-G76 MC4](https://vulkan.gpuinfo.org/displayreport.php?id=21004)); Redmi Note 12 Pro (Android 14, [Mali-G68 MC4](https://vulkan.gpuinfo.org/displayreport.php?id=45207)); Huawei P30 (Android 10, [Mali-G76](https://vulkan.gpuinfo.org/displayreport.php?id=45267)); realme P3 5G (Android 16, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486)) |
-| Fast Mali: G77, G78, G710 and G715 | 60 | 8 to 12 GB | Galaxy S20 (Android 10, [Mali-G77](https://vulkan.gpuinfo.org/displayreport.php?id=17750)); Pixel 6 (Android 12, [Mali-G78](https://vulkan.gpuinfo.org/displayreport.php?id=53386)); Pixel 7 (Android 13, [Mali-G710](https://vulkan.gpuinfo.org/displayreport.php?id=47341)); Pixel 8 (Android 14, [Mali-G715](https://vulkan.gpuinfo.org/displayreport.php?id=47617)); Pixel 9 (Android 16, [Mali-G715](https://vulkan.gpuinfo.org/displayreport.php?id=52097)); Oppo Reno8 (Android 14, [Mali-G77 MC9](https://vulkan.gpuinfo.org/displayreport.php?id=32260)) |
-| Fast Adreno: 730, 740, 750 and 830 | 60 | 8 to 16 GB | Xiaomi 12 Pro (Android 13, [Adreno 730](https://vulkan.gpuinfo.org/displayreport.php?id=54036)); OnePlus 11R (Android 13, [Adreno 730](https://vulkan.gpuinfo.org/displayreport.php?id=43868)); OnePlus 12R (Android 14, [Adreno 740](https://vulkan.gpuinfo.org/displayreport.php?id=37288)); OnePlus 13R (Android 15, [Adreno 750](https://vulkan.gpuinfo.org/displayreport.php?id=49045)); Galaxy S25 (Android 15, [Adreno 830](https://vulkan.gpuinfo.org/displayreport.php?id=49865)) |
-| Samsung Xclipse: 920 and 940 | 60 | 8 GB | Galaxy S22 (Android 12, [Xclipse 920 or Adreno 730](https://vulkan.gpuinfo.org/displayreport.php?id=51847)); Galaxy S24 (Android 16, [Xclipse 940](https://vulkan.gpuinfo.org/displayreport.php?id=49028)) |
-| New PowerVR: Pixel 10 and 11 | 60 | 12 to 16 GB | Pixel 10 (Android 16, [PowerVR DXT-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=51806)); Pixel 11 (Android 17, [PowerVR CXTP-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=53788)) |
+| Cheap Mali: G52 and G57 | 30 | 2 to 6 GB | Samsung Galaxy M32 (Android 11, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=20641), B); Vivo Y22 (Android 14, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53567), T*); Infinix SMART 8 (Android 13, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=30881), G, later); TECNO SPARK 10C (Android 12, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=22150), G, later); Galaxy A06 (Android 15, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=44528), G, later) |
+| Cheap Adreno: 610, 618 and 619 | 30 | 4 to 8 GB | Huawei Nova 11 SE (Android 12, [Adreno 610](https://gadgets.beebom.com/mobile/huawei-nova-11-se), B); Samsung Galaxy Tab A9 Plus (Android 14, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=45634), B); vivo V20 (Android 11, [Adreno 618](https://vulkan.gpuinfo.org/displayreport.php?id=24234), T); Oppo A96 (Android 13, [Adreno 610](https://vulkan.gpuinfo.org/displayreport.php?id=18754), T); HONOR X9a 5G (Android 13, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=27178), T) |
+| Old cheap PowerVR: GE8320 | 30 | 2 to 4 GB | Galaxy Tab A7 Lite (Android 11, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=27941), T); Moto G22 (Android 12, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=19627), T) |
+| Cheap PowerVR with narrow stages: BXM-8-256 | 30 | 4 to 12 GB | Moto G54 5G (Android 15, [PowerVR BXM-8-256](https://vulkan.gpuinfo.org/displayreport.php?id=46943), T) |
+| Middle: Mali-G68 and G76, Adreno 642L, 710 and 810 | 30 | 6 to 8 GB | Huawei P30 (Android 10, [Mali-G76](https://vulkan.gpuinfo.org/displayreport.php?id=45267), T); realme P3 5G (Android 16, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*); OnePlus Nord CE 3 (Android 14, [Adreno 642L](https://vulkan.gpuinfo.org/displayreport.php?id=48878), T); Redmi Note 13 Pro (Android 14, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=49549), T); Galaxy A35 5G (Android 14, [Mali-G68](https://vulkan.gpuinfo.org/displayreport.php?id=41475), G, later); Galaxy A36 5G (Android 16, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=50147), G, later) |
+| Fast Mali: G77, G78 and G715 | 60 | 8 to 12 GB | Samsung Galaxy S20 (Android 10, [Mali-G77](https://vulkan.gpuinfo.org/displayreport.php?id=17750), B); Samsung Galaxy S21 (Android 12, [Mali-G78 or Adreno 660](https://vulkan.gpuinfo.org/displayreport.php?id=39426) and [a second report](https://vulkan.gpuinfo.org/displayreport.php?id=48718), B); Google Pixel 9 (Android 16, [Mali-G715](https://vulkan.gpuinfo.org/displayreport.php?id=52097), B); Oppo Reno8 (Android 14, [Mali-G77 MC9](https://vulkan.gpuinfo.org/displayreport.php?id=32260), T) |
+| Fast Adreno: 740, 750 and 830 | 60 | 8 to 16 GB | Samsung Galaxy S23 (Android 13, [Adreno 740](https://vulkan.gpuinfo.org/displayreport.php?id=53287), B); Samsung Galaxy S24 Ultra (Android 14, [Adreno 750](https://vulkan.gpuinfo.org/displayreport.php?id=53683), B); Samsung Galaxy S25 (Android 15, [Adreno 830](https://vulkan.gpuinfo.org/displayreport.php?id=49865), B) |
+| Samsung Xclipse: 530, 920 and 940 | 60 | 8 GB | Samsung Galaxy S22 (Android 12, [Xclipse 920 or Adreno 730](https://vulkan.gpuinfo.org/displayreport.php?id=14243) and [a second report](https://vulkan.gpuinfo.org/displayreport.php?id=15803), B); Samsung Galaxy S24 (Android 16, [Xclipse 940](https://vulkan.gpuinfo.org/displayreport.php?id=49028), B); Galaxy A55 5G (Android 16, [Xclipse 530](https://vulkan.gpuinfo.org/displayreport.php?id=52796), G, later) |
+| New PowerVR: Pixel 10 and 11 | 60 | 12 to 16 GB | Google Pixel 10 (Android 16, [PowerVR DXT-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=51806), B); Google Pixel 11 (Android 17, [PowerVR CXTP-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=53788), B) |
 
-Of the 34 phones, BrowserStack has 17, TestMu AI 15 and Google's partner labs 2. The brands of
-BrowserStack's phones hold 36.08% of Android devices, and with TestMu AI's 82.08%. Only Google's labs
-have Infinix and Tecno, so the set needs all three services.
+The first round has 25 phones: 13 from BrowserStack and 12 from TestMu AI. Google's labs add 6 later.
+The brands of BrowserStack's phones alone hold 33.26% of Android devices. 
+The round starts with the GPUs on which nobody has run the native build yet. These are PowerVR BXM and
+GE8320, Mali-G76, and Adreno 810, 710, 642L and 618.
+
+These classes stay thin in the first round:
+
+- **Cheap Xiaomi phones.** Xiaomi holds 16.03%, and the set has one phone of it, the Redmi Note 13 Pro.
+  It has an Adreno 710, which is no GPU of the cheapest phones. BrowserStack has no Xiaomi phone. TestMu
+  AI gives its other cheap ones, such as the Redmi 9A and Note 8, for use by hand only. Google has only
+  the Xiaomi 14.
+- **Infinix and Tecno**, which hold 8.93%, have no phone.
+- **GPUs with no phone**: Mali-G57, also on Unisoc phones, Mali-G68 and Xclipse 530.
+- **GPUs of the years between**: Mali-G710, G610 and G615, and Adreno 730 when the Galaxy S22 is the
+  model with Xclipse.
 
 Cheap phones count by their weight. AppBrain's
 [20 most used models](https://www.appbrain.com/stats/top-android-phones) hold 12.5% of devices. Most are
 cheap phones with Mali-G52, Mali-G57 or PowerVR GE8320, such as the Galaxy A12, the Galaxy A16 and the
-Redmi A5. So 19 of the 34 phones have a target of 30 frames a second.
+Redmi A5. So 14 of the 25 phones have a target of 30 frames a second.
 <!-- outside date -->
 
 The old cheap PowerVR phones offer textures of 4,096 pixels at most, so they draw in WebGPU's
-compatibility mode. Two facts about them are open until a phone runs: whether the Redmi 9A has a 64-bit
-system, and whether the picture matches.
+compatibility mode. Whether the picture matches is open until a phone runs.
 
 App Automate's list is the answer of its `devices.json` address for the project's account. No source with a stated method was found for the share of each GPU family.
 
-### Services that have the missing brands
+### Services
 
-Each row comes from the service's own pages. No run has used either service.
+Each row comes from the service's own pages. The native build has not run on TestMu AI or Google's labs yet.
 
-| Service | Phones of the missing brands | Price | How a test reaches the phone |
-| --- | --- | --- | --- |
-| [Android Device Streaming](https://developer.android.com/studio/run/android-device-streaming) with Google's partner device labs | Xiaomi, Oppo, Vivo and Transsion, beside Samsung and OnePlus. The models show only after sign-in. No Huawei | [30 free minutes a month, then 15 cents a minute](https://firebase.google.com/docs/test-lab/usage-quotas-pricing) | ADB, from the command line or an [API](https://docs.cloud.google.com/developer-device-platform/device-streaming). A session lasts up to 3 hours |
-| [TestMu AI](https://www.testmuai.com/list-of-real-devices/), once LambdaTest | Redmi 9A, Note 8 Pro, 10 Pro, 12 Pro and 13 Pro, Xiaomi 12 Pro and Mi 11 Lite; Oppo A54, A96, K10 and Reno8; Vivo Y20g, Y22, V20 and T1; Huawei P30, P30 Pro and P50 Pro; realme, Honor and Motorola | [199 dollars a month, billed yearly](https://www.testmuai.com/pricing/), for one session that runs web pages or apps on real devices. The plan names Oppo and Vivo, but not Xiaomi or Huawei | Appium |
+| Service | Round | What it adds | Price | How a test reaches the phone |
+| --- | --- | --- | --- | --- |
+| BrowserStack App Automate | First | Samsung, Pixel and one Huawei phone | The project's plan | Appium and the device log |
+| [TestMu AI](https://www.testmuai.com/list-of-real-devices/), once LambdaTest | First | Xiaomi, vivo, Oppo, realme, Honor, Motorola, and an older Huawei phone | [A paid plan](https://www.testmuai.com/pricing/) for one session at a time | Appium and the device log |
+| Google's [Developer Device Platform](https://docs.cloud.google.com/developer-device-platform/device-catalog) | Later | Infinix and Tecno, and more cheap Galaxy A and Motorola phones | [15 cents a minute for streaming and 8.3 cents for automatic tests, and 20 cents for both from April 2027](https://cloud.google.com/products/developer-device-platform). 30 streaming minutes a month are free | Streaming gives ADB. An automatic test alone does not |
+<!-- outside date -->
 
-AWS Device Farm shows its list only after sign-in, and costs 17 cents a minute. Firebase Test Lab
-[closes on 2027-09-30](https://firebase.google.com/docs/test-lab/migrate-faq).
+Google's model list is public. It has 241 real phones and tablets, and none from vivo, Honor, Huawei or
+Redmi. The platform replaces Firebase Test Lab, which
+[closes on 2027-09-30](https://firebase.google.com/docs/test-lab/migrate-faq), and it needs a billing
+account. [Android Device Streaming](https://developer.android.com/studio/run/android-device-streaming)
+stays. AWS Device Farm shows its list only after sign-in, and costs 17 cents a minute.
 <!-- outside date -->
 
 ## Look
@@ -130,32 +174,33 @@ and the brand. These decide whether a game runs. The options rejected are three:
 Huawei's newer phones run HarmonyOS without Android apps, so an Android build cannot run there. They
 are outside this rule.
 
-For the missing brands, try Google's partner device labs first. They cost only the minutes used, and
-they give ADB, which the Android scripts already use. TestMu AI is the second choice, for Huawei and
-for cheap models that Google lacks. Three facts are open: which models Google has, whether TestMu AI's
-plan includes Xiaomi and Huawei, and its price for a single month.
+The first wide round uses BrowserStack and TestMu AI, as the owner decided. Google's labs follow as a later
+step, for Infinix, Tecno and more cheap phones. The table of classes marks those phones as later. The
+runner's table names them as not run, and never counts them as passed.
 
-The second service is one phone adapter in the runner, so a change of service changes no rule.
+Each service is one adapter in the runner, so a change of service changes no rule.
 
 ## Cost of one round
 
-One round takes each phone through the pass list once, in about 25 minutes: 10 for the long run, and
-the rest for the other runs, the loads and the installs. That time is an estimate until the trial gives
-a figure. A milestone needs two sessions for a speed figure, which doubles the minutes.
+One round takes each phone through the pass list once. It has two long runs of 10 minutes, because a
+frame rate needs two good sessions. With the other four runs, the loads, the installs and the picture
+from the phone's own Chrome, a phone needs about 50 minutes. That time is an estimate until the trial
+gives a figure.
 
-| Service | Phones | Minutes | Cost of a round |
+| Service | Phones | Minutes | One session at a time |
 | --- | ---: | ---: | --- |
-| BrowserStack App Automate | 17 | 425 | None beyond the plan. One session at a time, about 7 hours |
-| TestMu AI | 15 | 375 | One month of the plan: 199 dollars when billed yearly. The price of a single month is not on the page |
-| Google's partner labs | 2 | 50 | 3 dollars: 30 minutes are free, and 20 cost 15 cents each |
+| BrowserStack | 13 | 650 | About 11 hours |
+| TestMu AI | 12 | 600 | About 10 hours |
+| Google's labs, later | 6 | 300 | About 5 hours, and 40.50 dollars for streaming after the free minutes |
 
-Google's labs name Xiaomi, Oppo and vivo among their makers. If they have like models, those 10 phones
-cost about 38 dollars a round there. TestMu AI then stays for Honor, realme, the Huawei P30 and the two
-Moto phones.
-<!-- outside date -->
+TestMu AI also gives Chrome with WebGPU on its phones. It has the full mode on the Redmi Note 13 Pro,
+and the compatibility mode on the Moto G54 5G. The versions of Chrome differ between phones, so each
+picture's record holds its version.
+
+So one paid month of TestMu AI is enough for a round, and for several repeats.
 
 ## Consequences
 
 [Phones for a release](../native-port.md#phones-for-a-release) holds the pass list and the order of the
-work. Milestone A5 needs the whole set to pass. The wide run starts when the Android features are
-complete, and the iOS work starts after it.
+work. Milestone A5 needs the whole set to pass, Google's phones among them. The wide run starts when the
+Android features are complete, and the iOS work starts after it.

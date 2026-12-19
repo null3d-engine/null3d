@@ -5,7 +5,7 @@
 
 import { problemsOf, readingsOf } from '../../../tests/native/sound-rules.ts';
 import { checkNativeHeld, ciMarkersFromLog, firstFailure } from '../creek-frame/web/ci-shared.mjs';
-import { judge } from '../creek-frame/web/compare.mjs';
+import { compare, isBlank, judge } from '../creek-frame/web/compare.mjs';
 import { parseMarkerFromLog, parseMarkersFromLog } from '../runner/lib/marker.mjs';
 
 const MIB = 1024;
@@ -31,6 +31,17 @@ export const LIMITS = {
 	slowShare: 0.25,
 	/** The slow-frame time that the app counts, in milliseconds. */
 	slowMs: 50,
+	/** The shorter side of the long run's canvas, in pixels: a smaller one is no game picture. */
+	canvasSide: 360,
+	/** The least share of the screen's pixels that must change between two pictures of the long run. */
+	movingShare: 0.01,
+	/** How far a color must move before its pixel counts as changed, of 255. */
+	movingLevels: 4,
+	/**
+	 * The size of the held game pictures, in pixels, and the times in the scene that they show, in
+	 * seconds. The first two show one time, so they must be equal, and the third must differ.
+	 */
+	scene: { width: 960, height: 540, holds: [1, 1, 3] },
 };
 
 /**
@@ -58,6 +69,7 @@ export function playMemoryLimitKb(phoneTotalKb) {
 export const LINES = [
 	{ id: 'start', name: 'Starts', run: 'picture' },
 	{ id: 'picture', name: 'Right picture', run: 'picture' },
+	{ id: 'scene', name: 'Right game picture', run: 'scene' },
 	{ id: 'touch', name: 'Touch', run: 'play' },
 	{ id: 'rotation', name: 'Rotation', run: 'play' },
 	{ id: 'pause', name: 'Pause and resume', run: 'play' },
@@ -67,20 +79,51 @@ export const LINES = [
 	{ id: 'frame-rate', name: 'Frame rate', run: 'long' },
 ];
 
-/** The app runs that give the evidence. */
-export const RUNS = ['picture', 'play', 'sound', 'long'];
+/**
+ * The app runs that give the evidence, each in a session of its own. The long run comes twice,
+ * because a cloud phone can be warm and one speed figure proves little.
+ */
+export const RUNS = ['picture', 'scene', 'play', 'sound', 'long', 'long-again'];
+
+/** The kind of a run: both long runs are judged by the same lines. */
+export const kindOf = (run) => (run === 'long-again' ? 'long' : run);
 
 const PACKAGE = 'dev.null3d.nativehost.live';
-/** The tags of the app, of its crashes and of the system lines that name its death. */
+/** The tags of the app, and those of its crashes. */
+const APP_TAGS = /[\sVDIWEF/](null3d|Null3D\w*)\s*[(:]/;
 const TAGS = /\s[VDIWEF][/ ]\s*(null3d|Null3D\w*|AndroidRuntime|DEBUG|libc)\b/;
-const DEATHS = [
-	'FATAL EXCEPTION',
-	'Fatal signal',
-	`ANR in ${PACKAGE}`,
-	`Process ${PACKAGE} (pid`,
-	`lowmemorykiller: Kill '${PACKAGE}'`,
-	`lowmemorykiller: Reclaim '${PACKAGE}'`,
-];
+
+/** The process that wrote a log line, in the form of Appium's log or of the phone's own log. */
+const pidOf = (line) =>
+	(/^\S+ \S+ [VDIWEF]\/[^(]*\(\s*(\d+)\)/.exec(line) ?? /^\S+ \S+\s+(\d+)\s+\d+\s/.exec(line))?.[1];
+
+const CRASH = /FATAL EXCEPTION|Fatal signal/;
+/** Whether a line of the system says that the app hung, crashed or was killed for its memory. */
+const namesDeath = (line) =>
+	line.includes(`ANR in ${PACKAGE}`) ||
+	line.includes(`>>> ${PACKAGE} <<<`) ||
+	(line.includes('lowmemorykiller') && line.includes(PACKAGE) && /kill|reclaim/i.test(line));
+
+/**
+ * The first line of a log that says that the app crashed, hung or was killed, or undefined. A crash
+ * counts when a process of the app wrote it, so another app's crash does not. The end of a session
+ * stops the app in the normal way, and the line of that stop is no death.
+ */
+export function deathIn(log) {
+	const lines = String(log).split('\n');
+	const own = new Set(lines.filter((line) => APP_TAGS.test(line)).map(pidOf));
+	return lines
+		.find((line) => (CRASH.test(line) && own.has(pidOf(line))) || namesDeath(line))
+		?.trim()
+		.slice(0, 300);
+}
+
+/** Whether a log holds any line that the app wrote. */
+export const hasAppLines = (log) =>
+	String(log)
+		.split('\n')
+		.some((line) => APP_TAGS.test(line));
+
 /** What the app and the engine write when the GPU or a part of the page fails. */
 const FAULTS = [
 	'NULL3D_CREEK_FAIL',
@@ -98,7 +141,7 @@ const FAULTS = [
 export function appLines(log) {
 	return String(log)
 		.split('\n')
-		.filter((line) => TAGS.test(line) || DEATHS.some((death) => line.includes(death)))
+		.filter((line) => TAGS.test(line) || namesDeath(line))
 		.join('\n');
 }
 
@@ -108,6 +151,24 @@ const trouble = (log, marks) =>
 		.find((line) => marks.some((mark) => line.includes(mark)))
 		?.trim()
 		.slice(0, 300);
+
+/** The first line of a log that shows a failure of the app itself, or undefined. */
+export const failureIn = (log) => deathIn(log) ?? trouble(log, FAULTS) ?? firstFailure(log);
+
+/**
+ * The first line of a run's whole log that shows a crash or a fault, however late it came, or
+ * undefined. The small sketch makes one wrong GPU call on purpose, which the GPU must reject.
+ */
+export function lateFailure(run, log) {
+	const meant = run === 'picture' ? ['the GPU rejected a command'] : [];
+	return (
+		deathIn(log) ??
+		trouble(
+			log,
+			FAULTS.filter((mark) => !meant.includes(mark)),
+		)
+	);
+}
 
 const round = (value, digits = 1) => Number(Number(value).toFixed(digits));
 const verdict = (problems, figures, text) => ({
@@ -120,7 +181,7 @@ const missing = (what) => verdict([what], {}, '');
 function judgeStart({ log }, phone) {
 	const markers = ciMarkersFromLog(log);
 	const problems = [];
-	const failure = firstFailure(log) ?? trouble(log, DEATHS);
+	const failure = firstFailure(log) ?? deathIn(log);
 	if (failure) problems.push(`the app failed: ${failure}`);
 	if (!markers.device) problems.push('the app named no phone');
 	else if (String(markers.device.release).split('.')[0] !== phone.osVersion.split('.')[0])
@@ -148,26 +209,88 @@ export function brokenCopies({ width, height, rgb }) {
 	};
 }
 
+/** Judges a picture against its reference, and shows that the limits refuse its broken copies. */
+function pictureProblems({ picture, reference, limits }) {
+	const result = judge(reference, picture, limits);
+	const problems = result.passed ? [] : [result.text];
+	for (const [name, copy] of Object.entries(brokenCopies(picture)))
+		if (judge(reference, copy, limits).passed) problems.push(`the check accepts ${name}`);
+	return { problems, text: result.text };
+}
+
 function judgePicture({ log, picture, reference, limits, invalidLog }, phone) {
 	if (!picture) return missing('no picture came from the phone');
-	const problems = [];
+	const { problems, text } = pictureProblems({ picture, reference, limits });
 	try {
 		checkNativeHeld(ciMarkersFromLog(log).held, phone.tier);
 	} catch (error) {
 		problems.push(error.message);
 	}
-	const result = judge(reference, picture, limits);
-	if (!result.passed) problems.push(result.text);
-	for (const [name, copy] of Object.entries(brokenCopies(picture)))
-		if (judge(reference, copy, limits).passed) problems.push(`the check accepts ${name}`);
 	const control = ciMarkersFromLog(invalidLog ?? '').control;
 	if (!(control?.validationErrors > 0) || control.errorName !== 'GPUValidationError')
 		problems.push('a wrong GPU call gave no GPU error');
 	return verdict(
 		problems,
-		{ result: result.text, invalidCallErrors: control?.validationErrors ?? 0 },
-		result.text,
+		{ result: text, invalidCallErrors: control?.validationErrors ?? 0 },
+		text,
 	);
+}
+
+/** The share of two equal-sized pictures' pixels whose color differs clearly. */
+function movedShare(first, second) {
+	const { worst } = compare(first, second);
+	return worst.reduce((count, by) => count + (by > LIMITS.movingLevels ? 1 : 0), 0) / worst.length;
+}
+
+/** The first Android version on which Chrome can offer WebGPU. */
+const BROWSER_WEBGPU_ANDROID = 12;
+
+/**
+ * What a game picture is compared with. The phone's own browser draws the best reference, under the
+ * limits for one GPU. Where that browser lacks the GPU path of the app, the accepted phone's picture and its limits
+ * take its place, and the text says so. `browser` is the record of the browser on this phone.
+ *
+ * @param {{ reference: any, limits: any, browser?: any }} given
+ * @returns {{ reference?: any, limits?: any, text?: string, problem?: string }}
+ */
+export function sceneReference({ reference, limits, browser }, phone) {
+	const other = (why) => ({ reference, limits, text: `${why}, so compared with another phone` });
+	const android = Number.parseInt(phone.osVersion, 10);
+	if (android < BROWSER_WEBGPU_ANDROID) return other(`Chrome has no WebGPU on Android ${android}`);
+	if (!browser) return { problem: "nobody asked this phone's Chrome for its picture" };
+	if (browser.device !== phone.device || Number.parseInt(browser.osVersion, 10) !== android)
+		return { problem: `the browser picture is of ${browser.device}, Android ${browser.osVersion}` };
+	if (browser.webgpu === false) return other(`this phone's Chrome offered ${browser.offered}`);
+	const { held, picture } = browser;
+	if (!picture || held?.time !== LIMITS.scene.holds[0] || held.tier !== phone.tier)
+		return { problem: 'the browser picture is not the same frame on the same GPU path' };
+	return { reference: picture, text: "compared with this phone's own Chrome" };
+}
+
+function judgeScene({ log, holds = [], ...given }, phone) {
+	const { width, height, holds: times } = LIMITS.scene;
+	const pictures = holds.map((hold) => hold.picture);
+	if (!pictures[0]) return missing('no game picture came from the phone');
+	const { problem, text: against, ...held } = sceneReference(given, phone);
+	const { problems, text } = problem
+		? { problems: [problem], text: '' }
+		: pictureProblems({ picture: pictures[0], ...held });
+	const failure = deathIn(log) ?? trouble(log, FAULTS);
+	if (failure) problems.push(failure);
+	for (const [i, time] of times.entries()) {
+		const frame = parseMarkerFromLog(holds[i]?.log ?? '', 'NULL3D_CREEK_HOLD');
+		const asked = frame?.hold === time && frame.time === time;
+		if (!pictures[i] || !asked || frame.width !== width || frame.height !== height)
+			problems.push(`held picture ${i + 1} is not the frame at ${time} s`);
+		else if (frame.tier !== phone.tier)
+			problems.push(`the frame drew on ${frame.tier}, and this phone's class uses ${phone.tier}`);
+	}
+	const [first, again, later] = pictures;
+	if (again && !Buffer.from(first.rgb).equals(Buffer.from(again.rgb)))
+		problems.push('the same time gave two different pictures');
+	if (later && movedShare(first, later) < LIMITS.movingShare)
+		problems.push('a later time gave the same picture, so the game stands still');
+	return verdict([...new Set(problems)], { result: text, against }, `${text}; ${against}`);
 }
 
 /** The checks that the interaction run logs, by the line of the list that each one belongs to. */
@@ -184,7 +307,7 @@ function judgeInteraction(line, { log }) {
 	const absent = CHECKS[line].filter((name) => !done.has(name));
 	const problems = absent.length > 0 ? [`not passed: ${absent.join(', ')}`] : [];
 	const failure =
-		trouble(log, ['NULL3D_CREEK_INTERACTION_FAIL']) ?? trouble(log, [...FAULTS, ...DEATHS]);
+		trouble(log, ['NULL3D_CREEK_INTERACTION_FAIL']) ?? trouble(log, FAULTS) ?? deathIn(log);
 	if (failure && (absent.length > 0 || !failure.includes('NULL3D_CREEK_INTERACTION_FAIL')))
 		problems.push(failure);
 	return verdict(
@@ -198,7 +321,7 @@ function judgeSound({ log }) {
 	const readings = readingsOf(log);
 	const { silence, rest } = problemsOf(readings, log);
 	const problems = [...rest, ...silence];
-	const death = trouble(log, DEATHS);
+	const death = deathIn(log);
 	if (death) problems.push(death);
 	const underruns = (readings.at(-1)?.underruns ?? 0) - (readings[0]?.underruns ?? 0);
 	return verdict(
@@ -208,11 +331,26 @@ function judgeSound({ log }) {
 	);
 }
 
-function judgeLongRun({ log }) {
+/** What is wrong with the two pictures of the screen that the long run took, some minutes apart. */
+function screenProblems(screens = []) {
+	if (screens.length < 2) return ['the run gave no two pictures of the screen'];
+	if (screens.some(isBlank)) return ['the screen was blank during the run'];
+	const [first, second] = screens;
+	if (first.width !== second.width || first.height !== second.height)
+		return ['the screen changed its size during the run'];
+	const share = movedShare(first, second);
+	return share >= LIMITS.movingShare
+		? []
+		: [
+				`the screen stood still: ${round(share * 100, 2)}% of it changed, and ${LIMITS.movingShare * 100}% are needed`,
+			];
+}
+
+function judgeLongRun({ log, screens }) {
 	const steady = parseMarkerFromLog(log, 'NULL3D_CREEK_STEADY');
 	const memory = parseMarkerFromLog(log, 'NULL3D_CREEK_PROBE_MEMORY');
-	const problems = [];
-	const failure = trouble(log, [...DEATHS, ...FAULTS]);
+	const problems = screenProblems(screens);
+	const failure = deathIn(log) ?? trouble(log, FAULTS);
 	if (failure) problems.push(failure);
 	if (!log.includes('NULL3D_CREEK_STEADY_PROBE_OK') || !steady || !memory)
 		problems.push('the run did not reach its end');
@@ -228,7 +366,7 @@ function judgeLongRun({ log }) {
 	return verdict(
 		problems,
 		{ seconds: round(seconds), gpuLosses: steady?.gpuLosses ?? null },
-		`${round(seconds)} s, no crash and no lost device`,
+		`${round(seconds)} s, no crash, no lost device, and a picture that moves`,
 	);
 }
 
@@ -267,6 +405,7 @@ function judgeMemory({ log }) {
 }
 
 const rate = (part) => part.frames / part.secondsExact;
+const slowShareOf = (part) => part.slowFrames / part.frames;
 
 function judgeFrameRate({ log }, phone) {
 	const first = parseMarkerFromLog(log, 'NULL3D_CREEK_RUN_START');
@@ -275,30 +414,37 @@ function judgeFrameRate({ log }, phone) {
 	const problems = [];
 	const refresh = last.refreshHz ?? first.refreshHz;
 	if (!(refresh > 0)) problems.push('the engine measured no refresh rate');
-	const target = Math.min(phone.targetFps, refresh > 0 ? refresh : phone.targetFps);
+	// The class sets the target. A display that reports a slow refresh rate lowers nothing.
+	const target = phone.targetFps;
 	const least = target * LIMITS.frameRateShare;
 	const preset = last.mode?.preset;
 	if (!preset) problems.push('the engine named no preset');
 	for (const [name, part] of [
 		['first', first],
 		['last', last],
-	])
+	]) {
 		if (!(rate(part) >= least))
 			problems.push(
 				`${round(rate(part))} frames a second in the ${name} minute, and ${round(least)} are needed`,
 			);
-	const slow = last.slowFrames / last.frames;
-	if (last.slowMs !== LIMITS.slowMs || !(slow <= LIMITS.slowShare))
+		if (part.slowMs !== LIMITS.slowMs || !(slowShareOf(part) <= LIMITS.slowShare))
+			problems.push(
+				`${round(slowShareOf(part) * 100)}% of the frames of the ${name} minute took longer than ${LIMITS.slowMs} ms, and at most ${LIMITS.slowShare * 100}% may`,
+			);
+	}
+	const canvas = last.view ? [last.view.canvasWidth, last.view.canvasHeight] : null;
+	if (!canvas || !(Math.min(...canvas) >= LIMITS.canvasSide))
 		problems.push(
-			`${round(slow * 100)}% of the frames took longer than ${LIMITS.slowMs} ms, and at most ${LIMITS.slowShare * 100}% may`,
+			`the canvas is ${canvas?.join(' by ') ?? 'unknown'}, and its shorter side needs ${LIMITS.canvasSide} pixels`,
 		);
 	const figures = {
 		preset: preset ?? null,
-		target: round(target),
+		target,
+		refreshHz: refresh ?? null,
 		first: round(rate(first)),
 		last: round(rate(last)),
-		slowShare: round(slow, 3),
-		canvas: last.view ? [last.view.canvasWidth, last.view.canvasHeight] : null,
+		slowShare: [round(slowShareOf(first), 3), round(slowShareOf(last), 3)],
+		canvas,
 	};
 	return verdict(
 		problems,
@@ -310,6 +456,7 @@ function judgeFrameRate({ log }, phone) {
 const JUDGES = {
 	start: judgeStart,
 	picture: judgePicture,
+	scene: judgeScene,
 	touch: (evidence) => judgeInteraction('touch', evidence),
 	rotation: (evidence) => judgeInteraction('rotation', evidence),
 	pause: (evidence) => judgeInteraction('pause', evidence),
@@ -320,12 +467,50 @@ const JUDGES = {
 };
 
 /**
- * Judges each line that one app run gives evidence for. `evidence` holds the run's device log, and
- * for the picture run also the picture, its reference, its limits and the log of the wrong GPU call.
+ * Judges each line that one app run gives evidence for. `evidence` holds the run's device log. The
+ * runs that draw a held frame add the picture, its reference and its limits, the small sketch adds
+ * the log of the wrong GPU call, the game picture adds each hold's log and picture, and the long run
+ * adds two pictures of the screen.
  */
 export function judgeRun(run, evidence, phone) {
 	const clean = { ...evidence, log: appLines(evidence.log ?? '') };
 	return Object.fromEntries(
-		LINES.filter((line) => line.run === run).map(({ id }) => [id, JUDGES[id](clean, phone)]),
+		LINES.filter((line) => line.run === kindOf(run)).map(({ id }) => [
+			id,
+			JUDGES[id](clean, phone),
+		]),
 	);
+}
+
+/** The GPU model in a name, so that a table's short name matches what a driver writes. */
+const gpuModel = (name) =>
+	/(mali|immortalis)-[gt]\d+|adreno\D*\d+|xclipse\s*\d+|[a-z]{2,4}(-\d+){2,}|ge\d{4}/i
+		.exec(String(name))?.[0]
+		.toLowerCase()
+		.replace(/\(tm\)|\s/g, '');
+
+/**
+ * What shows that this is another phone than the one of the table, or nothing. `facts` is what the
+ * phone says of itself, `model` is the model that earlier runs of the row had, and `gpu` is the name
+ * that the engine read, which only the small sketch logs.
+ */
+export function wrongPhone(phone, facts, { model, gpu } = {}) {
+	const problems = [];
+	const makers = [facts?.manufacturer, facts?.brand].map((name) => String(name).toLowerCase());
+	if (!makers.includes(phone.brand.toLowerCase()))
+		problems.push(`the phone is from ${facts?.manufacturer}, and the table names ${phone.brand}`);
+	const major = (version) => String(version).split('.')[0];
+	if (major(facts?.platformVersion) !== major(phone.osVersion))
+		problems.push(
+			`the phone runs Android ${facts?.platformVersion}, and the table names ${phone.osVersion}`,
+		);
+	if (!facts?.model) problems.push('the phone named no model');
+	else if (model && model !== facts.model)
+		problems.push(`the phone is a ${facts.model}, and earlier runs had a ${model}`);
+	if (gpu !== undefined && !phone.modelOpen) {
+		const known = phone.gpu.split(' or ').map(gpuModel);
+		if (!known.includes(gpuModel(gpu)))
+			problems.push(`the GPU is ${gpu}, and the table names ${phone.gpu}`);
+	}
+	return problems;
 }

@@ -16,11 +16,12 @@ export const CI_ACTIVITY_CLASS = `${CI_PACKAGE}.CiActivity`;
 export const CI_ACTIVITY = `${CI_PACKAGE}/.CiActivity`;
 export const CI_CAPTURE_FILE = 'ci-live.png';
 /** The addresses of the picture on a phone, in the order to try them. */
-export const CI_PULL_PATHS = [
-	`/sdcard/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
-	`/storage/emulated/0/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
-	`@${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
+export const pullPaths = (file) => [
+	`/sdcard/Android/data/${CI_PACKAGE}/files/${file}`,
+	`/storage/emulated/0/Android/data/${CI_PACKAGE}/files/${file}`,
+	`@${CI_PACKAGE}/files/${file}`,
 ];
+export const CI_PULL_PATHS = pullPaths(CI_CAPTURE_FILE);
 
 /**
  * Reads an app file with the build record beside it, `<file>.json`, which names the commit and the

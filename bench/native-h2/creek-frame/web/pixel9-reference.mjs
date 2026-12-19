@@ -22,6 +22,7 @@
 //                      target/native-h2/creek-frame/<demo>, or target/native-h2/creek-frame/low
 //                      for creek
 //   --hold <seconds>   the time that the page holds; default 1
+//   --gpu <path>       the GPU path that the page draws on, webgpu or compat; default webgpu
 //   --os-version <v>   the phone's Android version; default 17.0
 //   --local-id <id>    the BrowserStack Local tunnel identifier, when one names it
 //   --wait <seconds>   how long to wait for the preflight and the held frame; default 900
@@ -62,7 +63,9 @@ const outDefault =
 const record = resolve(optionValue('--record', recordDefault));
 const out = resolve(optionValue('--out', outDefault));
 const hold = Number(optionValue('--hold', '1'));
-const QUERY = `demo=${demo}&ui=off&preset=low&hold=${hold}&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
+const gpu = optionValue('--gpu', 'webgpu');
+if (!['webgpu', 'compat'].includes(gpu)) throw new Error('--gpu takes webgpu or compat');
+const QUERY = `demo=${demo}&ui=off&preset=low&hold=${hold}&gpu=${gpu}&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off`;
 const osVersion = optionValue('--os-version', '17.0');
 const device = optionValue('--device', 'Google Pixel 9');
 const deviceTag =
@@ -451,6 +454,22 @@ try {
 	);
 	preflight = JSON.parse(preflight);
 	log(`preflight: ${JSON.stringify(preflight)}`);
+	const full = preflight.features?.includes('core-features-and-limits') ?? false;
+	const lacks = preflight.adapter ? gpu === 'webgpu' && !full : preflight.secure;
+	if (lacks && !preflight.error) {
+		// The answer is a result of its own: this phone needs another phone's picture.
+		writeJson(`${out}.json`, {
+			demo,
+			webgpu: false,
+			offered: preflight.adapter ? 'only the compatibility mode' : 'no WebGPU',
+			device,
+			osVersion,
+			userAgent: preflight.userAgent ?? null,
+			chromeVersion: chromeVersion(preflight.userAgent),
+			preflight,
+		});
+		throw new Error(`this phone's Chrome cannot draw the page; wrote ${relative(repo, out)}.json`);
+	}
 	const problems = preflightProblems(preflight);
 	if (problems.length > 0)
 		throw new Error(`the phone's Chrome cannot draw the record:\n  ${problems.join('\n  ')}`);

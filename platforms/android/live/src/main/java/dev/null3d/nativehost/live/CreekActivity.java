@@ -28,9 +28,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Runs the built Creek sketch in the native host on the window's surface. The shared native page
  * bootstrap runs as the sketch script loads. The activity forwards surface and lifecycle changes to
  * the host, waits for the first frame and then for the garden and plant loads to settle, and leaves
- * the running engine alive until the activity is destroyed. With the capture extra, it runs the
- * held frame at one second on a 960 x 540 canvas and copies the SurfaceView's queued canvas buffer
- * into a PNG with PixelCopy, without window chrome. With the invalid_call extra it then makes one
+ * the running engine alive until the activity is destroyed. With the capture extra, it holds
+ * the frame at one second, or at the whole second of the hold_seconds extra, on a 960 x 540 canvas
+ * and copies the SurfaceView's queued canvas buffer into a PNG with PixelCopy, without window
+ * chrome. With the invalid_call extra it then makes one
  * invalid WebGPU call and requires a validation error count above zero. With the load_probe extra
  * it records frame intervals and an engine measurement during engine start and scene loading. With
  * the inline_workers extra it sets the test-only native switch that runs helper workers on the main
@@ -69,6 +70,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean surfaceAttached;
     private volatile boolean stopping;
     private boolean captureMode;
+    private int holdSeconds;
     private boolean invalidCallControl;
     private boolean loadProbe;
     private boolean inlineWorkers;
@@ -91,6 +93,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         captureMode = getIntent().getBooleanExtra("capture", false);
+        holdSeconds = getIntent().getIntExtra("hold_seconds", CAPTURE_HOLD_SECONDS);
         invalidCallControl = captureMode && getIntent().getBooleanExtra("invalid_call", false);
         loadProbe = getIntent().getBooleanExtra("load_probe", false);
         inlineWorkers = getIntent().getBooleanExtra("inline_workers", false);
@@ -139,7 +142,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             Log.i(
                     TAG,
                     "NULL3D_CREEK_CAPTURE hold="
-                            + CAPTURE_HOLD_SECONDS
+                            + holdSeconds
                             + " width="
                             + CAPTURE_WIDTH
                             + " height="
@@ -438,7 +441,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             if (captureMode) {
                 setup +=
                         "\nglobalThis.__null3dCapture = { hold: "
-                                + CAPTURE_HOLD_SECONDS
+                                + holdSeconds
                                 + ", width: "
                                 + CAPTURE_WIDTH
                                 + ", height: "

@@ -50,7 +50,7 @@ const withAlpha = ({ width, height, rgb }) => {
 };
 
 /** Whether every pixel of a picture has nearly the same color. */
-function isBlank({ rgb }) {
+export function isBlank({ rgb }) {
 	const SPREAD = 8;
 	return [0, 1, 2].every((channel) => {
 		let low = 255;
