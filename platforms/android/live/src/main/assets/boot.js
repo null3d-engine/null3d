@@ -179,10 +179,7 @@
 				log('info', 'NULL3D_CREEK_MESSAGE ' + String(name) + ' ' + text);
 			},
 			onSketchError: (error) => {
-				log(
-					'warn',
-					'NULL3D_CREEK_SKETCH_ERROR ' + (error && error.stack ? error.stack : String(error)),
-				);
+				log('warn', 'NULL3D_CREEK_SKETCH_ERROR ' + formatValue(error));
 			},
 			onWorkerRetry: (role, script) => {
 				log('warn', 'NULL3D_CREEK_WORKER_RETRY ' + String(role) + ' ' + String(script));

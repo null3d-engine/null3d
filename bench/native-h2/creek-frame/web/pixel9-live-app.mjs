@@ -20,6 +20,7 @@
 
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
+import { creekFailure } from '../../../../tools/lib/creek-log.ts';
 import {
 	fetchDeviceLog,
 	fetchDevices,
@@ -54,12 +55,6 @@ const PULL_PATHS = [
 	`/sdcard/Android/data/${PACKAGE}/files/${CAPTURE_FILE}`,
 	`/storage/emulated/0/Android/data/${PACKAGE}/files/${CAPTURE_FILE}`,
 	`@${PACKAGE}/files/${CAPTURE_FILE}`,
-];
-const FAILURE_MARKERS = [
-	'NULL3D_CREEK_FAIL',
-	'NULL3D_CREEK_BOOT_FAIL',
-	'NULL3D_CREEK_CONTROL_FAIL',
-	'FATAL EXCEPTION',
 ];
 const LIMITS = {
 	threshold: 0.1,
@@ -131,11 +126,10 @@ function isGone(error) {
 	);
 }
 
-function firstFailure(text) {
-	const line = String(text)
-		.split('\n')
-		.find((each) => FAILURE_MARKERS.some((marker) => each.includes(marker)));
-	return line?.trim();
+/** Stops the run when the app logged a failure. */
+function refuseFailure(text) {
+	const failure = creekFailure(text, ['NULL3D_CREEK_CONTROL_FAIL']);
+	if (failure) fail(`the app reported a failure: ${failure}`);
 }
 
 /** The RGBA bytes of an opaque RGB PNG, which is how the live capture hashes its pixels. */
@@ -554,8 +548,7 @@ try {
 			const raw = await client.getLog(sessionId, 'logcat');
 			const chunk = typeof raw === 'string' ? raw : logText(raw);
 			if (chunk) liveText += `${chunk}\n`;
-			const failure = firstFailure(liveText);
-			if (failure) fail(`the app reported a failure: ${failure}`);
+			refuseFailure(liveText);
 			const markers = markersFromLog(liveText);
 			const ready =
 				markers.capture !== undefined &&
@@ -574,14 +567,7 @@ try {
 	const ready =
 		markers.capture !== undefined &&
 		(!invalidCall || (markers.control !== undefined && markers.controlOk));
-	if (!ready) {
-		const failure = firstFailure(liveText);
-		fail(
-			failure
-				? `the app reported a failure: ${failure}`
-				: `the capture did not finish within ${waitSeconds} s`,
-		);
-	}
+	if (!ready) fail(`the capture did not finish within ${waitSeconds} s`);
 	const { held, capture, control, controlOk } = markers;
 	if (!capture) fail('no NULL3D_CREEK_CAPTURE_PICTURE marker found');
 	await sleep(1_000);
@@ -728,11 +714,17 @@ if (sessionId) {
 	}
 }
 if (liveText) writeText(logPath, redact(liveText));
+// The phone's whole log can hold a failure that the live readings missed.
+try {
+	refuseFailure(liveText);
+} catch (error) {
+	captureError ??= error;
+}
 if (details?.hashed_id && outcome) {
 	await markSession(
 		credentials,
 		details.hashed_id,
-		outcome.record.right !== false,
+		captureError === undefined && outcome.record.right !== false,
 		outcome.kind === 'invalid' ? 'invalid GPU call control' : 'live picture captured',
 		{ redact },
 	).catch((error) => log(`the session mark: ${redact(error.message)}`));
