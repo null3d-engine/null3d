@@ -6,17 +6,16 @@
 // The reference is Chrome's picture from the same test and the accepted picture is a live engine
 // capture. Black, swapped, shifted, one-frame-later and missing-draw pictures must all be refused.
 // The later frame comes from the same browser capture at hold 1.0166667. The missing-draw picture
-// comes from replaying the pinned record without one draw on this computer's player: by default
-// the draw of the bloom pass, or the trace line that --smallest-draw-line names. The run record
-// names the accepted picture and reference hashes.
+// comes from replaying the pinned record without one draw on this computer's player, by the rule of
+// missing-draw.mjs. The draw is the smallest that smallest-draw.mjs found, or the trace line that
+// --smallest-draw-line names. The run record names the accepted picture and reference hashes.
 
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { writeJson } from '../../runner/lib/util.mjs';
-import { readRecord, writeChanged } from './broken.mjs';
-import { compare, judge } from './compare.mjs';
+import { judge } from './compare.mjs';
+import { openRecord, RULE, smallestRefused } from './missing-draw.mjs';
 import { loadPng, option, repo } from './page.mjs';
 
 const results = resolve(repo, 'bench/native-h2/creek-frame/results');
@@ -28,11 +27,8 @@ const pinnedRecord = resolve(option('--pinned-record', resolve(target, 'low-pinn
 const invalidCallPath = resolve(
 	option('--invalid-call', resolve(results, 'live-invalid-call.json')),
 );
-const player = resolve(target, 'creek-frame');
 const out = resolve(option('--out', resolve(results, 'live-controls.json')));
 const label = option('--label', 'the live emulator picture');
-const smallestDrawLine = option('--smallest-draw-line');
-const smallestDrawName = option('--smallest-draw-name');
 const reference = loadPng(referencePath);
 const picture = loadPng(picturePath);
 const { width, height, rgb } = reference;
@@ -75,77 +71,54 @@ controls.frameOneStepLater = verdict(
 	judge(reference, loadPng(laterPath)),
 );
 
-// A record without the mesh draw of its bloom pass: the only draw in that pass.
-function bloomDrawAt(folder) {
-	const ops = readRecord(folder).ops;
-	let pass = null;
-	for (const op of ops) {
-		if (op[0] !== 'createRenderPipeline' || op[2].label !== 'bloom') continue;
-		for (const each of ops) if (each[0] === 'setPipeline' && each[2].$ === op[1]) pass = each[1];
-	}
-	return ops.findIndex((op) => op[0] === 'draw' && op[1] === pass);
-}
-const pinnedParts = readRecord(pinnedRecord);
-const bloomDraw =
-	smallestDrawLine === undefined ? bloomDrawAt(pinnedRecord) : Number(smallestDrawLine) - 1;
-if (!Number.isInteger(bloomDraw) || bloomDraw < 0 || bloomDraw >= pinnedParts.ops.length)
-	throw new Error(`no draw at line ${smallestDrawLine ?? bloomDraw + 1} of the pinned record`);
-if (smallestDrawLine !== undefined && !/^draw/.test(pinnedParts.ops[bloomDraw][0]))
-	throw new Error(`line ${smallestDrawLine} of the pinned record is not a draw`);
-const passes = new Map();
-for (const op of pinnedParts.ops) if (op[0] === 'beginRenderPass') passes.set(op[1], passes.size);
-const drawPass = passes.get(pinnedParts.ops[bloomDraw][1]);
-const drawName =
-	smallestDrawName ??
-	(smallestDrawLine === undefined ? 'the bloom draw' : `the draw at line ${bloomDraw + 1}`);
-const bloomFolder = resolve(target, 'live-bloom-draw-removed');
-writeChanged(pinnedRecord, bloomFolder, {
-	ops: pinnedParts.ops.filter((_, i) => i !== bloomDraw),
-});
-const bloomRun = spawnSync(player, [bloomFolder, bloomFolder], { encoding: 'utf8' });
-const bloomText = bloomRun.stdout + bloomRun.stderr;
-const line = (pattern) =>
-	bloomText
-		.split('\n')
-		.find((each) => pattern.test(each))
-		?.slice(0, 200);
-const errors = /^validation errors: (\d+)/m.exec(bloomText);
-const counts = line(/^calls:/);
-const stopped = line(/^FAILED/);
-const rgba = readFileSync(resolve(bloomFolder, 'native.rgba'));
-const bloomPicture = {
-	width,
-	height,
-	rgb: rgba.filter((_, i) => i % 4 !== 3),
-};
-const bloomReference = loadPng(resolve(pinnedRecord, 'web.png'));
-const bloomJudged = judge(bloomReference, bloomPicture);
-const bloomChange = compare(bloomReference, bloomPicture);
+// The player replays the pinned record whole and without one draw. The whole record must agree on
+// the pinned picture itself, so that what is left of the second picture's change is the draw.
+const pinnedPicture = resolve(pinnedRecord, 'web.png');
+const pinnedReference = loadPng(pinnedPicture);
+const pinned = openRecord(pinnedRecord, pinnedReference, 'live-draw-removed');
+const drawsPath = resolve(pinnedRecord, 'draws.json');
+const drawLine = Number(
+	option('--smallest-draw-line') ??
+		smallestRefused(JSON.parse(readFileSync(drawsPath, 'utf8'))).smallest.line,
+);
+const drawOp = pinned.ops[drawLine - 1];
+if (!drawOp?.[0].startsWith('draw'))
+	throw new Error(`line ${drawLine} of the pinned record is not a draw`);
+const drawPass = pinned.ops
+	.filter((op) => op[0] === 'beginRenderPass')
+	.findIndex((op) => op[1] === drawOp[1]);
+const drawName = option('--smallest-draw-name', `the ${drawOp[0]} of pass ${drawPass}`);
+const whole = await pinned.replay();
+const without = await pinned.replay(drawLine);
+const only = (values, wanted) => values.length === 1 && wanted(values[0]);
+const wholeRight =
+	whole.agreed?.changed === 0 &&
+	only(whole.validationErrors, (errors) => errors === 0) &&
+	only(whole.counts, (counts) => counts?.includes('equal') === true);
 controls.smallestDrawRemoved = {
 	name: drawName,
-	line: bloomDraw + 1,
-	call: pinnedParts.ops[bloomDraw][0],
-	pass: drawPass ?? null,
-	changed: bloomChange.worst.reduce((count, value) => count + (value > 0 ? 1 : 0), 0),
-	over16: bloomChange.worst.reduce((count, value) => count + (value > 16 ? 1 : 0), 0),
-	max: bloomChange.max,
+	line: drawLine,
+	call: drawOp[0],
+	pass: drawPass,
 	record: relative(repo, pinnedRecord),
-	reference: relative(repo, resolve(pinnedRecord, 'web.png')),
-	validationErrors: errors ? Number(errors[1]) : null,
-	counts: counts ?? null,
-	stopped: stopped ?? null,
-	picture: bloomJudged,
+	reference: relative(repo, pinnedPicture),
+	rule: RULE,
+	...without,
+	wholeRecord: { right: wholeRight, ...whole },
 	right:
-		counts?.includes('DIFFERENT') === true &&
-		errors !== null &&
-		Number(errors[1]) === 0 &&
-		!bloomJudged.passed,
-	text: stopped ?? counts ?? 'no count line',
+		wholeRight &&
+		without.agreed?.passed === false &&
+		only(without.validationErrors, (errors) => errors === 0) &&
+		only(without.counts, (counts) => counts?.includes('DIFFERENT') === true),
 };
+const told = ({ agreed, seen, replays }) =>
+	agreed
+		? `${seen[0].count} of ${replays} replays agree; changed ${agreed.changed} pixels, ${agreed.clear} past 16 levels, max ${agreed.max}; ${agreed.verdict}`
+		: `no picture has ${RULE.identical} of ${replays} replays`;
+console.log(`${wholeRight ? 'right' : 'WRONG'}  the whole pinned record: ${told(whole)}`);
 console.log(
-	`${drawName} removed: ${controls.smallestDrawRemoved.right ? 'right' : 'WRONG'}  ${controls.smallestDrawRemoved.text}; changed ${controls.smallestDrawRemoved.changed} pixels, ${controls.smallestDrawRemoved.over16} past 16 levels, max ${controls.smallestDrawRemoved.max}; ${bloomJudged.text}`,
+	`${controls.smallestDrawRemoved.right ? 'right' : 'WRONG'}  ${drawName} removed: ${told(without)}`,
 );
-rmSync(bloomFolder, { recursive: true, force: true });
 
 if (!existsSync(invalidCallPath)) {
 	throw new Error(`no invalid GPU call result at ${invalidCallPath}`);

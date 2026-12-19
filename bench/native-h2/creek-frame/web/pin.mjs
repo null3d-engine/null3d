@@ -5,8 +5,9 @@
 // The culling shader appends each visible instance to a list with an atomic counter. The GPU picks
 // the order of the appends, so two runs of one record hold the same instances in another order.
 // Where two surfaces lie at the same depth, the later one shows, and the two pictures differ by a
-// little. The copy, in <folder>-pinned, writes one Chrome run's lists over the shader's lists. Two
-// correct replays of it draw the same picture, so what is left is the work of the driver.
+// little. The copy, in <folder>-pinned, writes one Chrome run's lists over the shader's lists. Most
+// correct replays of it draw the same picture, and what is left is the work of the driver and the
+// GPU. The copy keeps the picture that most Chrome replays agree on, by the rule of missing-draw.mjs.
 //
 // The copy makes a few calls more than the record: a buffer and an upload for each list before the
 // culling pass, and a copy for each list after it. It tells the GPU's choice of order from a fault.
@@ -17,6 +18,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadRecord, replayInChrome, sha256 } from './chrome-replay.mjs';
 import { countCalls } from './counts.mjs';
+import { agree } from './missing-draw.mjs';
 import { needsOf } from './needs.mjs';
 import { option, repo, savePng } from './page.mjs';
 
@@ -82,9 +84,15 @@ const frameStart = presents.length > 1 ? presents.at(-2) + 1 : 0;
 
 const pinnedTrace = `${pinned.map((op) => JSON.stringify(op)).join('\n')}\n`;
 const pinnedBlobs = Buffer.concat(parts);
-const drawn = await replayInChrome({ trace: pinnedTrace, blobs: pinnedBlobs, places });
-if (drawn.errors.length) throw new Error(drawn.errors.join('\n'));
-const picture = drawn.picture;
+let picture;
+const { agreed, seen } = await agree(async () => {
+	const drawn = await replayInChrome({ trace: pinnedTrace, blobs: pinnedBlobs, places });
+	if (drawn.errors.length) throw new Error(drawn.errors.join('\n'));
+	picture = drawn.picture;
+	return picture.bytes;
+});
+if (!agreed) throw new Error(`${seen.length} different pictures, and too few replays agree on one`);
+picture = { ...picture, bytes: agreed };
 mkdirSync(out, { recursive: true });
 writeFileSync(resolve(out, 'trace.jsonl'), pinnedTrace);
 writeFileSync(resolve(out, 'blobs.bin'), pinnedBlobs);
