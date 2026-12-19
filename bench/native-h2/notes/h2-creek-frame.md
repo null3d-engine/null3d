@@ -1081,7 +1081,7 @@ Exact commands for the cloud runs, one at a time after approval:
 
    The rule can hide a fault that comes and goes. Up to 3 of 7 replays can give a wrong picture and
    the control still passes. Those pictures stay in the record, with their verdicts, and a reader
-   must look at them. The rule is only for the replays of the missing-draw control on this Mac. A
+   must look at them. The rule is only for the replays of the missing-draw control on an Apple M3 Max. A
    phone's picture is judged as it was captured, under the same limits, with no second try. A refused
    picture of the native app is never excused by the several pictures of one record.
 7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
@@ -1208,7 +1208,7 @@ The proof is for that fault size and not smaller.
 
 The calls and uploads of a pinned record are fixed, but the picture is not. This was found when a
 controls run recorded 37,415 changed pixels for the draw at line 4649, against 224 in the scan. On
-this Mac (Apple M3 Max, macOS 26.2) the whole record of `low-pinned`, with no draw removed, gives its
+a Mac with an Apple M3 Max and macOS 26.2, the whole record of `low-pinned`, with no draw removed, gives its
 `web.png` in most replays and a slightly different picture in the others:
 
 | Replays of the whole record | Equal to `web.png` | Pixels that change in the others |
@@ -1266,7 +1266,7 @@ These points are not proved:
 - **Why pass 193 varies.** Most odd pictures start there, and it has 267,292 triangles, far below that
   size. The cause is unknown.
 - **Where the fault lies.** Chrome gave one of the odd pictures in one of 3 replays, seen on screen
-  and not saved. Chrome and the Mac program share Dawn, so the cause is in Dawn, in Metal or in the
+  and not saved. Chrome and the replay program for macOS share Dawn, so the cause is in Dawn, in Metal or in the
   GPU.
 
 No fault was found in the recorded WebGPU calls. No shader that draws writes a storage buffer or a

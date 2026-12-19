@@ -317,6 +317,6 @@ writeJson(out, {
 	controls,
 });
 console.log(
-	`${right ? 'all controls right' : 'CONTROLS FAILED'}; phone picture ${phone.passed ? 'passed' : 'refused'}; wrote ${out}`,
+	`${right ? 'all controls right' : 'CONTROLS FAILED'}; phone picture ${phone.passed ? 'passed' : 'refused'}; wrote ${relative(repo, out)}`,
 );
 if (!right) process.exitCode = 1;

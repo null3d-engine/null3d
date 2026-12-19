@@ -247,5 +247,5 @@ writeJson(out, {
 	right,
 	controls,
 });
-console.log(`${right ? 'all controls right' : 'CONTROLS FAILED'}; wrote ${out}`);
+console.log(`${right ? 'all controls right' : 'CONTROLS FAILED'}; wrote ${relative(repo, out)}`);
 if (!right) process.exitCode = 1;

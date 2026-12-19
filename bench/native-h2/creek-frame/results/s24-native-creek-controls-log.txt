@@ -7,4 +7,4 @@ right  the frame one step later: refused: 16 tiles past their limits, the worst 
 REFUSED  the Galaxy S24 Creek picture: refused: 0.393% of pixels differ, and at most 0.144% may; a mean of 1.02 levels, and at most 1.00; 132 tiles past their limits, the worst at 768,96 with 8.008% of pixels and a mean of 8.50
 smallest draw removed: right  calls: DIFFERENT; line 4649 changes 243 pixels; refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.49
 invalid GPU call: right  1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true
-all controls right; phone picture refused; wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/s24-native-creek-controls.json
+all controls right; phone picture refused; wrote bench/native-h2/creek-frame/results/s24-native-creek-controls.json
