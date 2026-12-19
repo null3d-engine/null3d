@@ -18,9 +18,11 @@ import java.io.IOException;
  * The caller must not close that AssetManager while the host is open. Prefer the application
  * context's AssetManager, which lives as long as the process.
  *
- * <p>After close(), surface, pause, input, view, message and sound calls do nothing. A call that runs
- * a script, restarts the script context or checks the platform returns an error text, and a read
- * throws an IOException.
+ * <p>The UI thread may send surface, pause, input, view, message and sound calls at any time. They
+ * only queue their work, keep their order, and do nothing after close(). A call that runs a script,
+ * restarts the script context, reads an asset or checks the platform waits for the JavaScript
+ * thread, so it belongs on a worker thread. After close() it returns an error text, or throws an
+ * IOException for a read. {@link HostHandle} keeps these rules.
  */
 public final class NativeHost implements AutoCloseable {
     static {

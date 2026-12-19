@@ -236,7 +236,7 @@ Host::~Host() {
 	}
 	if (main_loop_) {
 		main_loop_->Stop();
-		main_loop_.reset();
+		SetMainLoop(nullptr);
 	}
 	sound_.Close();
 	pending_ui_messages_.clear();
@@ -1963,24 +1963,54 @@ void Host::NotifyGamepadObservers() {
 	}
 }
 
+bool Host::PostInOrder(const std::shared_ptr<EventLoop>& loop, std::function<void()> change) {
+	{
+		std::lock_guard<std::mutex> lock(changes_mutex_);
+		OrderedChange next;
+		InputEvent event;
+		while (platform_.PollInput(&event)) next.input.push_back(std::move(event));
+		next.change = std::move(change);
+		changes_.push_back(std::move(next));
+	}
+	std::weak_ptr<EventLoop> weak = loop;
+	return loop->Post([weak]() {
+		if (std::shared_ptr<EventLoop> target = weak.lock()) target->host().DeliverEvents(*target);
+	});
+}
+
+bool Host::TakeEvent(InputEvent* input, std::function<void()>* change) {
+	std::lock_guard<std::mutex> lock(changes_mutex_);
+	if (changes_.empty()) return platform_.PollInput(input);
+	OrderedChange& next = changes_.front();
+	if (!next.input.empty()) {
+		*input = std::move(next.input.front());
+		next.input.pop_front();
+		return true;
+	}
+	*change = std::move(next.change);
+	changes_.pop_front();
+	return true;
+}
+
+void Host::DeliverEvents(EventLoop& loop) {
+	InputEvent input;
+	std::function<void()> change;
+	while (TakeEvent(&input, &change)) {
+		if (change) {
+			change();
+			change = nullptr;
+		} else if (main_loop_ && loop.context() != nullptr) {
+			DeliverInputEvent(loop, input);
+		}
+	}
+}
+
 void Host::DrainInput(
 	const std::weak_ptr<EventLoop>& weak_loop,
 	const std::shared_ptr<std::atomic<bool>>& pending) {
-	std::shared_ptr<EventLoop> loop = weak_loop.lock();
-	if (!loop) {
-		pending->store(false, std::memory_order_release);
-		return;
-	}
-	for (;;) {
-		InputEvent event;
-		while (platform_.PollInput(&event)) {
-			if (main_loop_ && loop->context() != nullptr) DeliverInputEvent(*loop, event);
-		}
-		pending->store(false, std::memory_order_release);
-		if (!platform_.PollInput(&event)) break;
-		pending->store(true, std::memory_order_release);
-		if (main_loop_ && loop->context() != nullptr) DeliverInputEvent(*loop, event);
-	}
+	// Input that arrives from here on posts another drain.
+	pending->store(false, std::memory_order_release);
+	if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) DeliverEvents(*loop);
 }
 
 void Host::DeliverInputEvent(EventLoop& loop, const InputEvent& event) {
@@ -2157,7 +2187,12 @@ bool Host::StartMainLoop(std::string* error) {
 		return false;
 	}
 #endif
-	main_loop_ = std::make_shared<EventLoop>(*this, "main");
+	{
+		// The changes of the last script context ended with it.
+		std::lock_guard<std::mutex> lock(changes_mutex_);
+		changes_.clear();
+	}
+	SetMainLoop(std::make_shared<EventLoop>(*this, "main"));
 	std::weak_ptr<EventLoop> weak_loop = main_loop_;
 	auto setup = [this](std::string* setup_error) -> bool {
 		EventLoop& loop = *main_loop_;
@@ -2240,14 +2275,14 @@ bool Host::StartMainLoop(std::string* error) {
 		platform_.SetInputNotify({});
 		platform_.SetGamepadChangeListener({});
 		webgpu_.reset();
-		main_loop_.reset();
+		SetMainLoop(nullptr);
 		if (error != nullptr) *error = start_error;
 		return false;
 	}
 	RegisterFrameLoop(main_loop_);
 	platform_.SetViewListener([weak_loop](const ViewInfo& info) {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
-			loop->Post([weak_loop, info]() {
+			loop->host().PostInOrder(loop, [weak_loop, info]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
 					target->host().NotifyViewObservers(info);
 			});
@@ -2256,7 +2291,7 @@ bool Host::StartMainLoop(std::string* error) {
 	platform_.SetLifecycleListener([weak_loop](LifecycleEvent event) {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->host().ApplyLifecycleHidden(event);
-			loop->Post([weak_loop, event]() {
+			loop->host().PostInOrder(loop, [weak_loop, event]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
 					target->host().NotifyLifecycleObservers(event);
 			});
@@ -2323,7 +2358,7 @@ bool Host::RestartScriptContext(std::string* error) {
 		std::shared_ptr<EventLoop> old_loop = main_loop_;
 		old_loop->Stop();
 		old_loop.reset();
-		main_loop_.reset();
+		SetMainLoop(nullptr);
 		sound_.Close();
 		ClearPendingUiMessages();
 		ClearPendingLabelBindings();
@@ -2348,7 +2383,7 @@ bool Host::StartSketchAsync(
 	uint32_t token, const std::string& entry, const std::string& start_options,
 	const std::string& preset, bool input, const std::string& start_script,
 	std::string* error) {
-	std::shared_ptr<EventLoop> loop = main_loop_;
+	const std::shared_ptr<EventLoop> loop = SharedMainLoop();
 	if (!loop) {
 		if (error != nullptr) *error = "the host is not initialized";
 		return false;
@@ -2562,12 +2597,13 @@ bool Host::RunScriptOnMain(
 
 bool Host::RunScript(
 	const std::string& source, const std::string& filename, std::string* error) {
-	if (!main_loop_) {
+	const std::shared_ptr<EventLoop> loop = SharedMainLoop();
+	if (!loop) {
 		if (error != nullptr) *error = "the host is not initialized";
 		return false;
 	}
 	bool ok = false;
-	const bool ran = main_loop_->RunSync(
+	const bool ran = loop->RunSync(
 		[&] { ok = RunScriptOnMain(source, filename, error); });
 	if (!ran) {
 		if (error != nullptr) *error = "the host is stopping";
@@ -2577,13 +2613,14 @@ bool Host::RunScript(
 }
 
 bool Host::CheckMemoryBridge(std::string* error) {
-	if (!main_loop_) {
+	const std::shared_ptr<EventLoop> loop = SharedMainLoop();
+	if (!loop) {
 		if (error != nullptr) *error = "the host is not initialized";
 		return false;
 	}
 	bool ok = false;
 	std::string result;
-	const bool ran = main_loop_->RunSync([&] {
+	const bool ran = loop->RunSync([&] {
 		if (memory_ == nullptr) {
 			result = "the memory bridge is not installed";
 			return;
@@ -2614,13 +2651,24 @@ bool Host::ConfigureSurface(
 	return true;
 }
 
+std::shared_ptr<EventLoop> Host::SharedMainLoop() const {
+	std::lock_guard<std::mutex> lock(main_loop_mutex_);
+	return main_loop_;
+}
+
+void Host::SetMainLoop(std::shared_ptr<EventLoop> loop) {
+	std::lock_guard<std::mutex> lock(main_loop_mutex_);
+	main_loop_.swap(loop);
+}
+
 void Host::Pause() {
 	const bool wasHidden = lifecycle_hidden_.exchange(true, std::memory_order_acq_rel);
 	platform_.Pause();
 	lifecycle_hidden_.store(true, std::memory_order_release);
-	if (wasHidden || !main_loop_) return;
-	std::weak_ptr<EventLoop> weak = main_loop_;
-	main_loop_->Post([weak]() {
+	const std::shared_ptr<EventLoop> loop = SharedMainLoop();
+	if (wasHidden || !loop) return;
+	std::weak_ptr<EventLoop> weak = loop;
+	PostInOrder(loop, [weak]() {
 		if (std::shared_ptr<EventLoop> target = weak.lock())
 			target->host().NotifyLifecycleObservers(LifecycleEvent::Hidden);
 	});
@@ -2632,13 +2680,13 @@ void Host::Resume() {
 	const bool platformHidden = platform_.LifecycleHidden();
 	lifecycle_hidden_.store(platformHidden, std::memory_order_release);
 	const bool notifyShown = wasHidden && !platformHidden;
-	std::shared_ptr<EventLoop> loop = main_loop_;
+	const std::shared_ptr<EventLoop> loop = SharedMainLoop();
 	if (!loop) {
 		if (frame_hub_) frame_hub_->RequestFrame();
 		return;
 	}
 	std::weak_ptr<EventLoop> weak = loop;
-	if (!loop->Post([weak, notifyShown]() {
+	if (!PostInOrder(loop, [weak, notifyShown]() {
 			std::shared_ptr<EventLoop> target = weak.lock();
 			if (!target) return;
 			if (notifyShown) target->host().NotifyLifecycleObservers(LifecycleEvent::Shown);
