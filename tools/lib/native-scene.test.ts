@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+	fileHash,
 	refreshScene,
 	refuseOldScene,
 	SCENE_RECORD,
@@ -30,14 +31,19 @@ function write(path: string, text: string): void {
 }
 
 /** Stands in for the scene build: the scene holds the sketch's and the shader's text. */
-function buildScene(options = OPTIONS, extraInputs: string[] = []): void {
-	const inputs = sceneInputs(root, extraInputs);
+function buildScene(duringBuild = () => {}): void {
+	const inputs = sceneInputs(root);
+	const libraryHash = fileHash(library);
 	const out = join(root, OUT);
 	rmSync(out, { recursive: true, force: true });
 	write(`${OUT}/sketch.js`, readFileSync(join(root, SKETCH), 'utf8'));
 	write(`${OUT}/sketch.js.map`, JSON.stringify({ sources: [SKETCH, PROBE, '__external'] }));
 	write(`${OUT}/assets/clouds.js`, readFileSync(join(root, SHADER), 'utf8'));
-	writeSceneRecord(root, out, library, inputs, { options, extraInputs });
+	write(`${OUT}/native/libnull3d_native.so`, readFileSync(library, 'utf8'));
+	const engine = { package: '@null3d/engine', native: 'native/libnull3d_native.so' };
+	write(`${OUT}/null3d-native.json`, JSON.stringify({ nativeModules: [engine, engine] }));
+	duringBuild();
+	writeSceneRecord(root, out, libraryHash, inputs, { options: OPTIONS, extraInputs: [] });
 }
 
 function stageScene(): void {
@@ -113,6 +119,33 @@ describe('the scene that an app packs', () => {
 	test('is refused when the app packs another native library', () => {
 		write('target/libnull3d_native.so', 'library two');
 		expect(sceneFault(root, staged, library)?.message).toContain('another native library');
+	});
+
+	test('is refused when its own engine library is another build than its record names', () => {
+		const path = join(staged, SCENE_RECORD);
+		write('target/libnull3d_native.so', 'library two');
+		const record = { ...JSON.parse(readFileSync(path, 'utf8')), library: fileHash(library) };
+		writeFileSync(path, JSON.stringify(record));
+		expect(sceneFault(root, staged, library)?.message).toContain('another native library');
+	});
+
+	test('is refused when the library changed while the scene was built', () => {
+		buildScene(() => write('target/libnull3d_native.so', 'library two'));
+		stageScene();
+		expect(sceneFault(root, staged, library)?.message).toContain('another native library');
+	});
+
+	test('is refused when it was copied from a checkout with other sources', () => {
+		const other = mkdtempSync(join(tmpdir(), 'null3d-other-'));
+		cpSync(root, other, { recursive: true });
+		writeFileSync(join(other, SHADER), 'clouds of another commit');
+		const fault = sceneFault(
+			other,
+			join(other, STAGED_SCENE),
+			join(other, 'target/libnull3d_native.so'),
+		);
+		rmSync(other, { recursive: true, force: true });
+		expect(fault?.message).toContain('from other sources');
 	});
 
 	test('does not depend on tests, notes or build output', () => {

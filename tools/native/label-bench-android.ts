@@ -7,10 +7,14 @@
 // lines and finishes with NULL3D_LABEL_BENCH_OK or NULL3D_LABEL_BENCH_FAIL.
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { type AndroidEvidence, androidAdb, writeAndroidEvidence } from '../lib/android-device.ts';
+import {
+	type AndroidEvidence,
+	androidAdb,
+	readAndroidApp,
+	writeAndroidEvidence,
+} from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -37,8 +41,7 @@ if (!existsSync(apk)) {
 }
 const timeoutMs = Number(option('--timeout') ?? 240_000);
 if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be positive');
-const apkBytes = readFileSync(apk);
-const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+const app = readAndroidApp(apk);
 const git = (...gitArgs: string[]) =>
 	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
 const sourceCommit = git('rev-parse', 'HEAD');
@@ -132,8 +135,7 @@ for (;;) {
 				commit: sourceCommit,
 				dirty: sourceDirty,
 				apk: relative(ROOT, apk),
-				apkBytes: apkBytes.length,
-				apkSha256,
+				...app,
 				serial: device.serial ?? null,
 				model,
 				apiLevel,

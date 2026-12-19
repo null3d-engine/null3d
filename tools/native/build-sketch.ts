@@ -17,7 +17,7 @@ import null3d, {
 import { acquirePageBuildLock } from '../lib/build-cache.ts';
 import { refuseStaleCore } from '../lib/core-sources.ts';
 import { checkNativeOutDir } from '../lib/native-out.ts';
-import { SCENE_RECORD, sceneInputs, writeSceneRecord } from '../lib/native-scene.ts';
+import { fileHash, SCENE_RECORD, sceneInputs, writeSceneRecord } from '../lib/native-scene.ts';
 import { normalizeNativeSourceMap } from '../lib/native-source-map.ts';
 import { refuseInQuietWindow } from '../lib/quiet-window.ts';
 import { copyNamedSamples } from '../lib/samples.ts';
@@ -140,6 +140,7 @@ const release = acquirePageBuildLock();
 let samples: string[] = [];
 try {
 	const inputs = sceneInputs(ROOT, extraInputs);
+	const libraryHash = fileHash(library);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	for (const { source, dest } of copyDirs) cpSync(source, dest, { recursive: true });
@@ -180,7 +181,7 @@ try {
 				: 'a label probe sketch build lacks the label probe seam',
 		);
 	}
-	writeSceneRecord(ROOT, out, library, inputs, {
+	writeSceneRecord(ROOT, out, libraryHash, inputs, {
 		options: repeated,
 		...(givenSamplesBase === undefined ? {} : { samplesBase: givenSamplesBase }),
 		extraInputs,

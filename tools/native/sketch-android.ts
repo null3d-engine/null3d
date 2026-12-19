@@ -8,10 +8,9 @@
 // slower than the limit, and fails on warnings that leave a shader or worker missing.
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { androidAdb, writeAndroidEvidence } from '../lib/android-device.ts';
+import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -49,8 +48,7 @@ if (!existsSync(apk)) {
 		`missing ${apk}; stage the sketch and run bun tools/native/build-android-lib.ts --live`,
 	);
 }
-const apkBytes = readFileSync(apk);
-const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+const app = readAndroidApp(apk);
 const git = (...gitArgs: string[]) =>
 	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
 const sourceCommit = git('rev-parse', 'HEAD');
@@ -77,8 +75,7 @@ const baseEvidence = {
 	commit: sourceCommit,
 	dirty: sourceDirty,
 	apk: relative(ROOT, apk),
-	apkBytes: apkBytes.length,
-	apkSha256,
+	...app,
 	serial: device.serial ?? null,
 	model,
 	apiLevel,
