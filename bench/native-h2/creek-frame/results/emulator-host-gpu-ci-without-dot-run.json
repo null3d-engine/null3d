@@ -1,0 +1,201 @@
+{
+	"generatedAt": "2026-12-19T10:42:39.560Z",
+	"kind": "ci-emulator-capture",
+	"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"tool": {
+		"commit": "9baf27248849366a6a00dcc91dc98a43a0e47c34",
+		"dirty": true
+	},
+	"apk": {
+		"path": "target/ws5/ci-arm64-clean.apk",
+		"fileName": "ci-arm64-clean.apk",
+		"sizeBytes": 75278633,
+		"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+		"dirty": false,
+		"sha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
+		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"nativeLibrarySha256": "99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550",
+		"sketchSha256": "d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3",
+		"ciBootSha256": "a05ff05cee04eb406f15edbbce54040d7d142729c03280f500ca2e08bf8978dc"
+	},
+	"device": {
+		"serial": "emulator-5586",
+		"model": "sdk_gphone16k_arm64",
+		"device": "emu64a16k",
+		"apiLevel": 36,
+		"pageSize": 16384,
+		"density": "Override density: 160",
+		"reported": {
+			"manufacturer": "Google",
+			"model": "sdk_gphone16k_arm64",
+			"device": "emu64a16k",
+			"hardware": "ranchu",
+			"release": "16",
+			"apiLevel": 36
+		},
+		"gpu": {
+			"vendor": "apple",
+			"architecture": "",
+			"device": "Apple M3 Max",
+			"description": "Vulkan driver version 26.2.99"
+		}
+	},
+	"intentArguments": "--ez capture true --es omit dot",
+	"method": "PixelCopy SurfaceView latest queued 320x180 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
+	"native": {
+		"picture": "bench/native-h2/creek-frame/results/emulator-host-gpu-ci-without-dot.png",
+		"pngSha256": "95c8301649bc646694e2a97f2acbdd7ed36e3c5f38ebe96d8f67c41118b57924",
+		"rgbaSha256": "32eeae65552c51faf63b36d5e2853d23b0e0aeb16005c9050a94a9c72c2c002b",
+		"colors": 4430,
+		"holdFrame": 61,
+		"holdTime": 1,
+		"tier": "webgpu",
+		"directDraws": false,
+		"canvas": {
+			"width": 320,
+			"height": 180,
+			"cssWidth": 320,
+			"cssHeight": 180,
+			"ratio": 1
+		},
+		"presentBefore": {
+			"frames": 0,
+			"surfacePresents": 0,
+			"surfacePresentFailures": 0
+		},
+		"present": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"presentDelta": {
+			"frames": 1,
+			"surfacePresents": 1,
+			"surfacePresentFailures": 0
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": 1,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": true
+		},
+		"capabilities": {
+			"tier": "webgpu",
+			"sceneColorRounding": "toward-zero",
+			"threaded": false,
+			"features": [
+				"bgra8unorm-storage",
+				"clip-distances",
+				"core-features-and-limits",
+				"depth-clip-control",
+				"depth32float-stencil8",
+				"dual-source-blending",
+				"float32-blendable",
+				"float32-filterable",
+				"indirect-first-instance",
+				"rg11b10ufloat-renderable",
+				"shader-f16",
+				"subgroup-size-control",
+				"subgroups",
+				"texture-component-swizzle",
+				"texture-compression-astc",
+				"texture-compression-astc-sliced-3d",
+				"texture-compression-bc",
+				"texture-compression-bc-sliced-3d",
+				"texture-compression-etc2",
+				"texture-compression-unaligned",
+				"timestamp-query"
+			],
+			"limits": {
+				"maxBindGroups": 4,
+				"maxBindGroupsPlusVertexBuffers": 24,
+				"maxBindingsPerBindGroup": 1000,
+				"maxBufferSize": 22613000192,
+				"maxColorAttachmentBytesPerSample": 256,
+				"maxColorAttachments": 8,
+				"maxComputeInvocationsPerWorkgroup": 1024,
+				"maxComputeWorkgroupSizeX": 1024,
+				"maxComputeWorkgroupSizeY": 1024,
+				"maxComputeWorkgroupSizeZ": 1024,
+				"maxComputeWorkgroupStorageSize": 32768,
+				"maxComputeWorkgroupsPerDimension": 65535,
+				"maxDynamicStorageBuffersPerPipelineLayout": 16,
+				"maxDynamicUniformBuffersPerPipelineLayout": 16,
+				"maxInterStageShaderVariables": 30,
+				"maxSampledTexturesPerShaderStage": 48,
+				"maxSamplersPerShaderStage": 16,
+				"maxStorageBufferBindingSize": 4294967292,
+				"maxStorageBuffersPerShaderStage": 16,
+				"maxStorageBuffersInVertexStage": 16,
+				"maxStorageBuffersInFragmentStage": 16,
+				"maxStorageTexturesPerShaderStage": 8,
+				"maxStorageTexturesInVertexStage": 8,
+				"maxStorageTexturesInFragmentStage": 8,
+				"maxTextureArrayLayers": 2048,
+				"maxTextureDimension1D": 16384,
+				"maxTextureDimension2D": 16384,
+				"maxTextureDimension3D": 2048,
+				"maxUniformBufferBindingSize": 65536,
+				"maxUniformBuffersPerShaderStage": 12,
+				"maxVertexAttributes": 30,
+				"maxVertexBufferArrayStride": 2048,
+				"maxVertexBuffers": 8,
+				"minStorageBufferOffsetAlignment": 16,
+				"minUniformBufferOffsetAlignment": 64,
+				"maxImmediateSize": 64
+			},
+			"hdr": true,
+			"halfPrecision": false,
+			"maxInstances": 8388480,
+			"maxMaterials": 1024,
+			"maxCanvasSize": 8192,
+			"depth": "reversed",
+			"directDraws": false,
+			"drawPath": "no-probe"
+		},
+		"method": "PixelCopy SurfaceView",
+		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
+		"pullPath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
+		"log": "bench/native-h2/creek-frame/results/emulator-host-gpu-ci-without-dot-log.txt",
+		"drawMs": 3530,
+		"firstFrame": {
+			"width": 320,
+			"height": 180,
+			"tier": "webgpu"
+		}
+	},
+	"test": {
+		"preset": "low",
+		"holdSeconds": 1,
+		"width": 320,
+		"height": 180,
+		"pixelRatio": 1,
+		"drawPath": "indirect",
+		"governor": false,
+		"activity": "dev.null3d.nativehost.live/.CiActivity",
+		"omit": "dot",
+		"nativeAddress": "https://appassets.androidplatform.net/sketch.js",
+		"limits": {
+			"threshold": 0.1,
+			"whole": {
+				"share": 0.001,
+				"mean": 1
+			},
+			"tile": {
+				"size": 32,
+				"share": 0.01,
+				"mean": 1
+			},
+			"blankPictures": "refused"
+		}
+	}
+}

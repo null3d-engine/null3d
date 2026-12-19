@@ -37,7 +37,6 @@ import {
 } from '../../runner/lib/util.mjs';
 import {
 	CI_ACTIVITY,
-	CI_ACTIVITY_CLASS,
 	CI_CAPTURE_FILE,
 	CI_HEIGHT,
 	CI_HOLD,
@@ -215,7 +214,12 @@ log(`app: ${apkRecord.fileName} (${formatBytes(apkRecord.sizeBytes)}, sha256 ${a
 log(`app source: commit ${apkRecord.commit}, core sha256 ${apkRecord.coreSha256}`);
 if (reference) log(`reference: ${reference.picture} (sha256 ${reference.pngSha256})`);
 if (invalidCall) log(`accepted picture: ${acceptedRun.native.picture}`);
-const intentArguments = `--ez capture true${invalidCall ? ' --ez invalid_call true' : ''}${omit ? ` --es omit ${omit}` : ''}`;
+const extras = [
+	['z', 'capture', 'true'],
+	...(invalidCall ? [['z', 'invalid_call', 'true']] : []),
+	...(omit ? [['s', 'omit', omit]] : []),
+];
+const intentArguments = extras.map(([type, ...rest]) => `--e${type} ${rest.join(' ')}`).join(' ');
 log(`intent arguments: ${intentArguments} (capture file ${CI_CAPTURE_FILE})`);
 if (dryRun) {
 	log('dry run: no app was uploaded and no session was started');
@@ -242,12 +246,8 @@ const capabilities = {
 	'appium:platformVersion': osVersion,
 	'appium:automationName': 'UiAutomator2',
 	'appium:app': appUrl,
-	'appium:appPackage': CI_PACKAGE,
-	'appium:appActivity': CI_ACTIVITY_CLASS,
-	'appium:appWaitActivity': CI_ACTIVITY_CLASS,
-	'appium:autoLaunch': true,
+	'appium:autoLaunch': false,
 	'appium:newCommandTimeout': 300,
-	'appium:optionalIntentArguments': intentArguments,
 	'bstack:options': {
 		userName: credentials.user,
 		accessKey: credentials.key,
@@ -326,6 +326,10 @@ let captureError;
 try {
 	sessionId = await client.newSession(capabilities);
 	log(`session: ${sessionId}`);
+	// The cloud opens only launcher activities by itself, and the CI activity is not one.
+	await client.execute(sessionId, 'mobile: startActivity', [
+		{ component: CI_ACTIVITY, stop: true, wait: true, extras },
+	]);
 	const startedAt = Date.now();
 	const deadline = startedAt + waitSeconds * 1000;
 	let lastLogError;
