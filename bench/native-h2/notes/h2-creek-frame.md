@@ -127,6 +127,12 @@ difference maps `results/galaxys24-vs-pixel9-diff.png` and `results/galaxys24-vs
 The review page for the required person look is `results/s24-look.html`; it shows the side-by-side
 pictures, difference maps, the 132 failing tiles and crops of the worst tiles.
 
+**Correction, 19 December 2026.** The paragraph above calls this a GPU difference and not a fault. That was
+wrong. [The mip blend probe](h2-mip-blend-probe.md) shows that the phone's driver blends two texture levels over
+only a twelfth of the way between them. With the blend made in the shader, the failing tiles fall from 132 to
+19. Of those, 15 are in the mist low in the picture and 4 at the left waterfall, and they belong to a second fault.
+The verdict and the limits do not change: the picture is refused.
+
 A second Galaxy S24 session repeated the run with the same app and the same written limits. It also
 had 0 validation errors, equal calls, 0 changed shaders, the same GPU-side picture SHA-256 and a
 byte-identical PNG (SHA-256 `4bf6b2cfba…c008cc488`), and the same judge refused it with the same
@@ -152,6 +158,11 @@ current limits after seeing the result.
   to this note, D-478 if needed, and the plan state for A0.
 
 The current limits file and the two refused S24 records stay as they are.
+
+**Added on 19 December 2026.** The cause found since then comes first. The owner chooses how to treat the driver's
+blend: a repair in the shader, a reference with the same short blend, or a new frame. A new frame must keep
+leaves in it and must be chosen before any Galaxy S24 run, so that it cannot hide the fault.
+[The native port guide](../../../.dev/native-port.md) holds the order of the work.
 
 ## Where the reference comes from
 
