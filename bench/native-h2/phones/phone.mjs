@@ -378,6 +378,7 @@ async function main() {
 	const unlock = lockPhone(resolve(tmpdir(), `null3d-phone-${phone.key}.lock`));
 	// A stopped run must not leave a phone open, because an open session blocks the next one.
 	const stop = async () => {
+		log('closing the phone; stop again to leave it open');
 		for (const fault of await service.closeAll()) log(`WARNING  ${fault}`);
 		unlock();
 		process.exit(130);
