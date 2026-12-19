@@ -33,6 +33,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
+import { openSessions } from '../../phones/services.mjs';
 import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
@@ -211,6 +212,22 @@ if (dryRun) {
 }
 
 const client = appiumClient(hub, authHeaders(credentials), { redact });
+const sessions = openSessions(client);
+
+/** Closes the phone, also one that is still opening, and says when it may still be open. */
+async function closePhone() {
+	for (const fault of await sessions.closeAll()) log(`ending the session failed: ${fault}`);
+}
+
+for (const [signal, code] of [
+	['SIGINT', 130],
+	['SIGTERM', 143],
+])
+	process.once(signal, async () => {
+		log('closing the phone; stop again to leave it open');
+		await closePhone();
+		process.exit(code);
+	});
 
 /** Reads the phone's page through a script, with the account's secrets removed from errors. */
 async function execute(session, script, args = []) {
@@ -502,7 +519,7 @@ return Boolean(link);`;
 let session;
 let preflight;
 try {
-	session = await client.newSession(capabilities);
+	session = await sessions.open(capabilities);
 	log(`session: ${session}`);
 	const preflightUrl = `${base}${PAGE}?preflight`;
 	await client.navigate(session, preflightUrl);
@@ -739,12 +756,5 @@ try {
 	log(`FAILED: ${redact(error.message)}`);
 	process.exitCode = 1;
 } finally {
-	if (session) {
-		try {
-			await client.deleteSession(session);
-		} catch (error) {
-			if (!/invalid session|no such session|session.*not found/i.test(error.message))
-				log(`ending the session failed: ${redact(error.message)}`);
-		}
-	}
+	await closePhone();
 }
