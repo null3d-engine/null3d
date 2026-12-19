@@ -1828,6 +1828,67 @@ therefore exists and does not pass section 8; A1's S24 requirement stays open an
 the owner's A0 decision. The existing A0 limits file `results/limits-galaxy-s24.json` and the two
 refused A0 S24 records are unchanged, and neither option A nor option B has started.
 
+### The mist on the Galaxy S24: cause, fix and live run
+
+The S24 drew two faults in Creek's mist: dark, hard-edged dots at the foot of the island, and darker
+rock faces behind the mist. Both came from one line of the demo's cloud shader
+(`examples/showcase/creek/clouds.ts`), and `c6fc3dc09` fixes them.
+
+**Cause.** The cloud's step along each view ray used `clamp` with a low limit and a high limit that
+the shader works out. Near the walls the low limit was the higher one. WGSL then lets a GPU give the
+high limit, or the middle of the three values. A recorded draw read the steps back from each GPU:
+
+| GPU | Steps where the two rules differ | Rule that every one of them follows |
+| --- | --- | --- |
+| Galaxy S24, Xclipse 940 | 3,118 | The middle value |
+| Pixel 9, Mali-G715 | 9,083 | The high limit |
+| Mac, M3 Max | 9,086 | The high limit |
+
+With the middle value the steps are longer, so the rays jump over the mist. The Mac draws the fault
+too when its shader is made to take the middle value: 145 dots, where the S24 draws 143, and the same
+19 tiles move by a mean of more than 1 level. An earlier test compared the inner values of the same
+draw between phones. Its control failed by its own rule: 43 of 3,072 Pixel 9 pixels lay more than
+0.02 from the Mac, the farthest by 0.035. So that test proved nothing alone.
+
+**Fix.** The step now uses `min(max(...))`, which has one result on every GPU. The Mac's picture of the
+cloud draw is the same to the byte. `tests/image/creek-mist.spec.ts` draws the clouds with each `clamp`
+as the GPU has it, and again with each forced to the middle value, and the pictures must match.
+
+**Live run.** The rule was written at 21:06 on 2026-12-19, before the two apps were built. Both apps
+come from one clean checkout of `5bf47c7cd`, and differ only in that line and in the names and the key
+made from it. The run files are `results/s24-mist-old-creek-run.json` and
+`results/s24-mist-fixed-creek-run.json`. The run tool wrote the head of the folder around the checkout
+as their commit, and that one value was corrected by hand. The reference is `results/pixel9-native-creek.png`.
+
+| Measure | Old shader | It must show | Fixed shader | Its limit |
+| --- | ---: | --- | ---: | --- |
+| Dots: pixels darker by more than 6 levels, x 384 to 404, y 485 to 540 | 143 | 100 or more | 0 | 10 |
+| Right rock face: mean difference, x 812 to 882, y 425 to 463 | -4.53 | -3.5 or lower | -0.09 | 0.5 either way |
+| Left rock face: mean difference, x 108 to 153, y 365 to 377 | -2.60 | -2.0 or lower | -0.08 | 0.5 either way |
+| The 19 tiles: mean difference of each | 1.05 to 5.39 | all above 1.00 | 0.10 to 0.38 | 1.00 |
+
+The fix passes all four rows. The whole frame is still refused under the old limits: 0.388% of pixels
+past the threshold against 0.144%, and 113 tiles past their limits, where the old shader has 132. The
+worst tile, at 768,96, lies in the leaves and has the same figures in both pictures. That is the S24's
+short blend between texture levels (`h2-mip-blend-probe.md`), which this fix does not touch. The fixed
+picture is `results/s24-mist-fixed-creek.png`, session `643aa34c875824266ec88237faf283d9bceb611c`. The
+old shader's is session `3a3e317e4d7f83f5afe034ecda7e588612bdc14c`, and it repeats the figures of
+`s24-native-creek.png`.
+
+**The web version.** Chrome on the S24 draws with WebGL2, and its `clamp` gives the middle value there
+too. So the web version of Creek had the fault on that phone, and the same line fixes it.
+
+**Other open calls.** The same small WebGL2 page tried the other calls whose results a shader language
+leaves open. `sqrt` of a number just below 0 and `acos` of one just above 1 give no number on all three
+GPUs. `atan(0, 0)` gives no number on the Mac, and 0 on both phones. `normalize` of a zero vector
+gives no number on the Mac and the S24, and 0 on the Pixel 9. `smoothstep` with equal or falling edges gives
+the expected values on all three.
+
+Three engine shaders can meet the first three cases: the corner shadows, the sky lookup and the lines.
+On this Mac, guards in the shader text of the corner shadows and the sky change at most 33 pixels by 1
+level of 255, in the image tests and in a scene of walls seen almost edge on. Lines that repeat a point
+draw correctly as they are. So no test can fail there, and those shaders stay as they are.
+
 ## A1 Galaxy S20 Android 10 small-sketch test, stated before the run
 
 This test is stated before the emulator, Pixel 9 and Galaxy S20 runs for the small CI sketch. It was
