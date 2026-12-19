@@ -1039,7 +1039,9 @@ Exact commands for the cloud runs, one at a time after approval:
    figures from that picture. It fails when a draw has no 2 that agree.
 7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
    picture side by side, and at the difference picture, then records their name, role, date and
-   whether the look matches. This is required before the Pixel 9 picture counts as passed.
+   whether the look matches. This is required before the Pixel 9 picture counts as passed. By the
+   owner's decision of 19 December 2026, a separate reviewer agent makes this look in place of a
+   person, and the record must say that an agent looked.
 
 The expected evidence files are `pixel9-live-app-low.png`, `pixel9-live-app-run.json`,
 `pixel9-live-app-log.txt`, `reference-chrome-pixel9-live.png` and `.json`,
@@ -1151,67 +1153,74 @@ The proof is for that fault size and not smaller.
 - **Remaining open item: non-builder look.** `results/pixel9-look.html` shows the Pixel 9 reference
   and live picture side by side, the difference picture and the picture data. By the owner's
   decision of 19 December 2026, a separate reviewer agent that did not build the change makes this
-  look and records its name, role, date and verdict. No look is recorded yet. The picture and
+  look and records its name, role, date and verdict. The record must say that an agent looked, not a
+  person. No look is recorded yet. The picture and
   controls pass; the non-builder look remains open.
 
 ### One record, several pictures
 
-The calls and uploads of a pinned record are fixed, but the picture is not. This was found on 19
-December 2026, when a controls run recorded 37,415 changed pixels for the draw at line 4649, against
-224 in the scan. On this Mac (Apple M3 Max, macOS 26.2) the whole record of `low-pinned`, with no
-draw removed, gives its `web.png` in most replays and a slightly different picture in the others:
+The calls and uploads of a pinned record are fixed, but the picture is not. This was found when a
+controls run recorded 37,415 changed pixels for the draw at line 4649, against 224 in the scan. On
+this Mac (Apple M3 Max, macOS 26.2) the whole record of `low-pinned`, with no draw removed, gives its
+`web.png` in most replays and a slightly different picture in the others:
 
 | Replays of the whole record | Equal to `web.png` | Pixels that change in the others |
 | --- | ---: | --- |
 | 8, one at a time | 8 | None |
-| 24, one at a time | 22 | Two other pictures (1 each) |
-| 45, one at a time | 36 | 2,399 (3), 15 (2), 37,241 (1) and three other pictures (1 each) |
+| 24, one at a time, every target read after the frame | 22 | Two other pictures (1 each) |
+| 45, one at a time, the same with copies of the scene targets | 36 | 2,399 (3), 15 (2), 37,241 (1) and three other pictures (1 each) |
 | 32, four at once | 18 | 5 to 23 pixels (10 replays), about 2,400 (2), 4,956 (2) |
 | 32, four at once, uploads moved ahead of the passes | 24 | 6 to 105 pixels (5 replays), 2,399 (1), 4,956 (1), 37,241 (1) |
+| 32, four at once, also a submit for each pass | 22 | 2 to 25 pixels (9 replays), 4,956 (1) |
+| 32, four at once, also a submit before pass 181 | 22 | 1 to 52 pixels (8 replays), 2,406 (1), 37,241 (1) |
 | 40, four at once, culling results uploaded, no compute pass | 25 | 1 to 322 pixels (13 replays), 2,399 (1), 37,254 (1) |
 
-One at a time, 66 of 77 replays (86%) equal `web.png`; four at once, 67 of 104 (64%). Other work ran
-on the machine during all of them, with a load average of 10 to 34. The reviewer counted 42 of 59.
+The second and third rows come from a scratch copy of the player that reads more back. The reviewer
+used the unchanged player and counted 42 of 59. Other work ran on the machine during all of them,
+with a load average of 10 to 34.
 
-The largest one changes 37,241 pixels, 62 of them past 16 levels, by 35 levels at most, and the
-one-machine limits refuse it with 2 tiles. Added to the 224 pixels and 120 past the threshold of the
-missing draw, it gives the 37,415 and 182 of the odd controls run. Chrome does the same: one of its 3
-replays gave a picture that the Mac program also gave, byte for byte. So the cause lies below both
-programs, and the order of the culled instances is not the cause.
+These points are proved by the logs:
 
-A scratch copy of the player read every target, and copied the targets of the scene passes as they
-ended. These are the results:
+- **The odd controls run is explained.** One pass at a time, the whole record gave the 37,241 pixel
+  picture in 32 of 32 replays, and the record without line 4649 gave 37,415 changed pixels, 182 past
+  the threshold, in 30 of 32. The two changes overlap, so 224 and 37,241 do not add up to it.
+- **A correct replay can be refused.** The 37,241 pixel picture has 62 pixels past 16 levels, 35
+  levels at most, and the one-machine limits refuse 2 of its tiles.
+- **The order of the culled instances is not the cause.** The pictures still vary when the culling
+  results are uploaded and no compute pass runs.
+- **The first pass that differs is a scene pass.** In the 101 replays whose targets were read, the
+  shadow maps, the environment map and the reflection never differed. In the saved copy of the 37,241
+  pixel picture, the color of pass 181 (the solid objects) differs and its depth is byte-identical.
+  So the same surfaces show, and their shading differs. The other 8 odd replays of the 45 start in
+  pass 193, which draws the transparent objects on top.
+- **An idle GPU before pass 181 brings on the 37,241 pixel picture.** With a wait just before that
+  pass it came in 5 of 7 replays, and with a wait at each scene pass in 6 of 7. Without a wait it came
+  once in 45. A new submit at that place without a wait gave it once in 32, and `web.png` in 22.
+- **The shading that differs uses screen-space derivatives.** This was tested without the draws of
+  pass 193, with 2 replays a side. With all samplers held at the largest texture level and each
+  derivative call multiplied by zero, the wait changes nothing. With the samplers alone held there, it
+  still changes 21,290 pixels.
 
-- **The first pass that differs is a scene pass.** The shadow maps, the environment map and the
-  reflection were identical in all 101 replays that were read. The 37,241 and 4,956 pixel pictures
-  start in pass 181, which draws the solid objects. The others start in pass 193, which draws the
-  transparent objects on top. The depth of pass 181 is the same in the 37,241 pixel picture, so the
-  same surfaces show, and only their shading differs.
-- **The state of the GPU picks the picture.** When the player waits for an idle GPU just before pass
-  181, the 37,241 pixel picture comes in 5 of 7 replays, and `web.png` in none. With a wait just
-  after pass 181, all 7 replays give `web.png`. One pass at a time also has an idle GPU
-  before pass 181, so it gives the 37,241 pixel picture.
-- **It needs much geometry in one pass.** Without the draws of pass 193 the result repeats exactly: 3
-  of 3 replays give one picture with the wait, and 3 of 3 give another without it. With the first
-  116 draws of pass 181 (456,442 triangles) the wait changes nothing. With draw 117 (485,402
-  triangles) it changes 19,819 pixels. The whole pass has 202 draws and 597,740 triangles.
-- **The shading that differs uses screen-space derivatives.** With all samplers held at the largest
-  texture level and each derivative call multiplied by zero, the wait changes nothing. With the
-  samplers alone held there, it still changes 21,290 pixels.
-- **A cut pass is steady.** Pass 181 cut in two before draw 102, with its targets stored and loaded
-  again, gave one picture in 6 of 6 replays, with and without the wait.
+These points are not proved:
 
-The smallest case is pass 181 with its first 117 draws after the reflection pass, once with a wait
-between the two passes and once without. The likely cause is the Mac GPU's memory for the triangles
-of a pass. When a pass fills it, the GPU draws the part that it has and then goes on, and the memory
-that earlier work still holds decides where that happens. Pixels at the edges of triangles then get
-other derivatives. That last step is inferred, because Metal does not report it.
+- **Why pass 181 varies.** In a search with one replay a side, the wait changed nothing with the
+  first 116 draws of the pass (456,442 triangles) and changed 19,819 pixels with draw 117 (485,402
+  triangles). One guess is the GPU's memory for the triangles of a pass, which makes it draw a large
+  pass in parts. But pass 179 has 495,254 triangles and pass 180 has 735,260, and neither ever
+  differed. Pass 181 cut in two gave one picture in 6 of 6 replays. Cut in three, it gave two pictures
+  831 pixels apart. So fewer triangles in a pass are not shown to make the picture steady.
+- **Why pass 193 varies.** Most odd pictures start there, and it has 267,292 triangles, far below that
+  size. The cause is unknown.
+- **Where the fault lies.** Chrome gave one of the odd pictures in one of 3 replays, seen on screen
+  and not saved. Chrome and the Mac program share Dawn, so the cause is in Dawn, in Metal or in the
+  GPU.
 
-No engine choice was found that breaks a rule of WebGPU. No shader that draws writes a storage
-buffer or a storage texture, and no pass loads a target that nothing drew. A reflection depth
-texture that is not transient still gives two pictures. The engine could make the picture steadier
-on such a GPU by putting fewer triangles in one pass. This test did not measure the cost of that,
-and used no phone.
+No engine choice was found that breaks a rule of WebGPU. No shader that draws writes a storage buffer
+or a storage texture, and no pass loads a target that nothing drew. A reflection depth texture that is
+not transient still gives two pictures. That does not clear every engine choice. No phone was used.
+
+The smallest case found is pass 181 with its first 117 draws, right after the reflection pass, once
+with a wait between the two passes and once without.
 
 The `web.png` of a pinned record can itself be one of the rarer pictures, because `web/pin.mjs` used
 to take one replay. Two earlier results point to it:
