@@ -68,6 +68,7 @@
 			"liveControlsChanged": 224
 		},
 		"smallerVisiblePassCount": 42,
+		"largerVisiblePassCount": 58,
 		"smallestVisibleAccepted": {
 			"line": 5417,
 			"call": "draw",

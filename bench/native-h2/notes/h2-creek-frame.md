@@ -1318,8 +1318,11 @@ The proof is for that fault size and not smaller.
   line 5262 with 233 and line 5348 with 258.
 - **What passes.** 42 smaller visible draws pass the limits. The smallest is line 5417 (40 pixels, 7 past
   the threshold, largest 33) and the largest is line 5232 (220 pixels, 9 past the threshold). So the
-  proof is for the line 4649 fault size and not smaller. An earlier version of this result named line
-  4244, which has the fewest pixels past the threshold (1) but changes 1,095.
+  proof is for the line 4649 fault size and not smaller. The size does not mean that the check sees
+  every draw above it: 58 visible draws change more than 224 pixels and still pass. Their changes are
+  too faint for the threshold, or spread thinly over the tiles. The largest is line 2909, a draw of
+  pass 163, with 31,156 changed pixels, 9 past the threshold and 36 levels at most. An earlier version
+  of this result named line 4244, which has the fewest pixels past the threshold (1) but changes 1,095.
 - **A draw that did not settle at once.** Line 5012 gave 5 different pictures in its first 5 replays,
   with 19,686 to 22,063 changed pixels, all refused. In the 7 that followed, 4 agreed on 19,686. All
   its pictures are in the table. The table was made with a load average of 10 to 70.
