@@ -339,7 +339,7 @@ Performance advice written for other engines assumes things that do not hold in 
 | Pick a device class from `deviceMemory`, `hardwareConcurrency`, GPU limits or the user agent | The engine picks the preset from the main pointer and the screen's smaller edge, and lowers it after a crash. Read `quality.preset` |
 | Resize the shadow map or change sample counts when frames run long | A setting fixed at the start throws E1213 during play. The live settings are uniforms and target sizes, so changing them builds no pipeline |
 | Move the renderer into a worker with `transferControlToOffscreen` | The engine draws from a worker already. Give `createEngine` a canvas that no code has drawn on: a canvas with a context cannot move to a worker |
-| Yield with `setTimeout(0)` or a `MessageChannel` while the scene builds | The setup runs in the sketch worker, so the page stays responsive. After the first frame, build in a task on the job workers, or in slices per frame (section 11) |
+| Yield with `setTimeout(0)` or a `MessageChannel` while the scene builds | The setup runs in the sketch worker, so the page stays responsive. In the single-threaded build the setup runs on the page's main thread, so split long setup work into short slices. `runTask` still runs in a task worker there. After the first frame, build in a task on the job workers, or in slices per frame (section 11) |
 | Cache compiled shaders between visits | No page can store or read the browser's compiled shaders. Time a first visit with `?shaders=fresh` (section 11) |
 
 ## 11. Start-up and staged loading

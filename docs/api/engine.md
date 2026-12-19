@@ -598,17 +598,19 @@ bunx @null3d/cli upgrade   # every null3D package takes one version
 An add-on of your own makes the same check as it loads, so that a page which runs another engine version stops the same way:
 
 ```ts
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 
 checkAddonVersion('my-addon', '0.2.0'); // the engine version this build was made for
 ```
+
+The `@null3d/engine/version` entry holds the version checks and no page code or shader modules. An add-on that only returns data, such as `@null3d/geometry`, therefore loads in plain Node and Bun as well as in a page. The main entry exports the same calls.
 
 ### Add-ons from other developers
 
 An add-on that ships on its own schedule declares the range of plugin interface versions that it works with, instead of one engine version. The plugin interface is the set of public calls and hooks that an add-on builds against. Its version is a whole number, `PLUGIN_INTERFACE_VERSION`, which changes only when a stable hook changes. It does not change with every engine release.
 
 ```ts
-import { checkPluginInterface } from '@null3d/engine';
+import { checkPluginInterface } from '@null3d/engine/version';
 
 checkPluginInterface('my-addon', { min: 1, max: 2 }); // the interface versions this build works with
 ```

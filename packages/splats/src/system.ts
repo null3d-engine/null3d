@@ -12,7 +12,6 @@
 // a small index, so the cloud starts at once and the loader fetches only the chunks that the
 // selection asks for, nearest first.
 import {
-	checkAddonVersion,
 	declareAddonNamespace,
 	type FeatureHandle,
 	FeatureHost,
@@ -21,6 +20,7 @@ import {
 	type SketchContext,
 	type Vec3Like,
 } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { chunkSplats } from './chunks';
 import { splatsFeature } from './feature';
 import { checkSplats, type SplatData, splatsError } from './format';
