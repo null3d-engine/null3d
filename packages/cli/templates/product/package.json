@@ -16,6 +16,6 @@
 		"@null3d/cli": "{{null3dVersion}}",
 		"@null3d/vite-plugin": "{{null3dVersion}}",
 		"typescript": "~6.0.3",
-		"vite": "8.3.1"
+		"vite": "8.3.8"
 	}
 }
