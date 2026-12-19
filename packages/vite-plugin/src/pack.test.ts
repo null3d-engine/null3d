@@ -17,8 +17,11 @@ import {
 import { ShaderCache, shaderCacheOff } from './shader-cache';
 import type { ShaderCompiler } from './shader-compiler';
 import type {
+	CompiledEffect,
 	CompiledMaterial,
 	CompiledShader,
+	CompiledSkyLayer,
+	CompiledToneCurve,
 	CompiledWgsl,
 	GlslProgram,
 	ShaderVariant,
@@ -196,6 +199,48 @@ describe('narrowShaderPack', () => {
 		const loaded = (await run(narrowed)) as Record<string, ShaderVariant>[];
 		expect(loaded[0]?.standard_0?.glsl).toBeNull();
 		expect(loaded[0]?.standard_0?.wgsl).toEqual(records[0]?.standard_0?.wgsl);
+	});
+
+	it('leaves out each build and piece that WebGL2 alone has, whatever its name', async () => {
+		const piece = { items: ['fn run() {}'], run: 'run' };
+		const glslPiece = { ...piece, uniformBlocks: [], textures: [] };
+		const webgpu = { permutation: 0, wgsl: piece, glsl: null };
+		const pieces = {
+			webgpu,
+			webgpu_depth_multisampled: { ...webgpu, permutation: 4 },
+			webgl2: { permutation: 0, wgsl: null, glsl: glslPiece },
+		};
+		const { wgsl, glsl } = variant(0);
+		const variants = {
+			webgpu: { permutation: 0, wgsl, glsl: null },
+			webgl2: { permutation: 0, wgsl: null, glsl },
+		};
+		const effect: CompiledEffect = {
+			kind: 'effect',
+			uniforms: [],
+			depth: true,
+			bloom: false,
+			joins: true,
+			textures: [],
+			variants: {},
+			pieces: { group: pieces, fold: { ...pieces, webgpu: { ...webgpu, glsl: glslPiece } } },
+		};
+		const curve: CompiledToneCurve = { kind: 'toneCurve', variants: {}, pieces: effect.pieces };
+		const sky: CompiledSkyLayer = { kind: 'skyLayer', variants, map: variants };
+		const pack = new ShaderPack();
+		const values = [effect, curve, sky].map((shader) => pack.value(shader)).join(', ');
+		const code = `export default [${values}];\n${pack.unpacker()}`;
+		const narrowed = narrowShaderPack(code, 'sky.wgsl');
+		const { webgl2: _, ...kept } = pieces;
+		const keptPieces = { group: kept, fold: kept };
+		const { webgl2: __, ...keptVariants } = variants;
+		expect(await run(narrowed)).toEqual([
+			{ ...effect, pieces: keptPieces },
+			{ ...curve, pieces: keptPieces },
+			{ ...sky, variants: keptVariants, map: keptVariants },
+		]);
+		// The plugin narrows a project's own WGSL file that its compile narrowed already.
+		expect(narrowShaderPack(narrowed, 'sky.wgsl')).toBe(narrowed);
 	});
 
 	it('removes the loader entries of the GLSL sets, so their modules are never imported', () => {

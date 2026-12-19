@@ -12,8 +12,9 @@
 // must start the threaded engine again with the server stopped, on both GPU paths. The tool then
 // records the permutation words that the page draws with, and a build with that list must copy only
 // those words' shader builds, and start on both GPU paths. A build of the list with the WebGPU path
-// alone must copy no WebGL2 shader file, start on WebGPU, and stop a page that forces WebGL2 with
-// the engine's message that names the plugin's option. A build with a shorter list must start,
+// alone must copy no WebGL2 shader file, start on WebGPU with the sketch's own effect, which comes
+// from a shader file of the project, and stop a page that forces WebGL2 with the engine's message
+// that names the plugin's option. A build with a shorter list must start,
 // draw without the missing shader, and report the word that the list lacks. The dev server with that
 // list must name such a word in the browser's console and its own output. Once the
 // production build has ended, the project also builds a page of its own layout around a copy of
@@ -408,11 +409,12 @@ async function startsUnderStrictPolicy(dist: string): Promise<void> {
 
 /**
  * The features whose shader files the project's service worker caches, as the page uses them: the
- * sprite shaders that the page preloads, and the ambient occlusion and color copy shaders that the
- * preset's screen-space bounce light reads from the first frame, and the preset's GPU occlusion
- * culling's. The project's worker holds the same list, `tests/fixtures/fresh-project/public/sw.js`.
+ * sprite shaders that the page preloads, the ambient occlusion and color copy shaders that the
+ * preset's screen-space bounce light reads from the first frame, the preset's GPU occlusion
+ * culling's, and those that draw the project's own effect with the engine's. The project's worker
+ * holds the same list, `tests/fixtures/fresh-project/public/sw.js`.
  */
-const CACHED_FEATURES = ['sprites', 'ao', 'color_copy', 'occlusion'];
+const CACHED_FEATURES = ['sprites', 'ao', 'color_copy', 'occlusion', 'effect_groups'];
 
 /**
  * The project's service worker caches the page and the files of the build's list on the first

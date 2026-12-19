@@ -104,6 +104,8 @@ The cache decides where the files come from, and `preload` decides when they loa
 
 The preset can also draw a feature that the sketch never asks for. High and Ultra, and WebGL2's Medium, draw [screen-space bounce light](../concepts/post-processing.md#screen-space-bounce-light), whose steps read `'ao'`'s depth and normals and the `'color_copy'` of the scene color from the first frame. WebGPU's High and Ultra also cull hidden objects on the GPU, which reads the `'occlusion'` shaders from the first frame. A game that plays offline on those presets caches these features as well as the ones that it preloads.
 
+A game that calls `post.addEffect` caches `'effect_groups'` too. These shaders draw custom effects together in one pass. Without them each effect draws a pass of its own, which costs GPU time, and the engine warns in the console.
+
 ## Keep the engine's cache
 
 The engine keeps its [cache of derived data](../api/assets.md#the-cache-of-derived-data) in the origin private file system, in a folder whose name starts with `null3d-derived-`. A service worker's cache never holds it, so the worker above can delete its old caches freely. A page that clears the origin's storage, for example with the `Clear-Site-Data` header, makes the engine transcode its textures again.
