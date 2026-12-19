@@ -1613,8 +1613,10 @@ The sketch, the picture, the limits rule and the controls did not change. These 
   change's uncommitted source file. The new app comes from a clean checkout, and the tools refuse an
   app without a build record of one. The emulator pictures are taken again with it.
 - The first Pixel 9 app session, `891adc23cb192db6b394fe2d64559efebc35dc5e`, opened the app's default
-  Creek activity, because the tool named none. It timed out after 916 s and gave no picture. The tool
-  now names `CiActivity`, and stops after 120 s without a line from it.
+  Creek activity, because the tool named none. It timed out after 916 s and gave no picture. App
+  Automate opens only launcher activities by itself, and it refused `CiActivity` as `appActivity`. The
+  tool now starts a session with no activity, opens `CiActivity` with `mobile: startActivity`, and
+  stops after 120 s without a line from it.
 - The app logs the phone's model and Android version and the GPU that its WebGPU adapter names.
 - The Galaxy S20 has an invalid GPU call session of its own.
 
@@ -1644,7 +1646,7 @@ byte for byte, so the Chrome references from before the correction stand.
 | Native gates | the page and activity require canvas and held size 320 x 180, ratio 1, WebGPU tier, indirect draw path, a held time of 1, a non-blank picture with at least two colors, and a new frame and successful surface present; the log must show `NULL3D_CI_FIRST_FRAME`, `NULL3D_CI_FRAME_OK` with the draw time, `NULL3D_CI_HOLD`, `NULL3D_CI_DEVICE`, `NULL3D_CI_GPU` and `NULL3D_CI_CAPTURE_PICTURE`, with no failure markers |
 | One-machine limits | at most 0.1% of pixels past color threshold 0.1 and mean at most 1 level of 255; each 32 x 32 tile at most 1% past the threshold and mean at most 1; neither picture blank |
 | Emulator and Pixel 9 checks | the host-GPU emulator picture against Chrome on this computer, and the Pixel 9 picture against Chrome on the Pixel 9, each under the one-machine limits; both must pass before they set the S20 limits |
-| S20 limits | `web/limits.mjs` measures the emulator and Pixel 9 small-sketch pictures: each tile gets 1.5 times its own share and mean, never below 1% and 1 level; the whole picture gets 1.5 times its own figures, never below the one-machine limits. Written before the S20 run and kept unchanged |
+| S20 limits | `web/limits.mjs` measures the emulator and Pixel 9 small-sketch pictures: each tile gets 1.5 times its own share and mean, never below 1% and 1 level; the whole picture gets 1.5 times its own figures, never below the one-machine limits. Written before the S20 run and kept unchanged: `limits-galaxy-s20-ci.json`, SHA-256 `28af84391e25f80aeb8010f6671b386c53907d3ba7c79cb7c17d8e5bf9ce7b3a` |
 | Later frame | the moving sphere swings at 3 Hz with amplitude 0.25 about x = 1.1; the Pixel 9 Chrome reference is also captured at hold 1.0166667 |
 | Smallest visible draw | the marker dot's `mesh unlit` draw; its removal changes 56 pixels, 49 of them by more than 16 levels and 40 past the color threshold, largest difference 160. A sketch variant `{ omit: 'dot' }` draws without it |
 | Invalid GPU call | `CiActivity` with `--ez capture true --ez invalid_call true` makes one invalid WebGPU texture call after the same picture capture; the log must show `validationErrors > 0`, `detected: true`, `GPUValidationError` and `NULL3D_CI_CONTROL_OK`, with the picture hashes unchanged; one run on each device |
