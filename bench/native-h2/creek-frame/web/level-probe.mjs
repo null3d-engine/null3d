@@ -13,6 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sha256, writeJson } from '../../runner/lib/util.mjs';
+import { blendedReads } from './blended-reads.mjs';
 import { countCalls } from './counts.mjs';
 import { describeRow, PER_LEVEL, rowOf, STEP } from './level-blend.mjs';
 import { needsOf } from './needs.mjs';
@@ -21,7 +22,7 @@ import { engineBuild, loadPng, option } from './page.mjs';
 const [WIDTH, HEIGHT] = [960, 540];
 const SIZE = 512;
 const LEVELS = 10;
-const ROW = 18;
+const ROW = 12;
 
 const SOLID = {
 	rgba8unorm: (on) => Buffer.alloc(4, on ? 255 : 0),
@@ -64,13 +65,17 @@ const row = (name, format, read, change = {}) => ({
 	read,
 	uv: ISO,
 	channel: 'r',
+	view: '2d-array',
 	...change,
 });
 const LEVEL = 'textureSampleLevel(map, filter_, uv, 0, level)';
+const BIAS = 'textureSampleBias(map, filter_, uv, 0, 0.01)';
 const GRAD = 'textureSampleGrad(map, filter_, uv, 0, vec2f(rate, 0), vec2f(0, rate))';
 const MIXED =
 	'mix(textureSampleLevel(map, filter_, uv, 0, floor(level)), textureSampleLevel(map, filter_, uv, 0, floor(level) + 1), fract(level))';
 const LEAF = 'etc2-rgba8unorm-srgb';
+const CUBE = 'textureSampleLevel(map, filter_, vec3f(uv - floor(uv), 1), level)';
+const isotropy = (anisotropy) => (anisotropy ? `, anisotropy ${anisotropy}` : '');
 /** The cases, from the top of the picture to the bottom. */
 const ROWS = [
 	...[
@@ -102,10 +107,36 @@ const ROWS = [
 	row('rgba8unorm, four times as wide as high', 'rgba8unorm', SAMPLE, {
 		uv: 'at * rate * vec2f(1, 0.25)',
 	}),
+	// Settings that might make a driver blend in full.
+	row('rgba8unorm, anisotropy 4', 'rgba8unorm', SAMPLE, { anisotropy: 4 }),
+	row('rgba8unorm, anisotropy 16', 'rgba8unorm', SAMPLE, { anisotropy: 16 }),
+	row(`${LEAF}, alpha, anisotropy 16`, LEAF, SAMPLE, { channel: 'a', anisotropy: 16 }),
+	row('rgba8unorm, a level bias of 0.01', 'rgba8unorm', BIAS),
+	row('rgba8unorm, levels clamped to the chain', 'rgba8unorm', SAMPLE, { levels: [0, LEVELS - 1] }),
+	row('rgba8unorm, levels clamped from 0.01', 'rgba8unorm', SAMPLE, { levels: [0.01, 8.99] }),
+	row('rgba8unorm, nearest magnify filter', 'rgba8unorm', SAMPLE, { magnify: 'nearest' }),
+	row('rgba8unorm, nearest texel filters', 'rgba8unorm', SAMPLE, { texel: 'nearest' }),
+	row('rgba8unorm, a plain 2D view', 'rgba8unorm', SAMPLE.replace(', 0)', ')'), { view: '2d' }),
+	row('rgba8unorm, a texture that can be drawn into', 'rgba8unorm', SAMPLE, { drawable: true }),
+	// The kind of map that reflections read, and the blend that the shader makes.
+	row('rgba8unorm cube, level named', 'rgba8unorm', CUBE, { view: 'cube' }),
+	row('rgba8unorm cube, level named, blended', 'rgba8unorm', CUBE, { view: 'cube', blended: true }),
+	...[undefined, 2, 16].map((anisotropy) =>
+		row(`rgba8unorm${isotropy(anisotropy)}, blended`, 'rgba8unorm', SAMPLE, {
+			anisotropy,
+			blended: true,
+		}),
+	),
 	row('control: the nearest mip filter', 'rgba8unorm', SAMPLE, { mip: 'nearest' }),
 ];
 
-const shader = ({ read, uv, channel }) => `@group(0) @binding(0) var map: texture_2d_array<f32>;
+const MAP_TYPE = { '2d-array': 'texture_2d_array', '2d': 'texture_2d', cube: 'texture_cube' };
+const source = ({
+	read,
+	uv,
+	channel,
+	view,
+}) => `@group(0) @binding(0) var map: ${MAP_TYPE[view]}<f32>;
 @group(0) @binding(1) var filter_: sampler;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 	return vec4f(f32(i & 1u) * 4 - 1, f32(i >> 1u) * 4 - 1, 0, 1);
@@ -118,6 +149,8 @@ const shader = ({ read, uv, channel }) => `@group(0) @binding(0) var map: textur
 	let texel = ${read};
 	return vec4f(vec3f(texel.${channel}), 1);
 }`;
+const shader = (each) =>
+	each.blended ? blendedReads(source(each), () => each.anisotropy ?? 1).code : source(each);
 
 function build() {
 	const ops = [];
@@ -152,18 +185,23 @@ function build() {
 	id = queue;
 	ops.push(['configure', { device: { $: device }, format: 'rgba8unorm', alphaMode: 'opaque' }]);
 
+	const textureOf = ({ format, view, drawable }) =>
+		`${format} ${view}${drawable ? ' drawable' : ''}`;
 	const views = new Map();
-	for (const format of new Set(ROWS.map((each) => each.format))) {
-		const size = [SIZE, SIZE, 1];
-		const usage = 4 | 2;
+	for (const each of ROWS) {
+		if (views.has(textureOf(each))) continue;
+		const { format, view: dimension, drawable } = each;
+		const layers = dimension === 'cube' ? 6 : 1;
+		const size = [SIZE, SIZE, layers];
+		const usage = 4 | 2 | (drawable ? 16 : 0);
 		const texture = add('createTexture', { size, format, usage, mipLevelCount: LEVELS }, device);
 		for (let level = 0; level < LEVELS; level++) {
 			const block = BLOCK[format] ?? 4;
 			const across = Math.ceil(Math.max(1, SIZE >> level) / block);
 			const unit = SOLID[format](level % 2 === 1);
-			const bytes = Buffer.alloc(unit.length * across * across, unit);
+			const bytes = Buffer.alloc(unit.length * across * across * layers, unit);
 			const layout = { offset: 0, bytesPerRow: unit.length * across, rowsPerImage: across };
-			const extent = [across * block, across * block, 1];
+			const extent = [across * block, across * block, layers];
 			ops.push([
 				'writeTexture',
 				{ texture: { $: texture }, mipLevel: level },
@@ -172,32 +210,33 @@ function build() {
 				extent,
 			]);
 		}
-		views.set(format, add('createView', texture, { dimension: '2d-array' }));
+		views.set(textureOf(each), add('createView', texture, { dimension }));
 	}
-	const layout = add(
-		'createBindGroupLayout',
-		{
-			entries: [
-				{ binding: 0, visibility: 2, texture: { viewDimension: '2d-array' } },
-				{ binding: 1, visibility: 2, sampler: { type: 'filtering' } },
-			],
-		},
-		device,
-	);
-	const pipelineLayout = add('createPipelineLayout', { bindGroupLayouts: [{ $: layout }] }, device);
+	const layouts = new Map();
+	for (const viewDimension of new Set(ROWS.map((each) => each.view))) {
+		const entries = [
+			{ binding: 0, visibility: 2, texture: { viewDimension } },
+			{ binding: 1, visibility: 2, sampler: { type: 'filtering' } },
+		];
+		const group = add('createBindGroupLayout', { entries }, device);
+		const pipeline = add('createPipelineLayout', { bindGroupLayouts: [{ $: group }] }, device);
+		layouts.set(viewDimension, { group, pipeline });
+	}
 	const draws = ROWS.map((each) => {
 		const address = each.address ?? 'repeat';
 		const texel = each.texel ?? 'linear';
+		const [lodMinClamp, lodMaxClamp] = each.levels ?? [0, 32];
+		const layout = layouts.get(each.view);
 		const sampler = add(
 			'createSampler',
 			{
 				addressModeU: address,
 				addressModeV: address,
-				magFilter: texel,
+				magFilter: each.magnify ?? texel,
 				minFilter: texel,
 				mipmapFilter: each.mip ?? 'linear',
-				lodMinClamp: 0,
-				lodMaxClamp: 32,
+				lodMinClamp,
+				lodMaxClamp,
 				maxAnisotropy: each.anisotropy ?? 1,
 			},
 			device,
@@ -206,7 +245,7 @@ function build() {
 		const pipeline = add(
 			'createRenderPipeline',
 			{
-				layout: { $: pipelineLayout },
+				layout: { $: layout.pipeline },
 				vertex: { module, entryPoint: 'vs' },
 				fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
 				primitive: { topology: 'triangle-list' },
@@ -214,10 +253,11 @@ function build() {
 			device,
 		);
 		const entries = [
-			{ binding: 0, resource: { $: views.get(each.format) } },
+			{ binding: 0, resource: { $: views.get(textureOf(each)) } },
 			{ binding: 1, resource: { $: sampler } },
 		];
-		return { pipeline, group: add('createBindGroup', { layout: { $: layout }, entries }, device) };
+		const group = add('createBindGroup', { layout: { $: layout.group }, entries }, device);
+		return { pipeline, group };
 	});
 	const encoder = add('createCommandEncoder', {}, device);
 	const canvas = add('canvasTexture', 'rgba8unorm', [WIDTH, HEIGHT]);

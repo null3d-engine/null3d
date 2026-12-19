@@ -55,3 +55,68 @@ same two rules. With a run that is not void, a format that fails on the Galaxy S
 the browser has a fault in the phone's GPU or in the part of the driver that both use, and the web
 build needs the same correction. A format that fails only in the app has a fault in the Vulkan path,
 and the web build stays as it is. A format that Chrome does not offer on the phone cannot fail there.
+
+## First run: void, and what it showed
+
+The run of 19 December 2026 is void by its own rule. Every Pixel 9 row at anisotropy 1 blends evenly,
+but every Pixel 9 row at anisotropy 2 blends only from 0.26 to 0.75 of the way, in the app and in
+Chrome. The rule did not expect this of the Pixel 9's Mali GPU.
+
+| Device | Rows at anisotropy 1 | Rows at anisotropy 2 | Nearest filter | Shader blend |
+| --- | --- | --- | --- | --- |
+| Mac, emulator | Blend evenly | Blend evenly | Takes one level | Blends evenly |
+| Pixel 9, app and Chrome | Blend evenly | Blend in part, 0.26 to 0.75 | Takes one level | Blends evenly, app only |
+| Galaxy S24, app and Chrome | Take one level, 0.46 to 0.55 | Take one level, 0.46 to 0.55 | Takes one level | Blends evenly, app only |
+
+Both phones' apps had 0 validation errors and made the recorded calls. The Galaxy S24 does the same for
+RGBA8, RGBA16F, ETC2 and ASTC, so this run gives no support to the idea that ETC2 is the cause. The
+evidence is `results/mip-blend-1-*`. Commit `5725a0ed6` holds the tools that drew and judged it.
+
+## The second test, stated before its first phone run
+
+The only change to the rule: rows that ask for an anisotropy above 1 cannot void a run. They are
+reported for each GPU. The void run showed the need for this change, so the second run repeats every
+row rather than reading the first one again. The run is void when a control machine or the Pixel 9 has
+a row **at anisotropy 1** that does not blend evenly, or when the last row does not take one level. The
+browser probe repeats under the same rule.
+
+The record now has 44 rows and 512 calls, with the trace SHA-256 `ae7cb260…2d30d05`. The 15 new rows
+ask two more questions:
+
+- **Does a sampler setting or a texture setting turn the short blend off?** Anisotropy 4 and 16, a level
+  bias of 0.01, two other level clamps, a nearest magnify filter, nearest texel filters, a plain 2D
+  view, and a texture that can be drawn into.
+- **Does the shader's own blend work for each kind of read?** A cube map at a named level, and 2D reads
+  with derivatives at anisotropy 1, 2 and 16. `web/blended-reads.mjs` makes these shaders. It asks the
+  sampler for whole levels alone and mixes two reads.
+
+| Galaxy S24 result | Meaning |
+| --- | --- |
+| Every row of one format fails and the other formats blend | The driver shortens the blend of that format |
+| The rows of every format fail | The driver shortens the blend of every texture |
+| One of the setting rows blends evenly | That setting is a way round the fault that needs no second read |
+| The shader's blend is even in all its rows | The engine can correct the fault with a second read |
+| Every row blends evenly | The first run misled, and the fault is not proved |
+| Any other pattern | Nothing is proved. The pattern is recorded and studied before a change is made |
+
+## The old frames with the shader's blend, stated before the run
+
+This is a diagnostic. It cannot pass a frame, and it changes no limit. `web/blended-reads.mjs` rewrites
+the old recorded Creek frame (`low`) and the old vegetation-wind record (`vegetation-wind-pinned`), so
+that the shader blends the levels of every 2D and cube map with mip levels that the GPU would blend. The
+Pixel 9 and the Galaxy S24 draw both rewritten records in the same app as the probe.
+
+A shader cannot repeat the level formula of each GPU exactly, so the rewrite moves the picture on every
+GPU. On the Mac, 0.265% of Creek's pixels move by more than 16 levels. The Mac's rewritten pictures are
+themselves a little past the old limits against the old references: 10 tiles for Creek and 136 for
+vegetation-wind. The fair comparison is therefore rewritten against rewritten:
+
+| Compared | Read as |
+| --- | --- |
+| Galaxy S24 rewritten against Pixel 9 rewritten, under the old limits: passes | The short blend causes the whole refusal of that frame |
+| The same, refused, but with less than half of the old share past the threshold | The short blend is the main cause, and the rest stays open |
+| The same, refused, with half or more of the old share | The short blend is not the main cause in that frame |
+| Mac rewritten against Pixel 9 rewritten, under the old limits: refused | The rewrite itself spreads the GPUs, so a refusal of the Galaxy S24 says less |
+
+The old shares past the threshold are 0.393% for Creek and 0.084% for vegetation-wind. The figures
+against the old references are reported as well, and decide nothing.
