@@ -340,6 +340,7 @@ int main(int argc, char** argv) {
 		true,
 		"dark",
 	};
+	options.silent_audio = true;
 	options.decode_image = [&](std::vector<uint8_t> bytes,
 							   null3d::host::ImageDecodeOptions decode_options,
 							   null3d::host::ImageDecodeCallback done) {
@@ -977,13 +978,14 @@ int main(int argc, char** argv) {
 		std::fprintf(stderr, "helper thread accepted an empty entry\n");
 		return 1;
 	}
-	if (platform.StartAudio(
+	null3d::host::HeadlessPlatform no_audio;
+	if (no_audio.StartAudio(
 			null3d::host::AudioSpec{}, [](float*, size_t) { return true; }, &error) ||
 		error.empty()) {
 		std::fprintf(stderr, "headless audio stub did not report its limit\n");
 		return 1;
 	}
-	platform.StopAudio();
+	no_audio.StopAudio();
 
 	{
 		std::unique_lock<std::mutex> lock(frame_mutex);
@@ -1435,6 +1437,31 @@ int main(int argc, char** argv) {
 	}
 	for (std::thread& thread : decode_threads) {
 		if (thread.joinable()) thread.join();
+	}
+	{
+		// A loop still plays, so the sound that comes back shows that the new output takes it.
+		const auto play_until = [&](const char* name, const std::string& condition) {
+			return WaitForScript(
+				host,
+				"{ __soundStep(); const stats = __null3dHost.audio.stats();\n"
+				"if (!(" + condition + ")) throw new Error(JSON.stringify(stats)); }",
+				2000, &error) ||
+				(std::fprintf(stderr, "%s: %s\n", name, error.c_str()), false);
+		};
+		const uint32_t starts = platform.AudioStarts();
+		platform.LoseAudio();
+		if (!play_until("a lost sound output did not come back", "stats.peak > 0.3")) return 1;
+		if (platform.AudioStarts() != starts + 1) {
+			std::fprintf(stderr, "a lost sound output did not start once again\n");
+			return 1;
+		}
+		host.sound().SetMuted(true);
+		if (!play_until(
+				"a muted app still plays",
+				"stats.frames > 0 && stats.silentFrames === stats.frames"))
+			return 1;
+		host.sound().SetMuted(false);
+		if (!play_until("an app stayed muted", "stats.peak > 0.3")) return 1;
 	}
 	if (host.active_workers() != 0) {
 		std::fprintf(stderr, "host left %zu worker JavaScript threads\n", host.active_workers());
@@ -3112,6 +3139,9 @@ if (hooks.sceneCanvasToken() !== 4)
   throw new Error('retry scene token differs: ' + hooks.sceneCanvasToken());
 if (typeof globalThis.__oldContext !== 'undefined')
   throw new Error('the retry context kept old globals');
+if (hooks.audio.stats().running) throw new Error('the sound of the old context still plays');
+hooks.audio.start();
+if (!hooks.audio.stats().running) throw new Error('the new context cannot open its sound');
 )JS",
 			"post-retry-script.js", &error)) {
 		std::fprintf(stderr, "restart retry context failed: %s\n", error.c_str());

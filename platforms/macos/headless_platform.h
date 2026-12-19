@@ -52,6 +52,9 @@ struct HeadlessPlatformOptions {
 	// uses ImageIO through the decoder pool.
 	std::function<void(std::vector<uint8_t>, ImageDecodeOptions, ImageDecodeCallback)>
 		decode_image;
+	// Takes the app's sound in time with the clock and plays it nowhere. Without it, the host reports
+	// that it has no audio output.
+	bool silent_audio = false;
 	// Total bytes that the image decode pool may hold across queued inputs and active decodes.
 	uint64_t image_decode_bytes = kMaxImageDecodeBytes;
 };
@@ -101,6 +104,11 @@ public:
 	bool StartAudio(
 		const AudioSpec& spec, AudioCallback callback, std::string* error) override;
 	void StopAudio() override;
+	AudioOutputState AudioState() override;
+	// Test helper: ends the output as an unplugged device does.
+	void LoseAudio() { audio_lost_.store(true, std::memory_order_release); }
+	// Test helper: the outputs that started, over the platform's life.
+	uint32_t AudioStarts() const { return audio_starts_.load(std::memory_order_acquire); }
 
 	void Pause() override;
 	void Resume() override;
@@ -195,6 +203,11 @@ private:
 	std::function<void(double time_ms)> frame_callback_;
 	std::chrono::steady_clock::time_point next_tick_;
 	std::thread clock_thread_;
+
+	std::thread audio_thread_;
+	std::atomic<bool> audio_stops_{false};
+	std::atomic<bool> audio_lost_{false};
+	std::atomic<uint32_t> audio_starts_{0};
 
 	mutable std::mutex view_mutex_;
 	ViewInfo view_info_;

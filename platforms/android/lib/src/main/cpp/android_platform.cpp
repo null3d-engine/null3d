@@ -1306,13 +1306,18 @@ std::thread AndroidPlatform::StartHelperThread(std::function<void()> entry, std:
 
 bool AndroidPlatform::StartAudio(
 	const AudioSpec& spec, AudioCallback callback, std::string* error) {
-	(void)spec;
-	(void)callback;
-	SetError(error, "audio output is not implemented on Android yet");
-	return false;
+	return audio_.Start(spec, std::move(callback), error);
 }
 
-void AndroidPlatform::StopAudio() {}
+void AndroidPlatform::StopAudio() { audio_.Stop(); }
+
+AudioOutputState AndroidPlatform::AudioState() { return audio_.State(); }
+
+bool AndroidPlatform::DecodeAudio(
+	const std::vector<uint8_t>& bytes, const std::atomic<bool>& cancelled, DecodedAudio* output,
+	std::string* error) {
+	return DecodeAudioWithCodec(bytes, cancelled, output, error);
+}
 
 void AndroidPlatform::Pause() {
 	if (paused_.exchange(true, std::memory_order_acq_rel)) return;

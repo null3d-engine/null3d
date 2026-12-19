@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app_sound.h"
 #include "memory_bridge.h"
 #include "platform.h"
 
@@ -86,6 +87,9 @@ public:
 
 	Platform& platform() { return platform_; }
 	const Platform& platform() const { return platform_; }
+
+	// The app's sound, which a script context opens and the host closes with that context.
+	AppSound& sound() { return sound_; }
 
 	JSContextRef context() const { return context_; }
 	JSObjectRef glue_object() const { return glue_object_; }
@@ -327,6 +331,7 @@ private:
 	void* JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const;
 
 	Platform& platform_;
+	AppSound sound_;
 	std::shared_ptr<FrameHub> frame_hub_;
 	std::shared_ptr<EventLoop> main_loop_;
 	std::map<uint64_t, std::shared_ptr<WorkerHandle>> workers_;

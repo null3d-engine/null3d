@@ -140,6 +140,15 @@ public final class NativeHost implements AutoCloseable {
         nativeResume(handle);
     }
 
+    /**
+     * Mutes or unmutes every sound of the sketch, with a short fade. Call it for the app's own sound
+     * button, and when another app takes the audio focus. The choice holds after a script restart.
+     */
+    public synchronized void setSoundMuted(boolean muted) {
+        requireOpen();
+        nativeSetSoundMuted(handle, muted);
+    }
+
     /** Starts a fresh script context and scene canvas token. Returns null on success, or the error text. */
     public synchronized String restartScriptContext() {
         requireOpen();
@@ -553,6 +562,8 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativePause(long handle);
 
     private static native void nativeResume(long handle);
+
+    private static native void nativeSetSoundMuted(long handle, boolean muted);
 
     private static native String nativeRestartScriptContext(long handle);
 

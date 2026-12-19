@@ -34,7 +34,6 @@ const TAU = Math.PI * 2;
 
 /** The folder of the scene's files, which no server has: each player serves them itself. */
 export const SCENE_HOST = 'https://sound.test/';
-const address = (name: string): string => `${SCENE_HOST}${name}`;
 
 /** A run of noise that is the same in every run, from -1 to 1. */
 function noise(frames: number, seed: number): Float32Array {
@@ -52,6 +51,7 @@ function samples(seconds: number, rate: number, wave: (t: number, i: number) => 
 
 /** The scene's files by address, as WAV bytes. */
 export function sceneFiles(): Map<string, Uint8Array> {
+	const address = (name: string): string => `${SCENE_HOST}${name}`;
 	const tone = (t: number, hertz: number) => Math.sin(TAU * hertz * t);
 	const [left, right] = [noise(44_100 * 2.5, 11), noise(44_100 * 2.5, 12)];
 	const crackle = noise(48_000 * 2, 13);
@@ -199,7 +199,12 @@ export class SoundScene {
 	private readonly blast: SoundShot;
 	private readonly quiet: SoundShot;
 
-	constructor(make: (listener: SoundListener) => Sound) {
+	/** Makes the scene's sounds in `make`'s system, from the files in `folder`. */
+	constructor(
+		make: (listener: SoundListener) => Sound,
+		private readonly folder = SCENE_HOST,
+	) {
+		const address = (name: string): string => `${folder}${name}`;
 		const sound = make({
 			getWorldPosition: (out) => Object.assign(out, this.at),
 			getWorldQuaternion: (out) => Object.assign(out, this.turn),
@@ -263,12 +268,22 @@ export class SoundScene {
 		if (is(8.9)) this.quiet.play(5, 1.6, 3, 0.9, 2);
 		if (is(8.928)) this.quiet.play(-5, 1.6, 3, 0.3, 1.2);
 		// One loop alone, which ends while it sounds.
-		if (is(10)) this.engine = this.sound.loop({ file: address('engine.wav'), level: 0.6, near: 3 });
+		if (is(10))
+			this.engine = this.sound.loop({ file: `${this.folder}engine.wav`, level: 0.6, near: 3 });
 		if (is(11)) this.engine.destroy();
 		// New sounds on the voices that the first ones freed.
 		if (is(12)) {
-			this.wind = this.sound.loop({ file: address('wind.wav'), level: 0.5, position: [3, 1, -4] });
-			this.birds = this.sound.group({ file: address('bird.wav'), count: 9, voices: 3, near: 4 });
+			this.wind = this.sound.loop({
+				file: `${this.folder}wind.wav`,
+				level: 0.5,
+				position: [3, 1, -4],
+			});
+			this.birds = this.sound.group({
+				file: `${this.folder}bird.wav`,
+				count: 9,
+				voices: 3,
+				near: 4,
+			});
 		}
 		this.sound.update();
 	}

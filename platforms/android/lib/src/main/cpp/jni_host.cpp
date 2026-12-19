@@ -616,8 +616,8 @@ std::string SelfCheck(
 
 	AudioSpec audio;
 	error.clear();
-	if (platform.StartAudio(audio, nullptr, &error)) return "the audio stub reported success";
-	if (error.empty()) return "the audio stub reported no error";
+	if (platform.StartAudio(audio, nullptr, &error)) return "the audio output started with no callback";
+	if (error.empty()) return "the audio output reported no error";
 
 	std::vector<uint8_t> bytes;
 	error.clear();
@@ -815,6 +815,13 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeResume(JNIEnv*, jclass, jlong handle) {
 	AndroidHost* host = FromHandle(handle);
 	if (host != nullptr) host->host.Resume();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSetSoundMuted(
+	JNIEnv*, jclass, jlong handle, jboolean muted) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.sound().SetMuted(muted == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

@@ -33,10 +33,6 @@ BlobTable& Table() {
 	return *table;
 }
 
-JSValueRef Arg(JSContextRef context, size_t argc, const JSValueRef argv[], size_t index) {
-	return index < argc ? argv[index] : JSValueMakeUndefined(context);
-}
-
 bool ReadText(
 	JSContextRef context, JSValueRef value, const char* name, std::string* out,
 	JSValueRef* exception) {

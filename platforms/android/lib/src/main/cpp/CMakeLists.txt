@@ -99,6 +99,8 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/audio_nodes.cpp"
     "${NULL3D_ROOT}/native/host/audio_decode.cpp"
     "${NULL3D_ROOT}/native/host/audio_mixer.cpp"
+    "${NULL3D_ROOT}/native/host/app_sound.cpp"
+    "${NULL3D_ROOT}/native/host/sound_hooks.cpp"
     "${NULL3D_ROOT}/native/host/structured_clone.cpp"
     "${NULL3D_ROOT}/native/host/worker.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_bridge.cpp"
@@ -107,6 +109,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/label_snapshot.cpp"
     "${NULL3D_ROOT}/native/host/host.cpp"
     "${NULL3D_ROOT}/native/host/jsc_glue.cpp"
+    android_audio.cpp
     android_platform.cpp
     jni_host.cpp
 )
@@ -124,7 +127,7 @@ if(DEFINED NULL3D_LABEL_TIMING AND NULL3D_LABEL_TIMING)
     target_compile_definitions(native_host PRIVATE NULL3D_LABEL_TIMING=1)
 endif()
 
-target_link_libraries(native_host PRIVATE null3d_native jsc webgpu_dawn "${NULL3D_REPLAY_LIB}" android log dl z)
+target_link_libraries(native_host PRIVATE null3d_native jsc webgpu_dawn "${NULL3D_REPLAY_LIB}" aaudio android log mediandk dl z)
 
 target_link_options(native_host PRIVATE
     "-Wl,-z,max-page-size=16384"

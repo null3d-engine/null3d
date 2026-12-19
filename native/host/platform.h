@@ -4,6 +4,7 @@
 
 #include <webgpu/webgpu.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -271,8 +272,13 @@ struct AudioSpec {
 // when the sound has ended for now, so the platform stops its output after these samples.
 using AudioCallback = std::function<bool(float* samples, size_t frames)>;
 
-// Called when an audio decode ends. It may run on a thread other than the JavaScript thread.
-using AudioDecodeCallback = std::function<void(bool ok, DecodedAudio audio, std::string error)>;
+// How the audio output stands since its last start.
+struct AudioOutputState {
+	// The output ended by itself, as when the user unplugs the headphones, and a new start reopens it.
+	bool lost = false;
+	// The times that the output ran out of samples, over every start of this platform.
+	uint64_t underruns = 0;
+};
 
 // The services that each native platform gives the shared host. The host calls every method from
 // its own threads: the main JavaScript event loop, worker JavaScript loops, job and helper threads,
@@ -334,17 +340,24 @@ public:
 	// and sets error.
 	virtual std::thread StartHelperThread(std::function<void()> entry, std::string* error) = 0;
 
-	// Audio: starts the platform audio callback, or reports that the platform has no output yet.
+	// Audio: starts the output and its callback, or reports why it cannot. One output runs at a time.
 	virtual bool StartAudio(
 		const AudioSpec& spec, AudioCallback callback, std::string* error) = 0;
+	// Ends the output. The callback runs no more once this returns.
 	virtual void StopAudio() = 0;
+	virtual AudioOutputState AudioState() { return {}; }
 
-	// Audio decode: decodes a sound file at its own rate and channels, away from the JavaScript
-	// thread when a decoder exists, then calls done. The shared host reads WAV files itself and asks
-	// the platform for every other format; a platform without a decoder reports an error.
-	virtual void DecodeAudio(std::vector<uint8_t> bytes, AudioDecodeCallback done) {
+	// Audio decode: decodes a sound file at its own rate and channels. The shared host reads WAV
+	// files itself and asks for every other format, on a thread of its own. A decode ends early, with
+	// an error, once `cancelled` is true. A platform without a decoder reports an error.
+	virtual bool DecodeAudio(
+		const std::vector<uint8_t>& bytes, const std::atomic<bool>& cancelled,
+		DecodedAudio* output, std::string* error) {
 		(void)bytes;
-		if (done) done(false, DecodedAudio{}, "audio decoding is not available on this platform");
+		(void)cancelled;
+		(void)output;
+		if (error != nullptr) *error = "this platform has no audio decoder";
+		return false;
 	}
 
 	// Lifecycle: pause stops the frame clock and releases the surface; the core keeps its memory.

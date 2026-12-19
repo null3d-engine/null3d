@@ -365,6 +365,107 @@ function expectRejects(promise, text) {
 	);
 }
 
+/** A WAV file of one channel at 16 bits with `quiet` silent samples at either end of a square wave. */
+function squareWav(sampleRate, frames, quiet) {
+	const data = new DataView(new ArrayBuffer(44 + frames * 2));
+	const text = (at, value) => {
+		for (let i = 0; i < value.length; i++) data.setUint8(at + i, value.charCodeAt(i));
+	};
+	text(0, 'RIFF');
+	data.setUint32(4, 36 + frames * 2, true);
+	text(8, 'WAVEfmt ');
+	data.setUint32(16, 16, true);
+	data.setUint16(20, 1, true);
+	data.setUint16(22, 1, true);
+	data.setUint32(24, sampleRate, true);
+	data.setUint32(28, sampleRate * 2, true);
+	data.setUint16(32, 2, true);
+	data.setUint16(34, 16, true);
+	text(36, 'data');
+	data.setUint32(40, frames * 2, true);
+	for (let i = quiet; i < frames - quiet; i++)
+		data.setInt16(44 + i * 2, (i >> 5) & 1 ? 16000 : -16000, true);
+	return data.buffer;
+}
+
+/** Plays a sound through the host's mixer hooks, on an output that takes samples in real time. */
+async function runSoundHookTests(host, waitFor) {
+	const audio = host.audio;
+	expectThrow(() => audio.copy(new Float32Array(1)), Error, 'not open');
+	expectThrow(() => audio.decode(new ArrayBuffer(4)), Error, 'not open');
+	check(audio.stats().running === false, 'the sound output runs before it opens');
+	audio.start();
+	check(audio.stats().running === true, 'the sound output did not open');
+
+	// The sound add-on's table for one emitter.
+	const layout = {
+		capacity: 1,
+		frame: 0,
+		volume: 1,
+		listenerAt: 4,
+		listenerTurn: 7,
+		places: 12,
+		levels: 15,
+		rates: 16,
+		tones: 17,
+		length: 18,
+	};
+	const table = new Float32Array(layout.length);
+	const frame = new Int32Array(table.buffer, 0, 1);
+	const turn = layout.listenerTurn + 3;
+	for (const at of [layout.volume, turn, layout.levels, layout.rates, layout.tones]) table[at] = 1;
+	const step = () => {
+		frame[0]++;
+		return audio.copy(table);
+	};
+	expectThrow(() => audio.table({ ...layout, length: 4 }), Error, 'does not fit');
+	expectThrow(() => audio.table({ capacity: 1 }), TypeError, 'frame');
+	audio.table(layout);
+	expectThrow(() => audio.copy(new Float64Array(layout.length)), Error, 'Float32Array');
+	check(step() === true, 'the mixer refused the first copy of the table');
+	globalThis.__soundStep = step;
+
+	await expectRejects(audio.decode(new Uint8Array([1, 2, 3, 4]).buffer), 'no audio decoder');
+	const file = squareWav(24000, 12000, 240);
+	const clip = await audio.decode(file);
+	check(file.byteLength === 24044, "a decode took the caller's bytes");
+	check(clip.frames === 24000 && clip.sampleRate === 48000, `a clip of ${clip.frames} frames`);
+	check(
+		Math.abs(clip.start - 0.01) < 0.001 && Math.abs(clip.end - 0.49) < 0.001,
+		`the sound of the clip runs from ${clip.start} to ${clip.end}`,
+	);
+
+	expectThrow(() => audio.add(1, 0, 0, 1, false, 0, 0, false, [32]), Error, 'voice');
+	audio.add(1, 0, 0, 1, false, 0, 0, false, [0]);
+	expectThrow(() => audio.loop(0, 99, 0, 1, 0), Error, 'does not exist');
+	audio.stats();
+	audio.loop(0, clip.clip, clip.start, clip.end, 0);
+	let heard = { peak: 0 };
+	await waitFor(() => {
+		step();
+		heard = audio.stats();
+		return heard.peak > 0.3;
+	}, 'the loop through the mixer');
+	check(heard.frames > heard.silentFrames && heard.underruns === 0, 'the loop has no sound');
+
+	// The output stops with the sketch's frames, and starts again when they move.
+	await waitFor(() => !audio.stats().running, 'the end of the output after the last frame');
+	check(audio.copy(table) === false, 'a copy of the same frame started the output');
+	check(step() === true && audio.stats().running, 'a moved frame did not start the output');
+	await waitFor(() => {
+		step();
+		return audio.stats().peak > 0.3;
+	}, 'the loop after the restart');
+
+	check(audio.fade(0) === false, 'a loop faded as a shot');
+	audio.add(2, 2, 0, 1, false, 0, 0, false, [1]);
+	audio.shot(1, clip.clip, clip.start, clip.end, 0.02);
+	check(audio.fade(1) === true, 'a shot did not fade');
+	audio.remove(2);
+	audio.free(1);
+	await waitFor(() => !audio.fade(1), 'the end of a shot whose voice was freed');
+}
+
 async function runHostHookTests() {
 	const host = globalThis.__null3dHost;
 	const delay = (ms) => new Promise((resolve) => host.setTimeout(resolve, ms));
@@ -1982,6 +2083,8 @@ async function runHostHookTests() {
 	check(host.blobUrlRead(blobUrl) === null, 'a revoked address still reads');
 	check(host.blobUrlRead('blob:https://x/0') === null, 'an unknown address reads');
 	expectThrow(() => host.blobUrlCreate(new Uint8Array(1), '', ''), TypeError, 'ArrayBuffer');
+
+	await runSoundHookTests(host, waitFor);
 
 	// A timer whose callback outlasts its delay is always due, and a worker's answer still arrives.
 	let spinning = true;

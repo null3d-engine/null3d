@@ -20,11 +20,6 @@ namespace {
 
 constexpr const char* kWorkerScript = "worker.js";
 
-JSValueRef Arg(JSContextRef context, size_t argc, const JSValueRef argv[], size_t index) {
-	if (index < argc) return argv[index];
-	return JSValueMakeUndefined(context);
-}
-
 bool ReadBroadcastId(
 	JSContextRef context, JSValueRef value, uint64_t* id, JSValueRef* exception) {
 	if (value == nullptr || !JSValueIsNumber(context, value)) {
