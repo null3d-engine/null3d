@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { loadPng } from '../creek-frame/web/page.mjs';
 import { lockPhone, phonesOf, picturesIn, takePhone } from './phone.mjs';
 import {
@@ -41,7 +42,7 @@ const read = (name: string) => readFileSync(resolve(RESULTS, name), 'utf8');
 const table = JSON.parse(readFileSync(resolve(import.meta.dir, 'classes.json'), 'utf8'));
 
 /** The time that a test of whole game pictures may take, in milliseconds. */
-const WHOLE_PICTURES_MS = 60_000;
+const WHOLE_PICTURES_MS = scaledBudget(60_000);
 
 const PHONE = {
 	key: 'galaxy-s20',
@@ -363,41 +364,45 @@ describe('every line refuses a broken run', () => {
 		},
 		WHOLE_PICTURES_MS,
 	);
-	test('black, one color and noise are no game picture, and each kept picture is one', () => {
-		const size = { width: 320, height: 240 };
-		const filled = (value: (i: number) => number) => ({
-			...size,
-			rgb: Uint8Array.from({ length: size.width * size.height * 3 }, (_, i) => value(i)),
-		});
-		let seed = 1;
-		const random = () => {
-			seed = (seed * 48_271) % 2_147_483_647;
-			return seed;
-		};
-		const noise = filled(() => random() % 256);
-		expect(noPicture(filled(() => 0))).toContain('one color');
-		expect(noPicture(filled(() => 130 + (random() % 5)))).toContain('one color');
-		// A black game area under a panel and a status bar that the app still draws.
-		const under = filled((i) => (i < 60 * size.width * 3 ? random() % 256 : 0));
-		expect(noPicture(under)).toContain('one color');
-		expect(noPicture(noise)).toContain('noise');
-		for (const name of ['pixel9-native-creek', 'galaxys25-native-creek', 's24-native-creek'])
-			expect(noPicture(loadPng(resolve(RESULTS, `${name}.png`)))).toBeUndefined();
-		const good = partOf(sceneRun());
-		const [first, again, third] = good.holds;
-		if (!first?.picture) throw new Error('the kept run has a first picture');
-		const { width, height } = first.picture;
-		for (const bad of [
-			{ width, height, rgb: new Uint8Array(width * height * 3) },
-			{ width, height, rgb: noise.rgb.subarray(0, width * height * 3) },
-		])
-			refused('scene', 'scene', { ...good, holds: [first, again, { ...third, picture: bad }] });
-		for (const value of [() => 0, () => random() % 256]) {
-			const bad = { ...SCREENS[1], rgb: Uint8Array.from(SCREENS[1]?.rgb ?? [], value) };
-			const line = judgeRun('long', { log: longLog(), screens: [SCREENS[0], bad] }, PHONE);
-			expect(line['long-run'].text).toContain('shows no game');
-		}
-	}, 60_000);
+	test(
+		'black, one color and noise are no game picture, and each kept picture is one',
+		() => {
+			const size = { width: 320, height: 240 };
+			const filled = (value: (i: number) => number) => ({
+				...size,
+				rgb: Uint8Array.from({ length: size.width * size.height * 3 }, (_, i) => value(i)),
+			});
+			let seed = 1;
+			const random = () => {
+				seed = (seed * 48_271) % 2_147_483_647;
+				return seed;
+			};
+			const noise = filled(() => random() % 256);
+			expect(noPicture(filled(() => 0))).toContain('one color');
+			expect(noPicture(filled(() => 130 + (random() % 5)))).toContain('one color');
+			// A black game area under a panel and a status bar that the app still draws.
+			const under = filled((i) => (i < 60 * size.width * 3 ? random() % 256 : 0));
+			expect(noPicture(under)).toContain('one color');
+			expect(noPicture(noise)).toContain('noise');
+			for (const name of ['pixel9-native-creek', 'galaxys25-native-creek', 's24-native-creek'])
+				expect(noPicture(loadPng(resolve(RESULTS, `${name}.png`)))).toBeUndefined();
+			const good = partOf(sceneRun());
+			const [first, again, third] = good.holds;
+			if (!first?.picture) throw new Error('the kept run has a first picture');
+			const { width, height } = first.picture;
+			for (const bad of [
+				{ width, height, rgb: new Uint8Array(width * height * 3) },
+				{ width, height, rgb: noise.rgb.subarray(0, width * height * 3) },
+			])
+				refused('scene', 'scene', { ...good, holds: [first, again, { ...third, picture: bad }] });
+			for (const value of [() => 0, () => random() % 256]) {
+				const bad = { ...SCREENS[1], rgb: Uint8Array.from(SCREENS[1]?.rgb ?? [], value) };
+				const line = judgeRun('long', { log: longLog(), screens: [SCREENS[0], bad] }, PHONE);
+				expect(line['long-run'].text).toContain('shows no game');
+			}
+		},
+		WHOLE_PICTURES_MS,
+	);
 	test('touch, rotation, and pause, each alone', () => {
 		const without = (name: string) => ({ log: playLog(CHECKS.filter((one) => one !== name)) });
 		expect(passes('play', without('finger'))).toEqual({

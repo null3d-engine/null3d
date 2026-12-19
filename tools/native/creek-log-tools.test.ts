@@ -64,7 +64,8 @@ esac
 }
 
 describe('a Creek tool that reads the log with adb', () => {
-	const apk = inFolder('app.apk', 'a stand-in app');
+	// The tools read the app as a zip archive: this one is empty, with only the archive's end record.
+	const apk = inFolder('app.apk', `PK\u0005\u0006${'\0'.repeat(18)}`);
 	const tools = [
 		{
 			tool: 'creek-android.ts',
