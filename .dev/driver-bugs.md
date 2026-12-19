@@ -310,6 +310,6 @@ What it covers: 8-bit, half-float, ETC2 and ASTC textures, and 2D arrays and cub
 
 Smallest known case: `bench/native-h2/creek-frame/web/level-probe-webgl2.mjs` for a browser and `level-probe.mjs` beside it for the app. Each level of a texture is black or white in turn, so a pixel's brightness is the share of a level. The figures are in `mip-blend-2-galaxys24.json` and `mip-blend-2-galaxys24-webgl2.json` under `bench/native-h2/creek-frame/results/`.
 
-Workaround in the engine: none yet. Two ways work on the phone in test shaders. The shader can read the two whole levels and mix them. It can also move the level into the driver's own ramp and read once, which gives 23 shades between two levels. [The probe's note](../bench/native-h2/notes/h2-mip-blend-probe.md) holds the pictures and the cost.
+Workaround in the engine: none yet. The way that works on the phone in test shaders is to read the two whole levels and mix them. One read at a level that is moved into the driver's own ramp gives 23 shades between two levels, and it goes wrong where the sampler has anisotropy. [The probe's note](../bench/native-h2/notes/h2-mip-blend-probe.md) holds the pictures and the cost.
 
 To report: Samsung, with the probe. Chromium's issue tracker can take the WebGL2 case, because ANGLE can work around a driver.
