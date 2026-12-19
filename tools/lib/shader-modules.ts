@@ -665,9 +665,13 @@ function nameList(names: readonly string[]): string {
  * The message for a set that does not match its record, in a run that takes the modules from the
  * build job. It names the files that the record holds and this tree lacks, or the files that this
  * tree holds and the record does not name, because either is how an artifact that missed a kind of
- * file shows up.
+ * file shows up. A run that narrows the set with a list can never match the build job's full set, so
+ * its message names the list.
  */
 function staleSetMessage(root: string): string {
+	const list = permutationListFile();
+	if (list !== undefined)
+		return `the shader modules in ${MODULE_DIR} are not the set of the list that NULL3D_SHADER_PERMUTATIONS names, ${list}. This run takes the modules from the build job, because NULL3D_REQUIRE_FRESH_SHADERS is set, and the build job writes the full set. Leave NULL3D_SHADER_PERMUTATIONS unset, and narrow the output with the Vite plugin's shaders.list option.`;
 	const names = readRecord(root)?.names;
 	const here = moduleNames(root);
 	const missing = names ? names.filter((name) => !here.includes(name)) : [];
