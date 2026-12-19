@@ -131,8 +131,8 @@ and GE8320, Mali-G76, and Adreno 810, 710, 642L and 618.
   engine. The row cannot pass before that repair, and its limits stay.
 - The web firewall of TestMu AI refused four of our five app files, one build of the small sketch among
   them. So no run can start on its 12 phones until its support allows our files. They count as not tested.
-- No script takes the picture of Chrome on TestMu AI yet. Without it the game picture fails on Android 12
-  and later.
+- The picture of Chrome is not taken on any of the 12 phones of TestMu AI. Without it the game picture
+  fails on Android 12 and later. The script for it exists, and it worked on a Pixel 9 there.
 
 If TestMu AI never allows the files, no phone of BrowserStack can take the place of one of the 12. None
 has the same maker, a GPU of the same generation and a close Android version. BrowserStack has a phone of two more

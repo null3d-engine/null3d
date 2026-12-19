@@ -811,6 +811,10 @@ describe('the runs on a phone', () => {
 		expect(launch.closed).toBe('app');
 		const helper = 'Could not install io.appium.uiautomator2.server';
 		expect((await soundOf({ noSession: helper })).closed).toBe('unknown');
+		// The service's helper reports a fault of our app too, and its name then stands in the answer.
+		const start = "Cannot start the 'dev.null3d.nativehost.live' application. at io.appium.handler";
+		expect((await soundOf({ noSession: start })).closed).toBe('app');
+		expect((await soundOf({ noSession: `${start}: device offline` })).closed).toBe('app');
 	});
 	test('an app that stops before it names its GPU fails, and is not another phone', async () => {
 		const whole = line('null3d', 'NULL3D_CI_START');
