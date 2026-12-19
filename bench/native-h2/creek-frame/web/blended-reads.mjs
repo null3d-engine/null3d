@@ -3,7 +3,10 @@
 // reads correctly. The result is a diagnostic record: it shows what a picture would be with even
 // blending, and no run can pass by it.
 //
-//   node bench/native-h2/creek-frame/web/blended-reads.mjs --from <record> --out <folder>
+//   node bench/native-h2/creek-frame/web/blended-reads.mjs --from <record> --out <folder> [--ramp <from>,<to>]
+//
+// --ramp blends only over that part of the way between two levels, as a GPU that shortens its
+// blend does. It shows what the fault alone does to a picture on a GPU that does not have it.
 
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -34,7 +37,7 @@ function callArguments(code, open) {
  * WebGPU specification describes, scales the derivatives to the whole level below and above, and
  * mixes the two reads. The scaled derivatives keep the direction of an anisotropic read.
  */
-const derivativeRead = (name, map, sampler, anisotropy) => `
+const derivativeRead = (name, map, sampler, share, anisotropy) => `
 fn ${name}(uv: vec2<f32>, layer: i32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
 	let size = vec2<f32>(textureDimensions(${map}));
 	let across = length(dx * size);
@@ -48,34 +51,39 @@ fn ${name}(uv: vec2<f32>, layer: i32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32>
 	let to_near = exp2(near) / texels;
 	let first = textureSampleGrad(${map}, ${sampler}, uv, layer, dx * to_near, dy * to_near);
 	let second = textureSampleGrad(${map}, ${sampler}, uv, layer, dx * to_near * 2.0, dy * to_near * 2.0);
-	return mix(first, second, held - near);
+	return mix(first, second, ${share('held - near')});
 }
 `;
 
 /** The function that reads one cube map at a level that the shader names. */
-const levelRead = (name, map, sampler) => `
+const levelRead = (name, map, sampler, share) => `
 fn ${name}(at: vec3<f32>, level: f32) -> vec4<f32> {
 	let last = f32(textureNumLevels(${map}) - 1u);
 	let held = clamp(level, 0.0, last);
 	let near = floor(held);
 	let first = textureSampleLevel(${map}, ${sampler}, at, near);
 	let second = textureSampleLevel(${map}, ${sampler}, at, min(near + 1.0, last));
-	return mix(first, second, held - near);
+	return mix(first, second, ${share('held - near')});
 }
 `;
 
+/** The share of the farther level at a place between two levels: the place itself, or a ramp. */
+const shareOf = (ramp) => (place) =>
+	ramp ? `saturate((${place} - ${ramp[0]}) / ${ramp[1] - ramp[0]})` : place;
+
 /**
  * A shader whose reads of mipmapped 2D arrays and cubes blend in the shader. `anisotropyOf` gives
- * the anisotropy of the sampler that a shader variable is bound to.
+ * the anisotropy of the sampler that a shader variable is bound to. `ramp` is the part of the way
+ * between two levels over which the blend changes, and the whole way when it is left out.
  */
-export function blendedReads(code, anisotropyOf = () => 1) {
+export function blendedReads(code, anisotropyOf = () => 1, ramp) {
 	const types = new Map(
 		[...code.matchAll(/var (\w+): (texture_\w+)<f32>/g)].map(([, name, type]) => [name, type]),
 	);
 	const added = new Map();
 	const add = (make, map, sampler, ...rest) => {
 		const name = `blended_${map}_${sampler}`;
-		added.set(name, make(name, map, sampler, ...rest));
+		added.set(name, make(name, map, sampler, shareOf(ramp), ...rest));
 		return name;
 	};
 	let out = '';
@@ -98,12 +106,15 @@ export function blendedReads(code, anisotropyOf = () => 1) {
 	return { code: out + code.slice(from) + [...added.values()].join(''), reads: added.size };
 }
 
+/** The functions that a page needs to rewrite its own shaders, by name. */
+export const REWRITE = { callArguments, derivativeRead, levelRead, shareOf, blendedReads };
+
 /**
  * The operations of a record whose reads blend in the shader. A shader can serve draws whose
  * samplers differ in anisotropy. It then gets one copy for each set of values, with its own
  * pipeline, which the draws of that set use.
  */
-function blendRecord(ops) {
+function blendRecord(ops, ramp) {
 	const byId = new Map(ops.filter((op) => typeof op[1] === 'number').map((op) => [op[1], op]));
 	let last = Math.max(...byId.keys());
 	const samplers = new Map();
@@ -124,7 +135,7 @@ function blendRecord(ops) {
 		const key = `${module} ${JSON.stringify(values)}`;
 		if (!copies.has(key)) {
 			const descriptor = byId.get(module)[2];
-			const changed = blendedReads(descriptor.code, (variable) => values[variable] ?? 1);
+			const changed = blendedReads(descriptor.code, (variable) => values[variable] ?? 1, ramp);
 			let copy = module;
 			if (changed.reads > 0) {
 				copy = ++last;
@@ -193,7 +204,11 @@ if (import.meta.main) {
 	const from = option('--from');
 	const out = resolve(option('--out'));
 	const lines = readFileSync(resolve(from, 'trace.jsonl'), 'utf8').split('\n').filter(Boolean);
-	const { ops, shaders, reads } = blendRecord(lines.map((line) => JSON.parse(line)));
+	const ramp = option('--ramp')?.split(',').map(Number);
+	const { ops, shaders, reads } = blendRecord(
+		lines.map((line) => JSON.parse(line)),
+		ramp,
+	);
 	const trace = `${ops.map((op) => JSON.stringify(op)).join('\n')}\n`;
 	const meta = JSON.parse(readFileSync(resolve(from, 'meta.json'), 'utf8'));
 	if (meta.frameStart !== 0) throw new Error('the record holds calls before its frame');
