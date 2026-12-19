@@ -1,5 +1,5 @@
 {
-	"command": "node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --smallest-draw-line 4244 --smallest-draw-name the drawIndexedIndirect of pass 180 --label the Pixel 9 live engine picture --out bench/native-h2/creek-frame/results/pixel9-live-controls.json",
+	"command": "node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --label the Pixel 9 live engine picture --out bench/native-h2/creek-frame/results/pixel9-live-controls.json",
 	"limits": {
 		"kind": "one-machine",
 		"threshold": 0.1,
@@ -64,24 +64,100 @@
 			"text": "refused: 38 tiles past their limits, the worst at 672,448 with 4.199% of pixels and a mean of 4.51"
 		},
 		"smallestDrawRemoved": {
-			"name": "the drawIndexedIndirect of pass 180",
-			"line": 4244,
+			"name": "the drawIndexedIndirect of pass 181",
+			"line": 4649,
 			"call": "drawIndexedIndirect",
-			"pass": 180,
-			"changed": 1095,
-			"over16": 1,
-			"max": 43,
+			"pass": 181,
 			"record": "target/native-h2/creek-frame/low-pinned",
 			"reference": "target/native-h2/creek-frame/low-pinned/web.png",
-			"validationErrors": 0,
-			"counts": "calls: DIFFERENT",
-			"stopped": null,
-			"picture": {
-				"passed": false,
-				"text": "refused: 1 tiles past their limits, the worst at 288,192 with 0.000% of pixels and a mean of 1.15"
+			"rule": {
+				"replays": 7,
+				"identical": 4
 			},
-			"right": true,
-			"text": "calls: DIFFERENT"
+			"agreed": {
+				"rgbaSha256": "07ac58cc01b22495ccd6d2b5fae7845855f20c9356784d1b574b3395e9f6626c",
+				"changed": 224,
+				"clear": 120,
+				"max": 93,
+				"passed": false,
+				"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+			},
+			"replays": 7,
+			"validationErrors": [0],
+			"counts": ["calls: DIFFERENT"],
+			"seen": [
+				{
+					"rgbaSha256": "07ac58cc01b22495ccd6d2b5fae7845855f20c9356784d1b574b3395e9f6626c",
+					"count": 5,
+					"changed": 224,
+					"clear": 120,
+					"max": 93,
+					"passed": false,
+					"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+				},
+				{
+					"rgbaSha256": "2e0f1def77b8922f0de7f116b49bb8f44f6b150a6ced0beb3dd5c1cdd36facf6",
+					"count": 1,
+					"changed": 239,
+					"clear": 120,
+					"max": 93,
+					"passed": false,
+					"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+				},
+				{
+					"rgbaSha256": "aacb497a22f03f5e3e02c59e396cde2e284934ae9891fd8a93896ae98f4e93f9",
+					"count": 1,
+					"changed": 232,
+					"clear": 120,
+					"max": 93,
+					"passed": false,
+					"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+				}
+			],
+			"wholeRecord": {
+				"right": true,
+				"agreed": {
+					"rgbaSha256": "d5e86ca42efe701d14e1318efcd4a12e10cd013a14a26870aa6bebdde3083825",
+					"changed": 0,
+					"clear": 0,
+					"max": 0,
+					"passed": true,
+					"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+				},
+				"replays": 7,
+				"validationErrors": [0],
+				"counts": ["calls: equal to the recorded ones"],
+				"seen": [
+					{
+						"rgbaSha256": "d5e86ca42efe701d14e1318efcd4a12e10cd013a14a26870aa6bebdde3083825",
+						"count": 5,
+						"changed": 0,
+						"clear": 0,
+						"max": 0,
+						"passed": true,
+						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+					},
+					{
+						"rgbaSha256": "b1e79b1036b064c1a80bb0a566705139f46d9d7e8eae8cd4c372f5c0e20c3d6c",
+						"count": 1,
+						"changed": 62,
+						"clear": 0,
+						"max": 3,
+						"passed": true,
+						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+					},
+					{
+						"rgbaSha256": "8465ad43119370dc76fbe86b869caa9bc5015729fcca3a2d2fc1d65876f9293b",
+						"count": 1,
+						"changed": 15,
+						"clear": 0,
+						"max": 5,
+						"passed": true,
+						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+					}
+				]
+			},
+			"right": true
 		},
 		"invalidGpuCall": {
 			"file": "bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json",
