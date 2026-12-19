@@ -35,9 +35,10 @@ export const LIMITS = {
 
 /**
  * The most anonymous and swapped memory that a game in the foreground may hold, by the phone's total
- * memory, in KiB. These are Google Play's limits for games from 15 February 2027, which Play applies
- * on Android 13 and later: https://developer.android.com/games/optimize/vitals. A phone between two
- * rows takes the row that its total memory falls in, and a phone outside every row has no limit.
+ * memory, in KiB. These are Google Play's limits for games on Android 13 and later, and Play's page
+ * gives the day from which they count: https://developer.android.com/games/optimize/vitals. A phone
+ * between two rows takes the row that its total memory falls in, and a phone outside every row has no
+ * limit.
  */
 export const PLAY_MEMORY = [
 	{ fromMib: 3200, toMib: 4800, limitKb: 2.25 * GIB },
