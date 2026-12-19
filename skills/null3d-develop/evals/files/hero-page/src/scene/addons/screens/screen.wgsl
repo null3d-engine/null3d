@@ -31,6 +31,9 @@ struct Uniforms {
 /// How much of the boot is left at the sketch time: 1 as the panel starts, falling to 0 as it
 /// settles.
 fn booting(time: f32) -> f32 {
+    if material.bootSeconds <= 0.0 {
+        return 0.0;
+    }
     let since = time - material.bootAt;
     return step(0.0, since) * (1.0 - smoothstep(material.bootSeconds * 0.45, material.bootSeconds, since));
 }
@@ -80,7 +83,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The picture fades in while the panel powers up. A boot that has not started, or has finished,
     // leaves the picture at full brightness.
     let since = max(frame.time - material.bootAt, 0.0);
-    colour *= material.power * mix(1.0, mix(0.3, 1.0, smoothstep(0.0, material.bootSeconds * 0.6, since)), boot);
+    colour *= material.power * mix(1.0, mix(0.3, 1.0, smoothstep(0.0, max(material.bootSeconds * 0.6, 1e-4), since)), boot);
 
     s.baseColor = vec3f(0.0);
     s.metalness = 0.0;

@@ -123,7 +123,18 @@ describe('a waterfall’s fade into a cloud', () => {
 		const docs = readFileSync(join(import.meta.dirname, '../../../docs/api/water.md'), 'utf8');
 		expect(docs).toContain(`vanishes itself over ${SINK_DEPTH} m`);
 		const open = await fallWith({ spray: 0 });
-		expect(open.shaders[0]?.uniforms.fadeBelow as number).toBeLessThan(-1e6);
+		expect(open.shaders[0]?.uniforms.fadeBelow as number).toBeLessThan(-1e4);
+	});
+
+	it('keeps a width to its fade in 32-bit floats, however deep the cloud lies', async () => {
+		const shader = readFileSync(join(import.meta.dirname, 'fall.wgsl'), 'utf8');
+		const lead = Number(/const SINK_LEAD: f32 = ([\d.]+);/.exec(shader)?.[1]);
+		for (const cloud of [{}, { fadeBelow: -1e9 }, { fadeBelow: -12 }]) {
+			const { shaders } = await fallWith({ ...cloud, spray: 0 });
+			const at = Math.fround(shaders[0]?.uniforms.fadeBelow as number);
+			const depth = shaders[0]?.uniforms.sinkDepth as number;
+			expect(Math.fround(at + lead) - Math.fround(at - depth)).toBeCloseTo(lead + depth, 2);
+		}
 	});
 
 	it('tells its material the lip’s direction across the water, to its right', async () => {

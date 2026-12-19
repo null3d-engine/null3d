@@ -2061,11 +2061,14 @@ impl SceneSettings {
         self.ao_scale = scale.clamp(0.0, ao::MAX_SCALE);
     }
 
-    /// Screen-space reflections' settings while they draw: while the sketch turns them on, their
-    /// scale is above 0, and no debug view draws.
+    /// Screen-space reflections' settings while they draw: while the sketch turns them on, some
+    /// surface is smooth enough for them, their scale is above 0, and no debug view draws. A
+    /// roughness limit of 0 lets no surface reflect, so the trace does not run, and the shader's
+    /// fade toward the limit, which has no defined value there, is not read.
     pub fn ssr(&self) -> Option<Ssr> {
-        self.ssr
-            .filter(|_| self.ssr_scale > 0.0 && !self.debug_view.is_debug())
+        self.ssr.filter(|ssr| {
+            ssr.max_roughness > 0.0 && self.ssr_scale > 0.0 && !self.debug_view.is_debug()
+        })
     }
 
     /// Turns screen-space reflections on with their settings, or off with `None`, from the next
@@ -5289,6 +5292,34 @@ mod tests {
             !SceneSettings::a_view_draws_template(&views, template + 1),
             "a template that no pass draws is released"
         );
+    }
+
+    /// A roughness limit of 0 lets no surface reflect, so the reflections and their trace do not run.
+    #[test]
+    fn reflections_draw_while_some_surface_is_smooth_enough() {
+        let textures = TextureStore::new(
+            crate::textures::TextureIds {
+                first_texture: 0,
+                first_sampler: 0,
+                first_group: 0,
+            },
+            2048,
+        );
+        let mut settings = SceneSettings::new(
+            MeshStorage::new(crate::meshes::Packing::Pages),
+            1,
+            textures,
+            CanvasOutput::default(),
+            CascadeDepth::default(),
+        );
+        assert_eq!(settings.ssr(), None, "a scene starts without reflections");
+        for (max_roughness, draws) in [(0.5, true), (1e-3, true), (0.0, false)] {
+            settings.set_ssr(Some(Ssr {
+                max_roughness,
+                ..Ssr::default()
+            }));
+            assert_eq!(settings.ssr().is_some(), draws, "limit {max_roughness}");
+        }
     }
 
     /// The debug switches force their values in the rows that the GPU reads, and leave the
