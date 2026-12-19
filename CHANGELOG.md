@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.2 - 2026-12-19
+
+### Features
+
+#### Examples
+
+- Add README video camera flights and fix ocean tile seams ([#859](https://github.com/null3d-engine/null3d/pull/859), [ea687e975](https://github.com/null3d-engine/null3d/commit/ea687e9750ed3f7e2ffd11befddf12366730119a))
+
+### Bug fixes
+
+#### Examples
+
+- Wait for null3D's first frames before a comparison's ramp ([#856](https://github.com/null3d-engine/null3d/pull/856), [9577dad86](https://github.com/null3d-engine/null3d/commit/9577dad86a73dbc756d487a55b894a494a6587ce))
+
+### Documentation
+
+#### Docs and skills
+
+- Show stills on content pages until the whole scene has built ([#855](https://github.com/null3d-engine/null3d/pull/855), [2cd36a5ce](https://github.com/null3d-engine/null3d/commit/2cd36a5ce44b211d3e8e905ec4115fc9a47652cd))
+
+#### Other parts
+
+- **readme:** Say what the battle speed test measures ([#858](https://github.com/null3d-engine/null3d/pull/858), [d8921c068](https://github.com/null3d-engine/null3d/commit/d8921c0687aaaefd6785963969f5b407ce65f2af))
+- **readme:** Add agent prompts for new scenes and three.js ports ([#857](https://github.com/null3d-engine/null3d/pull/857), [6b6b569e9](https://github.com/null3d-engine/null3d/commit/6b6b569e9b8e10689d7c9795a9308108a0e9148f))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.3.1...0.3.2
+
 ## 0.3.1 - 2026-12-15
 
 ### Features
