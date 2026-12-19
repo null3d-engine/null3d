@@ -179,7 +179,7 @@ test, built from the clean commit `30c41fd26`, with two changes to its boot scri
 seconds that a start asks for names a form of the blend. The script then rewrites the engine's shaders
 with `web/blended-reads.mjs`. It also leaves out the log line of the page's controls, which came six times
 a second. One app file holds every form, and the engine's source does not change. The app file's SHA-256
-is `7a613feb…7dede5`.
+is `07d0c78d…81c787`.
 
 | Form | What it does |
 | --- | --- |
@@ -196,34 +196,38 @@ The "window" form uses the fault itself. The phone does blend two levels evenly 
 | Conditions | 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
 | Preset | Low |
 | Display | Not waited for. See below |
-| Window of time | 20 s after the scene settles |
-| Order | One session is three starts of the app: plain, one form, plain |
+| Window of time | 10 s after the scene settles |
+| Order | One session is five starts of the app: plain, one form, plain, the same form, plain |
 | Amount | Three sessions for each form |
 | Figures | Frame time, as the measured time over the frames drawn, and the median GPU time of a frame |
 
-The ratio of a session is the form's figure over the mean of the two plain figures around it. The result
-is the median of the three ratios, with all three beside it. The second plain figure over the first is
-the phone's own noise. A form counts as slower when all three ratios are above 1 and above the largest
-noise of its sessions. Otherwise the run says only that its cost is below the noise. The frame time
-decides, and the GPU time is printed beside it. The test has no limit to pass. It gives the owner
+A run of the form is divided by the mean of the two plain runs around it, and the ratio of a session is
+the mean of its two. The result is the median of the three ratios, with all three beside it. The middle
+plain run is divided by the mean of the other two plain runs in the same way. How far that is from 1 is
+the phone's own noise. A form counts as slower when all three ratios are above 1 by more than the
+largest noise of its sessions. Otherwise the run says only that its cost is below the noise. The frame
+time decides, and the GPU time is printed beside it. The test has no limit to pass. It gives the owner
 figures.
 
-One session ran under the first version of this statement, in `06ed5c99f`, with the display's limit in
-place (`caef2ba4…`). It is not one of the nine:
+Two sessions ran under the first version of this statement, in `06ed5c99f`, with three starts of 20 s
+and with the display's limit in place (`mip-blend-cost-galaxys24-capped-*.json`). They are not among the nine:
 
-| Form | Frame time | Median GPU time |
-| --- | ---: | ---: |
-| Plain | 33.29 ms | 20.91 ms |
-| Window | 33.73 ms | 23.43 ms |
-| Plain | 33.33 ms | 20.97 ms |
+| Session | Preset | Order | Frame time | Median GPU time |
+| --- | --- | --- | --- | --- |
+| `caef2ba4…` | Low | Plain, window, plain | 33.29, 33.73, 33.33 ms | 20.91, 23.43, 20.97 ms |
+| `18dbede3…` | High | Plain, window, plain | 35.15, 38.95, 39.06 ms | 35.06, 38.93, 38.21 ms |
 
-The app waits for the GPU and then for the next tick of the display. A frame of 21 ms therefore takes
-two ticks, which is 33 ms, and the display hides the cost. The GPU is idle for a third of that time. It
-can lower its clock then, so its GPU time alone can mislead. The first version moved to a heavier
-preset in that case. No such session had started when this rule replaced it: after the scene settles,
-the test app draws into a texture that nobody sees, and it starts each frame when the one before it has
-left the GPU. The GPU then stays busy, and the frame time is the cost. These frames are the same scene
-at the same preset, but a player never sees this pace.
+Both show a fault in that statement. At Low the app waits for the GPU and then for the next tick of the
+display. A frame of 21 ms therefore takes two ticks, which is 33 ms, and the display hides the cost. The
+GPU is idle for a third of that time. It can lower its clock then, so its GPU time alone can mislead. At
+High the second plain run was 11% slower than the first, so the phone slowed down as it warmed, by more
+than the cost that the test looks for.
+
+This version answers both. After the scene settles, the test app draws into a texture that nobody sees.
+It starts each frame when the one before it has left the GPU, so the frame time is the cost. A player
+never sees this pace, but the scene and the preset are those of a player at Low. The five shorter runs
+follow a phone that warms. The rule without the display was written before the High session gave a
+figure. The order of five was written after it, and before any run without the display.
 
 Two earlier statements did not run to a result. The one in `1da6f687d` had pairs of "plain" and "both"
 alone, and no phone ran it. The one in `4f42150e3` had five forms in blocks of ten starts. Its only
@@ -292,6 +296,27 @@ Galaxy S24: Creek and the floor with one read at the true edges, the same with t
 and Creek with two reads by the present tool. Each is judged as above. The test of the cost keeps the
 first edges, because a constant in a shader does not change its cost.
 
+### One read at the true edges, and the next question
+
+Session `ae969ce3…` drew these pictures on the Galaxy S24 with no validation error and equal call counts.
+
+| Picture against the Pixel 9 | Mean | Pixels past the limit of size | Failing tiles |
+| --- | ---: | ---: | ---: |
+| Creek, one read at the first edges | 0.631 | 674 over 16 levels | 85 |
+| Creek, one read at the true edges | 0.613 | 481 over 16 levels | 86 |
+| Floor, one read at the first edges | 0.114 | 171 over 4 levels | 0 |
+| Floor, one read at the true edges | 0.094 | 1 over 4 levels | 0 |
+| Floor, one read at the true edges with the skip | 0.103 | 168 over 4 levels | 0 |
+
+The true edges remove large differences and leave the failing tiles. The floor is almost right, so the 23
+shades alone do not explain the cliffs. The floor names its level, but Creek's cliffs are read with
+anisotropy 2, where the phone works out the level from the derivatives. One read multiplies any error of
+that level by 12. Two reads of whole levels do not.
+
+The form "mixed" tests this: one read at the true edges where the sampler has anisotropy 1, and two reads
+where it has more. It was stated before its run. If its failing tiles come close to the 19 of the two-read form, the
+level of an anisotropic read is the cause. If they stay near 86, it is not.
+
 ## A plain floor, stated before the phone run
 
 `web/floor-record.mjs` writes a floor of stone tiles that runs to the horizon. It has one RGBA8 texture
@@ -319,3 +344,33 @@ pictures:
 In Creek the short blend brings this computer's shader picture 60% nearer to the Galaxy S24's. In
 vegetation-wind it brings the picture no nearer. This says little by itself, because the rewrite also
 moves this computer's picture. The phones' rewritten pictures answer the question, by the table above.
+
+## What makes the last leaf pixels differ
+
+With two reads on both phones, 56 pixels outside the mist and the left waterfall still differ by more than
+16 levels. With the Pixel 9 as it is, there are 183. A leaf pixel is kept or dropped by one comparison of
+its alpha with a limit, so a very small change of alpha can swap a leaf for what is behind it.
+
+This was tested on a Mac with an Apple GPU. The two-read Creek record was drawn with every such limit moved
+by 1 of 255 up and down, which is the smallest step of an 8-bit alpha. That moves 2,646 pixels by more than 8 levels,
+0.51% of the picture. Of the 183 pixels, 149 are among them, which is 81%. Of the 56, 26 are, which is 46%.
+Chance would give one or none. A limit moved by 4 of 255 explains no more: 152 and 31.
+
+So most of these pixels lie on the edge between kept and dropped, and the last rounding of each GPU
+decides them. The blend of levels does not. The other 34 of the 183 and 30 of the 56 have no cause shown.
+
+## A reference with the same short blend, on paper
+
+The other way to accept the Galaxy S24 is to compare it with a reference that has the fault too.
+`web/blended-reads.mjs --way short` draws that reference on another GPU. No limit was changed for this
+study, and no frame passes by it.
+
+- It does not make the Galaxy S24's own Creek picture pass. Against the short-blend picture of a Mac with an Apple GPU,
+  0.149% of pixels are past the threshold and 115 tiles fail. The old limit is 0.144%.
+- It is weak against the fault it copies. A phone that does not blend levels at all would fail in one
+  tile only, at 544,64.
+- It could hide a driver update that changes the ramp, and an engine sampler that is made with a nearest
+  mip filter by mistake. It could also hide an error in the rewrite tool, because the tool draws the
+  reference.
+- It accepts what a player sees on the phone today. The plain floor shows that as a line across the
+  ground.
