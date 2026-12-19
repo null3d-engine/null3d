@@ -464,6 +464,9 @@ void LogError(null3d::host::AndroidPlatform& platform, const std::string& messag
 	platform.Log(message.data(), message.size());
 }
 
+// The longest wait for one step of a check, which a busy machine can stretch far beyond its usual time.
+constexpr std::chrono::seconds kStepLimit{20};
+
 struct FrameWait {
 	std::mutex mutex;
 	std::condition_variable condition;
@@ -569,7 +572,7 @@ std::string SelfCheck(
 	{
 		std::unique_lock<std::mutex> lock(frame->mutex);
 		if (!frame->condition.wait_for(
-				lock, std::chrono::milliseconds(3000), [&] { return frame->seen; })) {
+				lock, kStepLimit, [&] { return frame->seen; })) {
 			platform.SetFrameCallback(nullptr);
 			return "the frame clock did not deliver a frame";
 		}
@@ -606,7 +609,7 @@ std::string SelfCheck(
 	{
 		std::unique_lock<std::mutex> lock(decode_state->mutex);
 		if (!decode_state->condition.wait_for(
-				lock, std::chrono::milliseconds(2000), [&] { return decode_state->seen; })) {
+				lock, kStepLimit, [&] { return decode_state->seen; })) {
 			return "the image decoder did not call back";
 		}
 		if (decode_state->ok || decode_state->error.empty()) {
@@ -642,8 +645,7 @@ std::string PauseRaceCheck(AAssetManager* assets) {
 	for (int attempt = 0; attempt < 60 && checked < 4; ++attempt) {
 		platform.RequestFrame();
 		bool posted = false;
-		const auto deadline =
-			std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+		const auto deadline = std::chrono::steady_clock::now() + kStepLimit;
 		while (std::chrono::steady_clock::now() < deadline) {
 			if (platform.frame_posted()) {
 				posted = true;

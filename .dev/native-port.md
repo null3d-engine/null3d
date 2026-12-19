@@ -918,6 +918,13 @@ fails when its process ends, when the log names a refused window or an app that 
 when the picture stands still. `tests/native/window.cpp` checks the rules without a device, as part
 of `bun tools/native/build-host.ts`.
 
+### Events after the end
+
+Android still sends events to a view whose scene has failed or stopped. `HostHandle` guards the
+address of the native host: after `NativeHost.close()` an event does nothing, and a script call
+returns an error text. `close()` lets go of the window before it ends the sketch. The app learns of
+a failed scene from the `onError` callback of its start, not from a later event.
+
 ### The native host API
 
 The shared host runs every JavaScript context on its own thread with an event loop. Scripts,

@@ -201,6 +201,8 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             surfaceAttached = false;
         }
         super.onDestroy();
+        // The system may take the window back now, and the sketch still runs until its stop is done.
+        if (closing != null) closing.releaseSurface();
         if (sceneView != null && closing != null) {
             sceneView.stopSketch(new Null3dSceneView.StopCallback() {
                 @Override
