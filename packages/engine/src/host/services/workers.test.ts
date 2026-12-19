@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { sketchWorker } from './sketch-thread.ts';
-import {
-	gltfWorker,
-	jobWorker,
-	panoramaWorker,
-	probeWorker,
-	renderWorker,
-	taskWorker,
-} from './workers.ts';
+import { gltfWorker } from './gltf-thread.ts';
+import { jobWorker, renderWorker, sketchWorker } from './page-workers.ts';
+import { panoramaWorker } from './panorama-thread.ts';
+import { probeWorker } from './probe-thread.ts';
+import { taskWorker } from './task-thread.ts';
 
 const GLOBALS = globalThis as unknown as Record<string, unknown>;
 const PREVIOUS_WORKER = GLOBALS.Worker;
@@ -24,7 +20,7 @@ afterEach(() => {
 	else GLOBALS.Worker = PREVIOUS_WORKER;
 });
 
-describe('worker host service', () => {
+describe('worker host services', () => {
 	test('constructs each engine worker with its literal script and options', () => {
 		GLOBALS.Worker = StubWorker;
 		const cases: [() => Worker, string, string][] = [

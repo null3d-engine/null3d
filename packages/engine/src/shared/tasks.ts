@@ -28,9 +28,9 @@
 
 import { nativeDecoderModule } from '../host/services/decoders';
 import { workerPostMessage } from '../host/services/messaging';
+import { taskWorker } from '../host/services/task-thread';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import { moduleForWorker } from '../host/services/worker-wasm';
-import { taskWorker } from '../host/services/workers';
 import type { WorkerReply } from '../workers/protocol';
 import type { TaskAnswer, TaskRequest, TaskWasmModule } from '../workers/tasks';
 import { helpersAreHosted, onEngineStop } from './helper-workers';

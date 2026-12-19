@@ -34,13 +34,20 @@ import {
 	readBlobDataUrl,
 	removePageListener,
 } from '../host/services/dom';
+import { gltfWorker } from '../host/services/gltf-thread';
 import { loadInspector } from '../host/services/inspector-loader';
 import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
 import { logError, logWarn } from '../host/services/log';
 import { createMessageChannel } from '../host/services/messaging';
 import { createAbortController, fetch as hostFetch } from '../host/services/network';
+import {
+	renderWorker as createRenderWorker,
+	sketchWorker as createSketchWorker,
+	jobWorker,
+} from '../host/services/page-workers';
+import { panoramaWorker } from '../host/services/panorama-thread';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
-import { sketchWorker as createSketchWorker } from '../host/services/sketch-thread';
+import { taskWorker } from '../host/services/task-thread';
 import {
 	clearInterval,
 	clearTimeout,
@@ -52,13 +59,6 @@ import {
 	setTimeout,
 } from '../host/services/timers';
 import { url as hostUrl, isUrl, locationHref, locationSearch } from '../host/services/url';
-import {
-	renderWorker as createRenderWorker,
-	gltfWorker,
-	jobWorker,
-	panoramaWorker,
-	taskWorker,
-} from '../host/services/workers';
 import type { HostCanvasLike, HostResponseLike } from '../host/types';
 import {
 	maxTargetFps,

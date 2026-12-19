@@ -13,7 +13,7 @@
 
 import type { EngineError } from '../errors/engine-error';
 import { createMessageChannel, workerPostMessage } from '../host/services/messaging';
-import { panoramaWorker } from '../host/services/workers';
+import { panoramaWorker } from '../host/services/panorama-thread';
 import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
 import type { PanoramaAnswer, PanoramaRequest } from '../workers/panorama-worker';

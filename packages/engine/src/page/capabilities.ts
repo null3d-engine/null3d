@@ -19,8 +19,8 @@ import {
 } from '../host/services/device';
 import { webgpu } from '../host/services/gpu';
 import { probeDeviceOnPage } from '../host/services/gpu-probe';
+import { probeWorker as createProbeWorker } from '../host/services/probe-thread';
 import { clearTimeout, setTimeout } from '../host/services/timers';
-import { probeWorker as createProbeWorker } from '../host/services/workers';
 import type { DeviceHints } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
