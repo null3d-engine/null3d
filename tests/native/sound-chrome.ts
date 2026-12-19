@@ -3,7 +3,7 @@
 
 import { join, resolve } from 'node:path';
 import { launchRepoBrowser } from '../lib/chrome-for-testing.ts';
-import { SCENE_HOST, sceneFiles } from './sound-scene.ts';
+import { SCENE_HOST, SCENE_RATE, sceneFiles } from './sound-scene.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
 const SOUND = '/packages/sound/';
@@ -92,6 +92,66 @@ export async function chromeRender(): Promise<{ samples: Float32Array; version: 
 		const samples = await result.promise.finally(() => clearTimeout(late));
 		if (said.length > 0) throw new Error(`the add-on warned in Chrome: ${said.join('\n')}`);
 		return { samples, version: browser.version() };
+	} finally {
+		await browser.close();
+		await server.stop(true);
+	}
+}
+
+/** A decoded sound file: its rate, and each channel's samples. */
+export interface Decoded {
+	readonly rate: number;
+	readonly channels: readonly Float32Array[];
+}
+
+/** Decodes sound files in Chrome as the add-on's page half does, at the scene's rate. */
+export async function chromeDecode(files: readonly Uint8Array[]): Promise<Decoded[]> {
+	const decoded: Decoded[] = [];
+	const server = Bun.serve({
+		port: 0,
+		hostname: '127.0.0.1',
+		maxRequestBodySize: 1 << 28,
+		async fetch(request) {
+			const { pathname, searchParams } = new URL(request.url);
+			const index = Number(searchParams.get('file') ?? -1);
+			if (pathname === '/')
+				return new Response('<!doctype html><link rel="icon" href="data:,">', {
+					headers: { 'content-type': 'text/html' },
+				});
+			if (pathname === '/file') return new Response(Buffer.from(files[index] as Uint8Array));
+			const samples = new Float32Array(await request.arrayBuffer());
+			const length = samples.length / Number(searchParams.get('channels'));
+			decoded[index] = {
+				rate: SCENE_RATE,
+				channels: Array.from({ length: samples.length / length }, (_, c) =>
+					samples.subarray(c * length, (c + 1) * length),
+				),
+			};
+			return new Response();
+		},
+	});
+	const browser = await launchRepoBrowser('chrome-real-gpu');
+	try {
+		const page = await browser.newPage();
+		await page.goto(server.url.href);
+		await page.evaluate(
+			async ([count, rate]: [number, number]) => {
+				const context = new OfflineAudioContext(2, 1, rate);
+				for (let i = 0; i < count; i++) {
+					const bytes = await (await fetch(`/file?file=${i}`)).arrayBuffer();
+					const buffer = await context.decodeAudioData(bytes);
+					const all = new Float32Array(buffer.length * buffer.numberOfChannels);
+					for (let c = 0; c < buffer.numberOfChannels; c++)
+						all.set(buffer.getChannelData(c), c * buffer.length);
+					await fetch(`/decoded?file=${i}&channels=${buffer.numberOfChannels}`, {
+						method: 'POST',
+						body: all,
+					});
+				}
+			},
+			[files.length, SCENE_RATE] as [number, number],
+		);
+		return decoded;
 	} finally {
 		await browser.close();
 		await server.stop(true);

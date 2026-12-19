@@ -79,6 +79,8 @@ const command = [
 	join(ROOT, 'native/host/audio_nodes.cpp'),
 	join(ROOT, 'native/host/audio_decode.cpp'),
 	join(ROOT, 'native/host/audio_mixer.cpp'),
+	join(ROOT, 'native/host/app_sound.cpp'),
+	join(ROOT, 'native/host/sound_hooks.cpp'),
 	join(ROOT, 'native/host/structured_clone.cpp'),
 	join(ROOT, 'native/host/worker.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),

@@ -22,73 +22,12 @@ namespace null3d::host {
 
 namespace {
 
-JSValueRef Arg(JSContextRef context, size_t argc, const JSValueRef argv[], size_t index) {
-	if (index < argc) return argv[index];
-	return JSValueMakeUndefined(context);
-}
-
-EventLoop* CurrentLoop(JSContextRef context, JSValueRef* exception) {
-	EventLoop* loop = EventLoop::Current();
-	if (loop == nullptr) {
-		ThrowError(context, exception, "the JavaScript host thread is not active");
-		return nullptr;
-	}
-	return loop;
-}
-
 bool ReadString(JSContextRef context, JSValueRef value, std::string* out, JSValueRef* exception) {
 	if (value == nullptr || !JSValueIsString(context, value)) {
 		ThrowTypeError(context, exception, "expected a string");
 		return false;
 	}
 	return JsValueToUtf8(context, value, *out, exception);
-}
-
-bool ReadNumber(
-	JSContextRef context, JSValueRef value, const char* name, double* out,
-	JSValueRef* exception) {
-	if (value == nullptr || !JSValueIsNumber(context, value)) {
-		ThrowTypeError(context, exception, std::string(name) + " must be a number");
-		return false;
-	}
-	*out = JSValueToNumber(context, value, nullptr);
-	return true;
-}
-
-bool ReadUint32(
-	JSContextRef context, JSValueRef value, const char* name, uint32_t* out,
-	JSValueRef* exception) {
-	double number = 0;
-	if (!ReadNumber(context, value, name, &number, exception)) return false;
-	if (!std::isfinite(number) || number < 0 || number != std::floor(number) ||
-		number > std::numeric_limits<uint32_t>::max()) {
-		ThrowTypeError(context, exception, std::string(name) + " must be a non-negative integer");
-		return false;
-	}
-	*out = static_cast<uint32_t>(number);
-	return true;
-}
-
-bool ReadFloat(
-	JSContextRef context, JSValueRef value, const char* name, float* out,
-	JSValueRef* exception) {
-	double number = 0;
-	if (!ReadNumber(context, value, name, &number, exception)) return false;
-	*out = static_cast<float>(number);
-	return true;
-}
-
-bool ReadProperty(
-	JSContextRef context, JSObjectRef object, const char* name, JSValueRef* out,
-	JSValueRef* exception) {
-	JSStringRef key = JSStringCreateWithUTF8CString(name);
-	if (key == nullptr) {
-		ThrowError(context, exception, "cannot make a property name");
-		return false;
-	}
-	*out = JSObjectGetProperty(context, object, key, exception);
-	JSStringRelease(key);
-	return exception == nullptr || *exception == nullptr;
 }
 
 // Copies an ArrayBuffer or any ArrayBufferView, keeping the source buffer detachable.

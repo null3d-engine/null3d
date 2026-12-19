@@ -6,6 +6,7 @@
 #include "jsc_glue.h"
 #include "label_snapshot.h"
 #include "null3d.h"
+#include "sound_hooks.h"
 #include "text.h"
 #include "webgpu/webgpu_bridge.h"
 #include "webgpu/webgpu_js.h"
@@ -220,7 +221,7 @@ extern "C" void Null3dHostReportCallback(const char* bytes, size_t length) {
 	if (host != nullptr) host->Report(bytes, length);
 }
 
-Host::Host(Platform& platform) : platform_(platform) {}
+Host::Host(Platform& platform) : platform_(platform), sound_(platform) {}
 
 Host::~Host() {
 	platform_.SetViewListener({});
@@ -237,6 +238,7 @@ Host::~Host() {
 		main_loop_->Stop();
 		main_loop_.reset();
 	}
+	sound_.Close();
 	pending_ui_messages_.clear();
 	pending_label_frames_.clear();
 	{
@@ -2200,7 +2202,8 @@ bool Host::StartMainLoop(std::string* error) {
 		if (!InstallJobControls(context, controls, &exception)) {
 			return fail("cannot bind the job controls: " + JsExceptionText(context, exception));
 		}
-		if (!InstallCommonHostHooks(loop, controls, &exception)) {
+		if (!InstallCommonHostHooks(loop, controls, &exception) ||
+			!InstallSoundHooks(loop, controls, &exception)) {
 			return fail("cannot bind the host services: " + JsExceptionText(context, exception));
 		}
 		if (!InstallWorkerMainHooks(loop, controls, &exception)) {
@@ -2321,6 +2324,7 @@ bool Host::RestartScriptContext(std::string* error) {
 		old_loop->Stop();
 		old_loop.reset();
 		main_loop_.reset();
+		sound_.Close();
 		ClearPendingUiMessages();
 		ClearPendingLabelBindings();
 		ClearPendingLabelFrames();

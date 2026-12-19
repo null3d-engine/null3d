@@ -205,7 +205,10 @@ export async function fetchSamples(
 		const response = await fetch(url);
 		if (!response.ok || !response.body) throw new Error(`${url}: HTTP ${response.status}`);
 		const archive = join(staging, 'sources.tar.gz');
-		await pipeline(Readable.fromWeb(response.body as ReadableStream), createWriteStream(archive));
+		await pipeline(
+			Readable.fromWeb(response.body as unknown as ReadableStream),
+			createWriteStream(archive),
+		);
 		const tree = join(staging, 'tree');
 		mkdirSync(tree);
 		const tar = spawnSync('tar', ['-xzf', archive, '-C', tree, '--strip-components=1'], {

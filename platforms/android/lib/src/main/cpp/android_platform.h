@@ -1,5 +1,6 @@
 #pragma once
 
+#include "android_audio.h"
 #include "image_decode.h"
 #include "input_queue.h"
 #include "platform.h"
@@ -93,6 +94,10 @@ public:
 	bool StartAudio(
 		const AudioSpec& spec, AudioCallback callback, std::string* error) override;
 	void StopAudio() override;
+	AudioOutputState AudioState() override;
+	bool DecodeAudio(
+		const std::vector<uint8_t>& bytes, const std::atomic<bool>& cancelled,
+		DecodedAudio* output, std::string* error) override;
 
 	void Pause() override;
 	void Resume() override;
@@ -151,6 +156,7 @@ private:
 	AAssetManager* assets_ = nullptr;
 	JavaVM* vm_ = nullptr;
 	ImageDecodePool decode_pool_;
+	AndroidAudioOutput audio_;
 	const std::chrono::steady_clock::time_point start_;
 
 	mutable std::mutex surface_mutex_;

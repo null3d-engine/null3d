@@ -72,6 +72,7 @@ HeadlessPlatform::HeadlessPlatform(HeadlessPlatformOptions options)
 }
 
 HeadlessPlatform::~HeadlessPlatform() {
+	StopAudio();
 	decode_pool_.Shutdown();
 	StopFrameLoop();
 }
@@ -678,13 +679,36 @@ std::thread HeadlessPlatform::StartHelperThread(std::function<void()> entry, std
 
 bool HeadlessPlatform::StartAudio(
 	const AudioSpec& spec, AudioCallback callback, std::string* error) {
-	(void)spec;
-	(void)callback;
-	SetError(error, "audio output is not available on the headless host");
-	return false;
+	if (!options_.silent_audio) {
+		SetError(error, "audio output is not available on the headless host");
+		return false;
+	}
+	StopAudio();
+	audio_stops_.store(false, std::memory_order_release);
+	audio_lost_.store(false, std::memory_order_release);
+	audio_starts_.fetch_add(1, std::memory_order_acq_rel);
+	audio_thread_ = std::thread([this, spec, callback = std::move(callback)] {
+		constexpr auto kPeriod = std::chrono::milliseconds(10);
+		const size_t frames = spec.sample_rate / 100;
+		std::vector<float> samples(frames * spec.channels);
+		auto next = std::chrono::steady_clock::now();
+		while (!audio_stops_.load(std::memory_order_acquire) &&
+			   !audio_lost_.load(std::memory_order_acquire) && callback(samples.data(), frames)) {
+			next += kPeriod;
+			std::this_thread::sleep_until(next);
+		}
+	});
+	return true;
 }
 
-void HeadlessPlatform::StopAudio() {}
+void HeadlessPlatform::StopAudio() {
+	audio_stops_.store(true, std::memory_order_release);
+	if (audio_thread_.joinable()) audio_thread_.join();
+}
+
+AudioOutputState HeadlessPlatform::AudioState() {
+	return {audio_lost_.load(std::memory_order_acquire), 0};
+}
 
 void HeadlessPlatform::Pause() {
 	if (paused_.exchange(true, std::memory_order_acq_rel)) return;

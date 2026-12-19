@@ -292,20 +292,6 @@ constexpr const char* kHelperScript = R"JS((function () {
   };
 })())JS";
 
-JSValueRef Arg(JSContextRef context, size_t argc, const JSValueRef argv[], size_t index) {
-	if (index < argc) return argv[index];
-	return JSValueMakeUndefined(context);
-}
-
-EventLoop* CurrentLoop(JSContextRef context, JSValueRef* exception) {
-	EventLoop* loop = EventLoop::Current();
-	if (loop == nullptr) {
-		ThrowError(context, exception, "the JavaScript host thread is not active");
-		return nullptr;
-	}
-	return loop;
-}
-
 bool ReadString(JSContextRef context, JSValueRef value, std::string* out, JSValueRef* exception) {
 	if (value == nullptr || !JSValueIsString(context, value)) {
 		ThrowTypeError(context, exception, "expected a string");
@@ -336,15 +322,6 @@ bool ReadIndex(JSContextRef context, JSValueRef value, const char* name, uint64_
 	}
 	*out = static_cast<uint64_t>(number);
 	return true;
-}
-
-JSValueRef MakeJsError(JSContextRef context, const std::string& message) {
-	JSValueRef argument = MakeJsStringValue(context, message.data(), message.size());
-	JSValueRef failure = nullptr;
-	JSObjectRef error = JSObjectMakeError(
-		context, argument != nullptr ? 1 : 0, argument != nullptr ? &argument : nullptr, &failure);
-	if (error != nullptr && failure == nullptr) return error;
-	return MakeJsStringValue(context, message.data(), message.size());
 }
 
 JSValueRef HostNow(

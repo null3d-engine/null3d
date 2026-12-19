@@ -690,7 +690,6 @@ The Android platform provides:
 
 These parts are stubs or open in this slice:
 
-- audio start returns an error; stop audio does nothing.
 - the TypeScript host layer does not use the host's frame clock or input queue yet.
 - the WebGPU binding supplies the frame path's objects and methods; the rest of the engine's
   WebGPU calls are open, as "The WebGPU binding" in section 7 lists.
@@ -784,7 +783,18 @@ Each service is one part of the host interface:
   the sum. `audio_mixer.cpp` joins those parts for the voices of one app. The JavaScript thread
   leaves its changes under one lock, which the audio thread only tries, so a callback never waits.
   `audio_decode.cpp` reads WAV files and brings every file to the output's rate, as Chrome's decoder
-  does. The HRTF way of panning is open: the mixer takes another ear model in place of the plain
+  does. The phone's own decoders read every other format, on a thread of the host. On the sample
+  sounds, all MP3, they give the same length as Chrome and differ by 54 dB or more under the sound;
+  `bun tests/native/sound-android.ts --serial <device>` compares them.
+
+  `packages/sound/src/native-player.ts` takes the place of the add-on's page file. It loads each
+  file once and drives the mixer through `__null3dHost.audio` (`sound_hooks.cpp`). `app_sound.cpp`
+  owns the mixer and the output. The output stops when the sketch's frames stop, and opens again when
+  they move or when the phone takes it away, as it does when the user unplugs headphones. A native
+  app mutes the sound through `NativeHost.setSoundMuted`, for its own button or when another app
+  takes the audio focus.
+
+  The HRTF way of panning is open: the mixer takes another ear model in place of the plain
   one, but nobody has chosen between Chrome's ear measurements and a library.
 - **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
   draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
@@ -864,8 +874,8 @@ runs these controls, and the details, smaller accepted draws and hashes are in
 `bench/native-h2/notes/h2-creek-frame.md`.
 
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
-queue, assets, helper thread, device facts, image decode and lifecycle services. Its audio service
-returns a clear error until the mixer lands. Section 6 gives its build and smoke test.
+queue, assets, helper thread, device facts, image decode, sound and lifecycle services. Section 6
+gives its build and smoke test.
 
 ### The native host API
 
