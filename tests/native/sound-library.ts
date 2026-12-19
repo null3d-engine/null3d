@@ -36,6 +36,7 @@ const MIXER = {
 	sound_test_stop: { args: [], returns: none },
 	sound_test_clip: { args: [pointer, u64, pointer], returns: u32 },
 	sound_test_decode: { args: [pointer, u64, u32, u32, pointer, u64], returns: u64 },
+	sound_test_pan: { args: [pointer, pointer, u32, pointer], returns: none },
 	sound_test_table: { args: [pointer], returns: bool },
 	sound_test_copy: { args: [pointer, u64], returns: bool },
 	sound_test_add: {
@@ -214,6 +215,17 @@ export class NativeMixer {
 		if (frames > out.length) throw new Error('the test file is longer than the room for it');
 		return frames === 0 ? null : out.slice(0, frames);
 	}
+	/** What each ear gets of a sound with these steady levels from a place, left then right. */
+	pan(place: readonly number[], levels: readonly number[]): number[] {
+		const ears = new Float32Array(2);
+		this.calls.sound_test_pan(
+			ptr(Float32Array.from(place)),
+			ptr(Float32Array.from(levels)),
+			levels.length,
+			ptr(ears),
+		);
+		return [...ears];
+	}
 	useTable(at: TableLayout): boolean {
 		const slots = Uint32Array.of(
 			at.capacity,
@@ -280,7 +292,7 @@ export class NativeMixer {
 }
 
 /** The calls that play a scene on the mixer. */
-export type Mixer = Omit<NativeMixer, 'allowsSecond' | 'decode' | 'mute'>;
+export type Mixer = Omit<NativeMixer, 'allowsSecond' | 'decode' | 'pan' | 'mute'>;
 
 export type NativeSound = Awaited<ReturnType<typeof nativeSound>>;
 

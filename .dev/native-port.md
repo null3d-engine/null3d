@@ -1451,7 +1451,10 @@ Sound has no picture, so it has three checks of its own:
   modes. Chrome's HRTF mode uses its own ear measurements, and its limiter has its own curve, so the
   native mixer must copy both to pass. The plain mode passes with `bun run test:native-sound`: no
   block of 1,068 is over 0.02 dB from Chrome 156. `tests/native/sound-reference.json` keeps Chrome's
-  levels.
+  levels. The same command holds the panner to Chrome's from 299 places, with one channel and with
+  two. They go around the listener, straight above and below, a hair beside both, and through the top.
+  Chrome plays a sound almost straight above or below in the middle, so a rounding error in its place
+  must not send it to one ear.
   These two checks also run on the library that a phone gets. `tests/native/sound-android.ts` records
   every call of both scenes on the computer, and a program on the device replays them. Both pass on
   an Android 16 emulator, with the same 0.02 dB. The same command compares the device's decode of the
@@ -1470,8 +1473,14 @@ Sound has no picture, so it has three checks of its own:
 The app of commit 3354959d5 passes on a Pixel 9 with Android 17 and on a Galaxy S20 with Android 10.
 Each played 60 seconds with no underrun, and at most 1.7% of a second was silent. The silent run on the
 Pixel 9 is refused for silence alone. The records are in `bench/native-h2/sound/results/`. No person
-has listened yet, so the third check is open until someone does. An emulator on a busy computer can
-fail this check, because its sound then runs late.
+has listened yet, so the third check is open until someone does.
+
+An emulator on a busy computer fails this check. Three runs of the same app failed on an Android 16
+emulator while the Mac's load was 43 to 55: they took 45.4, 30.0 and 13.7 seconds of samples, with 2
+to 4 underruns after the first second. A plain AAudio program with none of the project's code fails
+there in the same way. It took 14.8 seconds of samples in 40 with no app running, with about 600
+underruns. The emulator is therefore the cause, not the mixer. No emulator run of this app has passed
+yet. Run the plain program first: an emulator that cannot play it cannot judge the app.
 
 A sample may be over full scale, 1.0, when it leaves the limiter: the limiter's attack lets the start
 of a loud sound through. Chrome's render of the scene does the same. In both, the same 54 of its

@@ -74,6 +74,16 @@ size_t sound_test_decode(
 	return clip.frames();
 }
 
+/** Pans a block of steady levels from a place, and writes what each ear gets. */
+void sound_test_pan(const float* place, const float* levels, uint32_t channels, float* ears) {
+	AudioBlock block{};
+	for (uint32_t c = 0; c < channels; ++c) block[c].fill(levels[c]);
+	AudioBlock mix{};
+	MakeEqualPowerPanner()->Add({place[0], place[1], place[2]}, channels, block, &mix);
+	ears[0] = mix[0].back();
+	ears[1] = mix[1].back();
+}
+
 /** Takes a table's layout as ten whole numbers, in the order of the add-on's layout. */
 bool sound_test_table(const uint32_t* at) {
 	return mixer->UseTable(
