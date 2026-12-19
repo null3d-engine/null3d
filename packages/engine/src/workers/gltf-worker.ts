@@ -212,6 +212,7 @@ async function finish(
 			data.textures.map((use) => decode(data, use.image, use.colorSpace)),
 		);
 		// Move every parsed view to the loader rather than copy it, and send decoded images as bitmaps.
+		// The answer empties each typed array here, so a file's data holds none that a later file reads.
 		const transfer = new Set<Transferable>();
 		const collect = (value: unknown): void => {
 			if (value instanceof ArrayBuffer) transfer.add(value);

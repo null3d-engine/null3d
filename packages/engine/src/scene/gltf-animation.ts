@@ -164,8 +164,12 @@ export interface AnimationData {
 	skins: number[][];
 }
 
-/** The identity as a row-major 3 × 4 matrix. */
-const IDENTITY_BIND = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+/**
+ * The identity as a row-major 3 × 4 matrix, which the joints of every file share. It is a plain
+ * array, because the worker moves the buffer of each typed array in a file's data to the loader,
+ * and the next file reads this one again.
+ */
+const IDENTITY_BIND: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 /** The morph weights that one joint holds, one along each axis of its translation (the core's `WEIGHTS_PER_JOINT`). */
 const WEIGHTS_PER_JOINT = 3;
@@ -694,7 +698,7 @@ class Binder {
 
 	constructor(private readonly joints: RigJoint[]) {}
 
-	bind(joint: number, matrix: Float32Array): number {
+	bind(joint: number, matrix: ArrayLike<number>): number {
 		const own = this.joints[joint] as RigJoint;
 		if (!this.bound.has(joint)) {
 			this.bound.add(joint);
