@@ -20,7 +20,7 @@ its bytes. The figures come from those bytes, not from the phone's screen.
 | Formats | RGBA8, ETC2 RGBA8, ETC2 RGB8 and ASTC 4x4, each in linear and sRGB form, at anisotropy 1 and 2. The alpha channel of ETC2 RGBA8 has rows of its own |
 | Ways to read | The shader's own level choice for every format; a level or derivatives that the shader names; a blend that the shader makes from two reads |
 | Phones | Galaxy S24 with Android 16.0, Pixel 9 with Android 17.0 |
-| Controls | The Mac program, which drew the record while the tool was built, and the Android emulator on the computer's GPU |
+| Controls | The replay program on this computer, a Mac with an Apple GPU, which drew the record while the tool was built, and the Android emulator on the computer's GPU |
 | App | Built from a clean checkout of `c0d25a0ef`, whose app code is that of the accepted A0 runs |
 
 A row gets one of three results. "Apart" is its largest distance from an even blend, where 1 is the
@@ -50,7 +50,7 @@ anisotropy 1 and 2, and by a level that the shader names. The formats with ETC2 
 row for that channel. One control row asks for the nearest level. `web/level-blend.mjs` judges the
 rows of both probes by the same limits.
 
-Chrome on the Mac is the first control and Chrome on the Pixel 9 is the second. The run is void by the
+Chrome on this computer is the first control and Chrome on the Pixel 9 is the second. The run is void by the
 same two rules. With a run that is not void, a format that fails on the Galaxy S24 in the app and in
 the browser has a fault in the phone's GPU or in the part of the driver that both use, and the web
 build needs the same correction. A format that fails only in the app has a fault in the Vulkan path,
@@ -113,7 +113,7 @@ records and the rules are those stated in `d80b48e98`. The unchanged Creek recor
 the accepted app runs have already drawn it on both phones.
 
 A shader cannot repeat the level formula of each GPU exactly, so the rewrite moves the picture on every
-GPU. On the Mac, 0.265% of Creek's pixels move by more than 16 levels. The Mac's rewritten pictures are
+GPU. On this computer, 0.265% of Creek's pixels move by more than 16 levels. This computer's rewritten pictures are
 themselves a little past the old limits against the old references: 10 tiles for Creek and 136 for
 vegetation-wind. The fair comparison is therefore rewritten against rewritten:
 
@@ -129,7 +129,7 @@ against the old references are reported as well, and decide nothing.
 
 ## Second run: valid, and the fault is confirmed
 
-The run of 19 December 2026 is not void. Every Pixel 9 row at anisotropy 1 blends evenly, the Mac and
+The run of 19 December 2026 is not void. Every Pixel 9 row at anisotropy 1 blends evenly, this computer and
 the emulator blend every linear row evenly, and the control row takes one level on every GPU. Both
 phones had 0 validation errors and equal calls. Chrome gives the same answer under the same rule.
 
@@ -160,8 +160,8 @@ S24) for Chrome. The evidence is `results/mip-blend-2-*`.
 
 **Creek: the short blend is the main cause.** The share falls to less than a fiftieth. The whole picture is then
 inside the old limits. The 19 tiles that are left all lie where the mist meets the foot of the cliffs. No
-tile on a tree is left. Dark dots in that mist are a second fault, which has its own study. The
-Mac's rewritten picture is also refused, for 3 tiles, so the rewrite itself adds a little.
+tile on a tree is left. Dark dots in that mist are a second fault, which has its own study. This
+computer's rewritten picture is also refused, for 3 tiles, so the rewrite itself adds a little.
 
 **Vegetation-wind: not clear.** The statement gave a wrong old share. Its 0.084% is the Galaxy S24
 against the emulator, and the share against the Pixel 9 is 0.062%. The wrong figure was found after the
@@ -179,7 +179,7 @@ test, built from the clean commit `30c41fd26`, with two changes to its boot scri
 seconds that a start asks for names a form of the blend. The script then rewrites the engine's shaders
 with `web/blended-reads.mjs`. It also leaves out the log line of the page's controls, which came six times
 a second. One app file holds every form, and the engine's source does not change. The app file's SHA-256
-is `c116b32d…fc8dcf`.
+is `7a613feb…7dede5`.
 
 | Form | What it does |
 | --- | --- |
@@ -194,7 +194,8 @@ The "window" form uses the fault itself. The phone does blend two levels evenly 
 | Item | Value |
 | --- | --- |
 | Conditions | 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
-| Preset | Low. See the rule below for a phone that reaches its display's limit |
+| Preset | Low |
+| Display | Not waited for. See below |
 | Window of time | 20 s after the scene settles |
 | Order | One session is three starts of the app: plain, one form, plain |
 | Amount | Three sessions for each form |
@@ -203,14 +204,26 @@ The "window" form uses the fault itself. The phone does blend two levels evenly 
 The ratio of a session is the form's figure over the mean of the two plain figures around it. The result
 is the median of the three ratios, with all three beside it. The second plain figure over the first is
 the phone's own noise. A form counts as slower when all three ratios are above 1 and above the largest
-noise of its sessions. Otherwise the run says only that its cost is below the noise.
+noise of its sessions. Otherwise the run says only that its cost is below the noise. The frame time
+decides, and the GPU time is printed beside it. The test has no limit to pass. It gives the owner
+figures.
 
-When the plain frame time is within 5% of the display's period, the display hides the cost. A GPU that
-waits for the display also lowers its clock, so its GPU time can then mislead in both directions. The
-first session at Low decides. If the display hides the cost there, all sessions run at High, and at Ultra
-if High still reaches the display's limit. The result is then a cost for that preset. The GPU times at
-Low are printed with this warning, and they decide nothing. If Ultra also reaches the limit, the test
-says that it found no cost in frame time. The test has no limit to pass. It gives the owner figures.
+One session ran under the first version of this statement, in `06ed5c99f`, with the display's limit in
+place (`caef2ba4…`). It is not one of the nine:
+
+| Form | Frame time | Median GPU time |
+| --- | ---: | ---: |
+| Plain | 33.29 ms | 20.91 ms |
+| Window | 33.73 ms | 23.43 ms |
+| Plain | 33.33 ms | 20.97 ms |
+
+The app waits for the GPU and then for the next tick of the display. A frame of 21 ms therefore takes
+two ticks, which is 33 ms, and the display hides the cost. The GPU is idle for a third of that time. It
+can lower its clock then, so its GPU time alone can mislead. The first version moved to a heavier
+preset in that case. No such session had started when this rule replaced it: after the scene settles,
+the test app draws into a texture that nobody sees, and it starts each frame when the one before it has
+left the GPU. The GPU then stays busy, and the frame time is the cost. These frames are the same scene
+at the same preset, but a player never sees this pace.
 
 Two earlier statements did not run to a result. The one in `1da6f687d` had pairs of "plain" and "both"
 alone, and no phone ran it. The one in `4f42150e3` had five forms in blocks of ten starts. Its only
@@ -221,8 +234,7 @@ app draws at another size. The new set of forms drops "cutout" and "skip" and ad
 session is shorter. These changes were made before any figure was seen.
 
 The rewrite is a first version, not the engine's fix. It works out the level of detail in the shader
-for every read. It names the samplers that have anisotropy 2 in the recorded frame, and it gives them the
-preset's own limit at High and Ultra.
+for every read. It names the samplers that have anisotropy 2 in the recorded frame.
 
 ## The third test: one read in the window, stated before its run
 
@@ -236,6 +248,49 @@ part shows that the ramp is too coarse or that the phone works out another level
 The same sessions draw the old Creek frame in the forms "cutout", "skip" and "window", and the floor
 below in "skip" and "window". Each Creek picture is compared with the Pixel 9's picture under the old
 limits. The figures show how much of the correction each form keeps. They pass no frame.
+
+### What the third test gave
+
+The Galaxy S24 drew the probe in the session of 19 December at 20:17, with no validation error and equal
+call counts. All 44 older rows keep their verdicts, so the run is valid. All five window rows blend
+evenly, 0.037 to 0.047 from an even line, against the limit of 0.05.
+
+The curve shows what the phone does. It rounds the level to 1/256 of a level. It then takes
+`12 x (part - 0.5) + 0.5` as the share of the farther level, held between 0 and 1. This model fits the
+window rows at a named level to within 0.002. An even blend has a slope of 1, so this one is 12 times as
+steep. It runs from 0.4583 to 0.5417 of the way. The edges that this note gave, 0.4555 and 0.5443, are
+where the probe's steps fall on each side of it.
+
+Two facts follow for a single read:
+
+- It can make only 23 shades between two levels. Two reads can make all that the target's format holds.
+- With the true edges its worst error is 0.023, half of the error above.
+
+| Creek on the Galaxy S24 against the Pixel 9, old limits | Past the threshold | Mean | Pixels over 16 levels | Failing tiles |
+| --- | ---: | ---: | ---: | ---: |
+| As it is | 0.3926% | 1.017 | 6,380 | 132 |
+| Two reads | 0.0133% | 0.366 | 262 | 19 |
+| Two reads, only where pixels are discarded | 0.0141% | 0.438 | 322 | 26 |
+| One read in the window | 0.0345% | 0.631 | 674 | 85 |
+
+All 85 tiles of the one-read form are past the limit of their mean, and one is also past the limit of
+its share. The 19 tiles of the two-read form are all among them, and the level blend does not explain
+those. The other 66 lie on the cliffs and their edges, where many pixels move by a few levels.
+
+| Floor on the Galaxy S24 against the Pixel 9 | Mean | Largest difference | Pixels over 4 levels |
+| --- | ---: | ---: | ---: |
+| As it is | 1.014 | 46 | 4.802% |
+| Two reads | 0.071 | 2 | 0% |
+| Two reads with the skip | 0.084 | 10 | 0.032% |
+| One read in the window | 0.114 | 8 | 0.033% |
+
+The figures and pictures are in `creek-frame/results/` as `mip-blend-3-galaxys24*`, and the floor as it is
+and with two reads as `mip-blend-galaxys24-floor*` and `mip-blend-pixel9-floor*`.
+
+The form "skip" has not drawn Creek yet. Before any of them runs, these pictures are added on the
+Galaxy S24: Creek and the floor with one read at the true edges, the same with the skip of "window-skip",
+and Creek with two reads by the present tool. Each is judged as above. The test of the cost keeps the
+first edges, because a constant in a shader does not change its cost.
 
 ## A plain floor, stated before the phone run
 
@@ -252,7 +307,7 @@ floor is shown whole, with one crop at the place where the two Galaxy S24 pictur
 ## How much of the old difference a short blend explains
 
 `web/blended-reads.mjs --ramp 0.4555,0.5443` gives a record the Galaxy S24's short blend on a GPU that
-does not have it. The ramp comes from the probe's curve. On the Mac, against the Galaxy S24's
+does not have it. The ramp comes from the probe's curve. On this computer, against the Galaxy S24's
 pictures:
 
 | Mac picture | Creek, pixels more than 16 levels apart | Vegetation-wind |
@@ -261,6 +316,6 @@ pictures:
 | Shader blend, even | 1.256% | 0.743% |
 | Shader blend, short | 0.497% | 0.849% |
 
-In Creek the short blend brings the Mac's shader picture 60% nearer to the Galaxy S24's. In
+In Creek the short blend brings this computer's shader picture 60% nearer to the Galaxy S24's. In
 vegetation-wind it brings the picture no nearer. This says little by itself, because the rewrite also
-moves the Mac's picture. The phones' rewritten pictures answer the question, by the table above.
+moves this computer's picture. The phones' rewritten pictures answer the question, by the table above.

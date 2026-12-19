@@ -293,3 +293,23 @@ Smallest known case: a WGSL fragment entry point that returns `@builtin(frag_dep
 Workaround in the engine: the WebGPU build of the depth copy returns a structure of its depth and a `@location(0) vec4f` that the target's zero write mask never writes. The WebGL2 build keeps its depth-only return, as GLSL needs no such output.
 
 To report: WebKit's Bugzilla, with `parseFragmentReturnType` and the swapped arguments of the message in `RenderPipeline.mm`.
+
+## Xclipse 940: a linear mip filter blends two levels over a twelfth of the way between them
+
+Status: not reported yet.
+
+- Device: Samsung Galaxy S24, Samsung Xclipse 940 (`rdna-3`), Android 16, in BrowserStack's device cloud. No other Xclipse was tried.
+- Driver: Samsung Proprietary driver 24.0.545, git hash `1fc295b0d2`.
+- App: the native app, through Dawn's Vulkan backend.
+- Browser: Chrome 152 on WebGL2, which ANGLE draws with the same driver on Vulkan 1.3.279. Chrome's own WebGPU was not tried.
+- Seen in: the recorded Creek frame at Low, where leaves and bark differ from the Pixel 9's picture, and a plain floor of stone tiles, where a line shows at each change of level.
+
+What happens: a sampler whose mip filter is linear should blend two levels evenly all the way from one to the next. This driver draws the nearer level alone until 0.458 of the way and the farther level alone from 0.542. Between the two it blends with a slope 12 times as steep. It rounds the level to 1/256 and takes `12 x (part - 0.5) + 0.5` as the share of the farther level. That model fits the probe's rows at a named level to within 0.002.
+
+What it covers: 8-bit, half-float, ETC2 and ASTC textures, and 2D arrays and cubes. It also covers a level that the shader names and one that the derivatives give. A higher anisotropy, a level bias, a clamp on the levels, a nearest filter for texels, a plain 2D view and a texture that can be drawn into all leave it in place. A level that is read alone is right. The Pixel 9 (Mali) and a Mac with an Apple GPU blend the same rows evenly at anisotropy 1.
+
+Smallest known case: `bench/native-h2/creek-frame/web/level-probe-webgl2.mjs` for a browser and `level-probe.mjs` beside it for the app. Each level of a texture is black or white in turn, so a pixel's brightness is the share of a level. The figures are in `mip-blend-2-galaxys24.json` and `mip-blend-2-galaxys24-webgl2.json` under `bench/native-h2/creek-frame/results/`.
+
+Workaround in the engine: none yet. Two ways work on the phone in test shaders. The shader can read the two whole levels and mix them. It can also move the level into the driver's own ramp and read once, which gives 23 shades between two levels. [The probe's note](../bench/native-h2/notes/h2-mip-blend-probe.md) holds the pictures and the cost.
+
+To report: Samsung, with the probe. Chromium's issue tracker can take the WebGL2 case, because ANGLE can work around a driver.
