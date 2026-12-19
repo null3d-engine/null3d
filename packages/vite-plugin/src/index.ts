@@ -104,7 +104,7 @@ import {
 	UnlistedWords,
 	wordText,
 } from './shader-list.ts';
-import { SharedModules } from './shared-modules.ts';
+import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
 	replaceOnLines,
 	shiftedInlineMap,
@@ -249,10 +249,10 @@ function readCertificate(root: string, certDir: string): { cert: Buffer; key: Bu
  * address can carry settings that the script reads, such as `./sketch.ts?view=harbor`.
  */
 const SCRIPT_URL =
-	/new\s+URL\(\s*(['"])(\.{1,2}\/[^'"?]+?\.[cm]?[jt]sx?)(\?[^'"]*)?\1\s*,\s*import\.meta\.url\s*\)/g;
+	/new\s+URL\(\s*(['"])(\.{1,2}\/[^'"?]+?\.[cm]?[jt]sx?)(\?(?:(?!\1)[^\\\n])*)?\1\s*,\s*import\.meta\.url\s*\)/g;
 
 /** A query that tells Vite how to treat a file, and so is no setting of a script. */
-const VITE_QUERY = /[?&](?:inline|no-inline|raw|sharedworker|url|worker)(?=[&=]|$)/;
+const VITE_QUERY = /[?&](?:(?:raw|sharedworker|url|worker)(?=&|$)|(?:no-)?inline\b)/;
 
 /**
  * Marks a copied shader file's address in a transformed module until the build knows where the
@@ -966,9 +966,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// starts sooner by the time the others take to arrive and run.
 		resolveId: {
 			filter: {
-				id: [HOT_CLIENT_ADDRESS, MATERIAL_BUILDS_ADDRESS, /^@null3d\/engine$/, ENGINE_GENERATED],
+				id: [
+					HOT_CLIENT_ADDRESS,
+					MATERIAL_BUILDS_ADDRESS,
+					/^@null3d\/engine$/,
+					ENGINE_GENERATED,
+					/^\0null3d-shared:/,
+				],
 			},
 			async handler(source, importer) {
+				if (source.startsWith(SHARED_MODULE)) return source.slice(SHARED_MODULE.length);
 				if (HOT_CLIENT_ADDRESS.test(source)) return HOT_CLIENT_ID;
 				if (MATERIAL_BUILDS_ADDRESS.test(source))
 					return source.startsWith('\0') ? source : `\0${source}`;

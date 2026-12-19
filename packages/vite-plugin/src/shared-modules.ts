@@ -1,5 +1,8 @@
 import type { Rollup } from 'vite';
 
+/** Opens the name of a module that the plugin asks the bundler to give a file of its own. */
+export const SHARED_MODULE = '\0null3d-shared:';
+
 type Emitter = Pick<Rollup.PluginContext, 'emitFile'>;
 
 /** What the bundler says about a module that it has read. */
@@ -79,9 +82,16 @@ export class SharedModules {
 	#check(context: Emitter, id: string): void {
 		if (!this.#atOnce.has(id) || !this.#later.has(id)) return;
 		if (this.#scripts.has(id) || this.#separate.has(id)) return;
-		const library = this.#modules.get(id)?.inputFormat === 'cjs' && this.#fromEs.has(id);
+		// The bundler reads no module that stays outside the build, and gives it no file.
+		const module = this.#modules.get(id);
+		if (!module) return;
+		const library = module.inputFormat === 'cjs' && this.#fromEs.has(id);
 		if (!library && !this.#named.has(id)) return;
 		this.#separate.add(id);
-		context.emitFile({ type: 'chunk', id, preserveSignature: 'allow-extension' });
+		context.emitFile({
+			type: 'chunk',
+			id: SHARED_MODULE + id,
+			preserveSignature: 'allow-extension',
+		});
 	}
 }

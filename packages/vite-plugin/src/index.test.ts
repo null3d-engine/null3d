@@ -1207,7 +1207,7 @@ describe('a sketch module in a production build', () => {
 	 * state that it shares with a part that it loads later, so a second copy of the state shows. Node
 	 * makes one module for each address, query included, as a browser does.
 	 */
-	async function run(files: Record<string, string>): Promise<unknown> {
+	async function run(files: Record<string, string>, plugins: Plugin[] = []): Promise<unknown> {
 		const root = fixture({
 			'index.html': '<script type="module" src="/main.js"></script>',
 			'main.js': `const sketch = new URL('./sketch.js', import.meta.url);
@@ -1224,7 +1224,7 @@ console.log(JSON.stringify({ ...(await globalThis.game), sketches: globalThis.sk
 			base: './',
 			logLevel: 'silent',
 			configFile: false,
-			plugins: [null3d()],
+			plugins: [null3d(), ...plugins],
 			build: { modulePreload: false },
 		});
 		const page = (built as Rollup.RollupOutput).output.find(
@@ -1258,10 +1258,36 @@ export const owner = () => state.owner;`;
 	});
 
 	it('reads settings that its address holds where the page names it', async () => {
-		const game = `const sketch = new URL('./sketch.js?view=harbor', import.meta.url);
+		const game = `const sketch = new URL("./sketch.js?view=harbor&url=it's", import.meta.url);
 globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`;
 		const files = { 'main.js': game, 'sketch.js': sketch('state.owner') };
 		expect(await run(files)).toEqual(whole);
+	});
+
+	it('does so too when another plugin makes up the module that it also loads later', async () => {
+		const made: Plugin = {
+			name: 'made-up-state',
+			resolveId: (id) => (id === 'virtual:state' ? '\0virtual:state' : undefined),
+			load: (id) =>
+				id === '\0virtual:state'
+					? `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
+export const state = { owner: 'nobody' };`
+					: undefined,
+		};
+		const call = "import('virtual:state').then((module) => module.state.owner)";
+		const files = { 'sketch.js': sketch(call).replace('./state.js', 'virtual:state') };
+		expect(await run(files, [made])).toEqual(whole);
+	});
+
+	it('builds when the module that it also loads later stays outside the build', async () => {
+		const call = "import('node:path').then((path) => path.basename('a/sketch'))";
+		const files = { 'sketch.js': `import { sep } from 'node:path';\n${sketch(call)}\nvoid sep;` };
+		const outside: Plugin = {
+			name: 'outside',
+			enforce: 'pre',
+			resolveId: (id) => (id === 'node:path' ? { id, external: true } : undefined),
+		};
+		expect(await run(files, [outside])).toEqual(whole);
 	});
 
 	it('does so too when it shares a CommonJS module with a part that loads later', async () => {
