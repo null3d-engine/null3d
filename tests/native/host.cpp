@@ -978,7 +978,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	if (platform.StartAudio(
-			null3d::host::AudioSpec{}, [](float*, size_t) {}, &error) ||
+			null3d::host::AudioSpec{}, [](float*, size_t) { return true; }, &error) ||
 		error.empty()) {
 		std::fprintf(stderr, "headless audio stub did not report its limit\n");
 		return 1;

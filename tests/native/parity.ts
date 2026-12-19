@@ -13,6 +13,8 @@
 // The native library is built with web-math, the web build's mathematics, so exact bits compare.
 // Shipped libraries use the system's mathematics, whose last digits can differ in uploaded float
 // bytes. This test does not measure a shipped library.
+//
+// The sound add-on's Rust code is in the native library too, and sound.ts compares its two builds.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -21,6 +23,7 @@ import { buildNative, type NativeLibrary, run } from '../../tools/build-native';
 import { webCore } from './core';
 import { Recorder } from './recorder';
 import { DEVICES, runExample } from './sketches';
+import { checkSound } from './sound';
 import { LIMIT_MIB, limitTour, tour, workerTour } from './tour';
 
 const FOLDER = join(import.meta.dir, '../../target/native-parity');
@@ -150,5 +153,6 @@ if (android) {
 	const name = await buildPlayer(other, 'play-android', ['-static-libstdc++']);
 	if (android !== 'build') await playOnAndroid(android, name, other.path, files);
 }
+await checkSound();
 // The sketches leave waits behind that would keep the process alive.
 process.exit(0);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio_decode.h"
+
 #include <webgpu/webgpu.h>
 
 #include <cstddef>
@@ -265,8 +267,12 @@ struct AudioSpec {
 	uint32_t channels = 2;
 };
 
-// Fills `frames` stereo samples as interleaved floats on the platform's audio thread.
-using AudioCallback = std::function<void(float* samples, size_t frames)>;
+// Fills `frames` stereo samples as interleaved floats on the platform's audio thread. Returns false
+// when the sound has ended for now, so the platform stops its output after these samples.
+using AudioCallback = std::function<bool(float* samples, size_t frames)>;
+
+// Called when an audio decode ends. It may run on a thread other than the JavaScript thread.
+using AudioDecodeCallback = std::function<void(bool ok, DecodedAudio audio, std::string error)>;
 
 // The services that each native platform gives the shared host. The host calls every method from
 // its own threads: the main JavaScript event loop, worker JavaScript loops, job and helper threads,
@@ -332,6 +338,14 @@ public:
 	virtual bool StartAudio(
 		const AudioSpec& spec, AudioCallback callback, std::string* error) = 0;
 	virtual void StopAudio() = 0;
+
+	// Audio decode: decodes a sound file at its own rate and channels, away from the JavaScript
+	// thread when a decoder exists, then calls done. The shared host reads WAV files itself and asks
+	// the platform for every other format; a platform without a decoder reports an error.
+	virtual void DecodeAudio(std::vector<uint8_t> bytes, AudioDecodeCallback done) {
+		(void)bytes;
+		if (done) done(false, DecodedAudio{}, "audio decoding is not available on this platform");
+	}
 
 	// Lifecycle: pause stops the frame clock and releases the surface; the core keeps its memory.
 	// Resume lets the caller configure the surface again.

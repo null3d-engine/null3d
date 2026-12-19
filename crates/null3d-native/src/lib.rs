@@ -8,6 +8,8 @@
 #[cfg(feature = "web-math")]
 mod math;
 
+mod sound;
+
 use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;
 
