@@ -962,8 +962,10 @@ struct VertexOut {
 #endif
 #endif
 #ifdef CUSTOM
-    /// The object's origin, relative to the camera.
+#ifndef OBJECT_MATRICES
+    /// The object's origin, relative to the camera. The object's matrices carry it where they pass.
     @location(8) @interpolate(flat, either) origin: vec3f,
+#endif
 #endif
 #ifdef TRANSMISSION
     /// The object's scale along each of its axes, which turns the volume's thickness into world
@@ -1003,7 +1005,8 @@ struct VertexOut {
 #endif
 #endif
 #ifdef OBJECT_MATRICES
-    /// The rows of the object's world matrix that give x, y and z, relative to the camera.
+    /// The rows of the object's world matrix that give x, y and z, relative to the camera. Their
+    /// last components are the object's origin, so that no location of its own carries it.
     @location(5) @interpolate(flat, either) world_x: vec4f,
     @location(6) @interpolate(flat, either) world_y: vec4f,
     @location(7) @interpolate(flat, either) world_z: vec4f,
@@ -1724,7 +1727,12 @@ struct MotionOut {
     @location(0) still: vec4f,
     @location(1) last: vec4f,
 #ifdef ALPHA_MASK
+#ifdef OBJECT_IDS
+    /// The material's row, then the instance's index in its batch and the object's id.
+    @location(2) @interpolate(flat, either) ids: vec3u,
+#else
     @location(2) @interpolate(flat, either) material: u32,
+#endif
     /// The position relative to the camera.
     @location(3) relative: vec3f,
     @location(4) normal: vec3f,
@@ -1745,17 +1753,15 @@ struct MotionOut {
     /// The position in the mesh's own space, where the alpha hash finds its pattern.
     @location(9) mesh_place: vec3f,
 #endif
+#ifdef OBJECT_MATRICES
+    /// The rows of the object's world matrix that give x, y and z, relative to the camera. Their
+    /// last components are the object's origin, so that no location of its own carries it.
+    @location(10) @interpolate(flat, either) world_x: vec4f,
+    @location(11) @interpolate(flat, either) world_y: vec4f,
+    @location(12) @interpolate(flat, either) world_z: vec4f,
+#else
     /// The object's origin, relative to the camera.
     @location(10) @interpolate(flat, either) origin: vec3f,
-#ifdef OBJECT_IDS
-    /// The instance's index in its batch, then the object's id.
-    @location(11) @interpolate(flat, either) ids: vec2u,
-#endif
-#ifdef OBJECT_MATRICES
-    /// The rows of the object's world matrix that give x, y and z, relative to the camera.
-    @location(12) @interpolate(flat, either) world_x: vec4f,
-    @location(13) @interpolate(flat, either) world_y: vec4f,
-    @location(14) @interpolate(flat, either) world_z: vec4f,
 #endif
 #endif
 }
@@ -1806,7 +1812,11 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
     out.still = motion_block.last_view_proj * vec4f(now, 1.0);
     out.last = motion_block.last_view_proj * vec4f(then, 1.0);
 #ifdef ALPHA_MASK
+#ifdef OBJECT_IDS
+    out.ids = vec3u(found.material, ids);
+#else
     out.material = found.material;
+#endif
     out.relative = now;
     // The surface function reads a normal in the world's space, as it does where it shades.
     out.normal = world_normal(found, v.normal);
@@ -1825,14 +1835,12 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
 #ifdef ALPHA_HASH
     out.mesh_place = position;
 #endif
-    out.origin = origin;
-#ifdef OBJECT_IDS
-    out.ids = ids;
-#endif
 #ifdef OBJECT_MATRICES
     out.world_x = found.row_x;
     out.world_y = found.row_y;
     out.world_z = found.row_z;
+#else
+    out.origin = origin;
 #endif
 #endif
     return out;
@@ -1843,23 +1851,32 @@ fn fs(in: MotionOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #ifdef ALPHA_MASK
     // A masked surface cuts the holes of its mask into its motion, at the cutoff, as its caster
     // does.
-    material_row = material_of(in.material);
+#ifdef OBJECT_IDS
+    let slot = in.ids.x;
+#else
+    let slot = in.material;
+#endif
+    material_row = material_of(slot);
+#ifdef OBJECT_MATRICES
+    fill_builtins(vec3f(in.world_x.w, in.world_y.w, in.world_z.w));
+#else
     fill_builtins(in.origin);
+#endif
 #ifdef ROW_VALUES
     object.values = in.row_values;
 #endif
 #ifdef OBJECT_IDS
-    object.id = in.ids.y;
+    object.id = in.ids.z;
 #endif
 #ifdef OBJECT_MATRICES
     object.worldMatrix = affine_matrix(in.world_x, in.world_y, in.world_z);
     object.normalMatrix = affine_normal_matrix(in.world_x, in.world_y, in.world_z);
 #endif
 #ifdef CUSTOM_UNIFORMS
-    material = load_material_uniforms(in.material);
+    material = load_material_uniforms(slot);
 #endif
 #ifdef CUSTOM_TEXTURES
-    load_custom_texture_layers(in.material);
+    load_custom_texture_layers(slot);
 #endif
 #ifdef ALPHA_HASH
     hash_place = in.mesh_place;
@@ -1901,7 +1918,7 @@ fn fs(in: MotionOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #endif
     input.fragCoord = coord;
 #ifdef OBJECT_IDS
-    input.instance = in.ids.x;
+    input.instance = in.ids.y;
 #endif
 #ifdef CUSTOM_UNLIT
     let alpha = unlit(input).a;
@@ -2027,7 +2044,9 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
     out.mesh_place = mesh_position(v.position);
 #endif
 #ifdef CUSTOM
+#ifndef OBJECT_MATRICES
     out.origin = origin;
+#endif
 #endif
 #ifdef ROW_VALUES
     out.row_color = row.color;
@@ -2950,6 +2969,25 @@ fn surface_input(in: VertexOut, front: bool) -> SurfaceInput {
     return input;
 }
 
+#ifdef CUSTOM
+/// Fills the engine's values of the object from what the vertex stage passed.
+fn fill_passed_object(in: VertexOut) {
+#ifdef OBJECT_MATRICES
+    fill_builtins(vec3f(in.world_x.w, in.world_y.w, in.world_z.w));
+    object.worldMatrix = affine_matrix(in.world_x, in.world_y, in.world_z);
+    object.normalMatrix = affine_normal_matrix(in.world_x, in.world_y, in.world_z);
+#else
+    fill_builtins(in.origin);
+#endif
+#ifdef ROW_VALUES
+    object.values = in.row_values;
+#endif
+#ifdef OBJECT_IDS
+    object.id = in.ids.y;
+#endif
+}
+#endif
+
 #ifdef CASTER
 /// A caster writes no color: a masked material's caster drops the pixels that its coverage or its
 /// surface alpha leaves out, and the pass keeps the depth alone.
@@ -2961,17 +2999,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
     // shadow: a card that shows a tree casts the tree's shape, not its whole quad.
     material_row = material_of(in.material);
 #ifdef CUSTOM
-    fill_builtins(in.origin);
-#ifdef ROW_VALUES
-    object.values = in.row_values;
-#endif
-#ifdef OBJECT_IDS
-    object.id = in.ids.y;
-#endif
-#ifdef OBJECT_MATRICES
-    object.worldMatrix = affine_matrix(in.world_x, in.world_y, in.world_z);
-    object.normalMatrix = affine_normal_matrix(in.world_x, in.world_y, in.world_z);
-#endif
+    fill_passed_object(in);
 #endif
 #ifdef CUSTOM_UNIFORMS
     material = load_material_uniforms(in.material);
@@ -2988,17 +3016,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) {
     // the cutoff, since a shadow map holds one depth for each pixel.
     material_row = material_of(in.material);
 #ifdef CUSTOM
-    fill_builtins(in.origin);
-#ifdef ROW_VALUES
-    object.values = in.row_values;
-#endif
-#ifdef OBJECT_IDS
-    object.id = in.ids.y;
-#endif
-#ifdef OBJECT_MATRICES
-    object.worldMatrix = affine_matrix(in.world_x, in.world_y, in.world_z);
-    object.normalMatrix = affine_normal_matrix(in.world_x, in.world_y, in.world_z);
-#endif
+    fill_passed_object(in);
 #endif
 #ifdef CUSTOM_UNIFORMS
     material = load_material_uniforms(in.material);
@@ -3116,17 +3134,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     pixel_material = in.material;
 #endif
 #ifdef CUSTOM
-    fill_builtins(in.origin);
-#ifdef ROW_VALUES
-    object.values = in.row_values;
-#endif
-#ifdef OBJECT_IDS
-    object.id = in.ids.y;
-#endif
-#ifdef OBJECT_MATRICES
-    object.worldMatrix = affine_matrix(in.world_x, in.world_y, in.world_z);
-    object.normalMatrix = affine_normal_matrix(in.world_x, in.world_y, in.world_z);
-#endif
+    fill_passed_object(in);
 #endif
 #ifdef CUSTOM_UNIFORMS
     material = load_material_uniforms(in.material);

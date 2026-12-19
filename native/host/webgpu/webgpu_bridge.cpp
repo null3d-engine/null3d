@@ -1229,8 +1229,9 @@ bool Bridge::Initialize(std::string* error) {
 		return false;
 	}
 	// Some PowerVR drivers offer fewer values between the shader stages than WebGPU asks for, and Dawn
-	// refuses their phones. This setting accepts them. Dawn reads it for PowerVR GPUs only. Engine
-	// shaders stay within the smaller number.
+	// refuses their phones. This setting accepts them. Dawn reads it for PowerVR GPUs only. The
+	// shader compiler holds engine shaders to the smaller number, and warns of a game's shader that
+	// needs more.
 	const char* const enabled_toggles[] = {"vulkan_relax_max_inter_stage_shader_variables"};
 	WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
 	toggles.enabledToggleCount = std::size(enabled_toggles);

@@ -75,7 +75,8 @@ export interface ShaderProblem {
 
 /**
  * The result of a compile: each variant by name, or the problems that stopped it. A compile that
- * succeeds also gives its warnings: calls that a target browser cannot compile.
+ * succeeds also gives its warnings: calls that a target browser cannot compile, and values between the
+ * stages that some phones have no room for.
  */
 export type CompileResult =
 	| {

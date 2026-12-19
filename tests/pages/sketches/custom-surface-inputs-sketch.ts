@@ -9,6 +9,10 @@
 // another value cuts the mask there instead, so the plain and the gated cards draw the same
 // picture while every pass sees the same inputs.
 //
+// ?rows draws a batch of three cards in place of the one card. Each row holds its own number and its
+// place in its values, and the gates compare them with the row's index, the batch's id, the object's
+// position and the translation of its matrix.
+//
 // ?motion draws the motion view, whose holes carry the alpha that the motion build gives it, and
 // ?noshadows turns the sun's shadows off, which shows that the shadow draws at all.
 import { defineSketch } from '@null3d/engine';
@@ -16,6 +20,8 @@ import { defineSketch } from '@null3d/engine';
 const params = new URL(import.meta.url).searchParams;
 /** True to leave the surface's alpha as the card's shape, without the gates. */
 const PLAIN = params.has('plain');
+/** True to draw a batch of cards, whose gates compare each row's own values. */
+const ROWS = params.has('rows');
 /** True to draw the motion view. */
 const MOTION = params.has('motion');
 /** True to turn the sun's shadows off. */
@@ -83,6 +89,41 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
+const GATED_ROWS = /* wgsl */ `
+struct Uniforms { batch: u32 }
+
+/// The card's shape: a disc that stands clear of the card's edges.
+fn shape(uv: vec2f) -> f32 {
+    return step(length(uv - vec2f(0.5)), 0.42);
+}
+
+/// A bend that rises to the card's top, which gives the card and its shadow a motion.
+fn vertexOffset(input: VertexInput) -> vec3f {
+    let bend = sin(frame.time * 1.8 + input.uv.y * 1.2) * 0.7 * input.uv.y;
+    return vec3f(0.0, bend, 0.0);
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.alpha = shape(input.uv);
+    // The row's values hold its number and where the sketch puts it.
+    let row = select(0.0, 1.0, f32(input.instance) == object.values.x);
+    let batch = select(0.0, 1.0, object.id == material.batch);
+    let place = select(0.0, 1.0, distance(object.position, object.values.yzw) < 0.001);
+    let origin = camera.position + object.worldMatrix[3].xyz;
+    let matrix = select(0.0, 1.0, distance(origin, object.values.yzw) < 0.001);
+    s.alpha *= row * batch * place * matrix;
+    return s;
+}
+`;
+
+/** Where the cards of the batch stand. */
+const CARDS = [
+	[-2.4, 1.05, 0],
+	[0, 1.05, -0.6],
+	[2.4, 1.05, 0.4],
+] as const;
+
 export default defineSketch(({ scene, materials, geometry, debug, quality }) => {
 	// Both pictures must draw at the canvas's size: the pixel gate reads the camera's pixels and
 	// the target's width.
@@ -118,19 +159,36 @@ export default defineSketch(({ scene, materials, geometry, debug, quality }) => 
 	// well as +z. Its mesh normal points along +z, so a pass that reads the mesh's own normal reads
 	// another value.
 	const turn = 20 * (Math.PI / 180);
-	const material = materials.shader({
-		wgsl: PLAIN ? PLAIN_MASK : GATED,
+	const rotation = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] as const;
+	const look = {
 		color: '#ffffff',
 		roughness: 0.8,
 		doubleSided: true,
 		alphaMode: 'mask',
 		alphaCutoff: 0.5,
-	});
-	scene.createMesh({
-		mesh: geometry.plane({ width: 1, height: 2.1, widthSegments: 4, heightSegments: 7 }),
-		material,
-		position: [3.2, 1.05, 0],
-		rotation: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)],
+	} as const;
+	const mesh = geometry.plane({ width: 1, height: 2.1, widthSegments: 4, heightSegments: 7 });
+	if (!ROWS) {
+		scene.createMesh({
+			mesh,
+			material: materials.shader({ ...look, wgsl: PLAIN ? PLAIN_MASK : GATED }),
+			position: [3.2, 1.05, 0],
+			rotation,
+			castShadows: true,
+		});
+		return;
+	}
+	const gated = PLAIN ? undefined : materials.shader({ ...look, wgsl: GATED_ROWS });
+	const cards = scene.createInstances(mesh, CARDS.length, {
+		material: gated ?? materials.shader({ ...look, wgsl: PLAIN_MASK }),
+		values: true,
 		castShadows: true,
 	});
+	gated?.set({ batch: cards.shaderId });
+	CARDS.forEach((place, row) => {
+		cards.positions.set(place, row * 3);
+		cards.rotations.set(rotation, row * 4);
+		cards.values?.set([row, ...place], row * 4);
+	});
+	cards.markDirty();
 });
