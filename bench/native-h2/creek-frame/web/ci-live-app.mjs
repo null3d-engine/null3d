@@ -545,11 +545,11 @@ if (!outcome) throw new Error('the run produced no outcome');
 writeJson(runPath, outcome.record);
 if (outcome.kind === 'picture') {
 	log(
-		`wrote ${outcome.record.native.picture} (PNG sha256 ${outcome.record.native.pngSha256}, RGBA sha256 ${outcome.record.native.rgbaSha256}) and ${runPath}`,
+		`wrote ${outcome.record.native.picture} (PNG sha256 ${outcome.record.native.pngSha256}, RGBA sha256 ${outcome.record.native.rgbaSha256}) and ${relative(repo, runPath)}`,
 	);
 } else {
 	log(
-		`invalid GPU call: validationErrors=${outcome.record.validationErrors}, detected=${outcome.record.detected}, controlOk=${outcome.record.controlOk}, pictureUnchanged=${outcome.record.pictureUnchanged}, right=${outcome.record.right}; wrote ${runPath}`,
+		`invalid GPU call: validationErrors=${outcome.record.validationErrors}, detected=${outcome.record.detected}, controlOk=${outcome.record.controlOk}, pictureUnchanged=${outcome.record.pictureUnchanged}, right=${outcome.record.right}; wrote ${relative(repo, runPath)}`,
 	);
 	if (!outcome.record.right) process.exitCode = 1;
 }

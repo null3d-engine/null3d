@@ -1,4 +1,4 @@
-demo: terrain; record: /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/target/native-h2/creek-frame/terrain
+demo: terrain; record: target/native-h2/creek-frame/terrain
 plan: Automate Mobile, 0 of 1 parallel sessions in use (a session is free)
 device: Samsung Galaxy S25, Android 17.0: listed for real mobile
 session: 25860a3bc6ddf349a41bca17e9c8f1acb406c229
@@ -6,4 +6,4 @@ preflight: {"secure":true,"gpu":true,"userAgent":"Mozilla/5.0 (Linux; Android 10
 opening https://bs-local.com:7431/bench/native-h2/creek-frame/web/reference-phone.html?demo=terrain&ui=off&preset=low&hold=1.0166667&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off (load 1)
 tapped Allow on the local network prompt
 opening https://bs-local.com:7431/bench/native-h2/creek-frame/web/reference-phone.html?demo=terrain&ui=off&preset=low&hold=1.0166667&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off (load 2)
-wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/reference-chrome-galaxys25-terrain-later.png (645419 bytes) and the second load; mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%; class check screen and read-back agree (identical on the phone; the reference pair does not separate a read-back class) (basis: classes agree)
+wrote bench/native-h2/creek-frame/results/reference-chrome-galaxys25-terrain-later.png (645419 bytes) and the second load; mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%; class check screen and read-back agree (identical on the phone; the reference pair does not separate a read-back class) (basis: classes agree)

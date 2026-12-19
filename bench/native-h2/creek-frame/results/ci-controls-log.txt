@@ -8,4 +8,4 @@ right  the frame one step later: refused: 0.944% of pixels differ, and at most 0
 right  the sketch without its dot draw: refused: 1 tiles past their limits, the worst at 32,96 with 3.906% of pixels and a mean of 5.03
 the sketch without its dot draw changes 56 pixels (40 past the threshold, max 160)
 right  invalid GPU call: 1 validation errors, detected=true, controlOk=true, pictureUnchanged=true
-limits /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json; all controls right; wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/ci-controls.json
+limits bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json; all controls right; wrote bench/native-h2/creek-frame/results/ci-controls.json

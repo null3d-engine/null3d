@@ -819,7 +819,7 @@ worker and so never measured how the device writes the packed small float scene 
 that truncates, as an Apple GPU does and so the emulator on a Mac, the scene shaders then added
 no half step back. The native page thread now runs that probe on a short-lived device
 (`host/services/gpu-probe.native.ts`), and reports `toward-zero` on the emulator as Chrome does on
-the Mac. The same probe measures the worker's other device answer, memoryless attachments. The
+macOS. The same probe measures the worker's other device answer, memoryless attachments. The
 WebGPU binding offers `GPUTextureUsage.TRANSIENT_ATTACHMENT`, which Dawn takes on every device
 without a feature, and the emulator and the Galaxy S24 accept it. Without it, a phone that asks for
 MSAA drew with FXAA, where Chrome on Android keeps MSAA.

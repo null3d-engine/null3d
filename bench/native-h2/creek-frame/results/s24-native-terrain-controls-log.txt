@@ -7,4 +7,4 @@ right  the frame one step later: refused: 80 tiles past their limits, the worst 
 PASS  the Galaxy S24 terrain picture: passed: 0.000% of pixels past the threshold, mean 0.052, no tile past its limits
 smallest draw removed: right  calls: DIFFERENT; line 2055 changes 352 pixels; refused: 4 tiles past their limits, the worst at 864,192 with 4.102% of pixels and a mean of 2.60
 invalid GPU call: right  1 validation errors, detected=true, errorName=GPUValidationError, controlOk=true, pictureUnchanged=true
-all controls right; phone picture passed; wrote /Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/bench/native-h2/creek-frame/results/s24-native-terrain-controls.json
+all controls right; phone picture passed; wrote bench/native-h2/creek-frame/results/s24-native-terrain-controls.json

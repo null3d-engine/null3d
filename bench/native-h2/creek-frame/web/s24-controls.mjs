@@ -211,6 +211,6 @@ writeJson(out, {
 	controls,
 });
 console.log(
-	`limits ${limitsPath}; ${right ? 'all controls right' : 'CONTROLS FAILED'}; wrote ${out}`,
+	`limits ${relative(repo, limitsPath)}; ${right ? 'all controls right' : 'CONTROLS FAILED'}; wrote ${relative(repo, out)}`,
 );
 if (!right) process.exitCode = 1;

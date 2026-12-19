@@ -129,7 +129,7 @@ const listed = (browsers ?? []).some(
 const running = Number(plan.parallel_sessions_running);
 const allowed = Number(plan.parallel_sessions_max_allowed);
 const sessionFree = Number.isFinite(running) && Number.isFinite(allowed) && running < allowed;
-log(`demo: ${demo}; record: ${record}`);
+log(`demo: ${demo}; record: ${relative(repo, record)}`);
 log(
 	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_running} of ${plan.parallel_sessions_max_allowed} parallel sessions in use (${sessionFree ? 'a session is free' : 'no session is free'})`,
 );
@@ -646,7 +646,7 @@ try {
 		renameSync(firstPath, out);
 		renameSync(secondPath, out.replace(/\.png$/, '-second.png'));
 		log(
-			`wrote ${out} (${first.png.length} bytes) and the second load; ${describeCompare(difference)}; class check ${classCheck.classification} (basis: ${classCheck.basis})`,
+			`wrote ${relative(repo, out)} (${first.png.length} bytes) and the second load; ${describeCompare(difference)}; class check ${classCheck.classification} (basis: ${classCheck.basis})`,
 		);
 	}
 } catch (error) {
