@@ -11,6 +11,7 @@
 //   skip    reads one whole level where the other has at most a sixteenth of the share
 //   window  reads once, at a level that is moved into the GPU's own short ramp
 //   window-skip  as window, but at a whole level where the other has at most a sixteenth of the share
+//   mixed   as window, but as both where the sampler has anisotropy
 //   short   mixes two whole levels over the ramp alone, which copies the fault onto another GPU
 // --cutout rewrites only the shaders that discard pixels, such as those of leaves.
 
@@ -102,11 +103,14 @@ export function blendedReads(code, anisotropyOf, { way, ramp, cutout }) {
 	const types = new Map(
 		[...code.matchAll(/var (\w+): (texture_\w+)<f32>/g)].map(([, name, type]) => [name, type]),
 	);
-	const lines = (read) => blendLines(way, ramp, read);
+	const linesOf = (anisotropy) => {
+		const one = way === 'mixed' ? (anisotropy === 1 ? 'window' : 'both') : way;
+		return (read) => blendLines(one, ramp, read);
+	};
 	const added = new Map();
-	const add = (make, map, sampler, ...rest) => {
+	const add = (make, map, sampler, anisotropy) => {
 		const name = `blended_${map}_${sampler}`;
-		added.set(name, make(name, map, sampler, lines, ...rest));
+		added.set(name, make(name, map, sampler, linesOf(anisotropy), anisotropy));
 		return name;
 	};
 	let out = '';
@@ -121,7 +125,7 @@ export function blendedReads(code, anisotropyOf, { way, ramp, cutout }) {
 			const name = add(derivativeRead, map, sampler, anisotropyOf(sampler));
 			call = `${name}(${at}, i32(${layer}), ${dx}, ${dy})`;
 		} else if (type === 'texture_cube' && found[1] === 'Level')
-			call = `${add(levelRead, map, sampler)}(${at}, ${rest[0]})`;
+			call = `${add(levelRead, map, sampler, 1)}(${at}, ${rest[0]})`;
 		if (!call) continue;
 		out += code.slice(from, found.index) + call;
 		from = end;
