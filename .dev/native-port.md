@@ -1421,6 +1421,10 @@ Sound has no picture, so it has three checks of its own:
   native mixer must copy both to pass. The plain mode passes with `bun run test:native-sound`: no
   block of 1,068 is over 0.02 dB from Chrome 156. `tests/native/sound-reference.json` keeps Chrome's
   levels.
+  These two checks also run on the library that a phone gets. `tests/native/sound-android.ts` records
+  every call of both scenes on the computer, and a program on the device replays them. Both pass on
+  an Android 16 emulator, with the same 0.02 dB. The same command compares the device's decode of the
+  sample sounds with Chrome's.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
   `SoundActivity` of the live app plays the mixed sound's scene again and again, over rain from an MP3

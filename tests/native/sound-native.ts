@@ -5,7 +5,7 @@ import type { NativeAudioHooks } from '../../packages/engine/src/host/types.ts';
 import { CONNECT_MESSAGE } from '../../packages/sound/src/layout.ts';
 import { NativePlayer } from '../../packages/sound/src/native-player.ts';
 import { createSound } from '../../packages/sound/src/sound.ts';
-import type { NativeMixer } from './sound-library.ts';
+import type { Mixer } from './sound-library.ts';
 import {
 	SCENE_RATE,
 	SCENE_STEP,
@@ -19,7 +19,7 @@ import {
 const KINDS = ['loop', 'group', 'shot'] as const;
 
 /** The host's hooks over the test's mixer. `heard` takes each voice that plays a clip. */
-function hooksOver(mixer: NativeMixer, missing: number | undefined, heard: Set<number>) {
+function hooksOver(mixer: Mixer, missing: number | undefined, heard: Set<number>) {
 	const plays = (voice: number) => {
 		heard.add(voice);
 		return voice !== missing;
@@ -55,7 +55,7 @@ export interface NativeRender {
 }
 
 /** Renders the scene. The voice `missing` plays nothing. */
-export async function nativeRender(mixer: NativeMixer, missing?: number): Promise<NativeRender> {
+export async function nativeRender(mixer: Mixer, missing?: number): Promise<NativeRender> {
 	const files = sceneFiles();
 	const { setTimeout, clearTimeout, fetch } = globalThis;
 	const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
