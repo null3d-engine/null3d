@@ -17,6 +17,10 @@ import java.io.IOException;
  * <p>The host reads the app's files through the given AssetManager, which it keeps until close().
  * The caller must not close that AssetManager while the host is open. Prefer the application
  * context's AssetManager, which lives as long as the process.
+ *
+ * <p>After close(), surface, pause, input, view, message and sound calls do nothing. A call that runs
+ * a script, restarts the script context or checks the platform returns an error text, and a read
+ * throws an IOException.
  */
 public final class NativeHost implements AutoCloseable {
     static {
@@ -38,12 +42,14 @@ public final class NativeHost implements AutoCloseable {
     public static final int LIFECYCLE_FOCUS_LOST = 5;
     public static final int LIFECYCLE_FOCUS_GAINED = 6;
 
+    private static final String CLOSED = "the native host is closed";
+
     private final AssetManager assets;
     private final float devicePixelRatioOverride;
     private final float initialDevicePixelRatio;
-    private long handle;
-    private int activeViewToken;
-    private NativeNetwork network;
+    private final HostHandle handle;
+    private final NativeNetwork network;
+    private volatile int activeViewToken;
 
     public NativeHost(AssetManager assets) {
         this(assets, 0f);
@@ -71,7 +77,7 @@ public final class NativeHost implements AutoCloseable {
                                 Configuration.UI_MODE_NIGHT_YES
                         ? "dark"
                         : "light";
-        handle = nativeCreate(
+        final long created = nativeCreate(
                 assets,
                 userAgent,
                 cores,
@@ -81,16 +87,13 @@ public final class NativeHost implements AutoCloseable {
                 pointerCoarse,
                 prefersReducedMotion,
                 colorScheme);
-        if (handle == 0) throw new IllegalStateException("the null3D native host did not start");
-        final NativeNetwork createdNetwork = new NativeNetwork(handle);
-        network = createdNetwork;
+        if (created == 0) throw new IllegalStateException("the null3D native host did not start");
+        handle = new HostHandle(created);
+        network = new NativeNetwork(created);
         try {
-            nativeSetNetworkBridge(handle, createdNetwork);
+            nativeSetNetworkBridge(created, network);
         } catch (RuntimeException failure) {
-            network = null;
-            createdNetwork.close();
-            nativeDestroy(handle);
-            handle = 0;
+            close();
             throw failure;
         }
     }
@@ -117,106 +120,101 @@ public final class NativeHost implements AutoCloseable {
      * attached keeps its configuration. The window stays through a pause, so the caller must call
      * releaseSurface() from surfaceDestroyed().
      */
-    public synchronized boolean attachSurface(Surface surface) {
-        requireOpen();
+    public boolean attachSurface(Surface surface) {
         if (surface == null) return false;
-        return nativeAttachSurface(handle, surface);
+        return handle.offer(open -> nativeAttachSurface(open, surface));
     }
 
     /** Chooses and applies a surface configuration from the platform's offers. */
-    public synchronized boolean configureSurface(int width, int height, boolean transparent) {
-        requireOpen();
-        return nativeConfigureSurface(handle, width, height, transparent);
+    public boolean configureSurface(int width, int height, boolean transparent) {
+        return handle.offer(open -> nativeConfigureSurface(open, width, height, transparent));
     }
 
     /**
      * Lets go of the window. No graphics call uses the window after this returns. The wait for a call
      * that already runs has a limit of half a second.
      */
-    public synchronized void releaseSurface() {
-        requireOpen();
-        nativeReleaseSurface(handle);
+    public void releaseSurface() {
+        handle.send(open -> nativeReleaseSurface(open));
     }
 
-    public synchronized void pause() {
-        requireOpen();
-        nativePause(handle);
+    public void pause() {
+        handle.send(open -> nativePause(open));
     }
 
-    public synchronized void resume() {
-        requireOpen();
-        nativeResume(handle);
+    public void resume() {
+        handle.send(open -> nativeResume(open));
     }
 
     /**
      * Mutes or unmutes every sound of the sketch, with a short fade. Call it for the app's own sound
      * button, and when another app takes the audio focus. The choice holds after a script restart.
      */
-    public synchronized void setSoundMuted(boolean muted) {
-        requireOpen();
-        nativeSetSoundMuted(handle, muted);
+    public void setSoundMuted(boolean muted) {
+        handle.send(open -> nativeSetSoundMuted(open, muted));
     }
 
     /** Starts a fresh script context and scene canvas token. Returns null on success, or the error text. */
-    public synchronized String restartScriptContext() {
-        requireOpen();
-        return nativeRestartScriptContext(handle);
+    public String restartScriptContext() {
+        return handle.runScript(open -> nativeRestartScriptContext(open), CLOSED);
     }
 
     /**
      * Starts the built sketch entry asynchronously on the host loop. Returns false when the task
      * could not be posted; the result arrives later through the view's UI bridge.
      */
-    public synchronized boolean startSketch(
+    public boolean startSketch(
             int token, String entry, String urlOptions, String preset, boolean input) {
         return startSketch(token, entry, urlOptions, preset, input, "");
     }
 
     /** Starts the sketch and runs an optional asset script instead of the built-in start call. */
-    public synchronized boolean startSketch(
+    public boolean startSketch(
             int token,
             String entry,
             String urlOptions,
             String preset,
             boolean input,
             String startScript) {
-        requireOpen();
         if (token < 0) throw new IllegalArgumentException("the start token must be non-negative");
-        return nativeStartSketch(
-                handle,
-                token,
-                entry == null ? "" : entry,
-                urlOptions == null ? "" : urlOptions,
-                preset == null ? "" : preset,
-                input,
-                startScript == null ? "" : startScript);
+        return handle.offer(
+                open -> nativeStartSketch(
+                        open,
+                        token,
+                        entry == null ? "" : entry,
+                        urlOptions == null ? "" : urlOptions,
+                        preset == null ? "" : preset,
+                        input,
+                        startScript == null ? "" : startScript));
     }
 
     /** Runs a classic script. Returns null on success, or the error text. */
-    public synchronized String runScript(String source, String name) {
-        requireOpen();
-        return nativeRunScript(
-                handle, source == null ? "" : source, name == null ? "<script>" : name);
+    public String runScript(String source, String name) {
+        return handle.runScript(
+                open -> nativeRunScript(
+                        open,
+                        source == null ? "" : source,
+                        name == null ? "<script>" : name),
+                CLOSED);
     }
 
     /** Reads an asset through the Android platform's asset service and runs it as a script. */
-    public synchronized String runAssetScript(String path) {
-        requireOpen();
-        return nativeRunAssetScript(handle, path);
+    public String runAssetScript(String path) {
+        return handle.runScript(open -> nativeRunAssetScript(open, path), CLOSED);
     }
 
-    public synchronized byte[] readAsset(String path) throws IOException {
-        requireOpen();
-        return nativeReadAsset(handle, path);
+    public byte[] readAsset(String path) throws IOException {
+        return requireRead(handle.runScript(open -> nativeReadAsset(open, path), null));
     }
 
-    public synchronized byte[] readAssetRange(String path, long offset, long length) throws IOException {
-        requireOpen();
-        return nativeReadAssetRange(handle, path, offset, length);
+    public byte[] readAssetRange(String path, long offset, long length) throws IOException {
+        return requireRead(
+                handle.runScript(
+                        open -> nativeReadAssetRange(open, path, offset, length), null));
     }
 
     /** Queues one test input event with the control block's kind and pointer fields. */
-    public synchronized void sendInput(
+    public void sendInput(
             int type,
             float x,
             float y,
@@ -224,12 +222,12 @@ public final class NativeHost implements AutoCloseable {
             int pointerId,
             int buttons,
             int modifiers) {
-        requireOpen();
-        nativeSendInput(handle, type, x, y, button, pointerId, buttons, modifiers);
+        handle.send(
+                open -> nativeSendInput(open, type, x, y, button, pointerId, buttons, modifiers));
     }
 
     /** Queues one scene input event from the Android view producer. */
-    public synchronized void sendInputEvent(
+    public void sendInputEvent(
             int type,
             float x,
             float y,
@@ -264,7 +262,7 @@ public final class NativeHost implements AutoCloseable {
     }
 
     /** Queues one scene input event with pointer movement for a captured pointer. */
-    public synchronized void sendInputEvent(
+    public void sendInputEvent(
             int type,
             float x,
             float y,
@@ -281,29 +279,29 @@ public final class NativeHost implements AutoCloseable {
             float wheelY,
             float movementX,
             float movementY) {
-        requireOpen();
-        nativeSendInputEvent(
-                handle,
-                type,
-                x,
-                y,
-                pointerId,
-                button,
-                buttons,
-                modifiers,
-                pointerKind,
-                primary,
-                locked,
-                key == null ? "" : key,
-                repeat,
-                wheelX,
-                wheelY,
-                movementX,
-                movementY);
+        handle.send(
+                open -> nativeSendInputEvent(
+                        open,
+                        type,
+                        x,
+                        y,
+                        pointerId,
+                        button,
+                        buttons,
+                        modifiers,
+                        pointerKind,
+                        primary,
+                        locked,
+                        key == null ? "" : key,
+                        repeat,
+                        wheelX,
+                        wheelY,
+                        movementX,
+                        movementY));
     }
 
     /** Reports a pointer capture change made outside a lock request, such as focus loss. */
-    public synchronized void sendPointerLockChange(boolean locked) {
+    public void sendPointerLockChange(boolean locked) {
         sendInputEvent(
                 10,
                 0f,
@@ -327,95 +325,92 @@ public final class NativeHost implements AutoCloseable {
      * Registers the view that answers pointer capture requests. The handler is called from a host
      * thread and must post work to the UI thread, then call finishPointerLock.
      */
-    public synchronized void setPointerLockHandler(PointerLockHandler handler) {
-        requireOpen();
-        nativeSetPointerLockHandler(handle, handler);
+    public void setPointerLockHandler(PointerLockHandler handler) {
+        handle.send(open -> nativeSetPointerLockHandler(open, handler));
     }
 
     /** Settles a pointer capture request started by the registered handler. */
-    public synchronized void finishPointerLock(long requestId, boolean ok, String reason) {
-        requireOpen();
-        nativeFinishPointerLock(handle, requestId, ok, reason == null ? "" : reason);
+    public void finishPointerLock(long requestId, boolean ok, String reason) {
+        handle.send(
+                open -> nativeFinishPointerLock(open, requestId, ok, reason == null ? "" : reason));
     }
 
     /** Registers the UI bridge that receives messages and label frames from JavaScript. */
-    public synchronized void setUiBridge(NativeUiBridge bridge) {
-        requireOpen();
-        nativeSetUiBridge(handle, bridge);
+    public void setUiBridge(NativeUiBridge bridge) {
+        handle.send(open -> nativeSetUiBridge(open, bridge));
     }
 
     /** Sends one validated UI message from native code to the sketch's UI bridge. */
-    public synchronized void sendUiMessage(String name, String json) {
+    public void sendUiMessage(String name, String json) {
         sendUiMessage(activeViewToken, name, json);
     }
 
     /** Sends one UI message tagged with the view token that queued it. */
-    public synchronized void sendUiMessage(int viewToken, String name, String json) {
-        requireOpen();
+    public void sendUiMessage(int viewToken, String name, String json) {
         if (viewToken < 0) throw new IllegalArgumentException("the view token must be non-negative");
-        nativeSendUiMessage(
-                handle,
-                viewToken,
-                name == null ? "" : name,
-                json == null ? "" : json);
+        handle.send(
+                open -> nativeSendUiMessage(
+                        open,
+                        viewToken,
+                        name == null ? "" : name,
+                        json == null ? "" : json));
     }
 
     /**
      * Posts one label bind command to the JavaScript label presenter. Returns false when the host
      * rejects the command, such as a full early queue or a stale view token.
      */
-    public synchronized boolean emitLabelBinding(
+    public boolean emitLabelBinding(
             int viewToken, int bindingHandle, int bindingEpoch, int op, String id) {
-        requireOpen();
-        return nativeEmitLabelBinding(
-                handle,
-                viewToken,
-                bindingHandle,
-                bindingEpoch,
-                op,
-                id == null ? "" : id);
+        return handle.offer(
+                open -> nativeEmitLabelBinding(
+                        open,
+                        viewToken,
+                        bindingHandle,
+                        bindingEpoch,
+                        op,
+                        id == null ? "" : id));
     }
 
     /** Counts an invalid UI message in host.ui.stats(). */
-    public synchronized void recordUiMessageError() {
-        if (handle == 0) return;
-        nativeRecordUiMessageError(handle);
+    public void recordUiMessageError() {
+        handle.send(open -> nativeRecordUiMessageError(open));
     }
 
     /** Counts sketch messages dropped because no native listener was attached. */
-    public synchronized void recordMessageDroppedPreStart(int count) {
-        if (handle == 0 || count <= 0) return;
-        nativeRecordMessageDroppedPreStart(handle, count);
+    public void recordMessageDroppedPreStart(int count) {
+        if (count <= 0) return;
+        handle.send(open -> nativeRecordMessageDroppedPreStart(open, count));
     }
 
     /** Counts a label frame that the Java parser rejected. */
-    public synchronized void recordLabelMalformed(int count) {
-        if (handle == 0 || count <= 0) return;
-        nativeRecordLabelMalformed(handle, count);
+    public void recordLabelMalformed(int count) {
+        if (count <= 0) return;
+        handle.send(open -> nativeRecordLabelMalformed(open, count));
     }
 
     /** Counts labels hidden because their plane crosses behind the camera. */
-    public synchronized void recordLabelCrossingHidden(int count) {
-        if (handle == 0 || count <= 0) return;
-        nativeRecordLabelCrossingHidden(handle, count);
+    public void recordLabelCrossingHidden(int count) {
+        if (count <= 0) return;
+        handle.send(open -> nativeRecordLabelCrossingHidden(open, count));
     }
 
     /** Counts snapshots dropped as stale by the UI label sink. */
-    public synchronized void recordLabelStaleDropped(int count) {
-        if (handle == 0 || count <= 0) return;
-        nativeRecordLabelStaleDropped(handle, count);
+    public void recordLabelStaleDropped(int count) {
+        if (count <= 0) return;
+        handle.send(open -> nativeRecordLabelStaleDropped(open, count));
     }
 
     /** Counts snapshots replaced by a newer pending snapshot before UI application. */
-    public synchronized void recordLabelSnapshotsDropped(int count) {
-        if (handle == 0 || count <= 0) return;
-        nativeRecordLabelSnapshotsDropped(handle, count);
+    public void recordLabelSnapshotsDropped(int count) {
+        if (count <= 0) return;
+        handle.send(open -> nativeRecordLabelSnapshotsDropped(open, count));
     }
 
     /** Counts a label bind rejected because the view reached its binding limit. */
-    public synchronized void recordLabelBindingCapacityDropped(int count) {
-        if (handle == 0 || count <= 0) return;
-        nativeRecordLabelBindingCapacityDropped(handle, count);
+    public void recordLabelBindingCapacityDropped(int count) {
+        if (count <= 0) return;
+        handle.send(open -> nativeRecordLabelBindingCapacityDropped(open, count));
     }
 
     /** Enables diagnostic timing of label frame copies across the JNI boundary. */
@@ -441,13 +436,12 @@ public final class NativeHost implements AutoCloseable {
      * input queue, Choreographer frame clock, helper thread, asset path checks, the image
      * decoder and the audio stub. Returns null on success, or the first failure.
      */
-    public synchronized String runPlatformSelfCheck() {
-        requireOpen();
-        return nativeSelfCheck(handle);
+    public String runPlatformSelfCheck() {
+        return handle.runScript(open -> nativeSelfCheck(open), CLOSED);
     }
 
     /** Runs the platform self check after checking one queued Java input event. */
-    public synchronized String runPlatformSelfCheck(
+    public String runPlatformSelfCheck(
             int inputType,
             float inputX,
             float inputY,
@@ -455,20 +449,21 @@ public final class NativeHost implements AutoCloseable {
             int inputPointerId,
             int inputButtons,
             int inputModifiers) {
-        requireOpen();
-        return nativeSelfCheckInput(
-                handle,
-                inputType,
-                inputX,
-                inputY,
-                inputButton,
-                inputPointerId,
-                inputButtons,
-                inputModifiers);
+        return handle.runScript(
+                open -> nativeSelfCheckInput(
+                        open,
+                        inputType,
+                        inputX,
+                        inputY,
+                        inputButton,
+                        inputPointerId,
+                        inputButtons,
+                        inputModifiers),
+                CLOSED);
     }
 
     /** Reports the attached scene view's metrics, in CSS pixels. */
-    public synchronized void setViewMetrics(
+    public void setViewMetrics(
             int viewToken,
             double width,
             double height,
@@ -480,73 +475,70 @@ public final class NativeHost implements AutoCloseable {
             boolean landscape,
             boolean visible,
             boolean focused) {
-        requireOpen();
         activeViewToken = viewToken > 0 ? viewToken : 0;
-        nativeSetViewMetrics(
-                handle,
-                viewToken,
-                width,
-                height,
-                pixelRatio,
-                insetTop,
-                insetRight,
-                insetBottom,
-                insetLeft,
-                landscape,
-                visible,
-                focused);
+        handle.send(
+                open -> nativeSetViewMetrics(
+                        open,
+                        viewToken,
+                        width,
+                        height,
+                        pixelRatio,
+                        insetTop,
+                        insetRight,
+                        insetBottom,
+                        insetLeft,
+                        landscape,
+                        visible,
+                        focused));
     }
 
     /** Sends one lifecycle event to the view and engine observers. */
-    public synchronized void emitLifecycle(int event) {
-        requireOpen();
-        nativeEmitLifecycle(handle, event);
+    public void emitLifecycle(int event) {
+        handle.send(open -> nativeEmitLifecycle(open, event));
     }
 
     /** Stores one gamepad slot snapshot, with 17 buttons and 4 axes. */
-    public synchronized void setGamepad(
+    public void setGamepad(
             int slot, boolean connected, float[] buttons, float[] axes) {
-        requireOpen();
-        nativeSetGamepad(handle, slot, connected, buttons, axes);
+        handle.send(open -> nativeSetGamepad(open, slot, connected, buttons, axes));
     }
 
     /** Wakes gamepad observers after a connect, disconnect or poll change. */
-    public synchronized void emitGamepadChange() {
-        requireOpen();
-        nativeEmitGamepadChange(handle);
+    public void emitGamepadChange() {
+        handle.send(open -> nativeEmitGamepadChange(open));
     }
 
     /**
      * Checks the paused lifecycle state: the window stays attached, and the frame clock delivers no
      * frame while paused. Returns null on success, or the first failure.
      */
-    public synchronized String runPlatformPausedCheck() {
-        requireOpen();
-        return nativePausedCheck(handle);
+    public String runPlatformPausedCheck() {
+        return handle.runScript(open -> nativePausedCheck(open), CLOSED);
     }
 
     /**
      * Checks that a frame callback posted before a pause is discarded after a quick resume.
      * Returns null on success, or the first failure.
      */
-    public synchronized String runPlatformPauseRaceCheck() {
-        requireOpen();
-        return nativePauseRaceCheck(handle);
+    public String runPlatformPauseRaceCheck() {
+        return handle.runScript(open -> nativePauseRaceCheck(open), CLOSED);
     }
 
+    /**
+     * Lets go of the window, ends the sketch and frees the native host. The wait lasts until the
+     * script that runs has ended, so call this from a worker thread. Later calls do nothing.
+     */
     @Override
-    public synchronized void close() {
-        final long current = handle;
-        handle = 0;
-        final NativeNetwork closing = network;
-        network = null;
-        if (closing != null) closing.close();
-        if (current != 0) nativeDestroy(current);
+    public void close() {
+        network.close();
+        handle.close(NativeHost::nativeReleaseSurface, NativeHost::nativeDestroy);
         // assets stays strongly referenced until the native host has released it.
     }
 
-    private void requireOpen() {
-        if (handle == 0) throw new IllegalStateException("the native host is closed");
+    /** Turns the missing answer of a closed host into the error that callers of a read expect. */
+    private static byte[] requireRead(byte[] bytes) throws IOException {
+        if (bytes == null) throw new IOException(CLOSED);
+        return bytes;
     }
 
     private static native long nativeCreate(

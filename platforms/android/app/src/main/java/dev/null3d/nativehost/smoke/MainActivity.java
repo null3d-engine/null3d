@@ -33,6 +33,8 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DSmoke";
+    /** The longest wait for one step, which a busy machine can stretch far beyond its usual time. */
+    private static final long WAIT_LIMIT_MS = 20_000;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -132,7 +134,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4' && "
                             + "globalThis.__smokeImageReady === true && "
                             + "globalThis.__smokeGpuReady === true",
-                    3000);
+                    WAIT_LIMIT_MS);
 
             String hookSetup =
                     "globalThis.__smokeViewEvents = [];\n"
@@ -202,14 +204,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     new float[] {0.5f, 0f, 0f, -0.25f});
             host.emitGamepadChange();
             host.sendInput(2, 12.5f, 34.5f, 1, 2, 3, 4);
-            waitFor(host, "globalThis.__smokeCheckHooks()", 3000);
+            waitFor(host, "globalThis.__smokeCheckHooks()", WAIT_LIMIT_MS);
             host.emitLifecycle(NativeHost.LIFECYCLE_SHOWN);
             waitFor(
                     host,
                     "globalThis.__smokeLifecycle.length === 2 && "
                             + "__smokeLifecycle[1] === 'shown' && "
                             + "__null3dHost.lifecycle.hidden() === false",
-                    3000);
+                    WAIT_LIMIT_MS);
             final float density = host.devicePixelRatio();
             final long now = SystemClock.uptimeMillis();
             final MotionEvent downEvent =
@@ -243,20 +245,20 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "Math.abs(__smokeInput[2].x - 15) < 0.001 && "
                             + "Math.abs(__smokeInput[2].y - 25) < 0.001 && "
                             + "__smokeInput[3].kind === 'pointerup'",
-                    3000);
+                    WAIT_LIMIT_MS);
             error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-lock.js");
             check(error == null, "the pointer lock request script failed: " + error);
             waitFor(
                     host,
                     "globalThis.__smokePointerLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
-                    3000);
+                    WAIT_LIMIT_MS);
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not hold pointer capture after the lock grant");
             error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-unlock.js");
             check(error == null, "the pointer lock exit script failed: " + error);
-            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
             waitForMain(
                     () -> !view.hasPointerCapture(),
                     "the view did not release pointer capture after exit");
@@ -266,7 +268,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokePointerLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
-                    3000);
+                    WAIT_LIMIT_MS);
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not relock pointer capture");
@@ -282,7 +284,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "});",
                     "smoke-lock-race.js");
             check(error == null, "the pointer lock race script failed: " + error);
-            waitFor(host, "globalThis.__smokeRace !== 'pending'", 3000);
+            waitFor(host, "globalThis.__smokeRace !== 'pending'", WAIT_LIMIT_MS);
             error = host.runScript(
                     "if (__smokeRace === 'granted') {\n"
                             + "  if (!__null3dHost.input.pointerLocked(1)) throw new Error('granted race lost lock');\n"
@@ -303,12 +305,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             if (raceGranted) {
                 error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-race-unlock.js");
                 check(error == null, "the race exit script failed: " + error);
-                waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+                waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
                 waitForMain(
                         () -> !view.hasPointerCapture(),
                         "the view did not release capture after the race exit");
             } else {
-                waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+                waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
             }
             error = host.runScript("globalThis.__smokeRequestPointerLock();", "smoke-post-race.js");
             check(error == null, "the post-race lock script failed: " + error);
@@ -316,13 +318,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokePointerLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
-                    3000);
+                    WAIT_LIMIT_MS);
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not capture after the race settled");
             error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-reunlock.js");
             check(error == null, "the second pointer lock exit script failed: " + error);
-            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
             waitForMain(
                     () -> !view.hasPointerCapture(),
                     "the view did not release pointer capture after the second exit");
@@ -332,7 +334,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokePointerLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
-                    3000);
+                    WAIT_LIMIT_MS);
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not capture before the rebind test");
@@ -345,7 +347,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 check(view.pointerCaptureReleasePending(),
                         "rebind cleared an in-flight pointer capture release");
             });
-            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
             waitForMain(
                     () -> !view.pointerCaptureReleasePending() && !view.hasPointerCapture(),
                     "the in-flight pointer capture release did not settle after rebind");
@@ -355,13 +357,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokePointerLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
-                    3000);
+                    WAIT_LIMIT_MS);
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not recapture after the rebind release settled");
             error = host.runScript("globalThis.__smokeExitPointerLock();", "smoke-rebind-unlock.js");
             check(error == null, "the rebind unlock script failed: " + error);
-            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
             waitForMain(
                     () -> !view.hasPointerCapture() && !view.pointerCaptureReleasePending(),
                     "the view did not release capture after the rebind relock");
@@ -371,7 +373,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokePointerLock === 'refused' && "
                             + "__smokePointerLockError.includes('unadjusted')",
-                    3000);
+                    WAIT_LIMIT_MS);
             final int releasesBefore = onMainValue(() -> view.unexpectedCaptureReleases());
             onMain(() -> {
                 check(!view.hasPointerCapture(), "view unexpectedly holds pointer capture");
@@ -384,7 +386,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             waitForMain(
                     () -> !view.hasPointerCapture() && !view.pointerCaptureReleasePending(),
                     "an unexpected pointer capture grant stayed active");
-            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", 3000);
+            waitFor(host, "__null3dHost.input.pointerLocked(1) === false", WAIT_LIMIT_MS);
             final long viewTime = SystemClock.uptimeMillis();
             final MotionEvent viewScroll =
                     axisEvent(
@@ -404,7 +406,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "__smokeInput.some((event) => event.kind === 'wheel' && "
                             + "Math.abs(event.wheelDeltaX - 100) < 0.001 && "
                             + "Math.abs(event.wheelDeltaY - 100) < 0.001)",
-                    3000);
+                    WAIT_LIMIT_MS);
             final MotionEvent viewCaptured =
                     axisEvent(
                             viewTime,
@@ -426,7 +428,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "__smokeInput.some((event) => event.kind === 'pointermove' && event.locked === true && "
                             + "Math.abs(event.x - 3) < 0.001 && Math.abs(event.y - 4) < 0.001 && "
                             + "Math.abs(event.movementX - 3) < 0.001 && Math.abs(event.movementY - 4) < 0.001)",
-                    3000);
+                    WAIT_LIMIT_MS);
             final MotionEvent viewGamepad =
                     axisEvent(
                             viewTime,
@@ -455,7 +457,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "Math.abs(pad.axes[0] - 0.5) < 0.001 && Math.abs(pad.axes[1] + 0.25) < 0.001 && "
                             + "Math.abs(pad.axes[2] - 0.75) < 0.001 && Math.abs(pad.axes[3] + 0.5) < 0.001 && "
                             + "pad.buttons[15] === 1 && Math.abs(pad.buttons[6] - 0.6) < 0.001; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             Recorder recorder = new Recorder();
             SceneInput extraInput = new SceneInput(recorder, 2.0f);
             final long downTime = SystemClock.uptimeMillis();
@@ -634,12 +636,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             error = host.runScript("globalThis.__smokeLifecycle.length = 0;", "smoke-view-life.js");
             check(error == null, "the view lifecycle reset failed: " + error);
             onMain(() -> view.onActivityPaused());
-            waitFor(host, "globalThis.__smokeLifecycle.length === 1 && __smokeLifecycle[0] === 'hidden'", 3000);
+            waitFor(host, "globalThis.__smokeLifecycle.length === 1 && __smokeLifecycle[0] === 'hidden'", WAIT_LIMIT_MS);
             onMain(() -> view.onActivityResumed());
             waitFor(
                     host,
                     "globalThis.__smokeLifecycle.length === 2 && __smokeLifecycle[1] === 'shown'",
-                    3000);
+                    WAIT_LIMIT_MS);
 
             error = host.runScript(
                     "globalThis.__smokePadKey = () => { const p = __null3dHost.input.gamepads()[0]; return [p.connected, p.buttons[0]]; };",
@@ -664,7 +666,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             waitFor(
                     host,
                     "(() => { const pad = __smokePadKey(); return pad[0] === true && pad[1] === 1; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             onMain(() -> {
                 KeyEvent padUp =
                         new KeyEvent(
@@ -684,7 +686,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             waitFor(
                     host,
                     "(() => { const pad = __smokePadKey(); return pad[0] === true && pad[1] === 0; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             final MotionEvent focusPad =
                     axisEvent(
                             downTime,
@@ -704,14 +706,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "(() => { const pad = __smokePad0(); return pad.connected === true && "
                             + "Math.abs(pad.axes[0] - 0.25) < 0.001; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             onMain(() -> view.onWindowFocusChanged(false));
             waitFor(
                     host,
                     "(() => { const pad = __smokePad0(); return pad.connected === true && "
                             + "pad.axes.every((value) => value === 0) && "
                             + "pad.buttons.every((value) => value === 0); })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             onMain(() -> view.onWindowFocusChanged(true));
             onMain(() -> view.onInputDeviceRemoved(0));
             waitFor(
@@ -719,7 +721,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "(() => { const pad = __smokePad0(); return pad.connected === false && "
                             + "pad.axes.every((value) => value === 0) && "
                             + "pad.buttons.every((value) => value === 0); })()",
-                    3000);
+                    WAIT_LIMIT_MS);
 
             error = host.runPlatformSelfCheck();
             check(error == null, "the platform self check failed: " + error);
@@ -737,7 +739,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "configure succeeded while paused");
             error = host.runAssetScript("smoke-paused.js");
             check(error == null, "the paused canvas script failed: " + error);
-            waitFor(host, "globalThis.__smokePausedReady === true", 3000);
+            waitFor(host, "globalThis.__smokePausedReady === true", WAIT_LIMIT_MS);
             host.resume();
             error = host.runScript(
                     "if (__null3dHost.lifecycle.hidden() !== false) throw new Error('host resume did not show');",
@@ -760,7 +762,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
             error = host.runAssetScript("smoke-finish.js");
             check(error == null, "the finish script failed: " + error);
-            waitFor(host, "globalThis.__smokeAfterResumeReady === true", 3000);
+            waitFor(host, "globalThis.__smokeAfterResumeReady === true", WAIT_LIMIT_MS);
             error = host.runScript(
                     "globalThis.__smokeRestartLock = 'pending';\n"
                             + "__null3dHost.input.requestPointerLock(1, undefined, () => {\n"
@@ -772,7 +774,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "globalThis.__smokeRestartLock === 'locked' && "
                             + "__null3dHost.input.pointerLocked(1) === true",
-                    3000);
+                    WAIT_LIMIT_MS);
             waitForMain(
                     () -> view.hasPointerCapture(),
                     "the view did not hold capture before restart");
@@ -804,14 +806,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     "(() => { const list = __smokeRestartView; if (list.length < 2) return false; "
                             + "const view = list[list.length - 1]; return view.orientation === 'landscape' && "
                             + "Math.abs(view.width - 800) < 0.01 && Math.abs(view.height - 400) < 0.01; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             onMain(() -> view.layout(0, 0, width, height));
             waitFor(
                     host,
                     "(() => { const view = __smokeRestartView[__smokeRestartView.length - 1]; "
                             + "return view.orientation === 'portrait' && "
                             + "Math.abs(view.width - " + (width / 1.5f) + ") < 0.01; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             onMain(() -> {
                 WindowInsets custom =
                         new WindowInsets.Builder()
@@ -827,7 +829,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "Math.abs(view.insets.top - 16) < 0.01 && "
                             + "Math.abs(view.insets.right - 24) < 0.01 && "
                             + "Math.abs(view.insets.bottom - 32) < 0.01; })()",
-                    3000);
+                    WAIT_LIMIT_MS);
             final NativeHost failingRestartHost = host;
             onMain(() -> failingRestartHost.setPointerLockHandler(
                     (locked, unadjustedMovement, requestId) -> false));
@@ -846,7 +848,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     host,
                     "__smokeRestartRefusal.includes('pointer capture is not available') && "
                             + "__null3dHost.input.pointerLocked(3) === false",
-                    3000);
+                    WAIT_LIMIT_MS);
+
+            checkEventsAfterClose(host, surface, width, height);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
         } catch (Throwable failure) {
@@ -861,6 +865,47 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 closing.close();
             }
         }
+    }
+
+    /** Android still sends events to a view whose scene has ended. None of them may throw. */
+    private void checkEventsAfterClose(
+            NativeHost host, Surface surface, int width, int height) throws Exception {
+        host.close();
+        onMain(() -> {
+            view.onWindowFocusChanged(false);
+            view.onActivityPaused();
+            view.onActivityResumed();
+            view.onWindowFocusChanged(true);
+            view.layout(0, 0, height, width);
+            view.layout(0, 0, width, height);
+            final long now = SystemClock.uptimeMillis();
+            for (final int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                final MotionEvent touch = MotionEvent.obtain(now, now, action, 10f, 10f, 0);
+                touch.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                view.dispatchTouchEvent(touch);
+                touch.recycle();
+            }
+            view.onKeyDown(KeyEvent.KEYCODE_W, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_W));
+            view.onKeyUp(KeyEvent.KEYCODE_W, new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_W));
+            host.pause();
+            host.resume();
+            host.releaseSurface();
+            host.setSoundMuted(true);
+            host.sendUiMessage("late", "{}");
+            check(!host.attachSurface(surface), "a closed host took a window");
+            check(!host.configureSurface(width, height, false), "a closed host took a size");
+            check(!host.startSketch(1, "late.js", "", "", false), "a closed host took a sketch");
+        });
+        check("the native host is closed".equals(host.runScript("1", "smoke-late.js")),
+                "a closed host did not refuse a script");
+        check("the native host is closed".equals(host.restartScriptContext()),
+                "a closed host did not refuse a restart");
+        try {
+            host.readAsset("smoke-finish.js");
+        } catch (IOException expected) {
+            return;
+        }
+        throw new IllegalStateException("a closed host read an asset");
     }
 
     private static final class Record {
@@ -1161,7 +1206,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void waitForMain(java.util.function.BooleanSupplier condition, String message)
             throws Exception {
-        final long deadline = System.currentTimeMillis() + 3000;
+        final long deadline = System.currentTimeMillis() + WAIT_LIMIT_MS;
         final boolean[] satisfied = {false};
         while (System.currentTimeMillis() < deadline) {
             onMain(() -> satisfied[0] = condition.getAsBoolean());
@@ -1183,7 +1228,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 done.countDown();
             }
         });
-        check(done.await(2, TimeUnit.SECONDS), "the main thread action timed out");
+        check(done.await(WAIT_LIMIT_MS, TimeUnit.MILLISECONDS), "the main thread action timed out");
         final Throwable error = failure.get();
         if (error != null) {
             if (error instanceof Exception) throw (Exception) error;

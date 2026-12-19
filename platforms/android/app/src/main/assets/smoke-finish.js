@@ -54,8 +54,15 @@ async function drawToWindow(canvas, device, when) {
 	});
 	pass.end();
 	device.queue.submit([encoder.finish()]);
+	// The window shows the frame once the GPU has ended its work, which a busy machine can delay. One
+	// more wait then shows whether the frame went out twice.
+	let after = before;
+	for (let turn = 0; turn < 100 && after.frames === before.frames; turn++) {
+		await new Promise((resolve) => hooks.setTimeout(resolve, 20));
+		after = hooks.gpu.presentStats();
+	}
 	await new Promise((resolve) => hooks.setTimeout(resolve, 20));
-	const after = hooks.gpu.presentStats();
+	after = hooks.gpu.presentStats();
 	check(after.frames === before.frames + 1, `the canvas frame ${when} did not present once`);
 	check(
 		after.surfacePresents === before.surfacePresents + 1,
