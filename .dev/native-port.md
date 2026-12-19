@@ -1318,7 +1318,7 @@ services give only Appium and that log. Only pictures come off the phone as file
 | --- | --- |
 | Starts | The small CI sketch draws its first picture within 10 seconds. No crash shows in the log, and the phone names the Android version of the run |
 | Right picture | The picture of that sketch passes [the limits for a phone with no reference](#a-phone-with-no-reference) against the Pixel 9's, on the GPU path of its class. Black, red and blue swapped, and a shift of one pixel are each refused, and one wrong GPU call gives an error. A person or a separate agent then looks at it |
-| Right game picture | Creek holds its frame at 1 second, again at 1 second and at 3 seconds, each in a new start. The first picture passes against this phone's own Chrome, by [the limits for one GPU](#when-a-picture-counts). The first two pictures are equal to the byte. In the third, at least 1% of the pixels have another color, so the game does not stand still. Where Chrome's picture at 3 seconds exists, the third must pass against it too |
+| Right game picture | Creek holds its frame at 1 second, again at 1 second and at 3 seconds, each in a new start. The first picture passes against this phone's own Chrome, by [the limits for one GPU](#when-a-picture-counts). The first two pictures are equal to the byte. In the third, at least 1% of the pixels have another color, so the game does not stand still. Where Chrome's picture at 3 seconds exists, the third must pass against it too. The row says when it does not exist |
 | Touch | In Creek, a drag, a pinch, a split of two fingers and a drag on the panel each do their work. One more drag comes through the phone's own input system |
 | Rotation | Creek turns to landscape and to portrait, keeps its view and its settings, and a drag works in both |
 | Pause and resume | Creek leaves the screen on Home and comes back still drawing. A finger held down does not stay down, and a lost focus does no harm |
@@ -1335,7 +1335,8 @@ and its answer is kept.
 
 Two checks hold for every game picture and for the two pictures of the screen in each long run. One color
 may cover at most half of the picture, so a black game area fails, also under a panel. And a pixel must
-differ from its neighbor by at most half as much as from a far pixel, so noise fails. In Creek the
+differ from its neighbor by at most half as much as from a far pixel, so noise of single pixels fails. Coarser noise and
+wrong colors pass this check, and the look finds them. In Creek the
 figures are 7% and 0.06, and in pure noise the second one is 1.
 
 Only the pictures at Low and 960 x 540 are compared with a reference. The pictures of the long run show
@@ -1442,8 +1443,11 @@ These rules keep a row honest:
 - A look belongs to the pictures that it saw, and it names each one. When a picture changes, the look is
   open again. The first command above lists the pictures with the Pixel 9's beside them. Chrome and the
   app share the phone's driver, so only this look finds a fault that both show.
-- A stand-in takes the place of a phone that opened no session in three tries. It counts for nothing
-  before that.
+- A stand-in takes the place of a phone that the service did not have free in three tries, each an hour
+  or more after the one before. It counts for nothing before that.
+- Every phone of the round stays in the count, also one that never opened. An app that the service
+  refuses leaves its phone open. An app that does not install or start fails it.
+- A command stops after a run that finds no free phone, so one command is one such try.
 - A row passes only when all its lines pass, its apps come from one commit, and someone looked.
 
 The last command writes the table over all phones. It lists each class with its phones. A brand counts

@@ -46,7 +46,7 @@ The 91.01% is the share of all the brands on the list. It holds only under these
 
 The 82.08% rests on one realme model, the P3 5G, which is the only one on TestMu AI. Three tries to open
 it failed: two with Android 16 and one with Android 15. Without realme the brands hold 77.29%. The phone
-with Android 15 stands in for the one with Android 16 after three tries with no session. When neither
+with Android 15 stands in for the one with Android 16 after three tries, an hour apart or more, in which the service had no free phone. When neither
 opens, realme counts for nothing.
 
 So the margin over 90% is thin, and it depends on how the names are counted. The way of counting was
@@ -118,17 +118,33 @@ star marks a phone that the service's page promises and its list for automatic t
 | New PowerVR: Pixel 10 and 11 | 60 | 12 to 16 GB | Google Pixel 10 (Android 16, [PowerVR DXT-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=51806), B); Google Pixel 11 (Android 17, [PowerVR CXTP-48-1536](https://vulkan.gpuinfo.org/displayreport.php?id=53788), B) |
 
 The first round has 25 phones: 13 from BrowserStack and 12 from TestMu AI. Google's labs add 6 later.
-The brands of BrowserStack's phones alone hold 33.26% of Android devices. 
+The brands of BrowserStack's phones alone hold 33.26% of Android devices, so 48.82 of the 82.08 points
+rest on TestMu AI.
+
 The round starts with the GPUs on which Creek has never run in the native build. These are PowerVR BXM
 and GE8320, Mali-G76, and Adreno 810, 710, 642L and 618.
 
-**The round cannot pass yet, for two reasons:**
+**The round cannot pass yet, for three reasons:**
 
 - The Galaxy S24 draws Creek wrong, because of a fault in its driver. Its kept picture differs from the
   Pixel 9's in 0.393% of pixels and is over the limits in 128 tiles. The owner chose a repair in the
   engine. The row cannot pass before that repair, and its limits stay.
-- The web firewall of TestMu AI refuses the upload of the Creek app and of the sound app. So only the
-  small sketch can run on its 12 phones until its support allows these files.
+- The web firewall of TestMu AI refused four of our five app files, one build of the small sketch among
+  them. So no run can start on its 12 phones until its support allows our files. They count as not tested.
+- No script takes the picture of Chrome on TestMu AI yet. Without it the game picture fails on Android 12
+  and later.
+
+If TestMu AI never allows the files, no phone of BrowserStack can take the place of one of the 12. None
+has the same maker, a GPU of the same generation and a close Android version. BrowserStack has a phone of two more
+makers, the Moto G71 5G and the OnePlus 12R. With them the brands would hold 36.08%. Xiaomi, vivo, Oppo,
+Honor and realme, which hold 46.00%, would have no full run of a game. No phone with a cheap PowerVR GPU
+would have one either. Four of the 12 have the GPU model of a BrowserStack phone from another maker:
+the vivo Y22, the Oppo A96, the HONOR X9a 5G and the Oppo Reno8.
+
+**Every phone of the list stays in the count.** Three results stand beside pass and fail: the service never
+had the phone free, the service refused the app, or the app does not install or start. The last one is a
+failure of the app. While one of the 25 phones has not passed, the table gives no share and names the
+open classes. The one exception is realme, as [above](#what-the-90-counts).
 
 These classes stay thin in the first round:
 
@@ -154,7 +170,8 @@ App Automate's list is the answer of its `devices.json` address for the project'
 
 ### Services
 
-Each row comes from the service's own pages. On TestMu AI the small sketch has run, and Creek has not. Google's labs have run nothing.
+Each row comes from the service's own pages. On TestMu AI one build of the small
+sketch has run, and Creek has not. Google's labs have run nothing.
 
 | Service | Round | What it adds | Price | How a test reaches the phone |
 | --- | --- | --- | --- | --- |

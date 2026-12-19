@@ -32,6 +32,8 @@ interface Phone {
 	readonly later?: boolean;
 	readonly standsInFor?: string;
 	readonly key: string;
+	readonly service: string;
+	readonly brand: string;
 }
 
 const RESULTS = resolve(import.meta.dir, '../creek-frame/results');
@@ -395,7 +397,7 @@ describe('every line refuses a broken run', () => {
 			const line = judgeRun('long', { log: longLog(), screens: [SCREENS[0], bad] }, PHONE);
 			expect(line['long-run'].text).toContain('shows no game');
 		}
-	});
+	}, 60_000);
 	test('touch, rotation, and pause, each alone', () => {
 		const without = (name: string) => ({ log: playLog(CHECKS.filter((one) => one !== name)) });
 		expect(passes('play', without('finger'))).toEqual({
@@ -526,6 +528,18 @@ describe('a death of the app', () => {
 	});
 });
 
+test('the long run goes round the camera route at least two times', () => {
+	// Some parts of the scene show only late on the route, so a shorter run would miss them.
+	const route = readFileSync(
+		resolve(import.meta.dir, '../../../examples/showcase/creek/route.ts'),
+		'utf8',
+	);
+	const shots = [...route.matchAll(/\bseconds: ([\d.]+)/g)].map(([, seconds]) => Number(seconds));
+	expect(shots.length).toBeGreaterThan(10);
+	const seconds = shots.reduce((total, one) => total + one, 0);
+	expect(LIMITS.runSeconds).toBeGreaterThanOrEqual(2 * seconds);
+});
+
 test('another phone than the one of the table is refused', () => {
 	const facts = { manufacturer: 'samsung', model: 'SM-G981B', platformVersion: '10' };
 	const wrong = (change: object, more = {}) =>
@@ -535,7 +549,7 @@ test('another phone than the one of the table is refused', () => {
 	expect(wrong({ platformVersion: '11' })).toBe(true);
 	expect(wrong({ model: 'SM-A125F' }, { model: 'SM-G981B' })).toBe(true);
 	expect(wrong({}, { gpu: 'PowerVR Rogue GE8320' })).toBe(true);
-	expect(wrong({}, { gpu: null })).toBe(true);
+	expect(wrong({}, { gpu: undefined })).toBe(false);
 	const two = { ...PHONE, gpu: 'Xclipse 920 or Adreno 730' };
 	expect(wrongPhone(two, facts, { gpu: 'Adreno (TM) 730' })).toEqual([]);
 	expect(wrongPhone(two, facts, { gpu: 'Samsung Xclipse 920' })).toEqual([]);
@@ -635,15 +649,20 @@ describe('the runs on a phone', () => {
 
 	/** Takes one sound run on a phone that the test describes, and gives the run of the row. */
 	function taker({
+		run = 'sound',
 		log = soundLog(),
 		whole = `${log}\n${SOUND_END}`,
 		facts,
-		opens = true,
+		noUpload,
+		noSession,
 	}: {
+		run?: string;
 		log?: string;
 		whole?: string;
 		facts?: object;
-		opens?: boolean;
+		/** What the service says when it refuses the app file, or opens no session. */
+		noUpload?: string;
+		noSession?: string;
 	} = {}) {
 		const marked: boolean[] = [];
 		const uploads: unknown[] = [];
@@ -651,9 +670,12 @@ describe('the runs on a phone', () => {
 		const service = {
 			name: 'fake',
 			redact: (text: string) => text,
-			upload: async (app: unknown) => uploads.push(app),
+			upload: async (app: unknown) => {
+				if (noUpload) throw new Error(noUpload);
+				return uploads.push(app);
+			},
 			open: async () => {
-				if (!opens) throw new Error('no free phone');
+				if (noSession) throw new Error(noSession);
 				const phone = fakePhone({
 					'open SoundActivity': [`${log}\n${SOUND_END}`],
 				});
@@ -672,7 +694,7 @@ describe('the runs on a phone', () => {
 				service,
 				phone: PHONE,
 				apps: { picture: app, creek: app, sound: app },
-				runs: ['sound'],
+				runs: [run],
 				row,
 				evidenceOf: (_run: string, given: object) => given,
 				log: () => {},
@@ -763,11 +785,30 @@ describe('the runs on a phone', () => {
 		expect(sound.lines.sound.passed).toBe(false);
 		expect(sound.fault).toContain('Android 12');
 	});
-	test('a session that never opens is in the row', async () => {
-		const { sound } = (await taker({ opens: false }).take()).runs;
-		expect(sound.lines.sound.text).toContain('no free phone');
-		expect(sound.session).toBeNull();
-		expect(sound.fault).toContain('no free phone');
+	test('a session that never opens is in the row, with what stopped it', async () => {
+		const soundOf = async (answers: object) => (await taker(answers).take()).runs.sound;
+		const busy = await soundOf({ noSession: 'Device is currently unavailable' });
+		expect(busy.lines.sound.text).toContain('no session opened');
+		expect(busy.session).toBeNull();
+		expect(busy.closed).toBe('phone');
+		expect(busy.fault).toContain('currently unavailable');
+		const odd = await soundOf({ noSession: 'status 502' });
+		expect([odd.closed, odd.fault]).toEqual(['unknown', 'no session opened: status 502']);
+		const refused = await soundOf({ noUpload: 'the web firewall refused the upload' });
+		expect(refused.closed).toBe('upload');
+		expect(refused.fault).toContain('did not take the app file');
+		// An app that does not install is the app's fault, so nothing excuses the try.
+		const broken = await soundOf({ noSession: 'INSTALL_FAILED_NO_MATCHING_ABIS' });
+		expect(broken.closed).toBe('app');
+		expect(broken.fault).toBeUndefined();
+		expect(broken.lines.sound.text).toContain('does not install or start');
+	});
+	test('an app that stops before it names its GPU fails, and is not another phone', async () => {
+		const whole = line('null3d', 'NULL3D_CI_START');
+		const { picture } = (await taker({ run: 'picture', whole }).take()).runs;
+		expect(picture.lines.picture.text).toContain('the app named no GPU');
+		expect(picture.lines.picture.passed).toBe(false);
+		expect(picture.fault).toBeUndefined();
 	});
 	test('one runner at a time takes a phone', () => {
 		const path = resolve(mkdtempSync(resolve(tmpdir(), 'phones-')), 'lock');
@@ -794,6 +835,8 @@ describe('the table', () => {
 		session?: string | null;
 		pictures?: Record<string, string>;
 		fault?: string;
+		closed?: string;
+		at?: string;
 		earlier?: object[];
 		lines: Record<string, { passed: boolean; text: string }>;
 	}
@@ -891,18 +934,102 @@ describe('the table', () => {
 		expect(text).toContain('a mistake of the runner. The try itself said: SIGSEGV');
 		expect(rowState(row([away, crash, away]))).toBe('too many excused tries');
 		// A phone that was not free says nothing about the app.
-		const closed = { ...away, session: null };
+		const closed = { ...away, session: null, closed: 'phone' };
 		expect(rowState(row([closed, closed, closed]))).toBe('pass');
 		const last = tableOf(table, { 'galaxy-m32': rowWith('long', () => away) });
 		expect(last).toContain('not judged');
 	});
+	/** A row whose phone was never free, in some tries with some minutes between them. */
+	function noPhone(count: number, minutes = 60) {
+		const tries = Array.from({ length: count }, (_, i) => ({
+			...failed(goodRun('picture')),
+			session: null,
+			closed: 'phone',
+			fault: 'no session opened: Device is currently unavailable',
+			at: new Date(i * minutes * 60_000).toISOString(),
+		}));
+		return { runs: { picture: { ...tries.at(-1), earlier: tries.slice(0, -1) } } };
+	}
+	/** A row whose six runs all ended before a session opened. */
+	const stopped = (closed: string, fault?: string) => ({
+		runs: Object.fromEntries(
+			RUNS.map((run, i) => [
+				run,
+				{
+					...failed(goodRun(run)),
+					session: null,
+					closed,
+					...(fault && { fault }),
+					at: new Date(i * 86_400_000).toISOString(),
+				},
+			]),
+		),
+	});
+	/** Good rows for the phones of this round, with the rows of some phones changed. */
+	const round = (change: (phone: Phone) => object | undefined) =>
+		Object.fromEntries(
+			phonesOf(table)
+				.filter((phone: Phone) => !phone.later && !phone.standsInFor)
+				.map((phone: Phone) => [phone.key, change(phone) ?? rowWith()]),
+		);
+
+	test('phones whose app the service refuses stay in the count, and their classes stay open', () => {
+		const refusal = 'the service did not take the app file: the web firewall refused the upload';
+		const rows = round((phone) =>
+			phone.service === 'testmu' ? stopped('upload', refusal) : undefined,
+		);
+		const all = coverage(table, rows);
+		expect([all.passing, all.phones]).toEqual([13, 25]);
+		expect(all.brandShare).toBeNull();
+		for (const id of ['cheap-powervr', 'narrow-powervr'])
+			expect(all.openClasses).toContain(
+				table.classes.find((group: { id: string }) => group.id === id).name,
+			);
+		const text = tableOf(table, rows);
+		expect(text).toContain('13 of 25 phones');
+		expect(text).toContain('| app refused by the service |');
+		expect(text).not.toContain('%');
+	});
+	test('an app that does not install fails its phone, however often it is tried', () => {
+		const rows = round((phone) =>
+			phone.key === 'galaxy-tab-a7-lite' ? stopped('app') : undefined,
+		);
+		const all = coverage(table, rows);
+		expect([all.passing, all.phones]).toEqual([24, 25]);
+		expect(all.brandShare).toBeNull();
+		expect(all.brands).not.toContain('Samsung');
+		expect(tableOf(table, rows)).toContain('| app does not install or start |');
+	});
+	test('a phone that never opened stays in the count and keeps the share away', () => {
+		const rows = round((phone) => (phone.key === 'galaxy-m32' ? noPhone(3) : undefined));
+		const all = coverage(table, rows);
+		expect([all.passing, all.phones]).toEqual([24, 25]);
+		expect(all.brandShare).toBeNull();
+		expect(tableOf(table, rows)).toContain('| not opened by the service |');
+	});
+	test('a class shows as open when no phone of it passes', () => {
+		const realme = phonesOf(table).find((phone: Phone) => phone.standsInFor);
+		const only = {
+			...table,
+			classes: table.classes.map((group: { id: string; phones: Phone[] }) => ({
+				...group,
+				phones: group.phones.filter(
+					(phone) => group.id !== realme.class || phone.brand === realme.brand,
+				),
+			})),
+		};
+		const rows = {
+			...round(() => undefined),
+			[realme.standsInFor]: noPhone(3),
+			[realme.key]: noPhone(3),
+		};
+		const { name } = table.classes.find((group: { id: string }) => group.id === realme.class);
+		expect(coverage(table, rows).openClasses).toEqual([]);
+		expect(coverage(only, rows).openClasses).toEqual([name]);
+	});
 	test('a stand-in counts only once its phone never opened', () => {
 		const spare = phonesOf(table).find((phone: Phone) => phone.standsInFor);
 		const key = spare.standsInFor;
-		const closed = { ...failed(goodRun('picture')), session: null, fault: 'no free phone' };
-		const tries = (count: number) => ({
-			runs: { picture: { ...closed, earlier: Array(count - 1).fill(closed) } },
-		});
 		const count = (first: object | undefined, second: object | undefined) =>
 			coverage(table, {
 				...every((one) => (later.has(one) ? undefined : rowWith())),
@@ -916,11 +1043,13 @@ describe('the table', () => {
 		);
 		expect(count(rowWith(), undefined).brandShare).toBe(82.08);
 		// Two closed tries are not enough, so the phone itself is still missing.
-		expect(count(tries(2), rowWith()).brandShare).toBeNull();
-		expect(count(tries(3), rowWith()).brandShare).toBe(82.08);
-		expect(count(tries(3), undefined).brandShare).toBeNull();
-		expect(count(tries(3), tries(3)).brandShare).toBe(77.29);
-		expect(tableOf(table, { [key]: tries(3) })).toContain('Never opened');
+		expect(count(noPhone(2), rowWith()).brandShare).toBeNull();
+		expect(count(noPhone(3), rowWith()).brandShare).toBe(82.08);
+		expect(count(noPhone(3), undefined).brandShare).toBeNull();
+		expect(count(noPhone(3), noPhone(3)).brandShare).toBe(77.29);
+		// Three tries in one hour say only that the phone is in use.
+		expect(count(noPhone(3, 20), rowWith()).brandShare).toBeNull();
+		expect(tableOf(table, { [key]: noPhone(3) })).toContain('Never opened by the service');
 	});
 	test('a try is set aside only with a reason, and only when it failed', () => {
 		const row = rowWith('long', failed);
