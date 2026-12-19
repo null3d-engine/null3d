@@ -534,8 +534,11 @@ names the commit and the app file's SHA-256.
 **The two sets.** On the Galaxy S24 the start check turns the repair on, so the engine's own pipelines
 read two levels. `web/blend-cost.mjs --form repair` makes a second, plain pipeline for each of them at
 the same layouts. Its shader is the text that the engine had before the edit, which the tool catches in
-the app. All edited pipelines change sets, those that draw the sky's light maps included, and each
-window logs their number.
+the app. Every edited pipeline changes sets, those that draw the sky's light maps included. Each window
+logs how many slots of the app's draw replay changed. That number is the same in every window. The run
+also logs how many second pipelines it made, how many of them are in a slot, and the names of the
+others. Both sets bind the small uniform buffer that the repair adds, so the ratio leaves its cost out.
+Only the long run holds that cost.
 
 **The windows.** 15 windows of 8 s in one start of the app, with half a second between them. The first
 and the last are plain: plain, repaired, plain, and so on. The other conditions and the figure, the mean
@@ -562,7 +565,10 @@ session above +5%.
 2. A window is missing, or the log ends before the app does.
 3. The start check did not answer `short`, or the tool did not catch the text of an edited shader.
 4. The canvas, the GPU path, the preset, the start options or the camera are not those of the conditions.
-5. A window swaps no pipeline, has no GPU time, skips a draw, or its draw calls differ from the plain windows'.
+5. A window changes no pipeline, or not as many as the first window. Or the second pipelines that the run made
+   are not all in a slot or named.
+6. A window draws none of the sky's light maps, has no GPU time, skips a draw, or its draw calls differ from
+   the plain windows'.
 
 A cost, a ratio, a noise or a temperature is never a reason.
 
@@ -582,5 +588,10 @@ change from one start to the next. A median above 5 ms on any phone is reported 
 final commit, with what the time consists of. The check then gets faster, or the lead accepts the time.
 Ten equal answers are needed on each phone. One that differs is a fault of the check, and stops the
 work.
+
+**The edit of the texts.** The same ten starts log how long the edit of all shader texts takes, at the
+start at Low and in the change to High that follows. The figures are the medians of the ten. There is no
+limit for them, because no plain start of this size has been compared yet. The lead gets both figures
+before the final commit, beside the time that the app needs until its scene has loaded, and decides.
 
 No part of this rule changes after a result.

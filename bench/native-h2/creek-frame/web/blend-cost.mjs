@@ -102,6 +102,7 @@ const PRELUDE = `(() => {
 	// The second pipeline of each first one, and what each of the engine's numbered slots holds.
 	const seconds = new Map();
 	const building = [];
+	const names = new Map();
 	const slots = new Map();
 	let swapped = 0;
 	// The engine's own code draws the sky's light maps on an encoder, without the numbered slots.
@@ -126,13 +127,15 @@ const PRELUDE = `(() => {
 		return encoder;
 	};
 	const addSecond = (device, descriptor, pipeline) => {
-		const module = modules.get(descriptor.fragment?.module);
-		if (!module) return pipeline;
-		const fragment = { ...descriptor.fragment, module };
+		const { vertex: first, fragment: last } = descriptor;
+		const changedLast = modules.get(last?.module);
 		// A vertex shader can read a height map, so the engine's own forms change it too.
-		const first = descriptor.vertex;
-		const vertex = { ...first, module: (form.engine && modules.get(first.module)) || first.module };
+		const changedFirst = form.engine && modules.get(first.module);
+		if (!changedFirst && !changedLast) return pipeline;
+		const vertex = { ...first, module: changedFirst || first.module };
+		const fragment = last && { ...last, module: changedLast ?? last.module };
 		const built = device.createRenderPipelineAsync({ ...descriptor, vertex, fragment });
+		names.set(pipeline, descriptor.label ?? 'no name');
 		building.push(built.then((second) => seconds.set(pipeline, second)));
 		totals.pipelines++;
 		return pipeline;
@@ -199,6 +202,12 @@ const PRELUDE = `(() => {
 	globalThis.__blendWindows = async (engine, hooks, log) => {
 		await Promise.all(building);
 		inSlots = new Set([...slots.values()].map(({ pipeline }) => pipeline));
+		// Each second pipeline is in a slot, or its first one draws without a slot. The names of the
+		// others say which those are.
+		totals.inSlots = [...seconds.keys()].filter((pipeline) => inSlots.has(pipeline)).length;
+		totals.others = [...seconds.keys()]
+			.filter((pipeline) => !inSlots.has(pipeline))
+			.map((pipeline) => names.get(pipeline));
 		log('info', 'NULL3D_BLEND_SHADERS ' + JSON.stringify(totals));
 		let result;
 		for (let n = 0; n < ${WINDOWS}; n++) {
@@ -299,9 +308,16 @@ function readWindows(text, form, preset) {
 	const fewest = Math.min(...plainDraws.map(({ min }) => min));
 	const most = Math.max(...plainDraws.map(({ max }) => max));
 	const usual = plainDraws.reduce((sum, { mean }) => sum + mean, 0) / plainDraws.length;
+	expect('swapped pipelines', windows[0]?.swapped > 0, true);
+	expect(
+		'pipelines in slots or with a name',
+		drawn?.inSlots + drawn?.others.length,
+		drawn?.pipelines,
+	);
 	for (const { n, second, swapped, outside, gpu, skippedDraws, drawCalls } of windows) {
 		expect(`window ${n} with the second set`, second, n % 2 === 1);
-		expect(`window ${n} with swapped pipelines`, swapped > 0, true);
+		// Each window changes the same pipelines, or a cost would stand for some of the shaders alone.
+		expect(`the pipelines that window ${n} swapped`, swapped, windows[0].swapped);
 		expect(`window ${n} with passes of the light maps`, outside > 0, true);
 		expect(`window ${n} with GPU times`, gpu?.count > 0, true);
 		expect(`draws that window ${n} skipped`, skippedDraws, 0);
@@ -324,6 +340,9 @@ function record(text, form, preset, session, out, appSha256) {
 	const pairs = overNeighbours(gpu, 1, 2, 1);
 	const plain = overNeighbours(gpu, 2, 2, 2);
 	// Frames come in kinds that take turns, so their median jumps between the kinds and the mean does not.
+	console.log(
+		`${windows[0].swapped} slots with ${drawn.inSlots} of ${drawn.pipelines} second pipelines; the others: ${drawn.others.join(', ') || 'none'}`,
+	);
 	console.log(`mean GPU ms of each window: ${gpu.map((ms) => ms.toFixed(2)).join(' ')}`);
 	console.log(`${form.name} over plain: median ${median(pairs).toFixed(3)} of ${listed(pairs)}`);
 	console.log(`plain over plain: median ${median(plain).toFixed(3)} of ${listed(plain)}`);

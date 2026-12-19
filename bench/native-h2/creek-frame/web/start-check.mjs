@@ -43,6 +43,7 @@ const starts = Number(option('--starts', '10'));
 const PRELUDE = `(() => {
 	if (!globalThis.__null3dSteadyProbe) return;
 	const now = () => globalThis.__null3dHost.now();
+	const startedAt = now();
 	const edits = (${WATCH_EDITS})(now);
 	const texts = [];
 	const checks = [];
@@ -103,6 +104,7 @@ const PRELUDE = `(() => {
 	};
 	globalThis.__reportStart = async (engine, hooks, log) => {
 		const wait = (ms) => new Promise((resolve) => hooks.setTimeout(resolve, ms));
+		const loadedMs = now() - startedAt;
 		const start = take();
 		const answer = engine.capabilities.levelBlend ?? null;
 		const { setPreset } = globalThis.__null3dCreekProbe ?? {};
@@ -115,7 +117,7 @@ const PRELUDE = `(() => {
 			await wait(5000);
 			change = { ms, preset: engine.mode.preset, ...take() };
 		}
-		log('info', '${REPORT}' + JSON.stringify({ answer, checks, start, change }));
+		log('info', '${REPORT}' + JSON.stringify({ answer, checks, loadedMs, start, change }));
 		log('info', '${PLANNED}');
 		gpu.createBuffer({ size: 16, usage: 1 | 2 });
 		await wait(500);
@@ -176,6 +178,13 @@ else {
 			console.log(
 				`start check: median ${median(times).toFixed(2)} ms, longest ${Math.max(...times).toFixed(2)} ms`,
 			);
+		const of = (read) => {
+			const values = found.map(read).filter((value) => value !== undefined);
+			return values.length > 0 ? `${median(values).toFixed(1)} ms` : 'not measured';
+		};
+		console.log(
+			`medians: the scene loaded after ${of(({ loadedMs }) => loadedMs)}, the edits took ${of(({ start }) => start.edits.ms)} of it, and ${of(({ change }) => change?.edits.ms)} in the change to High`,
+		);
 		console.log(`answers: ${found.map(({ answer }) => answer).join(' ')}`);
 		console.log(
 			`hashes of the start: ${[...new Set(found.map(({ start }) => start.hash))].join(' ')}`,
