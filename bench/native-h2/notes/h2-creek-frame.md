@@ -980,16 +980,32 @@ Exact commands for the cloud runs, one at a time after approval:
 5. Judge the picture without custom limits:
    `node bench/native-h2/creek-frame/web/compare.mjs bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png bench/native-h2/creek-frame/results/pixel9-live-app-low.png --diff bench/native-h2/creek-frame/results/pixel9-live-vs-reference-diff.png`.
 6. Run all controls under the same one-machine limits:
-   `node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --smallest-draw-line 4244 --smallest-draw-name "the drawIndexedIndirect of pass 180" --label "the Pixel 9 live engine picture" --out bench/native-h2/creek-frame/results/pixel9-live-controls.json`.
+   `node bench/native-h2/creek-frame/web/live-controls.mjs --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png --picture bench/native-h2/creek-frame/results/pixel9-live-app-low.png --later bench/native-h2/creek-frame/results/reference-chrome-pixel9-live-later.png --run-record bench/native-h2/creek-frame/results/pixel9-live-app-run.json --invalid-call bench/native-h2/creek-frame/results/pixel9-live-invalid-call.json --pinned-record target/native-h2/creek-frame/low-pinned --label "the Pixel 9 live engine picture" --out bench/native-h2/creek-frame/results/pixel9-live-controls.json`.
    The reference itself and the named picture must pass. A black picture, black against black, red
    and blue swapped, a shift of one pixel, the frame one step later, the missing draw from the
-   pinned record and the invalid GPU call must all be refused or detected as right. The requirement
-   owner amended this control to the smallest visible draw that the one-machine check refuses on
-   the regenerated pinned record, after the A0 fixture was lost; the fresh scan gives line 4244. By
-   default the missing draw is the draw of the bloom pass; `--smallest-draw-line <line>` names
-   another draw of the pinned trace. The checker exits nonzero if a control result, log, picture
-   hash or recorded hash is missing or changed. The missing-draw control needs the local player and
-   pinned record at `target/native-h2/creek-frame/`.
+   pinned record and the invalid GPU call must all be refused or detected as right. The checker
+   exits nonzero if a control result, log, picture hash or recorded hash is missing or changed. The
+   missing-draw control needs the local player and pinned record at `target/native-h2/creek-frame/`.
+
+   The missing draw is the smallest one that the check refuses, in the sense that every demo uses:
+   the fewest changed pixels among the draws that the limits refuse and that change at least one
+   pixel by more than 16 levels. It comes from the record's `draws.json`. The test first named the
+   bloom draw of the A0 record, which was lost. The requirement owner then chose this draw in its
+   place.
+
+   One replay is no proof, because a GPU draws the same record in several slightly different ways.
+   This rule was written down on 19 December 2026 before the judged runs that use it:
+
+   - The replays run one after another, 7 of the whole record and then 7 without the draw.
+   - At least 4 of each 7 must be byte-identical. If not, there is no picture and the control fails.
+   - The agreed picture of the whole record must equal the record's `web.png` byte for byte.
+   - The agreed picture without the draw must be refused, with no validation error in any replay and
+     different call counts in every replay.
+   - The record keeps the hash, the count and the verdict of every picture seen, the odd ones too.
+
+   `web/smallest-draw.mjs` applies the same 4 of 7 to the whole record. It then replays each draw
+   with a visible change until 2 pictures are byte-identical, 5 times at most, and takes the draw's
+   figures from that picture. It fails when a draw has no 2 that agree.
 7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
    picture side by side, and at the difference picture, then records their name, role, date and
    whether the look matches. This is required before the Pixel 9 picture counts as passed.
