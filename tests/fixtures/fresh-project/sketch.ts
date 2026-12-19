@@ -1,23 +1,25 @@
 // The fresh project's sketch: a lit box on a floor beside a torus knot from the geometry package,
 // whose arrays pass through the impostors package's merge, seen through orbit controls from the
-// controls package. It poses the scene from the sketch time alone, so a hold at one time draws the
-// same frame on every run.
+// controls package, and through an effect of the project's own shader file. It poses the scene from
+// the sketch time alone, so a hold at one time draws the same frame on every run.
 import { createOrbitControls } from '@null3d/controls';
 import { defineSketch } from '@null3d/engine';
 import { torusKnot } from '@null3d/geometry';
 import { mergeFarGeometry } from '@null3d/impostors';
+import warmth from './warmth.wgsl';
 
 /** How fast the box turns, in radians per second. */
 const TURN_SPEED = 0.8;
 
 export default defineSketch((ctx) => {
-	const { scene, geometry, materials, time } = ctx;
+	const { scene, geometry, materials, post, time } = ctx;
 	scene.setBackground('#101418');
 	const camera = scene.createPerspectiveCamera({ fov: 60, position: [0, 2.5, 5] });
 	scene.setActiveCamera(camera);
 	const controls = createOrbitControls(ctx, camera, { target: [0, 0.5, 0] });
 	scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
 	scene.createAmbientLight({ intensity: 0.4 });
+	post.addEffect({ wgsl: warmth, uniforms: { warmth: 0.1 } });
 
 	const box = geometry.box();
 	const cube = scene.createMesh({
