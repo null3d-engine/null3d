@@ -565,6 +565,15 @@ version = "0.2.0"
 					JSON.stringify({ inputs: inputHash(root), modules: moduleHash(root) }),
 				);
 				expect(ensureShaderModules(root)).toBe(false);
+				// A list asks for another set than the full one, so the message names the list.
+				const list = join(root, 'list.txt');
+				writeFileSync(list, '0x00000000\n');
+				process.env.NULL3D_SHADER_PERMUTATIONS = list;
+				try {
+					expect(() => ensureShaderModules(root)).toThrow(/set of the list .*list\.txt/);
+				} finally {
+					delete process.env.NULL3D_SHADER_PERMUTATIONS;
+				}
 				// A record that names modules the artifact did not deliver stops the run at once, and
 				// names the file it lacks, in place of a build that costs minutes in every job.
 				writeFileSync(

@@ -99,10 +99,10 @@ const samplesBase = `${assetBase.endsWith('/') ? assetBase : `${assetBase}/`}sam
 
 refuseInQuietWindow('The native sketch build');
 refuseStaleCore(ROOT);
-if (hasList && process.env.NULL3D_SHADER_PERMUTATIONS === undefined)
-	process.env.NULL3D_SHADER_PERMUTATIONS = listFile;
 if (process.env.VITE_NULL3D_SAMPLES_BASE === undefined)
 	process.env.VITE_NULL3D_SAMPLES_BASE = samplesBase;
+// The checkout keeps its full set of shader modules, which CI takes from the build job. The plugin
+// narrows the copies in the output to the sketch's list.
 ensureShaderModules(ROOT);
 const copyDirs: { source: string; dest: string }[] = [];
 for (const spec of args.get('--copy-dir') ?? []) {
