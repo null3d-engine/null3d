@@ -44,6 +44,11 @@ The 91.01% is the share of all the brands on the list. It holds only under these
   90.87% with them and 89.65% without.
 <!-- outside date -->
 
+The 82.08% rests on one realme model, the P3 5G, which is the only one on TestMu AI. Three tries to open
+it failed: two with Android 16 and one with Android 15. Without realme the brands hold 77.29%. The phone
+with Android 15 stands in for the one with Android 16 after three tries with no session. When neither
+opens, realme counts for nothing.
+
 So the margin over 90% is thin, and it depends on how the names are counted. The way of counting was
 set before any run, and a result does not change it.
 <!-- outside date -->
@@ -76,7 +81,7 @@ StatCounter can count China too low.
 | Android 9 and older, 6.1% | The app needs Android 10 | An older minimum version, and a test of the host on it |
 | Vulkan 1.0 or none, 11.23% in November 2025, such as Mali-T8xx phones | Dawn refuses a device below Vulkan 1.1 | An OpenGL ES path in the native host. The web build has a WebGL2 path |
 | 32-bit systems on cheap phones | The app holds 64-bit code only. No source gives their share | A 32-bit build of every native library |
-| Phones with PowerVR BXM-8-256 and an older driver, such as the Moto G54 5G and G73 5G | Dawn needs room for 72 components between two shader stages, and this driver offers 64 | [One setting of Dawn](../native-port.md#the-webgpu-binding), which accepts 14 variables between stages. The host now sets it. No phone with this GPU has run the app, so they count as outside until one does |
+| Phones with PowerVR BXM-8-256 and an older driver, such as the Moto G54 5G and G73 5G | Dawn needs room for 72 components between two shader stages, and this driver offers 64 | [One setting of Dawn](../native-port.md#the-webgpu-binding), which accepts 14 variables between stages. The host now sets it. The small sketch passed on a Moto G54 5G, and Creek has not run there. So they count as outside until it does |
 | Huawei's newer phones, with HarmonyOS 5 or later | They run no Android app. [HarmonyOS 4 and older still do](https://en.wikipedia.org/wiki/HarmonyOS_5) | A build for HarmonyOS |
 
 The Nova 11 SE runs HarmonyOS 4 in some markets, and BrowserStack gives it as Android 12. The runner
@@ -95,6 +100,8 @@ Where a model was sold with two GPUs, the table names both, and the run shows wh
 A script has opened the Redmi Note 13 Pro on TestMu AI, and it named an Adreno 710. The same model name
 also exists with another GPU, so the runner reads the GPU of each phone.
 
+The realme P3 5G with Android 15 stands in for the one with Android 16, and is no phone of its own.
+
 B is BrowserStack and T is TestMu AI, the two services of the first round. G is Google's labs, later. A
 star marks a phone that the service's page promises and its list for automatic tests does not yet show.
 
@@ -104,7 +111,7 @@ star marks a phone that the service's page promises and its list for automatic t
 | Cheap Adreno: 610, 618 and 619 | 30 | 4 to 8 GB | Huawei Nova 11 SE (Android 12, [Adreno 610](https://gadgets.beebom.com/mobile/huawei-nova-11-se), B); Samsung Galaxy Tab A9 Plus (Android 14, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=45634), B); vivo V20 (Android 11, [Adreno 618](https://vulkan.gpuinfo.org/displayreport.php?id=24234), T); Oppo A96 (Android 13, [Adreno 610](https://vulkan.gpuinfo.org/displayreport.php?id=18754), T); HONOR X9a 5G (Android 13, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=27178), T) |
 | Old cheap PowerVR: GE8320 | 30 | 2 to 4 GB | Galaxy Tab A7 Lite (Android 11, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=27941), T); Moto G22 (Android 12, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=19627), T) |
 | Cheap PowerVR with narrow stages: BXM-8-256 | 30 | 4 to 12 GB | Moto G54 5G (Android 15, [PowerVR BXM-8-256](https://vulkan.gpuinfo.org/displayreport.php?id=46943), T) |
-| Middle: Mali-G68 and G76, Adreno 642L, 710 and 810 | 30 | 6 to 8 GB | Huawei P30 (Android 10, [Mali-G76](https://vulkan.gpuinfo.org/displayreport.php?id=45267), T); realme P3 5G (Android 16, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*); OnePlus Nord CE 3 (Android 14, [Adreno 642L](https://vulkan.gpuinfo.org/displayreport.php?id=48878), T); Redmi Note 13 Pro (Android 14, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=49549), T); Galaxy A35 5G (Android 14, [Mali-G68](https://vulkan.gpuinfo.org/displayreport.php?id=41475), G, later); Galaxy A36 5G (Android 16, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=50147), G, later) |
+| Middle: Mali-G68 and G76, Adreno 642L, 710 and 810 | 30 | 6 to 8 GB | Huawei P30 (Android 10, [Mali-G76](https://vulkan.gpuinfo.org/displayreport.php?id=45267), T); realme P3 5G (Android 16, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*); realme P3 5G (Android 15, [Adreno 810](https://vulkan.gpuinfo.org/displayreport.php?id=51486), T*, stand-in); OnePlus Nord CE 3 (Android 14, [Adreno 642L](https://vulkan.gpuinfo.org/displayreport.php?id=48878), T); Redmi Note 13 Pro (Android 14, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=49549), T); Galaxy A35 5G (Android 14, [Mali-G68](https://vulkan.gpuinfo.org/displayreport.php?id=41475), G, later); Galaxy A36 5G (Android 16, [Adreno 710](https://vulkan.gpuinfo.org/displayreport.php?id=50147), G, later) |
 | Fast Mali: G77, G78 and G715 | 60 | 8 to 12 GB | Samsung Galaxy S20 (Android 10, [Mali-G77](https://vulkan.gpuinfo.org/displayreport.php?id=17750), B); Samsung Galaxy S21 (Android 12, [Mali-G78 or Adreno 660](https://vulkan.gpuinfo.org/displayreport.php?id=39426) and [a second report](https://vulkan.gpuinfo.org/displayreport.php?id=48718), B); Google Pixel 9 (Android 16, [Mali-G715](https://vulkan.gpuinfo.org/displayreport.php?id=52097), B); Oppo Reno8 (Android 14, [Mali-G77 MC9](https://vulkan.gpuinfo.org/displayreport.php?id=32260), T) |
 | Fast Adreno: 740, 750 and 830 | 60 | 8 to 16 GB | Samsung Galaxy S23 (Android 13, [Adreno 740](https://vulkan.gpuinfo.org/displayreport.php?id=53287), B); Samsung Galaxy S24 Ultra (Android 14, [Adreno 750](https://vulkan.gpuinfo.org/displayreport.php?id=53683), B); Samsung Galaxy S25 (Android 15, [Adreno 830](https://vulkan.gpuinfo.org/displayreport.php?id=49865), B) |
 | Samsung Xclipse: 530, 920 and 940 | 60 | 8 GB | Samsung Galaxy S22 (Android 12, [Xclipse 920 or Adreno 730](https://vulkan.gpuinfo.org/displayreport.php?id=14243) and [a second report](https://vulkan.gpuinfo.org/displayreport.php?id=15803), B); Samsung Galaxy S24 (Android 16, [Xclipse 940](https://vulkan.gpuinfo.org/displayreport.php?id=49028), B); Galaxy A55 5G (Android 16, [Xclipse 530](https://vulkan.gpuinfo.org/displayreport.php?id=52796), G, later) |
@@ -112,8 +119,16 @@ star marks a phone that the service's page promises and its list for automatic t
 
 The first round has 25 phones: 13 from BrowserStack and 12 from TestMu AI. Google's labs add 6 later.
 The brands of BrowserStack's phones alone hold 33.26% of Android devices. 
-The round starts with the GPUs on which nobody has run the native build yet. These are PowerVR BXM and
-GE8320, Mali-G76, and Adreno 810, 710, 642L and 618.
+The round starts with the GPUs on which Creek has never run in the native build. These are PowerVR BXM
+and GE8320, Mali-G76, and Adreno 810, 710, 642L and 618.
+
+**The round cannot pass yet, for two reasons:**
+
+- The Galaxy S24 draws Creek wrong, because of a fault in its driver. Its kept picture differs from the
+  Pixel 9's in 0.393% of pixels and is over the limits in 128 tiles. The owner chose a repair in the
+  engine. The row cannot pass before that repair, and its limits stay.
+- The web firewall of TestMu AI refuses the upload of the Creek app and of the sound app. So only the
+  small sketch can run on its 12 phones until its support allows these files.
 
 These classes stay thin in the first round:
 
@@ -139,7 +154,7 @@ App Automate's list is the answer of its `devices.json` address for the project'
 
 ### Services
 
-Each row comes from the service's own pages. The native build has not run on TestMu AI or Google's labs yet.
+Each row comes from the service's own pages. On TestMu AI the small sketch has run, and Creek has not. Google's labs have run nothing.
 
 | Service | Round | What it adds | Price | How a test reaches the phone |
 | --- | --- | --- | --- | --- |

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { loadPng } from '../creek-frame/web/page.mjs';
-import { lockPhone, phonesOf, takePhone } from './phone.mjs';
+import { lockPhone, phonesOf, picturesIn, takePhone } from './phone.mjs';
 import {
 	brokenCopies,
 	deathIn,
@@ -15,19 +15,22 @@ import {
 	LIMITS,
 	LINES,
 	lateFailure,
+	noPicture,
 	playMemoryLimitKb,
 	RUNS,
+	reachesEnd,
 	sceneReference,
 	wrongPhone,
 } from './rules.mjs';
 import { takeRun } from './runs.mjs';
 import { appiumPhone } from './services.mjs';
-import { coverage, rowState, tableOf, withLook, withSetAside } from './table.mjs';
+import { coverage, picturesOf, rowState, tableOf, withLook, withSetAside } from './table.mjs';
 
 /** A phone of the class table. */
 interface Phone {
 	readonly device: string;
 	readonly later?: boolean;
+	readonly standsInFor?: string;
 	readonly key: string;
 }
 
@@ -155,6 +158,7 @@ const playLog = (checks = CHECKS, end = 'NULL3D_CREEK_INTERACTION_OK {}') =>
 		.map((message) => line('Null3DCreekProbe', message))
 		.join('\n');
 
+const SOUND_END = creek('NULL3D_SOUND_END');
 const soundLog = (change = (reading: Record<string, unknown>) => reading) =>
 	Array.from({ length: 60 }, (_, i) =>
 		line(
@@ -357,6 +361,41 @@ describe('every line refuses a broken run', () => {
 		},
 		WHOLE_PICTURES_MS,
 	);
+	test('black, one color and noise are no game picture, and each kept picture is one', () => {
+		const size = { width: 320, height: 240 };
+		const filled = (value: (i: number) => number) => ({
+			...size,
+			rgb: Uint8Array.from({ length: size.width * size.height * 3 }, (_, i) => value(i)),
+		});
+		let seed = 1;
+		const random = () => {
+			seed = (seed * 48_271) % 2_147_483_647;
+			return seed;
+		};
+		const noise = filled(() => random() % 256);
+		expect(noPicture(filled(() => 0))).toContain('one color');
+		expect(noPicture(filled(() => 130 + (random() % 5)))).toContain('one color');
+		// A black game area under a panel and a status bar that the app still draws.
+		const under = filled((i) => (i < 60 * size.width * 3 ? random() % 256 : 0));
+		expect(noPicture(under)).toContain('one color');
+		expect(noPicture(noise)).toContain('noise');
+		for (const name of ['pixel9-native-creek', 'galaxys25-native-creek', 's24-native-creek'])
+			expect(noPicture(loadPng(resolve(RESULTS, `${name}.png`)))).toBeUndefined();
+		const good = partOf(sceneRun());
+		const [first, again, third] = good.holds;
+		if (!first?.picture) throw new Error('the kept run has a first picture');
+		const { width, height } = first.picture;
+		for (const bad of [
+			{ width, height, rgb: new Uint8Array(width * height * 3) },
+			{ width, height, rgb: noise.rgb.subarray(0, width * height * 3) },
+		])
+			refused('scene', 'scene', { ...good, holds: [first, again, { ...third, picture: bad }] });
+		for (const value of [() => 0, () => random() % 256]) {
+			const bad = { ...SCREENS[1], rgb: Uint8Array.from(SCREENS[1]?.rgb ?? [], value) };
+			const line = judgeRun('long', { log: longLog(), screens: [SCREENS[0], bad] }, PHONE);
+			expect(line['long-run'].text).toContain('shows no game');
+		}
+	});
 	test('touch, rotation, and pause, each alone', () => {
 		const without = (name: string) => ({ log: playLog(CHECKS.filter((one) => one !== name)) });
 		expect(passes('play', without('finger'))).toEqual({
@@ -471,11 +510,17 @@ describe('a death of the app', () => {
 			found('12-19 11:17:00.000 E/ActivityManager( 900): ANR in dev.null3d.nativehost.live'),
 		).toBe(true);
 	});
+	test('shows when the system ends the app for a reason of its own', () => {
+		const manager = '12-19 11:17:00.000 I/ActivityManager( 900):';
+		const app = 'dev.null3d.nativehost.live';
+		expect(found(`${manager} Process ${app} (pid 14624) has died: fg TOP`)).toBe(true);
+		expect(found(`${manager} Killing 14624:${app}/u0a1 (adj 0): excessive cpu`)).toBe(true);
+	});
 	test("is not another app's crash, nor the normal end of a session", () => {
 		expect(found('12-19 11:17:00.000 E/AndroidRuntime(999): FATAL EXCEPTION: main')).toBe(false);
 		expect(
 			found(
-				'12-19 11:17:00.000 I/ActivityManager( 900): Process dev.null3d.nativehost.live (pid 14624) has died: fg TOP',
+				'12-19 11:17:00.000 I/ActivityManager( 900): Killing 14624:dev.null3d.nativehost.live/u0a1 (adj 0): stop dev.null3d.nativehost.live due to from pid 5',
 			),
 		).toBe(false);
 	});
@@ -591,7 +636,7 @@ describe('the runs on a phone', () => {
 	/** Takes one sound run on a phone that the test describes, and gives the run of the row. */
 	function taker({
 		log = soundLog(),
-		whole = log,
+		whole = `${log}\n${SOUND_END}`,
 		facts,
 		opens = true,
 	}: {
@@ -610,7 +655,7 @@ describe('the runs on a phone', () => {
 			open: async () => {
 				if (!opens) throw new Error('no free phone');
 				const phone = fakePhone({
-					'open SoundActivity': [`${log}\n${creek('NULL3D_SOUND_END')}`],
+					'open SoundActivity': [`${log}\n${SOUND_END}`],
 				});
 				return facts ? { ...phone, facts: async () => facts } : phone;
 			},
@@ -675,20 +720,54 @@ describe('the runs on a phone', () => {
 	test('a run with no whole log passes nothing, and counts as a fault of the service', async () => {
 		const { sound } = (await taker({ whole: '' }).take()).runs;
 		expect(sound.lines.sound.passed).toBe(false);
-		expect(sound.fault).toBe(true);
+		expect(sound.fault).toContain('no whole log');
 		const bad = (await taker({ log: creek('NULL3D_CREEK_START'), whole: '' }).take()).runs.sound;
 		expect(bad.fault).toBeUndefined();
+	});
+	test('a log that the service cut short is not judged', async () => {
+		const start = soundLog().split('\n').slice(0, 5).join('\n');
+		const marked = `${soundLog()}\n${SOUND_END}\nTHIS LOG FILE IS TRUNCATED`;
+		for (const whole of [start, marked]) {
+			const { sound } = (await taker({ whole }).take()).runs;
+			expect(sound.lines.sound.passed).toBe(false);
+			expect(sound.lines.sound.text).toContain('not judged');
+			expect(sound.fault).toContain('lacks the end');
+		}
+	});
+	test('each kind of run has an end that its log must reach', () => {
+		const ends = {
+			picture: `${read('galaxys20-ci-log.txt')}\n${read('galaxys20-ci-invalid-call-log.txt')}`,
+			scene: LIMITS.scene.holds.map(() => creek('NULL3D_CREEK_CAPTURE_PICTURE: {}')).join('\n'),
+			play: playLog(),
+			sound: `${soundLog()}\n${SOUND_END}`,
+			long: longLog(),
+		};
+		for (const run of RUNS) {
+			const log = ends[kindOf(run) as keyof typeof ends];
+			expect(reachesEnd(run, log)).toBe(true);
+			expect(reachesEnd(run, log.slice(0, log.length / 2))).toBe(false);
+		}
+	});
+	test('a row names each picture that someone must look at', () => {
+		const bytes = Buffer.from('a');
+		const hold = { pictureBytes: bytes };
+		const scene = picturesIn('scene', { pictureBytes: bytes, holds: [hold, hold, hold] });
+		expect(Object.keys(scene)).toEqual(['scene', 'scene-later']);
+		const long = picturesIn('long', { screenBytes: [bytes, bytes] });
+		expect(Object.keys(long)).toEqual(['long-screen-1', 'long-screen-2']);
+		expect(picturesIn('play', {})).toEqual({});
 	});
 	test('another phone passes nothing', async () => {
 		const facts = { manufacturer: 'samsung', model: 'SM-A125F', platformVersion: '12' };
 		const { sound } = (await taker({ facts }).take()).runs;
 		expect(sound.lines.sound.passed).toBe(false);
-		expect(sound.fault).toBe(true);
+		expect(sound.fault).toContain('Android 12');
 	});
 	test('a session that never opens is in the row', async () => {
 		const { sound } = (await taker({ opens: false }).take()).runs;
 		expect(sound.lines.sound.text).toContain('no free phone');
-		expect(sound.fault).toBe(true);
+		expect(sound.session).toBeNull();
+		expect(sound.fault).toContain('no free phone');
 	});
 	test('one runner at a time takes a phone', () => {
 		const path = resolve(mkdtempSync(resolve(tmpdir(), 'phones-')), 'lock');
@@ -712,14 +791,24 @@ describe('the runs on a phone', () => {
 describe('the table', () => {
 	interface Run {
 		commit: string;
-		pictureSha256?: string;
-		fault?: boolean;
+		session?: string | null;
+		pictures?: Record<string, string>;
+		fault?: string;
 		earlier?: object[];
 		lines: Record<string, { passed: boolean; text: string }>;
 	}
+	/** The endings of the names of the pictures that each kind of run gives. */
+	const SHOWN: Record<string, string[]> = {
+		picture: [''],
+		scene: ['', '-later'],
+		long: ['-screen-1', '-screen-2'],
+	};
 	const goodRun = (run: string): Run => ({
 		commit: 'c',
-		...(['picture', 'scene'].includes(run) && { pictureSha256: `${run}-1` }),
+		session: 's',
+		pictures: Object.fromEntries(
+			(SHOWN[kindOf(run)] ?? []).map((name) => [run + name, `${run}-1`]),
+		),
 		lines: Object.fromEntries(
 			LINES.filter((one) => one.run === kindOf(run)).map(({ id }) => [
 				id,
@@ -728,12 +817,11 @@ describe('the table', () => {
 		),
 	});
 	const look = { by: 'an agent', verdict: 'same', text: 'the same' };
+	const looked = (row: object, change = {}) =>
+		withLook(row, { ...look, saw: Object.keys(picturesOf(row)), ...change });
 	/** A row that passes, with one of its runs changed after the look. */
 	function rowWith(run = 'sound', change: (old: Run) => Run | undefined = (old) => old) {
-		const row = withLook(
-			{ runs: Object.fromEntries(RUNS.map((one) => [one, goodRun(one)])) },
-			look,
-		);
+		const row = looked({ runs: Object.fromEntries(RUNS.map((one) => [one, goodRun(one)])) });
 		const changed = change(goodRun(run));
 		const { [run]: _, ...others } = row.runs;
 		return { ...row, runs: changed ? { ...others, [run]: changed } : others };
@@ -762,10 +850,22 @@ describe('the table', () => {
 		expect(rowState(rowWith('long-again', failed))).toBe('fail');
 	});
 	test('a look holds only for the pictures that it saw', () => {
-		for (const run of ['picture', 'scene'])
-			expect(rowState(rowWith(run, (old) => ({ ...old, pictureSha256: 'new' })))).toBe('look open');
-		const different = withLook(rowWith(), { ...look, verdict: 'different' });
-		expect(rowState(different)).toBe('fail');
+		const names = Object.keys(picturesOf(rowWith()));
+		expect(names).toHaveLength(7);
+		for (const run of ['picture', 'scene', 'long', 'long-again'])
+			for (const name of Object.keys(goodRun(run).pictures ?? {})) {
+				const row = rowWith(run, (old) => ({
+					...old,
+					pictures: { ...old.pictures, [name]: 'new' },
+				}));
+				expect(rowState(row)).toBe('look open');
+				expect(tableOf(table, { 'galaxy-m32': row })).toContain(`needs a look: ${name}`);
+			}
+		expect(rowState(looked(rowWith(), { verdict: 'different' }))).toBe('fail');
+	});
+	test('a look names each picture that it saw', () => {
+		const saw = Object.keys(picturesOf(rowWith())).slice(1);
+		expect(() => looked(rowWith(), { saw })).toThrow('does not name picture');
 	});
 	test('a run cannot be repeated until it passes', () => {
 		const again = (earlier: object) =>
@@ -773,7 +873,54 @@ describe('the table', () => {
 		const bad = failed(goodRun('long'));
 		expect(again(bad)).toBe('fail');
 		expect(again({ ...bad, commit: 'older' })).toBe('pass');
-		expect(again({ ...bad, fault: true })).toBe('pass');
+		expect(again({ ...bad, fault: 'the phone went away' })).toBe('pass');
+	});
+	test('an excused try shows beside the result, and a third one stops the row', () => {
+		const bad = failed(goodRun('long'));
+		const away = { ...bad, fault: 'the phone went away' };
+		const crash = {
+			...bad,
+			lines: { 'long-run': { passed: false, text: 'SIGSEGV' } },
+			setAside: { by: 'an agent', text: 'a mistake of the runner' },
+		};
+		const row = (earlier: object[]) => rowWith('long', (old) => ({ ...old, earlier }));
+		expect(rowState(row([away, crash]))).toBe('pass');
+		const text = tableOf(table, { 'galaxy-m32': row([away, crash]) });
+		expect(text).toContain('| pass | 2 |');
+		expect(text).toContain('long, excused: the phone went away');
+		expect(text).toContain('a mistake of the runner. The try itself said: SIGSEGV');
+		expect(rowState(row([away, crash, away]))).toBe('too many excused tries');
+		// A phone that was not free says nothing about the app.
+		const closed = { ...away, session: null };
+		expect(rowState(row([closed, closed, closed]))).toBe('pass');
+		const last = tableOf(table, { 'galaxy-m32': rowWith('long', () => away) });
+		expect(last).toContain('not judged');
+	});
+	test('a stand-in counts only once its phone never opened', () => {
+		const spare = phonesOf(table).find((phone: Phone) => phone.standsInFor);
+		const key = spare.standsInFor;
+		const closed = { ...failed(goodRun('picture')), session: null, fault: 'no free phone' };
+		const tries = (count: number) => ({
+			runs: { picture: { ...closed, earlier: Array(count - 1).fill(closed) } },
+		});
+		const count = (first: object | undefined, second: object | undefined) =>
+			coverage(table, {
+				...every((one) => (later.has(one) ? undefined : rowWith())),
+				[key]: first,
+				[spare.key]: second,
+			});
+		const later = new Set(
+			phonesOf(table)
+				.filter((phone: Phone) => phone.later)
+				.map((phone: Phone) => phone.key),
+		);
+		expect(count(rowWith(), undefined).brandShare).toBe(82.08);
+		// Two closed tries are not enough, so the phone itself is still missing.
+		expect(count(tries(2), rowWith()).brandShare).toBeNull();
+		expect(count(tries(3), rowWith()).brandShare).toBe(82.08);
+		expect(count(tries(3), undefined).brandShare).toBeNull();
+		expect(count(tries(3), tries(3)).brandShare).toBe(77.29);
+		expect(tableOf(table, { [key]: tries(3) })).toContain('Never opened');
 	});
 	test('a try is set aside only with a reason, and only when it failed', () => {
 		const row = rowWith('long', failed);
@@ -811,14 +958,15 @@ describe('the table', () => {
 	test('no share shows before every phone of the round passes', () => {
 		for (const group of table.classes) {
 			const keys = group.phones
-				.filter((phone: Phone) => !phone.later)
+				.filter((phone: Phone) => !phone.later && !phone.standsInFor)
 				.map((phone: Phone) => phone.key);
 			const rows = every((key) => (keys.includes(key) ? undefined : rowWith()));
 			const without = coverage(table, rows);
 			expect(without.brandShare).toBeNull();
 			expect(without.openClasses).toEqual([group.name]);
 			const text = tableOf(table, rows);
-			expect(text).toContain(`${phonesOf(table).length - keys.length} of`);
+			const counted = phonesOf(table).filter((phone: Phone) => !phone.standsInFor);
+			expect(text).toContain(`${counted.length - keys.length} of`);
 			expect(text).toContain(group.name);
 			expect(text).not.toContain('%');
 		}

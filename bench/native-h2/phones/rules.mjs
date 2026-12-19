@@ -5,7 +5,7 @@
 
 import { problemsOf, readingsOf } from '../../../tests/native/sound-rules.ts';
 import { checkNativeHeld, ciMarkersFromLog, firstFailure } from '../creek-frame/web/ci-shared.mjs';
-import { compare, isBlank, judge } from '../creek-frame/web/compare.mjs';
+import { compare, judge } from '../creek-frame/web/compare.mjs';
 import { parseMarkerFromLog, parseMarkersFromLog } from '../runner/lib/marker.mjs';
 
 const MIB = 1024;
@@ -33,6 +33,16 @@ export const LIMITS = {
 	slowMs: 50,
 	/** The shorter side of the long run's canvas, in pixels: a smaller one is no game picture. */
 	canvasSide: 360,
+	/**
+	 * The largest share of a picture that may have one color, in steps of eight levels. A picture whose
+	 * game area is black has more, also under a panel or a status bar.
+	 */
+	oneColorShare: 0.5,
+	/**
+	 * The most that a pixel may differ from its neighbor, against how much it differs from a far pixel.
+	 * Pure noise has one, and a drawn picture far less.
+	 */
+	neighborShare: 0.5,
 	/** The least share of the screen's pixels that must change between two pictures of the long run. */
 	movingShare: 0.01,
 	/** How far a color must move before its pixel counts as changed, of 255. */
@@ -98,8 +108,12 @@ const pidOf = (line) =>
 	(/^\S+ \S+ [VDIWEF]\/[^(]*\(\s*(\d+)\)/.exec(line) ?? /^\S+ \S+\s+(\d+)\s+\d+\s/.exec(line))?.[1];
 
 const CRASH = /FATAL EXCEPTION|Fatal signal/;
+/** The system ends the app for a reason of its own. A stop that the runner or the service asks for is none. */
+const KILLED = /Killing \d+:dev\.null3d\.nativehost\.live\S* \([^)]*\): (?!stop |remove task)/;
 /** Whether a line of the system says that the app hung, crashed or was killed for its memory. */
 const namesDeath = (line) =>
+	KILLED.test(line) ||
+	line.includes(`Process ${PACKAGE} (pid `) ||
 	line.includes(`ANR in ${PACKAGE}`) ||
 	line.includes(`>>> ${PACKAGE} <<<`) ||
 	(line.includes('lowmemorykiller') && line.includes(PACKAGE) && /kill|reclaim/i.test(line));
@@ -170,6 +184,19 @@ export function lateFailure(run, log) {
 	);
 }
 
+/** What each kind of run writes last when it reaches its end. */
+const ENDS = {
+	picture: (log) => Boolean(ciMarkersFromLog(log).controlOk),
+	scene: (log) => log.split('NULL3D_CREEK_CAPTURE_PICTURE').length > LIMITS.scene.holds.length,
+	play: (log) => /NULL3D_CREEK_INTERACTION_(OK|FAIL)/.test(log),
+	sound: (log) => /NULL3D_SOUND_(END|FAIL)/.test(log),
+	long: (log) => log.includes('NULL3D_CREEK_STEADY_PROBE_OK'),
+};
+
+/** Whether a log holds the end of its run. A log that a service cut short does not. */
+export const reachesEnd = (run, log) =>
+	ENDS[kindOf(run)](String(log)) && !/LOG FILE IS TRUNCATED/i.test(log);
+
 const round = (value, digits = 1) => Number(Number(value).toFixed(digits));
 const verdict = (problems, figures, text) => ({
 	passed: problems.length === 0,
@@ -236,6 +263,34 @@ function judgePicture({ log, picture, reference, limits, invalidLog }, phone) {
 	);
 }
 
+/**
+ * Why something is no picture of a game, or undefined: one color covers most of it, or each pixel is
+ * as far from its neighbor as from any other, which is noise. It finds no wrong color or shadow.
+ */
+export function noPicture(picture) {
+	if (!picture) return 'it is missing';
+	const { width, height, rgb } = picture;
+	const pixels = width * height;
+	const apart = Math.floor(pixels / 2) + Math.floor(width / 3);
+	const colors = new Uint32Array(1 << 15);
+	let beside = 0;
+	let far = 0;
+	for (let pixel = 0; pixel < pixels; pixel++) {
+		const at = pixel * 3;
+		colors[((rgb[at] >> 3) << 10) | ((rgb[at + 1] >> 3) << 5) | (rgb[at + 2] >> 3)]++;
+		const next = ((pixel + 1) % pixels) * 3;
+		const other = ((pixel + apart) % pixels) * 3;
+		for (let channel = 0; channel < 3; channel++) {
+			beside += Math.abs(rgb[at + channel] - rgb[next + channel]);
+			far += Math.abs(rgb[at + channel] - rgb[other + channel]);
+		}
+	}
+	const share = colors.reduce((most, count) => Math.max(most, count), 0) / pixels;
+	if (share > LIMITS.oneColorShare) return `one color covers ${round(share * 100)}% of it`;
+	if (beside > far * LIMITS.neighborShare) return 'it is noise';
+	return undefined;
+}
+
 /** The share of two equal-sized pictures' pixels whose color differs clearly. */
 function movedShare(first, second) {
 	const { worst } = compare(first, second);
@@ -286,6 +341,20 @@ function judgeScene({ log, holds = [], ...given }, phone) {
 			problems.push(`the frame drew on ${frame.tier}, and this phone's class uses ${phone.tier}`);
 	}
 	const [first, again, later] = pictures;
+	for (const [i, picture] of pictures.entries()) {
+		const why = noPicture(picture);
+		if (why) problems.push(`held picture ${i + 1} is no game picture: ${why}`);
+	}
+	const drawn = given.browser?.later;
+	if (later && drawn && !held.limits) {
+		const same =
+			drawn.device === phone.device &&
+			drawn.held?.time === times[2] &&
+			drawn.held.tier === phone.tier;
+		const result = same ? judge(drawn.picture, later) : undefined;
+		if (!same) problems.push("the browser's later picture is not the same frame on this phone");
+		else if (!result.passed) problems.push(`the later picture: ${result.text}`);
+	}
 	if (again && !Buffer.from(first.rgb).equals(Buffer.from(again.rgb)))
 		problems.push('the same time gave two different pictures');
 	if (later && movedShare(first, later) < LIMITS.movingShare)
@@ -334,7 +403,8 @@ function judgeSound({ log }) {
 /** What is wrong with the two pictures of the screen that the long run took, some minutes apart. */
 function screenProblems(screens = []) {
 	if (screens.length < 2) return ['the run gave no two pictures of the screen'];
-	if (screens.some(isBlank)) return ['the screen was blank during the run'];
+	const broken = screens.map(noPicture).find(Boolean);
+	if (broken) return [`a picture of the screen shows no game: ${broken}`];
 	const [first, second] = screens;
 	if (first.width !== second.width || first.height !== second.height)
 		return ['the screen changed its size during the run'];

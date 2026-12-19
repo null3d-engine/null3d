@@ -237,6 +237,17 @@
 					"listed": "page"
 				},
 				{
+					"key": "realme-p3-5g-android-15",
+					"device": "realme P3 5G",
+					"osVersion": "15",
+					"brand": "realme",
+					"service": "testmu",
+					"gpu": "Adreno 810",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51486",
+					"listed": "page",
+					"standsInFor": "realme-p3-5g"
+				},
+				{
 					"key": "oneplus-nord-ce-3",
 					"device": "OnePlus Nord CE 3",
 					"osVersion": "14",

@@ -1062,8 +1062,8 @@ build stops when the pinned library lacks one of them.
   the setting, Dawn asks PowerVR for 64, which gives room for 14 values. The GPU device still reports
   WebGPU's default there, so the engine's shader tests refuse a shader that passes more than 14. The
   pinned Dawn source reads the setting in one place, behind a test for PowerVR, so it changes nothing
-  on any other GPU. **No phone with this PowerVR driver has run the app yet.** The service in use has
-  none, so a start on one is an open check.
+  on any other GPU. **Only the small sketch has run on a phone with this PowerVR driver.** Its picture
+  passed on a Moto G54 5G of TestMu AI. Creek has not run there. BrowserStack has no such phone.
 - `use_spirv_reconvergence_mode` is off, and it is set for each device. [The Creek
   note](../bench/native-h2/notes/h2-creek-frame.md#why-the-native-frame-was-slower-on-the-pixel-9)
   gives the cause and the proof.
@@ -1297,14 +1297,14 @@ services give only Appium and that log. Only pictures come off the phone as file
 | --- | --- |
 | Starts | The small CI sketch draws its first picture within 10 seconds. No crash shows in the log, and the phone names the Android version of the run |
 | Right picture | The picture of that sketch passes [the limits for a phone with no reference](#a-phone-with-no-reference) against the Pixel 9's, on the GPU path of its class. Black, red and blue swapped, and a shift of one pixel are each refused, and one wrong GPU call gives an error. A person or a separate agent then looks at it |
-| Right game picture | Creek holds its frame at 1 second, again at 1 second and at 3 seconds, each in a new start. The first picture passes against this phone's own Chrome, by [the limits for one GPU](#when-a-picture-counts). The first two pictures are equal to the byte. In the third, at least 1% of the pixels have another color, so the game does not stand still |
+| Right game picture | Creek holds its frame at 1 second, again at 1 second and at 3 seconds, each in a new start. The first picture passes against this phone's own Chrome, by [the limits for one GPU](#when-a-picture-counts). The first two pictures are equal to the byte. In the third, at least 1% of the pixels have another color, so the game does not stand still. Where Chrome's picture at 3 seconds exists, the third must pass against it too |
 | Touch | In Creek, a drag, a pinch, a split of two fingers and a drag on the panel each do their work. One more drag comes through the phone's own input system |
 | Rotation | Creek turns to landscape and to portrait, keeps its view and its settings, and a drag works in both |
 | Pause and resume | Creek leaves the screen on Home and comes back still drawing. A finger held down does not stay down, and a lost focus does no harm |
 | Sound | [The sound scene](#when-sound-counts) plays for 60 seconds, with no underrun after the first second and no silent second |
 | Long run | Creek runs for 600 seconds on the whole screen, at the preset that the engine picks, and its camera follows the route. The app does not crash, freeze or leave the screen, the GPU device is never lost, no update fails, and the sketch logs no error |
 | Memory | Over the middle 480 seconds of that run, memory grows by 32 MiB at most: the median of the last quarter less that of the first. At no time is it over Google Play's limit |
-| Frame rate | In the first minute and in the last minute of that run, the mean is at least 90% of the target. The target is the class's 30 or 60 frames a second, or the display's rate when that is lower. At most a quarter of the frames take longer than 50 ms. Two sessions must pass, because a cloud phone can be warm |
+| Frame rate | In the first minute and in the last minute of that run, the mean is at least 90% of the target. The target is the class's 30 or 60 frames a second, also on a slower display. At most a quarter of the frames take longer than 50 ms. Two sessions must pass, because a cloud phone can be warm |
 
 Chrome on some phones cannot draw Creek on the app's GPU path. It has no WebGPU on Android 10 and 11 and
 on phones with Xclipse, and only the compatibility mode on an Adreno 610. There the Pixel 9's picture
@@ -1312,8 +1312,23 @@ is the reference, under limits that were fixed before any run (`limits-release-c
 row says so. The runner does not assume this on Android 12 or later: the phone's Chrome must be asked,
 and its answer is kept.
 
+Two checks hold for every game picture and for the two pictures of the screen in each long run. One color
+may cover at most half of the picture, so a black game area fails, also under a panel. And a pixel must
+differ from its neighbor by at most half as much as from a far pixel, so noise fails. In Creek the
+figures are 7% and 0.06, and in pure noise the second one is 1.
+
+Only the pictures at Low and 960 x 540 are compared with a reference. The pictures of the long run show
+the preset that the engine picks for the player, in a scene that moves, so no reference exists. **A
+person or a separate agent must look at them, by name, and the row does not pass before that.**
+
+The limits in `limits-release-creek.json` come from the Pixel 9's picture against two others of the same
+frame: the emulator's (`addon-creek-emulator.png`) and the Galaxy S25's (`galaxys25-native-creek.png`).
+`limits.mjs` made them before any run.
+
 The whole log of each run counts, also what comes after the last check. A crash, a line that the app
-does not respond, a kill for memory, an error of the sketch or a lost GPU fails every line of that run.
+does not respond, a kill by the system, an error of the sketch or a lost GPU fails every line of that
+run. A log without the end of the run is not judged: the service cut it short, and a crash could be in
+the missing part.
 
 Memory means the anonymous memory of the process and its swapped memory, added together. Google Play
 sets [a limit on it for games](https://developer.android.com/games/optimize/vitals) from 15 February
@@ -1352,7 +1367,10 @@ picture fails on TestMu AI's phones with Android 12 or later.
 ```sh
 bun bench/native-h2/phones/phone.mjs --phone galaxy-m32 --apps <folder>/apps.json --dry-run
 bun bench/native-h2/phones/phone.mjs --phone galaxy-m32 --apps <folder>/apps.json --runs picture,play
-bun bench/native-h2/phones/table.mjs look --phone galaxy-m32 --by "an agent" --verdict same --text "<what it shows>"
+bun bench/native-h2/phones/table.mjs look --phone galaxy-m32
+bun bench/native-h2/phones/table.mjs look --phone galaxy-m32 --by "an agent" --verdict same \
+  --saw picture,scene,scene-later,long-screen-1,long-screen-2,long-again-screen-1,long-again-screen-2 \
+  --text "<what they show>"
 bun bench/native-h2/phones/table.mjs
 ```
 
@@ -1392,7 +1410,15 @@ These rules keep a row honest:
 - Every try counts. A new result replaces the old one, which the row keeps under `earlier`. A failed try
   of the same commit still fails the row. A fault of the service does not count. Nor does a try that
   `table.mjs set-aside` sets aside with a name and a reason.
-- A look belongs to the pictures that it saw. When a picture changes, the look is open again.
+- An excused try shows in the table, with its reason and with what the try itself said. After two excused
+  tries of one run, the row cannot pass with that commit. A try whose session never opened is in the
+  list too, but it does not count to the two.
+- A log that the service cut short gives "not judged", and never a pass.
+- A look belongs to the pictures that it saw, and it names each one. When a picture changes, the look is
+  open again. The first command above lists the pictures with the Pixel 9's beside them. Chrome and the
+  app share the phone's driver, so only this look finds a fault that both show.
+- A stand-in takes the place of a phone that opened no session in three tries. It counts for nothing
+  before that.
 - A row passes only when all its lines pass, its apps come from one commit, and someone looked.
 
 The last command writes the table over all phones. It lists each class with its phones. A brand counts
@@ -1736,7 +1762,6 @@ A desktop host adds a window, a mouse and a keyboard.
 | `OffscreenCanvas` drawing in a sketch | A3 |
 | The final names of the commands, and who owns which file in `android/` | A4 |
 | The download size that an app may add, and which Dawn parts to drop | A5 |
-| How to test on Xiaomi, Oppo and Vivo phones, which App Automate does not list: Google's partner device labs, TestMu AI or both | A5 |
 
 ## 11. Risks
 
