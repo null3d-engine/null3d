@@ -4,6 +4,7 @@
 
 import {
 	HostAbortController,
+	HostBlob,
 	HostHeaders,
 	HostResponse,
 	toArrayBuffer,
@@ -143,7 +144,7 @@ function fetchAsset(
 	const type = contentTypeFor(path);
 	if (type !== undefined) responseHeaders.set('content-type', type);
 	return new HostResponse(
-		method === 'HEAD' ? null : new Uint8Array(asset),
+		method === 'HEAD' ? null : HostBlob.owning([asset]),
 		{ status: 200, statusText: 'OK', headers: responseHeaders },
 		utf8Codec,
 		href,
@@ -166,7 +167,7 @@ function fetchBlob(
 	headers.set('content-length', String(entry.bytes.byteLength));
 	if (entry.type !== '') headers.set('content-type', entry.type);
 	return new HostResponse(
-		new Uint8Array(entry.bytes),
+		HostBlob.owning([entry.bytes]),
 		{ status: 200, statusText: 'OK', headers },
 		utf8Codec,
 		href,
@@ -271,7 +272,7 @@ export function createNativeNetworkService(): HostNetwork {
 							const headers = new HostHeaders();
 							for (const [name, value] of response.headers) headers.append(name, value);
 							const result = new HostResponse(
-								body,
+								HostBlob.owning([body]),
 								{
 									status: response.status,
 									statusText: response.statusText,

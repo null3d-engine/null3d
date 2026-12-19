@@ -260,7 +260,10 @@ function isBlobLike(value: unknown): value is HostBlobLike {
 	);
 }
 
-/** A Blob in TypeScript for the native host, built from string, byte or blob parts. */
+/**
+ * A Blob in TypeScript for the native host. It copies the bytes that it is made from, as a browser
+ * does, so a change to them, or a transfer of their buffer, does not reach the blob.
+ */
 export class HostBlob implements HostBlobLike {
 	readonly type: string;
 	readonly size: number;
@@ -274,44 +277,46 @@ export class HostBlob implements HostBlobLike {
 	) {
 		this.codec = codec;
 		this.type = (options.type ?? '').toLowerCase();
+		this.chunks = HostBlob.chunksOf(parts, codec, false);
+		this.size = this.chunks.reduce((total, chunk) => total + chunkLength(chunk), 0);
+	}
+
+	/**
+	 * A blob that keeps the bytes of `parts` without a copy, for bytes that nothing else holds, such
+	 * as a download's. A caller that keeps them neither changes them nor transfers their buffer
+	 * while the blob is in use.
+	 */
+	static owning(
+		parts: readonly HostBlobPart[],
+		options: { type?: string } = {},
+		codec: TextCodec = utf8Codec,
+	): HostBlob {
+		return HostBlob.fromChunks(
+			HostBlob.chunksOf(parts, codec, true),
+			(options.type ?? '').toLowerCase(),
+			codec,
+		);
+	}
+
+	/** The chunks of `parts`, with a copy of the bytes given, or with those bytes when `owned`. */
+	private static chunksOf(
+		parts: readonly HostBlobPart[],
+		codec: TextCodec,
+		owned: boolean,
+	): BlobChunk[] {
 		const chunks: BlobChunk[] = [];
-		let size = 0;
 		for (const part of parts) {
-			if (typeof part === 'string') {
-				const bytes = codec.encode(part);
-				chunks.push({ bytes });
-				size += bytes.byteLength;
-				continue;
-			}
-			if (part instanceof HostBlob) {
-				for (const chunk of part.chunks) {
-					chunks.push(chunk);
-					size += chunkLength(chunk);
-				}
-				continue;
-			}
-			if (ArrayBuffer.isView(part)) {
-				const bytes = new Uint8Array(part.buffer, part.byteOffset, part.byteLength);
-				chunks.push({ bytes });
-				size += bytes.byteLength;
-				continue;
-			}
-			if (isArrayBufferLike(part)) {
-				const bytes = new Uint8Array(part);
-				chunks.push({ bytes });
-				size += bytes.byteLength;
-				continue;
-			}
-			if (isBlobLike(part)) {
-				const length = Math.max(0, part.size);
-				chunks.push({ blob: part, length });
-				size += length;
-				continue;
-			}
-			throw new TypeError('Blob parts must be strings, bytes or blobs.');
+			if (typeof part === 'string') chunks.push({ bytes: codec.encode(part) });
+			else if (part instanceof HostBlob) for (const chunk of part.chunks) chunks.push(chunk);
+			else if (ArrayBuffer.isView(part) || isArrayBufferLike(part)) {
+				const bytes = ArrayBuffer.isView(part)
+					? new Uint8Array(part.buffer, part.byteOffset, part.byteLength)
+					: new Uint8Array(part);
+				chunks.push({ bytes: owned ? bytes : bytes.slice() });
+			} else if (isBlobLike(part)) chunks.push({ blob: part, length: Math.max(0, part.size) });
+			else throw new TypeError('Blob parts must be strings, bytes or blobs.');
 		}
-		this.chunks = chunks;
-		this.size = size;
+		return chunks;
 	}
 
 	private static fromChunks(
@@ -454,7 +459,10 @@ export class HostBlob implements HostBlobLike {
 	}
 }
 
-/** A Response in TypeScript for the native host. Its body is a buffered blob with a reader. */
+/**
+ * A Response in TypeScript for the native host. Its body is a buffered blob with a reader, so it
+ * copies the bytes that it is made from, and shares the bytes of a blob.
+ */
 export class HostResponse implements HostResponseLike {
 	readonly ok: boolean;
 	readonly status: number;

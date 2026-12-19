@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import {
+	GIVEN_BYTES_READ,
+	type GivenBytesScope,
+	readGivenBytes,
+} from '../../../../tests/lib/given-bytes';
 import { compileWasm } from '../shared/wasm';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
 import { adoptSceneCanvas } from './services/scene-canvas.native.ts';
@@ -561,6 +566,20 @@ describe('native page bootstrap', () => {
 		channel.port2.postMessage('port-message');
 		await Promise.resolve();
 		expect(messages).toEqual(['port-message']);
+	});
+
+	it('keeps the bytes of a blob, a response and a bitmap as a browser does', async () => {
+		const { target: globals } = install();
+		const reads = await readGivenBytes(globals as unknown as GivenBytesScope);
+		expect(reads).toEqual(GIVEN_BYTES_READ);
+	});
+
+	it('keeps the bytes of a download without a copy', async () => {
+		const asset = new Uint8Array([1, 2, 3]);
+		const { host } = install({}, {}, false, { readAsset: () => asset.buffer });
+		const blob = await (await host.fetch('file.bin')).blob();
+		asset.fill(7);
+		expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([7, 7, 7]);
 	});
 
 	it('reads response bodies', async () => {
