@@ -249,8 +249,8 @@ The skip was meant to save time, and it costs the most. Most of its time is in t
 opaque objects: 1.6 ms more there, against 0.5 ms for two reads. The likely reason is the branch in the shader,
 which costs this GPU more than the read that it saves. No test has shown that reason.
 
-"Two reads" is therefore the best form that was tested. It has the fewest failing tiles, with "mixed", and the
-lowest cost. All of this is at Low, with the display's limit in place, on one model of phone. The frame
+"Two reads" has the better picture: 258 pixels over 16 levels against 450 for "mixed", with 19 failing tiles
+each. The cost does not separate the two, because 1.0% is less than the noise. All of this is at Low, with the display's limit in place, on one model of phone. The frame
 rate did not change with any form. The figures of every window are in
 `creek-frame/results/mip-blend-cost-galaxys24-pairs.json`.
 
@@ -278,6 +278,28 @@ A session passes when the log has the planned error and no other, and when every
 draw calls of the plain windows: inside their smallest and largest count, with a mean within 1% of theirs. A
 form that fails loses its three counted sessions. The cost that a check session prints is reported, and it
 does not change the results above.
+
+**Result of the check.** Two sessions pass: `29df6700…` (two reads, 1.031) and `a69cbf2f…` (mixed,
+1.040). The log of the second was read from its file, because the connection broke when the session
+closed. The session of the skip, `4a0ac9bd…`, ran into its time limit after 2 windows, so the skip is not
+checked yet. Each of the two logs holds the planned error and no other, and every window has 528 to 776 draw
+calls. The rule of this check was written after the results of the nine sessions were known.
+
+### The cost with the sky's light maps, stated before its runs
+
+The nine sessions leave a part out, as the reviewer suspected. The app makes 33 rewritten pipelines, and the
+swap reached the 26 in the engine's numbered slots, which draw the scene. The other 7 build the sky's light
+maps. Two short sessions, `5b7876db…` and `5a1c8629…`, counted their passes. Three of the 7 also run during
+play, when the sky changes: 93 to 185 small passes in a window of 240 frames. An engine that corrects the
+blend would correct those reads too. So the nine sessions show the cost of the scene's pipelines alone.
+
+The tool now swaps all 33, and every session has the checks above. The conditions, the windows, the figure
+and the rule for "slower" stay the same. The control runs first, once. Then "two reads" and "mixed" run in
+turns, three sessions each. These sessions replace the nine as the result for the two forms, whatever they
+show. The skip runs once, as its check, because it already costs far more. A session that its time limit cuts
+off is reported, and run again. Two forms differ in cost only when their medians differ by more
+than the noise and the ranges of their three sessions do not overlap. The app file's SHA-256 is
+`7bdc24bb…270d40a990`.
 
 ### Earlier statements and runs, which give no result
 

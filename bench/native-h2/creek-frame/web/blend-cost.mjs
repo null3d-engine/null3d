@@ -93,19 +93,45 @@ const PRELUDE = `(() => {
 	const modules = new Map();
 	// The second pipeline of each first one, and what each of the engine's numbered slots holds.
 	const seconds = new Map();
+	const building = [];
 	const slots = new Map();
 	let swapped = 0;
+	// The engine's own code draws the sky's light maps on an encoder, without the numbered slots.
+	let inSlots = new Set();
+	let useSecond = false;
+	let outside = 0;
+	const watched = new WeakSet();
+	const swapOutside = (encoder) => {
+		if (!encoder || watched.has(encoder)) return encoder;
+		watched.add(encoder);
+		const beginRenderPass = encoder.beginRenderPass;
+		encoder.beginRenderPass = (descriptor) => {
+			const pass = beginRenderPass.call(encoder, descriptor);
+			const setPipeline = pass.setPipeline;
+			pass.setPipeline = (pipeline) => {
+				const other = inSlots.has(pipeline) ? undefined : seconds.get(pipeline);
+				if (other) outside++;
+				return setPipeline.call(pass, (useSecond && other) || pipeline);
+			};
+			return pass;
+		};
+		return encoder;
+	};
 	const addSecond = (device, descriptor, pipeline) => {
 		const module = modules.get(descriptor.fragment?.module);
 		if (!module) return pipeline;
 		const fragment = { ...descriptor.fragment, module };
-		seconds.set(pipeline, device.createRenderPipelineAsync({ ...descriptor, fragment }));
+		const built = device.createRenderPipelineAsync({ ...descriptor, fragment });
+		building.push(built.then((second) => seconds.set(pipeline, second)));
 		totals.pipelines++;
 		return pipeline;
 	};
 	let gpu;
 	const wrapDevice = (device) => {
 		gpu = device;
+		const createCommandEncoder = device.createCommandEncoder;
+		device.createCommandEncoder = (descriptor) =>
+			swapOutside(createCommandEncoder.call(device, descriptor));
 		const { createShaderModule, createRenderPipeline, createRenderPipelineAsync } = device;
 		const plainDevice = {
 			createRenderPipelineAsync: (descriptor) => createRenderPipelineAsync.call(device, descriptor),
@@ -132,7 +158,8 @@ const PRELUDE = `(() => {
 	const createReplay = replay.create;
 	replay.create = (...needs) => {
 		const session = createReplay.apply(replay, needs);
-		const setRenderPipeline = session.setRenderPipeline;
+		const { setRenderPipeline, encoder } = session;
+		session.encoder = () => swapOutside(encoder.call(session));
 		session.setRenderPipeline = (id, pipeline, lines) => {
 			slots.set(id, { session, setRenderPipeline, pipeline, lines });
 			return setRenderPipeline.call(session, id, pipeline, lines);
@@ -140,28 +167,32 @@ const PRELUDE = `(() => {
 		return session;
 	};
 	/** Puts the first or the second pipelines into the slots that have both. */
-	const useSet = async (second) => {
+	const useSet = (second) => {
 		swapped = 0;
+		useSecond = second;
 		for (const [id, { session, setRenderPipeline, pipeline, lines }] of slots) {
 			const other = pipeline && seconds.get(pipeline);
 			if (!other) continue;
-			setRenderPipeline.call(session, id, second ? await other : pipeline, lines);
+			setRenderPipeline.call(session, id, second ? other : pipeline, lines);
 			swapped++;
 		}
 	};
 	globalThis.__blendWindows = async (engine, hooks, log) => {
-		await Promise.all(seconds.values());
+		await Promise.all(building);
+		inSlots = new Set([...slots.values()].map(({ pipeline }) => pipeline));
 		log('info', 'NULL3D_BLEND_SHADERS ' + JSON.stringify(totals));
 		let result;
 		for (let n = 0; n < ${WINDOWS}; n++) {
 			const second = n % 2 === 1;
-			await useSet(second);
+			useSet(second);
 			await new Promise((resolve) => hooks.setTimeout(resolve, ${SWITCH_SECONDS * 1000}));
+			outside = 0;
 			result = await engine.measure(${WINDOW_SECONDS}, { slowMs: 50 });
 			log('info', '${WINDOW}' + JSON.stringify({
 				n,
 				second,
 				swapped,
+				outside,
 				frames: result.frames,
 				seconds: result.seconds,
 				gpu: result.gpuMs && { count: result.gpuMs.count, median: result.gpuMs.median, mean: result.gpuMs.mean },
@@ -368,9 +399,10 @@ function readWindows(text, form) {
 	const fewest = Math.min(...plainDraws.map(({ min }) => min));
 	const most = Math.max(...plainDraws.map(({ max }) => max));
 	const usual = plainDraws.reduce((sum, { mean }) => sum + mean, 0) / plainDraws.length;
-	for (const { n, second, swapped, gpu, skippedDraws, drawCalls } of windows) {
+	for (const { n, second, swapped, outside, gpu, skippedDraws, drawCalls } of windows) {
 		expect(`window ${n} with the second set`, second, n % 2 === 1);
 		expect(`window ${n} with swapped pipelines`, swapped > 0, true);
+		expect(`window ${n} with passes of the light maps`, outside > 0, true);
 		expect(`window ${n} with GPU times`, gpu?.count > 0, true);
 		expect(`draws that window ${n} skipped`, skippedDraws, 0);
 		const whole =
