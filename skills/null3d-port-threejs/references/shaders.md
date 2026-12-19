@@ -58,7 +58,8 @@ Surface functions keep instancing, shadows, fog and both backends working, and s
 | `inversesqrt(x)` | `inverseSqrt(x)` |
 | `dFdx`, `dFdy`, `fwidth` | `dpdx`, `dpdy`, `fwidth` |
 | `lessThan(a, b)` | `a < b` (component-wise, gives a bool vector) |
-| `mix`, `step`, `smoothstep`, `clamp`, `fract`, `pow`, `exp`, `log`, `sqrt`, `length`, `dot`, `cross`, `normalize`, `reflect`, `refract` | Same names |
+| `smoothstep(low, high, x)`, `clamp(x, low, high)` | Same names, with the low limit below the high one. three.js code often writes a falling ramp such as `smoothstep(0.05, 0.0, x)`: write `1.0 - smoothstep(0.0, 0.05, x)`. Equal edges have no defined result, so keep a gap where a setting can be 0: `max(softness, 1e-4)` |
+| `mix`, `step`, `fract`, `pow`, `exp`, `log`, `sqrt`, `length`, `dot`, `cross`, `normalize`, `reflect`, `refract` | Same names |
 | `c ? a : b` | `select(b, a, c)`: false value first, condition last |
 | `v.xy = w;` (swizzle assignment) | `v = vec3f(w, v.z);`: only Chrome supports swizzle assignment |
 | `discard;` | `discard;` |

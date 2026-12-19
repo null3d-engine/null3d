@@ -63,7 +63,8 @@ A surface function keeps instancing, skinning, shadows, fog and both GPU paths. 
 | `inversesqrt(x)` | `inverseSqrt(x)` |
 | `dFdx`, `dFdy`, `fwidth` | `dpdx`, `dpdy`, `fwidth` |
 | `lessThan(a, b)` | `a < b`, which gives a vector of bools |
-| `mix`, `step`, `smoothstep`, `clamp`, `fract`, `pow`, `dot`, `cross`, `normalize`, `reflect` | The same names |
+| `mix`, `step`, `clamp`, `fract`, `pow`, `dot`, `cross`, `normalize`, `reflect` | The same names. Keep the low limit of `clamp` below the high one ([WGSL rules](../shaders/wgsl-rules.md#the-order-of-limits)). |
+| `smoothstep(low, high, x)` | The same name. Write a falling ramp, such as `smoothstep(0.05, 0.0, x)`, as `1.0 - smoothstep(0.0, 0.05, x)`, and keep a gap between the edges ([WGSL rules](../shaders/wgsl-rules.md#the-order-of-limits)). |
 | `c ? a : b` | `select(b, a, c)`, with the false value first and the condition last |
 | `v.xy = w;` | `v = vec3f(w, v.z);`. The null3D build rejects an assignment to a swizzle ([WGSL rules](../shaders/wgsl-rules.md#language-features)). |
 | `discard;` | `discard;` |
