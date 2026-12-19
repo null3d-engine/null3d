@@ -547,7 +547,9 @@ count above zero, `detected`, `GPUValidationError`, `CONTROL_OK`, and re-hashes 
 RGBA pixels against the recorded `99170865…` and `5f5c4819…` hashes and the run record; it exits
 nonzero if any is missing or changed. That command ran with the A0 pinned record, which is lost, and
 with a script that named the bloom draw. Today the same command takes line 4649 of the regenerated
-record and replays by the rule of the Pixel 9 test, so it does not give the bloom row again.
+record and replays by the rule of the Pixel 9 test, so it does not give the bloom row again. The bloom
+refusal itself very likely came from a rarer picture of the frame: see
+[One record, several pictures](#one-record-several-pictures).
 
 The live app logged 43 of 43 pipelines, hold frame 61 at 1 second, a 960 x 540 canvas at pixel
 ratio 1, the WebGPU tier, `directDraws: false`, and new frame, surface-present and failure deltas
