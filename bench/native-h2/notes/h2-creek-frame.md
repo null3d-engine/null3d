@@ -776,7 +776,7 @@ The section 8 phone frame-time test was stated before any BrowserStack session f
 source commit is `30c41fd26fd277ebdf40f9f768820e4c7984deee` with engine core SHA-256
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The frozen export is
 `target/ws4/export-30c41fd26`, built from that commit. Harness hashes: `phone-steady.mjs`
-`06abde06...`, `phone-web.mjs` `f9e748cf...`, `phone-paired.mjs` `a77a78c2...`,
+`06abde06...`, `phone-web.mjs` `f9e748cf...`, `phone-paired.mjs` `0b4179d9...`,
 `reference-phone.html` `eca05e1b...`.
 
 The earlier seven-pair baseline at `da3dd650f` left the frame-budget governor on and the camera
@@ -832,6 +832,58 @@ build passes when the median pair ratio is 1.05 or less. The median, mean, popul
 and median standard error are reported, and the verdict is reported beside them. The harness checks
 that both builds drew the same sizes, preset, threads, draw path and camera pose, and fails
 otherwise.
+
+### Pixel 9 web-against-web result
+
+The record is `results/frame-time-web-web-pixel9-pinned.json`, from 18 December 2026. The older
+record `frame-time-web-web-pixel9.json` is the run at `da3dd650f` with the governor on and the route
+unpinned. It stays as history, and it sets no pair count.
+
+Seven pairs with a fresh session for each run gave the ratios 1.1076, 0.9143, 0.9801, 0.8066,
+1.1715, 1.2005 and 1.2599. The median is 1.1076 and the mean 1.0629. The sample standard deviation
+is 0.1664, which is 15.66% of the mean. No run failed. Frame times ran from 66.4 to 88.1 ms. Both
+sides of a pair are the same page, so the median's distance from 1 is noise: its standard error is
+about 0.079.
+
+One complete pinned run came before it: seven pairs in two sessions of seven runs, with no failed
+run. Its ratios were 0.9977, 0.8571, 1.1217, 1.2575, 0.8967, 1.0030 and 1.0142, with a median of
+1.0030 and a sample standard deviation of 0.1350 (13.2% of the mean). The formula below would have
+given 39 pairs from it. The change to one session per run came after that result was seen. The next
+run wrote to the same file, so the raw record is lost, and these figures come from saved command
+output. One session per run matches the native pairs, which already had it. It did not lower the
+noise, and it raised the pair count from 39 to 59.
+
+### The pair count, settled before the first native pair
+
+The formula takes `s` as the sample standard deviation of the pair ratios, as a plain number and not
+as a share of their mean. The harness reads the same field. For the Pixel 9, `s` is 0.16641464, so
+`21 * (s / 0.10)^2` is 58.16 and `N` is 59. The share of the mean, 15.66%, would give 52, so the
+plain number is also the stricter choice.
+
+The statement above can be read in two ways, because it names `N` beside the baseline's `--resume`.
+This is the reading in use: the seven-pair baseline measures the noise and fixes `N`, and `N` counts
+the native-against-web pairs, whose median carries the verdict. Section 8 asks for seven baseline
+pairs, and then for more pairs where the noise is high. The margin stays at 1.05 and the statistic
+stays the median. The pass stops at `N` pairs, whatever the figures on the way show. The second reviewer agreed with this
+reading before the first native pair. The spread of the native pairs never changes `N`. It is
+reported beside the verdict, with the standard error of the median, because seven pairs measure `s`
+only loosely.
+
+Changes to `phone-paired.mjs` before the first native pair:
+
+- A pair fails when either window's measured length is more than 2% away from 60 s.
+- A native run fails when the app handed fewer than 98% of its drawn frames to the display. The
+  native present runs after the frame's submit, so two quick frames can share one present. An
+  emulator trial drew 86 frames and presented 46.
+- Each side reports its own phone model and Android version, and a run on another model fails.
+- A native run fails after 120 s when the app has logged nothing. Every failed run keeps its log, and
+  the good run of a failed pair stays in the record as set aside.
+- `--stop-after` ends a chunk of pairs, and `--resume` goes on from it. The verdict is written only
+  when all `N` pairs are done and a baseline set `N`.
+- Both builds count one draw call for each direct and each indirect draw, so the 5% draw-call check
+  compares equal things. Triangles do not compare. Chrome adds the triangles of the draws culled on
+  the GPU, which `culled-counts.ts` reads back on one frame in 11. The native replay draws the
+  indirect draws outside that counter, so its figure holds the direct draws alone.
 
 ## A1 Pixel 9 live engine picture test, stated before the run
 
