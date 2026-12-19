@@ -51,12 +51,12 @@
 	"scan": {
 		"command": "node bench/native-h2/creek-frame/web/smallest-draw.mjs --record target/native-h2/creek-frame/low-pinned",
 		"file": "bench/native-h2/creek-frame/results/low-regenerated-pinned-draws.json",
-		"sha256": "9a130dee47684d2ab480cee8474cbd31a8164a042ac029428434387b387abf11",
+		"sha256": "fe0f9beb2f9977c96f3b63620a24117949aa04ac800fa502c13e134e3d2680a5",
 		"draws": 1011,
-		"visible": 363,
+		"visible": 286,
 		"visibleDefinition": "at least one pixel past the 16-level threshold",
-		"refused": 190,
-		"acceptedVisible": 173,
+		"refused": 186,
+		"acceptedVisible": 100,
 		"smallestVisibleRefused": {
 			"line": 4649,
 			"call": "drawIndexedIndirect",
@@ -67,7 +67,7 @@
 			"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48",
 			"liveControlsChanged": 224
 		},
-		"smallerVisiblePassCount": 60,
+		"smallerVisiblePassCount": 42,
 		"smallestVisibleAccepted": {
 			"line": 5417,
 			"call": "draw",
@@ -84,12 +84,27 @@
 			"verdict": "passed: 0.000% of pixels past the threshold, mean 0.023, no tile past its limits"
 		},
 		"reviewerCheck": {
-			"replays": "each of the 190 refused draws at least twice on 2026-12-19",
-			"refusedInTheScanButPassing": [2266, 3772, 4448, 4574],
+			"replays": "each of the 363 draws of the single-replay scan at least twice on 2026-12-19",
+			"refused": 186,
+			"refusedInTheSingleReplayScanButPassing": [2266, 3772, 4448, 4574],
 			"nextSmallestRefused": {
 				"line": 5262,
 				"changed": 233
 			}
+		},
+		"largestSmallerVisibleAccepted": {
+			"line": 5232,
+			"call": "drawIndexed",
+			"pass": 193,
+			"changed": 220,
+			"over16": 9,
+			"max": 32
+		},
+		"firstSingleReplayScan": {
+			"visible": 363,
+			"refused": 190,
+			"acceptedVisible": 173,
+			"note": "One replay a draw on 2026-12-18. Some replays met a rarer picture of the frame, so these counts are too high."
 		}
 	},
 	"originalA0": {
@@ -111,7 +126,8 @@
 	},
 	"replayRule": {
 		"why": "The GPU draws the same pinned record in several slightly different ways, so one replay is no proof.",
-		"controls": "7 replays, one after another, of the whole record and of the record without the draw; at least 4 of each 7 byte-identical, or the control fails; the agreed whole picture equals web.png",
-		"code": "bench/native-h2/creek-frame/web/missing-draw.mjs"
+		"controls": "7 replays of the whole record and 7 without the draw, one at a time and in turns; at least 4 of each 7 byte-identical, or the control fails; the agreed whole picture equals web.png, and the agreed picture without the draw equals the one in the table of draws",
+		"code": "bench/native-h2/creek-frame/web/missing-draw.mjs",
+		"tableOfDraws": "each draw with a visible change in the single-replay scan is replayed until 2 pictures are byte-identical, 5 times at most; a draw with no 2 that agree gets 7 more replays, once, of which 4 must agree"
 	}
 }

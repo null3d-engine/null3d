@@ -19,9 +19,6 @@ const target = resolve(repo, 'target/native-h2/creek-frame');
 /** The rule of a check: the number of replays, and how many must be byte-identical. */
 export const RULE = { replays: 7, identical: 4 };
 
-/** The byte-identical replays that a row of a record's table of draws needs. */
-export const CONFIRMED = 2;
-
 /** The levels that a pixel must change by before the change counts as visible. */
 const VISIBLE = 16;
 

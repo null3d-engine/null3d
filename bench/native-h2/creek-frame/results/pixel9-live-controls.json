@@ -74,6 +74,40 @@
 				"replays": 7,
 				"identical": 4
 			},
+			"tableRow": {
+				"line": 4649,
+				"call": "drawIndexedIndirect",
+				"pass": 181,
+				"label": "",
+				"changed": 224,
+				"clear": 120,
+				"max": 93,
+				"passed": false,
+				"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48",
+				"rgbaSha256": "07ac58cc01b22495ccd6d2b5fae7845855f20c9356784d1b574b3395e9f6626c",
+				"replays": 3,
+				"identical": 2,
+				"seen": [
+					{
+						"rgbaSha256": "07ac58cc01b22495ccd6d2b5fae7845855f20c9356784d1b574b3395e9f6626c",
+						"count": 2,
+						"changed": 224,
+						"clear": 120,
+						"max": 93,
+						"passed": false,
+						"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+					},
+					{
+						"rgbaSha256": "2e84978d443c1eff2b4946c7c89ebca334570fea59702b7b5b335ab5bdd5b95c",
+						"count": 1,
+						"changed": 233,
+						"clear": 120,
+						"max": 93,
+						"passed": false,
+						"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
+					}
+				]
+			},
 			"agreed": {
 				"rgbaSha256": "07ac58cc01b22495ccd6d2b5fae7845855f20c9356784d1b574b3395e9f6626c",
 				"changed": 224,
@@ -96,18 +130,18 @@
 					"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
 				},
 				{
-					"rgbaSha256": "2e0f1def77b8922f0de7f116b49bb8f44f6b150a6ced0beb3dd5c1cdd36facf6",
+					"rgbaSha256": "9a5177ad3b8b7a50b85089eb62cfa21d095801acfa980932685398cbbf9024c0",
 					"count": 1,
-					"changed": 239,
+					"changed": 226,
 					"clear": 120,
 					"max": 93,
 					"passed": false,
 					"verdict": "refused: 2 tiles past their limits, the worst at 576,96 with 1.367% of pixels and a mean of 1.48"
 				},
 				{
-					"rgbaSha256": "aacb497a22f03f5e3e02c59e396cde2e284934ae9891fd8a93896ae98f4e93f9",
+					"rgbaSha256": "51a6fca0d174c56595713b84baff87521f48966e1011639e8c8bca2bae9236bb",
 					"count": 1,
-					"changed": 232,
+					"changed": 556,
 					"clear": 120,
 					"max": 93,
 					"passed": false,
@@ -130,7 +164,7 @@
 				"seen": [
 					{
 						"rgbaSha256": "d5e86ca42efe701d14e1318efcd4a12e10cd013a14a26870aa6bebdde3083825",
-						"count": 5,
+						"count": 4,
 						"changed": 0,
 						"clear": 0,
 						"max": 0,
@@ -138,20 +172,29 @@
 						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
 					},
 					{
-						"rgbaSha256": "b1e79b1036b064c1a80bb0a566705139f46d9d7e8eae8cd4c372f5c0e20c3d6c",
+						"rgbaSha256": "716c969aa7f8ecec078c74dbca51da19640c7b83015bb5d6c7d36c1db53b4875",
 						"count": 1,
-						"changed": 62,
+						"changed": 9,
 						"clear": 0,
-						"max": 3,
+						"max": 1,
 						"passed": true,
 						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
 					},
 					{
-						"rgbaSha256": "8465ad43119370dc76fbe86b869caa9bc5015729fcca3a2d2fc1d65876f9293b",
+						"rgbaSha256": "24c48fc52d96c5a3564465531113f6255d53f58543f84df1a9d0b0438b7c9b6a",
 						"count": 1,
 						"changed": 15,
 						"clear": 0,
-						"max": 5,
+						"max": 4,
+						"passed": true,
+						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
+					},
+					{
+						"rgbaSha256": "4fd183d9411fa42fd9fffab09ea0fb63a702cfa27a2f0c41aed7b6da59663cc6",
+						"count": 1,
+						"changed": 4,
+						"clear": 0,
+						"max": 1,
 						"passed": true,
 						"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits"
 					}
