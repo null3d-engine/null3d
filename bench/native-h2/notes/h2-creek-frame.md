@@ -1586,63 +1586,6 @@ therefore exists and does not pass section 8; A1's S24 requirement stays open an
 the owner's A0 decision. The existing A0 limits file `results/limits-galaxy-s24.json` and the two
 refused A0 S24 records are unchanged, and neither option A nor option B has started.
 
-## A1 Galaxy S20 Android 10 small-sketch proof outline
-
-This is an outline only; no S20 test is stated or run yet. Chrome on Android 10 has WebGL2 and no
-WebGPU adapter, so the S20 has no browser WebGPU reference. Section 8's phone-without-reference
-rule applies: judge the S20 picture against the Pixel 9 picture under limits derived from how the
-host-GPU emulator and Pixel 9 differ, after each of those two pictures passes its own reference.
-
-Before the S20 pre-statement can be written:
-
-- The small sketch harness needs a picture path. `CiActivity` and `ci-boot.js` currently draw
-  `tests/pages/sketches/native-ci-sketch.ts` at 320 x 180, require a WebGPU tier and log
-  `NULL3D_CI_FIRST_FRAME` and `NULL3D_CI_FRAME_OK`; they do not hold a frame, copy a picture, or
-  run the invalid-call control. Add the same capture gates and PixelCopy path at 320 x 180 for the
-  small sketch: Low preset, hold 1 second, pixel ratio 1, indirect draw path, opaque RGBA hash and
-  PNG from one buffer, a pull path under `/sdcard/Android/data/dev.null3d.nativehost.live/files/`,
-  and an invalid GPU call control. State the picture size, preset, hold time and draw path before
-  the run.
-- The later-frame control needs a moving frame. `native-ci-sketch.ts` draws a static scene, so a
-  hold of 1.0166667 seconds gives the same picture and the later-frame control cannot be refused.
-  Before the S20 pre-statement, either add a small time-dependent change to the CI sketch that
-  still draws within the CI SwiftShader minute, or agree with creek-reviewer on another visible
-  change control. A sketch variant without its smallest visible draw is also needed for that
-  control; name the draw and the pixels it changes.
-- Build the small sketch for both ABIs and stage it in the live app from the same source commit
-  with the CI sketch commands: `bun tools/native/build-sketch.ts --sketch tests/pages/sketches/native-ci-sketch.ts --shader-list tests/native/ci-shader-permutations.txt --out target/native/ci --copy-dir tests/pages/assets/models/optimized:tests/pages/assets/models/optimized --library <native library>`, then
-  `bun tools/native/stage-android-sketch.ts --source target/native/ci`, then build the live APK.
-  Record the source commit, APK and core hashes.
-
-Then the S20 proof has these five steps, as section 8 requires:
-
-1. On the host-GPU emulator (`-gpu host`) and on a Pixel 9, draw the small sketch picture at the
-   stated size, preset, hold time and draw path. Compare the emulator picture with Chrome on the
-   same computer and the Pixel 9 picture with Chrome on the Pixel 9, each on WebGPU and with the
-   same narrowed profile, under the one-machine limits. Both must pass before they are used to
-   set the S20 limits. The browser reference page for the CI sketch and its address must be
-   stated before these runs; use the sketch's hold mode at 320 x 180 and capture the canvas with
-   no recorder.
-2. Measure the 32 x 32 tile whole-picture differences between the emulator and Pixel 9 small-sketch
-   pictures. Write the S20 limits with `web/limits.mjs --first <emulator-host-gpu-ci.png> --second <pixel9-ci.png> --out bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json`:
-   each tile gets 1.5 times its own whole-share and mean, never below 1% and 1 level; the whole
-   picture gets 1.5 times its own figures, never below the one-machine limits. Keep this file
-   before the S20 run and do not change it afterward.
-3. Prove the written limits refuse the wrong pictures: black, black against black, red and blue
-   swapped, a one-pixel shift, the later frame, the sketch without its smallest visible draw, and
-   an invalid GPU call with validation errors above zero. If any passes, choose a frame where the
-   GPUs agree better or fix the sketch/control before the S20 run.
-4. Run the arm64 live APK with the staged CI sketch on a Galaxy S20 with Android 10, record which
-   GPU chip it has (Mali-G77 or Adreno 650), start `.CiActivity` in capture mode, and copy its
-   picture and log. Confirm the app starts, draws on the WebGPU tier, logs no failure markers and
-   reports the 320 x 180 frame and draw time. Compare the S20 picture with the Pixel 9 picture
-   using the written limits, not with a browser picture. A person who did not build the change
-   looks at both pictures and records their verdict.
-5. Record the commands, device and GPU, hashes, limit file, control results, picture comparison
-   and non-builder look in this note and `creek-frame/results/`; then state whether the A1 S20
-   requirement passes. If a cloud device list lacks Android 10 S20, record the device used and
-   its Android version or wait for the owner's device; do not substitute a browser reference.
-
 ## A1 Galaxy S20 Android 10 small-sketch test, stated before the run
 
 This test is stated before the emulator, Pixel 9 and Galaxy S20 runs for the small CI sketch. It was
@@ -1773,3 +1716,53 @@ node bench/native-h2/creek-frame/web/ci-live-app.mjs --device "Samsung Galaxy S2
   --run bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call.json \
   --log bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call-log.txt
 ```
+
+## A1 Galaxy S20 Android 10 small-sketch result
+
+On 2026-12-19 the app started on a Galaxy S20 with Android 10, drew the small sketch on the WebGPU
+tier, and its picture passed under the limits written before the run. The limits were committed in
+`37697fe56` at 19:08; the Galaxy S20 session ran at 19:16. Their SHA-256 did not change.
+
+Two items of the stated test are open: the look by someone who did not build the change, and the
+SwiftShader time. Until the look is recorded, the Galaxy S20 part of A1 does not yet count as passed.
+
+| Picture | Device and GPU | First frame | PNG SHA-256 | Compared with | Result |
+| --- | --- | ---: | --- | --- | --- |
+| `emulator-host-gpu-ci.png` | Emulator, API 36, Apple M3 Max | 4009 ms | `c99ea7d0cb942afabb2f30d175735c64ebf8ff707503118e48faf638d84f60a1` | Chrome on the same computer | passed: 0.000% past the threshold, mean 0.0039, max 33 |
+| `pixel9-ci.png` | Pixel 9, Android 17, Mali-G715 | 3594 ms | `263da045c61549d683d32a0d6e69790e9f66d103ab4f7c850c65aad51163c5e7` | Chrome on a Pixel 9 | passed: every pixel equal |
+| `galaxys20-ci.png` | Galaxy S20 (`SM-G981B`, Exynos 990), Android 10, API 29, Mali-G77, driver r20p0 | 3851 ms | `8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df` | the Pixel 9 picture, under `limits-galaxy-s20-ci.json` | passed: 0.000% past the threshold, mean 0.0077, max 7, no tile past its limits |
+
+The means in the table are over color channels. The judge's own mean takes the worst channel of each
+pixel: 0.011 for the Galaxy S20, where the limit is 1. 1143 of its 57,600 pixels differ from the
+Pixel 9's, 19 of them by more than one level. The emulator and the Pixel 9 differ so little (0.002%
+of pixels past the threshold, mean 0.041) that every limit is the lowest that section 8 allows.
+
+| Session | Use |
+| --- | --- |
+| `a62b06f0dddfb8a713ead90326be9e3913786c24` | Pixel 9 picture |
+| `4b9d171dca015164444cd426f2e27f9fc9f2f156` | Pixel 9 invalid GPU call |
+| `c7e12203a8640d5a47d0eb45c2f0ffd13464852e` | Galaxy S20 picture |
+| `4e03f00edec804892d90dd4bde707669c8b1de6e` | Galaxy S20 invalid GPU call |
+
+Before the Galaxy S20 run, the limits accepted the Pixel 9 and emulator pictures and refused the
+wrong ones (`ci-controls.json`):
+
+| Control | Pixels past the threshold | Mean | Tiles past their limits |
+| --- | ---: | ---: | ---: |
+| Black, and black against black | refused as blank | | |
+| Red and blue swapped | 5.931% | 9.54 | 59 |
+| Shifted by one pixel | 0.559% | 1.32 | 10 |
+| The frame one step later | 0.944% | 1.25 | 5 |
+| Without the marker dot | inside the whole-picture limits | | 1, at 32,96 with 3.906% and a mean of 5.03 |
+
+The invalid GPU call gave one validation error on the emulator, the Pixel 9 and the Galaxy S20. Each
+was detected as `GPUValidationError`, and the picture stayed the same byte for byte.
+
+**SwiftShader time.** On the shared development computer the first frame took 42.7 to 90.1 s in seven
+runs, and two of them passed the 60 s limit: the first after the emulator started, at 90.1 s, and one
+at 79.2 s. Four runs of this sketch took turns with four of the sketch from before the moving sphere
+and the dot. Their means are 54.3 s and 59.2 s, so the additions did not slow it. Load from other jobs
+moves this time by more than the margin, so it settles nothing about CI. The CI job's own run
+must show it, and that job has not run on this branch. `ci-swiftshader-times.json` has each run.
+
+The look page is `results/s20-look.html`. Its record is open.

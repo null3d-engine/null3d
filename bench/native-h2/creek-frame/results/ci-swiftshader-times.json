@@ -1,0 +1,90 @@
+{
+	"test": "first frame of the CI sketch on a SwiftShader emulator",
+	"emulator": "sdk_gphone16k_arm64, API 36, 16384-byte pages, SwiftShader",
+	"computer": "Apple M3 Max, 14 cores, shared with other jobs",
+	"limitMs": 60000,
+	"apps": {
+		"current": {
+			"apkSha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
+			"commit": "ee56af0a066c5f1f52acddb308309f918606e90b"
+		},
+		"previous": {
+			"apkSha256": "7daa4e5ca5cf9d99138069bb5323bebb52e59daee5bebc5e3af01a3df0cdaf24",
+			"commit": "ee56af0a066c5f1f52acddb308309f918606e90b with native-ci-sketch.ts from the commit before ef6a1caea"
+		}
+	},
+	"alternatingMeansMs": {
+		"current": 54298,
+		"previous": 59186
+	},
+	"currentRunsOverLimit": 2,
+	"currentRuns": 7,
+	"runs": [
+		{
+			"order": 1,
+			"sketch": "current",
+			"drawMs": 90060,
+			"from": "first run after the emulator started"
+		},
+		{
+			"order": 2,
+			"sketch": "current",
+			"drawMs": 50643
+		},
+		{
+			"order": 3,
+			"sketch": "current",
+			"drawMs": 58246,
+			"loadAverage": 11.65,
+			"from": "warm-up, not in the means"
+		},
+		{
+			"order": 4,
+			"sketch": "previous",
+			"drawMs": 64100,
+			"loadAverage": 11.72
+		},
+		{
+			"order": 5,
+			"sketch": "current",
+			"drawMs": 48393,
+			"loadAverage": 8.74
+		},
+		{
+			"order": 6,
+			"sketch": "current",
+			"drawMs": 79194,
+			"loadAverage": 6.48
+		},
+		{
+			"order": 7,
+			"sketch": "previous",
+			"drawMs": 57708,
+			"loadAverage": 12.44
+		},
+		{
+			"order": 8,
+			"sketch": "previous",
+			"drawMs": 61003,
+			"loadAverage": 10.0
+		},
+		{
+			"order": 9,
+			"sketch": "current",
+			"drawMs": 46915,
+			"loadAverage": 11.44
+		},
+		{
+			"order": 10,
+			"sketch": "current",
+			"drawMs": 42690,
+			"loadAverage": 11.11
+		},
+		{
+			"order": 11,
+			"sketch": "previous",
+			"drawMs": 53931,
+			"loadAverage": 7.81
+		}
+	]
+}
