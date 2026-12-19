@@ -1,6 +1,7 @@
 package dev.null3d.nativehost.live;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,6 +15,9 @@ import android.view.WindowManager;
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.SceneSurfaceView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
@@ -95,9 +99,25 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
                             + CAPTURE_HEIGHT
                             + (invalidCallControl ? " invalid_call=invalid-gpu-call" : "")
                             + (omitDraw != null ? " omit=" + omitDraw : ""));
+            Log.i(TAG, "NULL3D_CI_DEVICE: " + deviceFacts());
         } else {
             setContentView(sceneView, new ViewGroup.LayoutParams(WIDTH, HEIGHT));
             Log.i(TAG, "NULL3D_CI_START width=" + WIDTH + " height=" + HEIGHT);
+        }
+    }
+
+    /** The phone that runs the app, as Android itself names it. */
+    private static JSONObject deviceFacts() {
+        try {
+            return new JSONObject()
+                    .put("manufacturer", Build.MANUFACTURER)
+                    .put("model", Build.MODEL)
+                    .put("device", Build.DEVICE)
+                    .put("hardware", Build.HARDWARE)
+                    .put("release", Build.VERSION.RELEASE)
+                    .put("apiLevel", Build.VERSION.SDK_INT);
+        } catch (JSONException error) {
+            throw new IllegalStateException(error);
         }
     }
 

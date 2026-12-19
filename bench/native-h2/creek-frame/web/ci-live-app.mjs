@@ -10,8 +10,8 @@
 //     --log bench/native-h2/creek-frame/results/pixel9-ci-log.txt
 //   node bench/native-h2/creek-frame/web/ci-live-app.mjs --dry-run
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import {
 	fetchDeviceLog,
 	fetchDevices,
@@ -37,6 +37,7 @@ import {
 } from '../../runner/lib/util.mjs';
 import {
 	CI_ACTIVITY,
+	CI_ACTIVITY_CLASS,
 	CI_CAPTURE_FILE,
 	CI_HEIGHT,
 	CI_HOLD,
@@ -46,12 +47,16 @@ import {
 	checkNativeHeld,
 	ciMarkersFromLog,
 	firstFailure,
+	missingStart,
+	readApk,
 	verifyCaptureFile,
 } from './ci-shared.mjs';
 import { engineBuild, repo } from './page.mjs';
 
 const RESULTS = resolve(repo, 'bench/native-h2/creek-frame/results');
 const DEFAULT_APK = resolve(repo, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
+/** How long the app may take to log its first line before the session ends. */
+const START_SECONDS = 120;
 const PULL_PATHS = [
 	`/sdcard/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
 	`/storage/emulated/0/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
@@ -61,7 +66,7 @@ const PULL_PATHS = [
 const USAGE = `usage: node bench/native-h2/creek-frame/web/ci-live-app.mjs [options]
 
 Options:
-  --app <file|bs://url>  the live APK or an already uploaded app URL
+  --app <file>           the live APK, with its build record beside it
   --device <name>        the App Automate phone; default "Google Pixel 9"
   --os-version <v>       the phone's Android version; default 17.0
   --out <file.png>       where the pulled picture goes
@@ -117,22 +122,8 @@ const acceptedRunPath = resolve(
 );
 
 const build = engineBuild();
-let apkRecord;
-if (/^bs:\/\//.test(appSource)) {
-	apkRecord = { appUrl: appSource, source: 'uploaded' };
-} else {
-	const appPath = resolve(appSource);
-	if (!existsSync(appPath) || !statSync(appPath).isFile())
-		throw new Error(`no app file at ${appPath}`);
-	const bytes = readFileSync(appPath);
-	apkRecord = {
-		path: relative(repo, appPath),
-		fileName: basename(appPath),
-		sizeBytes: bytes.length,
-		sha256: sha256(bytes),
-		appUrl: null,
-	};
-}
+const apk = readApk(resolve(appSource));
+let apkRecord = apk.record;
 
 if (invalidCall && !existsSync(acceptedRunPath))
 	throw new Error(`--invalid-call needs the accepted picture run at ${acceptedRunPath}`);
@@ -140,9 +131,9 @@ const acceptedRun = invalidCall ? JSON.parse(readFileSync(acceptedRunPath, 'utf8
 if (invalidCall) {
 	if (!acceptedRun?.native?.pngSha256 || !acceptedRun?.native?.rgbaSha256)
 		throw new Error(`the accepted run at ${acceptedRunPath} names no picture hashes`);
-	if (apkRecord.sha256 && acceptedRun.apk?.sha256 && apkRecord.sha256 !== acceptedRun.apk.sha256)
+	if (apkRecord.sha256 !== acceptedRun.apk?.sha256)
 		throw new Error('the invalid-call APK is not the accepted picture APK');
-	if (acceptedRun.coreSha256 && acceptedRun.coreSha256 !== build.coreSha256)
+	if (acceptedRun.coreSha256 !== build.coreSha256)
 		throw new Error('the accepted picture run used a different engine core');
 }
 
@@ -220,12 +211,8 @@ log(
 	`plan: ${plan.automate_plan}, ${plan.parallel_sessions_max_allowed} parallel sessions, ${plan.parallel_sessions_running} running`,
 );
 log(`device: ${deviceName}, Android ${osVersion} (tier ${listed.device_tier ?? 'unknown'})`);
-if (apkRecord.sha256)
-	log(
-		`app: ${apkRecord.fileName} (${formatBytes(apkRecord.sizeBytes)}, sha256 ${apkRecord.sha256})`,
-	);
-else log(`app: ${appSource}`);
-log(`engine: commit ${build.commit}, core sha256 ${build.coreSha256}`);
+log(`app: ${apkRecord.fileName} (${formatBytes(apkRecord.sizeBytes)}, sha256 ${apkRecord.sha256})`);
+log(`app source: commit ${apkRecord.commit}, core sha256 ${apkRecord.coreSha256}`);
 if (reference) log(`reference: ${reference.picture} (sha256 ${reference.pngSha256})`);
 if (invalidCall) log(`accepted picture: ${acceptedRun.native.picture}`);
 const intentArguments = `--ez capture true${invalidCall ? ' --ez invalid_call true' : ''}${omit ? ` --es omit ${omit}` : ''}`;
@@ -235,32 +222,29 @@ if (dryRun) {
 	process.exit(0);
 }
 
-let appUrl = apkRecord.appUrl;
-if (!appUrl) {
-	const bytes = readFileSync(resolve(appSource));
-	const uploaded = await uploadApp(credentials, apkRecord.fileName, bytes, {
-		customId: `creek-ci-${shortHash(apkRecord.sha256)}`,
-		redact,
-	});
-	appUrl = uploaded.appUrl;
-	apkRecord = {
-		...apkRecord,
-		appUrl: uploaded.appUrl,
-		customId: uploaded.customId ?? null,
-		uploadedAt: new Date().toISOString(),
-	};
-	log(`uploaded: ${uploaded.appUrl}`);
-}
+const { appUrl, customId } = await uploadApp(credentials, apkRecord.fileName, apk.bytes, {
+	customId: `creek-ci-${shortHash(apkRecord.sha256)}`,
+	redact,
+});
+apkRecord = {
+	...apkRecord,
+	appUrl,
+	customId: customId ?? null,
+	uploadedAt: new Date().toISOString(),
+};
+log(`uploaded: ${appUrl}`);
 
 const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
 const sessionName = `${invalidCall ? 'creek ci invalid call' : 'creek ci picture'} ${deviceTag} ${buildStamp()}`;
-const names = { build: buildName, session: sessionName };
 const capabilities = {
 	platformName: 'android',
 	'appium:deviceName': deviceName,
 	'appium:platformVersion': osVersion,
 	'appium:automationName': 'UiAutomator2',
 	'appium:app': appUrl,
+	'appium:appPackage': CI_PACKAGE,
+	'appium:appActivity': CI_ACTIVITY_CLASS,
+	'appium:appWaitActivity': CI_ACTIVITY_CLASS,
 	'appium:autoLaunch': true,
 	'appium:newCommandTimeout': 300,
 	'appium:optionalIntentArguments': intentArguments,
@@ -342,8 +326,15 @@ let captureError;
 try {
 	sessionId = await client.newSession(capabilities);
 	log(`session: ${sessionId}`);
-	const deadline = Date.now() + waitSeconds * 1000;
+	const startedAt = Date.now();
+	const deadline = startedAt + waitSeconds * 1000;
 	let lastLogError;
+	let markers = {};
+	const finished = () =>
+		markers.firstFrame &&
+		markers.frameOk &&
+		markers.capture &&
+		(!invalidCall || (markers.control && markers.controlOk));
 	while (Date.now() < deadline) {
 		try {
 			const raw = await client.getLog(sessionId, 'logcat');
@@ -351,13 +342,8 @@ try {
 			if (chunk) liveText += `${chunk}\n`;
 			const failure = firstFailure(liveText);
 			if (failure) throw new Error(`the app reported a failure: ${failure}`);
-			const markers = ciMarkersFromLog(liveText);
-			const ready =
-				markers.firstFrame !== null &&
-				markers.frameOk !== null &&
-				markers.capture !== undefined &&
-				(!invalidCall || (markers.control !== undefined && markers.controlOk));
-			if (ready) break;
+			markers = ciMarkersFromLog(liveText);
+			if (finished()) break;
 		} catch (error) {
 			if (isGone(error) || /the app reported a failure/.test(error.message)) throw error;
 			if (error.message !== lastLogError) {
@@ -365,51 +351,48 @@ try {
 				log(`the live log: ${redact(error.message)}`);
 			}
 		}
+		const unstarted = missingStart(liveText);
+		if (unstarted && Date.now() - startedAt > START_SECONDS * 1000)
+			throw new Error(`no start of the sketch within ${START_SECONDS} s: ${unstarted}`);
 		await sleep(2_000);
 	}
-	const markers = ciMarkersFromLog(liveText);
-	const ready =
-		markers.firstFrame !== null &&
-		markers.frameOk !== null &&
-		markers.capture !== undefined &&
-		(!invalidCall || (markers.control !== undefined && markers.controlOk));
-	if (!ready) {
-		const failure = firstFailure(liveText);
-		throw new Error(
-			failure
-				? `the app reported a failure: ${failure}`
-				: `the capture did not finish within ${waitSeconds} s`,
-		);
-	}
+	if (!finished()) throw new Error(`the capture did not finish within ${waitSeconds} s`);
 	const { firstFrame, frameOk, held, capture, control, controlOk } = markers;
-	if (!capture) throw new Error('no NULL3D_CI_CAPTURE_PICTURE marker found');
-	if (!firstFrame || firstFrame.width !== CI_WIDTH || firstFrame.height !== CI_HEIGHT)
+	if (firstFrame.width !== CI_WIDTH || firstFrame.height !== CI_HEIGHT)
 		throw new Error(
-			`the first frame line names no ${CI_WIDTH}x${CI_HEIGHT} canvas: ${firstFrame?.line ?? 'missing'}`,
+			`the first frame line names no ${CI_WIDTH}x${CI_HEIGHT} canvas: ${firstFrame.line}`,
 		);
 	if (firstFrame.tier !== 'webgpu' && firstFrame.tier !== 'webgpu-compat')
 		throw new Error(`the sketch drew on ${firstFrame.tier}, expected WebGPU`);
-	if (!frameOk || !Number.isFinite(frameOk.ms))
-		throw new Error(`the frame line names no draw time: ${frameOk?.line ?? 'missing'}`);
+	if (!Number.isFinite(frameOk.ms))
+		throw new Error(`the frame line names no draw time: ${frameOk.line}`);
 	await sleep(1_000);
 	const pulled = await pullPicture(sessionId);
 	mkdirSync(resolve(outPath, '..'), { recursive: true });
 	writeFileSync(outPath, pulled.bytes);
 	const picture = verifyCaptureFile(outPath, capture);
 	const checkedHeld = checkNativeHeld(held);
+	if (String(markers.device?.release).split('.')[0] !== osVersion.split('.')[0])
+		throw new Error(
+			`the phone reports Android ${markers.device?.release}, and the test names ${osVersion}`,
+		);
+	if (!markers.gpu) throw new Error('the app named no GPU');
 	const deviceRecord = {
 		key: deviceTag,
 		device: deviceName,
 		os: `Android ${osVersion}`,
 		tier: listed.device_tier ?? null,
+		reported: markers.device,
+		gpu: markers.gpu,
 	};
 	if (!invalidCall) {
 		const record = {
 			generatedAt: new Date().toISOString(),
 			kind: 'ci-app-capture',
 			build: buildName,
-			commit: build.commit,
-			coreSha256: build.coreSha256,
+			commit: apkRecord.commit,
+			coreSha256: apkRecord.coreSha256,
+			tool: { commit: build.commit },
 			apk: apkRecord,
 			device: deviceRecord,
 			sessionId,
@@ -485,8 +468,9 @@ try {
 		const record = {
 			generatedAt: new Date().toISOString(),
 			kind: 'ci-app-invalid-call',
-			commit: build.commit,
-			coreSha256: build.coreSha256,
+			commit: apkRecord.commit,
+			coreSha256: apkRecord.coreSha256,
+			tool: { commit: build.commit },
 			apk: apkRecord,
 			device: deviceRecord,
 			sessionId,
@@ -539,6 +523,10 @@ if (sessionId) {
 	}
 }
 if (liveText) writeText(logPath, redact(liveText));
+if (!captureError) {
+	const failure = firstFailure(liveText);
+	if (failure) captureError = new Error(`the device log reports a failure: ${failure}`);
+}
 if (details?.hashed_id && outcome) {
 	await markSession(
 		credentials,

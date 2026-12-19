@@ -1,9 +1,10 @@
 // Shared facts and gates for the small CI sketch reference and Android capture tools.
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, relative } from 'node:path';
 import { parseMarkerFromLog } from '../../runner/lib/marker.mjs';
-import { loadPng } from './page.mjs';
+import { engineBuild, loadPng, repo } from './page.mjs';
 
 export const CI_WIDTH = 320;
 export const CI_HEIGHT = 180;
@@ -11,8 +12,41 @@ export const CI_HOLD = 1;
 export const CI_PRESET = 'low';
 export const CI_PAGE = '/bench/native-h2/creek-frame/web/ci-reference.html';
 export const CI_PACKAGE = 'dev.null3d.nativehost.live';
+export const CI_ACTIVITY_CLASS = `${CI_PACKAGE}.CiActivity`;
 export const CI_ACTIVITY = `${CI_PACKAGE}/.CiActivity`;
 export const CI_CAPTURE_FILE = 'ci-live.png';
+
+/**
+ * Reads an app file with the build record beside it, `<file>.json`, which names the commit and the
+ * hashes of its parts. It refuses a file that another build wrote, a build from changed sources and
+ * an engine core other than this checkout's, so that a run record never names a wrong source.
+ */
+export function readApk(path) {
+	if (!existsSync(path)) throw new Error(`no app file at ${path}`);
+	const recordPath = `${path}.json`;
+	if (!existsSync(recordPath)) throw new Error(`no build record at ${recordPath}`);
+	const bytes = readFileSync(path);
+	const sha256 = createHash('sha256').update(bytes).digest('hex');
+	const build = JSON.parse(readFileSync(recordPath, 'utf8'));
+	if (build.sha256 !== sha256)
+		throw new Error(`the build record names the app file ${build.sha256}, not ${sha256}`);
+	if (build.dirty !== false || !/^[0-9a-f]{40}$/.test(build.commit ?? ''))
+		throw new Error('the app file was not built from a clean checkout of one commit');
+	const { coreSha256 } = engineBuild();
+	if (build.coreSha256 !== coreSha256)
+		throw new Error(
+			`the app's engine core ${build.coreSha256} is not this checkout's ${coreSha256}`,
+		);
+	return {
+		bytes,
+		record: {
+			path: relative(repo, path),
+			fileName: basename(path),
+			sizeBytes: bytes.length,
+			...build,
+		},
+	};
+}
 
 /** The narrowed adapter profile of `web/page.mjs`, as the phone references use it. */
 export const NARROW_FEATURES = [
@@ -192,7 +226,11 @@ export const CI_FAILURE_MARKERS = [
 	'asks for the permutation word',
 	'needs a shader file that did not load',
 	'did not load its script',
+	'the GPU rejected a command',
+	'the GPU ran out of memory',
+	"the GPU's driver could not build a pipeline",
 	'FATAL EXCEPTION',
+	'Fatal signal',
 ];
 
 /** The first failure marker line in a log, or undefined when none appears. */
@@ -201,6 +239,17 @@ export function firstFailure(text) {
 		.split('\n')
 		.find((line) => CI_FAILURE_MARKERS.some((marker) => line.includes(marker)))
 		?.trim();
+}
+
+/**
+ * Why a log shows no start of the CI sketch, or undefined when it shows one. The app opens another
+ * activity when a launcher names none, so a Creek line means that the wrong one started.
+ */
+export function missingStart(text) {
+	if (/\bNULL3D_CI_/.test(text)) return undefined;
+	if (/\bNULL3D_CREEK_/.test(text))
+		return `the app started its Creek activity, not ${CI_ACTIVITY_CLASS}`;
+	return `${CI_ACTIVITY_CLASS} logged no line`;
 }
 
 /** Reads the markers of a CI sketch run from a device log. */
@@ -234,6 +283,8 @@ export function ciMarkersFromLog(text) {
 					ms: Number(/NULL3D_CI_FRAME_OK\b.*\bms=(\d+)/.exec(frameLine)?.[1] ?? NaN),
 				}
 			: null,
+		device: parseMarkerFromLog(text, 'NULL3D_CI_DEVICE'),
+		gpu: parseMarkerFromLog(text, 'NULL3D_CI_GPU'),
 		held: parseMarkerFromLog(text, 'NULL3D_CI_HOLD'),
 		capture: parseMarkerFromLog(text, 'NULL3D_CI_CAPTURE_PICTURE'),
 		control: parseMarkerFromLog(text, 'NULL3D_CI_CONTROL'),
