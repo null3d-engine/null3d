@@ -60,7 +60,11 @@
 					};
 			})();
 		</script>
-		<script src="/bench/native-h2/creek-frame/web/profile.js"></script>
+		<!-- A page that should narrow the adapter and cannot must not draw, because its picture would be another one. -->
+		<script
+			src="/bench/native-h2/creek-frame/web/profile.js"
+			onerror="if (globalThis.__adapterProfile) globalThis.__null3dHold = { error: 'Failed to fetch profile.js' }"
+		></script>
 	</head>
 	<body>
 		<header class="bar"><button type="button" class="menu" aria-expanded="false"></button></header>
@@ -115,7 +119,7 @@
 		<script>
 			(() => {
 				const params = new URLSearchParams(location.search);
-				if (params.has('preflight')) return;
+				if (params.has('preflight') || globalThis.__null3dHold) return;
 				import('/examples/index.ts').catch((error) => {
 					// The page's reader learns here that no frame will come, unless the engine said so first.
 					globalThis.__null3dHold ??= { error: String(error?.message ?? error) };
