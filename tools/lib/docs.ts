@@ -196,6 +196,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'guides/assets-pipeline', group: 'Building and shipping' },
 	{ id: 'guides/shader-builds', group: 'Building and shipping' },
 	{ id: 'guides/deploying', group: 'Building and shipping' },
+	{ id: 'guides/existing-websites', group: 'Building and shipping' },
 	{ id: 'guides/offline-play', group: 'Building and shipping' },
 	{ id: 'guides/electron', group: 'Building and shipping' },
 	{ id: 'guides/add-ons', group: 'Add-ons' },

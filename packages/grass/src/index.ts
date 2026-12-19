@@ -3,7 +3,7 @@
 // same rows as an instance batch. The blades bend in the wind add-on's field. Built on the engine's
 // public API only. The integer hash that places the tufts has an entry of its own,
 // `@null3d/grass/hash`, which imports nothing.
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { VERSION } from './version';
 
 checkAddonVersion('@null3d/grass', VERSION);

@@ -287,11 +287,16 @@ function typeOfArray(spec: ArraySpec, values: Values): number | string {
 	return `got ${name} in ${withArticle(className(array))}; ${name} take ${takenArrays(spec)}, or a plain array of numbers.`;
 }
 
+/** An array that mesh arrays give for `name`, with null counted as absent as undefined is. */
+function givenArray(arrays: MeshArrays, name: ArrayName): VertexValues | null | undefined {
+	return arrays[name];
+}
+
 /** The vertex type of each array that a mesh's arrays give, by its place in `ARRAYS`. */
 function arrayTypes(arrays: MeshArrays): (number | string | undefined)[] {
 	return ARRAYS.map((spec) => {
-		const given = arrays[spec.name];
-		return given === undefined ? undefined : typeOfArray(spec, valuesOf(given));
+		const given = givenArray(arrays, spec.name);
+		return given == null ? undefined : typeOfArray(spec, valuesOf(given));
 	});
 }
 
@@ -380,8 +385,8 @@ export function arraysProblem(arrays: MeshArrays): string | undefined {
 	const vertices = positions.length / 3;
 	const types = arrayTypes(arrays);
 	for (const [k, spec] of ARRAYS.entries()) {
-		const given = arrays[spec.name];
-		if (given === undefined) continue;
+		const given = givenArray(arrays, spec.name);
+		if (given == null) continue;
 		const type = types[k];
 		if (typeof type === 'string') return type;
 		const { array } = valuesOf(given);
@@ -445,9 +450,9 @@ export function meshFromArrays(
 	let typeFields = 0;
 	let words = 0;
 	for (const [k, spec] of ARRAYS.entries()) {
-		const given = arrays[spec.name];
+		const given = givenArray(arrays, spec.name);
 		const type = types[k];
-		if (given === undefined || type === undefined) continue;
+		if (given == null || type === undefined) continue;
 		layout |= spec.bit;
 		typeFields |= typeField(spec.location, type) ?? 0;
 		words += wordBytes(type, valuesOf(given).array.length) / 4;
@@ -548,8 +553,8 @@ function arraysFailure(core: CoreMemory, arrays: MeshArrays, call: string): Engi
 	}
 	// A value that is not a finite number: its array's code follows the problem's.
 	const spec = ARRAYS.find(({ code }) => code === problem - ARRAYS_PROBLEM_NOT_FINITE);
-	const given = spec && arrays[spec.name];
-	if (spec && given)
+	const given = spec && givenArray(arrays, spec.name);
+	if (spec && given != null)
 		return new EngineError(
 			'E1206',
 			`${call}() got ${valuesOf(given).array[at]} at ${spec.name}[${at}].`,

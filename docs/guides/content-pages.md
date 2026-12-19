@@ -10,6 +10,8 @@ On a product page or a marketing page, the visitor came for the page. The 3D sce
 
 A game or a full-screen app is different, because there the scene is the product. It keeps the [progress loader](loading-screens.md#the-progress-loader), and each section says where its advice changes for such pages.
 
+For a site that has its own build, such as Gatsby, Next.js or webpack, read [Add null3D to an existing website](existing-websites.md). It covers the engine folder, loading it and passing page state.
+
 ## Build the fallback pages first
 
 A content page has two fallbacks, and both keep the page's text:
