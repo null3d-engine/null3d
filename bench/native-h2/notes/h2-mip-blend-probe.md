@@ -519,3 +519,68 @@ study, and no frame passes by it.
   reference.
 - It accepts what a player sees on the phone today. The plain floor shows that as a line across the
   ground.
+
+## The engine's repair: its cost, stated before its runs
+
+The engine gets the repair itself. Its start check finds the fault, and the engine then edits each
+shader text before the GPU compiles it. This is not the rewrite that the runs above measured. The edit
+covers more reads, and each of its functions chooses at run time between one read and two. So the +3.2%
+above does not stand for it, and the cost is measured again.
+
+**The app.** The live Creek app, built from a pushed commit that holds the repair, this rule and the
+tool. The app holds the record of its scene, so the build refuses an old scene. The note of the result
+names the commit and the app file's SHA-256.
+
+**The two sets.** On the Galaxy S24 the start check turns the repair on, so the engine's own pipelines
+read two levels. `web/blend-cost.mjs --form repair` makes a second, plain pipeline for each of them at
+the same layouts. Its shader is the text that the engine had before the edit, which the tool catches in
+the app. All edited pipelines change sets, those that draw the sky's light maps included, and each
+window logs their number.
+
+**The windows.** 15 windows of 8 s in one start of the app, with half a second between them. The first
+and the last are plain: plain, repaired, plain, and so on. The other conditions and the figure, the mean
+GPU time of a frame, are those of the runs above.
+
+| Item | Value |
+| --- | --- |
+| Order | Low first, all its sessions. Then High |
+| Control | One session for each preset, run first: both sets are plain. The right answer is 1 |
+| Amount | Three counted sessions for each preset |
+| Session's result | The median of its seven ratios, each a repaired window over the mean of the two plain windows around it |
+| Preset's result | The median of its three sessions, with all three beside it |
+| Noise | The largest distance from 1 among the medians of the plain ratios and the control, of that preset |
+| Undecided | Noise above 2.5%. The preset then runs once more, all four sessions, and both rounds are reported. If the second round is also above 2.5%, the preset has no result |
+| Slower | All three sessions are above 1 by more than the noise. This is a word for the report and not a condition of the limit |
+
+**The limit.** It is the same at Low and at High. A preset's result above +5% stops the work, and the
+owner decides. A preset without a result goes to the owner too. The report also names each single
+session above +5%.
+
+**Refusals.** A session is refused, reported and run again only for one of these reasons:
+
+1. The log holds a GPU error, a crash or a failed start, or it lacks the error that the tool makes on purpose.
+2. A window is missing, or the log ends before the app does.
+3. The start check did not answer `short`, or the tool did not catch the text of an edited shader.
+4. The canvas, the GPU path, the preset, the start options or the camera are not those of the conditions.
+5. A window swaps no pipeline, has no GPU time, skips a draw, or its draw calls differ from the plain windows'.
+
+A cost, a ratio, a noise or a temperature is never a reason.
+
+**The long run.** It shows what a warm phone does. Live Creek runs at High with a moving camera for ten
+minutes, three times in one session on one phone: plain with `?level-blend=even`, repaired, and plain
+again. The app rests for two minutes before each. The figure is the number of frames presented in the
+last five minutes, and the report gives every minute. The repaired run is compared with the mean of the
+two plain runs. Over 5% fewer frames stops the work, and the owner decides. If the two plain runs differ
+by more than 5% of their mean, the run decides nothing and goes to the owner. `web/blend-long-run.mjs`
+measures each minute by itself. It refuses a run for an error in the log, a missing minute, a skipped
+draw, or the wrong preset or repair, and for nothing else.
+
+**The start check.** Each phone starts the app ten times, with `web/start-check.mjs`. Each start logs
+the time of the check and the two values that it read. The figure is the median time, with the longest
+beside it. The target is 5 ms. It is no time-out: a slow answer still counts, so the answer cannot
+change from one start to the next. A median above 5 ms on any phone is reported to the lead before the
+final commit, with what the time consists of. The check then gets faster, or the lead accepts the time.
+Ten equal answers are needed on each phone. One that differs is a fault of the check, and stops the
+work.
+
+No part of this rule changes after a result.

@@ -423,10 +423,15 @@ export default defineSketch(async (ctx) => {
 	scene.setActiveCamera(camera);
 	const probe = (
 		globalThis as {
-			__null3dCreekProbe?: { enabled?: boolean; cameraPosition?: () => number[] };
+			__null3dCreekProbe?: {
+				enabled?: boolean;
+				cameraPosition?: () => number[];
+				setPreset?: (preset: 'low' | 'high') => Promise<void>;
+			};
 		}
 	).__null3dCreekProbe;
 	if (probe?.enabled === true) {
+		probe.setPreset = (preset) => quality.setPreset(preset);
 		const probeEye = [0, 0, 0];
 		probe.cameraPosition = () => {
 			camera.getPosition(probeEye);

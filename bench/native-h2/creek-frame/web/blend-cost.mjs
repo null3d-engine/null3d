@@ -10,36 +10,37 @@
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --pack <live.apk> --app <out.apk>
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --upload
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --app-url <bs://...>
-//       --device <name> --os-version <v> --form <name> --out <file.json> [--logs <folder>]
+//       --device <name> --os-version <v> --form <name> [--preset low|high] --out <file.json>
+//       [--logs <folder>]
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --serial <adb serial>
-//       --form <name> --out <file.json> [--logs <folder>]
-//   node bench/native-h2/creek-frame/web/blend-cost.mjs --read <phone log> --form <name> --out <file.json>
+//       --form <name> [--preset low|high] --out <file.json> [--logs <folder>]
+//   node bench/native-h2/creek-frame/web/blend-cost.mjs --read <phone log> --form <name>
+//       [--preset low|high] --out <file.json>
+//
+// The form "repair" measures the engine's own repair of the blend. The engine's shaders then read two
+// levels, and the second set holds each text from before the engine's edit. "repair-control" gives both
+// sets that text. The other forms switch the engine's repair off.
 //
 // The last digit of the seconds that a start asks for names the form. The output file grows with each
 // session. --read takes the windows from a log that a session left.
 
-import { execFileSync } from 'node:child_process';
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { HUB_URL, uploadApp } from '../../runner/lib/api.mjs';
-import { appiumClient } from '../../runner/lib/appium.mjs';
-import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { logText, parseMarkerFromLog } from '../../runner/lib/marker.mjs';
-import { sha256, sleep, writeJson } from '../../runner/lib/util.mjs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+import { parseMarkerFromLog } from '../../runner/lib/marker.mjs';
+import { sha256, writeJson } from '../../runner/lib/util.mjs';
 import { RAMP, REWRITE } from './blended-reads.mjs';
+import {
+	linesOf,
+	median,
+	ON_DEVICE,
+	packApp,
+	runApp,
+	uploadLiveApp,
+	WATCH_EDITS,
+	withPhone,
+} from './live-app.mjs';
 import { option } from './page.mjs';
 
-const BOOT = 'assets/boot.js';
-const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
 const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
 const WINDOW = 'NULL3D_BLEND_WINDOW ';
 /** The line before the one GPU error that the app makes on purpose. */
@@ -51,7 +52,6 @@ const HUD = "if (name === 'hud') {\n";
 /** The size of the canvas that the app draws to when it got the settings of a measurement. */
 const CANVAS = { width: 960, height: 540 };
 const STARTED = /NULL3D_CREEK_INFO .*?"canvas":\{"width":(\d+),"height":(\d+)/;
-const FAILED = /CREEK_FAIL|BOOT_FAIL|STEADY_FAIL|FATAL EXCEPTION|Fatal signal/;
 /** The time that one start of the app may take. */
 const RUN_LIMIT_MS = 240_000;
 const WINDOWS = 15;
@@ -69,7 +69,13 @@ const FORMS = [
 	{ name: 'both', way: 'both', ramp: RAMP },
 	{ name: 'skip', way: 'skip', ramp: RAMP },
 	{ name: 'mixed', way: 'mixed', ramp: RAMP },
+	{ name: 'repair', engine: true },
+	{ name: 'repair-control', engine: true, plain: true },
 ];
+
+/** The start options of the app: the held camera at its own size, and the engine's repair on or off. */
+const OPTIONS = 'render-scale=1&still-route';
+const optionsOf = (form) => (form.engine ? OPTIONS : `${OPTIONS}&level-blend=even`);
 
 /**
  * The part of the boot script that makes the second set of pipelines and switches to it. A module does
@@ -91,6 +97,8 @@ const PRELUDE = `(() => {
 	const totals = { form: form.name, shaders: 0, reads: 0, pipelines: 0 };
 	globalThis.__blendTotals = totals;
 	const modules = new Map();
+	const edits = (${WATCH_EDITS})(() => globalThis.__null3dHost.now());
+	totals.edits = edits.found;
 	// The second pipeline of each first one, and what each of the engine's numbered slots holds.
 	const seconds = new Map();
 	const building = [];
@@ -121,7 +129,10 @@ const PRELUDE = `(() => {
 		const module = modules.get(descriptor.fragment?.module);
 		if (!module) return pipeline;
 		const fragment = { ...descriptor.fragment, module };
-		const built = device.createRenderPipelineAsync({ ...descriptor, fragment });
+		// A vertex shader can read a height map, so the engine's own forms change it too.
+		const first = descriptor.vertex;
+		const vertex = { ...first, module: (form.engine && modules.get(first.module)) || first.module };
+		const built = device.createRenderPipelineAsync({ ...descriptor, vertex, fragment });
 		building.push(built.then((second) => seconds.set(pipeline, second)));
 		totals.pipelines++;
 		return pipeline;
@@ -137,6 +148,15 @@ const PRELUDE = `(() => {
 			createRenderPipelineAsync: (descriptor) => createRenderPipelineAsync.call(device, descriptor),
 		};
 		device.createShaderModule = (descriptor) => {
+			const plain = edits.plainOf(descriptor.code);
+			if (form.engine) {
+				if (plain === undefined) return createShaderModule.call(device, descriptor);
+				const before = { ...descriptor, code: plain };
+				const own = createShaderModule.call(device, form.plain ? before : descriptor);
+				modules.set(own, createShaderModule.call(device, before));
+				totals.shaders++;
+				return own;
+			}
 			const module = createShaderModule.call(device, descriptor);
 			// The control gets a second copy of the same shader, so it switches pipelines as a form does.
 			const changed = blendedReads(descriptor.code, anisotropyOf, form.way ? form : control);
@@ -152,7 +172,6 @@ const PRELUDE = `(() => {
 			addSecond(plainDevice, descriptor, createRenderPipeline.call(device, descriptor));
 		device.createRenderPipelineAsync = async (descriptor) =>
 			addSecond(plainDevice, descriptor, await createRenderPipelineAsync.call(device, descriptor));
-		return device;
 	};
 	const replay = globalThis.__null3dHost.gpuReplay;
 	const createReplay = replay.create;
@@ -184,7 +203,8 @@ const PRELUDE = `(() => {
 		let result;
 		for (let n = 0; n < ${WINDOWS}; n++) {
 			const second = n % 2 === 1;
-			useSet(second);
+			// The windows of the form are the odd ones. The engine's repair is the first set of its form.
+			useSet(form.engine ? !second : second);
 			await new Promise((resolve) => hooks.setTimeout(resolve, ${SWITCH_SECONDS * 1000}));
 			outside = 0;
 			result = await engine.measure(${WINDOW_SECONDS}, { slowMs: 50 });
@@ -208,164 +228,40 @@ const PRELUDE = `(() => {
 		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
 		return result;
 	};
-	const requestAdapter = navigator.gpu.requestAdapter;
-	navigator.gpu.requestAdapter = async (...options) => {
-		const adapter = await requestAdapter.apply(navigator.gpu, options);
-		const requestDevice = adapter?.requestDevice;
-		if (requestDevice)
-			adapter.requestDevice = async (...needs) => wrapDevice(await requestDevice.apply(adapter, needs));
-		return adapter;
-	};
+	(${ON_DEVICE})(wrapDevice);
 })();
 `;
 
-/** Writes a copy of the live app whose boot script can rewrite its shaders. */
-function pack(from, to) {
-	const sdk = process.env.ANDROID_HOME ?? resolve(homedir(), 'Library/Android/sdk');
-	const tools = resolve(sdk, 'build-tools/36.0.0');
-	const work = mkdtempSync(join(tmpdir(), 'blend-cost-'));
-	try {
-		const draft = join(work, 'draft.apk');
-		copyFileSync(from, draft);
-		const boot = execFileSync('unzip', ['-p', from, BOOT], { encoding: 'utf8' });
-		if ([MEASURE, HUD].some((text) => boot.split(text).length !== 2))
-			throw new Error('the boot script is not the one that this tool changes');
-		mkdirSync(join(work, 'assets'));
-		writeFileSync(
-			join(work, BOOT),
-			PRELUDE +
-				boot
-					.replace(MEASURE, 'const result = await globalThis.__blendWindows(engine, hooks, log);')
-					// The page sends its controls several times a second, which would fill the log.
-					.replace(HUD, `${HUD}return;\n`),
-		);
-		execFileSync('zip', ['-q', '-0', draft, BOOT], { cwd: work });
-		execFileSync(resolve(tools, 'zipalign'), ['-f', '-P', '16', '4', draft, to]);
-		const key = [
-			'--ks',
-			resolve(homedir(), '.android/debug.keystore'),
-			'--ks-pass',
-			'pass:android',
-		];
-		execFileSync(resolve(tools, 'apksigner'), ['sign', ...key, to]);
-	} finally {
-		rmSync(work, { recursive: true, force: true });
-	}
-	console.log(`wrote ${to}, sha256 ${sha256(readFileSync(to))}`);
-}
-
-/** Starts and reads the app through adb. */
-function adbDriver(serial, app) {
-	const adb = (...args) =>
-		execFileSync('adb', ['-s', serial, ...args], {
-			encoding: 'utf8',
-			maxBuffer: 64 << 20,
-			timeout: 120_000,
-		});
-	return {
-		name: serial,
-		async open() {
-			adb('install', '-r', app);
-		},
-		async start(seconds) {
-			adb('logcat', '-c');
-			const extras = [
-				'--ez',
-				'steady_probe',
-				'true',
-				'--ei',
-				'steady_seconds',
-				`${seconds}`,
-				'--es',
-				'preset',
-				'low',
-			];
-			adb('shell', 'am', 'start', '-S', '-n', ACTIVITY, ...extras);
-		},
-		read: async () => ({ whole: adb('logcat', '-d') }),
-		async close() {
-			adb('shell', 'am', 'force-stop', ACTIVITY.split('/')[0]);
-		},
-	};
-}
-
-/** Starts and reads the app in one App Automate session. */
-function cloudDriver(device, osVersion, appUrl) {
-	const credentials = readCredentials();
-	const redact = makeRedactor(credentials);
-	const client = appiumClient(HUB_URL, authHeaders(credentials), { redact });
-	const driver = {
-		async open() {
-			driver.name = await client.newSession({
-				platformName: 'android',
-				'appium:deviceName': device,
-				'appium:platformVersion': osVersion,
-				'appium:automationName': 'UiAutomator2',
-				'appium:app': appUrl,
-				'appium:autoLaunch': false,
-				'appium:newCommandTimeout': 300,
-				'bstack:options': {
-					userName: credentials.user,
-					accessKey: credentials.key,
-					projectName: 'frame trial',
-					buildName: 'blend cost',
-					sessionName: `blend cost ${device}`,
-					deviceLogs: true,
-					video: false,
-					idleTimeout: 300,
-				},
-			});
-		},
-		async start(seconds) {
-			await client.getLog(driver.name, 'logcat');
-			const extras = [
-				['z', 'steady_probe', 'true'],
-				['i', 'steady_seconds', `${seconds}`],
-				['s', 'preset', 'low'],
-			];
-			await client.execute(driver.name, 'mobile: startActivity', [
-				{ component: ACTIVITY, stop: true, wait: true, extras },
-			]);
-		},
-		read: async () => ({ more: logText(await client.getLog(driver.name, 'logcat')) }),
-		async close() {
-			if (driver.name) await client.deleteSession(driver.name);
-		},
-	};
-	return driver;
-}
+/** What the boot script runs in place of its own measurement. */
+const CHANGES = [
+	[MEASURE, 'const result = await globalThis.__blendWindows(engine, hooks, log);'],
+	// The page sends its controls several times a second, which would fill the log.
+	[HUD, `${HUD}return;\n`],
+];
 
 const sizeOf = ({ width, height }) => `${width}x${height}`;
 
 /** Starts the app once and gives its log when the windows have ended. */
-async function runOnce(driver, form, logFile) {
-	await driver.start(PROBE_SECONDS + FORMS.indexOf(form));
-	const deadline = Date.now() + RUN_LIMIT_MS;
-	let text = '';
-	const stopReason = () => {
-		if (FAILED.test(text)) return 'the app reported a failure';
-		const [, width, height] = text.match(STARTED) ?? [];
-		if (width && sizeOf({ width, height }) !== sizeOf(CANVAS))
-			return `the app drew at ${width}x${height}, so it did not get the settings of the measurement`;
-		if (Date.now() > deadline) return 'the app did not finish';
-	};
-	while (!text.includes(DONE)) {
-		const reason = stopReason();
-		if (reason) throw new Error(reason);
-		await sleep(2000);
-		const { whole, more } = await driver.read();
-		text = whole ?? `${text}${more}\n`;
-		if (logFile) writeFileSync(logFile, text);
-	}
-	return text;
-}
-
-/** The objects that the log's lines of one kind hold. */
-const linesOf = (text, marker) =>
-	text
-		.split('\n')
-		.filter((line) => line.includes(marker))
-		.map((line) => JSON.parse(line.slice(line.indexOf(marker) + marker.length)));
+const runOnce = (phone, form, preset, logFile) =>
+	runApp(
+		phone,
+		[
+			['z', 'steady_probe', 'true'],
+			['i', 'steady_seconds', `${PROBE_SECONDS + FORMS.indexOf(form)}`],
+			['s', 'preset', preset],
+			['s', 'url_options', optionsOf(form)],
+		],
+		{
+			done: DONE,
+			limitMs: RUN_LIMIT_MS,
+			logFile,
+			refuse: (text) => {
+				const [, width, height] = text.match(STARTED) ?? [];
+				if (width && sizeOf({ width, height }) !== sizeOf(CANVAS))
+					return `the app drew at ${width}x${height}, so it did not get the settings of the measurement`;
+			},
+		},
+	);
 
 /** Each value over the mean of its two neighbours, for the places that `from` and `step` give. */
 function overNeighbours(values, from, step, reach) {
@@ -376,7 +272,7 @@ function overNeighbours(values, from, step, reach) {
 }
 
 /** What the windows of one log say about a form. */
-function readWindows(text, form) {
+function readWindows(text, form, preset) {
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
 	const [drawn] = linesOf(text, 'NULL3D_BLEND_SHADERS ');
 	const windows = linesOf(text, WINDOW);
@@ -387,8 +283,12 @@ function readWindows(text, form) {
 	};
 	expect('the canvas', `${result.view.canvasWidth}x${result.view.canvasHeight}`, sizeOf(CANVAS));
 	expect('the GPU path', result.capabilities.tier, 'webgpu');
-	expect('the preset', result.mode.preset, 'low');
-	expect('the start options', result.urlOptions, 'render-scale=1&still-route');
+	expect('the preset', result.mode.preset, preset);
+	// The start check's own answer, which no start option changes.
+	expect('the measured level blend', result.capabilities.levelBlend, 'short');
+	expect('edited shaders without their first text', drawn?.edits.unpaired, 0);
+	expect('the engine edits shaders', drawn?.edits.changed > 0, form.engine === true);
+	expect('the start options', result.urlOptions, optionsOf(form));
 	expect('the camera movement', result.camera.delta, 0);
 	expect('the page hidden', result.view.hidden, false);
 	expect('the form', drawn?.form, form.name);
@@ -415,16 +315,11 @@ function readWindows(text, form) {
 	return { drawn, windows, userAgent: result.userAgent };
 }
 
-const median = (values) => {
-	const sorted = values.toSorted((a, b) => a - b);
-	const half = sorted.length >> 1;
-	return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
-};
 const listed = (ratios) => ratios.map((ratio) => ratio.toFixed(3)).join(' ');
 
 /** Adds one log's windows to the output file and prints every pass, so that nothing is picked. */
-function record(text, form, session, out, appSha256) {
-	const { drawn, windows, userAgent } = readWindows(text, form);
+function record(text, form, preset, session, out, appSha256) {
+	const { drawn, windows, userAgent } = readWindows(text, form, preset);
 	const gpu = windows.map((window) => window.gpu.mean);
 	const pairs = overNeighbours(gpu, 1, 2, 1);
 	const plain = overNeighbours(gpu, 2, 2, 2);
@@ -438,7 +333,17 @@ function record(text, form, session, out, appSha256) {
 		console.log(`  ${name.padEnd(24)} ${median(each).toFixed(3)} ms, ${ratio.toFixed(3)}`);
 	}
 	const { sessions } = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : { sessions: [] };
-	sessions.push({ session, form: form.name, appSha256, userAgent, drawn, pairs, plain, windows });
+	sessions.push({
+		session,
+		form: form.name,
+		preset,
+		appSha256,
+		userAgent,
+		drawn,
+		pairs,
+		plain,
+		windows,
+	});
 	writeJson(out, { sessions });
 }
 
@@ -448,42 +353,20 @@ const formNamed = () => {
 	if (!form) throw new Error(`--form is one of ${FORMS.map(({ name }) => name).join(', ')}`);
 	return form;
 };
-if (option('--pack')) pack(resolve(option('--pack')), app);
-else if (process.argv.includes('--upload')) {
-	const credentials = readCredentials();
-	const { appUrl } = await uploadApp(credentials, 'blend-cost.apk', readFileSync(app), {
-		redact: makeRedactor(credentials),
-	});
-	console.log(appUrl);
-} else if (option('--read')) {
+const preset = option('--preset', 'low');
+const out = () => resolve(option('--out'));
+if (option('--pack')) packApp(resolve(option('--pack')), app, PRELUDE, CHANGES);
+else if (process.argv.includes('--upload')) await uploadLiveApp(app, 'blend-cost.apk');
+else if (option('--read')) {
 	const from = resolve(option('--read'));
-	record(readFileSync(from, 'utf8'), formNamed(), basename(from), resolve(option('--out')), null);
+	record(readFileSync(from, 'utf8'), formNamed(), preset, basename(from), out(), null);
 } else {
 	const form = formNamed();
 	const logs = option('--logs');
 	if (logs) mkdirSync(resolve(logs), { recursive: true });
-	const serial = option('--serial');
-	const driver = serial
-		? adbDriver(serial, app)
-		: cloudDriver(option('--device'), option('--os-version'), option('--app-url'));
-	// A caller's time limit must not leave the phone taken.
-	process.once('SIGTERM', async () => {
-		await driver.close().catch(() => {});
-		process.exit(143);
+	await withPhone(app, 'blend cost', async (phone) => {
+		const logFile = logs && resolve(logs, `${phone.name}-pairs-${form.name}-${preset}.log`);
+		const text = await runOnce(phone, form, preset, logFile);
+		record(text, form, preset, phone.name, out(), sha256(readFileSync(app)));
 	});
-	try {
-		await driver.open();
-		console.log(`session ${driver.name}`);
-		const text = await runOnce(
-			driver,
-			form,
-			logs && resolve(logs, `${driver.name}-pairs-${form.name}.log`),
-		);
-		record(text, form, driver.name, resolve(option('--out')), sha256(readFileSync(app)));
-	} finally {
-		// The result is saved by now, so a phone that does not answer the close takes nothing away.
-		await driver
-			.close()
-			.catch((error) => console.error(`the session did not close: ${error.message}`));
-	}
 }

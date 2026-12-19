@@ -78,6 +78,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean steadyProbe;
     private int steadySeconds = 10;
     private String steadyPreset = "low";
+    private String steadyOptions = STEADY_URL_OPTIONS;
     private boolean inputProbe;
     private boolean interactionProbe;
     private boolean fingerProbe;
@@ -102,6 +103,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         steadySeconds = getIntent().getIntExtra("steady_seconds", 10);
         if (steadySeconds <= 0) steadySeconds = 10;
         if (steadyProbe) {
+            final String given = getIntent().getStringExtra("url_options");
+            if (given != null) steadyOptions = given;
             final String requested = getIntent().getStringExtra("preset");
             if (ENGINE_CHOICE.equals(requested)
                     || "low".equals(requested)
@@ -489,7 +492,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 options.preset = steadyPreset;
                 options.input = interactive;
                 options.startScript = "boot.js";
-                if (steadyProbe && !engineChoice()) options.urlOptions = STEADY_URL_OPTIONS;
+                if (steadyProbe && !engineChoice()) options.urlOptions = steadyOptions;
                 sceneView.start(options, new Null3dSceneView.StartCallback() {
                     @Override
                     public void onReady() {
