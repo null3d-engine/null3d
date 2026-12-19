@@ -649,6 +649,7 @@ async function start(
 		resident,
 		groupResident,
 		groupResidentFull,
+		built,
 		settled,
 		stall,
 		textureProgress,
@@ -697,6 +698,8 @@ async function start(
 		groupResident?: (group: string) => void;
 		/** How the page hears that one residency group's full chains reached the GPU. */
 		groupResidentFull?: (group: string) => void;
+		/** How the page hears that the scene is built. */
+		built?: () => void;
 		/** How the page hears that the scene settled. */
 		settled?: () => void;
 		/** How the page hears of a texture upload stall. */
@@ -800,6 +803,7 @@ async function start(
 			texturesResident: resident,
 			resident: groupResident,
 			residentFull: groupResidentFull,
+			built,
 			settled,
 			textureStall: stall,
 			textureProgress,
@@ -3184,8 +3188,9 @@ describe('SketchRunner and the settled signal', () => {
 	});
 
 	it(
-		'holds the signal while the preset check measures during play',
+		'reports the scene built before the preset check ends, and holds the settled signal while it measures',
 		async () => {
+			const built: boolean[] = [];
 			const heard: boolean[] = [];
 			const { runner, control, metrics, updates, stopDrawing } = await start(
 				() => ({}),
@@ -3193,6 +3198,7 @@ describe('SketchRunner and the settled signal', () => {
 				{
 					quality: { ...MEDIUM, check: 'during-play' },
 					drawing: { presentedMs: 16, completedMs: 16.5 },
+					built: () => built.push(updates.some((update) => update.checked)),
 					settled: () => heard.push(updates.some((update) => update.checked)),
 				},
 			);
@@ -3211,7 +3217,8 @@ describe('SketchRunner and the settled signal', () => {
 					}
 					await new Promise((resolve) => setTimeout(resolve, 1));
 				}
-				// The check measured for longer than the quiet window, and the scene settled only after it.
+				// The scene was built while the check still measured, and it settled only after the check.
+				expect(built).toEqual([false]);
 				expect(heard).toEqual([true]);
 				expect(time).toBeGreaterThan(300);
 			} finally {

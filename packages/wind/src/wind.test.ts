@@ -314,6 +314,24 @@ describe('the field that a reader samples', () => {
 		wind.destroy();
 	});
 
+	test('a browser without half-precision maths makes the same wind', () => {
+		const made = () => {
+			const wind = createWind(context(), { camera, grid: 8, air: { seed: 0.1, surgeEvery: 20.1 } });
+			const { air } = structuredClone({ air: wind.field.air });
+			wind.destroy();
+			return air;
+		};
+		const with16 = made();
+		const { f16round } = Math;
+		try {
+			Reflect.deleteProperty(Math, 'f16round');
+			expect(made()).toEqual(with16);
+		} finally {
+			Math.f16round = f16round;
+		}
+		expect(with16.surge[1]).toBe(f16round(20.1));
+	});
+
 	test('the long gusts reach the reading, and a setting left out takes the made value', () => {
 		const wind = createWind(context(), { camera, grid: 8, air: { surgeEvery: 20 } });
 		expect(wind.field.air.surge).toEqual([0, 20, 4.5, Math.f16round(1.2)]);

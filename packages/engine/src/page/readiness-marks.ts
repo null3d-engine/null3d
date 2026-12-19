@@ -24,6 +24,7 @@ export const READINESS_MARKS = [
 	'upload-done',
 	'textures-resident',
 	'first-frame',
+	'scene-built',
 	'settled',
 ] as const;
 

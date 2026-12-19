@@ -13,6 +13,8 @@
 // reads faster than an object literal of the same size, and which the transforms after the plugin
 // leave on one line. The function makes no code from strings, so a strict Content Security Policy
 // allows it.
+import type { CompiledWgsl, ShaderVariant } from './shader-types.ts';
+
 /**
  * The function that the plugin adds to a module, which rebuilds the module's compiled shaders.
  */
@@ -168,28 +170,74 @@ export function unpackShaderModule(
 	return shaders;
 }
 
+/** A GPU path, as a build's field of its output names it. */
+export type Target = 'wgsl' | 'glsl';
+
+/** One build of a shader or of a piece, with its output for each GPU path, or null. */
+type Build = { readonly [Path in Target]: object | null };
+
 /**
- * Sets every `glsl` and `webgl2` field of a packed record to null, at any depth, so that no getter
- * ever asks for a source of a table that no longer holds any. A material's variants, an effect's
- * pieces and a whole shader's records all name their WebGL2 output that way.
+ * The builds of `builds` that have output for the GPU path `target`, without output for the other
+ * path. A build of the other path alone goes whole: a build's name says nothing of its output, and
+ * a reader takes every name that it finds for a build.
  */
-function dropWebgl2(value: unknown): void {
-	if (Array.isArray(value)) {
-		for (const item of value) dropWebgl2(item);
-		return;
+export function onlyTarget<T extends Build>(
+	builds: Readonly<Record<string, T>>,
+	target: Target,
+): Record<string, T> {
+	const other: Target = target === 'wgsl' ? 'glsl' : 'wgsl';
+	const kept: Record<string, T> = {};
+	for (const [name, build] of Object.entries(builds))
+		if (build[target] !== null) kept[name] = { ...build, [other]: null };
+	return kept;
+}
+
+/**
+ * The compiled WGSL of `shader` with every build and piece of the WebGL2 path removed, for a build
+ * that ships WebGPU alone: a whole shader keeps no WebGL2 variant, and the other kinds keep the
+ * variants and pieces that WebGPU draws with. The text of the other path then never reaches the
+ * module or a set that the build writes.
+ */
+export function withoutGlsl(shader: CompiledWgsl): CompiledWgsl {
+	switch (shader.kind) {
+		case 'shader':
+			return { ...shader, webgl2: null };
+		case 'material':
+			return { ...shader, variants: onlyTarget(shader.variants, 'wgsl') };
+		case 'effect':
+		case 'toneCurve':
+			return {
+				...shader,
+				variants: onlyTarget(shader.variants, 'wgsl'),
+				pieces: {
+					group: onlyTarget(shader.pieces.group, 'wgsl'),
+					fold: onlyTarget(shader.pieces.fold, 'wgsl'),
+				},
+			};
+		case 'skyLayer':
+			return {
+				...shader,
+				variants: onlyTarget(shader.variants, 'wgsl'),
+				map: onlyTarget(shader.map, 'wgsl'),
+			};
 	}
-	if (value === null || typeof value !== 'object') return;
-	const record = value as Record<string, unknown>;
-	for (const key of Object.keys(record)) {
-		if (key === 'glsl' || key === 'webgl2') record[key] = null;
-		else dropWebgl2(record[key]);
-	}
+}
+
+/** What one call of a packed module unpacks: a compiled shader, or the builds of a set's shaders. */
+type PackedRecords = CompiledWgsl | readonly Readonly<Record<string, ShaderVariant>>[];
+
+/** `records` with every build and piece of the WebGL2 path removed. */
+function recordsWithoutGlsl(records: PackedRecords): PackedRecords {
+	return 'kind' in records
+		? withoutGlsl(records)
+		: records.map((builds) => onlyTarget(builds, 'wgsl'));
 }
 
 /**
  * The text of a packed shader module with its WebGL2 builds removed, for a build that ships WebGPU
- * alone: each record keeps no WebGL2 output, the module keeps no table of GLSL text, and the loader
- * of build sets loses the entries of the GLSL sets, so their modules are never imported or emitted.
+ * alone: each record keeps the builds of WebGPU, the module keeps no table of GLSL text, and the
+ * loader of build sets loses the entries of the GLSL sets, so their modules are never imported or
+ * emitted.
  * Throws when the text is not in the form that `ShaderPack` writes, so a build never ships a module
  * that it misread.
  */
@@ -199,14 +247,13 @@ export function narrowShaderPack(text: string, file: string): string {
 	if (tables === undefined || calls.length === 0) throw unreadablePack(file);
 	const changes: [Literal, string][] = [[tables[1], EMPTY_TABLE]];
 	for (const call of calls) {
-		let records: unknown;
+		let kept: PackedRecords;
 		try {
-			records = JSON.parse(JSON.parse(textOf(text, call)) as string);
+			kept = recordsWithoutGlsl(JSON.parse(JSON.parse(textOf(text, call)) as string));
 		} catch {
 			throw unreadablePack(file);
 		}
-		dropWebgl2(records);
-		changes.push([call, JSON.stringify(JSON.stringify(records))]);
+		changes.push([call, JSON.stringify(JSON.stringify(kept))]);
 	}
 	const narrowed = spliced(text, changes);
 	return narrowed.replace(SET_ENTRY, '');

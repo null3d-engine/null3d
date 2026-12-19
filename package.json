@@ -85,5 +85,8 @@
 		"gltfpack": "1.3.0",
 		"typescript": "~6.0.3",
 		"vite": "8.3.8"
+	},
+	"overrides": {
+		"semver": "7.8.6"
 	}
 }

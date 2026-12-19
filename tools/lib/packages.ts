@@ -139,6 +139,7 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'dist/shader-compiler.wasm',
 			'dist/shader-compiler.stamp.json',
 			'lib/client.d.ts',
+			'lib/shader-types.d.ts',
 			'THIRD-PARTY-NOTICES.txt',
 		],
 	},

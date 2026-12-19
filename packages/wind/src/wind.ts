@@ -25,6 +25,7 @@ import { WindProbes } from './field';
 import { ASK_NUMBERS, ASK_PUSH_RADIUS, ASK_TIME, SLOT_FLOATS } from './field-layout';
 import fallbackShader from './grid.fallback.wgsl';
 import gridShader from './grid.wgsl';
+import { roundToHalf } from './half';
 import { NAMESPACE } from './namespace';
 
 /**
@@ -249,7 +250,7 @@ export function holdsField(capabilities: Pick<EngineCapabilities, 'tier' | 'hdr'
  * negative or not a number, so a bad value turns the gusts off rather than breaking the readers.
  */
 function surgeSetting(value: number): number {
-	return value > 0 ? Math.f16round(value) : 0;
+	return value > 0 ? roundToHalf(value) : 0;
 }
 
 /**
@@ -265,7 +266,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// The plants, the grass and the water read the seed and the long gusts' settings from a
 	// half-float texture, and each gust starts at a whole number of slots. The field keeps the same
 	// rounded values, so the worker, the particles and `sample` keep step with them for hours.
-	air.seed = Math.f16round(air.seed);
+	air.seed = roundToHalf(air.seed);
 	air.surgeEvery = surgeSetting(air.surgeEvery);
 	air.surgeHold = surgeSetting(air.surgeHold);
 	air.surgeTurn = surgeSetting(air.surgeTurn);

@@ -1,6 +1,7 @@
 // The records of a compiled shader. The engine's generated shader module declares the same
 // records, so the engine takes the shader compiler's output as it is. This file imports nothing,
-// so the types of `.wgsl` imports in `client.d.ts` hold in projects for browsers too.
+// so the types of `.wgsl` imports in `client.d.ts`, and in the declarations that the plugin writes
+// beside those files, hold in projects for browsers too.
 
 /** The WGSL bind group and binding of a resource. */
 export interface ShaderBinding {

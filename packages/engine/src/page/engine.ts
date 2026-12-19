@@ -136,7 +136,13 @@ import {
 	savePresetChoice,
 } from './check-store';
 import { watchDisplay } from './display';
-import { FirstFrame, ResidentGroups, SceneSettled, TexturesResident } from './first-frame';
+import {
+	FirstFrame,
+	ResidentGroups,
+	SceneBuilt,
+	SceneSettled,
+	TexturesResident,
+} from './first-frame';
 import type { FrameMetrics, MeasureOptions } from './frame-stats';
 import {
 	type HoldScript,
@@ -175,6 +181,7 @@ import { PipelineStore, pipelineConditions } from './pipeline-store';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
+import { prefetchStartFiles, type StartFileRole, startFilesFor } from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
@@ -978,6 +985,23 @@ export interface Engine {
 	 */
 	readonly texturesResident: Promise<void>;
 	/**
+	 * Resolves once the scene is built after its first frame: the moment to remove a loading screen
+	 * when the preset check may still run. It waits for the first frame, for every texture of every
+	 * residency group to hold its full chain on the GPU, for every load to end, for every pipeline to
+	 * finish building, and for the work that the sketch names with `ctx.engine.settleAfter`, such as
+	 * plants that it grows or a later group that it loads after the first frame. All of that must
+	 * hold for a short quiet time, so a scene whose next load starts just as one ends does not
+	 * settle between them. It does not wait for the preset check to end. A held frame is built with
+	 * the first frame, and a replay with its last frame. The canvas then takes the
+	 * `data-null3d-scene-built` readiness mark. It resolves once per start: a load after it, or a
+	 * scene that `swapScene` brings in, does not reopen it. If the preset check later lowers the
+	 * preset, pipelines or the render scale can change after it resolves, so a page that waits for
+	 * final picture waits for `settled`. It rejects as `settled` does: when the engine stops drawing
+	 * first, and with E1109 when a texture waits to upload while every frame fails for engine
+	 * memory.
+	 */
+	readonly sceneBuilt: Promise<void>;
+	/**
 	 * Resolves once the scene has finished loading after its first frame: the moment to remove a
 	 * loading screen that covers the whole load. It waits for the first frame, for every texture of
 	 * every residency group to hold its full chain on the GPU, for every load to end, for every
@@ -1481,6 +1505,8 @@ interface WorkerEvents {
 	residentFull?(group: string): void;
 	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
 	texturesResident?(): void;
+	/** The scene is built: its loads, uploads, pipelines and the sketch's named work have ended. */
+	built?(): void;
 	/** The scene settled: its loads, uploads, pipelines and the sketch's named work have ended. */
 	settled?(): void;
 	/**
@@ -1729,6 +1755,9 @@ export class EngineWorker {
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
+						return;
+					case 'built':
+						events.built?.();
 						return;
 					case 'settled':
 						events.settled?.();
@@ -2784,6 +2813,8 @@ async function startEngine(
 	const firstFrame = new FirstFrame();
 	/** Resolves `engine.texturesResident`, once the scene's textures are on the GPU. */
 	const texturesResident = new TexturesResident();
+	/** Resolves `engine.sceneBuilt`, once the scene's loads and builds have ended after the first frame. */
+	const sceneBuilt = new SceneBuilt();
 	/** Resolves `engine.settled`, once the scene's loads and builds have ended after the first frame. */
 	const sceneSettled = new SceneSettled();
 	/** Resolves `engine.resident`, once each residency group's textures are on the GPU. */
@@ -2855,6 +2886,7 @@ async function startEngine(
 		endCheck();
 		firstFrame.stopped(firstFrameDone(), failure);
 		texturesResident.stopped(failure);
+		sceneBuilt.stopped(failure);
 		sceneSettled.stopped(failure);
 		residentGroups.stopped(failure);
 		textureWatch.destroy();
@@ -3001,6 +3033,10 @@ async function startEngine(
 			if (header) marks.update(header);
 			texturesResident.reached();
 		},
+		built: () => {
+			marks.mark('scene-built', performance.now());
+			sceneBuilt.reached();
+		},
 		settled: () => {
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
@@ -3009,6 +3045,7 @@ async function startEngine(
 		textureStall: (error) => {
 			console.error(error);
 			texturesResident.stalled(error);
+			sceneBuilt.stalled(error);
 			sceneSettled.stalled(error);
 			residentGroups.stalled(error);
 		},
@@ -3770,10 +3807,22 @@ async function startEngine(
 			powerPreference,
 			preload: options.preload,
 		};
-		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload };
+		const startFiles = startFilesFor(
+			tier,
+			device.shaderBits,
+			(renderThread === 'render-worker'
+				? 'render'
+				: renderThread === 'sketch-worker'
+					? 'sketch'
+					: 'page') satisfies StartFileRole,
+		);
+		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
 		if (renderThread === 'render-worker') threads?.render?.send(shaderPreload);
 		else if (renderThread === 'sketch-worker') threads?.sketch?.send(shaderPreload);
-		else if (drawModule) pageEarly = preloadDrawing(drawModule, drawingPreload);
+		else if (drawModule) {
+			prefetchStartFiles(startFiles);
+			pageEarly = preloadDrawing(drawModule, drawingPreload);
+		}
 
 		const core = await abortable(coreLoad, signal);
 		coreMemory = core.memory;
@@ -4071,6 +4120,7 @@ async function startEngine(
 					resident: (group) => events.resident?.(group),
 					residentFull: (group) => events.residentFull?.(group),
 					texturesResident: () => events.texturesResident?.(),
+					built: () => events.built?.(),
 					settled: () => events.settled?.(),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
@@ -4182,8 +4232,11 @@ async function startEngine(
 				const pipelines = header.firstFramePipelines ?? 0;
 				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
-				// A held frame is the scene that hold mode shows, so the scene has settled with it.
-				if (hold !== undefined) events.settled?.();
+				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
+				if (hold !== undefined) {
+					events.built?.();
+					events.settled?.();
+				}
 				return;
 			}
 			requestAnimationFrame(check);
@@ -4398,6 +4451,7 @@ async function startEngine(
 			mode,
 			firstFrame: firstFrame.promise,
 			texturesResident: texturesResident.promise,
+			sceneBuilt: sceneBuilt.promise,
 			settled: sceneSettled.promise,
 			resident: (group?: string, options?: ResidentOptions) => {
 				const name = groupName(group, 'engine.resident');
@@ -4621,9 +4675,12 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
-			// A replay shows its last frame and draws no frame after it, so the scene has settled
-			// with that frame, which is drawn now.
-			if (replay !== undefined) events.settled?.();
+			// A replay shows its last frame and draws no frame after it, so the scene is built and
+			// settled with that frame, which is drawn now.
+			if (replay !== undefined) {
+				events.built?.();
+				events.settled?.();
+			}
 		} catch (error) {
 			await stop();
 			throw error;

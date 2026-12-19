@@ -9,7 +9,7 @@ import { build, type Rollup } from 'vite';
 
 const ENGINE = join(import.meta.dirname, '../../packages/engine/src/index.ts');
 /**
- * The comment that opens the bundle's code of a module of the math helpers, which names its source
+ * The first line of the bundle's region for a module of the math helpers, which names its source
  * file: a namespace of the main entry, the exact helpers it re-exports, the random generator, or the
  * shared implementations of the helpers that need a sine, a cosine, an arc cosine or an exponential.
  * A namespace's file and its exact helpers' file both count as the namespace.
@@ -53,15 +53,19 @@ export async function bundle(sketch: string): Promise<string> {
 
 /**
  * The math modules that a bundle holds code from, and their functions, as `module` and
- * `module.name`. The bundler opens the code of each source module with a comment, so a
- * module whose values the bundle keeps without any of its functions still shows.
+ * `module.name`. The bundler marks the code of each source module with a region comment, so a
+ * module whose values the bundle keeps without any of its functions still shows. Older Rolldown
+ * versions write `//#region <file>`, and newer ones write `// <file>`.
  */
 export function helpersIn(code: string): string[] {
 	const found: string[] = [];
-	for (const region of code.split(/^\/\/ (?=\S+\.ts$)/m)) {
-		const module = MATH_REGION.exec(region)?.[1];
+	const headers = [...code.matchAll(/^\/\/ ?(?:#region )?(\S+\.(?:[cm]?[jt]sx?))\n/gm)];
+	for (const [index, header] of headers.entries()) {
+		const module = MATH_REGION.exec(`${header[1]}\n`)?.[1];
 		if (!module) continue;
 		found.push(module);
+		const end = headers[index + 1]?.index ?? code.length;
+		const region = code.slice((header.index ?? 0) + header[0].length, end);
 		// A helper is a function, or a constant that a maker of the shared implementations builds.
 		for (const [, name, built] of region.matchAll(
 			/^(?:function (\w+)\(|(?:const|let|var) (\w+) = (?:\/\* @__PURE__ \*\/ )?make\w+\()/gm,

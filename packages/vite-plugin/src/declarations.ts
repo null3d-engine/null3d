@@ -4,7 +4,8 @@
 // place: it names the kind of shader, the type of each uniform of `struct Uniforms` and the name
 // of each texture, so that `materials.shader` checks the names and values that its `uniforms` and
 // `textures` options and `set()` get, and `post.addEffect` and `post.setEffectUniform` check an
-// effect's.
+// effect's. It takes its types from an entry of their own, because the plugin's main entry names
+// Vite's types, which need Node's, and a project for browsers may have neither.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { CompiledWgsl } from './shader-types.ts';
@@ -57,7 +58,7 @@ export function wgslDeclaration(file: string, shader: CompiledWgsl): string {
 	return [
 		`// The types of ${basename(file)}, which the null3D Vite plugin writes when it compiles the file.`,
 		'// Edit the WGSL, not this file.',
-		`import type { ${kind} } from '@null3d/vite-plugin';`,
+		`import type { ${kind} } from '@null3d/vite-plugin/shader-types';`,
 		'',
 		`declare const shader: ${shaderType(shader)};`,
 		'export default shader;',

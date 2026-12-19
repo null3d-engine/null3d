@@ -64,6 +64,10 @@ Add `index.html` with a canvas that CSS sizes and a module script for `page.ts`.
 
 A game starts in either build. Do not gate Play on `crossOriginIsolated`. The engine falls back to the single-threaded build by itself. Read `engine.capabilities.threaded` to record the build a run used.
 
+Where the page embeds frames from another site that you cannot change, send `Document-Isolation-Policy: isolate-and-credentialless` in place of the two headers. Chrome desktop 137+ and Android 146+ isolate the page; Firefox and Safari run single-threaded (`getting-started/hosting`).
+
+For a site that has its own build, such as Gatsby, Next.js or webpack, build the engine and sketch as one Vite folder in the site's static files and load it with `import(/* webpackIgnore: true */ '/scene/entry.js')`. Pass state with `sketchData` and `postToSketch`, receive progress with `onSketchMessage`, and use `setPaused`, `detach`, `attach` and `destroy` across routes. Record the shader list against the site and choose the isolation header (`guides/existing-websites`).
+
 ## 2. Orbit camera around a model
 
 ```ts

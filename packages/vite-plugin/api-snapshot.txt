@@ -10,6 +10,7 @@
 // Entry points:
 //   @null3d/vite-plugin
 //   @null3d/vite-plugin/client
+//   @null3d/vite-plugin/shader-types
 
 // Entry point @null3d/vite-plugin
 
@@ -225,6 +226,30 @@ declare module '*.gltf?optimized' {
 	const url: string;
 	export default url;
 }
+
+// Entry point @null3d/vite-plugin/shader-types
+
+export { CompiledEffect } from '@null3d/vite-plugin';
+export { CompiledMaterial } from '@null3d/vite-plugin';
+export { CompiledShader } from '@null3d/vite-plugin';
+export { CompiledSkyLayer } from '@null3d/vite-plugin';
+export { CompiledTexture } from '@null3d/vite-plugin';
+export { CompiledToneCurve } from '@null3d/vite-plugin';
+export { CompiledUniform } from '@null3d/vite-plugin';
+export { CompiledWgsl } from '@null3d/vite-plugin';
+export { EffectPieces } from '@null3d/vite-plugin';
+export { GlslPiece } from '@null3d/vite-plugin';
+export { GlslProgram } from '@null3d/vite-plugin';
+export { GlslStage } from '@null3d/vite-plugin';
+export { GlslTexture } from '@null3d/vite-plugin';
+export { GlslUniformBlock } from '@null3d/vite-plugin';
+export { ShaderBinding } from '@null3d/vite-plugin';
+export { ShaderPiece } from '@null3d/vite-plugin';
+export { ShaderVariant } from '@null3d/vite-plugin';
+export { UniformType } from '@null3d/vite-plugin';
+export { WgslPiece } from '@null3d/vite-plugin';
+export { WgslPipeline } from '@null3d/vite-plugin';
+export { WgslShader } from '@null3d/vite-plugin';
 
 // Types that the API names and no entry point exports
 

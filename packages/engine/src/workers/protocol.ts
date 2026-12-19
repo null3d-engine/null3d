@@ -185,7 +185,11 @@ export type RendererRequest =
  * arrives: start the downloads of that path's renderers, of the device's shaders and of the
  * features that the start preloads, and on WebGPU the request for the device.
  */
-export type ShaderPreload = DrawingPreload & { type: 'load-shaders' };
+export type ShaderPreload = DrawingPreload & {
+	type: 'load-shaders';
+	/** The chosen GPU path's start files of the drawing thread, which download together. */
+	startFiles?: readonly string[];
+};
 
 export type WorkerReply =
 	| {
@@ -319,6 +323,8 @@ export type WorkerReply =
 	 * A start with no texture reports it as soon as the setup has returned.
 	 */
 	| { type: 'textures-resident' }
+	/** The scene is built, without waiting for the preset check. */
+	| { type: 'built' }
 	| { type: 'settled' }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }

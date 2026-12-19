@@ -155,6 +155,7 @@ describe('package imports in the add-ons', () => {
 	it('places every package entry that the manifests export', () => {
 		expect(entries['@null3d/engine']).toBe('lib/index.js');
 		expect(entries['@null3d/engine/stats']).toBe('lib/stats.js');
+		expect(entries['@null3d/engine/version']).toBe('lib/version.js');
 		expect(entries['@null3d/impostors']).toBe('addons/impostors/lib/index.js');
 		expect(entries['@null3d/wind']).toBe('addons/wind/lib/index.js');
 		expect(entries['@null3d/engine/levels-planner']).toBe('levels/planner.js');
