@@ -1,0 +1,445 @@
+{
+	"kind": "ci-phone-reference",
+	"page": "/bench/native-h2/creek-frame/web/ci-reference.html",
+	"query": "hold=1.0166667&preset=low&gpu=webgpu&threads=off&render=main&stats=off&display-check=off&preset-check=off&narrow=on",
+	"hold": 1.0166667,
+	"omit": null,
+	"preset": "low",
+	"width": 320,
+	"height": 180,
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+	"chromeVersion": "152.0.0.0",
+	"adapter": {
+		"vendor": "arm",
+		"architecture": "valhall",
+		"device": "",
+		"description": ""
+	},
+	"features": [
+		"bgra8unorm-storage",
+		"core-features-and-limits",
+		"depth-clip-control",
+		"depth32float-stencil8",
+		"dual-source-blending",
+		"float32-blendable",
+		"float32-filterable",
+		"indirect-first-instance",
+		"primitive-index",
+		"rg11b10ufloat-renderable",
+		"shader-f16",
+		"subgroup-size-control",
+		"subgroups",
+		"texture-component-swizzle",
+		"texture-compression-astc",
+		"texture-compression-astc-sliced-3d",
+		"texture-compression-etc2",
+		"texture-formats-tier1",
+		"texture-formats-tier2",
+		"timestamp-query"
+	],
+	"limits": {
+		"maxStorageBufferBindingSize": 2147483644,
+		"maxBufferSize": 4294967292,
+		"maxTextureDimension2D": 16384,
+		"maxTextureArrayLayers": 2048,
+		"maxTextureDimension3D": 2048,
+		"maxUniformBufferBindingSize": 65536
+	},
+	"preferredCanvasFormat": "rgba8unorm",
+	"method": "WebGPU canvas.toBlob after the held frame, two fresh loads, no recorder",
+	"held": {
+		"hold": 1.0166667,
+		"time": 1.0166667,
+		"frame": 63,
+		"width": 320,
+		"height": 180,
+		"tier": "webgpu",
+		"directDraws": false,
+		"clusterPatches": null,
+		"canvas": {
+			"width": 320,
+			"height": 180,
+			"cssWidth": 320,
+			"cssHeight": 180,
+			"ratio": 1
+		},
+		"mode": {
+			"build": "single",
+			"latency": "single",
+			"sketchThread": "main",
+			"renderThread": "main",
+			"jobWorkers": 0,
+			"hold": 1.0166667,
+			"preset": "low",
+			"presetCheck": null,
+			"crashedStarts": 0,
+			"memoryMaximumMiB": null,
+			"renderFallback": null,
+			"keepTextureCopies": true
+		}
+	},
+	"sessionId": "c41343c0d4ab33157f2b536987b932ff49bf2a75",
+	"commit": "63adaf9a3172b0cfe07bcd9ae4b3a5e8e01a77d7",
+	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"preflight": {
+		"secure": true,
+		"gpu": true,
+		"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+		"adapter": true,
+		"info": {
+			"vendor": "arm",
+			"architecture": "valhall",
+			"device": "",
+			"description": ""
+		},
+		"features": [
+			"bgra8unorm-storage",
+			"core-features-and-limits",
+			"depth-clip-control",
+			"depth32float-stencil8",
+			"dual-source-blending",
+			"float32-blendable",
+			"float32-filterable",
+			"indirect-first-instance",
+			"primitive-index",
+			"rg11b10ufloat-renderable",
+			"shader-f16",
+			"subgroup-size-control",
+			"subgroups",
+			"texture-component-swizzle",
+			"texture-compression-astc",
+			"texture-compression-astc-sliced-3d",
+			"texture-compression-etc2",
+			"texture-formats-tier1",
+			"texture-formats-tier2",
+			"timestamp-query"
+		],
+		"preferredCanvasFormat": "rgba8unorm",
+		"limits": {
+			"maxStorageBufferBindingSize": 2147483644,
+			"maxBufferSize": 4294967292,
+			"maxTextureDimension2D": 16384,
+			"maxTextureArrayLayers": 2048,
+			"maxTextureDimension3D": 2048,
+			"maxUniformBufferBindingSize": 65536
+		}
+	},
+	"deviceScreenshot": {
+		"width": 1080,
+		"height": 2251,
+		"bytes": 197907
+	},
+	"loads": [
+		{
+			"facts": {
+				"hold": 1.0166667,
+				"time": 1.0166667,
+				"frame": 63,
+				"width": 320,
+				"height": 180,
+				"tier": "webgpu",
+				"directDraws": false,
+				"clusterPatches": null,
+				"canvas": {
+					"width": 320,
+					"height": 180,
+					"cssWidth": 320,
+					"cssHeight": 180,
+					"ratio": 1
+				},
+				"mode": {
+					"build": "single",
+					"latency": "single",
+					"sketchThread": "main",
+					"renderThread": "main",
+					"jobWorkers": 0,
+					"hold": 1.0166667,
+					"preset": "low",
+					"presetCheck": null,
+					"crashedStarts": 0,
+					"memoryMaximumMiB": null,
+					"renderFallback": null,
+					"keepTextureCopies": true
+				}
+			},
+			"factsRaw": {
+				"width": 320,
+				"height": 180,
+				"clientWidth": 320,
+				"clientHeight": 180,
+				"rect": {
+					"x": 0,
+					"y": 0,
+					"width": 320,
+					"height": 180
+				},
+				"ratio": 1,
+				"innerWidth": 411,
+				"innerHeight": 777,
+				"profile": {
+					"features": [
+						"core-features-and-limits",
+						"rg11b10ufloat-renderable",
+						"texture-compression-etc2",
+						"texture-compression-astc"
+					],
+					"limits": {
+						"maxStorageBufferBindingSize": 134217728,
+						"maxBufferSize": 268435456
+					},
+					"canvasFormat": "rgba8unorm"
+				},
+				"preset": "low",
+				"omit": null,
+				"query": "?hold=1.0166667&preset=low&gpu=webgpu&threads=off&render=main&stats=off&display-check=off&preset-check=off&narrow=on",
+				"held": {
+					"hold": 1.0166667,
+					"time": 1.0166667,
+					"frame": 63,
+					"width": 320,
+					"height": 180,
+					"tier": "webgpu",
+					"directDraws": false,
+					"clusterPatches": null
+				},
+				"mode": {
+					"build": "single",
+					"latency": "single",
+					"sketchThread": "main",
+					"renderThread": "main",
+					"jobWorkers": 0,
+					"hold": 1.0166667,
+					"preset": "low",
+					"presetCheck": null,
+					"crashedStarts": 0,
+					"memoryMaximumMiB": null,
+					"renderFallback": null,
+					"keepTextureCopies": true
+				},
+				"capabilities": {
+					"tier": "webgpu",
+					"sceneColorRounding": "toward-zero",
+					"threaded": false,
+					"features": [
+						"core-features-and-limits",
+						"rg11b10ufloat-renderable",
+						"texture-compression-astc",
+						"texture-compression-etc2"
+					],
+					"limits": {
+						"maxBindGroups": 4,
+						"maxBindGroupsPlusVertexBuffers": 24,
+						"maxBindingsPerBindGroup": 1000,
+						"maxBufferSize": 268435456,
+						"maxColorAttachmentBytesPerSample": 128,
+						"maxColorAttachments": 8,
+						"maxComputeInvocationsPerWorkgroup": 1024,
+						"maxComputeWorkgroupSizeX": 1024,
+						"maxComputeWorkgroupSizeY": 1024,
+						"maxComputeWorkgroupSizeZ": 64,
+						"maxComputeWorkgroupStorageSize": 32768,
+						"maxComputeWorkgroupsPerDimension": 65535,
+						"maxDynamicStorageBuffersPerPipelineLayout": 8,
+						"maxDynamicUniformBuffersPerPipelineLayout": 10,
+						"maxInterStageShaderVariables": 28,
+						"maxSampledTexturesPerShaderStage": 48,
+						"maxSamplersPerShaderStage": 16,
+						"maxStorageBufferBindingSize": 134217728,
+						"maxStorageBuffersPerShaderStage": 16,
+						"maxStorageBuffersInVertexStage": 16,
+						"maxStorageBuffersInFragmentStage": 16,
+						"maxStorageTexturesPerShaderStage": 8,
+						"maxStorageTexturesInVertexStage": 8,
+						"maxStorageTexturesInFragmentStage": 8,
+						"maxTextureArrayLayers": 2048,
+						"maxTextureDimension1D": 16384,
+						"maxTextureDimension2D": 16384,
+						"maxTextureDimension3D": 2048,
+						"maxUniformBufferBindingSize": 65536,
+						"maxUniformBuffersPerShaderStage": 12,
+						"maxVertexAttributes": 30,
+						"maxVertexBufferArrayStride": 2048,
+						"maxVertexBuffers": 8,
+						"minStorageBufferOffsetAlignment": 256,
+						"minUniformBufferOffsetAlignment": 256,
+						"maxImmediateSize": 64
+					},
+					"hdr": true,
+					"halfPrecision": false,
+					"maxInstances": 2097152,
+					"maxMaterials": 1024,
+					"maxCanvasSize": 8192,
+					"depth": "reversed",
+					"directDraws": false,
+					"drawPath": "not-apple-gpu-in-webkit"
+				}
+			}
+		},
+		{
+			"facts": {
+				"hold": 1.0166667,
+				"time": 1.0166667,
+				"frame": 63,
+				"width": 320,
+				"height": 180,
+				"tier": "webgpu",
+				"directDraws": false,
+				"clusterPatches": null,
+				"canvas": {
+					"width": 320,
+					"height": 180,
+					"cssWidth": 320,
+					"cssHeight": 180,
+					"ratio": 1
+				},
+				"mode": {
+					"build": "single",
+					"latency": "single",
+					"sketchThread": "main",
+					"renderThread": "main",
+					"jobWorkers": 0,
+					"hold": 1.0166667,
+					"preset": "low",
+					"presetCheck": null,
+					"crashedStarts": 0,
+					"memoryMaximumMiB": null,
+					"renderFallback": null,
+					"keepTextureCopies": true
+				}
+			},
+			"factsRaw": {
+				"width": 320,
+				"height": 180,
+				"clientWidth": 320,
+				"clientHeight": 180,
+				"rect": {
+					"x": 0,
+					"y": 0,
+					"width": 320,
+					"height": 180
+				},
+				"ratio": 1,
+				"innerWidth": 411,
+				"innerHeight": 777,
+				"profile": {
+					"features": [
+						"core-features-and-limits",
+						"rg11b10ufloat-renderable",
+						"texture-compression-etc2",
+						"texture-compression-astc"
+					],
+					"limits": {
+						"maxStorageBufferBindingSize": 134217728,
+						"maxBufferSize": 268435456
+					},
+					"canvasFormat": "rgba8unorm"
+				},
+				"preset": "low",
+				"omit": null,
+				"query": "?hold=1.0166667&preset=low&gpu=webgpu&threads=off&render=main&stats=off&display-check=off&preset-check=off&narrow=on",
+				"held": {
+					"hold": 1.0166667,
+					"time": 1.0166667,
+					"frame": 63,
+					"width": 320,
+					"height": 180,
+					"tier": "webgpu",
+					"directDraws": false,
+					"clusterPatches": null
+				},
+				"mode": {
+					"build": "single",
+					"latency": "single",
+					"sketchThread": "main",
+					"renderThread": "main",
+					"jobWorkers": 0,
+					"hold": 1.0166667,
+					"preset": "low",
+					"presetCheck": null,
+					"crashedStarts": 0,
+					"memoryMaximumMiB": null,
+					"renderFallback": null,
+					"keepTextureCopies": true
+				},
+				"capabilities": {
+					"tier": "webgpu",
+					"sceneColorRounding": "toward-zero",
+					"threaded": false,
+					"features": [
+						"core-features-and-limits",
+						"rg11b10ufloat-renderable",
+						"texture-compression-astc",
+						"texture-compression-etc2"
+					],
+					"limits": {
+						"maxBindGroups": 4,
+						"maxBindGroupsPlusVertexBuffers": 24,
+						"maxBindingsPerBindGroup": 1000,
+						"maxBufferSize": 268435456,
+						"maxColorAttachmentBytesPerSample": 128,
+						"maxColorAttachments": 8,
+						"maxComputeInvocationsPerWorkgroup": 1024,
+						"maxComputeWorkgroupSizeX": 1024,
+						"maxComputeWorkgroupSizeY": 1024,
+						"maxComputeWorkgroupSizeZ": 64,
+						"maxComputeWorkgroupStorageSize": 32768,
+						"maxComputeWorkgroupsPerDimension": 65535,
+						"maxDynamicStorageBuffersPerPipelineLayout": 8,
+						"maxDynamicUniformBuffersPerPipelineLayout": 10,
+						"maxInterStageShaderVariables": 28,
+						"maxSampledTexturesPerShaderStage": 48,
+						"maxSamplersPerShaderStage": 16,
+						"maxStorageBufferBindingSize": 134217728,
+						"maxStorageBuffersPerShaderStage": 16,
+						"maxStorageBuffersInVertexStage": 16,
+						"maxStorageBuffersInFragmentStage": 16,
+						"maxStorageTexturesPerShaderStage": 8,
+						"maxStorageTexturesInVertexStage": 8,
+						"maxStorageTexturesInFragmentStage": 8,
+						"maxTextureArrayLayers": 2048,
+						"maxTextureDimension1D": 16384,
+						"maxTextureDimension2D": 16384,
+						"maxTextureDimension3D": 2048,
+						"maxUniformBufferBindingSize": 65536,
+						"maxUniformBuffersPerShaderStage": 12,
+						"maxVertexAttributes": 30,
+						"maxVertexBufferArrayStride": 2048,
+						"maxVertexBuffers": 8,
+						"minStorageBufferOffsetAlignment": 256,
+						"minUniformBufferOffsetAlignment": 256,
+						"maxImmediateSize": 64
+					},
+					"hdr": true,
+					"halfPrecision": false,
+					"maxInstances": 2097152,
+					"maxMaterials": 1024,
+					"maxCanvasSize": 8192,
+					"depth": "reversed",
+					"directDraws": false,
+					"drawPath": "not-apple-gpu-in-webkit"
+				}
+			}
+		}
+	],
+	"classCheck": {
+		"method": "same-session canvas vs __null3dHold read-back",
+		"passed": true,
+		"classification": "screen and read-back agree (identical on the phone)",
+		"canvasVsReadBack": {
+			"differPercent": 0,
+			"mean": 0,
+			"max": 0
+		},
+		"basis": "classes agree"
+	},
+	"variation": {
+		"description": "mean 0.0000 of 255, max 0, pixels that differ 0.000%, by more than 1: 0.000%, 4: 0.000%, 16: 0.000%",
+		"differPercent": 0,
+		"mean": 0,
+		"max": 0,
+		"verdict": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+		"passed": true
+	}
+}

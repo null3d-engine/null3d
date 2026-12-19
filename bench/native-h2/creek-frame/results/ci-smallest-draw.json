@@ -1,0 +1,261 @@
+{
+	"method": "Replayed the CI sketch hold-1 recording without each draw in turn on the native player (creek-frame --without-each-draw) and compared each picture with the recorded web.png. A draw counts as visible when its removal changes at least one pixel by more than 16 levels. The smallest visible draw is the one with the fewest changed pixels among the visible draws whose removal the one-machine limits refuse.",
+	"recording": {
+		"page": "/bench/native-h2/creek-frame/web/ci-reference.html",
+		"query": "hold=1&preset=low&gpu=webgpu&threads=off&render=main&stats=off&display-check=off&preset-check=off&narrow=off",
+		"url": "http://localhost:5294/bench/native-h2/creek-frame/web/ci-reference.html?hold=1&preset=low&gpu=webgpu&threads=off&render=main&stats=off&display-check=off&preset-check=off&narrow=off",
+		"frames": 1,
+		"traceSha256": "f7cff1bd291888bde4e7e834cdea0989257f125f4589cb600e762e226a379de2",
+		"blobsSha256": "493f37ea848284578d1d35e40227a4519756f8003601f0fb261112f6199cc29c",
+		"pictureSha256": "306ce495a85af3f04bc0259cd518566dc02e591c94446111e0307d3ad5040779",
+		"engine": {
+			"commit": "54a918e7a9591b99e9ac7a024c181b4f892c5adc",
+			"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+		}
+	},
+	"drawCalls": 20,
+	"drawsThatChangeThePicture": 18,
+	"drawsThatChangeNothing": [
+		{
+			"line": 113,
+			"call": "draw"
+		},
+		{
+			"line": 347,
+			"call": "drawIndexedIndirect"
+		}
+	],
+	"visibleRule": "at least one pixel changed by more than 16 levels of 255",
+	"smallestVisibleDraw": {
+		"line": 373,
+		"call": "drawIndexedIndirect",
+		"pipeline": "mesh unlit",
+		"changedPixels": 56,
+		"pixelsPast16Levels": 49,
+		"pixelsPastThreshold": 40,
+		"meanLevels": 0.0553,
+		"maxLevels": 160,
+		"oneMachineVerdict": "refused: 1 tiles past their limits, the worst at 32,96 with 3.906% of pixels and a mean of 5.03",
+		"oneMachinePassed": false
+	},
+	"visibleDrawsByPixelsPast16Levels": [
+		{
+			"line": 373,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh unlit",
+			"changedPixels": 56,
+			"pixelsPast16Levels": 49,
+			"pixelsPastThreshold": 40,
+			"meanLevels": 0.0553,
+			"maxLevels": 160,
+			"oneMachineVerdict": "refused: 1 tiles past their limits, the worst at 32,96 with 3.906% of pixels and a mean of 5.03",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 441,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 28592,
+			"pixelsPast16Levels": 56,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.5502,
+			"maxLevels": 21,
+			"oneMachineVerdict": "refused: a mean of 1.12 levels, and at most 1.00; 20 tiles past their limits, the worst at 192,96 with 0.000% of pixels and a mean of 6.08",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 339,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh shadow depth",
+			"changedPixels": 206,
+			"pixelsPast16Levels": 138,
+			"pixelsPastThreshold": 96,
+			"meanLevels": 0.0694,
+			"maxLevels": 78,
+			"oneMachineVerdict": "refused: 0.167% of pixels differ, and at most 0.100% may; 1 tiles past their limits, the worst at 192,128 with 8.496% of pixels and a mean of 3.51",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 448,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 28639,
+			"pixelsPast16Levels": 389,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.6294,
+			"maxLevels": 29,
+			"oneMachineVerdict": "refused: a mean of 1.28 levels, and at most 1.00; 20 tiles past their limits, the worst at 192,96 with 0.000% of pixels and a mean of 8.70",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 399,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 57316,
+			"pixelsPast16Levels": 424,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 1.1489,
+			"maxLevels": 28,
+			"oneMachineVerdict": "refused: a mean of 1.58 levels, and at most 1.00; 60 tiles past their limits, the worst at 192,96 with 0.000% of pixels and a mean of 9.99",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 363,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh lit",
+			"changedPixels": 602,
+			"pixelsPast16Levels": 464,
+			"pixelsPastThreshold": 282,
+			"meanLevels": 0.3227,
+			"maxLevels": 107,
+			"oneMachineVerdict": "refused: 0.490% of pixels differ, and at most 0.100% may; 2 tiles past their limits, the worst at 128,96 with 14.941% of pixels and a mean of 13.51",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 368,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh lit",
+			"changedPixels": 627,
+			"pixelsPast16Levels": 495,
+			"pixelsPastThreshold": 377,
+			"meanLevels": 0.2989,
+			"maxLevels": 138,
+			"oneMachineVerdict": "refused: 0.655% of pixels differ, and at most 0.100% may; 5 tiles past their limits, the worst at 160,96 with 13.867% of pixels and a mean of 8.82",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 392,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 57479,
+			"pixelsPast16Levels": 636,
+			"pixelsPastThreshold": 208,
+			"meanLevels": 3.0336,
+			"maxLevels": 117,
+			"oneMachineVerdict": "refused: 0.361% of pixels differ, and at most 0.100% may; a mean of 5.24 levels, and at most 1.00; 60 tiles past their limits, the worst at 192,96 with 20.313% of pixels and a mean of 23.54",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 385,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh standard maps",
+			"changedPixels": 1013,
+			"pixelsPast16Levels": 898,
+			"pixelsPastThreshold": 399,
+			"meanLevels": 0.5957,
+			"maxLevels": 190,
+			"oneMachineVerdict": "refused: 0.693% of pixels differ, and at most 0.100% may; 4 tiles past their limits, the worst at 128,64 with 11.523% of pixels and a mean of 11.62",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 355,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh lit",
+			"changedPixels": 28643,
+			"pixelsPast16Levels": 1044,
+			"pixelsPastThreshold": 582,
+			"meanLevels": 1.685,
+			"maxLevels": 227,
+			"oneMachineVerdict": "refused: 1.010% of pixels differ, and at most 0.100% may; a mean of 2.61 levels, and at most 1.00; 20 tiles past their limits, the worst at 192,96 with 56.836% of pixels and a mean of 82.88",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 379,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh standard maps",
+			"changedPixels": 3220,
+			"pixelsPast16Levels": 2680,
+			"pixelsPastThreshold": 1924,
+			"meanLevels": 1.5899,
+			"maxLevels": 142,
+			"oneMachineVerdict": "refused: 3.340% of pixels differ, and at most 0.100% may; a mean of 2.54 levels, and at most 1.00; 9 tiles past their limits, the worst at 128,96 with 43.750% of pixels and a mean of 32.36",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 358,
+			"call": "drawIndexedIndirect",
+			"pipeline": "mesh lit",
+			"changedPixels": 30616,
+			"pixelsPast16Levels": 29610,
+			"pixelsPastThreshold": 14,
+			"meanLevels": 11.6839,
+			"maxLevels": 48,
+			"oneMachineVerdict": "refused: a mean of 12.61 levels, and at most 1.00; 41 tiles past their limits, the worst at 128,96 with 0.391% of pixels and a mean of 1.43",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 455,
+			"call": "draw",
+			"pipeline": "final bloom",
+			"changedPixels": 57600,
+			"pixelsPast16Levels": 34186,
+			"pixelsPastThreshold": 5941,
+			"meanLevels": 18.6967,
+			"maxLevels": 249,
+			"oneMachineVerdict": "refused: a picture is blank",
+			"oneMachinePassed": false
+		}
+	],
+	"drawsWithoutPixelsPast16Levels": [
+		{
+			"line": 427,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 24366,
+			"pixelsPast16Levels": 0,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.2762,
+			"maxLevels": 6,
+			"oneMachineVerdict": "refused: 13 tiles past their limits, the worst at 192,64 with 0.000% of pixels and a mean of 3.11",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 434,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 28117,
+			"pixelsPast16Levels": 0,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.4801,
+			"maxLevels": 16,
+			"oneMachineVerdict": "refused: 20 tiles past their limits, the worst at 192,96 with 0.000% of pixels and a mean of 6.43",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 420,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 47480,
+			"pixelsPast16Levels": 0,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.5181,
+			"maxLevels": 5,
+			"oneMachineVerdict": "refused: 16 tiles past their limits, the worst at 192,160 with 0.000% of pixels and a mean of 2.65",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 413,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 54665,
+			"pixelsPast16Levels": 0,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.7035,
+			"maxLevels": 7,
+			"oneMachineVerdict": "refused: 37 tiles past their limits, the worst at 192,128 with 0.000% of pixels and a mean of 4.10",
+			"oneMachinePassed": false
+		},
+		{
+			"line": 406,
+			"call": "draw",
+			"pipeline": "bloom",
+			"changedPixels": 57011,
+			"pixelsPast16Levels": 0,
+			"pixelsPastThreshold": 0,
+			"meanLevels": 0.922,
+			"maxLevels": 14,
+			"oneMachineVerdict": "refused: a mean of 1.18 levels, and at most 1.00; 56 tiles past their limits, the worst at 192,64 with 0.000% of pixels and a mean of 6.82",
+			"oneMachinePassed": false
+		}
+	]
+}
