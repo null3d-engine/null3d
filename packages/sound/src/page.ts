@@ -18,6 +18,7 @@ import {
 	MIXER_OUTPUTS,
 	OUTPUT_COUNT,
 } from './layout';
+import { loopOffset, RELEASE_MS, SHOT_DELAY, SHOT_SWAP_MS, type SoundPart } from './playback';
 import type {
 	MixerMessage,
 	MixerReply,
@@ -46,18 +47,8 @@ const CONNECT_EVERY_MS = 500;
 const CONNECT_FOR_MS = 60_000;
 /** How often the page asks once that time has passed, in milliseconds. */
 const CONNECT_SLOWLY_MS = 5000;
-/**
- * How long after its play message a shot's file starts, in seconds, so the mixer has taken the
- * play's level, place and pitch before the first sample sounds.
- */
-const SHOT_DELAY = 0.02;
 /** How fast a shot that a newer play replaces fades out, as a time constant in seconds. */
 const SHOT_FADE = 0.01;
-/**
- * How long a newer play waits for the play that it replaces to fade, in milliseconds, before the
- * mixer takes the newer play's values: the voice is shared, so its level jumps only once silent.
- */
-const SHOT_SWAP_MS = 60;
 /** The most copies of the table that wait for the mixer at once. */
 const MOST_COPIES = 4;
 /** The level, in decibels below full scale, above which the page's limiter holds the mix. */
@@ -66,8 +57,6 @@ const LIMIT_THRESHOLD = -3;
 const ACTIVATIONS = ['pointerup', 'touchend', 'click', 'keydown'] as const;
 /** How often a suspended page looks for the sketch's frames, in milliseconds. */
 const WAKE_EVERY_MS = 250;
-/** How long a removed voice keeps its nodes, so its fade ends before they go, in milliseconds. */
-const RELEASE_MS = 200;
 /** The Q of a low-pass filter with no peak at its cutoff, in decibels. */
 const FLAT_Q = -3.0103;
 
@@ -122,11 +111,8 @@ export interface PageSound {
 }
 
 /** A decoded file and the part of it that holds sound, past the codec's padding. */
-interface Loaded {
+interface Loaded extends SoundPart {
 	readonly buffer: AudioBuffer;
-	/** The first and the last sample past the padding, in seconds. */
-	readonly start: number;
-	readonly end: number;
 }
 
 /** A file's source, and for a shot the gain that fades it when a newer play replaces it. */
@@ -646,15 +632,11 @@ class SoundPage implements PageSound {
 	 */
 	private playLoops(sound: SoundSpec, loaded: Loaded): void {
 		if (this.context?.state !== 'running') return;
-		const span = loaded.end - loaded.start;
 		for (let k = 0; k < sound.voices.length; k++) {
 			const v = sound.voices[k] as number;
 			const voice = this.voices[v];
 			if (voice?.sound !== sound || voice.play) continue;
-			// Each voice starts at its own point of the loop, so two voices of one file never sound
-			// in step.
-			const offset = loaded.start + span * ((k * 0.618034 + v * 0.1) % 1);
-			voice.play = this.source(loaded, v, true, offset, 0, false);
+			voice.play = this.source(loaded, v, true, loopOffset(loaded, k, v), 0, false);
 			this.toMixer({ type: 'ready', voice: v });
 		}
 	}

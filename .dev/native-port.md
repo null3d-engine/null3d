@@ -622,12 +622,14 @@ the picture pass, the wrong pictures are refused, and an invalid GPU call is det
 validation error while the picture stays unchanged. The pre-stated missing-draw control named the
 bloom draw from the A0 pinned record, which was missing at the start of the run. The requirement
 owner amended the control to the smallest visible draw that the check refuses on the regenerated
-pinned record. A fresh replay without each draw gives line 4244, the `drawIndexedIndirect` of pass
-180: 1,095 pixels changed, 1 past the 16-level threshold, max 43, refused at tile 288,192 with mean
-1.15. Smaller visible draws pass, so the proof is for that fault size and not smaller. The old A0
-bloom figure stays recorded as a different fixture. A person who did not build the change has not
-yet recorded their look at the reference, the live picture and the difference picture. The Pixel 9
-live proof therefore stays open until that look is recorded. The review page is
+pinned record, by the rule of the add-on demos. That is line 4649, the `drawIndexedIndirect` of pass
+181: 224 pixels changed, 120 past the 16-level threshold, max 93, and 2 tiles refused, the worst at
+576,96 with a mean of 1.48. Smaller visible draws pass, so the proof is for that fault size and not
+smaller. The GPU draws one record in several slightly different ways, so the control takes a
+replayed picture only when at least 4 of 7 replays agree byte for byte. The old A0 bloom refusal
+came from such a difference and not from the bloom draw. A separate reviewer who did not build the
+change has not yet recorded their look at the reference, the live picture and the difference
+picture. The Pixel 9 live proof therefore stays open until that look is recorded. The review page is
 `bench/native-h2/creek-frame/results/pixel9-look.html`; the evidence and controls are in that
 folder and in `bench/native-h2/notes/h2-creek-frame.md`.
 
@@ -1158,9 +1160,45 @@ log. The production runner starts from it, and reads one result format from ever
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
+These phones judge each milestone. A release also needs the wider set in
+[Phones for a release](#phones-for-a-release).
+
 A cloud phone can be warm or shared. A speed figure counts only when the checks in
 [Native H2 benchmarks](native-h2-bench.md#result-checks) pass, and a milestone needs the same result
-from two sessions. Run one session at a time, and keep each short.
+from two sessions. App Automate and Automate each have one session of their own, so an app run and a
+browser run can go side by side. Run one session at a time on each, and keep each short.
+
+### Phones for a release
+
+A game that a developer puts in an app store must work on the phones that people have. So a release
+needs a pass on classes of phone that together hold over 90% of the Android devices in use
+([D-482](decisions/D-482-native-release-devices.md)). Xiaomi and Huawei phones are in that set, as
+long as they run Android. Huawei's newer phones run HarmonyOS without Android apps, so they are out.
+
+No list of models reaches 90%, because thousands of models share the market. The set counts classes.
+A class is a GPU family with its driver age, an Android version, a memory size and a brand. Each
+class has one phone or more, and cheap phones with little memory count as much as fast ones.
+
+BrowserStack App Automate does not hold enough of these phones. Its list has Samsung, Pixel, OnePlus
+and Motorola phones and one Huawei phone, and none from Xiaomi, Oppo or Vivo. The work has this order:
+
+1. Write the table of classes, with the share of each and its source, and the phone that stands for it.
+2. Choose a second device service for the missing brands. The decision record compares them. Google's
+   partner device labs come first, and TestMu AI covers Huawei. The owner approves the cost.
+3. Build one runner that takes every phone through the pass list and writes one table.
+4. Run the whole set when the Android features are complete, and fix what fails.
+
+Every phone must pass each line of this list. The table of classes gives the number behind each line
+before the first run:
+
+- the app installs, starts, and draws the right picture;
+- touch, rotation, pause and resume work;
+- sound plays with no gap;
+- a long run ends with no crash, no lost device and no growth in memory;
+- the frame rate holds the target of that class, at the preset that the engine picks for it.
+
+iOS follows when Android is complete, with the same rule and the same pass list. App Automate already
+lists iPhones and iPads of many ages. Android and iOS are the only platforms in this work.
 
 ### What CI draws
 
@@ -1214,8 +1252,9 @@ path, so it is no reference. These phones are judged by how far two other GPUs a
    limits. Keep the limits in a file before the phone runs.
 4. Check that the limits still refuse every wrong picture in the list below. If one passes, choose a
    frame where the two GPUs agree better.
-5. Compare the phone's picture with the Pixel 9's under those limits. A person who did not build the
-   change then looks at both pictures.
+5. Compare the phone's picture with the Pixel 9's under those limits. Someone who did not build the
+   change then looks at both pictures. The owner allows a separate reviewer agent to do it. The record
+   says whether a person or an agent looked.
 
 A picture that passes all five becomes the phone's reference for that frame. Every new demo and every
 intended change of the picture starts again from step 1. No limit has a number yet, because no
@@ -1234,8 +1273,21 @@ the change was clear:
 
 The rule still misses some faults. About one in four missing objects of 8 x 8 pixels passes, and most
 smaller ones do. So does a larger object in a tile where the two GPUs already differ much, and a
-brightness error of one level. The person in step 5 is the only check for these. The test used no
+brightness error of one level. The look in step 5 is the only check for these. The test used no
 phone, so repeat it on the first Pixel 9 picture.
+
+The Galaxy S24 refuses two frames by this rule, Creek and vegetation-wind. On Creek's leaves it
+differs from the emulator, the Pixel 9 and the Galaxy S25, which agree with each other far better. One
+possible cause is that its GPU does not blend between the sizes of an ETC2 texture. No phone test has
+shown that yet. The work has this order, so that a new frame cannot hide a fault:
+
+1. Test the blend on the phone, with the same picture as ETC2, ASTC and plain RGBA. The Pixel 9 and
+   the emulator run the same test as controls.
+2. If the fault is real, fix the engine. It must choose the format from a measurement on the device,
+   and keep the format of devices that blend correctly.
+3. Judge the two old frames again, under their old limits.
+4. Record a new reference frame, as the owner decided, only for a frame that is still refused. Choose
+   it before any run on the Galaxy S24, and keep leaves with ETC2 textures in it.
 
 ### Prove that the check can fail
 
@@ -1248,7 +1300,9 @@ A comparison counts only when it can fail. With each result, show that the same 
 
 To find that draw, replay the frame without each draw in turn, and take the smallest change that a
 person can see. Name the draw in the result, with the number of pixels that it changes. The check is
-proved for a fault of that size, and not for a smaller one.
+proved for a fault of that size, and not for a smaller one. A GPU can draw the same calls in several
+slightly different ways, so take each picture from several replays, one after another, and count it
+only when most of them are byte-identical. `web/missing-draw.mjs` of the Creek frame holds the rule.
 
 Add one invalid GPU call as well: the count of validation errors must then be above zero. The spikes
 show the need. Their picture check passed on three devices, and the picture was solid black.
@@ -1339,12 +1393,16 @@ Sound has no picture, so it has three checks of its own:
 - **The Rust code.** A test sends one scripted scene through the WebAssembly module and the native
   one. Every gain, place, pitch and cutoff must be equal bit for bit, because both builds run the
   same arithmetic. `bun run test:native-sound` does this, and `bun run test:native` runs it too.
-- **The mixed sound.** Chrome renders the same scene to a file through an offline audio context, and
-  the native mixer renders it with no device. In each block of 20 ms, the level of each channel must
-  agree within 1 dB wherever the sound is above -60 dB. One decibel is about the smallest change that
-  a listener hears. A missing voice, swapped channels and a sound 100 ms late must each fail. Test
-  both panning modes. Chrome's HRTF mode uses its own ear measurements, and its limiter has its own
-  curve, so the native mixer must copy both to pass.
+- **The mixed sound.** Chrome renders a scene to a file through an offline audio context, with the
+  add-on's own page code and worklet, and the native mixer renders it with no device. In each block
+  of 20 ms, the level of each channel must agree within 1 dB wherever either sound is above -60 dB.
+  One decibel is about the smallest change that a listener hears. The scene drives the limiter, and
+  it leaves a replaced shot and a loop that ends alone, so no louder voice hides a fault there. Each
+  voice missing in turn, swapped channels and a sound 100 ms late must each fail. Test both panning
+  modes. Chrome's HRTF mode uses its own ear measurements, and its limiter has its own curve, so the
+  native mixer must copy both to pass. The plain mode passes with `bun run test:native-sound`: no
+  block of 1,068 is over 0.02 dB from Chrome 156. `tests/native/sound-reference.json` keeps Chrome's
+  levels.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
 
@@ -1357,7 +1415,8 @@ Sound has no picture, so it has three checks of its own:
 | A2 | An interactive Creek | Touch, assets, rotation, pause and resume work. On the Pixel 9 and the Galaxy S25, the median ratio of native to web frame time is 1.05 or less, by the rules of section 8 |
 | A3 | Sound, and the other parts that were WebAssembly | Terrain, wind, splats, Draco and the mesh level modules run on the phones, and their demos' pictures pass section 8. Sound passes its three checks there. The choice for other packages is recorded, and the physics guide's example runs |
 | A4 | One project, two builds, with the finished commands | The three templates and the shared sketches build for the web and Android from one source, with the commands above. Each runs on a phone, its picture passes section 8, and the game template shows its score |
-| A5 | Release | The library is published, the docs and skills cover it, CI runs each shared sketch that fits its time limit, the others pass on the emulator with a GPU, and the device table passes |
+| A5 | Release | The library is published, the docs and skills cover it, CI runs each shared sketch that fits its time limit, the others pass on the emulator with a GPU, and the device table and the [phones for a release](#phones-for-a-release) pass |
+| iOS | The same base on iOS | Android is complete first. Then the live engine, touch, sound and one project with two builds pass on iPhones and iPads, and the classes of iOS device that hold over 90% of those in use pass |
 
 A0 and A1 answer two questions. A0 asks whether Dawn and a phone's driver draw a real Creek frame
 from a list of calls. It uses no live engine, no native core and no loader, so a pass says nothing
@@ -1405,9 +1464,11 @@ A desktop host adds a window, a mouse and a keyboard.
 | A helper thread or inline work for the web build's workers | A1 |
 | Native UI components and the HTML UI path: messages, label binding and touch ownership | A2 |
 | How a developer's WebAssembly packages run | A3 |
+| The ear model for 3D sound. Use a third-party library if a study finds one that is better than Chrome's model, and copy Chrome's model if not. The study compares sound, phone speed, size, licence and how close the app stays to the web build | A3 |
 | `OffscreenCanvas` drawing in a sketch | A3 |
 | The final names of the commands, and who owns which file in `android/` | A4 |
 | The download size that an app may add, and which Dawn parts to drop | A5 |
+| How to test on Xiaomi, Oppo and Vivo phones, which App Automate does not list: Google's partner device labs, TestMu AI or both | A5 |
 
 ## 11. Risks
 

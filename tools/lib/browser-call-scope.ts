@@ -56,11 +56,11 @@ export const WEB_ONLY_FILES: ReadonlyMap<string, string> = new Map([
 	],
 	[
 		'packages/sound/src/mixer-worklet.ts',
-		'the sound add-on web audio worklet until the native mixer lands in A3',
+		'the sound add-on web audio worklet: the native host mixes in native/host/audio_mixer.cpp',
 	],
 	[
 		'packages/sound/src/page.ts',
-		'the sound add-on web page entry until the native audio service lands in A3',
+		'the sound add-on web page entry: a native app plays through native-player.ts',
 	],
 ]);
 

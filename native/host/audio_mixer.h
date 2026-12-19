@@ -48,7 +48,7 @@ struct SoundSpec {
 /** What the mixer has played since the last reading. */
 struct SoundLevel {
 	uint64_t frames = 0;
-	/** The frames whose samples were all silent. */
+	/** The frames that were too quiet to hear, at 60 decibels under full scale or less. */
 	uint64_t silent_frames = 0;
 	float peak = 0;
 };
@@ -97,7 +97,7 @@ public:
 	/** Fades a voice's shot out quickly. Returns false when none plays there. */
 	bool FadeShot(uint32_t voice);
 
-	/** Fades every sound out, or back in. */
+	/** Fades every sound out, or back in. Before the first block it takes effect at once. */
 	void SetMuted(bool muted);
 
 	/**

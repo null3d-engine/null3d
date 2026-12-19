@@ -23,6 +23,9 @@ constexpr double kMuteTime = 0.05;
 /** How near its end that fade counts as over. */
 constexpr float kMuteEnd = 4.54e-5f;
 
+/** The level under which a frame counts as silent, 60 decibels under full scale. */
+constexpr float kSilentLevel = 1e-3f;
+
 /** The changes that the JavaScript thread may leave at once before the list's room grows. */
 constexpr size_t kChangesRoom = 256;
 
@@ -231,6 +234,8 @@ void AudioMixer::Apply(const FadeCommand& command) {
 
 void AudioMixer::Apply(const MuteCommand& command) {
 	master_target_ = command.muted ? 0 : 1;
+	// An app that starts muted hears nothing of its first sounds.
+	if (frame_ == 0) master_ = master_target_;
 }
 
 void AudioMixer::StopVoice(uint32_t index) {
@@ -300,7 +305,7 @@ void AudioMixer::Measure(const AudioBlock& block) {
 	uint32_t silent = 0;
 	for (uint32_t i = 0; i < kAudioBlock; ++i) {
 		const float level = std::max(std::abs(block[0][i]), std::abs(block[1][i]));
-		if (level == 0) ++silent;
+		if (level < kSilentLevel) ++silent;
 		peak = std::max(peak, level);
 	}
 	level_frames_.fetch_add(kAudioBlock, std::memory_order_relaxed);

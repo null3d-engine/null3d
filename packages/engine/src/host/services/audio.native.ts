@@ -1,13 +1,20 @@
-// The audio host service, native side. The native mixer lands in A3; A2 reports the service
-// unavailable.
+// The audio host service, native side: the host's own mixer, which the sound add-on drives.
 
-import type { HostAudio } from '../types.ts';
+import { nativeHostHooks } from '../native-hooks.ts';
+import type { HostAudio, NativeAudioHooks } from '../types.ts';
 
-/** Makes the native audio service, unavailable until A3. */
+export type { NativeAudioHooks };
+
+/** Makes the native audio service, reporting whether the host has a sound mixer. */
 export function createNativeAudioService(): HostAudio {
 	return {
 		available(): boolean {
-			return false;
+			return nativeAudio() !== undefined;
 		},
 	};
+}
+
+/** The native host's sound mixer, or undefined on a host without one. */
+export function nativeAudio(): NativeAudioHooks | undefined {
+	return nativeHostHooks()?.audio;
 }

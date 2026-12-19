@@ -12,6 +12,7 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/host/services/audio
 //   @null3d/engine/host/services/blob
 //   @null3d/engine/host/services/canvas2d
 //   @null3d/engine/host/services/clone
@@ -3673,6 +3674,25 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 
 // A module with no exports.
 
+// Entry point @null3d/engine/host/services/audio
+
+export interface NativeAudioHooks {
+	add(id: number, kind: number, first: number, count: number, positional: boolean, near: number, far: number, muffle: boolean, voices: readonly number[]): void;
+	copy(table: Float32Array): boolean;
+	decode(bytes: ArrayBuffer): Promise<NativeAudioClip>;
+	fade(voice: number): boolean;
+	free(voice: number): void;
+	loop(voice: number, clip: number, start: number, end: number, offset: number): void;
+	remove(id: number): void;
+	shot(voice: number, clip: number, start: number, end: number, delay: number): void;
+	start(): void;
+	stats(): NativeAudioStats;
+	table(layout: NativeAudioTable): void;
+}
+
+export declare function createWebAudioService(): HostAudio;
+export declare function nativeAudio(): NativeAudioHooks | undefined;
+
 // Entry point @null3d/engine/host/services/blob
 
 export declare function createBlob(parts?: readonly HostBlobPart[], options?: BlobPropertyBag): HostBlobLike;
@@ -4631,6 +4651,10 @@ interface HostAbortSignalLike {
 	throwIfAborted(): void;
 }
 
+interface HostAudio {
+	available(): boolean;
+}
+
 interface HostBlobLike {
 	arrayBuffer(): Promise<ArrayBuffer>;
 	readonly size: number;
@@ -4752,6 +4776,36 @@ interface HostWritableLike {
 }
 
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
+
+interface NativeAudioClip {
+	readonly clip: number;
+	readonly end: number;
+	readonly frames: number;
+	readonly sampleRate: number;
+	readonly start: number;
+}
+
+interface NativeAudioStats {
+	readonly frames: number;
+	readonly peak: number;
+	readonly running: boolean;
+	readonly silentFrames: number;
+	readonly underruns: number;
+}
+
+interface NativeAudioTable {
+	readonly capacity: number;
+	readonly frame: number;
+	readonly length: number;
+	readonly levels: number;
+	readonly listenerAt: number;
+	readonly listenerTurn: number;
+	readonly places: number;
+	readonly rates: number;
+	readonly tones: number;
+	readonly volume: number;
+}
+
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
 declare const PHASE_NAMES: readonly [

@@ -72,10 +72,10 @@ bool Fail(std::string* error, const char* message) {
 }
 
 /** The samples on each side of a place that make one resampled sample. */
-constexpr int kReach = 32;
+constexpr int kReach = 16;
 constexpr int kTaps = 2 * kReach;
 /** The share of the narrower rate's range that the resampler keeps clear of its edge. */
-constexpr double kEdge = 0.92;
+constexpr double kEdge = 0.9;
 
 /**
  * The resampler's weights for every place between two source samples that a resampled sample falls

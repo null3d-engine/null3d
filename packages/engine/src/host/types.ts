@@ -351,6 +351,7 @@ export interface NativeHostHooks {
 	lifecycle?: NativeLifecycleHooks;
 	ui?: NativeUiHooks;
 	network?: NativeNetworkHooks;
+	audio?: NativeAudioHooks;
 	reportStart?(token: number, ok: boolean, error: string | null): void;
 	reportSketchStopped?(): void;
 	sceneCanvasToken?(): number;
@@ -433,6 +434,80 @@ export interface NativeNetworkResponse {
 export interface NativeNetworkHooks {
 	networkFetch(request: NativeNetworkRequest): Promise<NativeNetworkResponse>;
 	networkCancel(id: number): void;
+}
+
+/** Where each block of values lies in a sound table, in float slots. */
+export interface NativeAudioTable {
+	readonly capacity: number;
+	readonly frame: number;
+	readonly volume: number;
+	readonly listenerAt: number;
+	readonly listenerTurn: number;
+	readonly places: number;
+	readonly levels: number;
+	readonly rates: number;
+	readonly tones: number;
+	readonly length: number;
+}
+
+/** A sound file that the host decoded, and the part of it past the near-silence at its ends. */
+export interface NativeAudioClip {
+	/** The clip's number, which a voice plays it by. */
+	readonly clip: number;
+	/** The clip's length in samples at the output's rate. */
+	readonly frames: number;
+	readonly sampleRate: number;
+	/** The first and the last sample past the near-silence, in seconds. */
+	readonly start: number;
+	readonly end: number;
+}
+
+/** What the host's sound output has played since the last reading. */
+export interface NativeAudioStats {
+	readonly frames: number;
+	readonly silentFrames: number;
+	/** The largest sample, where 1 is full scale. */
+	readonly peak: number;
+	/** The times that the output ran out of samples since it opened. */
+	readonly underruns: number;
+	/** True while the output takes samples. */
+	readonly running: boolean;
+}
+
+/** The native host's sound mixer, which the sound add-on drives. */
+export interface NativeAudioHooks {
+	/** Opens the app's sound output, or throws when the platform cannot. */
+	start(): void;
+	/** Takes the layout of a new table, whose first copy starts it. */
+	table(layout: NativeAudioTable): void;
+	/** Copies the sketch's table. Returns false while the output stands still with its frames. */
+	copy(table: Float32Array): boolean;
+	/** Adds a sound of kind 0, 1 or 2: a loop, a group or a shot. */
+	add(
+		id: number,
+		kind: number,
+		first: number,
+		count: number,
+		positional: boolean,
+		near: number,
+		far: number,
+		muffle: boolean,
+		voices: readonly number[],
+	): void;
+	/** Fades a sound out. */
+	remove(id: number): void;
+	/** Stops a voice at once. */
+	free(voice: number): void;
+	/** Loops a clip on a voice between two times in it, from `offset`, all in seconds. */
+	loop(voice: number, clip: number, start: number, end: number, offset: number): void;
+	/** Plays a clip once on a voice, after `delay` seconds. */
+	shot(voice: number, clip: number, start: number, end: number, delay: number): void;
+	/** Fades a voice's shot out quickly. Returns false when none plays there. */
+	fade(voice: number): boolean;
+	/** Decodes a sound file and keeps it for the app's life. */
+	decode(bytes: ArrayBuffer): Promise<NativeAudioClip>;
+	/** What the output has played since the last call. */
+	stats(): NativeAudioStats;
 }
 
 /** A header list, as the host's Headers helper holds it. */
