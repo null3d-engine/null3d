@@ -1141,6 +1141,20 @@ export const owner = () => state.owner;`;
 		const call = "import('./state.js').then((module) => module.state.owner)";
 		expect(await run({ 'sketch.js': sketch(call) })).toEqual(whole);
 	});
+
+	it('does so too when it shares a CommonJS module with a part that loads later', async () => {
+		const library = `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
+exports.state = { owner: 'nobody' };`;
+		const later = `import { state } from './library.cjs';
+export const owner = () => state.owner;`;
+		const call = "import('./later.js').then(({ owner }) => owner())";
+		const files = {
+			'library.cjs': library,
+			'later.js': later,
+			'sketch.js': sketch(call).replace('./state.js', './library.cjs'),
+		};
+		expect(await run(files)).toEqual(whole);
+	});
 });
 
 describe('the query-extension middleware', () => {

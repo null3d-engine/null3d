@@ -104,6 +104,7 @@ import {
 	UnlistedWords,
 	wordText,
 } from './shader-list.ts';
+import { SharedModules } from './shared-modules.ts';
 import {
 	replaceOnLines,
 	shiftedInlineMap,
@@ -642,6 +643,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const workerChunks = new Set<string>();
 	/** The modules of the scripts that a worker imports, which those chunks are built from. */
 	const workerModules = new Set<string>();
+	/** Gives the modules that those scripts use at once and also load later files of their own. */
+	const sharedModules = new SharedModules();
 	/** Hashes the generated shader files on worker threads, so the build goes on meanwhile. */
 	const hasher = new HashPool();
 	/**
@@ -869,11 +872,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				},
 				build: {
 					assetsInlineLimit: inlineLimit(config.build?.assetsInlineLimit),
-					// A sketch reads its settings from its own address, and the files it loads later do not
-					// carry them. Code that the sketch shares with such a file must therefore stay in a file
-					// of its own: merged into the sketch's file, it would split the sketch from its address
-					// or run the sketch a second time.
-					rolldownOptions: { experimental: { chunkOptimization: false } },
 				},
 				// A prebundled copy of the engine would lose the addresses of its workers and core files,
 				// and one of the sound add-on's page half the address of the mixer it loads into the
@@ -907,6 +905,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			emitted.clear();
 			workerChunks.clear();
 			workerModules.clear();
+			sharedModules.clear();
 			// The copies follow the generated set: a watch rebuild reads the files again, so a hash
 			// from the last build would name old bytes, and a file that went away would be copied.
 			copiedShaders.clear();
@@ -1118,6 +1117,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						});
 						workerChunks.add(ref);
 						workerModules.add(script.id);
+						sharedModules.addScript(this, script.id);
 						out ??= new MagicString(code);
 						out.overwrite(
 							start,
@@ -1130,6 +1130,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					? { code: out.toString(), map: out.generateMap({ hires: 'boundary' }) }
 					: undefined;
 			},
+		},
+		moduleParsed(module) {
+			if (building) sharedModules.addModule(this, module);
 		},
 		async hotUpdate({ type, file, modules, read, server }) {
 			const environment = this.environment;
