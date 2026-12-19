@@ -214,7 +214,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // back lies on its front at the lip, so it shows only once the column has some depth.
     let start = t + (patches - 0.5) * 0.5 * material.apron;
     alpha *= smoothstep(-material.apron, -0.4 * material.apron, start);
-    let back = smoothstep(0.3, -0.3, facing);
+    let back = 1.0 - smoothstep(-0.3, 0.3, facing);
     alpha *= mix(1.0, smoothstep(0.05, 0.8, fallen), back);
     s.baseColor *= mix(1.0, 0.85, back);
 
