@@ -1437,8 +1437,9 @@ These rules keep a row honest:
   of the same commit still fails the row. A fault of the service does not count. Nor does a try that
   `table.mjs set-aside` sets aside with a name and a reason.
 - An excused try shows in the table, with its reason and with what the try itself said. After two excused
-  tries of one run, the row cannot pass with that commit. A try whose session never opened is in the
-  list too, but it does not count to the two.
+  tries of one run, the row cannot pass with that commit. A try that found no
+  free phone, or whose app file the service refused, is in the list too, but it does not count to the
+  two. Every other start that failed counts.
 - A log that the service cut short gives "not judged", and never a pass.
 - A look belongs to the pictures that it saw, and it names each one. When a picture changes, the look is
   open again. The first command above lists the pictures with the Pixel 9's beside them. Chrome and the
