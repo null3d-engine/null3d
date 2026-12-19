@@ -17,6 +17,7 @@ import null3d, {
 import { acquirePageBuildLock } from '../lib/build-cache.ts';
 import { refuseStaleCore } from '../lib/core-sources.ts';
 import { checkNativeOutDir } from '../lib/native-out.ts';
+import { SCENE_RECORD, sceneInputs, writeSceneRecord } from '../lib/native-scene.ts';
 import { normalizeNativeSourceMap } from '../lib/native-source-map.ts';
 import { refuseInQuietWindow } from '../lib/quiet-window.ts';
 import { copyNamedSamples } from '../lib/samples.ts';
@@ -99,6 +100,7 @@ const samplesBase = `${assetBase.endsWith('/') ? assetBase : `${assetBase}/`}sam
 
 refuseInQuietWindow('The native sketch build');
 refuseStaleCore(ROOT);
+const givenSamplesBase = process.env.VITE_NULL3D_SAMPLES_BASE;
 if (process.env.VITE_NULL3D_SAMPLES_BASE === undefined)
 	process.env.VITE_NULL3D_SAMPLES_BASE = samplesBase;
 // The checkout keeps its full set of shader modules, which CI takes from the build job. The plugin
@@ -117,9 +119,27 @@ for (const spec of args.get('--copy-dir') ?? []) {
 		throw new Error(`--copy-dir dest must stay inside the output folder, not ${dest}`);
 	copyDirs.push({ source, dest: destPath });
 }
+const inRoot = (path: string) => relative(ROOT, path).split(sep).join('/');
+const extraInputs = [
+	...(samplesFolder === '' ? [sketchFolder] : []),
+	...(hasList ? [inRoot(listFile)] : []),
+	...copyDirs.map(({ source }) => inRoot(source)),
+	...Object.values(modules)
+		.filter((file) => file !== library)
+		.map(inRoot),
+];
+// The options that build this scene again. The app build gives the folder and the library itself.
+const repeated = [...args]
+	.filter(([name]) => name !== '--out' && name !== '--library')
+	.flatMap(([name, values]) =>
+		name === '--label-probe'
+			? [name]
+			: values.flatMap((value) => [name, value.replaceAll(`${ROOT}/`, '')]),
+	);
 const release = acquirePageBuildLock();
 let samples: string[] = [];
 try {
+	const inputs = sceneInputs(ROOT, extraInputs);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	for (const { source, dest } of copyDirs) cpSync(source, dest, { recursive: true });
@@ -160,11 +180,21 @@ try {
 				: 'a label probe sketch build lacks the label probe seam',
 		);
 	}
+	writeSceneRecord(ROOT, out, library, inputs, {
+		options: repeated,
+		...(givenSamplesBase === undefined ? {} : { samplesBase: givenSamplesBase }),
+		extraInputs,
+	});
+} catch (error) {
+	// Half a scene has no manifest, and the next build refuses to clear a folder without one.
+	rmSync(out, { recursive: true, force: true });
+	throw error;
 } finally {
 	release();
 }
 const manifest = JSON.parse(readFileSync(join(out, NATIVE_MANIFEST), 'utf8')) as NativeManifest;
 console.log(`Wrote the native build of ${sketch} to ${relative(ROOT, out)}:`);
+console.log(`  its sources and its own hash are in ${SCENE_RECORD}`);
 console.log(
 	`  sketch ${manifest.sketch}, helper ${manifest.worker ?? 'none'}, ${manifest.assets.length} files, ${samples.length} sample files`,
 );

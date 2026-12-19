@@ -1,8 +1,9 @@
 // Runs adb against one connected Android device or emulator, for the native test tools.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { packedSceneHash } from './native-scene';
 
 /** The Android SDK's adb, or adb from PATH. */
 export function findAdb(): string {
@@ -60,7 +61,10 @@ export interface AndroidEvidence {
 	readonly maxDrawReason?: string;
 }
 
-/** Writes one evidence record under the repository, when an --evidence path was given. */
+/**
+ * Writes one evidence record under the repository, when an --evidence path was given. The record
+ * also names the scene that the app packs, or null for an app without one.
+ */
 export function writeAndroidEvidence(
 	root: string,
 	option: string | undefined,
@@ -69,6 +73,7 @@ export function writeAndroidEvidence(
 	if (option === undefined) return;
 	const target = isAbsolute(option) ? option : resolve(root, option);
 	mkdirSync(dirname(target), { recursive: true });
-	writeFileSync(target, `${JSON.stringify(evidence, null, '\t')}\n`);
+	const scene = packedSceneHash(readFileSync(resolve(root, evidence.apk)));
+	writeFileSync(target, `${JSON.stringify({ ...evidence, scene }, null, '\t')}\n`);
 	console.log(`evidence: ${relative(root, target)}`);
 }

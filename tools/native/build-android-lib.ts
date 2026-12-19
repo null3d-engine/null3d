@@ -26,6 +26,7 @@ import {
 } from '../lib/native-dawn';
 import { buildNativeDecoders } from '../lib/native-decoders';
 import { buildNativeReplay } from '../lib/native-replay';
+import { refreshScene, SCENE_RECORD, STAGED_SCENE, sceneFiles } from '../lib/native-scene';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -133,6 +134,14 @@ if (PREPARE_ONLY) {
 	process.exit(0);
 }
 
+const sceneFolder = join(ROOT, STAGED_SCENE);
+if (WITH_LIVE) {
+	const scene = await refreshScene(ROOT, sceneFolder, nativePath, (args, environment) =>
+		run([process.execPath, ...args], environment),
+	);
+	console.log(`scene: ${scene.files}`);
+}
+
 await run([
 	join(ANDROID, 'gradlew'),
 	'--no-daemon',
@@ -219,11 +228,15 @@ if (zipalign === null) {
 	throw new Error('zipalign was not found under the Android SDK build-tools');
 }
 
-/** Checks one APK's libraries, notices and stored library alignment, and returns its libraries. */
+/**
+ * Checks one APK's libraries, notices and stored library alignment, and that it packs each file of
+ * the scene in `assetFolder` unchanged. Returns its libraries.
+ */
 function checkApk(
 	label: string,
 	path: string,
 	requiredAssets: readonly string[],
+	assetFolder?: string,
 ): Map<string, string> {
 	const bytes = readFileSync(path);
 	const entries = readZipEntries(bytes);
@@ -248,6 +261,9 @@ function checkApk(
 	for (const asset of requiredAssets) {
 		if (!assetNames.has(asset)) throw new Error(`${label} lacks ${asset}`);
 	}
+	if (assetFolder !== undefined)
+		for (const asset of [...sceneFiles(assetFolder), SCENE_RECORD])
+			checkZipEntry(label, entries, bytes, `assets/${asset}`, join(assetFolder, asset));
 	const aligned = Bun.spawnSync([zipalign as string, '-c', '-P', '16', '4', path]);
 	if (aligned.exitCode !== 0) {
 		throw new Error(
@@ -258,7 +274,7 @@ function checkApk(
 }
 
 checkApk('the APK', APK, ['assets/smoke-start.js', 'assets/smoke-finish.js', 'assets/worker.js']);
-if (WITH_LIVE) checkApk('the live APK', LIVE_APK, []);
+if (WITH_LIVE) checkApk('the live APK', LIVE_APK, [], sceneFolder);
 
 console.log(
 	`AAR: ${AAR} (${(Bun.file(AAR).size / (1024 * 1024)).toFixed(1)} MB)\n` +

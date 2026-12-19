@@ -5,18 +5,11 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { APP_FILES, STAGED_SCENE } from '../lib/native-scene';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_SOURCE = join(ROOT, 'target/native/ci');
-const DEFAULT_DEST = join(ROOT, 'platforms/android/live/src/main/assets');
-const APP_FILES = new Set([
-	'boot.js',
-	'ci-boot.js',
-	'label-probe-entry.js',
-	'label-bench.js',
-	'network-probe.js',
-	'.gitignore',
-]);
+const DEFAULT_DEST = join(ROOT, STAGED_SCENE);
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string): string => {

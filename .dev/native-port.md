@@ -429,9 +429,18 @@ surface, shows the view again when a surface returns after a resume without one,
 configuration failures, stops the sketch before closing the host off the UI thread on destroy, and
 reports start and stop results through the host bridge. The smoke app keeps
 `SceneSurfaceView` for its platform self-check. The generated
-sketch files in `platforms/android/live/src/main/assets/` are ignored by git: copy
-`target/native/creek/.` there after `bun tools/native/build-sketch.ts` and build the
-`:live:assembleDebug` Gradle task with the library properties above. It logs
+sketch files in `platforms/android/live/src/main/assets/` are ignored by git: run
+`bun tools/native/build-sketch.ts`, then
+`bun tools/native/stage-android-sketch.ts --source target/native/creek`, then
+`bun tools/native/build-android-lib.ts --live`. The scene build writes `null3d-scene.json` beside
+the scene's files. It holds one hash over the scene's sources, the hash of the native core library
+and one hash over all the scene's files, which names the scene. An app build never packs an old
+scene. `build-android-lib.ts --live` compares the staged scene with the checkout, builds and stages
+an old one again with its own options, and then checks that the APK packs each of its files
+unchanged. A current scene costs only the hashing. A scene with no record, or with files that the
+build did not write, stops the build with the commands to run. Gradle's `:live:assembleDebug` makes
+the same check and stops for an old scene too. The evidence records of the device runners name the
+scene's hash in `scene`. The live app logs
 `NULL3D_CREEK_FRAME_OK` with the surface size after the first frame, `NULL3D_CREEK_SCENE_OK` once
 the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 integration
 harness. `bun tools/native/sketch-android.ts` starts `CiActivity` and waits for the 320 x 180
