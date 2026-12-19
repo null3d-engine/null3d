@@ -161,6 +161,21 @@ describe('the HTTPS server', () => {
 		}
 	});
 
+	it('listens on the network unless the project or the command line chooses the host', () => {
+		const root = fixture({ 'cert/cert.pem': 'CERT', 'cert/key.pem': 'KEY' });
+		const plugin = enginePlugin({ https: true, certDir: 'cert' });
+		const hosts = (chosen: UserConfig) => {
+			const config = (plugin.config as (c: object, e: object) => UserConfig)(
+				{ root, ...chosen },
+				{ mode: 'development', command: 'serve' },
+			);
+			return [config.server?.host, config.preview?.host];
+		};
+		expect(hosts({})).toEqual([true, true]);
+		expect(hosts({ server: { host: '127.0.0.1' } })).toEqual(['127.0.0.1', '127.0.0.1']);
+		expect(hosts({ server: { host: false }, preview: { host: true } })).toEqual([false, true]);
+	});
+
 	it('lets the server offer HTTP/2 when the http2 option asks for it', () => {
 		const root = fixture({ 'cert/cert.pem': 'CERT', 'cert/key.pem': 'KEY' });
 		const plugin = enginePlugin({ https: true, http2: true, certDir: 'cert' });
@@ -1240,6 +1255,13 @@ export const owner = () => state.owner;`;
 	it('does so too when it loads a module later that it also uses at once', async () => {
 		const call = "import('./state.js').then((module) => module.state.owner)";
 		expect(await run({ 'sketch.js': sketch(call) })).toEqual(whole);
+	});
+
+	it('reads settings that its address holds where the page names it', async () => {
+		const game = `const sketch = new URL('./sketch.js?view=harbor', import.meta.url);
+globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`;
+		const files = { 'main.js': game, 'sketch.js': sketch('state.owner') };
+		expect(await run(files)).toEqual(whole);
 	});
 
 	it('does so too when it shares a CommonJS module with a part that loads later', async () => {

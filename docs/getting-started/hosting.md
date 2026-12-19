@@ -331,6 +331,8 @@ export default defineConfig({ plugins: [null3d({ https: true, certDir: 'certs' }
 
 Without `certDir`, the plugin reads `cert.pem` and `key.pem` from `target/dev-cert` in the project.
 
+With `https` on, the server listens on every network your computer is in. To keep it on your computer alone, set `server.host` to `'127.0.0.1'` in `vite.config.ts`, or start it with `vite --host 127.0.0.1`.
+
 The plugin serves this HTTPS over HTTP/1.1, because Safari on an iPad sometimes stops over HTTP/2. For other browsers, the `http2: true` option serves HTTP/2, which sends every request at once.
 
 <details>
