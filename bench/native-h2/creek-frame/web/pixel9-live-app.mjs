@@ -128,7 +128,7 @@ function isGone(error) {
 
 /** Stops the run when the app logged a failure. */
 function refuseFailure(text) {
-	const failure = creekFailure(text, ['NULL3D_CREEK_CONTROL_FAIL']);
+	const failure = creekFailure(text, { wrongCall: invalidCall });
 	if (failure) fail(`the app reported a failure: ${failure}`);
 }
 

@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
-import { creekFailure } from '../lib/creek-log.ts';
+import { CREEK_LOG_TAGS, creekFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -70,13 +70,11 @@ for (;;) {
 		'logcat',
 		'-d',
 		'-s',
-		'Null3DCreek:V',
 		'Null3DCreekProbe:V',
 		'Null3DCreekControls:V',
-		'null3d:V',
-		'AndroidRuntime:E',
+		...CREEK_LOG_TAGS,
 	]);
-	const failure = creekFailure(logs, ['NULL3D_CREEK_INTERACTION_FAIL']);
+	const failure = creekFailure(logs);
 	if (failure !== undefined) {
 		console.error(logs);
 		throw new Error(`the Android Creek interaction probe failed: ${failure}`);
