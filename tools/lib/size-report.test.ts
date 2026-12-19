@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import {
 	type BuiltFile,
 	budgetProblems,
@@ -555,6 +557,32 @@ describe('ENGINE_PARTS', () => {
 	});
 });
 
+/**
+ * The engine's modules that a start holds: the page's entry and the start's workers, with every
+ * module that they import without waiting for a call, relative to the engine's source.
+ */
+function startModules(): Set<string> {
+	const source = join(import.meta.dirname, '../..', ENGINE_SOURCE);
+	const transpiler = new Bun.Transpiler({ loader: 'ts' });
+	const found = new Set<string>();
+	const queue: string[] = [];
+	const add = (path: string) => {
+		const file = path.endsWith('.ts')
+			? path
+			: [`${path}.ts`, `${path}/index.ts`].find((name) => existsSync(join(source, name)));
+		if (file === undefined || found.has(file)) return;
+		found.add(file);
+		queue.push(file);
+	};
+	add('index.ts');
+	for (const worker of ['sketch', 'render', 'job']) add(`workers/${worker}-worker.ts`);
+	for (let file = queue.pop(); file !== undefined; file = queue.pop())
+		for (const { kind, path } of transpiler.scanImports(readFileSync(join(source, file), 'utf8')))
+			if (kind === 'import-statement' && path.startsWith('.'))
+				add(posix.join(posix.dirname(file), path));
+	return found;
+}
+
 describe('LATER_PARTS', () => {
 	it('holds the parts that load on first use or after the first frame, and no part of a start', () => {
 		const names = LATER_PARTS.map(({ name }) => name);
@@ -564,6 +592,15 @@ describe('LATER_PARTS', () => {
 		expect(names).toContain('page-stats-overlay.js');
 		expect(names).toContain('sketch-worker-preset-check.js');
 		for (const { parts } of DOWNLOADS) for (const part of parts) expect(names).not.toContain(part);
+	});
+
+	it('marks each part whose module the start imports, which every page downloads', () => {
+		const start = startModules();
+		expect(start.has('page/engine.ts')).toBe(true);
+		const unmarked = LATER_PARTS.filter(
+			({ module, alsoInStart }) => !alsoInStart && start.has(module),
+		);
+		expect(unmarked.map(({ name }) => name)).toEqual([]);
 	});
 
 	it('marks the preset check as the only part that loads after the first frame', () => {

@@ -419,6 +419,7 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'wasm-service.js',
 		module: 'host/services/wasm.ts',
 		loadedBy: 'gltf-worker.js',
+		alsoInStart: true,
 	},
 	{
 		name: 'gpu-service.js',
