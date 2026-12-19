@@ -31,6 +31,7 @@ import { parseMarkerFromLog } from '../runner/lib/marker.mjs';
 import { buildStamp, readJson, sha256, writeJson, writeText } from '../runner/lib/util.mjs';
 import {
 	appLines,
+	closedBy,
 	failureIn,
 	hasAppLines,
 	judgeRun,
@@ -45,6 +46,8 @@ import { SERVICES } from './services.mjs';
 const HERE = import.meta.dirname;
 const WEB_RESULTS = resolve(HERE, '../creek-frame/results');
 const ROWS = resolve(HERE, 'results');
+/** The folder of the whole logs and of the pictures that the repository does not keep. */
+export const LOGS = resolve(repo, 'target/phones');
 
 /** The phones of the table of classes, each with the facts of its class. */
 export function phonesOf(table) {
@@ -79,10 +82,13 @@ const hashesOf = (pictures) =>
 
 /**
  * Where a picture of a row lies. The compared ones are small and go into the repository, and the
- * others stay in the folder of the whole logs.
+ * others stay in the folder of the whole logs, named by their hash too, so that a repeated run
+ * replaces none.
  */
-export const pictureFile = (key, name, logs = resolve(repo, 'target/phones')) =>
-	resolve(['picture', 'scene'].includes(name) ? ROWS : logs, key, `${name}.png`);
+export const pictureFile = (key, name, hash, logs = LOGS) =>
+	['picture', 'scene'].includes(name)
+		? resolve(ROWS, key, `${name}.png`)
+		: resolve(logs, key, `${name}-${hash.slice(0, 8)}.png`);
 
 /** The lines of a run that gave no evidence: each one fails, and says why. */
 const noLines = (run, phone, text) =>
@@ -121,10 +127,13 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	} catch (error) {
 		lines = noLines(run, phone, service.redact(error.message));
 	}
-	const good = Object.values(lines).every((line) => line.passed);
 	const problems = [];
 	if (broke) problems.push(`the run broke off: ${broke}`);
-	const gpu = run === 'picture' ? (ciMarkersFromLog(given.log).gpu?.device ?? null) : undefined;
+	const gpu = run === 'picture' ? ciMarkersFromLog(given.log).gpu?.device : undefined;
+	// An app that stops before it names its GPU says nothing about which phone this is.
+	const silent = run === 'picture' && !gpu;
+	if (silent) problems.push('the app named no GPU');
+	const good = !silent && Object.values(lines).every((line) => line.passed);
 	const other = facts ? wrongPhone(phone, facts, { model, gpu }) : [];
 	problems.push(...other);
 	const late = lateFailure(run, whole);
@@ -157,7 +166,8 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 /**
  * Takes a phone through some runs and returns the row with their results. `evidenceOf` turns what
  * the phone gave into what the rules read, and keeps the files of the run. `uploaded` holds the app
- * files that the service already has. A try whose session never opened is recorded too.
+ * files that the service already has. A try whose session never opened is recorded too, with what
+ * stopped it: the upload, the phone or the app. An app that does not install or start fails the run.
  */
 export async function takePhone({
 	service,
@@ -180,10 +190,21 @@ export async function takePhone({
 		let result;
 		try {
 			if (!uploaded.has(app)) uploaded.set(app, await service.upload(app));
-			session = await service.open(uploaded.get(app), phone, names);
 		} catch (error) {
-			const text = `no session opened: ${service.redact(error.message)}`;
-			result = { lines: noLines(run, phone, text), fault: text };
+			const text = `the service did not take the app file: ${service.redact(error.message)}`;
+			result = { lines: noLines(run, phone, text), closed: 'upload', fault: text };
+		}
+		try {
+			if (!result) session = await service.open(uploaded.get(app), phone, names);
+		} catch (error) {
+			const closed = closedBy(error.message);
+			const what = closed === 'app' ? 'the app does not install or start' : 'no session opened';
+			const text = `${what}: ${service.redact(error.message)}`;
+			result = {
+				lines: noLines(run, phone, text),
+				closed,
+				...(closed !== 'app' && { fault: text }),
+			};
 		}
 		if (session) {
 			const model = modelOf(others);
@@ -204,6 +225,7 @@ export async function takePhone({
 				...(result.facts.gpu && { gpu: result.facts.gpu }),
 			},
 			...(result.given && { pictures: hashesOf(picturesIn(run, result.given)) }),
+			...(result.closed && { closed: result.closed }),
 			...(result.fault && { fault: result.fault }),
 			...(result.notClosed && { notClosed: result.notClosed }),
 			lines: result.lines,
@@ -315,7 +337,7 @@ async function main() {
 	if (options.dryRun) return;
 
 	const folder = resolve(ROWS, phone.key);
-	const logsRoot = resolve(options.logs ?? resolve(repo, 'target/phones'));
+	const logsRoot = resolve(options.logs ?? LOGS);
 	const logs = resolve(logsRoot, phone.key);
 	mkdirSync(folder, { recursive: true });
 	const evidenceOf = (run, given) => {
@@ -332,7 +354,8 @@ async function main() {
 	/** A held game picture. The row keeps the first one, and the logs folder keeps the others. */
 	const heldFrame = ({ log: text, pictureBytes }, i) => {
 		if (!pictureBytes) return { log: text };
-		const path = pictureFile(phone.key, ['scene', 'scene-again', 'scene-later'][i], logsRoot);
+		const name = ['scene', 'scene-again', 'scene-later'][i];
+		const path = pictureFile(phone.key, name, sha256(pictureBytes), logsRoot);
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, pictureBytes);
 		const named = parseMarkerFromLog(text, 'NULL3D_CREEK_CAPTURE_PICTURE')?.pngSha256;
@@ -341,7 +364,7 @@ async function main() {
 		return { log: text, picture: loadPng(path) };
 	};
 	const screen = (run, bytes, i) => {
-		const path = pictureFile(phone.key, `${run}-screen-${i + 1}`, logsRoot);
+		const path = pictureFile(phone.key, `${run}-screen-${i + 1}`, sha256(bytes), logsRoot);
 		mkdirSync(logs, { recursive: true });
 		writeFileSync(path, bytes);
 		return loadPng(path);
@@ -376,6 +399,11 @@ async function main() {
 				uploaded,
 			});
 			writeJson(rowPath, row);
+			// The other runs would only wait for the same phone, so one command is one try.
+			if (row.runs[run].closed === 'phone') {
+				log('the service has no free phone of this kind, so the other runs wait for another time');
+				break;
+			}
 		}
 	} finally {
 		unlock();

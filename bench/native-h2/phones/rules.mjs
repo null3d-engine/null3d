@@ -346,8 +346,11 @@ function judgeScene({ log, holds = [], ...given }, phone) {
 		const why = noPicture(picture);
 		if (why) problems.push(`held picture ${i + 1} is no game picture: ${why}`);
 	}
-	const drawn = given.browser?.later;
-	if (later && drawn && !held.limits) {
+	const drawn = held.limits ? undefined : given.browser?.later;
+	const beside = drawn
+		? 'the later picture has a reference too'
+		: 'the later picture has no reference, so only a look judges it';
+	if (later && drawn) {
 		const same =
 			drawn.device === phone.device &&
 			drawn.held?.time === times[2] &&
@@ -360,7 +363,27 @@ function judgeScene({ log, holds = [], ...given }, phone) {
 		problems.push('the same time gave two different pictures');
 	if (later && movedShare(first, later) < LIMITS.movingShare)
 		problems.push('a later time gave the same picture, so the game stands still');
-	return verdict([...new Set(problems)], { result: text, against }, `${text}; ${against}`);
+	return verdict(
+		[...new Set(problems)],
+		{ result: text, against, beside },
+		`${text}; ${against}; ${beside}`,
+	);
+}
+
+/** What a service says when an app does not install or start while the session opens. */
+const APP_FAULT =
+	/INSTALL_|\binstall|never started|cannot start the|app (?:launch|crash)|has crashed/i;
+/** What a service says when it has no free phone of the kind. */
+const NO_PHONE =
+	/currently unavailable|device (?:is )?(?:busy|offline|not (?:available|found))|QUEUE_TIMEOUT|could not find (?:a |any )?device/i;
+
+/**
+ * Why no session opened, from the service's answer: 'app' when the app did not install or start,
+ * 'phone' when the service had no free phone, and 'unknown' for every other answer.
+ */
+export function closedBy(message) {
+	if (APP_FAULT.test(message)) return 'app';
+	return NO_PHONE.test(message) ? 'phone' : 'unknown';
 }
 
 /** The checks that the interaction run logs, by the line of the list that each one belongs to. */

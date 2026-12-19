@@ -2,7 +2,8 @@
 //
 //   bun bench/native-h2/phones/table.mjs                 prints the table
 //   bun bench/native-h2/phones/table.mjs look --phone <key>
-//       lists the pictures that need a look, each with its file and the accepted picture beside it
+//       lists the pictures that need a look, each with its file and the accepted picture beside it;
+//       --logs <folder> is the folder that phone.mjs had
 //   bun bench/native-h2/phones/table.mjs look --phone <key> --by <who> --verdict <same|different>
 //       --saw <name,name,...> --text <what they show>    records the look, which names each picture
 //   bun bench/native-h2/phones/table.mjs set-aside --phone <key> --run <run> --by <who> --text <why>
@@ -12,7 +13,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { listOption, parseOptions } from '../runner/lib/cli.mjs';
 import { readJson, writeJson } from '../runner/lib/util.mjs';
-import { phonesOf, pictureFile } from './phone.mjs';
+import { LOGS, phonesOf, pictureFile } from './phone.mjs';
 import { kindOf, LINES, RUNS } from './rules.mjs';
 
 const ROWS = resolve(import.meta.dirname, 'results');
@@ -21,8 +22,10 @@ const CLASSES = resolve(import.meta.dirname, 'classes.json');
 
 /** The most tries of one run and commit that may be excused, once its session is open. */
 const EXCUSED_MOST = 2;
-/** The tries without a session after which the stand-in of a phone takes its place. */
+/** The tries that found no free phone after which the stand-in of a phone takes its place. */
 const CLOSED_TRIES = 3;
+/** The least time between two such tries, because a phone that is in use is soon free again. */
+const CLOSED_GAP_MS = 3_600_000;
 
 /** Whether a try counts: a fault of the service does not, nor one that someone set aside. */
 const counts = (one) => !one.fault && !one.setAside;
@@ -49,18 +52,40 @@ export function excusedIn(row) {
 			.map((one) => ({
 				run: name,
 				commit: one.commit,
-				opened: one.session !== null,
+				opened: !one.closed,
 				why: one.setAside ? `set aside by ${one.setAside.by}: ${one.setAside.text}` : one.fault,
 				said: one.setAside && Object.values(one.lines).find((line) => !line.passed)?.text,
 			})),
 	);
 }
 
-/** Whether a phone never opened, in as many tries as its stand-in waits for. */
+/**
+ * Whether the service never had a phone free, in as many tries as its stand-in waits for. A try
+ * counts only some time after the one before. An app that the service refused, or that did not
+ * install or start, says nothing about the phone, so it never closes one.
+ */
 export function neverOpened(row) {
 	const tries = Object.values(row?.runs ?? {}).flatMap(triesOf);
-	return tries.length >= CLOSED_TRIES && tries.every((one) => one.session === null);
+	if (tries.some((one) => one.closed !== 'phone')) return false;
+	let last = Number.NEGATIVE_INFINITY;
+	const apart = tries
+		.map((one) => Date.parse(one.at))
+		.sort((a, b) => a - b)
+		.filter((at) => {
+			if (!(at - last >= CLOSED_GAP_MS)) return false;
+			last = at;
+			return true;
+		});
+	return apart.length >= CLOSED_TRIES;
 }
+
+/** What a row says when its last try of some run did not open a session. */
+const CLOSED_STATES = {
+	app: 'app does not install or start',
+	upload: 'app refused by the service',
+	phone: 'not opened by the service',
+	unknown: 'not opened by the service',
+};
 
 /**
  * Whether a phone's row passes the whole list, and if not, why. Every try of the row's commit
@@ -72,13 +97,16 @@ export function rowState(row) {
 	const seen = unseenIn(row).length === 0;
 	if (row.look?.passed === false && seen) return 'fail';
 	const tries = runs.flatMap((run) => triesOf(run).filter((one) => one.commit === run.commit));
-	if (tries.some((one) => counts(one) && !passed(one))) return 'fail';
+	const bad = tries.filter((one) => counts(one) && !passed(one));
+	if (bad.length > 0) return bad.every((one) => one.closed) ? CLOSED_STATES.app : 'fail';
 	const excused = excusedIn(row).filter((one) => one.opened);
 	const tooMany = Object.entries(row.runs).some(
 		([name, { commit }]) =>
 			excused.filter((one) => one.run === name && one.commit === commit).length > EXCUSED_MOST,
 	);
 	if (tooMany) return 'too many excused tries';
+	for (const [kind, state] of Object.entries(CLOSED_STATES))
+		if (runs.some((run) => run.closed === kind)) return state;
 	if (RUNS.some((run) => !row.runs[run] || !passed(row.runs[run]))) return 'not complete';
 	if (new Set(runs.map((run) => run.commit)).size !== 1) return 'apps of two commits';
 	return row.look && seen ? 'pass' : 'look open';
@@ -99,26 +127,32 @@ const sum = (shares, names) =>
 	Number(names.reduce((total, name) => total + shares[name], 0).toFixed(2));
 
 /**
- * What the phones that pass stand for. A phone that the list keeps for a later round stays out until
- * it has a run, and `later` names it, so the figures are those of this round. A stand-in stays out
- * until its phone never opened, and then takes its place. A brand or an Android version counts only
- * when every phone of it in the set passes, because one good phone says nothing for a cheaper one of the same brand. A
- * share is null until every phone of the set passes, so no figure can hide a class that fails. No
- * source gives brand and version together, so `jointAtLeast` is only the least that both can share.
+ * What the phones that pass stand for. Every phone of the round stays in the count, also one that
+ * the service never opened or whose app it refused. A phone that the list keeps for a later round
+ * stays out until it has a run, and `later` names it. A stand-in takes the place of its phone once
+ * that never opened.
+ *
+ * A brand or an Android version counts only when every phone of it passes, because one good phone
+ * says nothing for a cheaper one of the same brand. A share is null until every phone passes, so no
+ * figure can hide a class that fails. Only a phone whose stand-in never opened either does not hold
+ * the share back: then its brand counts for nothing. No source gives brand and version together, so
+ * `jointAtLeast` is only the least that both can share.
  */
 export function coverage(table, rows) {
 	const good = (phone) => rowState(rows[phone.key]) === 'pass';
 	const waits = (phone) => phone.later && rowState(rows[phone.key]) === 'not run';
 	const listed = phonesOf(table);
 	const closed = (phone) => neverOpened(rows[phone.key]);
-	const spare = (phone) =>
-		phone.standsInFor !== undefined && !closed(listed.find((one) => one.key === phone.standsInFor));
-	const phones = listed.filter((phone) => !waits(phone) && !spare(phone) && !closed(phone));
+	const standIn = (phone) => listed.find((one) => one.standsInFor === phone.key);
+	const phones = listed
+		.filter((phone) => !phone.standsInFor && !waits(phone))
+		.map((phone) => (closed(phone) && standIn(phone)) || phone);
+	const needed = phones.filter((phone) => !(phone.standsInFor && closed(phone)));
 	const whole = (of) =>
-		[...new Set(phones.map(of))].filter((name) =>
-			phones.filter((phone) => of(phone) === name).every(good),
+		[...new Set(needed.map(of))].filter((name) =>
+			needed.filter((phone) => of(phone) === name).every(good),
 		);
-	const complete = phones.every(good);
+	const complete = needed.every(good);
 	const share = (shares, names) => (complete ? sum(shares, names) : null);
 	const brands = whole((phone) => phone.brand);
 	const versions = whole((phone) => phone.osVersion.split('.')[0]);
@@ -127,13 +161,16 @@ export function coverage(table, rows) {
 	return {
 		passing: phones.filter(good).length,
 		phones: phones.length,
-		later: listed.filter((phone) => waits(phone) && !spare(phone)).map((phone) => phone.device),
-		spares: listed.filter(spare).map((phone) => `${phone.device}, Android ${phone.osVersion}`),
+		later: listed.filter(waits).map((phone) => phone.device),
+		spares: listed
+			.filter((phone) => phone.standsInFor && !phones.includes(phone))
+			.map((phone) => `${phone.device}, Android ${phone.osVersion}`),
 		closed: listed.filter(closed).map((phone) => `${phone.device}, Android ${phone.osVersion}`),
 		openClasses: table.classes
-			.filter(({ phones: own }) =>
-				own.some(({ key }) => phones.some((phone) => phone.key === key && !good(phone))),
-			)
+			.filter(({ id }) => {
+				const own = phones.filter((phone) => phone.class === id);
+				return own.some((phone) => needed.includes(phone) && !good(phone)) || !own.some(good);
+			})
 			.map((group) => group.name),
 		brands,
 		versions,
@@ -156,12 +193,12 @@ function summaryOf(table, rows) {
 			'So this round alone does not reach the goal.',
 		);
 	if (all.spares.length > 0) lines.push(`Stand-ins that are not in use: ${all.spares.join('; ')}.`);
-	if (all.closed.length > 0)
-		lines.push(`Never opened, so they count for nothing: ${all.closed.join('; ')}.`);
+	if (all.closed.length > 0) lines.push(`Never opened by the service: ${all.closed.join('; ')}.`);
+	if (all.openClasses.length > 0)
+		lines.push(`Classes with a phone that does not pass: ${all.openClasses.join('; ')}.`);
 	if (all.brandShare === null)
 		return [
 			...lines,
-			`Classes with a phone that does not pass yet: ${all.openClasses.join('; ')}.`,
 			`Brands whose phones all pass: ${list(all.brands)}.`,
 			`Android versions whose phones all pass: ${list(all.versions)}.`,
 			'No share is given before every phone passes.',
@@ -226,11 +263,11 @@ export function withLook(row, { by, verdict, text, saw }) {
 }
 
 /** The pictures of a row for a person, each with the file that it lies in and what to hold beside it. */
-function sheetOf(row, key) {
+function sheetOf(row, key, logs) {
 	const beside = { picture: 'pixel9-ci.png', scene: 'pixel9-native-creek.png' };
-	return Object.keys(picturesOf(row)).map(
-		(name) =>
-			`${name}: ${pictureFile(key, name)}\n  beside ${resolve(WEB_RESULTS, beside[name] ?? beside.scene)}`,
+	return Object.entries(picturesOf(row)).map(
+		([name, hash]) =>
+			`${name}: ${pictureFile(key, name, hash, logs)}\n  beside ${resolve(WEB_RESULTS, beside[name] ?? beside.scene)}`,
 	);
 }
 
@@ -247,13 +284,13 @@ function main() {
 	const table = readJson(CLASSES);
 	if (mode === 'look' || mode === 'set-aside') {
 		const { options } = parseOptions(rest, {
-			values: ['--phone', '--by', '--verdict', '--text', '--run', '--saw'],
+			values: ['--phone', '--by', '--verdict', '--text', '--run', '--saw', '--logs'],
 		});
 		const path = resolve(ROWS, `${options.phone}.json`);
 		const row = readJson(path);
 		if (!row) throw new Error(`no row for ${options.phone}`);
 		if (mode === 'look' && !options.verdict) {
-			console.log(sheetOf(row, options.phone).join('\n'));
+			console.log(sheetOf(row, options.phone, resolve(options.logs ?? LOGS)).join('\n'));
 			return;
 		}
 		if (!options.by || !options.text) throw new Error(`${mode} needs --by and --text`);
