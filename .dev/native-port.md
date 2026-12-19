@@ -846,9 +846,12 @@ S24 as on the emulator.
 
 The live engine's Creek held frame on the S24, `s24-native-creek.png`, is also the A1 live picture
 for that phone. It is refused by the same rule and figures as A0's refused S24 recorded picture, so
-A1's S24 requirement stays open with the owner's A0 decision. The A0 limits file
-`limits-galaxy-s24.json` and the two refused S24 records are unchanged; neither option A nor option
-B has started.
+A1's S24 requirement stays open until the frame is judged again. Both pictures are from before two
+repairs. `c6fc3dc09` removes the dark dots and the darker rock in the mist
+([the note](../bench/native-h2/notes/h2-creek-frame.md)). With it alone the frame is still refused, for
+the leaves: 113 tiles, where it had 132. For the leaves, the owner's choice is that the engine
+makes the blend between texture levels in its shaders. The A0 limits file
+`limits-galaxy-s24.json` and the two refused S24 records are unchanged.
 
 Chrome references for the four demos on a Google Pixel 9 and a Samsung Galaxy S25 are in
 `bench/native-h2/creek-frame/results/`, at hold 1 and at the later frame hold 1.0166667, with a
@@ -1513,13 +1516,15 @@ setting turns it off. Chrome on the same phone shows it too. [Driver bug reports
 describes it. [The probe's note](../bench/native-h2/notes/h2-mip-blend-probe.md) holds the tests, the
 pictures and the test of what a correction costs.
 
-With the blend made in the shader, Creek still fails 19 tiles in the mist and at a waterfall, which is a
-second fault. On vegetation-wind the share of the mip blend is not clear. The order of the work keeps a
-new frame from hiding a fault:
+With the blend made in the shader, Creek still failed 19 tiles in the mist and at a waterfall. That was a
+second fault, in the demo's cloud shader, and `c6fc3dc09` repairs it. In the live app on the Galaxy S24 all
+19 tiles are now within their limits
+([the note](../bench/native-h2/notes/h2-creek-frame.md)). No run has had both repairs yet. On
+vegetation-wind the share of the mip blend is not clear. The order of the work keeps a new frame from
+hiding a fault:
 
-1. The owner chooses the fix: a blend in the shader, a reference with the same short blend, or a new
-   frame. This is open.
-2. Judge the two old frames again after the fix, under their old limits.
+1. Repair the leaves. The owner's choice is that the engine makes the blend in its shaders.
+2. Judge the two old frames again with both repairs, under their old limits.
 3. Record a new reference frame only for a frame that is still refused. Choose it before any run on the
    Galaxy S24, and keep leaves in it.
 
