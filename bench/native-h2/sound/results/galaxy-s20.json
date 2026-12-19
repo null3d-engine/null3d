@@ -1,0 +1,568 @@
+{
+	"at": "2026-12-19T12:13:04.968Z",
+	"device": {
+		"model": "Samsung Galaxy S20",
+		"android": "10.0"
+	},
+	"apk": {
+		"name": "sound-3354959d54424449b9790421999785deec9adf59.apk",
+		"sha256": "5d8d5155530f06d87fc98e5afd8c2dfcb1c22b2eac97bdf5c952aa27a038ac42"
+	},
+	"control": null,
+	"passes": true,
+	"problems": [],
+	"refusedFaults": [
+		"one underrun",
+		"a missing second",
+		"a stopped output",
+		"a silent second",
+		"a file that did not load"
+	],
+	"readings": [
+		{
+			"second": 1,
+			"silent": false,
+			"frames": 48640,
+			"silentFrames": 147,
+			"peak": 0.8397694230079651,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 2,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 7,
+			"peak": 0.872852087020874,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 3,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 6,
+			"peak": 0.5296463370323181,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 4,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 6,
+			"peak": 1.1491382122039795,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 5,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 1,
+			"peak": 1.094607949256897,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 6,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 41,
+			"peak": 0.9467750191688538,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 7,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 85,
+			"peak": 0.23367580771446228,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 8,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 114,
+			"peak": 0.31686294078826904,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 9,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 136,
+			"peak": 0.14355520904064178,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 10,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 83,
+			"peak": 0.1294773817062378,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 11,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 58,
+			"peak": 0.1801910698413849,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 12,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 50,
+			"peak": 0.3950623571872711,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 13,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 17,
+			"peak": 0.4788108170032501,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 14,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 781,
+			"peak": 0.5610730648040771,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 15,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 2,
+			"peak": 0.8365707993507385,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 16,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 7,
+			"peak": 0.6312951445579529,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 17,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 10,
+			"peak": 0.5313915610313416,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 18,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 2,
+			"peak": 1.1993488073349,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 19,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 1,
+			"peak": 1.1356714963912964,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 20,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 43,
+			"peak": 0.8935852646827698,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 21,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 122,
+			"peak": 0.23640647530555725,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 22,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 158,
+			"peak": 0.3104347288608551,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 23,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 179,
+			"peak": 0.1543322652578354,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 24,
+			"silent": false,
+			"frames": 48640,
+			"silentFrames": 107,
+			"peak": 0.133792445063591,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 25,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 56,
+			"peak": 0.17472372949123383,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 26,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 73,
+			"peak": 0.3681669533252716,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 27,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 20,
+			"peak": 0.4992070198059082,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 28,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 782,
+			"peak": 0.6184476017951965,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 29,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 2,
+			"peak": 0.7808866500854492,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 30,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 9,
+			"peak": 0.6450551748275757,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 31,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 10,
+			"peak": 0.5338592529296875,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 32,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 9,
+			"peak": 1.1491403579711914,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 33,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 1,
+			"peak": 1.1382662057876587,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 34,
+			"silent": false,
+			"frames": 48768,
+			"silentFrames": 29,
+			"peak": 0.9682794213294983,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 35,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 84,
+			"peak": 0.23533102869987488,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 36,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 134,
+			"peak": 0.3448551893234253,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 37,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 150,
+			"peak": 0.15302878618240356,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 38,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 92,
+			"peak": 0.13684463500976562,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 39,
+			"silent": false,
+			"frames": 48768,
+			"silentFrames": 58,
+			"peak": 0.17005376517772675,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 40,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 92,
+			"peak": 0.40353816747665405,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 41,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 15,
+			"peak": 0.47529110312461853,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 42,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 776,
+			"peak": 0.6735742688179016,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 43,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 5,
+			"peak": 0.9092580080032349,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 44,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 6,
+			"peak": 0.7457855343818665,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 45,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 4,
+			"peak": 0.5275430083274841,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 46,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 7,
+			"peak": 1.1370201110839844,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 47,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 0,
+			"peak": 1.1377097368240356,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 48,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 39,
+			"peak": 0.971569299697876,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 49,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 119,
+			"peak": 0.23640742897987366,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 50,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 143,
+			"peak": 0.32372787594795227,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 51,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 167,
+			"peak": 0.1459062695503235,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 52,
+			"silent": false,
+			"frames": 48000,
+			"silentFrames": 115,
+			"peak": 0.1264214962720871,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 53,
+			"silent": false,
+			"frames": 48512,
+			"silentFrames": 58,
+			"peak": 0.17092227935791016,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 54,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 80,
+			"peak": 0.3780331015586853,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 55,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 19,
+			"peak": 0.5115663409233093,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 56,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 777,
+			"peak": 0.6894197463989258,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 57,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 2,
+			"peak": 0.8917642831802368,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 58,
+			"silent": false,
+			"frames": 48768,
+			"silentFrames": 7,
+			"peak": 0.7892991304397583,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 59,
+			"silent": false,
+			"frames": 47872,
+			"silentFrames": 6,
+			"peak": 0.552585244178772,
+			"underruns": 0,
+			"running": true
+		},
+		{
+			"second": 60,
+			"silent": false,
+			"frames": 47744,
+			"silentFrames": 7,
+			"peak": 1.1414687633514404,
+			"underruns": 0,
+			"running": true
+		}
+	],
+	"log": [
+		"12-19 12:12:02.776 I/Null3DSound(15158): NULL3D_SOUND_DEVICE SM-G981B, API 29",
+		"12-19 12:12:03.784 I/Null3DSound(15158): NULL3D_SOUND_READY",
+		"12-19 12:13:03.867 I/null3d  (15158): [info] NULL3D_SOUND_END"
+	]
+}
