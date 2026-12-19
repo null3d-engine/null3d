@@ -776,7 +776,7 @@ The section 8 phone frame-time test was stated before any BrowserStack session f
 source commit is `30c41fd26fd277ebdf40f9f768820e4c7984deee` with engine core SHA-256
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The frozen export is
 `target/ws4/export-30c41fd26`, built from that commit. Harness hashes: `phone-steady.mjs`
-`06abde06...`, `phone-web.mjs` `f9e748cf...`, `phone-paired.mjs` `0b4179d9...`,
+`06abde06...`, `phone-web.mjs` `f9e748cf...`, `phone-paired.mjs` `8d2c21b7...`,
 `reference-phone.html` `eca05e1b...`.
 
 The earlier seven-pair baseline at `da3dd650f` left the frame-budget governor on and the camera
@@ -853,12 +853,27 @@ run wrote to the same file, so the raw record is lost, and these figures come fr
 output. One session per run matches the native pairs, which already had it. It did not lower the
 noise, and it raised the pair count from 39 to 59.
 
+The very first pinned session, `d80a008b`, gave no pair. The harness refused its window because it
+read the draw-call summary as a number. Commit `66867b42b` fixed that check.
+
+### Galaxy S25 web-against-web result
+
+The record is `results/frame-time-web-web-galaxys25-pinned.json`, from 19 December 2026. Seven pairs
+gave the ratios 0.9183, 0.7721, 1.0492, 0.9269, 1.2980, 1.1536 and 0.7241. The median is 0.9269 and
+the mean 0.9775. The sample standard deviation is 0.2047, which is 20.94% of the mean, and the
+standard error of the median is about 0.097. No run failed. Frame times ran from 43.0 to 76.7 ms.
+
+The phone slows down as it warms, inside a window and not only between windows. Run 4 fell from 26
+frames a second to 10 after 17 seconds. The older S25 record, at `da3dd650f`, had the governor on and
+sets no pair count.
+
 ### The pair count, settled before the first native pair
 
 The formula takes `s` as the sample standard deviation of the pair ratios, as a plain number and not
 as a share of their mean. The harness reads the same field. For the Pixel 9, `s` is 0.16641464, so
 `21 * (s / 0.10)^2` is 58.16 and `N` is 59. The share of the mean, 15.66%, would give 52, so the
-plain number is also the stricter choice.
+plain number is also the stricter choice. For the Galaxy S25, `s` is 0.20467228, so the formula
+gives 87.97 and `N` is 88.
 
 The statement above can be read in two ways, because it names `N` beside the baseline's `--resume`.
 This is the reading in use: the seven-pair baseline measures the noise and fixes `N`, and `N` counts
@@ -880,10 +895,21 @@ Changes to `phone-paired.mjs` before the first native pair:
   the good run of a failed pair stays in the record as set aside.
 - `--stop-after` ends a chunk of pairs, and `--resume` goes on from it. The verdict is written only
   when all `N` pairs are done and a baseline set `N`.
+- The pair count must equal `N`, so a finished record cannot grow.
 - Both builds count one draw call for each direct and each indirect draw, so the 5% draw-call check
   compares equal things. Triangles do not compare. Chrome adds the triangles of the draws culled on
   the GPU, which `culled-counts.ts` reads back on one frame in 11. The native replay draws the
   indirect draws outside that counter, so its figure holds the direct draws alone.
+
+A native-only trial window on the Pixel 9 checked the log path first. It has no web partner and no
+part in the verdict. App Automate session `09a3a764` gave its first log lines within 2 seconds. The
+app drew 769 frames in 60.007 s (78.03 ms), and it handed 773 to the display from just before the
+window to just after it. Its mean was 652.0 draw calls a frame, between 528 and 776, which equals
+Chrome's range on the same phone.
+
+One trial pair then ran the whole program on the Pixel 9, declared as uncounted before it started.
+Native took 77.30 ms a frame and Chrome 69.20 ms, a ratio of 1.117. It went to a scratch file, and
+the counted record starts empty after it. The harness did not change between the two.
 
 ## A1 Pixel 9 live engine picture test, stated before the run
 
@@ -1543,18 +1569,28 @@ Then the S20 proof has these five steps, as section 8 requires:
 
 ## A1 Galaxy S20 Android 10 small-sketch test, stated before the run
 
-This test is stated before the emulator, Pixel 9 and Galaxy S20 runs for the small CI sketch. No
-cloud session has run for it yet.
+This test is stated before the emulator, Pixel 9 and Galaxy S20 runs for the small CI sketch. It was
+first stated on 2026-12-18 and corrected on 2026-12-19, before any app picture from a phone existed.
+The sketch, the picture, the limits rule and the controls did not change. These parts did:
 
-The app and engine source commit is `05f8654fc7d109f89bae29ba77e16924f5f3a460`, which includes the
-CI sketch picture path from `ef6a1caea3a776d5090a52d2faebd6f6a279100a`. The arm64 live APK has
-SHA-256 `4eb1f6cbddd98c52e2f4524f9a00c777c42aca7a46379820a20a2ac8e76a2f62`. The native library in
+- The first app was not built from the commit that this note named. Its native host held another
+  change's uncommitted source file. The new app comes from a clean checkout, and the tools refuse an
+  app without a build record of one. The emulator pictures are taken again with it.
+- The first Pixel 9 app session, `891adc23cb192db6b394fe2d64559efebc35dc5e`, opened the app's default
+  Creek activity, because the tool named none. It timed out after 916 s and gave no picture. The tool
+  now names `CiActivity`, and stops after 120 s without a line from it.
+- The app logs the phone's model and Android version and the GPU that its WebGPU adapter names.
+- The Galaxy S20 has an invalid GPU call session of its own.
+
+The app and engine source commit is `ee56af0a066c5f1f52acddb308309f918606e90b`. The arm64 live APK has
+SHA-256 `d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4`. The native library in
 the arm64 sketch build is SHA-256 `99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550`;
 the x86_64 sketch build used library `38f386acf092d7ae301834b5ad80c00328b922e23db551fa3ca26b3de620e98b`.
 Both sketches have the same `sketch.js`, SHA-256
-`22844fc8d36258e6384e8df616173767d6b98e7a9c7d4439b5f52bca465b41f1`. The engine core is
+`d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3`. The engine core is
 `packages/engine/dist/wasm/single/null3d_bg.wasm`, SHA-256
-`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`.
+`0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. The clean checkout builds it
+byte for byte, so the Chrome references from before the correction stand.
 
 | Item | Value |
 | --- | --- |
@@ -1569,20 +1605,22 @@ Both sketches have the same `sketch.js`, SHA-256
 | Chrome on the Pixel 9 | `https://bs-local.com:5297/bench/native-h2/creek-frame/web/ci-reference.html?` plus that query, through BrowserStack Local identifier `ws5-ci`, Chrome on a Google Pixel 9 with Android 17.0 |
 | Narrowed profile | features `core-features-and-limits`, `rg11b10ufloat-renderable`, `texture-compression-etc2` and `texture-compression-astc`; limits `maxStorageBufferBindingSize` 134217728 and `maxBufferSize` 268435456; canvas format `rgba8unorm`; page pixel ratio fixed at 1 |
 | Reference capture | WebGPU canvas `toBlob` after the held frame, two fresh loads that must agree under the one-machine limits, and a same-session canvas versus `__null3dHold` read-back class check |
-| Native gates | the page and activity require canvas and held size 320 x 180, ratio 1, WebGPU tier, indirect draw path, a held time of 1, a non-blank picture with at least two colors, and a new frame and successful surface present; the log must show `NULL3D_CI_FIRST_FRAME`, `NULL3D_CI_FRAME_OK` with the draw time, `NULL3D_CI_HOLD` and `NULL3D_CI_CAPTURE_PICTURE`, with no failure markers |
+| Native gates | the page and activity require canvas and held size 320 x 180, ratio 1, WebGPU tier, indirect draw path, a held time of 1, a non-blank picture with at least two colors, and a new frame and successful surface present; the log must show `NULL3D_CI_FIRST_FRAME`, `NULL3D_CI_FRAME_OK` with the draw time, `NULL3D_CI_HOLD`, `NULL3D_CI_DEVICE`, `NULL3D_CI_GPU` and `NULL3D_CI_CAPTURE_PICTURE`, with no failure markers |
 | One-machine limits | at most 0.1% of pixels past color threshold 0.1 and mean at most 1 level of 255; each 32 x 32 tile at most 1% past the threshold and mean at most 1; neither picture blank |
 | Emulator and Pixel 9 checks | the host-GPU emulator picture against Chrome on this computer, and the Pixel 9 picture against Chrome on the Pixel 9, each under the one-machine limits; both must pass before they set the S20 limits |
 | S20 limits | `web/limits.mjs` measures the emulator and Pixel 9 small-sketch pictures: each tile gets 1.5 times its own share and mean, never below 1% and 1 level; the whole picture gets 1.5 times its own figures, never below the one-machine limits. Written before the S20 run and kept unchanged |
 | Later frame | the moving sphere swings at 3 Hz with amplitude 0.25 about x = 1.1; the Pixel 9 Chrome reference is also captured at hold 1.0166667 |
 | Smallest visible draw | the marker dot's `mesh unlit` draw; its removal changes 56 pixels, 49 of them by more than 16 levels and 40 past the color threshold, largest difference 160. A sketch variant `{ omit: 'dot' }` draws without it |
-| Invalid GPU call | `CiActivity` with `--ez capture true --ez invalid_call true` makes one invalid WebGPU texture call after the same picture capture; the log must show `validationErrors > 0`, `detected: true`, `GPUValidationError` and `NULL3D_CI_CONTROL_OK`, with the picture hashes unchanged |
-| S20 device | a Samsung Galaxy S20 on Android 10.0 from BrowserStack App Automate, one session at a time; its GPU chip is recorded from the device facts |
+| Invalid GPU call | `CiActivity` with `--ez capture true --ez invalid_call true` makes one invalid WebGPU texture call after the same picture capture; the log must show `validationErrors > 0`, `detected: true`, `GPUValidationError` and `NULL3D_CI_CONTROL_OK`, with the picture hashes unchanged; one run on each device |
+| S20 device | a Samsung Galaxy S20 on Android 10.0 from BrowserStack App Automate, one session at a time; its GPU chip is the one that the app's WebGPU adapter names |
+| SwiftShader | the same app, without capture, draws its first frame on a SwiftShader emulator within the 60 s of the CI job |
 | S20 picture | compared with the Pixel 9 picture under the written S20 limits, not with a browser picture; a person who did not build the change looks at both pictures and records their verdict |
 
 Commands:
 
 ```sh
-# Build and stage (both ABIs), from the stated source commit
+# Build and stage (both ABIs), in a clean checkout of the stated source commit. The build record
+# <apk>.json beside the app names the commit and the hashes.
 bun tools/native/build-sketch.ts --sketch tests/pages/sketches/native-ci-sketch.ts \
   --shader-list tests/native/ci-shader-permutations.txt --out target/native/ci \
   --copy-dir tests/pages/assets/models/optimized:tests/pages/assets/models/optimized \
@@ -1592,13 +1630,13 @@ bun tools/native/build-sketch.ts --sketch tests/pages/sketches/native-ci-sketch.
   --copy-dir tests/pages/assets/models/optimized:tests/pages/assets/models/optimized \
   --library target/x86_64-linux-android/release/libnull3d_native.so
 bun tools/native/stage-android-sketch.ts --source target/native/ci
-bun tools/native/build-android-lib.ts --live --reuse-native
+bun tools/native/build-android-lib.ts --live
 
 # Local Chrome reference and host-GPU emulator picture
 node bench/native-h2/creek-frame/web/ci-reference.mjs --base http://localhost:5294 \
   --out bench/native-h2/creek-frame/results/reference-chrome-host-ci.png
 node bench/native-h2/creek-frame/web/ci-emulator.mjs --serial emulator-5586 \
-  --apk target/ws5/ci-arm64.apk \
+  --apk target/ws5/ci-arm64-clean.apk \
   --out bench/native-h2/creek-frame/results/emulator-host-gpu-ci.png \
   --run bench/native-h2/creek-frame/results/emulator-host-gpu-ci-run.json \
   --log bench/native-h2/creek-frame/results/emulator-host-gpu-ci-log.txt
@@ -1610,11 +1648,17 @@ node bench/native-h2/creek-frame/web/ci-phone-reference.mjs --base https://bs-lo
   --local-id ws5-ci --hold 1.0166667 \
   --out bench/native-h2/creek-frame/results/reference-chrome-pixel9-ci-later.png
 node bench/native-h2/creek-frame/web/ci-live-app.mjs --device "Google Pixel 9" --os-version 17.0 \
-  --app target/ws5/ci-arm64.apk \
+  --app target/ws5/ci-arm64-clean.apk \
   --reference bench/native-h2/creek-frame/results/reference-chrome-pixel9-ci.png \
   --out bench/native-h2/creek-frame/results/pixel9-ci.png \
   --run bench/native-h2/creek-frame/results/pixel9-ci-run.json \
   --log bench/native-h2/creek-frame/results/pixel9-ci-log.txt
+node bench/native-h2/creek-frame/web/ci-live-app.mjs --device "Google Pixel 9" --os-version 17.0 \
+  --app target/ws5/ci-arm64-clean.apk --invalid-call \
+  --accepted-run bench/native-h2/creek-frame/results/pixel9-ci-run.json \
+  --out bench/native-h2/creek-frame/results/pixel9-ci-invalid-call.png \
+  --run bench/native-h2/creek-frame/results/pixel9-ci-invalid-call.json \
+  --log bench/native-h2/creek-frame/results/pixel9-ci-invalid-call-log.txt
 
 # Limits, controls and the S20 picture
 node bench/native-h2/creek-frame/web/limits.mjs \
@@ -1622,12 +1666,12 @@ node bench/native-h2/creek-frame/web/limits.mjs \
   --second bench/native-h2/creek-frame/results/pixel9-ci.png \
   --out bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json
 node bench/native-h2/creek-frame/web/ci-emulator.mjs --serial emulator-5586 \
-  --apk target/ws5/ci-arm64.apk --omit dot \
+  --apk target/ws5/ci-arm64-clean.apk --omit dot \
   --out bench/native-h2/creek-frame/results/emulator-host-gpu-ci-without-dot.png \
   --run bench/native-h2/creek-frame/results/emulator-host-gpu-ci-without-dot-run.json \
   --log bench/native-h2/creek-frame/results/emulator-host-gpu-ci-without-dot-log.txt
 node bench/native-h2/creek-frame/web/ci-emulator.mjs --serial emulator-5586 \
-  --apk target/ws5/ci-arm64.apk --invalid-call \
+  --apk target/ws5/ci-arm64-clean.apk --invalid-call \
   --accepted-run bench/native-h2/creek-frame/results/emulator-host-gpu-ci-run.json \
   --out bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call.png \
   --run bench/native-h2/creek-frame/results/emulator-host-gpu-ci-invalid-call.json \
@@ -1636,8 +1680,18 @@ node bench/native-h2/creek-frame/web/ci-controls.mjs \
   --limits bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json \
   --out bench/native-h2/creek-frame/results/ci-controls.json
 node bench/native-h2/creek-frame/web/ci-live-app.mjs --device "Samsung Galaxy S20" --os-version 10.0 \
-  --app target/ws5/ci-arm64.apk \
+  --app target/ws5/ci-arm64-clean.apk \
   --out bench/native-h2/creek-frame/results/galaxys20-ci.png \
   --run bench/native-h2/creek-frame/results/galaxys20-ci-run.json \
   --log bench/native-h2/creek-frame/results/galaxys20-ci-log.txt
+node bench/native-h2/creek-frame/web/compare.mjs \
+  bench/native-h2/creek-frame/results/pixel9-ci.png \
+  bench/native-h2/creek-frame/results/galaxys20-ci.png \
+  --limits bench/native-h2/creek-frame/results/limits-galaxy-s20-ci.json
+node bench/native-h2/creek-frame/web/ci-live-app.mjs --device "Samsung Galaxy S20" --os-version 10.0 \
+  --app target/ws5/ci-arm64-clean.apk --invalid-call \
+  --accepted-run bench/native-h2/creek-frame/results/galaxys20-ci-run.json \
+  --out bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call.png \
+  --run bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call.json \
+  --log bench/native-h2/creek-frame/results/galaxys20-ci-invalid-call-log.txt
 ```
