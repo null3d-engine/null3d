@@ -1105,11 +1105,14 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						if (isGeneratedShaderFile(file, address)) continue;
 						const script = await this.resolve(address, id);
 						if (!script || !isImportedModule(script.id)) continue;
-						// The worker imports the compiled module by this address, as a sketch or a task.
+						// The worker imports the compiled module by this address, as a sketch or a task. The
+						// module reads its settings from the same address, so its code must stay in this
+						// chunk. The chunk may therefore export more than the module does: without that, code
+						// that it shares with a later chunk turns it into a file that only passes on another.
 						const ref = this.emitFile({
 							type: 'chunk',
 							id: script.id,
-							preserveSignature: 'strict',
+							preserveSignature: 'allow-extension',
 						});
 						workerChunks.add(ref);
 						workerModules.add(script.id);

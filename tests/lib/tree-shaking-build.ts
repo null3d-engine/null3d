@@ -9,7 +9,7 @@ import { build, type Rollup } from 'vite';
 
 const ENGINE = join(import.meta.dirname, '../../packages/engine/src/index.ts');
 /**
- * The first line of the bundle's region for a module of the math helpers, which names its source
+ * The comment that opens the bundle's code of a module of the math helpers, which names its source
  * file: a namespace of the main entry, the exact helpers it re-exports, the random generator, or the
  * shared implementations of the helpers that need a sine, a cosine, an arc cosine or an exponential.
  * A namespace's file and its exact helpers' file both count as the namespace.
@@ -53,12 +53,12 @@ export async function bundle(sketch: string): Promise<string> {
 
 /**
  * The math modules that a bundle holds code from, and their functions, as `module` and
- * `module.name`. The bundler marks the code of each source module with a region comment, so a
+ * `module.name`. The bundler opens the code of each source module with a comment, so a
  * module whose values the bundle keeps without any of its functions still shows.
  */
 export function helpersIn(code: string): string[] {
 	const found: string[] = [];
-	for (const region of code.split('//#region ')) {
+	for (const region of code.split(/^\/\/ (?=\S+\.ts$)/m)) {
 		const module = MATH_REGION.exec(region)?.[1];
 		if (!module) continue;
 		found.push(module);

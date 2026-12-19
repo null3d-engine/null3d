@@ -1084,6 +1084,36 @@ export const other = () => new URL('./shaders-other.js', import.meta.url);
 	});
 });
 
+describe('a sketch module in a production build', () => {
+	it('keeps its code in the file that its address names, beside a module it also loads later', async () => {
+		const root = fixture({
+			'index.html': '<script type="module" src="/main.js"></script>',
+			'main.js': `const sketch = new URL('./sketch.js', import.meta.url);
+sketch.searchParams.set('view', 'harbor');
+import(/* @vite-ignore */ sketch.href);`,
+			'sketch.js': `import { decode } from './decode.js';
+export default async () => {
+	const later = await import('./decode.js');
+	return [new URL(import.meta.url).searchParams.get('view'), decode(1), later.decode(2)];
+};`,
+			'decode.js': 'export const decode = (n) => [n, globalThis.name].join();',
+		});
+		const built = await build({
+			root,
+			logLevel: 'silent',
+			configFile: false,
+			plugins: [null3d()],
+			build: { write: false },
+		});
+		const chunks = (built as Rollup.RollupOutput).output.filter((file) => file.type === 'chunk');
+		const page = chunks.find((chunk) => chunk.facadeModuleId?.endsWith('index.html'));
+		const address = /sketch-[\w-]+\.js/.exec(page?.code ?? '')?.[0] ?? 'no address';
+		const sketch = chunks.find((chunk) => chunk.fileName.endsWith(address));
+		expect(sketch?.code ?? '').toContain('searchParams');
+		expect(sketch?.exports).toContain('default');
+	});
+});
+
 describe('the query-extension middleware', () => {
 	/** The URL that the middleware leaves for `url`, as Vite's transform would receive it. */
 	const rewritten = (url: string): string => {
