@@ -1228,7 +1228,15 @@ bool Bridge::Initialize(std::string* error) {
 		if (error != nullptr) *error = "the WebGPU bridge is already initialized";
 		return false;
 	}
+	// Some PowerVR drivers offer fewer values between the shader stages than WebGPU asks for, and Dawn
+	// refuses their phones. This setting accepts them. Dawn reads it for PowerVR GPUs only. Engine
+	// shaders stay within the smaller number.
+	const char* const enabled_toggles[] = {"vulkan_relax_max_inter_stage_shader_variables"};
+	WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+	toggles.enabledToggleCount = std::size(enabled_toggles);
+	toggles.enabledToggles = enabled_toggles;
 	WGPUInstanceDescriptor descriptor = WGPU_INSTANCE_DESCRIPTOR_INIT;
+	descriptor.nextInChain = &toggles.chain;
 	instance_ = wgpuCreateInstance(&descriptor);
 	if (instance_ == nullptr) {
 		if (error != nullptr) *error = "wgpuCreateInstance returned null";

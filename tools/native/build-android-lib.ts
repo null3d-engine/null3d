@@ -106,8 +106,11 @@ const replayLibrary = REUSE_NATIVE
 console.log(`replay library: ${replayLibrary}`);
 const dawn = await prepareDawn('android', ABI);
 console.log(`dawn library: ${dawn.library}`);
-// The host turns these settings off by name, and the library ignores a name that it does not know.
-for (const setting of ['use_spirv_reconvergence_mode']) {
+// The host sets these settings by name, and the library ignores a name that it does not know.
+for (const setting of [
+	'use_spirv_reconvergence_mode',
+	'vulkan_relax_max_inter_stage_shader_variables',
+]) {
 	if (!readFileSync(dawn.library).includes(`\0${setting}\0`)) {
 		throw new Error(
 			`the Dawn library has no setting named ${setting}; update the names in webgpu_bridge.cpp and here`,
