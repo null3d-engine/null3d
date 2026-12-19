@@ -14,16 +14,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sha256, writeJson } from '../../runner/lib/util.mjs';
 import { countCalls } from './counts.mjs';
+import { describeRow, PER_LEVEL, rowOf, STEP } from './level-blend.mjs';
 import { needsOf } from './needs.mjs';
 import { engineBuild, loadPng, option } from './page.mjs';
 
 const [WIDTH, HEIGHT] = [960, 540];
 const SIZE = 512;
 const LEVELS = 10;
-/** The columns that one level takes. The picture's width then covers six levels. */
-const PER_LEVEL = 160;
-/** Columns of one quad width share a level, so the derivatives inside a quad are exact. */
-const STEP = 2;
 const ROW = 18;
 
 const SOLID = {
@@ -75,7 +72,7 @@ const MIXED =
 	'mix(textureSampleLevel(map, filter_, uv, 0, floor(level)), textureSampleLevel(map, filter_, uv, 0, floor(level) + 1), fract(level))';
 const LEAF = 'etc2-rgba8unorm-srgb';
 /** The cases, from the top of the picture to the bottom. */
-export const ROWS = [
+const ROWS = [
 	...[
 		'rgba8unorm',
 		'rgba8unorm-srgb',
@@ -239,55 +236,17 @@ function build() {
 	return { ops, places, blobs: Buffer.concat(parts) };
 }
 
-/** A row follows the standard when no share is this far from an even blend. */
-const EVEN = 0.05;
-/** A row takes one level when its whole blend fits in this part of the way between two levels. */
-const SNAP = 0.1;
-const verdict = (apart, width) => ({
-	verdict: apart <= EVEN ? 'blends evenly' : width <= SNAP ? 'takes one level' : 'blends in part',
-});
-
-/**
- * How one row blends: the share of the farther level at each fraction between two levels, as the
- * mean over the levels, and the part of the way over which the blend changes.
- */
-export function readRows({ width, rgb }) {
-	return ROWS.map(({ name }, i) => {
-		const y = i * ROW + ROW / 2;
-		const sums = new Array(PER_LEVEL / STEP).fill(0);
-		const counts = sums.map(() => 0);
-		for (let x = 0; x < PER_LEVEL * 5; x += STEP) {
-			const level = Math.floor(x / PER_LEVEL);
-			const value = rgb[(y * width + x) * 3] / 255;
-			const at = (x % PER_LEVEL) / STEP;
-			sums[at] += level % 2 ? 1 - value : value;
-			counts[at]++;
-		}
-		const curve = sums.map((sum, at) => sum / counts[at]);
-		const first = curve.findIndex((share) => share > 0.02);
-		const last = curve.findIndex((share) => share > 0.98);
-		const at = (index) => (index < 0 ? 1 : index / curve.length);
-		const apart = Math.max(...curve.map((share, k) => Math.abs(share - k / curve.length)));
-		return {
-			name,
-			...verdict(apart, at(last) - at(first)),
-			apart,
-			blendFrom: at(first),
-			blendTo: at(last),
-			curve,
-		};
+/** How each row of a picture of the record blends. */
+const readRows = ({ width, rgb }) =>
+	ROWS.map(({ name }, i) => {
+		const start = (i * ROW + ROW / 2) * width;
+		return rowOf(name, (x) => rgb[(start + x) * 3]);
 	});
-}
 
 const read = option('--read');
 if (read) {
 	const rows = readRows(loadPng(resolve(read)));
-	for (const { name, verdict, apart, blendFrom, blendTo, curve } of rows) {
-		const tenths = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => curve[k * 8].toFixed(2)).join(' ');
-		console.log(
-			`${name.padEnd(52)} ${verdict.padEnd(15)} apart ${apart.toFixed(2)}, from ${blendFrom.toFixed(2)} to ${blendTo.toFixed(2)} | ${tenths}`,
-		);
-	}
+	for (const row of rows) console.log(describeRow(row));
 	if (option('--json')) writeJson(resolve(option('--json')), rows);
 } else {
 	const out = resolve(option('--out'));

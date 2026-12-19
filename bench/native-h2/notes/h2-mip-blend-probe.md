@@ -40,3 +40,18 @@ the Galaxy S24's rows mean:
 | ETC2, ASTC and RGBA8 rows fail | Its driver shortens the blend of every texture |
 | Only rows with one anisotropy, one color form or one way to read fail | That choice causes it, and the rows that blend show a way round it |
 | Every row blends evenly | The idea is wrong. The difference on the leaves has another cause, which stays open |
+
+## The same test in a browser, stated before the first phone run
+
+The web build of null3D draws with WebGL2 on the Galaxy S24, because Chrome offers no WebGPU there.
+`web/level-probe-webgl2.mjs` draws the same black and white levels with WebGL2, and reads the pixels
+back with `readPixels`. It has 29 rows: the same eight formats, by the shader's own level choice at
+anisotropy 1 and 2, and by a level that the shader names. The formats with ETC2 or RGBA8 alpha have a
+row for that channel. One control row asks for the nearest level. `web/level-blend.mjs` judges the
+rows of both probes by the same limits.
+
+Chrome on the Mac is the first control and Chrome on the Pixel 9 is the second. The run is void by the
+same two rules. With a run that is not void, a format that fails on the Galaxy S24 in the app and in
+the browser has a fault in the phone's GPU or in the part of the driver that both use, and the web
+build needs the same correction. A format that fails only in the app has a fault in the Vulkan path,
+and the web build stays as it is. A format that Chrome does not offer on the phone cannot fail there.
