@@ -187,10 +187,16 @@ export function sceneContext() {
 /** The steps at which a time in seconds falls. */
 const stepOf = (seconds: number): number => Math.round((seconds * SCENE_RATE) / SCENE_STEP);
 
+/** The second at which the scene's first loops end, the engine's with them. */
+export const FIRST_SOUNDS_END = 6;
+
 /** The scene, over the sounds of one `createSound`. */
 export class SoundScene {
-	private readonly at = [0, 1.6, 0];
-	private readonly turn = [0, 0, 0, 1];
+	/** The listener's place and the way it faces, as a quaternion about the vertical. */
+	readonly at: [number, number, number] = [0, 1.6, 0];
+	readonly turn: [number, number, number, number] = [0, 0, 0, 1];
+	/** The place of the engine's sound, which circles until the scene's first sounds end. */
+	readonly engineAt: [number, number, number] = [0, 1, 0];
 	private readonly sound: Sound;
 	private wind: SoundLoop;
 	private engine: SoundLoop;
@@ -235,7 +241,9 @@ export class SoundScene {
 		turn[1] = Math.sin(t * 0.35);
 		turn[3] = Math.cos(t * 0.35);
 		this.sound.setVolume(0.9 + 0.1 * Math.sin(t * 1.3));
-		this.engine.setPosition(9 * Math.sin(t * 1.1), 1, 9 * Math.cos(t * 1.1) - 3);
+		this.engineAt[0] = 9 * Math.sin(t * 1.1);
+		this.engineAt[2] = 9 * Math.cos(t * 1.1) - 3;
+		this.engine.setPosition(...this.engineAt);
 		this.engine.setRate(1 + 0.25 * Math.sin(t * 1.9));
 		this.engine.setTone(0.75 + 0.25 * Math.cos(t * 0.8));
 		this.wind.setLevel(0.1 + 0.04 * Math.sin(t * 2.2));
@@ -253,7 +261,7 @@ export class SoundScene {
 		// Loud sounds that sum past full scale, which the limiter holds.
 		for (const [k, when] of [4, 4.1, 4.2, 4.9, 5.1].entries())
 			if (is(when)) this.blast.play(k * 2 - 4, 1.6, -3, 1.6, 0.9 + k * 0.05);
-		if (is(6)) {
+		if (is(FIRST_SOUNDS_END)) {
 			this.wind.destroy();
 			this.engine.destroy();
 			this.birds.destroy();
