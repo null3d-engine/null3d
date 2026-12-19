@@ -239,6 +239,39 @@ describe('the early core script', () => {
 			expect(text).not.toMatch(/dev-[A-Za-z0-9_-]+\.js/);
 		},
 	);
+
+	it('writes the chosen path renderer files into the early script', async () => {
+		const root = earlyProject();
+		const engine = join(root, 'node_modules/@null3d/engine');
+		mkdirSync(join(engine, 'lib/render'), { recursive: true });
+		writeFileSync(join(engine, 'lib/render/webgpu-renderers.js'), 'export const renderer = 1;\n');
+		writeFileSync(
+			join(engine, 'lib/index.js'),
+			"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+		);
+		writeFileSync(
+			join(root, 'main.js'),
+			"import { core, path } from '@null3d/engine';\nconsole.log(core, path);\n",
+		);
+		await build({
+			root,
+			logLevel: 'silent',
+			configFile: false,
+			build: {
+				rolldownOptions: {
+					input: join(root, 'main.js'),
+					preserveEntrySignatures: 'exports-only',
+				},
+			},
+			plugins: [null3d()],
+		});
+		const files = filesIn(join(root, 'dist'));
+		const early = files.find((path) => /early-core-[A-Za-z0-9_-]+\.js$/.test(path));
+		expect(early).toBeDefined();
+		const text = readFileSync(early as string, 'utf8');
+		expect(text).toContain('Symbol.for("null3d.start-files")');
+		expect(text).toMatch(/"webgpu":\{"page":\["[^"]*webgpu-renderers-[^"]+\.js"/);
+	});
 });
 
 describe('earlyCoreTag', () => {

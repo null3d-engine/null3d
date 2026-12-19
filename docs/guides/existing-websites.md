@@ -67,6 +67,8 @@ const engine = await entry.createEngine({
 
 A site with no bundler uses the same `import()` without the comment. A site that another bundler builds uses its own syntax for an address it must leave alone, or imports from a variable. The folder can sit at a sub-path, such as `/app/scene/entry.js`.
 
+The build's early core script starts the core download as soon as the page's HTML arrives. The renderer and shader files for the chosen GPU path start when `createEngine` runs, after its GPU probe, while the core downloads. Call `createEngine` as soon as the page has its canvas, not after hydration, so those downloads overlap the core.
+
 ## Pass the page's state
 
 The page passes the state it knows before the start in `sketchData`, which the setup reads as `ctx.data`. Later changes go by message: `engine.postToSketch` sends to the sketch, and `page.onMessage` in the sketch receives them. The sketch sends progress and other replies with `page.post`.

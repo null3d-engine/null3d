@@ -585,6 +585,7 @@ export interface Engine {
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	saveRecording(): Promise<Uint8Array | undefined>;
+	readonly sceneBuilt: Promise<void>;
 	setPaused(paused: boolean): void;
 	readonly settled: Promise<void>;
 	simulateGpuLoss(): void;
