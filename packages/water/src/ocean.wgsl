@@ -86,7 +86,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let depth = gap * abs(input.viewDirection.y);
     s.thickness = max(depth, 0.02);
     // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
-    let crest = smoothstep(material.foam, material.foam * 1.7, wave.x);
+    let crest = smoothstep(material.foam, max(material.foam * 1.7, material.foam + 1e-4), wave.x);
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
         + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
     let foam = crest * smoothstep(0.35, 0.75, flecks);
@@ -95,6 +95,6 @@ fn surface(input: SurfaceInput) -> Surface {
     s.transmission = 1.0 - 0.8 * foam;
     // The soft shore: the water fades to nothing as its gap to the bed closes, so its edge lies in a
     // band against the bed rather than on the mesh's own edge.
-    s.alpha = smoothstep(0.0, material.softness, gap);
+    s.alpha = smoothstep(0.0, max(material.softness, 1e-4), gap);
     return s;
 }

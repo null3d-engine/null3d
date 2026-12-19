@@ -29,6 +29,10 @@ pub mod curve {
 /// terms then stay finite in 32-bit floats, and so does their product.
 const HEIGHT_EXPONENT_LIMIT: f32 = 40.0;
 
+/// The smallest step from linear fog's near distance to its far one, near the camera. Farther out,
+/// the step follows the rounding of the distance.
+const LEAST_LINEAR_STEP: f32 = 1e-6;
+
 /// How the fog's factor grows with the path through it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Curve {
@@ -107,11 +111,17 @@ impl Fog {
     /// The fog's part of the uniform block of a camera at height `camera_height` in the world, in
     /// a frame whose exposure is `exposure`. The shaders mix exposed color, so the fog color takes
     /// the exposure too. The sun's color in the frame's values already has it.
+    ///
+    /// Linear fog's far distance stays above its near one, also where both round to the same number:
+    /// the shader's smooth step has no defined value between two equal distances.
     pub fn uniform(&self, camera_height: f32, exposure: f32) -> FogUniform {
         let (code, density, near, far) = match self.curve {
             Curve::Exponential { density } => (curve::EXPONENTIAL, density, 0.0, 0.0),
             Curve::Exp2 { density } => (curve::EXP2, density, 0.0, 0.0),
-            Curve::Linear { near, far } => (curve::LINEAR, 0.0, near, far),
+            Curve::Linear { near, far } => {
+                let least_step = (near.abs() * f32::EPSILON).max(LEAST_LINEAR_STEP);
+                (curve::LINEAR, 0.0, near, far.max(near + least_step))
+            }
         };
         FogUniform {
             color: self.color.map(|c| c * exposure),
@@ -246,6 +256,24 @@ mod tests {
         let none = uniform_of(None, 3.0, 2.0);
         assert_eq!(none.curve, curve::NONE);
         assert_eq!(none.color, [0.0; 3]);
+    }
+
+    #[test]
+    fn linear_fog_keeps_a_step_between_its_distances() {
+        let shape = |near, far| {
+            let mut values = VALUES;
+            (values[1], values[2]) = (near, far);
+            let fog = Fog::from_code(curve::LINEAR, GREY, values).unwrap();
+            let [near, far, ..] = fog.uniform(0.0, 1.0).shape;
+            (near, far)
+        };
+        for at in [0.0, 1e-3, 1.0, 50.0, 1.99e6, -8.0] {
+            let (near, far) = shape(at, at);
+            assert_eq!(near, at);
+            assert!(far > near, "distance {at}");
+            assert!(far - near <= at.abs().max(8.0) * 3e-7, "distance {at}");
+        }
+        assert_eq!(shape(10.0, 80.0), (10.0, 80.0));
     }
 
     #[test]

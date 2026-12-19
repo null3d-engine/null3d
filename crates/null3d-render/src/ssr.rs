@@ -412,9 +412,17 @@ pub(crate) fn write_frame_values(
     translation[15] = 1.0;
     translation[12..15].copy_from_slice(&moved);
     uniform.reflection_reprojection = multiply(&last.view_proj, &translation);
+    // A roughness limit of 0 lets no surface reflect. The shader's fade toward the limit has no
+    // defined value there, and an intensity of 0 keeps the shader from reading it.
+    let max_roughness = ssr.max_roughness.clamp(0.0, 1.0);
+    let intensity = if max_roughness > 0.0 {
+        ssr.intensity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     uniform.reflection = [
-        ssr.intensity.clamp(0.0, 1.0),
-        ssr.max_roughness.clamp(0.0, 1.0),
+        intensity,
+        max_roughness,
         ssr.max_distance.max(1e-3),
         EDGE_FADE,
     ];
@@ -537,6 +545,27 @@ mod tests {
             uniform.reflection, [0.0; 4],
             "no last view draws no reflections"
         );
+    }
+
+    #[test]
+    fn a_roughness_limit_of_zero_draws_no_reflections() {
+        let last = LastView {
+            view_proj: perspective_reversed(1.0, 1.0, 0.1, 100.0),
+            eye: [0.0; 3],
+            drawn: (200, 100),
+        };
+        let intensity = |max_roughness| {
+            let mut uniform = FrameUniform::default();
+            let ssr = Ssr {
+                intensity: 0.8,
+                max_roughness,
+                ..Ssr::default()
+            };
+            write_frame_values(&mut uniform, Some(ssr), Some(&last), [0.0; 3]);
+            uniform.reflection[0]
+        };
+        assert_eq!(intensity(0.0), 0.0);
+        assert_eq!(intensity(0.5), 0.8);
     }
 
     #[test]

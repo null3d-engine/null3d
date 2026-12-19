@@ -431,7 +431,7 @@ Water that the camera can go under: give the material `doubleSided: true`, or th
 
 ## 8. Portable WGSL rules
 
-These rules come from the capabilities browsers report; `shaders/wgsl-rules` lists them in full. The build rejects a shader that breaks rule 1, 2, 4, 9 or 11, and warns on rule 10, with the file, line and column. It cannot check rules 3, 5 and 6, so test on each GPU path.
+These rules come from the capabilities browsers report; `shaders/wgsl-rules` lists them in full. The build rejects a shader that breaks rule 1, 2, 4, 9 or 11, and warns on rule 10, with the file, line and column. It cannot check rules 3, 5, 6 and 12, so test on each GPU path.
 
 1. Use only these WGSL language features: `packed_4x8_integer_dot_product`, `pointer_composite_access`, `readonly_and_readwrite_storage_textures`. They are the three that Chrome, Safari and Firefox all report.
 2. Write flat interpolation as `@interpolate(flat, either)`; compatibility mode accepts no other flat form.
@@ -444,6 +444,7 @@ These rules come from the capabilities browsers report; `shaders/wgsl-rules` lis
 9. Do not copy an array out of a uniform buffer: no `let` or by-value argument of an array, or of a struct that holds one. Some phone GPUs leave the copy's arrays empty on WebGL2. Read one element at a time, such as `params.weights[i]`.
 10. Do not call `atomicCompareExchangeWeak`. Safari 27.0 cannot compile it, so the shader fails on Apple devices with that version. Later Safari 27 releases can fail the same way until they include WebKit's fix, so test each Safari version you support. The build warns but still builds it. To claim a slot, store into a free slot with `atomicStore`, call `workgroupBarrier()`, then read which value the slot holds with `atomicLoad`. `atomicExchange`, `atomicMin` and `atomicMax` also work everywhere.
 11. Do not name anything `gl`, or with a name that starts with `gl_`. GLSL ES reserves names that start with `gl_`, and the WebGL2 build turns the second of two names `gl` in one shader into `gl_1`. The build rejects such a shader and names it.
+12. Keep the low limit of `clamp` at or below the high one. With crossed limits, some GPUs give the high limit and others, such as the Samsung Galaxy S24, the middle of the three values. Where computed limits can cross, write `min(max(x, low), high)`. Give `smoothstep` a low edge below its high edge: equal edges divide by zero, and WebGL2 leaves falling edges open. Write a falling ramp as `1.0 - smoothstep(low, high, x)`, and keep a gap where a setting can be 0, as in `max(softness, 1e-4)`.
 
 ## 9. Imports from the shader library
 
