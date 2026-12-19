@@ -104,6 +104,7 @@ import {
 	UnlistedWords,
 	wordText,
 } from './shader-list.ts';
+import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
 	replaceOnLines,
 	shiftedInlineMap,
@@ -138,6 +139,8 @@ export interface Null3dPluginOptions {
 	/**
 	 * Serve HTTPS on the local network with the certificate in `certDir`, such as one made with
 	 * mkcert. Phones and tablets reached over the network need HTTPS for shared memory and WebGPU.
+	 * The server then listens on every network interface, unless the project's `server.host` or
+	 * Vite's `--host` names another choice.
 	 */
 	https?: boolean;
 	/**
@@ -241,9 +244,15 @@ function readCertificate(root: string, certDir: string): { cert: Buffer; key: Bu
 	return { cert: readFileSync(cert), key: readFileSync(key) };
 }
 
-/** A script that a page passes by address, such as `new URL('./sketch.ts', import.meta.url)`. */
+/**
+ * A script that a page passes by address, such as `new URL('./sketch.ts', import.meta.url)`. The
+ * address can carry settings that the script reads, such as `./sketch.ts?view=harbor`.
+ */
 const SCRIPT_URL =
-	/new\s+URL\(\s*(['"])(\.{1,2}\/[^'"]+?\.[cm]?[jt]sx?)\1\s*,\s*import\.meta\.url\s*\)/g;
+	/new\s+URL\(\s*(['"])(\.{1,2}\/[^'"?]+?\.[cm]?[jt]sx?)(\?(?:(?!\1)[^\\\n])*)?\1\s*,\s*import\.meta\.url\s*\)/g;
+
+/** A query that tells Vite how to treat a file, and so is no setting of a script. */
+const VITE_QUERY = /[?&](?:(?:raw|sharedworker|url|worker)(?=&|$)|(?:no-)?inline\b)/;
 
 /**
  * Marks a copied shader file's address in a transformed module until the build knows where the
@@ -643,6 +652,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const workerChunks = new Set<string>();
 	/** The modules of the scripts that a worker imports, which those chunks are built from. */
 	const workerModules = new Set<string>();
+	/** Gives the modules that those scripts use at once and also load later files of their own. */
+	const sharedModules = new SharedModules();
 	/** Hashes the generated shader files on worker threads, so the build goes on meanwhile. */
 	const hasher = new HashPool();
 	/**
@@ -845,8 +856,14 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						? {}
 						: { __NULL3D_URL_SWITCHES__: JSON.stringify(options.urlSwitches) }),
 				},
-				server: { headers: { ...ISOLATION_HEADERS }, ...(https ? { https, host: true } : {}) },
-				preview: { headers: { ...ISOLATION_HEADERS }, ...(https ? { https, host: true } : {}) },
+				server: {
+					headers: { ...ISOLATION_HEADERS },
+					...(https ? { https, host: config.server?.host ?? true } : {}),
+				},
+				preview: {
+					headers: { ...ISOLATION_HEADERS },
+					...(https ? { https, host: config.preview?.host ?? config.server?.host ?? true } : {}),
+				},
 				worker: {
 					format: 'es',
 					plugins: () => [
@@ -903,6 +920,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			emitted.clear();
 			workerChunks.clear();
 			workerModules.clear();
+			sharedModules.clear();
 			// The copies follow the generated set: a watch rebuild reads the files again, so a hash
 			// from the last build would name old bytes, and a file that went away would be copied.
 			copiedShaders.clear();
@@ -948,9 +966,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// starts sooner by the time the others take to arrive and run.
 		resolveId: {
 			filter: {
-				id: [HOT_CLIENT_ADDRESS, MATERIAL_BUILDS_ADDRESS, /^@null3d\/engine$/, ENGINE_GENERATED],
+				id: [
+					HOT_CLIENT_ADDRESS,
+					MATERIAL_BUILDS_ADDRESS,
+					/^@null3d\/engine$/,
+					ENGINE_GENERATED,
+					/^\0null3d-shared:/,
+				],
 			},
 			async handler(source, importer) {
+				if (source.startsWith(SHARED_MODULE)) return source.slice(SHARED_MODULE.length);
 				if (HOT_CLIENT_ADDRESS.test(source)) return HOT_CLIENT_ID;
 				if (MATERIAL_BUILDS_ADDRESS.test(source))
 					return source.startsWith('\0') ? source : `\0${source}`;
@@ -1103,7 +1128,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						const start = match.index;
 						if (WORKER_BEFORE.test(code.slice(Math.max(0, start - 40), start))) continue;
 						const address = match[2] ?? '';
-						if (isGeneratedShaderFile(file, address)) continue;
+						const settings = match[3] ?? '';
+						if (VITE_QUERY.test(settings) || isGeneratedShaderFile(file, address)) continue;
 						const script = await this.resolve(address, id);
 						if (!script || !isImportedModule(script.id)) continue;
 						// The worker imports the compiled module by this address, as a sketch or a task.
@@ -1114,11 +1140,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						});
 						workerChunks.add(ref);
 						workerModules.add(script.id);
+						sharedModules.addScript(this, script.id);
+						const query = settings === '' ? '' : ` + ${JSON.stringify(settings)}`;
 						out ??= new MagicString(code);
 						out.overwrite(
 							start,
 							start + match[0].length,
-							`new URL(import.meta.ROLLUP_FILE_URL_${ref}, import.meta.url)`,
+							`new URL(import.meta.ROLLUP_FILE_URL_${ref}${query}, import.meta.url)`,
 						);
 					}
 				}
@@ -1126,6 +1154,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					? { code: out.toString(), map: out.generateMap({ hires: 'boundary' }) }
 					: undefined;
 			},
+		},
+		moduleParsed(module) {
+			if (building) sharedModules.addModule(this, module);
 		},
 		async hotUpdate({ type, file, modules, read, server }) {
 			const environment = this.environment;
