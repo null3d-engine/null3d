@@ -10,7 +10,15 @@ import { SKIN } from './material-builds';
 import { UNPACK } from './pack';
 import type { ShaderProblem } from './shader-compiler';
 import { builtWords, DEVICE_BITS, ShaderList } from './shader-list';
-import type { CompiledMaterial, CompiledShader, ShaderVariant } from './shader-types';
+import type {
+	CompiledEffect,
+	CompiledMaterial,
+	CompiledShader,
+	CompiledSkyLayer,
+	CompiledToneCurve,
+	ShaderPiece,
+	ShaderVariant,
+} from './shader-types';
 import {
 	codeFrame,
 	compileTaggedWgsl,
@@ -1113,6 +1121,63 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			).rejects.toThrow(/list\.txt names 0x40000000, which no shader build of this project holds/);
 		},
 		scaledBudget(120_000),
+	);
+
+	it(
+		'ships the WebGPU builds of each effect, tone curve and sky layer of a build for WebGPU alone',
+		async () => {
+			// The water add-on's view under water, which reads depth, and a small shader of each kind.
+			const under = readFileSync(join(import.meta.dir, '../../water/src/underwater.wgsl'), 'utf8');
+			const shaders = {
+				under,
+				effect: 'fn effect(input: EffectInput) -> vec4f {\n    return input.color;\n}\n',
+				curve:
+					'fn toneCurve(color: vec3f) -> vec3f {\n    return color / (vec3f(1.0) + color);\n}\n',
+				sky: 'fn skyLayer(input: SkyLayerInput) -> SkyLayer {\n    return SkyLayer(vec3f(1.0), 0.5);\n}\n',
+			};
+			const names = Object.keys(shaders);
+			const { outDir, files } = await buildToDisk(
+				project({
+					...Object.fromEntries(
+						Object.entries(shaders).map(([name, wgsl]) => [`src/${name}.wgsl`, wgsl]),
+					),
+					'src/sketch.ts': `${names.map((name) => `import ${name} from './${name}.wgsl';\n`).join('')}
+export const imported = { ${names.join(', ')} };
+export const tagged = {
+${Object.entries(shaders)
+	.map(([name, wgsl]) => `	${name}: /* wgsl */ \`${wgsl.replaceAll('`', '')}\`,\n`)
+	.join('')}};
+`,
+				}),
+				{ wgslDeclarations: false, shaders: { gpuPaths: ['webgpu'] } },
+			);
+			const chunk = files.find(
+				(file) =>
+					file.type === 'chunk' && (file.facadeModuleId?.endsWith('src/sketch.ts') ?? false),
+			);
+			const sketch = (await import(join(outDir, chunk?.fileName ?? ''))) as Record<
+				'imported' | 'tagged',
+				Record<string, CompiledEffect | CompiledToneCurve | CompiledSkyLayer>
+			>;
+			for (const compiled of [sketch.imported, sketch.tagged]) {
+				expect(Object.keys(compiled)).toEqual(names);
+				for (const shader of Object.values(compiled)) {
+					// The engine takes the variants of a sky layer and the pieces of the others from here.
+					const { kind } = shader;
+					const groups =
+						kind === 'skyLayer'
+							? [shader.variants, shader.map]
+							: [shader.pieces.group, shader.pieces.fold];
+					const builds: (ShaderVariant | ShaderPiece | null)[] = groups.flatMap(Object.values);
+					expect(builds.length).toBeGreaterThan(0);
+					for (const build of builds) {
+						expect(build?.wgsl).toBeTruthy();
+						expect(build?.glsl).toBeNull();
+					}
+				}
+			}
+		},
+		scaledBudget(60_000),
 	);
 
 	it('compiles WGSL in the dev server, and gives Vite the place of a problem', async () => {
