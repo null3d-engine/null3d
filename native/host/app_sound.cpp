@@ -2,6 +2,8 @@
 
 #include "audio_decode.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <utility>
@@ -15,6 +17,16 @@ constexpr uint32_t kOutputRate = 48000;
 
 /** How long an output that did not start rests before the next try, in milliseconds. */
 constexpr double kRetryMs = 1000;
+
+/**
+ * Cuts the samples at full scale, and silences one that is not a number. The limiter lets short peaks
+ * over full scale through, as the browser's does. Chrome cuts them in the same way before the device
+ * takes them, and each phone would treat them in its own way.
+ */
+void CutAtFullScale(float* samples, size_t count) {
+	for (size_t i = 0; i < count; i++)
+		samples[i] = std::isnan(samples[i]) ? 0.0f : std::clamp(samples[i], -1.0f, 1.0f);
+}
 
 } // namespace
 
@@ -56,8 +68,9 @@ bool AppSound::StartOutput(std::string* error) {
 	const AudioSpec spec{kOutputRate, 2};
 	starts_ = platform_.StartAudio(
 		spec,
-		[this](float* samples, size_t frames) {
+		[this, channels = spec.channels](float* samples, size_t frames) {
 			const bool runs = mixer_->Render(samples, frames);
+			CutAtFullScale(samples, frames * channels);
 			if (!runs) idle_.store(true, std::memory_order_release);
 			return runs;
 		},

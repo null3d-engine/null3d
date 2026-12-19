@@ -50,6 +50,7 @@ struct SoundLevel {
 	uint64_t frames = 0;
 	/** The frames that were too quiet to hear, at 60 decibels under full scale or less. */
 	uint64_t silent_frames = 0;
+	/** The largest sample, which may be over full scale before the output cuts it. */
 	float peak = 0;
 };
 

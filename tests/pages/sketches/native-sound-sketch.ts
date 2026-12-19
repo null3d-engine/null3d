@@ -37,11 +37,11 @@ export default defineSketch((ctx) => {
 			material: materials.unlit({ color }),
 			dynamic: true,
 		});
-	ball('#7fb4ff', 0.6);
-	const engine = ball('#ffb45c', 0.9);
+	ball('#7fb4ff', 1.2);
+	const engine = ball('#ffb45c', 1.6);
 	const camera = scene.createPerspectiveCamera({
 		fov: 50,
-		position: [0, 34, 0.01],
+		position: [0, 76, 0.01],
 		target: [0, 0, 0],
 	});
 	scene.setActiveCamera(camera);
