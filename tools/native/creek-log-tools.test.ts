@@ -1,0 +1,197 @@
+// Each tool that runs the Creek app must refuse a run whose log holds an error of the sketch. The
+// app draws on after such an error and logs the result that the tool waits for. So each test starts
+// the real tool against a stand-in phone, whose log holds the good result with and without the
+// error. The clean log must take the tool past its check, or the refusal would prove nothing.
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { scaledBudget } from '../../tests/lib/run-budget.ts';
+
+const ROOT = join(import.meta.dir, '../..');
+const RESULTS = join(ROOT, 'bench/native-h2/creek-frame/results');
+/** A tool starts, waits for its stand-in phone to settle and reads the log a few times. */
+const TOOL_MS = scaledBudget(60_000);
+
+const folder = mkdtempSync(join(tmpdir(), 'creek-log-tools-'));
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+const inFolder = (name: string, text: string): string => {
+	const path = join(folder, name);
+	writeFileSync(path, text);
+	return path;
+};
+
+const line = (tag: string, message: string) => `12-19 11:16:42.534 I/${tag}(14624): ${message}`;
+/** The line that the app logs when the sketch fails under the water. */
+const SKETCH_ERROR = line(
+	'null3d',
+	"[warn] NULL3D_CREEK_SKETCH_ERROR null is not an object (evaluating 'build[target]')",
+);
+
+/** Runs a tool to its end and returns its exit code with all that it printed. */
+async function run(command: string[], env: Record<string, string>) {
+	const tool = Bun.spawn(command, {
+		cwd: ROOT,
+		env: { ...process.env, ...env },
+		stdout: 'pipe',
+		stderr: 'pipe',
+	});
+	const [out, err] = await Promise.all([
+		new Response(tool.stdout).text(),
+		new Response(tool.stderr).text(),
+	]);
+	return { code: await tool.exited, text: out + err };
+}
+
+/** An adb whose phone answers each question of the tools and gives `log` as its log. */
+function standInAdb(name: string, log: string): string {
+	const logPath = inFolder(`${name}.log`, log);
+	const path = inFolder(
+		`${name}-adb`,
+		`#!/bin/sh
+case "$*" in
+	*ro.build.version.sdk*) echo 36 ;;
+	*PAGESIZE*) echo 16384 ;;
+	*'am start'*) echo 'Status: ok' ;;
+	*'logcat -d'*) cat '${logPath}' ;;
+	*) echo stand-in ;;
+esac
+`,
+	);
+	chmodSync(path, 0o755);
+	return path;
+}
+
+describe('a Creek tool that reads the log with adb', () => {
+	const apk = inFolder('app.apk', 'a stand-in app');
+	const tools = [
+		{
+			tool: 'creek-android.ts',
+			args: [],
+			result: line('Null3DCreek', 'NULL3D_CREEK_FRAME_OK 960x540'),
+			clean: { code: 0, text: 'NULL3D_CREEK_FRAME_OK' },
+		},
+		{
+			tool: 'creek-interaction-android.ts',
+			args: [],
+			result: line('Null3DCreekProbe', 'NULL3D_CREEK_INTERACTION_OK {}'),
+			clean: { code: 0, text: 'NULL3D_CREEK_INTERACTION_OK' },
+		},
+		{
+			tool: 'creek-frame-time.ts',
+			args: ['--pairs', '1', '--seconds', '1'],
+			result: line('Null3DCreek', 'NULL3D_CREEK_STEADY_PROBE_OK'),
+			// The log holds no measurement, so a run that passes the check stops at the next step,
+			// before the tool starts a browser.
+			clean: { code: 1, text: 'logged no steady result' },
+		},
+	];
+	for (const { tool, args, result, clean } of tools) {
+		const start = (adb: string) =>
+			run(['bun', join(ROOT, 'tools/native', tool), '--apk', apk, ...args], { ADB: adb });
+
+		test.concurrent(
+			`${tool} refuses a run with an error of the sketch`,
+			async () => {
+				const broken = await start(standInAdb(`${tool}-broken`, `${SKETCH_ERROR}\n${result}\n`));
+				expect(broken.code).toBe(1);
+				expect(broken.text).toMatch(/error: .*failed.*NULL3D_CREEK_SKETCH_ERROR/);
+			},
+			TOOL_MS,
+		);
+
+		test.concurrent(
+			`${tool} takes the same run without the error`,
+			async () => {
+				const taken = await start(standInAdb(`${tool}-clean`, `${result}\n`));
+				expect(taken.text).toContain(clean.text);
+				expect(taken.text).not.toContain('SKETCH_ERROR');
+				expect(taken.code).toBe(clean.code);
+			},
+			TOOL_MS,
+		);
+	}
+});
+
+describe('the tool that takes a Creek picture on a cloud phone', () => {
+	const accepted = readFileSync(join(RESULTS, 'pixel9-live-app-log.txt'), 'utf8');
+	const acceptedPicture = join(RESULTS, 'pixel9-live-app-low.png');
+
+	/**
+	 * Runs the tool with a stand-in for the cloud: `live` is the log during the session, and `whole`
+	 * the phone's log after it. Any address that the stand-in does not know fails the request, so no
+	 * test reaches the cloud.
+	 */
+	async function takePicture(name: string, live: string, whole: string) {
+		const cloud = inFolder(
+			`${name}-cloud.mjs`,
+			`import { readFileSync } from 'node:fs';
+const answers = [
+	['GET', /\\/plan\\.json$/, { automate_plan: 'stand-in', parallel_sessions_max_allowed: 1, parallel_sessions_running: 0 }],
+	['GET', /\\/devices\\.json$/, [{ os: 'android', os_version: '17.0', device: 'Google Pixel 9' }]],
+	['POST', /\\/session$/, { value: { sessionId: 'stand-in' } }],
+	['POST', /\\/session\\/stand-in\\/log$/, { value: [${JSON.stringify(live)}] }],
+	['POST', /\\/session\\/stand-in\\/execute\\/sync$/, { value: readFileSync(${JSON.stringify(acceptedPicture)}).toString('base64') }],
+	['DELETE', /\\/session\\/stand-in$/, { value: null }],
+	['GET', /\\/sessions\\/stand-in\\.json$/, { hashed_id: 'stand-in', device_logs_url: 'https://stand-in.invalid/log' }],
+	['GET', /stand-in\\.invalid\\/log$/, ${JSON.stringify(whole)}],
+	['PUT', /\\/sessions\\/stand-in\\.json$/, {}],
+];
+globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
+	const found = answers.find((each) => each[0] === method && each[1].test(String(url)));
+	if (!found) throw new Error('the stand-in cloud does not know ' + method + ' ' + url);
+	if (method === 'PUT') console.log('session marked ' + JSON.parse(body).status);
+	return new Response(typeof found[2] === 'string' ? found[2] : JSON.stringify(found[2]));
+};
+`,
+		);
+		const record = join(folder, `${name}.json`);
+		const result = await run(
+			[
+				'node',
+				'--import',
+				cloud,
+				join(ROOT, 'bench/native-h2/creek-frame/web/pixel9-live-app.mjs'),
+				...['--app', 'bs://stand-in', '--wait', '30'],
+				...['--limits', join(RESULTS, 'limits-galaxy-s24.json')],
+				...['--emulator', acceptedPicture, '--pixel9', acceptedPicture],
+				...['--out', join(folder, `${name}.png`), '--run', record],
+				...['--log', join(folder, `${name}-log.txt`)],
+			],
+			{ BROWSERSTACK_USERNAME: 'stand-in-user', BROWSERSTACK_ACCESS_KEY: 'stand-in-key' },
+		);
+		return { ...result, recorded: existsSync(record) };
+	}
+
+	test.concurrent(
+		'takes the log and the picture of an accepted run',
+		async () => {
+			const taken = await takePicture('clean', accepted, accepted);
+			expect(taken.text).toContain('session marked passed');
+			expect(taken).toMatchObject({ code: 0, recorded: true });
+		},
+		TOOL_MS,
+	);
+
+	test.concurrent(
+		'refuses the run when the sketch failed while it watched',
+		async () => {
+			const broken = await takePicture('live', `${SKETCH_ERROR}\n${accepted}`, accepted);
+			expect(broken.text).toMatch(/the app reported a failure: .*NULL3D_CREEK_SKETCH_ERROR/);
+			expect(broken).toMatchObject({ code: 1, recorded: false });
+		},
+		TOOL_MS,
+	);
+
+	test.concurrent(
+		"refuses the run when only the phone's whole log names the failure",
+		async () => {
+			const broken = await takePicture('whole', accepted, `${accepted}\n${SKETCH_ERROR}`);
+			expect(broken.text).toMatch(/the app reported a failure: .*NULL3D_CREEK_SKETCH_ERROR/);
+			expect(broken.text).toContain('session marked failed');
+			expect(broken).toMatchObject({ code: 1, recorded: false });
+		},
+		TOOL_MS,
+	);
+});

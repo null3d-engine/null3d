@@ -2082,3 +2082,38 @@ affected, because the picture mode always had ratio 1.
 
 The look page is `results/s20-look.html`. A separate agent filled in its record on 19 December 2026:
 the same scene, drawn right.
+
+## Pixel 9 Creek under water: a build for WebGPU alone
+
+This test was stated at 21:41 on 2026-12-19, before any run. It checks commit `9734e8ed5`. Before
+that commit, a build that ships WebGPU alone left an empty WebGL2 piece in each effect that comes from
+a shader file. The engine then stopped the sketch the first time that it drew such an effect. Creek
+draws one when its camera goes under the water, at 61 to 70 s of its 97 s route.
+
+Two apps were built from `9734e8ed5`. The control app differs only in its sketch, which the plugin of
+the commit before built. One line before the sketch set its start option to `at=64`, so the held frame,
+1 s later, shows the view under the water. The Chrome picture used the same option. No tracked file
+has that line. The phone is a Pixel 9 with Android 17.0, and Chrome ran on the same model.
+
+| Part, with its limit | Result |
+| --- | --- |
+| The fixed app gives its held picture, with no sketch error and no failure in its log | passed |
+| That picture against Chrome's, under the limits of the accepted Creek picture | passed: 10 of 1,555,200 values differ, by 1 level at most; worst tile mean 0.002 |
+| The control app fails | failed as it must: live, one sketch error; held, E1408 with `null is not an object (evaluating 'build[target]')` and no picture |
+| The fixed app plays the route from 50 s for 45 s with no sketch error | passed: no error; screenshots show the camera go under the water and come out |
+
+| File or app | SHA-256 |
+| --- | --- |
+| `results/pixel9-underwater.png` | `2178cd95ea03eb0b714960bdc1b2fec737fbd5c3b52b4ae25874d70b4cc49394` |
+| `results/reference-chrome-pixel9-underwater.png` | `8d24c84c017940ae5e6b2944b7c21d4cbb3799c49af80082dca05721ab0f3f90` |
+| fixed app | `37f0d4cff6e3aa51be32f1a992501ab710b6a0d96f931e2d6f6e700b56cf4b85` |
+| control app | `27b9d12a3d2df0947ef61c31bcaeef2cf0056fa0406f0a60637c90a36abeb0af` |
+
+The two records beside the pictures name the files by their place in the run's own checkout. Five tries
+gave no result and do not count. The network to the phone service dropped once, which ended one live
+run of the control and the first held run of each app. Two tries for the Chrome picture also ended
+early, one on a slow first shader build and one on a wrong folder of records.
+
+This play covers 45 s of the route, not all of it. The Galaxy S24, where the fault was first seen, has
+not run the fixed app. The control gave no picture, so no test here shows that the limits refuse a view
+without the effect.

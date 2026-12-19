@@ -447,7 +447,8 @@ limit. The 16 KB emulator records are
 `bench/native-h2/android/results/native-host-lifecycle.json`.
 `bun tools/native/creek-android.ts --serial <device>` starts `CreekActivity` and waits for
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
-`bench/native-h2/android/results/native-host-creek-frame.json`.
+`bench/native-h2/android/results/native-host-creek-frame.json`. The app draws on after an error in the
+sketch, so a tool must ask `creekFailure` in `tools/lib/creek-log.ts` before it accepts a Creek result.
 
 On a Galaxy S20 (`SM-G981B`, Android 10, Mali-G77), `CiActivity` starts and draws the CI sketch on
 the WebGPU tier in 3851 ms. Its picture passes against the Pixel 9's under limits written before the
@@ -1301,7 +1302,7 @@ services give only Appium and that log. Only pictures come off the phone as file
 | Rotation | Creek turns to landscape and to portrait, keeps its view and its settings, and a drag works in both |
 | Pause and resume | Creek leaves the screen on Home and comes back still drawing. A finger held down does not stay down, and a lost focus does no harm |
 | Sound | [The sound scene](#when-sound-counts) plays for 60 seconds, with no underrun after the first second and no silent second |
-| Long run | Creek runs for 600 seconds on the whole screen, at the preset that the engine picks. The app does not crash, freeze or leave the screen, the GPU device is never lost, and no update fails |
+| Long run | Creek runs for 600 seconds on the whole screen, at the preset that the engine picks, and its camera follows the route. The app does not crash, freeze or leave the screen, the GPU device is never lost, no update fails, and the sketch logs no error |
 | Memory | Over the middle 480 seconds of that run, memory grows by 32 MiB at most: the median of the last quarter less that of the first. At no time is it over Google Play's limit |
 | Frame rate | In the first minute and in the last minute of that run, the mean is at least 90% of the target. The target is the class's 30 or 60 frames a second, or the display's rate when that is lower. At most a quarter of the frames take longer than 50 ms. Two sessions must pass, because a cloud phone can be warm |
 
@@ -1332,6 +1333,12 @@ Play sets no limit below 3,200 MiB, and there the app must only live to the end.
 rule for a preset that [holds its target](../docs/concepts/quality-preset-tables.md). The rule on slow
 frames is Play's for a [slow session](https://developer.android.com/topic/performance/vitals/slow-session).
 Creek is a heavy scene, so a phone that fails this line may still run a lighter game well.
+
+The long run must come before every release, because no shorter run shows the whole of Creek. Its
+camera route takes 97 seconds, and the view under the water comes only after the first minute. The
+picture runs and the speed runs hold the camera at the start, so a fault further along stays hidden from
+them. One did: an effect that only that view draws stopped the sketch
+([the test on a Pixel 9](../bench/native-h2/notes/h2-creek-frame.md)).
 
 The list has three gaps. GPU memory is in no figure, because an app cannot read it on every phone. No
 microphone hears the sound, so a person listens on one phone. And the script for Chrome's picture knows

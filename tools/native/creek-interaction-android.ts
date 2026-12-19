@@ -12,17 +12,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { androidAdb, writeAndroidEvidence } from '../lib/android-device.ts';
+import { creekFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
 const PACKAGE = 'dev.null3d.nativehost.live';
 const ACTIVITY = `${PACKAGE}/.CreekActivity`;
-const FAILURE_MARKERS = [
-	'NULL3D_CREEK_INTERACTION_FAIL',
-	'NULL3D_CREEK_FAIL',
-	'NULL3D_CREEK_BOOT_FAIL',
-	'FATAL EXCEPTION',
-];
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -83,7 +78,7 @@ for (;;) {
 		'null3d:V',
 		'AndroidRuntime:E',
 	]);
-	const failure = FAILURE_MARKERS.find((marker) => logs.includes(marker));
+	const failure = creekFailure(logs, ['NULL3D_CREEK_INTERACTION_FAIL']);
 	if (failure !== undefined) {
 		console.error(logs);
 		throw new Error(`the Android Creek interaction probe failed: ${failure}`);

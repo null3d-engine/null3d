@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { androidAdb } from '../lib/android-device.ts';
+import { creekFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -20,12 +21,6 @@ const PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
 type CreekPreset = (typeof PRESETS)[number];
 const DEFAULT_QUERY = (preset: CreekPreset) =>
 	`demo=creek&ui=off&preset=${preset}&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off&render-scale=1&still-route`;
-const FAILURE_MARKERS = [
-	'NULL3D_CREEK_FAIL',
-	'NULL3D_CREEK_BOOT_FAIL',
-	'NULL3D_CREEK_STEADY_FAIL',
-	'FATAL EXCEPTION',
-];
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -151,7 +146,7 @@ async function runNative(order: number): Promise<NativeRun> {
 	for (;;) {
 		await Bun.sleep(500);
 		logs = device.adb(['logcat', '-d', '-s', 'Null3DCreek:V', 'null3d:V', 'AndroidRuntime:E']);
-		const failure = FAILURE_MARKERS.find((marker) => logs.includes(marker));
+		const failure = creekFailure(logs, ['NULL3D_CREEK_STEADY_FAIL']);
 		if (failure !== undefined) {
 			device.shell(`am force-stop ${PACKAGE}`, true);
 			throw new Error(`the native steady run failed with ${failure}:\n${logs}`);
