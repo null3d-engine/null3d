@@ -257,7 +257,8 @@ The figures of every window are in `creek-frame/results/mip-blend-cost-galaxys24
 
 The reviewer asked for this check before the counted runs, and the builder read the request after them. The
 nine sessions show that all 33 second pipelines were built, because a failed one stops the test. They also
-show that the engine skipped no draw.
+show that the engine skipped no draw. That is not a count: each log has one record of draw calls, and it belongs
+to the last window, a plain one. So the nine logs give no count for the rewritten windows.
 
 The first version of this section, in `eaf56190e`, said that the engine does not listen for GPU errors. That
 was wrong. The engine listens and logs the first error of each kind. The first check session, `b872f3d4…`,
@@ -288,11 +289,13 @@ calls. The rule of this check was written after the results of the nine sessions
 
 The nine sessions leave a part out, as the reviewer suspected. The app makes 33 rewritten pipelines, and the
 swap reached the 26 in the engine's numbered slots, which draw the scene. The other 7 build the sky's light
-maps. Two short sessions, `5b7876db…` and `5a1c8629…`, counted their passes. Three of the 7 also run during
-play, when the sky changes: 45 to 89 small passes in a window of 240 frames. One of the three, the prefilter,
-reads between two levels, 13 to 26 times in a window. An engine that corrects the blend would correct that
-read too. The other two read no texture or only whole levels. The tool rewrites a read of whole levels as
-well, so its figure can be a little too high. The nine sessions show the cost of the scene's pipelines alone.
+maps. The short session `5b7876db…` named them: trace, blur, half, prefilter, panorama, sky and blend. The
+short session `5a1c8629…` counted their uses. Sky, prefilter and blend also run during play, when the sky
+changes: 45 to 89 small passes in a window of 240 frames. Only the prefilter reads between two levels, 13 to
+26 times in a window, and an engine that corrects the blend would correct that read too. The other two read
+no texture or only whole levels. The tool rewrites a read of whole levels as well, so its figure can be a
+little too high. The nine sessions show the cost of the scene's pipelines alone. The counts of passes in this
+paragraph were corrected after the runs, and the rule below was not changed.
 
 The tool now swaps all 33, and every session has the checks above. The conditions, the windows, the figure
 and the rule for "slower" stay the same. The control runs first, once. Then "two reads" and "mixed" run in
