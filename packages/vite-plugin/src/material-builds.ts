@@ -24,8 +24,16 @@
 // every word; a production build with a list keeps the listed builds of each such set alone, and
 // packs them again, so the text that only the dropped builds used goes too.
 import { createHash, type Hash } from 'node:crypto';
-import { LOAD_BUILDS, ShaderPack, type TextLiteral, unpackShaderModule } from './pack.ts';
-import type { CompiledWgsl, EffectPieces, ShaderPiece, ShaderVariant } from './shader-types.ts';
+import {
+	LOAD_BUILDS,
+	onlyTarget,
+	ShaderPack,
+	type Target,
+	type TextLiteral,
+	unpackShaderModule,
+	withoutGlsl,
+} from './pack.ts';
+import type { CompiledWgsl, ShaderVariant } from './shader-types.ts';
 
 /** The prefix of the virtual modules that hold sets of custom materials' builds. */
 export const MATERIAL_BUILDS = 'virtual:null3d/builds/';
@@ -52,9 +60,6 @@ export const TONE_MAP = 2;
 export const SKIN = 64;
 /** The permutation bit of builds that do their color math at half precision. */
 export const HALF = 8192;
-
-/** A GPU path, as a build's field of its output names it. */
-type Target = 'wgsl' | 'glsl';
 
 /** The GPU paths, in the order that a build takes them. */
 const TARGETS: readonly Target[] = ['wgsl', 'glsl'];
@@ -256,62 +261,6 @@ export interface BuildSet {
 	readonly code: string;
 	/** The permutation word of each build that the set holds. */
 	readonly words: readonly number[];
-}
-
-/** The builds of `variants` that the GPU path `target` draws, and no output for the other path. */
-function onlyTarget(variants: Builds, target: Target): Builds {
-	const kept: Record<string, ShaderVariant> = {};
-	for (const [name, build] of Object.entries(variants)) {
-		if (build[target] === null) continue;
-		kept[name] = {
-			permutation: build.permutation,
-			wgsl: target === 'wgsl' ? build.wgsl : null,
-			glsl: target === 'glsl' ? build.glsl : null,
-		};
-	}
-	return kept;
-}
-
-/** The builds of `variants` for the WebGPU path alone: those with no WebGPU output go. */
-function webgpuOnly(variants: Builds): Builds {
-	return onlyTarget(variants, 'wgsl');
-}
-
-/** The pieces of `pieces` without their WebGL2 additions. */
-function withoutGlslPieces(pieces: EffectPieces): EffectPieces {
-	const strip = (group: Readonly<Record<string, ShaderPiece>>): Record<string, ShaderPiece> =>
-		Object.fromEntries(
-			Object.entries(group).map(([name, piece]) => [name, { ...piece, glsl: null }]),
-		);
-	return { group: strip(pieces.group), fold: strip(pieces.fold) };
-}
-
-/**
- * The compiled WGSL of `shader` with every build and piece of the WebGL2 path removed, for a build
- * that ships WebGPU alone: a whole shader keeps no WebGL2 variant, a material keeps no GLSL
- * variants, and an effect or a tone curve keeps no GLSL pieces. The text of the other path then
- * never reaches the module or a set that the build writes.
- */
-export function withoutGlsl(shader: CompiledWgsl): CompiledWgsl {
-	switch (shader.kind) {
-		case 'shader':
-			return { ...shader, webgl2: null };
-		case 'material':
-			return { ...shader, variants: webgpuOnly(shader.variants) };
-		case 'effect':
-		case 'toneCurve':
-			return {
-				...shader,
-				variants: webgpuOnly(shader.variants),
-				pieces: withoutGlslPieces(shader.pieces),
-			};
-		case 'skyLayer':
-			return {
-				...shader,
-				variants: webgpuOnly(shader.variants),
-				map: webgpuOnly(shader.map),
-			};
-	}
 }
 
 /** The builds of the shaders of `kind` in `sources`, in the module's order. */
