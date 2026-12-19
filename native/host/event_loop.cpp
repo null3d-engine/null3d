@@ -15,6 +15,15 @@ namespace {
 
 thread_local EventLoop* tls_loop = nullptr;
 
+// A timer that this many timers led to waits at least the delay below, as in a browser. A page that
+// sets a timer again and again without a delay then leaves the thread free in between.
+constexpr int kTimerNestingLimit = 5;
+constexpr double kNestedTimerMs = 4;
+
+double NestedDelay(double delay_ms, int nesting) {
+	return nesting >= kTimerNestingLimit ? std::max(delay_ms, kNestedTimerMs) : delay_ms;
+}
+
 // Keeps a JavaScript value alive while native code looks up or calls with it.
 class ProtectedValue {
 public:
@@ -357,32 +366,31 @@ void EventLoop::SetPoller(std::function<void()> poller, std::chrono::millisecond
 	}
 }
 
+bool EventLoop::RunTurn() {
+	bool ran = RunDueTimer();
+	if (!stopping_flag_.load(std::memory_order_acquire) && RunDuePoller()) ran = true;
+	if (!stopping_flag_.load(std::memory_order_acquire) && RunOneTask()) ran = true;
+	return ran;
+}
+
+bool EventLoop::RunDuePoller() {
+	if (!poller_ || std::chrono::steady_clock::now() < next_poll_) return false;
+	try {
+		poller_();
+	} catch (const std::exception& failure) {
+		ReportUncaught(std::string("event loop poller failed: ") + failure.what());
+	} catch (...) {
+		ReportUncaught("event loop poller failed");
+	}
+	next_poll_ = std::chrono::steady_clock::now() + poller_interval_;
+	return true;
+}
+
 void EventLoop::RunLoop() {
 	for (;;) {
 		if (stopping_flag_.load(std::memory_order_acquire)) return;
-		// A due timer and a posted task take turns, so timers that are always due, such as timers
-		// whose callbacks outlast their delay, cannot hold back worker messages and other tasks.
-		if (task_turn_) {
-			task_turn_ = false;
-			if (RunOneTask()) continue;
-		}
-		if (RunDueTimer()) {
-			task_turn_ = true;
-			continue;
-		}
-		if (poller_ && std::chrono::steady_clock::now() >= next_poll_) {
-			next_poll_ = std::chrono::steady_clock::now() + poller_interval_;
-			try {
-				poller_();
-			} catch (const std::exception& failure) {
-				ReportUncaught(std::string("event loop poller failed: ") + failure.what());
-			} catch (...) {
-				ReportUncaught("event loop poller failed");
-			}
-			continue;
-		}
-		if (RunOneTask()) continue;
-		if (PumpInline()) continue;
+		const bool ran = RunTurn();
+		if (PumpInline() || ran) continue;
 		std::unique_lock<std::mutex> lock(state_mutex_);
 		if (stopping_state_ || !tasks_.empty()) continue;
 		if (inline_wake_) {
@@ -424,6 +432,8 @@ bool EventLoop::PumpInline() {
 		}
 		inline_loops_.swap(kept);
 	}
+	// Every inline loop gets a turn, so a busy one cannot hold back the next.
+	bool any = false;
 	for (const std::shared_ptr<EventLoop>& loop : loops) {
 		if (!loop) continue;
 		if (loop->stopping()) {
@@ -432,29 +442,13 @@ bool EventLoop::PumpInline() {
 		}
 		EventLoop* previous = tls_loop;
 		tls_loop = loop.get();
-		// The inline loop's timers and tasks take turns, as on a loop with its own thread.
-		bool ran = false;
-		if (loop->task_turn_) {
-			loop->task_turn_ = false;
-			ran = loop->RunOneTask();
-		}
-		if (!ran) {
-			try {
-				ran = loop->RunDueTimer();
-				if (ran) loop->task_turn_ = true;
-			} catch (const std::exception& failure) {
-				loop->ReportUncaught(std::string("event loop timer failed: ") + failure.what());
-			} catch (...) {
-				loop->ReportUncaught("event loop timer failed");
-			}
-		}
-		if (!ran) ran = loop->RunOneTask();
+		const bool ran = loop->RunTurn();
 		tls_loop = previous;
 		if (!ran) continue;
+		any = true;
 		if (loop->stopping()) loop->Stop();
-		return true;
 	}
-	return false;
+	return any;
 }
 
 std::chrono::steady_clock::time_point EventLoop::NextInlineDeadline() {
@@ -513,7 +507,9 @@ bool EventLoop::RunDueTimer() {
 	const bool repeating = it->second.repeating;
 	const double interval_ms = it->second.interval_ms;
 	it->second.firing = true;
+	const int outer = std::exchange(timer_nesting_, it->second.nesting);
 	InvokeCallback(callback, 0, nullptr, "timer callback");
+	timer_nesting_ = outer;
 	it = timers_.find(chosen);
 	if (it == timers_.end()) return true;
 	if (it->second.cancelled || !repeating) {
@@ -522,7 +518,8 @@ bool EventLoop::RunDueTimer() {
 		UnprotectTracked(old);
 	} else {
 		it->second.firing = false;
-		const double wait_ms = interval_ms > 0 ? interval_ms : 1.0;
+		const double wait_ms = NestedDelay(interval_ms > 0 ? interval_ms : 1.0, it->second.nesting);
+		if (it->second.nesting < kTimerNestingLimit) ++it->second.nesting;
 		it->second.due = std::chrono::steady_clock::now() +
 			std::chrono::duration_cast<std::chrono::steady_clock::duration>(
 				std::chrono::duration<double, std::milli>(wait_ms));
@@ -667,9 +664,11 @@ uint64_t EventLoop::AddTimer(
 	}
 	if (!(delay_ms > 0) || delay_ms > 2147483647.0) delay_ms = 0;
 	if (!(interval_ms > 0) || interval_ms > 2147483647.0) interval_ms = 0;
+	delay_ms = NestedDelay(delay_ms, timer_nesting_);
 	const uint64_t id = next_id_++;
 	Timer timer;
 	timer.callback = callback;
+	timer.nesting = std::min(timer_nesting_ + 1, kTimerNestingLimit);
 	timer.due = std::chrono::steady_clock::now() +
 		std::chrono::duration_cast<std::chrono::steady_clock::duration>(
 			std::chrono::duration<double, std::milli>(delay_ms));
