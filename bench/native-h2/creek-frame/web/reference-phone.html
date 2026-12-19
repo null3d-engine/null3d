@@ -115,7 +115,12 @@
 		<script>
 			(() => {
 				const params = new URLSearchParams(location.search);
-				if (!params.has('preflight')) import('/examples/index.ts');
+				if (params.has('preflight')) return;
+				import('/examples/index.ts').catch((error) => {
+					// The page's reader learns here that no frame will come, unless the engine said so first.
+					globalThis.__null3dHold ??= { error: String(error?.message ?? error) };
+					throw error;
+				});
 			})();
 		</script>
 	</body>
