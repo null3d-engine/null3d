@@ -471,17 +471,19 @@ else if (process.argv.includes('--upload')) {
 		await driver.close().catch(() => {});
 		process.exit(143);
 	});
-	let text;
 	try {
 		await driver.open();
 		console.log(`session ${driver.name}`);
-		text = await runOnce(
+		const text = await runOnce(
 			driver,
 			form,
 			logs && resolve(logs, `${driver.name}-pairs-${form.name}.log`),
 		);
+		record(text, form, driver.name, resolve(option('--out')), sha256(readFileSync(app)));
 	} finally {
-		await driver.close();
+		// The result is saved by now, so a phone that does not answer the close takes nothing away.
+		await driver
+			.close()
+			.catch((error) => console.error(`the session did not close: ${error.message}`));
 	}
-	record(text, form, driver.name, resolve(option('--out')), sha256(readFileSync(app)));
 }
