@@ -104,7 +104,13 @@ ask two more questions:
 This is a diagnostic. It cannot pass a frame, and it changes no limit. `web/blended-reads.mjs` rewrites
 the old recorded Creek frame (`low`) and the old vegetation-wind record (`vegetation-wind-pinned`), so
 that the shader blends the levels of every 2D and cube map with mip levels that the GPU would blend. The
-Pixel 9 and the Galaxy S24 draw both rewritten records in the same app as the probe.
+Pixel 9 and the Galaxy S24 draw both rewritten records in the app of the probe.
+
+One app file with every record was 226 MB, and its upload failed on both phones, so it never ran. The
+same source now makes two files, stated before their first run. `levels2-a.apk` (60 MB) holds the probe
+and the rewritten vegetation-wind record. `levels2-b.apk` (108 MB) holds the rewritten Creek record. The
+records and the rules are those stated in `d80b48e98`. The unchanged Creek record is left out, because
+the accepted app runs have already drawn it on both phones.
 
 A shader cannot repeat the level formula of each GPU exactly, so the rewrite moves the picture on every
 GPU. On the Mac, 0.265% of Creek's pixels move by more than 16 levels. The Mac's rewritten pictures are
