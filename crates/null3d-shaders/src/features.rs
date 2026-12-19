@@ -68,7 +68,7 @@ const TIER1_TEXEL_FORMATS: [&str; 23] = [
 
 /// The public docs page that states the rules this check enforces. Messages link to it the way
 /// the engine's error messages link to their pages.
-const RULES_PAGE: &str =
+pub(crate) const RULES_PAGE: &str =
     "https://github.com/null3d-engine/null3d/blob/main/docs/shaders/wgsl-rules.md";
 
 /// Each language feature whose code the check finds, and how to rewrite that code.

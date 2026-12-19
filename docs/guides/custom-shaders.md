@@ -230,6 +230,7 @@ src/sketch.ts:14:23: expected `;`, found "2.0"
 
 - On the dev server, the error shows in Vite's overlay on the page and in the terminal. The engine's start fails too, with [E1410](../errors/E1410.md), because the sketch module did not load.
 - In `vite build`, the build fails with the same message.
+- A shader that passes more values between its stages than some Android phones have room for builds with a warning, on the dev server and in `vite build`. The build of a native app stops with an error instead. Both name the shader's file, the count and the phones ([Values between the stages](../shaders/wgsl-rules.md#values-between-the-stages)).
 
 The engine raises these errors for a custom material:
 

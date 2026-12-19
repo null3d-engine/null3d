@@ -50,7 +50,58 @@ async function buildNative(
 	return { out, manifest, sketch, worker };
 }
 
+/** A shader that passes a value at each of some locations, and reads which face it draws. */
+const passing = (count: number) => {
+	const fields = Array.from({ length: count }, (_, at) => `@location(${at}) v${at}: vec4f,`);
+	return `struct Passed { @builtin(position) clip: vec4f, ${fields.join(' ')} }
+@vertex fn vs_main(@location(0) position: vec4f) -> Passed {
+	var out: Passed;
+	out.clip = position;
+	return out;
+}
+@fragment fn fs_main(in: Passed, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+	return in.clip;
+}
+`;
+};
+
 describe('the native target', () => {
+	it.each([
+		[
+			'a file',
+			(wgsl: string) => ({
+				'src/pass.wgsl': wgsl,
+				'src/sketch.ts': "import pass from './pass.wgsl';\nexport default pass;\n",
+			}),
+		],
+		[
+			'a tag',
+			(wgsl: string) => ({
+				'src/sketch.ts': `export default /* wgsl */ \`${wgsl}\`;\n`,
+			}),
+		],
+	])(
+		'stops for a shader in %s that some phones have no room for',
+		async (_where, files) => {
+			const project = (count: number) =>
+				fixture({
+					'package.json': '{"name":"demo","private":true}',
+					'node_modules/@null3d/engine/package.json': JSON.stringify({
+						name: '@null3d/engine',
+						type: 'module',
+						exports: './index.js',
+					}),
+					'node_modules/@null3d/engine/index.js': 'export const createEngine = () => {};\n',
+					...files(passing(count)),
+				});
+			await buildNative(project(13));
+			// The face is the value that no phone with a small PowerVR GPU has a place for.
+			await expect(buildNative(project(14))).rejects.toThrow(
+				/`fs_main` needs 15 places.*offer 14.*Moto G54 5G.*its build stops here/s,
+			);
+		},
+		60_000,
+	);
 	it('bundles the sketch as one classic script with inlined imports, assets and a manifest', async () => {
 		const root = fixture({
 			'package.json': '{"name":"demo","private":true}',

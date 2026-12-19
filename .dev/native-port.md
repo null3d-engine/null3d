@@ -1081,8 +1081,10 @@ build stops when the pinned library lacks one of them.
   Vulkan driver of some PowerVR GPUs, such as the BXM-8-256 in the Moto G73 5G, offers 64 components
   between the vertex and the pixel shader. WebGPU's default needs 72, so Dawn refuses the phone. With
   the setting, Dawn asks PowerVR for 64, which gives room for 14 values. The GPU device still reports
-  WebGPU's default there, so the engine's shader tests refuse a shader that passes more than 14. The
-  pinned Dawn source reads the setting in one place, behind a test for PowerVR, so it changes nothing
+  WebGPU's default there, so a shader that passes more gives no error. The shader compiler counts the
+  values instead ([places.rs](../crates/null3d-shaders/src/places.rs)). An engine shader that needs
+  more than 14 fails the build. A game's or an add-on's material stops the app's build with an error,
+  and gives a web build a warning. The pinned Dawn source reads the setting in one place, behind a test for PowerVR, so it changes nothing
   on any other GPU. **Only the small sketch has run on a phone with this PowerVR driver.** Its picture
   passed on a Moto G54 5G of TestMu AI. Creek has not run there. BrowserStack has no such phone.
 - `use_spirv_reconvergence_mode` is off, and it is set for each device. [The Creek

@@ -613,6 +613,25 @@ function showError(environment: DevEnvironment, error: WgslError): void {
 	});
 }
 
+/** What the compiler says of a shader with more values between its stages than some phones offer. */
+const TOO_MANY_PLACES = /needs \d+ places for the values between the vertex stage/;
+
+/**
+ * Gives a build the warnings of WGSL that it compiled. An app build fails for a shader that some of
+ * its phones cannot draw, because such a phone gives no error of its own.
+ */
+function reportWarnings(
+	build: { warn(message: string): void; error(message: string): never },
+	warnings: readonly string[],
+	native: boolean,
+): void {
+	for (const warning of warnings) {
+		if (native && TOO_MANY_PLACES.test(warning))
+			build.error(`${warning} An app must run on these phones too, so its build stops here.`);
+		build.warn(warning);
+	}
+}
+
 /** Prints the warnings of WGSL that a hot update compiled, in the dev server's log. */
 function showWarnings(environment: DevEnvironment, warnings: readonly string[]): void {
 	for (const warning of warnings) environment.logger.warn(warning, { timestamp: true });
@@ -1156,7 +1175,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					!building || shipped.glsl,
 				);
 				if ('error' in compiled) return this.error(compiled.error);
-				for (const warning of compiled.warnings) this.warn(warning);
+				reportWarnings(this, compiled.warnings, nativeEnabled);
 				const key = keyOf(id, path);
 				if (key !== undefined) hot.remember(key, compiled.shader);
 				if (options.wgslDeclarations !== false && !PACKAGE_MODULE.test(id)) {
@@ -1200,7 +1219,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						!building || shipped.glsl,
 					);
 					if ('error' in tagged) return this.error(tagged.error);
-					for (const warning of tagged.warnings) this.warn(warning);
+					reportWarnings(this, tagged.warnings, nativeEnabled);
 					const pack = new ShaderPack();
 					const builds = new ModuleBuilds(!building || shipped.glsl);
 					for (const [literal, { start, end, shader }] of tagged.shaders.entries()) {

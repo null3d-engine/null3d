@@ -30,6 +30,7 @@ mod names;
 mod narrow;
 mod output;
 mod pieces;
+mod places;
 mod position;
 mod problem;
 mod scan;
@@ -671,7 +672,7 @@ pub struct Compiler {
     composers: Composers,
     /// The builds of the hosts that effects' pieces join, without a piece, by host and variant.
     hosts: HashMap<String, VariantOutput>,
-    /// True for the engine's own shaders, which fail on calls that a target browser cannot
+    /// True for the engine's own shaders, which fail on what a target browser or phone cannot
     /// compile. Users' shaders build with a warning instead.
     engine: bool,
     /// Warnings of the builds since the last [`Compiler::take_warnings`].
@@ -696,7 +697,8 @@ impl Compiler {
     }
 
     /// The warnings of the builds since the last call, each once with every build that has it:
-    /// calls that a target browser cannot compile, in users' shaders.
+    /// calls that a target browser cannot compile, and more values between the stages than some
+    /// phones have room for, in users' shaders.
     pub fn take_warnings(&mut self) -> Vec<Problem> {
         std::mem::take(&mut self.warnings).problems
     }
@@ -855,9 +857,6 @@ impl Compiler {
         let views: Vec<View> = prepared.iter().map(View::new).collect();
         fail_on(features::scan(&views))?;
         let mut warnings = features::browser_faults(&views);
-        if self.engine {
-            fail_on(std::mem::take(&mut warnings))?;
-        }
 
         let composer = self
             .composers
@@ -885,6 +884,12 @@ impl Compiler {
 
         naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
         let half_items = self.library.half_items(&module);
+        if variant.has(Target::Wgsl) {
+            warnings.extend(places::problems(&module, path));
+        }
+        if self.engine {
+            fail_on(std::mem::take(&mut warnings))?;
+        }
         names::undecorate(&mut module, &self.library);
         if build.defs.iter().any(|def| def == EFFECT_HOST) {
             names::tie_locals_to_functions(&mut module);
