@@ -15,13 +15,20 @@ export const CI_PACKAGE = 'dev.null3d.nativehost.live';
 export const CI_ACTIVITY_CLASS = `${CI_PACKAGE}.CiActivity`;
 export const CI_ACTIVITY = `${CI_PACKAGE}/.CiActivity`;
 export const CI_CAPTURE_FILE = 'ci-live.png';
+/** The addresses of the picture on a phone, in the order to try them. */
+export const CI_PULL_PATHS = [
+	`/sdcard/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
+	`/storage/emulated/0/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
+	`@${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
+];
 
 /**
  * Reads an app file with the build record beside it, `<file>.json`, which names the commit and the
  * hashes of its parts. It refuses a file that another build wrote, a build from changed sources and
- * an engine core other than this checkout's, so that a run record never names a wrong source.
+ * an engine core other than the wanted one, so that a run record never names a wrong source. The
+ * wanted core is this checkout's, unless the caller names the core of the reference picture.
  */
-export function readApk(path) {
+export function readApk(path, coreSha256 = engineBuild().coreSha256) {
 	if (!existsSync(path)) throw new Error(`no app file at ${path}`);
 	const recordPath = `${path}.json`;
 	if (!existsSync(recordPath)) throw new Error(`no build record at ${recordPath}`);
@@ -32,11 +39,8 @@ export function readApk(path) {
 		throw new Error(`the build record names the app file ${build.sha256}, not ${sha256}`);
 	if (build.dirty !== false || !/^[0-9a-f]{40}$/.test(build.commit ?? ''))
 		throw new Error('the app file was not built from a clean checkout of one commit');
-	const { coreSha256 } = engineBuild();
 	if (build.coreSha256 !== coreSha256)
-		throw new Error(
-			`the app's engine core ${build.coreSha256} is not this checkout's ${coreSha256}`,
-		);
+		throw new Error(`the app's engine core ${build.coreSha256} is not ${coreSha256}`);
 	return {
 		bytes,
 		record: {
@@ -136,8 +140,11 @@ export function checkReferenceFacts(facts, hold = CI_HOLD) {
 	};
 }
 
-/** Checks the held-frame and present facts that the native activity logs. */
-export function checkNativeHeld(held) {
+/**
+ * Checks the held-frame and present facts that the native activity logs. `tier` names the GPU path
+ * that the phone must draw on.
+ */
+export function checkNativeHeld(held, tier = 'webgpu') {
 	if (!held) throw new Error('the app logged no NULL3D_CI_HOLD line');
 	if (held.hold !== CI_HOLD || Math.abs(Number(held.time) - CI_HOLD) > 1e-9)
 		throw new Error(
@@ -147,8 +154,8 @@ export function checkNativeHeld(held) {
 		throw new Error(
 			`the held frame is ${held.width} by ${held.height}, not ${CI_WIDTH} by ${CI_HEIGHT}`,
 		);
-	if (held.tier !== 'webgpu')
-		throw new Error(`the held frame drew on ${String(held.tier)}, not the WebGPU tier`);
+	if (held.tier !== tier)
+		throw new Error(`the held frame drew on ${String(held.tier)}, not on ${tier}`);
 	if (held.directDraws !== false)
 		throw new Error(
 			`the held frame did not use the indirect draw path: directDraws=${String(held.directDraws)}`,

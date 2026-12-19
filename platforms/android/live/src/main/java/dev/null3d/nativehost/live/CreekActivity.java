@@ -1,10 +1,12 @@
 package dev.null3d.nativehost.live;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
@@ -47,6 +49,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static final int CAPTURE_HOLD_SECONDS = 1;
     private static final String CAPTURE_FILE = "creek-live.png";
     private static final String STEADY_URL_OPTIONS = "render-scale=1&still-route";
+    /** The preset that leaves the choice to the engine, as a game does. */
+    private static final String ENGINE_CHOICE = "auto";
+    /** How often a run at the engine's choice logs the memory of the process. */
+    private static final long MEMORY_INTERVAL_MS = 10_000;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -72,6 +78,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private String steadyPreset = "low";
     private boolean inputProbe;
     private boolean interactionProbe;
+    private boolean fingerProbe;
     private boolean interactive;
     private CreekControlsView controlsView;
     private volatile CreekInteractionProbe probe;
@@ -93,7 +100,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         if (steadySeconds <= 0) steadySeconds = 10;
         if (steadyProbe) {
             final String requested = getIntent().getStringExtra("preset");
-            if ("low".equals(requested)
+            if (ENGINE_CHOICE.equals(requested)
+                    || "low".equals(requested)
                     || "medium".equals(requested)
                     || "high".equals(requested)
                     || "ultra".equals(requested)) {
@@ -102,6 +110,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         }
         inputProbe = getIntent().getBooleanExtra("input_probe", false);
         interactionProbe = getIntent().getBooleanExtra("interaction_probe", false);
+        fingerProbe = interactionProbe && getIntent().getBooleanExtra("finger_probe", false);
         interactive = !captureMode && !loadProbe && !steadyProbe && !tsReplay;
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
@@ -124,7 +133,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 }
                             });
         }
-        if (captureMode || steadyProbe) {
+        if (captureMode || (steadyProbe && !engineChoice())) {
             if (captureMode) clearCaptureFiles();
             setContentView(sceneView, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
             Log.i(
@@ -475,7 +484,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 options.preset = steadyPreset;
                 options.input = interactive;
                 options.startScript = "boot.js";
-                if (steadyProbe) options.urlOptions = STEADY_URL_OPTIONS;
+                if (steadyProbe && !engineChoice()) options.urlOptions = STEADY_URL_OPTIONS;
                 sceneView.start(options, new Null3dSceneView.StartCallback() {
                     @Override
                     public void onReady() {
@@ -517,7 +526,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             if (steadyProbe) runSteadyProbe(created);
             if (interactionProbe && interactive && controlsView != null) {
                 final CreekInteractionProbe started =
-                        new CreekInteractionProbe(this, created, sceneView, controlsView);
+                        new CreekInteractionProbe(
+                                this, created, sceneView, controlsView, fingerProbe);
                 probe = started;
                 started.start();
             }
@@ -615,7 +625,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 host,
                 "globalThis.__creekSteadyStartCaptured = true;",
                 "creek-steady-start-captured.js");
-        Thread.sleep(steadySeconds * 1000L);
+        if (engineChoice()) logMemoryFor(steadySeconds * 1000L);
+        else Thread.sleep(steadySeconds * 1000L);
         waitForFlag(
                 host,
                 steadyPendingScript("globalThis.__creekSteadyMeasured !== true"),
@@ -669,6 +680,35 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                         + ProcessMetrics.delta(freedBefore, freedAfter)
                         + "}");
         Log.i(TAG, "NULL3D_CREEK_STEADY_PROBE_OK");
+    }
+
+    /** Whether the measured run draws as a game does: the engine's preset on the whole screen. */
+    private boolean engineChoice() {
+        return steadyProbe && ENGINE_CHOICE.equals(steadyPreset);
+    }
+
+    /** Logs the memory of the process and of the phone at a steady pace for a time. */
+    private void logMemoryFor(long durationMs) throws InterruptedException {
+        final ActivityManager.MemoryInfo phone = new ActivityManager.MemoryInfo();
+        final long startedAt = SystemClock.elapsedRealtime();
+        for (long at = 0; at <= durationMs; at += MEMORY_INTERVAL_MS) {
+            final long wait = startedAt + at - SystemClock.elapsedRealtime();
+            if (wait > 0) Thread.sleep(wait);
+            getSystemService(ActivityManager.class).getMemoryInfo(phone);
+            Log.i(
+                    TAG,
+                    "NULL3D_CREEK_MEMORY {\"second\":"
+                            + at / 1000
+                            + ",\"anonymousAndSwapKb\":"
+                            + ProcessMetrics.anonymousAndSwapKb()
+                            + ",\"rssKb\":"
+                            + ProcessMetrics.rssKb()
+                            + ",\"phoneTotalKb\":"
+                            + phone.totalMem / 1024
+                            + ",\"phoneFreeKb\":"
+                            + phone.availMem / 1024
+                            + "}");
+        }
     }
 
     private static String steadyPendingScript(String pendingCheck) {

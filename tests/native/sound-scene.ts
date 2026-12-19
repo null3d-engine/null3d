@@ -20,10 +20,10 @@ import type {
 	SoundLoop,
 	SoundShot,
 } from '../../packages/sound/src/sound.ts';
-import { wavFile } from './sound-wav.ts';
+import { SCENE_RATE, wavFile } from './sound-wav.ts';
 
-/** The output's rate, and the samples between two frames of the scene: whole blocks of a mixer. */
-export const SCENE_RATE = 48_000;
+export { SCENE_RATE };
+/** The samples between two frames of the scene: whole blocks of a mixer. */
 export const SCENE_STEP = 768;
 /** The scene's length in frames. */
 export const SCENE_STEPS = 875;

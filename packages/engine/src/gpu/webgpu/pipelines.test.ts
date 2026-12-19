@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { scaledBudget } from '../../../../../tests/lib/run-budget.ts';
 import { everyWgslShader } from '../../../../../tests/lib/shader-builds.ts';
+import { stageVariables } from '../../../../../tests/lib/stage-variables.ts';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, ShaderVariants } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
@@ -33,6 +34,13 @@ const LIMITS = {
 	dynamicUniformBuffers: 8,
 	dynamicStorageBuffers: 4,
 };
+
+/**
+ * The variables between the shader stages that the smallest phone offers: an Android phone with a
+ * PowerVR BXM GPU, two fewer than WebGPU's default. A device there still reports the default, so the
+ * GPU path gives no error for a shader that passes more.
+ */
+const SMALLEST_STAGE_VARIABLES = 14;
 
 const STAGES = { vertex: 1, fragment: 2, compute: 4 };
 
@@ -410,6 +418,24 @@ function templateIds(has: (id: number) => boolean): Set<number> {
 	for (let id = 0; id < G.TEMPLATE_CUSTOM_FIRST; id++) if (has(id)) ids.add(id);
 	return ids;
 }
+
+it(
+	'pass no more variables between the stages than the smallest phone offers',
+	() => {
+		const over: string[] = [];
+		let entries = 0;
+		for (const [name, variants] of Object.entries(SHADERS))
+			for (const [variant, build] of Object.entries(variants))
+				for (const { entry, places } of stageVariables(build.wgsl?.source ?? '')) {
+					entries++;
+					if (places > SMALLEST_STAGE_VARIABLES)
+						over.push(`${name} ${variant} ${entry}: ${places}`);
+				}
+		expect(entries).toBeGreaterThan(0);
+		expect(over).toEqual([]);
+	},
+	scaledBudget(30_000),
+);
 
 describe('the two backends’ render templates', () => {
 	it('cover the same ids, less the ones that only one path can make', () => {

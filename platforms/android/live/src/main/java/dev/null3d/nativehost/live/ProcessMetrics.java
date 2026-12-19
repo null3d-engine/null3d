@@ -20,10 +20,25 @@ final class ProcessMetrics {
 
     /** Returns the process RSS in KiB from procfs, or -1 when it is not readable. */
     static long rssKb() {
+        return statusKb("VmRSS:");
+    }
+
+    /**
+     * Returns the anonymous memory and the swapped memory of the process in KiB, added together, or
+     * -1 when either is not readable. Google Play limits a game by this figure.
+     */
+    static long anonymousAndSwapKb() {
+        final long anonymous = statusKb("RssAnon:");
+        final long swap = statusKb("VmSwap:");
+        return anonymous < 0 || swap < 0 ? -1 : anonymous + swap;
+    }
+
+    /** Returns one field of the process status in KiB, or -1 when it is missing. */
+    private static long statusKb(String field) {
         try (BufferedReader reader = new BufferedReader(new FileReader("/proc/self/status"))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                if (!line.startsWith("VmRSS:")) continue;
+                if (!line.startsWith(field)) continue;
                 final String[] parts = line.trim().split("\\s+");
                 if (parts.length >= 2) return Long.parseLong(parts[1]);
             }

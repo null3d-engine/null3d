@@ -40,8 +40,8 @@ import {
 	CI_CAPTURE_FILE,
 	CI_HEIGHT,
 	CI_HOLD,
-	CI_PACKAGE,
 	CI_PRESET,
+	CI_PULL_PATHS,
 	CI_WIDTH,
 	checkNativeHeld,
 	ciMarkersFromLog,
@@ -56,11 +56,6 @@ const RESULTS = resolve(repo, 'bench/native-h2/creek-frame/results');
 const DEFAULT_APK = resolve(repo, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
 /** How long the app may take to log its first line before the session ends. */
 const START_SECONDS = 120;
-const PULL_PATHS = [
-	`/sdcard/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
-	`/storage/emulated/0/Android/data/${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
-	`@${CI_PACKAGE}/files/${CI_CAPTURE_FILE}`,
-];
 
 const USAGE = `usage: node bench/native-h2/creek-frame/web/ci-live-app.mjs [options]
 
@@ -274,7 +269,7 @@ function isGone(error) {
 
 async function pullPicture(sessionId) {
 	const attempts = [];
-	for (const path of PULL_PATHS) {
+	for (const path of CI_PULL_PATHS) {
 		try {
 			const data = await client.pullFile(sessionId, path);
 			const bytes = Buffer.from(String(data ?? ''), 'base64');
@@ -481,7 +476,7 @@ try {
 			session: null,
 			intentArguments,
 			command: `node bench/native-h2/creek-frame/web/ci-live-app.mjs ${process.argv.slice(2).join(' ')}`,
-			pullCommand: `Appium legacy pull_file ${PULL_PATHS[0]}`,
+			pullCommand: `Appium legacy pull_file ${CI_PULL_PATHS[0]}`,
 			picture: acceptedRun.native.picture,
 			capturedPicture: relative(repo, outPath),
 			pictureSha256AtRun: picture.pngSha256,

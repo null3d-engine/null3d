@@ -144,7 +144,8 @@
 		}
 		const probePreset =
 			steadyConfig &&
-			(steadyConfig.preset === 'medium' ||
+			(steadyConfig.preset === 'auto' ||
+				steadyConfig.preset === 'medium' ||
 				steadyConfig.preset === 'high' ||
 				steadyConfig.preset === 'ultra')
 				? steadyConfig.preset
@@ -913,7 +914,28 @@
 			try {
 				await waitForProbeFlag('__creekSteadyStartCaptured');
 				const cameraBefore = cameraPosition();
-				const result = await engine.measure(seconds, { slowMs: 50 });
+				// A long run at the engine's choice measures its start and its end, and only draws between
+				// them, because the records of a measurement would count as growth in memory.
+				const edgeSeconds = 60;
+				const measuresEdges = steadyConfig.preset === 'auto' && seconds > 2 * edgeSeconds;
+				if (measuresEdges) {
+					const first = await engine.measure(edgeSeconds, { slowMs: 50 });
+					log(
+						'info',
+						'NULL3D_CREEK_RUN_START ' +
+							JSON.stringify({
+								secondsExact: first.seconds,
+								frames: first.frames,
+								presentedFps: round(first.presentedFps),
+								refreshHz: first.refreshHz,
+								preset: engine.mode.preset,
+							}),
+					);
+					await new Promise((resolve) =>
+						hooks.setTimeout(resolve, (seconds - 2 * edgeSeconds) * 1000),
+					);
+				}
+				const result = await engine.measure(measuresEdges ? edgeSeconds : seconds, { slowMs: 50 });
 				const cameraAfter = cameraPosition();
 				stopInputProbe();
 				stopInputProbe = () => {};
@@ -981,6 +1003,8 @@
 							uploadBytes: result.uploadBytes,
 							slowMs: 50,
 							slowFrames: result.slow ? result.slow.length : null,
+							gpuLosses: result.gpuLosses,
+							updateErrors: result.updateErrors,
 							perSecond: result.perSecond,
 							phases: result.threads && result.threads.main ? result.threads.main.phases : null,
 							view,

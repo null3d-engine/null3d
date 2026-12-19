@@ -1,5 +1,8 @@
 // WAV files that the sound tests make in memory.
 
+/** The rate of the sound scene's files and of its output. */
+export const SCENE_RATE = 48_000;
+
 /** The sample formats that a test file may hold, by the name of its encoding and its bits. */
 export type WavSamples = 'pcm8' | 'pcm16' | 'pcm24' | 'pcm32' | 'float32' | 'float64';
 
