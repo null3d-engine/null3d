@@ -172,70 +172,70 @@ the old limit of 0.1%. It was refused for 28 tiles, and 27 of them pass when bot
 shader. The rule did not look at tiles, so it cannot settle this frame. The last tile is at 448,224, the
 worst one of the old run as well.
 
-## The cost of the shader's blend, stated before the phone run
+## The cost of the shader's blend, stated before the counted runs
 
 `web/blend-cost.mjs` measures live Creek on the Galaxy S24. The app is the live app of the A2 frame-time
-test, built from the clean commit `30c41fd26`, with two changes to its boot script. The last digit of the
-seconds that a start asks for names a form of the blend. The script then rewrites the engine's shaders
-with `web/blended-reads.mjs`. It also leaves out the log line of the page's controls, which came six times
-a second. One app file holds every form, and the engine's source does not change. The app file's SHA-256
-is `07d0c78d…81c787`.
+test, built from the clean commit `30c41fd26`, with a changed boot script. The engine's source does not
+change. The app file's SHA-256 is `64fe8f7e…2131390ef14`.
 
-| Form | What it does |
-| --- | --- |
-| Plain | The shaders as they are |
-| Both | Two reads of whole levels for every read with mip levels, mixed in the shader |
-| Window | One read, at a level that is moved into the phone's own short ramp |
-| Window-skip | As "window", but at a whole level where the other level has at most a sixteenth of the share |
+The app makes every pipeline that reads a texture with mip levels twice: with the engine's shader, and
+with the same shader rewritten by `web/blended-reads.mjs`. The engine keeps its pipelines in numbered
+slots. While the app runs, the test changes what the slots hold. So both sets meet the same warm phone.
 
-The "window" form uses the fault itself. The phone does blend two levels evenly between 0.4555 and
-0.5443 of the way. A shader that maps the whole way onto that part gets an even blend from one read.
+| Form | What it does | Failing tiles on Creek |
+| --- | --- | ---: |
+| Skip | Two reads, but one where the other level has at most a sixteenth of the share | 20 |
+| Both | Two reads of whole levels, mixed in the shader | 19 |
+| Mixed | One read in the short ramp where the sampler has anisotropy 1, two reads where it has more | 19 |
+
+The forms with one read everywhere fail 86 and 48 tiles, so their cost is not measured.
 
 | Item | Value |
 | --- | --- |
 | Conditions | 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
 | Preset | Low |
-| Display | Not waited for. See below |
-| Window of time | 10 s after the scene settles |
-| Order | One session is five starts of the app: plain, one form, plain, the same form, plain |
-| Amount | Three sessions for each form |
-| Figures | Frame time, as the measured time over the frames drawn, and the median GPU time of a frame |
+| Order | 15 windows of 8 s in one start of the app: plain, form, plain, and so on, with half a second between them |
+| Amount | Three sessions for each form, in turns: skip, both, mixed, and again |
+| Figure | The mean GPU time of a frame. The engine times one frame in 11, so a window has about 22 |
 
-A run of the form is divided by the mean of the two plain runs around it, and the ratio of a session is
-the mean of its two. The result is the median of the three ratios, with all three beside it. The middle
-plain run is divided by the mean of the other two plain runs in the same way. How far that is from 1 is
-the phone's own noise. A form counts as slower when all three ratios are above 1 by more than the
-largest noise of its sessions. Otherwise the run says only that its cost is below the noise. The frame
-time decides, and the GPU time is printed beside it. The test has no limit to pass. It gives the owner
-figures.
+A window of the form is divided by the mean of the two plain windows around it. A session has seven such
+ratios, and its result is their median. The form's result is the median of its three sessions, with all
+three beside it. In the same way, a plain window is divided by the mean of the plain windows on both
+sides, which gives six ratios a session.
 
-Two sessions ran under the first version of this statement, in `06ed5c99f`, with three starts of 20 s
-and with the display's limit in place (`mip-blend-cost-galaxys24-capped-*.json`). They are not among the nine:
+The noise is the largest distance from 1 among the medians of those plain ratios and the result of the
+control below. A form counts as slower when all three of its sessions are above 1 by more than the noise.
+Otherwise the run says only that its cost is below the noise. A session that the tool refuses is
+reported, and run again. The test has no limit to pass. It gives the owner figures.
 
-| Session | Preset | Order | Frame time | Median GPU time |
-| --- | --- | --- | --- | --- |
-| `caef2ba4…` | Low | Plain, window, plain | 33.29, 33.73, 33.33 ms | 20.91, 23.43, 20.97 ms |
-| `18dbede3…` | High | Plain, window, plain | 35.15, 38.95, 39.06 ms | 35.06, 38.93, 38.21 ms |
+The display's limit stays in place. At Low the app waits for the GPU and then for the next tick of the
+display, so a frame of 22 ms takes 33 ms. The frame rate is the same for every form, and the GPU is idle
+for a third of the time. The app cannot read the GPU's clock. If the clock rises with the work, the
+figure is smaller than the cost at a fixed clock.
 
-Both show a fault in that statement. At Low the app waits for the GPU and then for the next tick of the
-display. A frame of 21 ms therefore takes two ticks, which is 33 ms, and the display hides the cost. The
-GPU is idle for a third of that time. It can lower its clock then, so its GPU time alone can mislead. At
-High the second plain run was 11% slower than the first, so the phone slowed down as it warmed, by more
-than the cost that the test looks for.
+**The control.** Session `d0fcb70c…` ran first, with a second set that is a copy of the engine's own
+shaders. The right answer is 1. The median GPU time gave 0.976, and the mean gave 0.998. Frames come in
+two kinds, whose last passes take about 0.5 ms and 12.5 ms, so a window's median jumps between them. For
+this reason the mean is the figure. That choice was made from the control, before any form ran. The control also shows
+that the swap reaches 26 pipelines in every window, and that no draw is left out.
 
-This version answers both. After the scene settles, the test app draws into a texture that nobody sees.
-It starts each frame when the one before it has left the GPU, so the frame time is the cost. A player
-never sees this pace, but the scene and the preset are those of a player at Low. The five shorter runs
-follow a phone that warms. The rule without the display was written before the High session gave a
-figure. The order of five was written after it, and before any run without the display.
+### Earlier statements and runs, which give no result
 
-Two earlier statements did not run to a result. The one in `1da6f687d` had pairs of "plain" and "both"
-alone, and no phone ran it. The one in `4f42150e3` had five forms in blocks of ten starts. Its only
-session, `fe2d64bb…`, gave no figure. The app did not receive the settings of the measurement, so it
-opened as the version for players and never measured. The tool named the app's screen with Appium's
-`intent` option. It now uses `component`, as `web/ci-live-app.mjs` does, and it stops at once when the
-app draws at another size. The new set of forms drops "cutout" and "skip" and adds "window-skip", and a
-session is shorter. These changes were made before any figure was seen.
+| Session | What ran | Why it does not count |
+| --- | --- | --- |
+| `fe2d64bb…` | Five forms, in blocks of ten starts (`4f42150e3`) | The app did not get its settings, because the tool used Appium's `intent` option and not `component` |
+| `caef2ba4…` | Low: plain, window, plain. GPU 20.91, 23.43 and 20.97 ms | One pair, under the first statement (`06ed5c99f`) |
+| `18dbede3…` | High: plain, window, plain. GPU 35.06, 38.93 and 38.21 ms | The phone slowed by 9% between the two plain runs |
+| `08622c86…` | Without the display's limit: plain and both | No figure. Every run gave 3,333 ms for a frame and no GPU time |
+| `06927175…` | Without the display's limit: plain and window | No figure, for the same reason |
+| `6aa623c1…` | Without the display's limit, repaired: plain alone | GPU times came back, at 22.1 ms, but a frame still took 33.2 ms |
+| `fbe6e7cb…` | The control, on the app's JavaScript drawing path | About one frame a second. It ran into its time limit |
+
+The 3,333 ms came from the test and not from the phone. Its loop asked for the next frame with a timer of
+no delay. The app's event loop runs every due timer before it looks for finished GPU work, so it never
+found any. The engine then gave up each frame after one, two, four and eight seconds. The statement of
+nine sessions without the display's limit (`82a48a297`) is withdrawn, because that mode does not measure
+the app.
 
 The rewrite is a first version, not the engine's fix. It works out the level of detail in the shader
 for every read. It names the samplers that have anisotropy 2 in the recorded frame.
@@ -294,7 +294,8 @@ and with two reads as `mip-blend-galaxys24-floor*` and `mip-blend-pixel9-floor*`
 The form "skip" has not drawn Creek yet. Before any of them runs, these pictures are added on the
 Galaxy S24: Creek and the floor with one read at the true edges, the same with the skip of "window-skip",
 and Creek with two reads by the present tool. Each is judged as above. The test of the cost keeps the
-first edges, because a constant in a shader does not change its cost.
+first edges, because a constant in a shader does not change its cost. (The later statement of the cost, above,
+uses the true edges.)
 
 ### One read at the true edges, and the next question
 
