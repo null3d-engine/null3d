@@ -536,9 +536,11 @@ read two levels. `web/blend-cost.mjs --form repair` makes a second, plain pipeli
 the same layouts. Its shader is the text that the engine had before the edit, which the tool catches in
 the app. Every edited pipeline changes sets, those that draw the sky's light maps included. Each window
 logs how many slots of the app's draw replay changed. That number is the same in every window. The run
-also logs how many second pipelines it made, how many of them are in a slot, and the names of the
-others. Both sets bind the small uniform buffer that the repair adds, so the ratio leaves its cost out.
-Only the long run holds that cost.
+also names each pipeline that has a second one, in one of three lists: in a slot, drawn without a slot,
+or made and never drawn. A pipeline of the third list is no fault: the app makes some pipelines before a
+scene needs them, and one that draws nothing costs nothing in either set. The three lists of each
+counted session must equal those of the control of its preset. Both sets bind the small uniform buffer
+that the repair adds, so the ratio leaves its cost out. Only the long run holds that cost.
 
 **The windows.** 15 windows of 8 s in one start of the app, with half a second between them. The first
 and the last are plain: plain, repaired, plain, and so on. The other conditions and the figure, the mean
@@ -565,8 +567,8 @@ session above +5%.
 2. A window is missing, or the log ends before the app does.
 3. The start check did not answer `short`, or the tool did not catch the text of an edited shader.
 4. The canvas, the GPU path, the preset, the start options or the camera are not those of the conditions.
-5. A window changes no pipeline, or not as many as the first window. Or the second pipelines that the run made
-   are not all in a slot or named.
+5. A window changes no pipeline, or not as many as the first window. Or the session's three lists of pipelines
+   differ from those of the control.
 6. A window draws none of the sky's light maps, has no GPU time, skips a draw, or its draw calls differ from
    the plain windows'.
 

@@ -103,6 +103,7 @@ const PRELUDE = `(() => {
 	const seconds = new Map();
 	const building = [];
 	const names = new Map();
+	const drawnOutside = new Set();
 	const slots = new Map();
 	let swapped = 0;
 	// The engine's own code draws the sky's light maps on an encoder, without the numbered slots.
@@ -119,7 +120,10 @@ const PRELUDE = `(() => {
 			const setPipeline = pass.setPipeline;
 			pass.setPipeline = (pipeline) => {
 				const other = inSlots.has(pipeline) ? undefined : seconds.get(pipeline);
-				if (other) outside++;
+				if (other) {
+					outside++;
+					drawnOutside.add(names.get(pipeline));
+				}
 				return setPipeline.call(pass, (useSecond && other) || pipeline);
 			};
 			return pass;
@@ -202,13 +206,7 @@ const PRELUDE = `(() => {
 	globalThis.__blendWindows = async (engine, hooks, log) => {
 		await Promise.all(building);
 		inSlots = new Set([...slots.values()].map(({ pipeline }) => pipeline));
-		// Each second pipeline is in a slot, or its first one draws without a slot. The names of the
-		// others say which those are.
-		totals.inSlots = [...seconds.keys()].filter((pipeline) => inSlots.has(pipeline)).length;
-		totals.others = [...seconds.keys()]
-			.filter((pipeline) => !inSlots.has(pipeline))
-			.map((pipeline) => names.get(pipeline));
-		log('info', 'NULL3D_BLEND_SHADERS ' + JSON.stringify(totals));
+		drawnOutside.clear();
 		let result;
 		for (let n = 0; n < ${WINDOWS}; n++) {
 			const second = n % 2 === 1;
@@ -230,6 +228,13 @@ const PRELUDE = `(() => {
 				drawCalls: { min: result.drawCalls.min, max: result.drawCalls.max, mean: result.drawCalls.mean },
 			}));
 		}
+		// Where the first pipeline of each pair is: in a slot, drawn without one, or made and never drawn.
+		const namesOf = (pipelines) => pipelines.map((pipeline) => names.get(pipeline)).sort();
+		const others = namesOf([...seconds.keys()].filter((pipeline) => !inSlots.has(pipeline)));
+		totals.inSlots = namesOf([...seconds.keys()].filter((pipeline) => inSlots.has(pipeline)));
+		totals.drawnOutside = others.filter((name) => drawnOutside.has(name));
+		totals.neverDrawn = others.filter((name) => !drawnOutside.has(name));
+		log('info', 'NULL3D_BLEND_SHADERS ' + JSON.stringify(totals));
 		// The engine logs a GPU error. A buffer that can be mapped for reading and for writing is not allowed,
 		// so it shows that the log hears one.
 		log('info', '${PLANNED}');
@@ -309,11 +314,6 @@ function readWindows(text, form, preset) {
 	const most = Math.max(...plainDraws.map(({ max }) => max));
 	const usual = plainDraws.reduce((sum, { mean }) => sum + mean, 0) / plainDraws.length;
 	expect('swapped pipelines', windows[0]?.swapped > 0, true);
-	expect(
-		'pipelines in slots or with a name',
-		drawn?.inSlots + drawn?.others.length,
-		drawn?.pipelines,
-	);
 	for (const { n, second, swapped, outside, gpu, skippedDraws, drawCalls } of windows) {
 		expect(`window ${n} with the second set`, second, n % 2 === 1);
 		// Each window changes the same pipelines, or a cost would stand for some of the shaders alone.
@@ -333,16 +333,37 @@ function readWindows(text, form, preset) {
 
 const listed = (ratios) => ratios.map((ratio) => ratio.toFixed(3)).join(' ');
 
+/** Where the app has the pipelines of a session that have a second one. */
+const PLACES = ['inSlots', 'drawnOutside', 'neverDrawn'];
+
+/**
+ * Refuses a session of the engine's repair whose pipelines are not in the same places as those of the
+ * control of its preset. One that draws an edited pipeline without changing it would cost too little.
+ */
+function checkPlaces(drawn, form, preset, sessions) {
+	if (!form.engine || form.plain) return;
+	const control = sessions.findLast(
+		(each) => each.form === 'repair-control' && each.preset === preset,
+	);
+	if (!control) throw new Error(`no control of the preset ${preset} has run yet`);
+	for (const place of PLACES)
+		if (drawn[place].join() !== control.drawn[place].join())
+			throw new Error(
+				`the session does not count: its pipelines "${place}" are ${drawn[place].join(', ')}, and those of the control are ${control.drawn[place].join(', ')}`,
+			);
+}
+
 /** Adds one log's windows to the output file and prints every pass, so that nothing is picked. */
 function record(text, form, preset, session, out, appSha256) {
 	const { drawn, windows, userAgent } = readWindows(text, form, preset);
+	const { sessions } = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : { sessions: [] };
+	checkPlaces(drawn, form, preset, sessions);
 	const gpu = windows.map((window) => window.gpu.mean);
 	const pairs = overNeighbours(gpu, 1, 2, 1);
 	const plain = overNeighbours(gpu, 2, 2, 2);
 	// Frames come in kinds that take turns, so their median jumps between the kinds and the mean does not.
-	console.log(
-		`${windows[0].swapped} slots with ${drawn.inSlots} of ${drawn.pipelines} second pipelines; the others: ${drawn.others.join(', ') || 'none'}`,
-	);
+	for (const place of PLACES)
+		console.log(`${place}: ${drawn[place].length} pipelines: ${drawn[place].join(', ')}`);
 	console.log(`mean GPU ms of each window: ${gpu.map((ms) => ms.toFixed(2)).join(' ')}`);
 	console.log(`${form.name} over plain: median ${median(pairs).toFixed(3)} of ${listed(pairs)}`);
 	console.log(`plain over plain: median ${median(plain).toFixed(3)} of ${listed(plain)}`);
@@ -351,7 +372,6 @@ function record(text, form, preset, session, out, appSha256) {
 		const ratio = median(overNeighbours(each, 1, 2, 1));
 		console.log(`  ${name.padEnd(24)} ${median(each).toFixed(3)} ms, ${ratio.toFixed(3)}`);
 	}
-	const { sessions } = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : { sessions: [] };
 	sessions.push({
 		session,
 		form: form.name,
