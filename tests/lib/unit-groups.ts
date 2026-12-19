@@ -118,7 +118,10 @@ export const UNIT_GROUPS: readonly UnitGroup[] = (
 	[
 		{ paths: ['tools'], seconds: 66 },
 		...readdirSync(join(REPO_ROOT, 'packages')).flatMap((name) => packageGroups(name)),
-		{ paths: ['bench/scenes', 'bench/pages', 'bench/lib'], seconds: 11 },
+		{
+			paths: ['bench/scenes', 'bench/pages', 'bench/lib', 'bench/native-h2/phones'],
+			seconds: 11,
+		},
 		{ paths: ['tests/lib'], seconds: 30 },
 		{ paths: foldersHoldingTests('examples').map((name) => `examples/${name}`), seconds: 25 },
 	] satisfies UnitGroup[]

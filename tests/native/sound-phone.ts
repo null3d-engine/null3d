@@ -31,63 +31,18 @@ import {
 import { appCapabilities } from '../../bench/native-h2/runner/lib/devices.mjs';
 import { logText } from '../../bench/native-h2/runner/lib/marker.mjs';
 import { buildStamp } from '../../bench/native-h2/runner/lib/util.mjs';
-import type { NativeAudioStats } from '../../packages/engine/src/host/types.ts';
 import { androidAdb } from '../../tools/lib/android-device.ts';
 import { samplesDir } from '../../tools/lib/samples.ts';
-import { SCENE_HOST, SCENE_RATE, sceneFiles } from './sound-scene.ts';
+import { FAILURES, problemsOf, type Reading, readingsOf, SECONDS } from './sound-rules.ts';
+import { SCENE_HOST, sceneFiles } from './sound-scene.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
 const PACKAGE = 'dev.null3d.nativehost.live';
 const ACTIVITY = `${PACKAGE}/.SoundActivity`;
-/** The readings of one run, one a second, and the longest wait for them, in seconds. */
-const SECONDS = 60;
+/** The longest wait for the readings of a run, in seconds. */
 const LONGEST_WAIT = 300;
-/** How far the samples of the whole run may lie from its length, as a part of it. */
-const LENGTH_SLACK = 0.01;
-/** The largest part of a second's samples that may be silent. */
-const MOST_SILENT = 0.1;
-/** A failure of the app, a warning of the sound add-on, and the lines that the evidence keeps. */
-const FAILURES = /NULL3D_SOUND_FAIL|FATAL EXCEPTION/;
-const WARNINGS = /null3D sound:/;
+/** The lines that the evidence keeps. */
 const NOTES = /NULL3D_SOUND|null3D sound:|FATAL EXCEPTION|\[error\]/;
-
-interface Reading extends NativeAudioStats {
-	readonly second: number;
-	readonly silent: boolean;
-}
-
-/** The readings in a device log, in the order of their seconds. */
-function readingsOf(log: string): Reading[] {
-	const found = new Map<number, Reading>();
-	for (const [, json] of log.matchAll(/NULL3D_SOUND (\{[^}]*\})/g)) {
-		const reading = JSON.parse(json as string) as Reading;
-		found.set(reading.second, reading);
-	}
-	return [...found.values()].sort((a, b) => a.second - b.second);
-}
-
-/** What breaks the check's rules in a run's readings. Silence is named apart from the rest. */
-function problemsOf(
-	readings: readonly Reading[],
-	log: string,
-): { silence: string[]; rest: string[] } {
-	const rest: string[] = [];
-	const seconds = readings.map((reading) => reading.second);
-	if (seconds.length !== SECONDS || seconds.some((second, i) => second !== i + 1))
-		rest.push(`the log holds ${seconds.length} of ${SECONDS} readings`);
-	const stopped = readings.filter((reading) => !reading.running);
-	if (stopped.length > 0) rest.push(`the output stood still in ${stopped.length} readings`);
-	const frames = readings.reduce((sum, reading) => sum + reading.frames, 0);
-	if (Math.abs(frames / (SECONDS * SCENE_RATE) - 1) > LENGTH_SLACK)
-		rest.push(`the output took ${(frames / SCENE_RATE).toFixed(2)} s of sound`);
-	const underruns = (readings.at(-1)?.underruns ?? 0) - (readings[0]?.underruns ?? 0);
-	if (underruns !== 0) rest.push(`${underruns} underruns came after the first second`);
-	rest.push(...log.split('\n').filter((line) => FAILURES.test(line) || WARNINGS.test(line)));
-	const silence = readings
-		.filter((reading) => reading.silentFrames > reading.frames * MOST_SILENT)
-		.map((reading) => `second ${reading.second} is silent`);
-	return { silence, rest };
-}
 
 /** Requires that the rules refuse a good run once each fault is added to it. */
 function checkRules(readings: readonly Reading[], log: string): string[] {

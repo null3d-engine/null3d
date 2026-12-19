@@ -32,6 +32,7 @@ final class CreekInteractionProbe {
     private static final String TAG = "Null3DCreekProbe";
     private static final long UI_TIMEOUT_MS = 10_000;
     private static final long JS_TIMEOUT_MS = 30_000;
+    private static final long FINGER_TIMEOUT_MS = 60_000;
     private static final double STILL_POSE_EPSILON = 0.01;
     private static final double MOVED_POSE_EPSILON = 0.02;
 
@@ -39,6 +40,7 @@ final class CreekInteractionProbe {
     private final NativeHost host;
     private final Null3dSceneView sceneView;
     private final CreekControlsView controls;
+    private final boolean waitsForFinger;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicInteger pauseCount = new AtomicInteger();
     private final AtomicInteger resumeCount = new AtomicInteger();
@@ -49,11 +51,13 @@ final class CreekInteractionProbe {
             Activity activity,
             NativeHost host,
             Null3dSceneView sceneView,
-            CreekControlsView controls) {
+            CreekControlsView controls,
+            boolean waitsForFinger) {
         this.activity = activity;
         this.host = host;
         this.sceneView = sceneView;
         this.controls = controls;
+        this.waitsForFinger = waitsForFinger;
     }
 
     void start() {
@@ -178,6 +182,8 @@ final class CreekInteractionProbe {
             checkSaved("multitouch-split", true);
             waitForUi(() -> controls.isPanelOpen(), "the panel closed during a multi-touch split");
             check("multitouch-split", true);
+
+            if (waitsForFinger) exerciseFinger();
 
             settleStill("before-rotation");
             exerciseRotation();
@@ -324,6 +330,33 @@ final class CreekInteractionProbe {
                     return null;
                 });
         sleep(80);
+    }
+
+    /**
+     * Waits for a touch that comes through the phone's own input system, as a finger's does. The
+     * test runner drags over the scene once the log says that the probe is ready.
+     */
+    private void exerciseFinger() throws Exception {
+        settleStill("before-finger");
+        saveFrame("before");
+        logStage("finger-ready");
+        runJsTask(
+                "const deadline = Date.now() + "
+                        + FINGER_TIMEOUT_MS
+                        + ";\n"
+                        + "for (;;) {\n"
+                        + "  await __null3dCreekProbeKit.saveFrame('after');\n"
+                        + "  const result = __null3dCreekProbeKit.compareFrames('before', 'after');\n"
+                        + "  if (result.poseDelta >= " + MOVED_POSE_EPSILON + ") {\n"
+                        + "    __null3dHost.log('info', 'NULL3D_CREEK_PROBE_MOVED \"finger\" ' + JSON.stringify(result));\n"
+                        + "    break;\n"
+                        + "  }\n"
+                        + "  if (Date.now() >= deadline) throw new Error('no finger moved the camera: ' + JSON.stringify(result));\n"
+                        + "  await __null3dCreekProbeKit.waitFrames(10);\n"
+                        + "}",
+                "finger",
+                FINGER_TIMEOUT_MS + JS_TIMEOUT_MS);
+        check("finger", true);
     }
 
     private void exerciseRotation() throws Exception {

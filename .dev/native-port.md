@@ -1030,10 +1030,11 @@ build stops when the pinned library lacks one of them.
 - `vulkan_relax_max_inter_stage_shader_variables` is on, and it is set when the instance is made. The
   Vulkan driver of some PowerVR GPUs, such as the BXM-8-256 in the Moto G73 5G, offers 64 components
   between the vertex and the pixel shader. WebGPU's default needs 72, so Dawn refuses the phone. With
-  the setting, Dawn asks PowerVR for 64, which gives room for 14 values. The pinned Dawn source reads
-  the setting in one place, behind a test for PowerVR, so it changes nothing on any other GPU. **No
-  phone with this PowerVR driver has run the app yet.** The service in use has none, so a start on one
-  is an open check.
+  the setting, Dawn asks PowerVR for 64, which gives room for 14 values. The GPU device still reports
+  WebGPU's default there, so the engine's shader tests refuse a shader that passes more than 14. The
+  pinned Dawn source reads the setting in one place, behind a test for PowerVR, so it changes nothing
+  on any other GPU. **No phone with this PowerVR driver has run the app yet.** The service in use has
+  none, so a start on one is an open check.
 - `use_spirv_reconvergence_mode` is off, and it is set for each device. [The Creek
   note](../bench/native-h2/notes/h2-creek-frame.md#why-the-native-frame-was-slower-on-the-pixel-9)
   gives the cause and the proof.
@@ -1246,20 +1247,73 @@ class has one phone or more, and cheap phones with little memory count as much a
 BrowserStack App Automate does not hold enough of these phones. Its list has Samsung, Pixel, OnePlus
 and Motorola phones and one Huawei phone, and none from Xiaomi, Oppo or Vivo. The work has this order:
 
-1. Write the table of classes, with the share of each and its source, and the phone that stands for it.
-2. Choose a second device service for the missing brands. The decision record compares them. Google's
-   partner device labs come first, and TestMu AI covers Huawei. The owner approves the cost.
-3. Build one runner that takes every phone through the pass list and writes one table.
+1. The table of classes names the share, its source and the phones. It is in the decision record, and
+   `bench/native-h2/phones/classes.json` holds the same table for the tools.
+2. Choose the services for the missing brands. The set needs Google's partner device labs for Infinix and
+   Tecno, and TestMu AI for Huawei and Honor. The owner approves the cost.
+3. One runner takes a phone through the pass list, and one tool writes the table over all phones.
 4. Run the whole set when the Android features are complete, and fix what fails.
 
-Every phone must pass each line of this list. The table of classes gives the number behind each line
-before the first run:
+#### The pass list
 
-- the app installs, starts, and draws the right picture;
-- touch, rotation, pause and resume work;
-- sound plays with no gap;
-- a long run ends with no crash, no lost device and no growth in memory;
-- the frame rate holds the target of that class, at the preset that the engine picks for it.
+Every phone must pass each line. The numbers were set before the first run, and a result never moves
+one. `bench/native-h2/phones/rules.mjs` holds them. Every line is read from the device log, because some
+services give only Appium and that log. The picture is the one file that comes off the phone.
+
+| Line | The phone passes when |
+| --- | --- |
+| Starts | The small CI sketch draws its first picture within 10 seconds. No crash shows in the log, and the phone names the Android version of the run |
+| Right picture | The picture of that sketch passes [the limits for a phone with no reference](#a-phone-with-no-reference) against the Pixel 9's, on the GPU path of its class. Black, red and blue swapped, and a shift of one pixel are each refused, and one wrong GPU call gives an error. A person or a separate agent then looks at it |
+| Touch | In Creek, a drag, a pinch, a split of two fingers and a drag on the panel each do their work. One more drag comes through the phone's own input system |
+| Rotation | Creek turns to landscape and to portrait, keeps its view and its settings, and a drag works in both |
+| Pause and resume | Creek leaves the screen on Home and comes back still drawing. A finger held down does not stay down, and a lost focus does no harm |
+| Sound | [The sound scene](#when-sound-counts) plays for 60 seconds, with no underrun after the first second and no silent second |
+| Long run | Creek runs for 600 seconds on the whole screen, at the preset that the engine picks. The app does not crash, freeze or leave the screen, the GPU device is never lost, and no update fails |
+| Memory | Over the middle 480 seconds of that run, memory grows by 32 MiB at most: the median of the last quarter less that of the first. At no time is it over Google Play's limit |
+| Frame rate | In the first minute and in the last minute of that run, the mean is at least 90% of the target. The target is the class's 30 or 60 frames a second, or the display's rate when that is lower. At most a quarter of the frames take longer than 50 ms |
+
+Memory means the anonymous memory of the process and its swapped memory, added together. Google Play
+sets [a limit on it for games](https://developer.android.com/games/optimize/vitals) from 15 February
+2027, on Android 13 and later. Here it holds on every version:
+<!-- outside date -->
+
+| Total memory of the phone | Limit |
+| --- | ---: |
+| 3,200 to 4,800 MiB | 2.25 GiB |
+| 4,800 to 6,800 MiB | 2.75 GiB |
+| 6,800 to 9,216 MiB | 3.50 GiB |
+| 9,216 to 14,336 MiB | 4.00 GiB |
+| 14,336 to 18,432 MiB | 5.00 GiB |
+
+Play sets no limit below 3,200 MiB, and there the app must only live to the end. The 90% is the engine's own
+rule for a preset that [holds its target](../docs/concepts/quality-preset-tables.md). The rule on slow
+frames is Play's for a [slow session](https://developer.android.com/topic/performance/vitals/slow-session).
+Creek is a heavy scene, so a phone that fails this line may still run a lighter game well.
+
+The list has three gaps. GPU memory is in no figure, because an app cannot read it on every phone. No
+microphone hears the sound, so a person listens on one phone. And a cloud phone can be warm, so the
+frame rate needs the same result from two sessions.
+
+#### The runner
+
+`bench/native-h2/phones/phone.mjs` takes one phone through the list:
+
+```sh
+bun bench/native-h2/phones/phone.mjs --phone galaxy-m32 --apps <folder>/apps.json --dry-run
+bun bench/native-h2/phones/phone.mjs --phone galaxy-m32 --apps <folder>/apps.json --runs picture,play
+bun bench/native-h2/phones/table.mjs look --phone galaxy-m32 --by "an agent" --verdict same --text "<what it shows>"
+bun bench/native-h2/phones/table.mjs
+```
+
+It needs three live apps from one clean commit, each with its build record beside it: Creek, the CI
+sketch and the sound scene. `apps.json` names them as `creek`, `picture` and `sound`. The runner makes
+four runs: `picture`, `play`, `sound` and `long`. Each has a session of its own, so a run that fails can
+be taken again alone. The new result replaces the old one, which the row keeps under `earlier`. A row
+passes only when all its lines pass, its apps come from one commit, and someone looked at the picture.
+
+The last command writes the table over all phones. It adds up the brands and the Android versions of
+the phones that pass. `services.mjs` holds what differs between services: the sign-in, the upload, and how a
+session opens and closes. `phones.test.ts` gives each line a broken run, which it must refuse.
 
 iOS follows when Android is complete, with the same rule and the same pass list. App Automate already
 lists iPhones and iPads of many ages. Android and iOS are the only platforms in this work.

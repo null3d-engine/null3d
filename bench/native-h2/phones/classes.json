@@ -1,0 +1,433 @@
+{
+	"brands": {
+		"basis": "Android devices of more than 100 million monthly users, tablets and TV sticks among them",
+		"date": "2026-12",
+		"source": "https://www.appbrain.com/stats/top-manufacturers",
+		"shares": {
+			"Samsung": 30.37,
+			"Xiaomi": 16.03,
+			"vivo": 10.71,
+			"Oppo": 9.15,
+			"Honor": 5.32,
+			"realme": 4.79,
+			"Infinix": 4.58,
+			"Tecno": 4.35,
+			"Motorola": 2.14,
+			"Huawei": 2.11,
+			"Itel": 1.1,
+			"Google": 0.78,
+			"OnePlus": 0.68
+		}
+	},
+	"versions": {
+		"basis": "Android devices that use Google Play",
+		"date": "2026-10-01",
+		"source": "https://dl.google.com/android/studio/metadata/distributions.json",
+		"shares": {
+			"10": 5.7,
+			"11": 10.5,
+			"12": 9.6,
+			"13": 11.8,
+			"14": 15.3,
+			"15": 14.7,
+			"16": 25.4,
+			"17": 0.9
+		}
+	},
+	"services": {
+		"browserstack": "BrowserStack App Automate",
+		"testmu": "TestMu AI",
+		"partner-labs": "Google's Android Partner Device Labs"
+	},
+	"classes": [
+		{
+			"id": "cheap-mali",
+			"name": "Cheap Mali: G52 and G57",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "2 to 6",
+			"phones": [
+				{
+					"key": "galaxy-m32",
+					"device": "Samsung Galaxy M32",
+					"osVersion": "11.0",
+					"brand": "Samsung",
+					"service": "browserstack",
+					"gpu": "Mali-G52 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=20641"
+				},
+				{
+					"key": "vivo-y22",
+					"device": "Vivo Y22",
+					"osVersion": "14",
+					"brand": "vivo",
+					"service": "testmu",
+					"gpu": "Mali-G52 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53567"
+				},
+				{
+					"key": "vivo-y20g",
+					"device": "Vivo Y20g",
+					"osVersion": "11",
+					"brand": "vivo",
+					"service": "testmu",
+					"gpu": "Mali-G52 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=27954"
+				},
+				{
+					"key": "infinix-open",
+					"device": "Infinix, such as X6880",
+					"osVersion": "15",
+					"brand": "Infinix",
+					"service": "partner-labs",
+					"gpu": "Mali-G57 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53693",
+					"modelOpen": true
+				},
+				{
+					"key": "tecno-open",
+					"device": "Tecno, such as KN4",
+					"osVersion": "16",
+					"brand": "Tecno",
+					"service": "partner-labs",
+					"gpu": "Mali-G52 MC2",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53900",
+					"modelOpen": true
+				}
+			]
+		},
+		{
+			"id": "cheap-adreno",
+			"name": "Cheap Adreno: 610, 618 and 619",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "4 to 8",
+			"phones": [
+				{
+					"key": "huawei-nova-11-se",
+					"device": "Huawei Nova 11 SE",
+					"osVersion": "12.0",
+					"brand": "Huawei",
+					"service": "browserstack",
+					"gpu": "Adreno 610",
+					"gpuSource": "https://gadgets.beebom.com/mobile/huawei-nova-11-se"
+				},
+				{
+					"key": "moto-g71-5g",
+					"device": "Motorola Moto G71 5G",
+					"osVersion": "11.0",
+					"brand": "Motorola",
+					"service": "browserstack",
+					"gpu": "Adreno 619",
+					"gpuSource": "https://www.gsmarena.com/motorola_moto_g71_5g-11223.php"
+				},
+				{
+					"key": "galaxy-tab-a9-plus",
+					"device": "Samsung Galaxy Tab A9 Plus",
+					"osVersion": "14.0",
+					"brand": "Samsung",
+					"service": "browserstack",
+					"gpu": "Adreno 619",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=45634"
+				},
+				{
+					"key": "redmi-note-10-pro",
+					"device": "Redmi Note 10 Pro",
+					"osVersion": "11",
+					"brand": "Xiaomi",
+					"service": "testmu",
+					"gpu": "Adreno 618",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46209"
+				},
+				{
+					"key": "oppo-a96",
+					"device": "Oppo A96",
+					"osVersion": "13",
+					"brand": "Oppo",
+					"service": "testmu",
+					"gpu": "Adreno 610",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=18754"
+				},
+				{
+					"key": "honor-x9a",
+					"device": "Honor X9a 5G",
+					"osVersion": "13",
+					"brand": "Honor",
+					"service": "testmu",
+					"gpu": "Adreno 619",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=27178"
+				}
+			]
+		},
+		{
+			"id": "cheap-powervr",
+			"name": "Old cheap PowerVR: GE8320",
+			"tier": "webgpu-compat",
+			"targetFps": 30,
+			"memoryGb": "2 to 4",
+			"phones": [
+				{
+					"key": "redmi-9a",
+					"device": "Redmi 9A",
+					"osVersion": "10",
+					"brand": "Xiaomi",
+					"service": "testmu",
+					"gpu": "PowerVR GE8320",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=40698"
+				},
+				{
+					"key": "oppo-a54",
+					"device": "Oppo A54",
+					"osVersion": "11",
+					"brand": "Oppo",
+					"service": "testmu",
+					"gpu": "PowerVR GE8320",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=36238"
+				},
+				{
+					"key": "moto-g22",
+					"device": "Motorola Moto G22",
+					"osVersion": "12",
+					"brand": "Motorola",
+					"service": "testmu",
+					"gpu": "PowerVR GE8320",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=19627"
+				}
+			]
+		},
+		{
+			"id": "narrow-powervr",
+			"name": "Cheap PowerVR with narrow stages: BXM-8-256",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "4 to 12",
+			"phones": [
+				{
+					"key": "moto-g54-5g",
+					"device": "Motorola Moto G54 5G",
+					"osVersion": "15",
+					"brand": "Motorola",
+					"service": "testmu",
+					"gpu": "PowerVR BXM-8-256",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46943"
+				}
+			]
+		},
+		{
+			"id": "middle",
+			"name": "Middle: Mali-G68 and G76, Adreno 710 and 810",
+			"tier": "webgpu",
+			"targetFps": 30,
+			"memoryGb": "6 to 12",
+			"phones": [
+				{
+					"key": "redmi-note-8-pro",
+					"device": "Redmi Note 8 Pro",
+					"osVersion": "11",
+					"brand": "Xiaomi",
+					"service": "testmu",
+					"gpu": "Mali-G76 MC4",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=21004"
+				},
+				{
+					"key": "redmi-note-12-pro",
+					"device": "Redmi Note 12 Pro",
+					"osVersion": "14",
+					"brand": "Xiaomi",
+					"service": "testmu",
+					"gpu": "Mali-G68 MC4",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=45207"
+				},
+				{
+					"key": "huawei-p30",
+					"device": "Huawei P30",
+					"osVersion": "10",
+					"brand": "Huawei",
+					"service": "testmu",
+					"gpu": "Mali-G76",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=45267"
+				},
+				{
+					"key": "realme-p3-5g",
+					"device": "realme P3 5G",
+					"osVersion": "16",
+					"brand": "realme",
+					"service": "testmu",
+					"gpu": "Adreno 810",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51486"
+				}
+			]
+		},
+		{
+			"id": "fast-mali",
+			"name": "Fast Mali: G77, G78, G710 and G715",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8 to 12",
+			"phones": [
+				{
+					"key": "galaxy-s20",
+					"device": "Samsung Galaxy S20",
+					"osVersion": "10.0",
+					"brand": "Samsung",
+					"service": "browserstack",
+					"gpu": "Mali-G77",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=17750"
+				},
+				{
+					"key": "pixel-6",
+					"device": "Google Pixel 6",
+					"osVersion": "12.0",
+					"brand": "Google",
+					"service": "browserstack",
+					"gpu": "Mali-G78",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53386"
+				},
+				{
+					"key": "pixel-7",
+					"device": "Google Pixel 7",
+					"osVersion": "13.0",
+					"brand": "Google",
+					"service": "browserstack",
+					"gpu": "Mali-G710",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=47341"
+				},
+				{
+					"key": "pixel-8",
+					"device": "Google Pixel 8",
+					"osVersion": "14.0",
+					"brand": "Google",
+					"service": "browserstack",
+					"gpu": "Mali-G715",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=47617"
+				},
+				{
+					"key": "pixel-9",
+					"device": "Google Pixel 9",
+					"osVersion": "16.0",
+					"brand": "Google",
+					"service": "browserstack",
+					"gpu": "Mali-G715",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=52097"
+				},
+				{
+					"key": "oppo-reno8",
+					"device": "Oppo Reno8",
+					"osVersion": "14",
+					"brand": "Oppo",
+					"service": "testmu",
+					"gpu": "Mali-G77 MC9",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=32260"
+				}
+			]
+		},
+		{
+			"id": "fast-adreno",
+			"name": "Fast Adreno: 730, 740, 750 and 830",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8 to 16",
+			"phones": [
+				{
+					"key": "xiaomi-12-pro",
+					"device": "Xiaomi 12 Pro",
+					"osVersion": "13",
+					"brand": "Xiaomi",
+					"service": "testmu",
+					"gpu": "Adreno 730",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=54036"
+				},
+				{
+					"key": "oneplus-11r",
+					"device": "OnePlus 11R",
+					"osVersion": "13.0",
+					"brand": "OnePlus",
+					"service": "browserstack",
+					"gpu": "Adreno 730",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=43868"
+				},
+				{
+					"key": "oneplus-12r",
+					"device": "OnePlus 12R",
+					"osVersion": "14.0",
+					"brand": "OnePlus",
+					"service": "browserstack",
+					"gpu": "Adreno 740",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=37288"
+				},
+				{
+					"key": "oneplus-13r",
+					"device": "OnePlus 13R",
+					"osVersion": "15.0",
+					"brand": "OnePlus",
+					"service": "browserstack",
+					"gpu": "Adreno 750",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49045"
+				},
+				{
+					"key": "galaxy-s25",
+					"device": "Samsung Galaxy S25",
+					"osVersion": "15.0",
+					"brand": "Samsung",
+					"service": "browserstack",
+					"gpu": "Adreno 830",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49865"
+				}
+			]
+		},
+		{
+			"id": "xclipse",
+			"name": "Samsung Xclipse: 920 and 940",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "8",
+			"phones": [
+				{
+					"key": "galaxy-s22",
+					"device": "Samsung Galaxy S22",
+					"osVersion": "12.0",
+					"brand": "Samsung",
+					"service": "browserstack",
+					"gpu": "Xclipse 920 or Adreno 730",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51847"
+				},
+				{
+					"key": "galaxy-s24",
+					"device": "Samsung Galaxy S24",
+					"osVersion": "16.0",
+					"brand": "Samsung",
+					"service": "browserstack",
+					"gpu": "Xclipse 940",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=49028"
+				}
+			]
+		},
+		{
+			"id": "new-powervr",
+			"name": "New PowerVR: Pixel 10 and 11",
+			"tier": "webgpu",
+			"targetFps": 60,
+			"memoryGb": "12 to 16",
+			"phones": [
+				{
+					"key": "pixel-10",
+					"device": "Google Pixel 10",
+					"osVersion": "16.0",
+					"brand": "Google",
+					"service": "browserstack",
+					"gpu": "PowerVR DXT-48-1536",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=51806"
+				},
+				{
+					"key": "pixel-11",
+					"device": "Google Pixel 11",
+					"osVersion": "17.0",
+					"brand": "Google",
+					"service": "browserstack",
+					"gpu": "PowerVR CXTP-48-1536",
+					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53788"
+				}
+			]
+		}
+	]
+}
