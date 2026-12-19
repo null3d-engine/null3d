@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { sketchWorker } from './sketch-worker.ts';
+import { sketchWorker } from './sketch-thread.ts';
 import {
 	gltfWorker,
 	jobWorker,

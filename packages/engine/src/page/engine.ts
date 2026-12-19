@@ -40,7 +40,7 @@ import { logError, logWarn } from '../host/services/log';
 import { createMessageChannel } from '../host/services/messaging';
 import { createAbortController, fetch as hostFetch } from '../host/services/network';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
-import { sketchWorker as createSketchWorker } from '../host/services/sketch-worker';
+import { sketchWorker as createSketchWorker } from '../host/services/sketch-thread';
 import {
 	clearInterval,
 	clearTimeout,
