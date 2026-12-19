@@ -571,11 +571,13 @@ fn unlit(input: SurfaceInput) -> vec4f {
         } else {
             // Clear air: step a share of the height over the tops, never so far that a billow's
             // side slips between two steps, and in short steps through the mist by the walls.
+            // There the shortest step passes the longest, and the longest must win. clamp leaves
+            // that case open, and some GPUs then take the shortest step and jump over the mist.
             let longest = select(4.0 + t * 0.09, 0.5 + t * 0.01, length(p.xz) < MISTY && above < 8.5);
             last = t;
             wasClear = true;
             lit = lit && lights >= 3;
-            t += clamp(above * 0.5, (0.3 + t * 0.07) / fineClear, longest / fineClear);
+            t += min(max(above * 0.5, (0.3 + t * 0.07) / fineClear), longest / fineClear);
         }
     }
     // A ray that runs out of steps over open sea would show the dome through a hole: it meets the
