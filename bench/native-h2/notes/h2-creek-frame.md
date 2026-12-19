@@ -1724,7 +1724,9 @@ tier, and its picture passed under the limits written before the run. The limits
 `37697fe56` at 19:08; the Galaxy S20 session ran at 19:16. Their SHA-256 did not change.
 
 Two items of the stated test are open: the look by someone who did not build the change, and the
-SwiftShader time. Until the look is recorded, the Galaxy S20 part of A1 does not yet count as passed.
+SwiftShader time. The test above asks for a look by a person. That rule changed after the test was
+stated and before the Galaxy S20 run: section 8 now lets a separate reviewer agent look, by the
+owner's decision, and the record must say whether a person or an agent looked. Until the look is recorded, the Galaxy S20 part of A1 does not yet count as passed.
 
 | Picture | Device and GPU | First frame | PNG SHA-256 | Compared with | Result |
 | --- | --- | ---: | --- | --- | --- |
@@ -1732,8 +1734,9 @@ SwiftShader time. Until the look is recorded, the Galaxy S20 part of A1 does not
 | `pixel9-ci.png` | Pixel 9, Android 17, Mali-G715 | 3594 ms | `263da045c61549d683d32a0d6e69790e9f66d103ab4f7c850c65aad51163c5e7` | Chrome on a Pixel 9 | passed: every pixel equal |
 | `galaxys20-ci.png` | Galaxy S20 (`SM-G981B`, Exynos 990), Android 10, API 29, Mali-G77, driver r20p0 | 3851 ms | `8164273efc49bb39afaeb16d0d5978cf1db524f62ecdf6e77fccf852b16ca3df` | the Pixel 9 picture, under `limits-galaxy-s20-ci.json` | passed: 0.000% past the threshold, mean 0.0077, max 7, no tile past its limits |
 
-The means in the table are over color channels. The judge's own mean takes the worst channel of each
-pixel: 0.011 for the Galaxy S20, where the limit is 1. 1143 of its 57,600 pixels differ from the
+The means in the table are over all three color channels together. The judge averages each channel over
+the whole picture and takes the largest of the three averages: 0.011 for the Galaxy S20, where the
+limit is 1. 1143 of its 57,600 pixels differ from the
 Pixel 9's, 19 of them by more than one level. The emulator and the Pixel 9 differ so little (0.002%
 of pixels past the threshold, mean 0.041) that every limit is the lowest that section 8 allows.
 
@@ -1763,6 +1766,7 @@ runs. Two of them went over the 60 s limit: the first after the emulator started
 at 79.2 s. Four runs of this sketch took turns with four of the sketch from before the moving sphere
 and the dot. Their means are 54.3 s and 59.2 s, so the additions did not slow it. Load from other jobs
 moves this time by more than the margin, so it settles nothing about CI. The CI job's own run
-must show it, and that job has not run on this branch. `ci-swiftshader-times.json` has each run.
+must show it, and that job has not run on this branch. `ci-swiftshader-times.json` has each
+run; the first two have no run record, and the file says where their times come from.
 
 The look page is `results/s20-look.html`. Its record is open.

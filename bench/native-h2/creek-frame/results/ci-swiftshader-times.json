@@ -24,67 +24,78 @@
 			"order": 1,
 			"sketch": "current",
 			"drawMs": 90060,
-			"from": "first run after the emulator started"
+			"from": "first run after the emulator started",
+			"record": "none: the tool writes no record for a run over its limit. The time is from its error message: \"the Android CI sketch took 90060 ms to draw, over the 60000 ms limit\""
 		},
 		{
 			"order": 2,
 			"sketch": "current",
-			"drawMs": 50643
+			"drawMs": 50643,
+			"record": "lost: it was deleted with the temporary checkout. The time is from the tool output that the session log kept: \"NULL3D_CI_FRAME_OK ms=50643\""
 		},
 		{
 			"order": 3,
 			"sketch": "current",
 			"drawMs": 58246,
 			"loadAverage": 11.65,
-			"from": "warm-up, not in the means"
+			"from": "warm-up, not in the means",
+			"record": "12-19 18:50:42.325  4868  4890 I Null3DCi: NULL3D_CI_FRAME_OK ms=58246"
 		},
 		{
 			"order": 4,
 			"sketch": "previous",
 			"drawMs": 64100,
-			"loadAverage": 11.72
+			"loadAverage": 11.72,
+			"record": "12-19 18:51:49.704  5342  5365 I Null3DCi: NULL3D_CI_FRAME_OK ms=64100"
 		},
 		{
 			"order": 5,
 			"sketch": "current",
 			"drawMs": 48393,
-			"loadAverage": 8.74
+			"loadAverage": 8.74,
+			"record": "12-19 18:52:42.337  5815  5850 I Null3DCi: NULL3D_CI_FRAME_OK ms=48393"
 		},
 		{
 			"order": 6,
 			"sketch": "current",
 			"drawMs": 79194,
-			"loadAverage": 6.48
+			"loadAverage": 6.48,
+			"record": "12-19 18:54:04.661  6264  6286 I Null3DCi: NULL3D_CI_FRAME_OK ms=79194"
 		},
 		{
 			"order": 7,
 			"sketch": "previous",
 			"drawMs": 57708,
-			"loadAverage": 12.44
+			"loadAverage": 12.44,
+			"record": "12-19 18:55:07.420  6802  6824 I Null3DCi: NULL3D_CI_FRAME_OK ms=57708"
 		},
 		{
 			"order": 8,
 			"sketch": "previous",
 			"drawMs": 61003,
-			"loadAverage": 10.0
+			"loadAverage": 10.0,
+			"record": "12-19 18:56:14.040  7238  7260 I Null3DCi: NULL3D_CI_FRAME_OK ms=61003"
 		},
 		{
 			"order": 9,
 			"sketch": "current",
 			"drawMs": 46915,
-			"loadAverage": 11.44
+			"loadAverage": 11.44,
+			"record": "12-19 18:57:07.185  7711  7732 I Null3DCi: NULL3D_CI_FRAME_OK ms=46915"
 		},
 		{
 			"order": 10,
 			"sketch": "current",
 			"drawMs": 42690,
-			"loadAverage": 11.11
+			"loadAverage": 11.11,
+			"record": "12-19 18:57:53.557  8102  8125 I Null3DCi: NULL3D_CI_FRAME_OK ms=42690"
 		},
 		{
 			"order": 11,
 			"sketch": "previous",
 			"drawMs": 53931,
-			"loadAverage": 7.81
+			"loadAverage": 7.81,
+			"record": "12-19 18:58:52.140  8446  8470 I Null3DCi: NULL3D_CI_FRAME_OK ms=53931"
 		}
 	]
 }
