@@ -439,7 +439,10 @@ scene. `build-android-lib.ts --live` compares the staged scene with the checkout
 an old one again with its own options, and then checks that the APK packs each of its files
 unchanged. A current scene costs only the hashing. A scene with no record, or with files that the
 build did not write, stops the build with the commands to run. Gradle's `:live:assembleDebug` makes
-the same check and stops for an old scene too. The evidence records of the device runners name the
+the same check and stops for an old scene too. Gradle starts that check with Bun, so `bun` must be
+on the PATH of the program that starts Gradle, such as Android Studio. The app holds one build of
+the engine's core: the check compares the library that goes into `lib/` with the scene's copy and
+its record. The evidence records of the device runners name the
 scene's hash in `scene`. The live app logs
 `NULL3D_CREEK_FRAME_OK` with the surface size after the first frame, `NULL3D_CREEK_SCENE_OK` once
 the scene has settled, or `NULL3D_CREEK_FAIL` with the error. The app is the A1 integration

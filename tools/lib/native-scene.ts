@@ -71,7 +71,7 @@ export interface SceneRecord {
 	extraInputs: string[];
 	/** One hash over every input file. */
 	inputs: string;
-	/** The hash of the native library that the scene names as the engine's core. */
+	/** The hash of the native library that the scene holds as the engine's core. */
 	library: string;
 	/** One hash over every file of the scene but this record. It names the scene. */
 	files: string;
@@ -130,6 +130,20 @@ export function sceneInputs(root: string, extraInputs: readonly string[] = []): 
 	return hashFiles(root, files);
 }
 
+/**
+ * One hash over a scene's input files as they are now. A record's `inputs` and `extraInputs` tell
+ * whether its scene comes from the sources at `root`, which can be another checkout than the one
+ * that built the scene.
+ */
+export function sceneInputHash(root: string, extraInputs: readonly string[]): string {
+	return oneHash(sceneInputs(root, extraInputs));
+}
+
+/** The hash of one file's bytes. */
+export function fileHash(path: string): string {
+	return sha256(readFileSync(path));
+}
+
 /** The paths of a scene's files in `folder`, without its record and the app's own files. */
 export function sceneFiles(folder: string): string[] {
 	const files = new Set<string>();
@@ -152,10 +166,19 @@ function mappedSources(root: string, folder: string): string[] {
 		.filter((source) => !source.includes('node_modules/') && existsSync(resolve(root, source)));
 }
 
+/** The files of a scene that hold the engine's core, which its manifest names. */
+function engineLibraries(folder: string): string[] {
+	const manifest = JSON.parse(readFileSync(join(folder, 'null3d-native.json'), 'utf8')) as {
+		nativeModules?: { package: string; native: string }[];
+	};
+	const engine = (manifest.nativeModules ?? []).filter((m) => m.package === '@null3d/engine');
+	return [...new Set(engine.map(({ native }) => join(folder, native)))];
+}
+
 /**
- * Writes the record of the scene in `folder`. `inputs` holds the hashes from before the build, so a
- * source that changes while the build runs leaves an old scene and not a wrong record. A source
- * that only the finished scripts name joins them here.
+ * Writes the record of the scene in `folder`. `library` and `inputs` hold the hashes from before
+ * the build, so a file that changes while the build runs leaves an old scene and not a wrong
+ * record. A source that only the finished scripts name joins them here.
  */
 export function writeSceneRecord(
 	root: string,
@@ -174,7 +197,7 @@ export function writeSceneRecord(
 		...build,
 		extraInputs,
 		inputs: oneHash(new Map([...inputs, ...hashFiles(root, found)])),
-		library: sha256(readFileSync(library)),
+		library,
 		files: sceneHash(folder),
 	};
 	writeFileSync(join(folder, SCENE_RECORD), `${JSON.stringify(record, null, '\t')}\n`);
@@ -207,7 +230,8 @@ const stageCommand = (record: SceneRecord) => [STAGE, '--source', record.out];
 
 /**
  * Compares the scene in `folder` with the sources at `root` and with the native library that the
- * app packs. Returns null for a scene that the app may pack.
+ * app packs. The app then holds one build of the engine's core: the scene's record and the scene's
+ * own copy must both be that library. Returns null for a scene that the app may pack.
  */
 export function sceneFault(root: string, folder: string, library: string): SceneFault | null {
 	const shown = slashed(relative(root, folder));
@@ -227,12 +251,13 @@ export function sceneFault(root: string, folder: string, library: string): Scene
 			record,
 			message: `The files in ${shown} are not the ones that the scene build wrote. Stage the scene again:\n${stage}`,
 		};
-	const changed =
-		sha256(readFileSync(library)) !== record.library
-			? 'for another native library than the app packs'
-			: oneHash(sceneInputs(root, record.extraInputs)) !== record.inputs
-				? 'from other sources than this checkout holds'
-				: null;
+	const packed = fileHash(library);
+	const engines = [record.library, ...engineLibraries(folder).map(fileHash)];
+	const changed = engines.some((engine) => engine !== packed)
+		? 'for another native library than the app packs'
+		: sceneInputHash(root, record.extraInputs) !== record.inputs
+			? 'from other sources than this checkout holds'
+			: null;
 	if (changed === null) return null;
 	const samples =
 		record.samplesBase === undefined ? '' : `VITE_NULL3D_SAMPLES_BASE=${record.samplesBase} `;

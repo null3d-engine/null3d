@@ -5,11 +5,10 @@
 // Galaxy S25 with Chrome on the same phone.
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { androidAdb } from '../lib/android-device.ts';
+import { androidAdb, readAndroidApp } from '../lib/android-device.ts';
 import { creekFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -66,8 +65,7 @@ const out = outOption === undefined ? undefined : resolve(outOption);
 const outDir = outDirOption === undefined ? undefined : resolve(outDirOption);
 if (outDir !== undefined) mkdirSync(outDir, { recursive: true });
 
-const apkBytes = readFileSync(apk);
-const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+const app = readAndroidApp(apk);
 const git = (...gitArgs: string[]) =>
 	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
 const sourceCommit = git('rev-parse', 'HEAD');
@@ -326,7 +324,12 @@ const record = {
 	generatedAt: new Date().toISOString(),
 	commit: sourceCommit,
 	dirty: sourceDirty,
-	apk: { path: relative(ROOT, apk), bytes: apkBytes.length, sha256: apkSha256 },
+	apk: {
+		path: relative(ROOT, apk),
+		bytes: app.apkBytes,
+		sha256: app.apkSha256,
+		scene: app.scene,
+	},
 	device: { serial: device.serial ?? serial ?? null, model, apiLevel, pageSize, wmSize, wmDensity },
 	conditions: {
 		seconds,

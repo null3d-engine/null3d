@@ -8,14 +8,13 @@
 // and logs NULL3D_NETWORK_PROBE_OK or NULL3D_NETWORK_PROBE_FAIL to logcat.
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import type { Server as NetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { androidAdb, writeAndroidEvidence } from '../lib/android-device.ts';
+import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -44,8 +43,7 @@ if (!existsSync(apk)) {
 }
 const timeoutMs = Number(option('--timeout') ?? 180_000);
 if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be positive');
-const apkBytes = readFileSync(apk);
-const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+const app = readAndroidApp(apk);
 const git = (...gitArgs: string[]) =>
 	execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' }).trim();
 const sourceCommit = git('rev-parse', 'HEAD');
@@ -390,8 +388,7 @@ try {
 				commit: sourceCommit,
 				dirty: sourceDirty,
 				apk: relative(ROOT, apk),
-				apkBytes: apkBytes.length,
-				apkSha256,
+				...app,
 				serial: device.serial ?? null,
 				model,
 				apiLevel,

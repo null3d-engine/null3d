@@ -1,5 +1,6 @@
 // Runs adb against one connected Android device or emulator, for the native test tools.
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -44,13 +45,32 @@ export function androidAdb(serial: string | undefined): AndroidAdb {
 	};
 }
 
+/** What a run records about the app file that it installs. */
+export interface AndroidApp {
+	readonly apkBytes: number;
+	readonly apkSha256: string;
+	/** The hash that names the scene in the app, or null for an app without a scene. */
+	readonly scene: string | null;
+}
+
+/**
+ * Reads an app file once for a run's record. A build can replace the file while the run goes on,
+ * so the record's facts all come from this one read.
+ */
+export function readAndroidApp(path: string): AndroidApp {
+	const bytes = readFileSync(path);
+	return {
+		apkBytes: bytes.length,
+		apkSha256: createHash('sha256').update(bytes).digest('hex'),
+		scene: packedSceneHash(bytes),
+	};
+}
+
 /** The record that an Android emulator or device test runner writes with `--evidence`. */
-export interface AndroidEvidence {
+export interface AndroidEvidence extends AndroidApp {
 	readonly commit: string;
 	readonly dirty: boolean;
 	readonly apk: string;
-	readonly apkBytes: number;
-	readonly apkSha256: string;
 	readonly serial: string | null;
 	readonly model: string;
 	readonly apiLevel: number;
@@ -61,10 +81,7 @@ export interface AndroidEvidence {
 	readonly maxDrawReason?: string;
 }
 
-/**
- * Writes one evidence record under the repository, when an --evidence path was given. The record
- * also names the scene that the app packs, or null for an app without one.
- */
+/** Writes one evidence record under the repository, when an --evidence path was given. */
 export function writeAndroidEvidence(
 	root: string,
 	option: string | undefined,
@@ -73,7 +90,6 @@ export function writeAndroidEvidence(
 	if (option === undefined) return;
 	const target = isAbsolute(option) ? option : resolve(root, option);
 	mkdirSync(dirname(target), { recursive: true });
-	const scene = packedSceneHash(readFileSync(resolve(root, evidence.apk)));
-	writeFileSync(target, `${JSON.stringify({ ...evidence, scene }, null, '\t')}\n`);
+	writeFileSync(target, `${JSON.stringify(evidence, null, '\t')}\n`);
 	console.log(`evidence: ${relative(root, target)}`);
 }
