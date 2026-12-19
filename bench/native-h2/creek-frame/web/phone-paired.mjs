@@ -64,11 +64,16 @@ import {
 	MAX_ATTEMPTS,
 	makePhonePage,
 	NATIVE_URL_OPTIONS,
+	phoneUnit,
 	poseDelta,
 	QUERY,
 	ratioStatistics,
+	refuseSketchErrors,
+	setAside,
+	settleStopped,
 	sourceBuild,
 	WIDTH,
+	writeRecord,
 } from './phone-web.mjs';
 
 const AUTOMATE_API = 'https://api.browserstack.com/automate';
@@ -83,6 +88,7 @@ const FAILURE_MARKERS = [
 	'NULL3D_CREEK_FAIL',
 	'NULL3D_CREEK_BOOT_FAIL',
 	'NULL3D_CREEK_STEADY_FAIL',
+	'NULL3D_CREEK_SKETCH_ERROR',
 	'FATAL EXCEPTION',
 	'Fatal signal',
 ];
@@ -278,6 +284,13 @@ if (/^bs:\/\//.test(appSource)) {
 	}
 }
 
+/** The pairs that a baseline holds. */
+const BASELINE_PAIRS = 7;
+/** The fewest pairs for each phone model, so a calm baseline cannot make the test weak. */
+const LEAST_PAIRS = { 'Google Pixel 9': 59, 'Samsung Galaxy S25': 88 };
+/** How many times the fewest pairs a baseline may ask for before the phone is left undecided. */
+const MOST_TIMES_LEAST = 2;
+
 /** Reads the phone's web-against-web baseline and the pair count its noise requires. */
 function readBaseline(path) {
 	const bytes = readFileSync(path);
@@ -294,15 +307,26 @@ function readBaseline(path) {
 		throw new Error('the baseline query is not the pinned steady query');
 	if (record.conditions?.seconds !== seconds)
 		throw new Error(`the baseline ran ${record.conditions?.seconds} s windows, not ${seconds} s`);
-	if (!(record.pairs?.length >= 1)) throw new Error('the baseline holds no complete pairs');
+	if (record.pairs?.length !== BASELINE_PAIRS)
+		throw new Error(
+			`the baseline holds ${record.pairs?.length ?? 0} complete pairs, not ${BASELINE_PAIRS}`,
+		);
 	const sampleSd = Number(record.sampleStandardDeviation);
 	if (!Number.isFinite(sampleSd) || sampleSd < 0)
 		throw new Error('the baseline holds no sample standard deviation');
-	const requiredPairs = sampleSd <= 0.05 ? 7 : Math.max(7, Math.ceil(21 * (sampleSd / 0.1) ** 2));
+	const formulaPairs = sampleSd <= 0.05 ? 7 : Math.max(7, Math.ceil(21 * (sampleSd / 0.1) ** 2));
+	const leastPairs = LEAST_PAIRS[device] ?? BASELINE_PAIRS;
+	const mostPairs = device in LEAST_PAIRS ? leastPairs * MOST_TIMES_LEAST : null;
+	if (mostPairs !== null && formulaPairs > mostPairs)
+		throw new Error(
+			`not decided: the baseline's noise asks for ${formulaPairs} pairs on ${device}, more than ${mostPairs}, so no native pair runs`,
+		);
+	const requiredPairs = Math.max(leastPairs, formulaPairs);
 	return {
 		path: relative(repo, path),
 		sha256: sha256(bytes),
 		commit: record.commit,
+		runCommit: build.commit,
 		coreSha256: record.coreSha256,
 		device: record.device,
 		pairs: record.pairs.length,
@@ -310,8 +334,11 @@ function readBaseline(path) {
 		medianRatio: record.medianRatio ?? null,
 		sampleStandardDeviation: sampleSd,
 		sampleStandardDeviationPercentOfMean: record.sampleStandardDeviationPercentOfMean ?? null,
+		formulaPairs,
+		leastPairs,
+		mostPairs,
 		requiredPairs,
-		rule: 'sample SD <= 5% needs 7 pairs; above it needs max(7, ceil(21 * (SD / 0.10)^2)) pairs',
+		rule: 'sample SD <= 5% needs 7 pairs; above it needs max(7, ceil(21 * (SD / 0.10)^2)) pairs; never fewer than the least count of the phone model; more than twice that count leaves the phone undecided',
 	};
 }
 
@@ -397,7 +424,7 @@ if (apk.sha256)
 else log(`app: ${apk.appUrl}`);
 if (baseline)
 	log(
-		`baseline: ${baseline.path} (sha256 ${baseline.sha256}), sample SD ${baseline.sampleStandardDeviation.toFixed(4)}, needs ${baseline.requiredPairs} pairs`,
+		`baseline: ${baseline.path} (sha256 ${baseline.sha256}), sample SD ${baseline.sampleStandardDeviation.toFixed(4)}, needs ${baseline.requiredPairs} pairs; baseline commit ${baseline.commit}, this run's commit ${build.commit}`,
 	);
 if (!appListed) throw new Error(`App Automate lists no real ${device} on Android ${osVersion}`);
 if (!webListed) throw new Error(`Automate lists no real ${device} on Android ${osVersion}`);
@@ -638,7 +665,10 @@ function nativeConditionProblems({ steady, memory, profile, probeOk }) {
 
 function saveNativeLog({ pair, run, attempt }, text) {
 	if (!logDir) return null;
-	const file = resolve(logDir, `native-pair${pair}-run${run}-attempt${attempt}.log`);
+	const file = resolve(
+		logDir,
+		`native-pair${pair}-run${run}-attempt${attempt}-${buildStamp()}.log`,
+	);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, redact(text));
 	return relative(repo, file);
@@ -665,6 +695,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 		acceptedRuns: 0,
 	};
 	record.sessionDetails.push(detail);
+	persist();
 	log(`session native (pair ${pair} run ${run}): ${sessionId}`);
 	let deviceText = '';
 	try {
@@ -703,6 +734,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 				throw new Error(`the native steady probe did not finish within ${waitSeconds} s`);
 			await sleep(2000);
 		}
+		if (marks.steady) refuseSketchErrors(run, marks.steady);
 		const problems = nativeConditionProblems(marks);
 		if (problems.length > 0) {
 			const error = new Error(`run ${run} is not comparable: ${problems.join('; ')}`);
@@ -751,6 +783,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 			refreshHz: steady.refreshHz ?? null,
 			slowMs: steady.slowMs ?? 50,
 			slowFrames: steady.slowFrames ?? null,
+			updateErrors: steady.updateErrors,
 			drawCalls: steady.drawCalls ?? null,
 			triangles: steady.triangles ?? null,
 			uploadBytes: steady.uploadBytes ?? null,
@@ -776,6 +809,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 		detail.log = saveNativeLog({ pair, run, attempt }, deviceText);
 		throw error;
 	} finally {
+		detail.unit = await phoneUnit(client, sessionId);
 		await endSession(sessionId);
 	}
 }
@@ -800,6 +834,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 		acceptedRuns: 0,
 	};
 	record.sessionDetails.push(detail);
+	persist();
 	log(`session web (pair ${pair} run ${run}): ${sessionId}`);
 	try {
 		const { facts, problems } = await phonePage.openPage(sessionId, {
@@ -859,6 +894,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 		detail.error = redact(error.message);
 		throw error;
 	} finally {
+		detail.unit = await phoneUnit(client, sessionId);
 		await endSession(sessionId);
 	}
 }
@@ -1059,6 +1095,7 @@ if (resume && existsSync(out)) {
 	record.sessions ??= [];
 	record.sessionDetails ??= [];
 	record.failedAttempts ??= [];
+	settleStopped(record);
 	log(`resume: ${record.pairs.length} of ${pairs} pairs already complete`);
 }
 
@@ -1084,13 +1121,6 @@ if (!appUrl) {
 apk.appUrl = appUrl;
 
 let currentRun = null;
-
-/** Keeps the good runs of a pair that failed, which the pair's next try measures again. */
-function setAside(pair, results, reason) {
-	const runs = Object.values(results).filter(Boolean);
-	if (runs.length > 0)
-		record.setAsideRuns = [...(record.setAsideRuns ?? []), { pair, reason, ...results }];
-}
 
 /** Writes the record with the ratios and verdict from the pairs done so far. */
 function persist() {
@@ -1145,8 +1175,7 @@ function persist() {
 			delete done[key];
 	}
 	if (currentRun && record.status !== 'complete') done.partialRun = currentRun;
-	mkdirSync(dirname(out), { recursive: true });
-	writeFileSync(out, `${JSON.stringify(done, null, '\t')}\n`);
+	writeRecord(out, done);
 }
 
 try {
@@ -1187,7 +1216,7 @@ try {
 							serverLog: logCheck,
 						},
 					];
-					if (ends || logFatal) setAside(pair, results, message);
+					if (ends || logFatal) setAside(record, pair, results, message);
 					persist();
 					log(`run ${run} ${kind} attempt ${attempt} failed: ${message}`);
 					if (ends || logFatal)
@@ -1198,6 +1227,8 @@ try {
 				}
 			}
 			results[kind] = entry;
+			record.openPair = { pair, results };
+			persist();
 		}
 		const { problems, summary } = compareRuns(results.native, results.web);
 		if (problems.length > 0) {
@@ -1206,7 +1237,7 @@ try {
 				...(record.failedAttempts ?? []),
 				{ pair, stage: 'compare', error: message },
 			];
-			setAside(pair, results, message);
+			setAside(record, pair, results, message);
 			const error = new Error(message);
 			error.fatal = true;
 			throw error;
@@ -1220,6 +1251,7 @@ try {
 			web: results.web,
 			comparison: summary,
 		});
+		delete record.openPair;
 		currentRun = null;
 		persist();
 		log(

@@ -6,8 +6,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { sleep } from '../../runner/lib/util.mjs';
 import { engineBuild, repo } from './page.mjs';
 
@@ -300,6 +300,71 @@ export function webResultProblems(result) {
 }
 
 /**
+ * Refuses a window when the sketch's own code threw, for the app and for Chrome alike. A frame whose
+ * update failed does less work, so its time says nothing. Another try of the run may succeed.
+ */
+export function refuseSketchErrors(run, { updateErrors, sketchError = null }) {
+	if (updateErrors === 0 && sketchError === null) return;
+	throw new Error(
+		`run ${run}: the sketch threw an error; its update failed in ${String(updateErrors)} frames of the window${sketchError ? `: ${sketchError}` : ''}`,
+	);
+}
+
+/** Writes a record beside its old copy and then swaps them, so a stop part-way leaves a whole file. */
+export function writeRecord(path, record) {
+	mkdirSync(dirname(path), { recursive: true });
+	const draft = `${path}.part`;
+	writeFileSync(draft, `${JSON.stringify(record, null, '\t')}\n`);
+	renameSync(draft, path);
+}
+
+/** Keeps the good runs of a pair that failed, which the pair's next try measures again. */
+export function setAside(record, pair, runs, reason) {
+	delete record.openPair;
+	if (Object.values(runs).some(Boolean))
+		record.setAsideRuns = [...(record.setAsideRuns ?? []), { pair, reason, ...runs }];
+}
+
+/** Settles what a stopped program left open: its unfinished runs are refused, its good runs set aside. */
+export function settleStopped(record) {
+	const stopped = 'the program was stopped before the run or its pair was complete';
+	for (const detail of record.sessionDetails) {
+		if (detail.acceptedRuns > 0 || detail.error) continue;
+		detail.error = stopped;
+		const { pair, run, slot, kind, attempt, id } = detail;
+		record.failedAttempts.push({ pair, run, slot, kind, attempt, session: id, error: stopped });
+	}
+	if (record.openPair) setAside(record, record.openPair.pair, record.openPair.results, stopped);
+}
+
+/**
+ * Names the phone of a session by the hashes of two values that the app and browser products both
+ * give: the ID that Android makes at each start, and the Android ID. A value that the session
+ * refuses is null, and a missing name never fails a run.
+ */
+export async function phoneUnit(client, session) {
+	const short = (text) =>
+		text ? createHash('sha256').update(String(text)).digest('hex').slice(0, 12) : null;
+	const quiet = async (read) => {
+		try {
+			return short(await read());
+		} catch {
+			return null;
+		}
+	};
+	return {
+		boot: await quiet(async () =>
+			Buffer.from(await client.pullFile(session, '/proc/sys/kernel/random/boot_id'), 'base64')
+				.toString()
+				.trim(),
+		),
+		android: await quiet(
+			async () => (await client.execute(session, 'mobile: deviceInfo', [{}]))?.androidId,
+		),
+	};
+}
+
+/**
  * The WebDriver calls of the Chrome phone steady page, shared by the baseline and paired
  * harnesses. `execute` runs a page script with the account's secrets removed from errors.
  */
@@ -354,6 +419,9 @@ export function makePhonePage({ client, execute, log }) {
 					if (engine && !globalThis.__steadyWatch) {
 						const watch = { status: 'waiting' };
 						globalThis.__steadyWatch = watch;
+						engine.onSketchError((error) => {
+							watch.sketchError ??= String(error?.stack ?? error).slice(0, 1000);
+						});
 						engine.settled.then(
 							() => { watch.status = 'settled'; },
 							(error) => { watch.status = 'error'; watch.error = String(error?.message ?? error); },
@@ -487,6 +555,8 @@ export function makePhonePage({ client, execute, log }) {
 								refreshHz: metrics.refreshHz,
 								slowMs: 50,
 								slowFrames: metrics.slow ? metrics.slow.length : null,
+								updateErrors: metrics.updateErrors,
+								sketchError: globalThis.__steadyWatch?.sketchError ?? null,
 								perSecond: metrics.perSecond,
 								camera: {
 									before: cameraBefore,
@@ -559,6 +629,7 @@ export function makePhonePage({ client, execute, log }) {
 			}
 			if (state.status === 'done') {
 				const visibility = { hiddenSeen, pollCount: polls.length, polls };
+				refuseSketchErrors(run, state.result);
 				const problems = webResultProblems(state.result);
 				if (problems.length > 0) {
 					const error = new Error(`run ${run} is not comparable: ${problems.join('; ')}`);
