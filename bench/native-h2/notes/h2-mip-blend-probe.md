@@ -258,17 +258,25 @@ rate did not change with any form. The figures of every window are in
 
 The reviewer asked for this check before the counted runs, and the builder read the request after them. The
 nine sessions show that all 33 second pipelines were built, because a failed one stops the test. They also
-show that the engine skipped no draw. They do not show that the GPU reported no error. The app's graphics layer drops
-an error that nobody listens for, and the engine does not listen. The message of commit `55a549ed9` says that
-the control had no validation error. That had no proof.
+show that the engine skipped no draw.
 
-The tool now listens for GPU errors and records the draw calls of each window. At the end it asks for a buffer
-that is not allowed, to show that the listener works. Each form runs once more on the Galaxy S24 with the
-same shaders and windows. The app file's SHA-256 is `5eaf0eba…53706be4c9`.
+The first version of this section, in `eaf56190e`, said that the engine does not listen for GPU errors. That
+was wrong. The engine listens and logs the first error of each kind. The first check session, `b872f3d4…`,
+showed it. The tool had set a listener of its own, which the engine replaced, so the tool refused the session. But the
+error that the app made on purpose was in the log 0.1 s later, as the engine's report. The same log has no
+error before it, and the draw calls of both sets lie in the same range, 528 to 776. A second session,
+`1ecbbef0…`, was stopped because of the wrong listener.
 
-A session passes when the listener hears the planned error and no other, and when every window of the form has
-the draw calls of the plain windows: inside their smallest and largest count, with a mean within 1% of theirs.
-A form that fails loses its three counted sessions. The cost that a check session prints is reported, and it
+The logs of the control and of the nine counted sessions hold no error line at all. So no GPU error was
+reported in them.
+
+The tool now reads the engine's report. It refuses a session with an error line before the planned error, or
+with none after it. It also records the draw calls of each window. Each form runs once more on the Galaxy S24
+with the same shaders and windows. The app file's SHA-256 is `c71d9b10…8def6d3704`.
+
+A session passes when the log has the planned error and no other, and when every window of the form has the
+draw calls of the plain windows: inside their smallest and largest count, with a mean within 1% of theirs. A
+form that fails loses its three counted sessions. The cost that a check session prints is reported, and it
 does not change the results above.
 
 ### Earlier statements and runs, which give no result
