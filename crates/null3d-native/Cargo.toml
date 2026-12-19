@@ -16,6 +16,7 @@ web-math = ["dep:libm"]
 
 [dependencies]
 null3d-engine = { path = "../null3d-engine" }
+null3d-sound = { path = "../null3d-sound" }
 # The crate of the mathematics in Rust's own library for WebAssembly, at the version it has there.
 libm = { version = "=0.2.16", optional = true }
 

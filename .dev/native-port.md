@@ -776,10 +776,14 @@ Each service is one part of the host interface:
   has no address. The Draco page test's sketch passes on the emulator with it: both Draco models
   load, a broken file is refused with E1416, and a fresh decoder reads the file again.
 - **Audio.** The sound add-on's Rust code gives each voice its gain, place, pitch and filter cutoff,
-  and it runs on the platform's audio callback unchanged. On the web, the browser's audio nodes do
-  the rest. They decode the files, resample and filter each voice, and pan it in the plain or the
-  HRTF way. They then mix the voices and limit the sum. The shared host needs native code for all
-  of that.
+  and the platform's audio callback runs it unchanged, from the engine's native library. On the web,
+  the browser's audio nodes do the rest. `native/host/audio_nodes.cpp` does their work with
+  Chromium's arithmetic: it resamples and filters each voice, pans it in the plain way, and limits
+  the sum. `audio_mixer.cpp` joins those parts for the voices of one app. The JavaScript thread
+  leaves its changes under one lock, which the audio thread only tries, so a callback never waits.
+  `audio_decode.cpp` reads WAV files and brings every file to the output's rate, as Chrome's decoder
+  does. The HRTF way of panning is open: the mixer takes another ear model in place of the plain
+  one, but nobody has chosen between Chrome's ear measurements and a library.
 - **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
   draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
   when the app resumes. The core keeps its memory.
@@ -1334,7 +1338,7 @@ Sound has no picture, so it has three checks of its own:
 
 - **The Rust code.** A test sends one scripted scene through the WebAssembly module and the native
   one. Every gain, place, pitch and cutoff must be equal bit for bit, because both builds run the
-  same arithmetic.
+  same arithmetic. `bun run test:native-sound` does this, and `bun run test:native` runs it too.
 - **The mixed sound.** Chrome renders the same scene to a file through an offline audio context, and
   the native mixer renders it with no device. In each block of 20 ms, the level of each channel must
   agree within 1 dB wherever the sound is above -60 dB. One decibel is about the smallest change that

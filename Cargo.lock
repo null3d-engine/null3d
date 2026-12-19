@@ -366,6 +366,7 @@ dependencies = [
  "null3d-bindings",
  "null3d-core",
  "null3d-engine",
+ "null3d-sound",
 ]
 
 [[package]]
