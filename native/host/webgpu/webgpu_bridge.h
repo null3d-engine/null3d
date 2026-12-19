@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform.h"
+#include "window_surface.h"
 
 #include <webgpu/webgpu.h>
 
@@ -376,10 +377,10 @@ class Queue;
 // Owns the Dawn instance, the platform's surface and the Dawn event processing for one JavaScript
 // context. The host event loop polls ProcessEvents on the JavaScript thread, and asynchronous
 // callbacks use WGPUCallbackMode_AllowProcessEvents so their completions run on that thread too.
-class Bridge : public std::enable_shared_from_this<Bridge> {
+class Bridge : public std::enable_shared_from_this<Bridge>, private WindowSurfaceSystem {
 public:
 	explicit Bridge(Platform& platform);
-	~Bridge();
+	~Bridge() override;
 
 	Bridge(const Bridge&) = delete;
 	Bridge& operator=(const Bridge&) = delete;
@@ -390,8 +391,7 @@ public:
 
 	Platform& platform() { return platform_; }
 	WGPUInstance instance() const { return instance_; }
-	WGPUSurface surface() const { return surface_; }
-	WGPUSurface EnsureSurface();
+	WindowSurface& window_surface() { return window_surface_; }
 	void KeepAlive(std::shared_ptr<void> box);
 	void SetDefer(std::function<bool(const std::function<void()>&)> defer);
 	// Waits for the canvas device's submitted work before presenting, for hold-mode captures
@@ -427,14 +427,24 @@ public:
 		std::function<void(std::shared_ptr<Adapter>, std::string)> done);
 
 private:
+	uint64_t WindowGeneration() const override;
+	WGPUSurface CreateSurface() override;
+	void ReleaseSurface(WGPUSurface surface, const DeviceReference& device) override;
+	bool WaitForReleasedSurfaces(std::chrono::milliseconds limit) override;
+	// Waits until the device has destroyed every surface that was released before this call.
+	bool DestroyReleasedSurfaces(WGPUDevice device, std::chrono::steady_clock::time_point deadline);
+	// True while a frame holds the canvas's texture.
+	bool HasPendingCanvas() const;
+
 	void WaitForWorkAndPresent(std::shared_ptr<CanvasContext> canvas, uint64_t serial);
 	void FailCanvasPresentWait(WGPUQueueWorkDoneStatus status, const std::string& message);
 	void PresentCanvasNow(std::shared_ptr<CanvasContext> canvas);
 
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
-	WGPUSurface surface_ = nullptr;
-	uint64_t surface_generation_ = 0;
+	// The devices that drew to a released surface, and that may not have destroyed it yet.
+	std::vector<DeviceReference> released_devices_;
+	WindowSurface window_surface_{*this};
 	std::mutex boxes_mutex_;
 	std::vector<std::shared_ptr<void>> boxes_;
 	mutable std::mutex present_mutex_;
@@ -725,8 +735,9 @@ struct CanvasConfiguration {
 };
 
 // One WebGPU canvas context tied to the platform surface. Repeated calls return the same context.
-// On a platform with a native window it configures Dawn's surface; on the windowless host it owns
-// an offscreen texture of the configured size and format.
+// On a platform with a native window it configures Dawn's surface. On the windowless host, and in a
+// frame whose window is missing, changing or refused, it owns an offscreen texture of the
+// configured size and format. Each later frame tries the window again.
 class CanvasContext : public std::enable_shared_from_this<CanvasContext> {
 public:
 	explicit CanvasContext(std::shared_ptr<Bridge> bridge);
@@ -748,7 +759,20 @@ public:
 	bool PresentSurface(std::string* error);
 
 private:
+	enum class WindowResult { Ready, Refused, Failed };
+
 	bool ApplyConfiguration(const CanvasConfiguration& configuration, std::string* error);
+	// Configures the window's surface. Refused means that the window is not usable in this frame.
+	WindowResult ConfigureWindow(
+		const CanvasConfiguration& configuration, const SurfaceConfiguration& platform_config,
+		std::string* error);
+	bool ConfigureOffscreen(const CanvasConfiguration& configuration, std::string* error);
+	// Takes a window that refused a frame. Returns false with the reason when it refused for so long
+	// that the app must learn of it.
+	bool AcceptRefusal(const std::string& reason, std::string* error);
+	// Makes this the canvas's configuration and ends the current frame's texture.
+	void Adopt(const CanvasConfiguration& configuration);
+	std::shared_ptr<Texture> AcquireWindowTexture(std::string* refusal);
 	bool RevalidateSurface(std::string* error);
 	void ExpireTexture();
 
@@ -760,6 +784,7 @@ private:
 	bool surface_configured_ = false;
 	uint64_t surface_generation_ = 0;
 	uint64_t texture_generation_ = 0;
+	std::string refusal_;
 	std::shared_ptr<Texture> offscreen_;
 	std::shared_ptr<Texture> current_;
 };

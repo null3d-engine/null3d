@@ -112,7 +112,11 @@ public final class NativeHost implements AutoCloseable {
                 : 1f;
     }
 
-    /** Takes a reference to the Android surface for the native window and clears its configuration. */
+    /**
+     * Takes a reference to the Android surface for the native window. The surface that is already
+     * attached keeps its configuration. The window stays through a pause, so the caller must call
+     * releaseSurface() from surfaceDestroyed().
+     */
     public synchronized boolean attachSurface(Surface surface) {
         requireOpen();
         if (surface == null) return false;
@@ -125,6 +129,10 @@ public final class NativeHost implements AutoCloseable {
         return nativeConfigureSurface(handle, width, height, transparent);
     }
 
+    /**
+     * Lets go of the window. No graphics call uses the window after this returns. The wait for a call
+     * that already runs has a limit of half a second.
+     */
     public synchronized void releaseSurface() {
         requireOpen();
         nativeReleaseSurface(handle);
@@ -509,8 +517,8 @@ public final class NativeHost implements AutoCloseable {
     }
 
     /**
-     * Checks the paused lifecycle state: the surface and its native handle are gone, and the frame
-     * clock delivers no frame while paused. Returns null on success, or the first failure.
+     * Checks the paused lifecycle state: the window stays attached, and the frame clock delivers no
+     * frame while paused. Returns null on success, or the first failure.
      */
     public synchronized String runPlatformPausedCheck() {
         requireOpen();

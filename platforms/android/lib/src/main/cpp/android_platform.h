@@ -32,7 +32,9 @@ public:
 	AndroidPlatform(const AndroidPlatform&) = delete;
 	AndroidPlatform& operator=(const AndroidPlatform&) = delete;
 
-	// Takes ownership of one acquired ANativeWindow reference. A null window detaches the surface.
+	// Takes ownership of one acquired ANativeWindow reference. A null window detaches the surface,
+	// and the window that is already attached changes nothing. After a detach returns, no graphics
+	// call uses the old window.
 	void AttachSurface(ANativeWindow* window);
 	// Queues one input event for PollInput and wakes the input notify listener.
 	void PushInput(const InputEvent& event) { input_queue_.Push(event); }
@@ -69,6 +71,7 @@ public:
 	SurfaceHandle NativeSurfaceHandle() const override;
 	bool HasWindowSurface() const override { return true; }
 	uint64_t SurfaceGeneration() const override;
+	WindowGate::Entry EnterWindow(uint64_t generation) override;
 	WGPUSurface CreateDawnSurface(WGPUInstance instance) override;
 
 	double DisplayIntervalMs() const override;
@@ -159,6 +162,10 @@ private:
 	AndroidAudioOutput audio_;
 	const std::chrono::steady_clock::time_point start_;
 
+	// Takes ownership of the window reference, and releases the one that it replaces.
+	void ReplaceWindow(ANativeWindow* window);
+
+	WindowGate window_gate_;
 	mutable std::mutex surface_mutex_;
 	ANativeWindow* surface_window_ = nullptr;
 	SurfaceConfiguration surface_{};
@@ -204,7 +211,6 @@ private:
 	ThermalStatusFn thermal_status_ = nullptr;
 	ThermalReleaseFn thermal_release_ = nullptr;
 	DeviceFacts device_info_;
-	std::atomic<uint64_t> surface_generation_{0};
 	mutable std::mutex ui_mutex_;
 	std::function<void(uint32_t, const std::string&, const std::string&)> ui_message_listener_;
 	std::function<bool(const LabelBindCommand&)> label_bind_listener_;

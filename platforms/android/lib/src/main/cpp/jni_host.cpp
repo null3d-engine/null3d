@@ -693,11 +693,8 @@ std::string PausedCheck(null3d::host::AndroidPlatform& platform) {
 	using namespace null3d::host;
 	if (!platform.paused()) return "the platform is not paused";
 	if (!platform.frame_clock_paused()) return "the frame clock is not paused";
-	SurfaceConfiguration surface;
-	if (platform.CurrentSurface(&surface)) return "the surface stayed configured while paused";
-	const SurfaceHandle handle = platform.NativeSurfaceHandle();
-	if (handle.kind != SurfaceHandleKind::None || handle.pointer != nullptr) {
-		return "the native surface handle stayed while paused";
+	if (platform.NativeSurfaceHandle().kind != SurfaceHandleKind::NativeWindow) {
+		return "the pause let go of a window that the system did not take back";
 	}
 	auto frame = std::make_shared<FrameWait>();
 	platform.SetFrameCallback([frame](double time_ms) {

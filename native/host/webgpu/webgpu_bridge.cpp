@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -1201,18 +1202,23 @@ bool TextureAspectFromString(const std::string& name, WGPUTextureAspect* aspect)
 	return FromName(name, table, aspect);
 }
 
+namespace {
+
+// The pause between two looks at the GPU's progress.
+constexpr std::chrono::microseconds kReleasePollInterval{500};
+
+void SubmitNothing(WGPUDevice device) {
+	WGPUQueue queue = wgpuDeviceGetQueue(device);
+	wgpuQueueSubmit(queue, 0, nullptr);
+	wgpuQueueRelease(queue);
+}
+
+} // namespace
+
 Bridge::Bridge(Platform& platform) : platform_(platform) {}
 
 Bridge::~Bridge() {
 	Stop();
-	if (surface_ != nullptr) {
-		wgpuSurfaceRelease(surface_);
-		surface_ = nullptr;
-	}
-	if (instance_ != nullptr) {
-		wgpuInstanceRelease(instance_);
-		instance_ = nullptr;
-	}
 	std::lock_guard<std::mutex> lock(boxes_mutex_);
 	boxes_.clear();
 }
@@ -1239,20 +1245,22 @@ void Bridge::Stop() {
 		defer_ = nullptr;
 		present_task_ = nullptr;
 	}
-	if (instance_ == nullptr && surface_ == nullptr) return;
-	if (instance_ != nullptr) wgpuInstanceProcessEvents(instance_);
-	if (surface_ != nullptr) {
-		wgpuSurfaceRelease(surface_);
-		surface_ = nullptr;
+	if (instance_ == nullptr) return;
+	wgpuInstanceProcessEvents(instance_);
+	// The next bridge draws to the same window, so this surface is destroyed before the bridge ends.
+	if (!window_surface_.Destroy()) {
+		static constexpr std::string_view message =
+			"the window surface was not destroyed when the WebGPU bridge stopped";
+		platform_.Log(message.data(), message.size());
 	}
-	if (instance_ != nullptr) {
-		wgpuInstanceRelease(instance_);
-		instance_ = nullptr;
-	}
+	released_devices_.clear();
+	wgpuInstanceRelease(instance_);
+	instance_ = nullptr;
 }
 
 void Bridge::ProcessEvents() {
 	if (instance_ == nullptr) return;
+	if (window_surface_.IsStale() && !HasPendingCanvas()) window_surface_.Release();
 	if (!replay_profile_enabled()) {
 		wgpuInstanceProcessEvents(instance_);
 		return;
@@ -1279,6 +1287,11 @@ void Bridge::MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& can
 	if (!canvas) return;
 	std::lock_guard<std::mutex> lock(present_mutex_);
 	pending_present_ = canvas;
+}
+
+bool Bridge::HasPendingCanvas() const {
+	std::lock_guard<std::mutex> lock(present_mutex_);
+	return !pending_present_.expired();
 }
 
 void Bridge::SetPresentAfterWork(bool enabled) {
@@ -1457,18 +1470,52 @@ void Bridge::RecordReplayProcessEvents(double ms) {
 	replay_profile_.process_events_ms += ms;
 }
 
-WGPUSurface Bridge::EnsureSurface() {
-	if (instance_ == nullptr) return nullptr;
-	const uint64_t generation = platform_.SurfaceGeneration();
-	if (surface_ != nullptr && generation != surface_generation_) {
-		wgpuSurfaceRelease(surface_);
-		surface_ = nullptr;
+uint64_t Bridge::WindowGeneration() const { return platform_.SurfaceGeneration(); }
+
+WGPUSurface Bridge::CreateSurface() {
+	return instance_ == nullptr ? nullptr : platform_.CreateDawnSurface(instance_);
+}
+
+void Bridge::ReleaseSurface(WGPUSurface surface, const DeviceReference& device) {
+	wgpuSurfaceRelease(surface);
+	if (!device) return;
+	// Dawn destroys the surface after the submission that follows its release. This empty one lets a
+	// device that draws nothing more, such as a paused app's, give the window back.
+	SubmitNothing(device.get());
+	released_devices_.push_back(device);
+}
+
+bool Bridge::WaitForReleasedSurfaces(std::chrono::milliseconds limit) {
+	const auto deadline = std::chrono::steady_clock::now() + limit;
+	while (!released_devices_.empty()) {
+		if (!DestroyReleasedSurfaces(released_devices_.back().get(), deadline)) return false;
+		released_devices_.pop_back();
 	}
-	if (surface_ == nullptr) {
-		surface_ = platform_.CreateDawnSurface(instance_);
-		surface_generation_ = generation;
+	return true;
+}
+
+bool Bridge::DestroyReleasedSurfaces(
+	WGPUDevice device, std::chrono::steady_clock::time_point deadline) {
+	// Dawn destroys released objects only in a device tick that sees a submission end. Every other
+	// call that sees it first leaves them in place until a later submission. So this submits work of
+	// its own and then only ticks the device. The tick destroys first and calls back afterwards.
+	SubmitNothing(device);
+	auto destroyed = std::make_shared<bool>(false);
+	WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+	callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	callback.callback = &QueueWorkDoneCallback;
+	callback.userdata1 = new QueueWorkDoneRequest{
+		[destroyed](WGPUQueueWorkDoneStatus, std::string) { *destroyed = true; }};
+	WGPUQueue queue = wgpuDeviceGetQueue(device);
+	wgpuQueueOnSubmittedWorkDone(queue, callback);
+	wgpuQueueRelease(queue);
+	while (!*destroyed) {
+		wgpuDeviceTick(device);
+		if (*destroyed) break;
+		if (std::chrono::steady_clock::now() >= deadline) return false;
+		std::this_thread::sleep_for(kReleasePollInterval);
 	}
-	return surface_;
+	return true;
 }
 
 void Bridge::RequestAdapter(
@@ -1481,8 +1528,8 @@ void Bridge::RequestAdapter(
 	WGPURequestAdapterOptions adapter_options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
 	adapter_options.featureLevel = options.feature_level;
 	adapter_options.powerPreference = options.power_preference;
-	adapter_options.compatibleSurface = EnsureSurface();
-	if (adapter_options.compatibleSurface == nullptr &&
+	adapter_options.compatibleSurface = window_surface_.Ensure();
+	if (adapter_options.compatibleSurface == nullptr && !window_surface_.releasing() &&
 		platform_.NativeSurfaceHandle().kind != SurfaceHandleKind::None) {
 		if (done) done(nullptr, "cannot create a Dawn surface for the platform's native window");
 		return;
@@ -2553,6 +2600,30 @@ TextureView::~TextureView() {
 	}
 }
 
+namespace {
+
+TextureDescriptor CanvasTextureDescriptor(const CanvasConfiguration& configuration) {
+	TextureDescriptor descriptor;
+	descriptor.label = "canvas texture";
+	descriptor.width = configuration.width;
+	descriptor.height = configuration.height;
+	descriptor.depth_or_array_layers = 1;
+	descriptor.format = configuration.format;
+	descriptor.usage = configuration.usage;
+	descriptor.sample_count = 1;
+	descriptor.mip_level_count = 1;
+	descriptor.dimension = WGPUTextureDimension_2D;
+	descriptor.view_formats = configuration.view_formats;
+	return descriptor;
+}
+
+DeviceReference RetainDevice(WGPUDevice device) {
+	wgpuDeviceAddRef(device);
+	return DeviceReference(device, &wgpuDeviceRelease);
+}
+
+} // namespace
+
 CanvasContext::CanvasContext(std::shared_ptr<Bridge> bridge) : bridge_(std::move(bridge)) {}
 
 CanvasContext::~CanvasContext() {
@@ -2601,48 +2672,95 @@ bool CanvasContext::ApplyConfiguration(
 	platform_config.format = platform_format;
 	platform_config.alpha_mode = configuration.alpha_mode;
 
-	if (paused || !bridge_->platform().HasWindowSurface()) {
-		TextureDescriptor descriptor;
-		descriptor.label = "canvas texture";
-		descriptor.width = configuration.width;
-		descriptor.height = configuration.height;
-		descriptor.depth_or_array_layers = 1;
-		descriptor.format = configuration.format;
-		descriptor.usage = configuration.usage;
-		descriptor.sample_count = 1;
-		descriptor.mip_level_count = 1;
-		descriptor.dimension = WGPUTextureDimension_2D;
-		descriptor.view_formats = configuration.view_formats;
-		std::shared_ptr<Texture> offscreen =
-			configuration.device->CreateTexture(descriptor, error);
-		if (!offscreen) return false;
-		if (!paused && !bridge_->platform().ConfigureSurface(platform_config, error)) {
+	if (!paused && bridge_->platform().HasWindowSurface()) {
+		std::string reason;
+		switch (ConfigureWindow(configuration, platform_config, &reason)) {
+		case WindowResult::Ready: return true;
+		case WindowResult::Refused:
+			if (AcceptRefusal(reason, error)) break;
+			return false;
+		case WindowResult::Failed:
+			if (error != nullptr) *error = reason;
 			return false;
 		}
-		configuration_ = configuration;
-		width_ = configuration.width;
-		height_ = configuration.height;
-		offscreen_ = std::move(offscreen);
-		configured_ = true;
-		surface_configured_ = false;
-		surface_generation_ = bridge_->platform().SurfaceGeneration();
-		current_.reset();
-		++texture_generation_;
-		return true;
-	}
-
-	WGPUSurface surface = bridge_->EnsureSurface();
-	if (surface == nullptr) {
-		if (error != nullptr) *error = "the platform surface is not available";
+	} else if (!paused && !bridge_->platform().ConfigureSurface(platform_config, error)) {
 		return false;
 	}
+	return ConfigureOffscreen(configuration, error);
+}
+
+bool CanvasContext::AcceptRefusal(const std::string& reason, std::string* error) {
+	const auto now = WindowSurface::Clock::now();
+	WindowSurface& window = bridge_->window_surface();
+	// An app without a window draws on until it gets one; only a window that is there can refuse.
+	if (bridge_->platform().NativeSurfaceHandle().kind == SurfaceHandleKind::None) {
+		window.NoteAccepted();
+		return true;
+	}
+	window.NoteRefusal(now);
+	if (window.RefusalIsLasting(now)) {
+		if (error != nullptr) *error = reason;
+		return false;
+	}
+	if (window.refused_frames() == 1 || reason != refusal_) {
+		refusal_ = reason;
+		const std::string message = "the canvas draws off screen until the window is ready: " + reason;
+		bridge_->platform().Log(message.data(), message.size());
+	}
+	return true;
+}
+
+bool CanvasContext::ConfigureOffscreen(
+	const CanvasConfiguration& configuration, std::string* error) {
+	const bool kept = offscreen_ && configuration.device == configuration_.device &&
+		configuration.format == configuration_.format &&
+		configuration.usage == configuration_.usage && configuration.width == configuration_.width &&
+		configuration.height == configuration_.height &&
+		configuration.view_formats == configuration_.view_formats;
+	if (!kept) {
+		TextureDescriptor descriptor = CanvasTextureDescriptor(configuration);
+		std::shared_ptr<Texture> offscreen = configuration.device->CreateTexture(descriptor, error);
+		if (!offscreen) return false;
+		offscreen_ = std::move(offscreen);
+	}
+	surface_configured_ = false;
+	surface_generation_ = bridge_->platform().SurfaceGeneration();
+	Adopt(configuration);
+	return true;
+}
+
+void CanvasContext::Adopt(const CanvasConfiguration& configuration) {
+	configuration_ = configuration;
+	width_ = configuration.width;
+	height_ = configuration.height;
+	configured_ = true;
+	current_.reset();
+	++texture_generation_;
+}
+
+CanvasContext::WindowResult CanvasContext::ConfigureWindow(
+	const CanvasConfiguration& configuration, const SurfaceConfiguration& platform_config,
+	std::string* error) {
+	const auto refuse = [&](const char* reason) {
+		*error = reason;
+		return WindowResult::Refused;
+	};
+	current_.reset();
+	WindowSurface& window = bridge_->window_surface();
+	WGPUSurface surface = window.Ensure(configuration.device->handle());
+	if (surface == nullptr) {
+		return refuse(
+			window.releasing() ? "the window's previous surface is still in use"
+							   : "the platform surface is not available");
+	}
+	const WindowGate::Entry entry = bridge_->platform().EnterWindow(window.generation());
+	if (!entry.owns_lock()) return refuse("the window changed");
 	WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
 	if (!configuration.device->adapter() ||
 		wgpuSurfaceGetCapabilities(
 			surface, configuration.device->adapter()->handle(), &capabilities) !=
 			WGPUStatus_Success) {
-		if (error != nullptr) *error = "cannot query the platform surface capabilities";
-		return false;
+		return refuse("cannot query the platform surface capabilities");
 	}
 	bool format_ok = false;
 	for (size_t i = 0; i < capabilities.formatCount; ++i) {
@@ -2650,13 +2768,13 @@ bool CanvasContext::ApplyConfiguration(
 	}
 	if (!format_ok) {
 		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-		if (error != nullptr) *error = "the platform surface does not offer the canvas format";
-		return false;
+		*error = "the platform surface does not offer the canvas format";
+		return WindowResult::Failed;
 	}
 	if ((capabilities.usages & configuration.usage) != configuration.usage) {
 		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-		if (error != nullptr) *error = "the platform surface does not offer the requested usage";
-		return false;
+		*error = "the platform surface does not offer the requested usage";
+		return WindowResult::Failed;
 	}
 	const WGPUCompositeAlphaMode requested = ToCompositeAlpha(configuration.alpha_mode);
 	WGPUCompositeAlphaMode alpha = requested;
@@ -2689,21 +2807,25 @@ bool CanvasContext::ApplyConfiguration(
 		present = capabilities.presentModes[0];
 	}
 	if (!alpha_ok) {
-		if (error != nullptr) {
-			std::string offered;
-			for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
-				if (!offered.empty()) offered += ",";
-				offered += std::to_string(static_cast<unsigned>(capabilities.alphaModes[i]));
-			}
-			*error = "the platform surface does not offer the canvas alpha mode (offered: " +
-				offered + ")";
+		std::string offered;
+		for (size_t i = 0; i < capabilities.alphaModeCount; ++i) {
+			if (!offered.empty()) offered += ",";
+			offered += std::to_string(static_cast<unsigned>(capabilities.alphaModes[i]));
 		}
+		*error =
+			"the platform surface does not offer the canvas alpha mode (offered: " + offered + ")";
 		wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-		return false;
+		return WindowResult::Failed;
 	}
 	wgpuSurfaceCapabilitiesFreeMembers(capabilities);
-	if (!bridge_->platform().ConfigureSurface(platform_config, error)) return false;
-	if (surface_configured_) wgpuSurfaceUnconfigure(surface);
+	if (!bridge_->platform().ConfigureSurface(platform_config, error)) {
+		// A pause or a lost window in the middle of this call is no fault of the configuration.
+		const bool interrupted = bridge_->platform().paused() ||
+			bridge_->platform().NativeSurfaceHandle().kind == SurfaceHandleKind::None;
+		return interrupted ? WindowResult::Refused : WindowResult::Failed;
+	}
+	// A new surface has no configuration to take away.
+	if (surface_configured_ && window.used()) wgpuSurfaceUnconfigure(surface);
 	WGPUSurfaceConfiguration raw = WGPU_SURFACE_CONFIGURATION_INIT;
 	raw.device = configuration.device->handle();
 	raw.format = configuration.format;
@@ -2716,29 +2838,23 @@ bool CanvasContext::ApplyConfiguration(
 	raw.alphaMode = alpha;
 	raw.presentMode = present;
 	wgpuSurfaceConfigure(surface, &raw);
-	configuration_ = configuration;
-	width_ = configuration.width;
-	height_ = configuration.height;
+	window.UseDevice(RetainDevice(configuration.device->handle()));
 	offscreen_.reset();
-	configured_ = true;
 	surface_configured_ = true;
-	surface_generation_ = bridge_->platform().SurfaceGeneration();
-	current_.reset();
-	++texture_generation_;
-	return true;
+	surface_generation_ = window.generation();
+	Adopt(configuration);
+	return WindowResult::Ready;
 }
 
 bool CanvasContext::RevalidateSurface(std::string* error) {
 	if (error != nullptr) error->clear();
 	if (!configured_ || !configuration_.device || !bridge_) return true;
-	const uint64_t generation = bridge_->platform().SurfaceGeneration();
-	if (generation == surface_generation_) {
-		if (!bridge_->platform().paused() || !surface_configured_) return true;
+	const Platform& platform = bridge_->platform();
+	const bool wants_window = !platform.paused() && platform.HasWindowSurface();
+	if (surface_configured_ == wants_window &&
+		platform.SurfaceGeneration() == surface_generation_) {
+		return true;
 	}
-	current_.reset();
-	++texture_generation_;
-	surface_configured_ = false;
-	offscreen_.reset();
 	CanvasConfiguration candidate = configuration_;
 	candidate.width = width_;
 	candidate.height = height_;
@@ -2773,11 +2889,11 @@ bool CanvasContext::Configure(
 }
 
 void CanvasContext::Unconfigure() {
-	if (surface_configured_ && bridge_) {
-		if (bridge_->platform().SurfaceGeneration() == surface_generation_) {
-			WGPUSurface surface = bridge_->surface();
-			if (surface != nullptr) wgpuSurfaceUnconfigure(surface);
-		}
+	if (surface_configured_ && bridge_ &&
+		bridge_->window_surface().generation() == surface_generation_) {
+		const WindowGate::Entry entry = bridge_->platform().EnterWindow(surface_generation_);
+		WGPUSurface surface = bridge_->window_surface().current();
+		if (entry.owns_lock() && surface != nullptr) wgpuSurfaceUnconfigure(surface);
 	}
 	offscreen_.reset();
 	current_.reset();
@@ -2793,64 +2909,65 @@ std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 		if (error != nullptr) *error = "the canvas context is not configured";
 		return nullptr;
 	}
-	if (!RevalidateSurface(error)) return nullptr;
+	// The texture of a frame stays the same until the frame is presented.
 	if (current_) return current_;
+	if (!RevalidateSurface(error)) return nullptr;
 	if (surface_configured_) {
-		WGPUSurface surface = bridge_->EnsureSurface();
-		if (surface == nullptr) {
-			if (error != nullptr) *error = "the platform surface is not available";
+		std::string refusal;
+		current_ = AcquireWindowTexture(&refusal);
+		if (!current_ &&
+			(!AcceptRefusal(refusal, error) || !ConfigureOffscreen(configuration_, error))) {
 			return nullptr;
 		}
-		WGPUSurfaceTexture surface_texture = WGPU_SURFACE_TEXTURE_INIT;
-		wgpuSurfaceGetCurrentTexture(surface, &surface_texture);
-		const bool ok =
-			surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
-			surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal;
-		if (!ok || surface_texture.texture == nullptr) {
-			if (surface_texture.texture != nullptr) wgpuTextureRelease(surface_texture.texture);
-			if (error != nullptr) {
-				*error = "the platform surface gave no current texture, status " +
-					std::to_string(static_cast<unsigned>(surface_texture.status));
-			}
-			return nullptr;
-		}
-		TextureDescriptor descriptor;
-		descriptor.label = "canvas texture";
-		descriptor.width = configuration_.width;
-		descriptor.height = configuration_.height;
-		descriptor.depth_or_array_layers = 1;
-		descriptor.format = configuration_.format;
-		descriptor.usage = configuration_.usage;
-		descriptor.sample_count = 1;
-		descriptor.mip_level_count = 1;
-		descriptor.dimension = WGPUTextureDimension_2D;
-		descriptor.view_formats = configuration_.view_formats;
-		current_ = std::make_shared<Texture>(
-			configuration_.device, surface_texture.texture, descriptor);
-		++texture_generation_;
-		bridge_->MarkCanvasTextureAcquired(shared_from_this());
-		return current_;
 	}
-	if (!offscreen_) {
-		if (error != nullptr) *error = "the canvas has no offscreen texture";
-		return nullptr;
-	}
-	current_ = offscreen_;
+	if (!current_) current_ = offscreen_;
 	++texture_generation_;
 	bridge_->MarkCanvasTextureAcquired(shared_from_this());
 	return current_;
 }
 
+std::shared_ptr<Texture> CanvasContext::AcquireWindowTexture(std::string* refusal) {
+	WindowSurface& window = bridge_->window_surface();
+	WGPUSurfaceTexture surface_texture = WGPU_SURFACE_TEXTURE_INIT;
+	{
+		const WindowGate::Entry entry = bridge_->platform().EnterWindow(surface_generation_);
+		if (!entry.owns_lock() || window.current() == nullptr) {
+			*refusal = "the window changed";
+			return nullptr;
+		}
+		wgpuSurfaceGetCurrentTexture(window.current(), &surface_texture);
+	}
+	const bool ok =
+		surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal ||
+		surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal;
+	if (ok && surface_texture.texture != nullptr) {
+		if (const uint32_t refused = window.NoteAccepted(); refused > 0) {
+			const std::string message =
+				"the window is ready after " + std::to_string(refused) + " frames off screen";
+			bridge_->platform().Log(message.data(), message.size());
+		}
+		return std::make_shared<Texture>(
+			configuration_.device, surface_texture.texture, CanvasTextureDescriptor(configuration_));
+	}
+	if (surface_texture.texture != nullptr) wgpuTextureRelease(surface_texture.texture);
+	// A lost surface never gives a texture again. Every other status ends with a new configuration.
+	if (surface_texture.status == WGPUSurfaceGetCurrentTextureStatus_Lost) window.Release();
+	*refusal = "the platform surface gave no current texture, status " +
+		std::to_string(static_cast<unsigned>(surface_texture.status));
+	return nullptr;
+}
+
 bool CanvasContext::PresentSurface(std::string* error) {
 	if (error != nullptr) error->clear();
+	const bool drew = current_ != nullptr;
 	ExpireTexture();
-	if (!surface_configured_ || !bridge_) return true;
-	if (bridge_->platform().SurfaceGeneration() != surface_generation_) {
+	if (!drew || !surface_configured_ || !bridge_) return true;
+	const WindowGate::Entry entry = bridge_->platform().EnterWindow(surface_generation_);
+	WGPUSurface surface = bridge_->window_surface().current();
+	if (!entry.owns_lock() || surface == nullptr) {
 		surface_configured_ = false;
 		return true;
 	}
-	WGPUSurface surface = bridge_->surface();
-	if (surface == nullptr) return true;
 	double present_ms = 0;
 	WGPUStatus status = WGPUStatus_Success;
 	if (bridge_->replay_profile_enabled()) {

@@ -385,12 +385,13 @@ APK SHA-256 and size, device facts and filtered logcat. It requires Android 10 o
 default, a 16 KB page device; `--allow-other-page-sizes` permits another page size. The app starts an engine through the
 JNI layer and the Android platform. It checks text with BMP, supplementary and zero code units in
 both source and errors. It reads assets as whole files and byte ranges, rejects parent paths and
-negative ranges, configures transparent and opaque surfaces, and releases the surface directly and
-through pause. It also checks the Java input event and the paused surface and frame clock. The start
+negative ranges, configures transparent and opaque surfaces, and releases the surface. It also checks
+the Java input event, the paused frame clock, and that the window stays through a pause. The start
 script requests a WebGPU adapter and device through the platform's native window surface, writes a
 buffer and reads it back, clears a canvas frame and presents it, and reads back an offscreen render
 target. While paused, a second script draws and reads back the canvas offscreen texture without a
-surface present. After resume, a canvas frame presents through the window surface again. The test
+surface present. After resume, the app releases the window and attaches it again. Two devices then
+present one canvas frame each to it, which Android refuses while an older surface is alive. The test
 also checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
 The smoke activity uses `SceneSurfaceView`, which binds to one `NativeHost`, reports view
 metrics, forwards activity and window-focus lifecycle events, routes scene-owned touch, hover,
@@ -805,9 +806,11 @@ Each service is one part of the host interface:
 
   The HRTF way of panning is open: the mixer takes another ear model in place of the plain
   one, but nobody has chosen between Chrome's ear measurements and a library.
-- **Lifecycle.** A pause stops the clock and releases the surface. A canvas used during a pause
-  draws into an offscreen texture so a running frame finishes, and reconfigures the window surface
-  when the app resumes. The core keeps its memory.
+- **Lifecycle.** A pause stops the clock. A canvas used during a pause draws into an offscreen
+  texture so a running frame finishes, and reconfigures the window surface when the app resumes. The
+  core keeps its memory. The window and its graphics surface stay through a pause, because Android
+  often keeps the window, for example under a system dialog. An app therefore calls
+  `NativeHost.releaseSurface` from `surfaceDestroyed`.
 
 The add-on demos' held frames at 960 x 540 on the host-GPU emulator, against Chrome on the same Mac
 (`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`, with Creek's
@@ -885,6 +888,35 @@ runs these controls, and the details, smaller accepted draws and hashes are in
 The Android platform layer in `platforms/android/lib/` provides the surface, frame clock, input
 queue, assets, helper thread, device facts, image decode, sound and lifecycle services. Section 6
 gives its build and smoke test.
+
+### One graphics surface for each window
+
+Android lets one graphics surface connect to a window at a time. Dawn keeps a released surface
+connected until later GPU work ends, so a new surface that is made too early fails with
+`VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`. These rules prevent that:
+
+- Attaching the window that is already attached changes nothing. Its surface stays.
+- `WindowSurface` (`native/host/webgpu/window_surface.h`) owns the surface. A new window, another
+  device, a released window or a script restart ends the old surface. The next one is made only
+  after Dawn has destroyed the old one. To prove that, the bridge submits empty work and then only
+  ticks the device until that work ends: in that tick, Dawn destroys first and reports afterwards. A
+  completion that `wgpuInstanceProcessEvents` sees first proves nothing. Only the JavaScript thread
+  waits, for at most two seconds.
+- A frame whose window is missing, changing or refused draws off screen, and the log gives the
+  reason. The next frame tries the window again. When a window that is there refuses every frame for
+  five seconds, the canvas reports the error to the engine, and the app learns that its scene
+  failed.
+- `WindowGate` (`native/host/window_gate.h`) guards each call that touches the window: the
+  configuration, the acquire and the present. `releaseSurface` first turns away later calls, then
+  waits for the one that runs. Scripts, shader compiles and GPU work run outside the gate. The wait
+  has a limit of half a second, because Dawn sets no limit on an acquire.
+
+`bun tools/native/window-stress-android.ts --serial <device>` changes the window of the live Creek
+app again and again, while the scene loads and afterwards. It opens a system dialog, goes home and
+returns, turns and resizes the screen, opens the notification shade, and locks the phone. A launch
+fails when its process ends, when the log names a refused window or an app that does not respond, or
+when the picture stands still. `tests/native/window.cpp` checks the rules without a device, as part
+of `bun tools/native/build-host.ts`.
 
 ### The native host API
 
@@ -1093,9 +1125,8 @@ navigator object, or creates a minimal navigator with `gpu` when none exists. It
   window; on the windowless macOS host, and while the platform is paused, it owns an offscreen
   texture of the configured size and format. Queue submission presents an acquired surface texture
   through `wgpuSurfacePresent`; the windowless host and a paused canvas have no surface to present
-  and expire the offscreen current texture. The platform surface generation changes on pause,
-  release and window replacement; the bridge rebuilds a stale Dawn surface and the canvas
-  revalidates its configuration on the next use.
+  and expire the offscreen current texture. The platform surface generation changes on release
+  and window replacement, and section 7 gives the rules for the surface that follows.
 
 The rest of the list above is open: there are no WGSL language feature entries, `queue.writeTimestamp`,
 `occlusionQuerySet`, render bundles, external textures, or worker-context WebGPU. `queue.writeBuffer` copies typed-array and buffer data

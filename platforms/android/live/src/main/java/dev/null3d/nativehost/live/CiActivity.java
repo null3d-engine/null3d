@@ -285,9 +285,12 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             surface = null;
             handler.removeCallbacks(startCi);
             final NativeHost current = host;
-            if (current != null && !hostPaused) {
-                current.pause();
-                hostPaused = true;
+            if (current != null) {
+                if (!hostPaused) {
+                    current.pause();
+                    hostPaused = true;
+                }
+                current.releaseSurface();
             }
             surfaceAttached = false;
         }

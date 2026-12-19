@@ -332,9 +332,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             surface = null;
             handler.removeCallbacks(startLive);
             final NativeHost current = host;
-            if (current != null && !hostPaused) {
-                current.pause();
-                hostPaused = true;
+            if (current != null) {
+                if (!hostPaused) {
+                    current.pause();
+                    hostPaused = true;
+                }
+                current.releaseSurface();
             }
             surfaceAttached = false;
         }

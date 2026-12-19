@@ -38,6 +38,7 @@ const command = [
 	join(ROOT, 'native/host/image_decode.cpp'),
 	join(ROOT, 'platforms/macos/headless_platform.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
+	join(ROOT, 'native/host/webgpu/window_surface.cpp'),
 	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
 	join(ROOT, 'tests/native/replay_host.cpp'),
 	replay.library,

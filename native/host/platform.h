@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_decode.h"
+#include "window_gate.h"
 
 #include <webgpu/webgpu.h>
 
@@ -304,8 +305,14 @@ public:
 	// True when the platform drives a native window surface instead of an offscreen canvas.
 	virtual bool HasWindowSurface() const { return false; }
 	// Changes when the native surface is replaced or released, so cached graphics surfaces can be
-	// rebuilt. Any thread may call it.
+	// rebuilt. Attaching the same window again keeps it. Any thread may call it.
 	virtual uint64_t SurfaceGeneration() const { return 0; }
+	// Keeps the window of this generation in place for one graphics call that uses it. The entry is
+	// empty when the window changed, or when the platform has no window.
+	virtual WindowGate::Entry EnterWindow(uint64_t generation) {
+		(void)generation;
+		return {};
+	}
 	// Graphics: creates the Dawn surface for the platform's current native surface, or null when
 	// the platform has no window (the headless host) or no surface is attached. The caller owns
 	// the returned surface and releases it.
@@ -360,8 +367,8 @@ public:
 		return false;
 	}
 
-	// Lifecycle: pause stops the frame clock and releases the surface; the core keeps its memory.
-	// Resume lets the caller configure the surface again.
+	// Lifecycle: pause stops the frame clock; the core keeps its memory. A platform with a native
+	// window keeps it through a pause, until the system takes the window back.
 	virtual void Pause() = 0;
 	virtual void Resume() = 0;
 	virtual bool paused() const = 0;

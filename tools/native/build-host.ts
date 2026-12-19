@@ -49,14 +49,9 @@ const dawn = await prepareDawn('macos');
 mkdirSync(OUT, { recursive: true });
 const binary = join(OUT, 'null3d-host');
 
+const compiler = [native.cxx, '-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-pthread'];
 const command = [
-	native.cxx,
-	'-std=c++20',
-	'-O2',
-	'-Wall',
-	'-Wextra',
-	'-Werror',
-	'-pthread',
+	...compiler,
 	`-DNULL3D_EXPECTED_CORE_CALLS=${expectedCalls}`,
 	'-DNULL3D_HOST_TEST_FAILURE',
 	'-I',
@@ -84,6 +79,7 @@ const command = [
 	join(ROOT, 'native/host/structured_clone.cpp'),
 	join(ROOT, 'native/host/worker.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
+	join(ROOT, 'native/host/webgpu/window_surface.cpp'),
 	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_js.cpp'),
 	join(ROOT, 'native/host/label_snapshot.cpp'),
@@ -119,6 +115,20 @@ const command = [
 	binary,
 ];
 
+// The window rules need no GPU and no window, so they run as a program of their own.
+const windowCheck = join(OUT, 'window');
+await run([
+	...compiler,
+	'-I',
+	join(ROOT, 'native/host'),
+	'-I',
+	dawn.include_dir,
+	join(ROOT, 'native/host/webgpu/window_surface.cpp'),
+	join(ROOT, 'tests/native/window.cpp'),
+	'-o',
+	windowCheck,
+]);
+await run([windowCheck]);
 await run(command);
 await run([binary, join(ROOT, 'tests/native/host.js')]);
 if (decoders.cli === undefined) throw new Error('the host decoder build wrote no test driver');
