@@ -1286,6 +1286,11 @@ jobs:
         with:
           mode: download
           name: native-jsc
+      # The runner's default Java can be newer than the app's Gradle version can read.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Install the Android NDK and CMake that the build names
         run: |
           version="$(bun -e 'console.log((await import("./tools/build-native.ts")).NDK_VERSION)')"
