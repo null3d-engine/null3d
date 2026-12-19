@@ -271,6 +271,44 @@ globalThis.__orderOff = () => { for (const off of offs) off(); };)JS",
 	return true;
 }
 
+// Pauses, resumes and pauses while a script holds the JavaScript thread, and resumes while the script
+// still hears of the first resume. The last call must win.
+bool LastResumeShows(null3d::host::HeadlessPlatform& platform, null3d::host::Host& host) {
+	platform.EmitLifecycle(null3d::host::LifecycleEvent::Shown);
+	std::string error;
+	if (!host.RunScript(
+			R"JS(globalThis.__lives = [];
+globalThis.__livesOff = __null3dHost.lifecycle.observe((event) => {
+  __lives.push(event);
+  const end = Date.now() + 600;
+  while (event === 'shown' && __lives.length === 2 && Date.now() < end);
+});)JS",
+			"last-resume-setup.js", &error)) {
+		std::fprintf(stderr, "the last resume setup failed: %s\n", error.c_str());
+		return false;
+	}
+	std::thread script([&] {
+		host.RunScript("const end = Date.now() + 500; while (Date.now() < end);", "busy.js", nullptr);
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	host.Pause();
+	host.Resume();
+	host.Pause();
+	script.join();
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	host.Resume();
+	if (!WaitForScript(
+			host,
+			"if (__lives.join() !== 'hidden,shown,hidden,shown' || __null3dHost.lifecycle.hidden())\n"
+			"  throw new Error(__lives.join() + ' hidden ' + __null3dHost.lifecycle.hidden());\n"
+			"__livesOff();",
+			2000, &error)) {
+		std::fprintf(stderr, "the last resume was lost: %s\n", error.c_str());
+		return false;
+	}
+	return true;
+}
+
 bool RunLiveHost(const std::string& asset_dir) {
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_dir;
@@ -2627,7 +2665,7 @@ __null3dHost.input.requestPointerLock(
 			std::fprintf(stderr, "input unsubscribe check failed: %s\n", error.c_str());
 			return 1;
 		}
-		if (!EventsKeepTheirOrder(platform, host)) return 1;
+		if (!EventsKeepTheirOrder(platform, host) || !LastResumeShows(platform, host)) return 1;
 	}
 
 	{
