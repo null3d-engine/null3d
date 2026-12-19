@@ -8,14 +8,15 @@
 // The later frame comes from the same browser capture at hold 1.0166667. The missing-draw picture
 // comes from replaying the pinned record without one draw on this computer's player, by the rule of
 // missing-draw.mjs. The draw is the smallest that smallest-draw.mjs found, or the trace line that
-// --smallest-draw-line names. The run record names the accepted picture and reference hashes.
+// --smallest-draw-line names. Its row in the table of draws must be confirmed, and the picture must
+// be the one of that row. The run record names the accepted picture and reference hashes.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { writeJson } from '../../runner/lib/util.mjs';
 import { judge } from './compare.mjs';
-import { openRecord, RULE, smallestRefused } from './missing-draw.mjs';
+import { CONFIRMED, openRecord, RULE, smallestRefused } from './missing-draw.mjs';
 import { loadPng, option, repo } from './page.mjs';
 
 const results = resolve(repo, 'bench/native-h2/creek-frame/results');
@@ -72,15 +73,22 @@ controls.frameOneStepLater = verdict(
 );
 
 // The player replays the pinned record whole and without one draw. The whole record must agree on
-// the pinned picture itself, so that what is left of the second picture's change is the draw.
+// the pinned picture itself, and the record without the draw on the picture in the table of draws, so
+// that a rarer picture of the frame cannot stand in for either.
 const pinnedPicture = resolve(pinnedRecord, 'web.png');
 const pinnedReference = loadPng(pinnedPicture);
 const pinned = openRecord(pinnedRecord, pinnedReference, 'live-draw-removed');
 const drawsPath = resolve(pinnedRecord, 'draws.json');
-const drawLine = Number(
-	option('--smallest-draw-line') ??
-		smallestRefused(JSON.parse(readFileSync(drawsPath, 'utf8'))).smallest.line,
-);
+const draws = JSON.parse(readFileSync(drawsPath, 'utf8'));
+const askedLine = option('--smallest-draw-line');
+const { smallest, visible } = smallestRefused(draws);
+const row = askedLine ? draws.find((draw) => draw.line === Number(askedLine)) : smallest;
+for (const draw of askedLine ? [row] : visible)
+	if (!(draw?.identical >= CONFIRMED))
+		throw new Error(
+			`${drawsPath} has a draw that no ${CONFIRMED} replays confirm; run smallest-draw.mjs`,
+		);
+const drawLine = row.line;
 const drawOp = pinned.ops[drawLine - 1];
 if (!drawOp?.[0].startsWith('draw'))
 	throw new Error(`line ${drawLine} of the pinned record is not a draw`);
@@ -88,8 +96,7 @@ const drawPass = pinned.ops
 	.filter((op) => op[0] === 'beginRenderPass')
 	.findIndex((op) => op[1] === drawOp[1]);
 const drawName = option('--smallest-draw-name', `the ${drawOp[0]} of pass ${drawPass}`);
-const whole = await pinned.replay();
-const without = await pinned.replay(drawLine);
+const [whole, without] = await pinned.replay([null, drawLine]);
 const only = (values, wanted) => values.length === 1 && wanted(values[0]);
 const wholeRight =
 	whole.agreed?.changed === 0 &&
@@ -103,11 +110,13 @@ controls.smallestDrawRemoved = {
 	record: relative(repo, pinnedRecord),
 	reference: relative(repo, pinnedPicture),
 	rule: RULE,
+	tableRow: row,
 	...without,
 	wholeRecord: { right: wholeRight, ...whole },
 	right:
 		wholeRight &&
 		without.agreed?.passed === false &&
+		without.agreed.rgbaSha256 === row.rgbaSha256 &&
 		only(without.validationErrors, (errors) => errors === 0) &&
 		only(without.counts, (counts) => counts?.includes('DIFFERENT') === true),
 };

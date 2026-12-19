@@ -545,7 +545,9 @@ call and recorded `validationErrors: 1`, `detected: true`, `errorName: GPUValida
 limits are unchanged. `live-controls.mjs` reads the result and log, requires the validation error
 count above zero, `detected`, `GPUValidationError`, `CONTROL_OK`, and re-hashes the picture PNG and
 RGBA pixels against the recorded `99170865…` and `5f5c4819…` hashes and the run record; it exits
-nonzero if any is missing or changed.
+nonzero if any is missing or changed. That command ran with the A0 pinned record, which is lost, and
+with a script that named the bloom draw. Today the same command takes line 4649 of the regenerated
+record and replays by the rule of the Pixel 9 test, so it does not give the bloom row again.
 
 The live app logged 43 of 43 pipelines, hold frame 61 at 1 second, a 960 x 540 canvas at pixel
 ratio 1, the WebGPU tier, `directDraws: false`, and new frame, surface-present and failure deltas
@@ -1059,18 +1061,29 @@ Exact commands for the cloud runs, one at a time after approval:
    place.
 
    One replay is no proof, because a GPU draws the same record in several slightly different ways.
-   This rule was written down on 19 December 2026 before the judged runs that use it:
+   This rule was written down on 19 December 2026 before the judged runs that use it. The reviewer
+   then found that an odd picture could win the replays without the draw. So the turns and the two
+   checks against `draws.json` were added, before the judged rerun:
 
-   - The replays run one after another, 7 of the whole record and then 7 without the draw.
+   - The replays run one after another: 7 of the whole record and 7 without the draw, in turns.
    - At least 4 of each 7 must be byte-identical. If not, there is no picture and the control fails.
    - The agreed picture of the whole record must equal the record's `web.png` byte for byte.
    - The agreed picture without the draw must be refused, with no validation error in any replay and
-     different call counts in every replay.
+     different call counts in every replay. It must equal the picture that `draws.json` holds for
+     that draw, byte for byte.
+   - The script does not start with a `draws.json` in which a visible draw has fewer than 2
+     byte-identical replays.
    - The record keeps the hash, the count and the verdict of every picture seen, the odd ones too.
 
    `web/smallest-draw.mjs` applies the same 4 of 7 to the whole record. It then replays each draw
    with a visible change until 2 pictures are byte-identical, 5 times at most, and takes the draw's
    figures from that picture. It fails when a draw has no 2 that agree.
+
+   The rule can hide a fault that comes and goes. Up to 3 of 7 replays can give a wrong picture and
+   the control still passes. Those pictures stay in the record, with their verdicts, and a reader
+   must look at them. The rule is only for the replays of the missing-draw control on this Mac. A
+   phone's picture is judged as it was captured, under the same limits, with no second try. A refused
+   picture of the native app is never excused by the several pictures of one record.
 7. A person who did not build the change looks at the Pixel 9 reference and the Pixel 9 live
    picture side by side, and at the difference picture, then records their name, role, date and
    whether the look matches. This is required before the Pixel 9 picture counts as passed. By the
@@ -1219,7 +1232,12 @@ These points are proved by the logs:
   picture in 32 of 32 replays, and the record without line 4649 gave 37,415 changed pixels, 182 past
   the threshold, in 30 of 32. The two changes overlap, so 224 and 37,241 do not add up to it.
 - **A correct replay can be refused.** The 37,241 pixel picture has 62 pixels past 16 levels, 35
-  levels at most, and the one-machine limits refuse 2 of its tiles.
+  levels at most, and the one-machine limits refuse 2 of its tiles. This does not excuse a refused
+  picture of the native app, and step 6 above states what the replay rule can hide.
+- **Pass 181 depends on the state of the GPU.** The reviewer removed the draws of pass 193 and
+  replayed the rest one at a time. Without a wait, 6 of 6 replays gave one picture. With a wait for an
+  idle GPU before pass 181, 6 of 6 gave another, 45,171 pixels apart. This is the smallest case that
+  repeats reliably.
 - **The order of the culled instances is not the cause.** The pictures still vary when the culling
   results are uploaded and no compute pass runs.
 - **The first pass that differs is a scene pass.** In the 101 replays whose targets were read, the
@@ -1237,24 +1255,25 @@ These points are proved by the logs:
 
 These points are not proved:
 
-- **Why pass 181 varies.** In a search with one replay a side, the wait changed nothing with the
-  first 116 draws of the pass (456,442 triangles) and changed 19,819 pixels with draw 117 (485,402
-  triangles). One guess is the GPU's memory for the triangles of a pass, which makes it draw a large
-  pass in parts. But pass 179 has 495,254 triangles and pass 180 has 735,260, and neither ever
-  differed. Pass 181 cut in two gave one picture in 6 of 6 replays. Cut in three, it gave two pictures
-  831 pixels apart. So fewer triangles in a pass are not shown to make the picture steady.
+- **Why pass 181 varies.** One guess is the GPU's memory for the triangles of a pass, which makes it
+  draw a large pass in parts. But pass 179 has 495,254 triangles and pass 180 has 735,260, and neither
+  ever differed. No number of triangles was found at which the change starts: with the first 116 draws
+  of the pass (456,442 triangles), the reviewer still got two pictures 20,023 pixels apart.
+- **Whether smaller passes help.** With pass 181 cut in two or three, the large change did not come
+  back, but small ones did. In two parts, 6 of 6 replays agreed here, and 2 of 12 were odd for the
+  reviewer, by 574 and 896 pixels. In three parts, 1 of 4 was odd here, by 831 pixels, and 0 of 12 for
+  the reviewer.
 - **Why pass 193 varies.** Most odd pictures start there, and it has 267,292 triangles, far below that
   size. The cause is unknown.
 - **Where the fault lies.** Chrome gave one of the odd pictures in one of 3 replays, seen on screen
   and not saved. Chrome and the Mac program share Dawn, so the cause is in Dawn, in Metal or in the
   GPU.
 
-No engine choice was found that breaks a rule of WebGPU. No shader that draws writes a storage buffer
-or a storage texture, and no pass loads a target that nothing drew. A reflection depth texture that is
-not transient still gives two pictures. That does not clear every engine choice. No phone was used.
-
-The smallest case found is pass 181 with its first 117 draws, right after the reflection pass, once
-with a wait between the two passes and once without.
+No fault was found in the recorded WebGPU calls. No shader that draws writes a storage buffer or a
+storage texture, and no pass loads a target that nothing drew. A reflection depth texture that is not
+transient still gives two pictures. That does not clear the engine. WebGPU sets the barriers itself,
+so a missing one would be a fault of Dawn. No phone was used. The varying picture stays open as a
+fault of its own.
 
 The `web.png` of a pinned record can itself be one of the rarer pictures, because `web/pin.mjs` used
 to take one replay. Two earlier results point to it:

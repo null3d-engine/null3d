@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { figures, openRecord, smallestRefused } from './missing-draw.mjs';
+import { CONFIRMED, figures, openRecord, smallestRefused } from './missing-draw.mjs';
 import { loadPng, option, repo } from './page.mjs';
 
 const target = resolve(repo, 'target/native-h2/creek-frame');
@@ -59,7 +59,7 @@ async function scan() {
 	return draws;
 }
 
-const whole = await replay();
+const [whole] = await replay([null]);
 if (whole.agreed?.changed !== 0)
 	throw new Error('most replays of the whole record do not give its web.png byte for byte');
 const draws = process.argv.includes('--keep-scan')
@@ -67,9 +67,9 @@ const draws = process.argv.includes('--keep-scan')
 	: await scan();
 let unsettled = 0;
 for (const draw of draws.filter((each) => each.clear > 0)) {
-	const { agreed, seen, replays } = await replay(draw.line, {
+	const [{ agreed, seen, replays }] = await replay([draw.line], {
 		replays: 5,
-		identical: 2,
+		identical: CONFIRMED,
 		stopEarly: true,
 	});
 	if (agreed) Object.assign(draw, agreed);
