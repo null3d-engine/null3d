@@ -98,8 +98,32 @@ int Output() {
 		if (frames != closed) return Fail("a closed output called back");
 	}
 	if (output.Start(AudioSpec{}, nullptr, &error)) return Fail("an output with no callback opened");
-	std::printf("{\"underruns\":%llu}\n", static_cast<unsigned long long>(output.State().underruns));
-	return 0;
+	std::printf("{\"underruns\":%llu", static_cast<unsigned long long>(output.State().underruns));
+
+	// A callback that comes late now and then must raise the count of underruns, also once the output
+	// has closed.
+	const uint64_t before = output.State().underruns;
+	frames = 0;
+	uint64_t next = 24000;
+	if (!output.Start(
+			AudioSpec{},
+			[&](float* samples, size_t count) {
+				std::fill(samples, samples + count * 2, 0.0f);
+				frames += count;
+				if (frames > next) {
+					next += 24000;
+					std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				}
+				return true;
+			},
+			&error))
+		return Fail("the output did not open for the late callback: " + error);
+	if (!wait([&] { return output.State().underruns > before; }))
+		return Fail("a callback that came late counted no underrun");
+	output.Stop();
+	const uint64_t late = output.State().underruns - before;
+	std::printf(",\"underruns of a late callback\":%llu}\n", static_cast<unsigned long long>(late));
+	return late > 0 ? 0 : Fail("a closed output forgot its underruns");
 }
 
 } // namespace

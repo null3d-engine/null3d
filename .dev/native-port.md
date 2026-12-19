@@ -1423,6 +1423,38 @@ Sound has no picture, so it has three checks of its own:
   levels.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
+  `SoundActivity` of the live app plays the mixed sound's scene again and again, over rain from an MP3
+  file that the phone decodes, and logs once a second what the callback took.
+  `tests/native/sound-phone.ts` runs it on a connected device or a cloud phone. It passes when the
+  output runs in all 60 readings and takes 60 seconds of samples within 1%. At most a tenth of a
+  second's samples may be under -60 dB, and no underrun may come after the first reading. The sound
+  add-on may log no warning, or the rain could hide a file that did not load. `--silent` plays every
+  sound at level zero, which the check must refuse for silence alone. One added underrun, a missing
+  second, a stopped output, a silent second and a file that did not load must each fail too.
+
+To build that app, write the sound files, build the sketch and stage it, and then build the live app:
+
+```sh
+bun tests/native/sound-phone.ts files target/native/sound-files
+bun tools/native/build-sketch.ts --sketch tests/pages/sketches/native-sound-sketch.ts \
+  --shader-list tests/native/ci-shader-permutations.txt --out target/native/sound \
+  --copy-dir target/native/sound-files:sounds \
+  --library target/aarch64-linux-android/release/libnull3d_native.so
+bun tools/native/stage-android-sketch.ts --source target/native/sound
+bun tools/native/build-android-lib.ts --live
+bun tests/native/sound-phone.ts run --serial <device> \
+  --app platforms/android/live/build/outputs/apk/debug/live-debug.apk
+```
+
+For the listen, install the app, put on headphones, turn the volume up and start it with
+`adb shell am start -S -n dev.null3d.nativehost.live/.SoundActivity`. The screen looks down on
+the listener, a blue ball that faces the top. The scene starts again every 14 seconds. An orange ball
+shows where the engine's sound is in the first 6 of them. The person hears:
+
+1. the rain in both ears, steady, with no click where its file starts again;
+2. the engine on the side where the orange ball is, louder when it is near;
+3. the birds, the knocks and the loud blasts, with no crackle and no gap;
+4. silence at once when the app leaves the screen, and the sound again when it comes back.
 
 ## 9. Milestones
 
