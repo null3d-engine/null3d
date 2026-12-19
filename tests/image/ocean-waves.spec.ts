@@ -22,6 +22,8 @@ interface WavesResult {
 	frames: number[];
 	/** Each band's texels along the tile's first column, then along the border past its last one. */
 	edges: number[][];
+	/** Each band's border column that its own stamp gives at the tile's first column. */
+	borderCpu: number[][];
 	later: { time: number; gpu: number[][]; stamps: number[] };
 	tiles: number[];
 	grid: number;
@@ -149,10 +151,20 @@ for (const { tier, query } of TIERS) {
 			);
 			expect(slopeWorst).toBeLessThan(SLOPE_TOLERANCE);
 			// The surface blends between texels, so two tiles meet without a line only when the
-			// border past the tile's last column repeats its first.
+			// border past the tile's last column repeats its first. A read of the border can copy a
+			// later frame than the first column's read, so the border is checked against the first
+			// column that its own stamp gives.
 			const [edge, border] = result.edges.slice(band * 2, band * 2 + 2) as [number[], number[]];
+			const expected = result.borderCpu[band] as number[];
 			expect(edge.some((value) => Math.abs(value) > 0.001)).toBe(true);
-			expect(border).toEqual(edge);
+			expect(border.length).toBe(expected.length);
+			for (let at = 0; at < border.length; at++) {
+				if (at % 4 === 3) expect(border[at]).toBeCloseTo(expected[at] as number, 3);
+				else
+					expect(Math.abs((border[at] as number) - (expected[at] as number))).toBeLessThan(
+						TOLERANCE,
+					);
+			}
 		}
 	});
 }

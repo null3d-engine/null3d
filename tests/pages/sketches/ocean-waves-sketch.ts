@@ -37,6 +37,7 @@ export default defineSketch((ctx) => {
 		slopes: number[][];
 		frames: number[];
 		edges: number[][];
+		borderCpu: number[][];
 	}[] = [];
 	const finish = (): void => {
 		if (posted || round < 2) return;
@@ -55,6 +56,7 @@ export default defineSketch((ctx) => {
 			},
 			frames: first?.frames ?? [],
 			edges: first?.edges ?? [],
+			borderCpu: first?.borderCpu ?? [],
 			tiles: ocean.bands.map((band) => band.tile),
 			grid,
 		});
@@ -98,6 +100,24 @@ export default defineSketch((ctx) => {
 					);
 			return values;
 		});
+	/** What the border column holds at the tile's first column, for a read's own stamp. */
+	const borderColumn = (layer: number, stamp: number): number[] => {
+		const band = ocean.bands[layer] as OceanBand;
+		const texel = band.tile / grid;
+		const at = (column: number, row: number) =>
+			ocean.bandHeightAt(layer, (column / grid) * band.tile, (row / grid) * band.tile, stamp);
+		const values: number[] = [];
+		for (let row = 0; row < SIDE; row++) {
+			const y = FROM + row;
+			values.push(
+				at(0, y),
+				(at(1, y) - at(-1, y)) / (2 * texel),
+				(at(0, y + 1) - at(0, y - 1)) / (2 * texel),
+				stamp,
+			);
+		}
+		return values;
+	};
 	const read = (): void => {
 		const at = time.now;
 		const reads = ocean.bands.map((_, layer) =>
@@ -111,6 +131,7 @@ export default defineSketch((ctx) => {
 		);
 		void Promise.all([...reads, ...columns]).then((found) => {
 			const first = found.slice(0, reads.length);
+			const edges = found.slice(reads.length).map((result) => [...result.data]);
 			results.push({
 				time: at,
 				stamps: first.map((result) => result.data[3] as number),
@@ -126,7 +147,10 @@ export default defineSketch((ctx) => {
 					return values;
 				}),
 				frames: first.map((result) => result.frames),
-				edges: found.slice(reads.length).map((result) => [...result.data]),
+				edges,
+				borderCpu: ocean.bands.map((_, layer) =>
+					borderColumn(layer, (edges[layer * 2 + 1] as number[])[3] as number),
+				),
 			});
 			round++;
 			finish();
