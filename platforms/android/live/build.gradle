@@ -47,3 +47,17 @@ dependencies {
     implementation project(':lib')
     testImplementation 'junit:junit:4.13.2'
 }
+
+// The scene in the assets is a build output that Gradle does not make, so an old one stops the app
+// build here, whichever command started it.
+def repoRoot = rootProject.projectDir.parentFile.parentFile
+def rustTarget = abi == 'x86_64' ? 'x86_64-linux-android' : 'aarch64-linux-android'
+def nativeLib = providers.gradleProperty('null3dNativeLib')
+        .orElse("${repoRoot}/target/${rustTarget}/release/libnull3d_native.so")
+def checkScene = tasks.register('checkScene', Exec) {
+    workingDir repoRoot
+    commandLine 'bun', 'tools/native/check-android-scene.ts', '--library', nativeLib.get()
+}
+tasks.matching { it.name ==~ /merge(Debug|Release)Assets/ }.configureEach {
+    dependsOn checkScene
+}
