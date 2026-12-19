@@ -227,18 +227,26 @@ bool LowPass::silent() const {
 
 namespace {
 
+/** Scales a direction to length 1. One with next to no length stays as it is, as in the browser. */
+bool Normalize(float* x, float* y, float* z) {
+	constexpr double kLeast = 1e-6;
+	const double squared = double{*x} * *x + double{*y} * *y + double{*z} * *z;
+	if (!(squared >= kLeast * kLeast)) return false;
+	const float length = static_cast<float>(std::sqrt(squared));
+	*x /= length;
+	*y /= length;
+	*z /= length;
+	return true;
+}
+
 /** Where a place lies around the listener, in degrees: 0 ahead, 90 right and -90 left. */
 double AzimuthOf(const AudioPlace& place) {
-	// The browser turns the direction into the listener's level plane in floats.
-	const float length = std::sqrt(place.x * place.x + place.y * place.y + place.z * place.z);
-	if (!(length > 0) || !std::isfinite(length)) return 0;
-	float x = place.x / length;
-	float z = place.z / length;
-	const float level = std::sqrt(x * x + z * z);
-	if (level > 0) {
-		x /= level;
-		z /= level;
-	}
+	auto [x, y, z] = place;
+	if (!Normalize(&x, &y, &z) || !std::isfinite(x + y + z)) return 0;
+	// The browser turns the direction into the listener's level plane in floats. A direction almost
+	// straight up or down keeps no length there, so it sounds in the middle and not at a side.
+	float level = 0;
+	Normalize(&x, &level, &z);
 	double azimuth = std::acos(std::clamp(x, -1.0f, 1.0f)) * (180 / std::numbers::pi);
 	if (z > 0) azimuth = 360 - azimuth;
 	return azimuth <= 270 ? 90 - azimuth : 450 - azimuth;
