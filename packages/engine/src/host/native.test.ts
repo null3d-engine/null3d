@@ -249,6 +249,30 @@ describe('native clock, timers and log', () => {
 			expect(mock.logs).toEqual([['warn', 'value {"a":1} undefined']]);
 		});
 	});
+
+	it('logs the reason of an error whose stack leaves it out, and names it once', async () => {
+		await withMock(async (mock, api) => {
+			const failure = new TypeError('no window');
+			api.log('error', Object.assign(failure, { stack: 'draw@sketch.js:1:2' }));
+			api.log('error', Object.assign(failure, { stack: 'TypeError: no window\n    at draw' }));
+			expect(mock.logs).toEqual([
+				['error', 'TypeError: no window\ndraw@sketch.js:1:2'],
+				['error', 'TypeError: no window\n    at draw'],
+			]);
+		});
+	});
+
+	it('logs the cause of an error, also when two errors name each other', async () => {
+		await withMock(async (mock, api) => {
+			const cause = Object.assign(new Error('device lost'), { stack: 'submit@sketch.js:3:4' });
+			const failure = Object.assign(new Error('no frame', { cause }), { stack: '' });
+			cause.cause = failure;
+			api.log('error', failure);
+			expect(mock.logs).toEqual([
+				['error', 'Error: no frame\nCaused by: Error: device lost\nsubmit@sketch.js:3:4'],
+			]);
+		});
+	});
 });
 
 describe('native URLs and import.meta.url', () => {
