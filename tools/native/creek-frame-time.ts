@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { androidAdb, readAndroidApp } from '../lib/android-device.ts';
-import { creekFailure } from '../lib/creek-log.ts';
+import { CREEK_LOG_TAGS, creekFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -143,8 +143,8 @@ async function runNative(order: number): Promise<NativeRun> {
 	let logs = '';
 	for (;;) {
 		await Bun.sleep(500);
-		logs = device.adb(['logcat', '-d', '-s', 'Null3DCreek:V', 'null3d:V', 'AndroidRuntime:E']);
-		const failure = creekFailure(logs, ['NULL3D_CREEK_STEADY_FAIL']);
+		logs = device.adb(['logcat', '-d', '-s', ...CREEK_LOG_TAGS]);
+		const failure = creekFailure(logs);
 		if (failure !== undefined) {
 			device.shell(`am force-stop ${PACKAGE}`, true);
 			throw new Error(`the native steady run failed with ${failure}:\n${logs}`);

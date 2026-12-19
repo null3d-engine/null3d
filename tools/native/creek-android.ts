@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
-import { creekFailure } from '../lib/creek-log.ts';
+import { CREEK_LOG_TAGS, creekFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -61,7 +61,7 @@ const deadline = Date.now() + timeoutMs;
 let logs = '';
 for (;;) {
 	await Bun.sleep(500);
-	logs = device.adb(['logcat', '-d', '-s', 'Null3DCreek:V', 'null3d:V', 'AndroidRuntime:E']);
+	logs = device.adb(['logcat', '-d', '-s', ...CREEK_LOG_TAGS]);
 	const failure = creekFailure(logs);
 	if (failure !== undefined) {
 		console.error(logs);

@@ -1,7 +1,8 @@
-// Each tool that runs the Creek app must refuse a run whose log holds an error of the sketch. The
-// app draws on after such an error and logs the result that the tool waits for. So each test starts
-// the real tool against a stand-in phone, whose log holds the good result with and without the
-// error. The clean log must take the tool past its check, or the refusal would prove nothing.
+// Each tool that runs the Creek app must refuse a run whose log holds an error of the sketch or of
+// the GPU, or a crash of the app. The app draws on after such an error and logs the result that the
+// tool waits for. So each test starts the real tool against a stand-in phone, whose log holds the
+// good result with and without the fault. The clean log must take the tool past its check, or the
+// refusal would prove nothing. Another app's crash is no fault of the run.
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,12 @@ const SKETCH_ERROR = line(
 	'null3d',
 	"[warn] NULL3D_CREEK_SKETCH_ERROR null is not an object (evaluating 'build[target]')",
 );
+/** The engine's line after the GPU rejected a command, which leaves out what the command draws. */
+const GPU_ERROR = line('null3d', '[error] NULL3D_CREEK_CONSOLE the GPU rejected a command');
+/** The system's line when native code of the app's process crashes. */
+const NATIVE_CRASH = '12-19 11:16:43.100 F/libc    (14624): Fatal signal 11 (SIGSEGV), code 1';
+/** The system's line when another app crashes. */
+const OTHER_CRASH = '12-19 11:16:43.100 E/AndroidRuntime( 2201): FATAL EXCEPTION: main';
 
 /** Runs a tool to its end and returns its exit code with all that it printed. */
 async function run(command: string[], env: Record<string, string>) {
@@ -88,24 +95,30 @@ describe('a Creek tool that reads the log with adb', () => {
 			clean: { code: 1, text: 'logged no steady result' },
 		},
 	];
+	const faults = [
+		['an error of the sketch', SKETCH_ERROR, 'NULL3D_CREEK_SKETCH_ERROR'],
+		['an error of the GPU', GPU_ERROR, 'the GPU rejected a command'],
+		['a native crash', NATIVE_CRASH, 'Fatal signal 11'],
+	] as const;
 	for (const { tool, args, result, clean } of tools) {
 		const start = (adb: string) =>
 			run(['bun', join(ROOT, 'tools/native', tool), '--apk', apk, ...args], { ADB: adb });
 
-		test.concurrent(
-			`${tool} refuses a run with an error of the sketch`,
-			async () => {
-				const broken = await start(standInAdb(`${tool}-broken`, `${SKETCH_ERROR}\n${result}\n`));
-				expect(broken.code).toBe(1);
-				expect(broken.text).toMatch(/error: .*failed.*NULL3D_CREEK_SKETCH_ERROR/);
-			},
-			TOOL_MS,
-		);
+		for (const [at, [fault, text, named]] of faults.entries())
+			test.concurrent(
+				`${tool} refuses a run with ${fault}`,
+				async () => {
+					const broken = await start(standInAdb(`${tool}-${at}`, `${text}\n${result}\n`));
+					expect(broken.code).toBe(1);
+					expect(broken.text).toMatch(new RegExp(`error: .*failed.*${named}`));
+				},
+				TOOL_MS,
+			);
 
 		test.concurrent(
-			`${tool} takes the same run without the error`,
+			`${tool} takes the same run when only another app crashes`,
 			async () => {
-				const taken = await start(standInAdb(`${tool}-clean`, `${result}\n`));
+				const taken = await start(standInAdb(`${tool}-clean`, `${OTHER_CRASH}\n${result}\n`));
 				expect(taken.text).toContain(clean.text);
 				expect(taken.text).not.toContain('SKETCH_ERROR');
 				expect(taken.code).toBe(clean.code);
@@ -166,9 +179,9 @@ globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
 	}
 
 	test.concurrent(
-		'takes the log and the picture of an accepted run',
+		'takes the log and the picture of an accepted run, also when another app crashed',
 		async () => {
-			const taken = await takePicture('clean', accepted, accepted);
+			const taken = await takePicture('clean', accepted, `${accepted}\n${OTHER_CRASH}`);
 			expect(taken.text).toContain('session marked passed');
 			expect(taken).toMatchObject({ code: 0, recorded: true });
 		},
@@ -185,14 +198,21 @@ globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
 		TOOL_MS,
 	);
 
-	test.concurrent(
-		"refuses the run when only the phone's whole log names the failure",
-		async () => {
-			const broken = await takePicture('whole', accepted, `${accepted}\n${SKETCH_ERROR}`);
-			expect(broken.text).toMatch(/the app reported a failure: .*NULL3D_CREEK_SKETCH_ERROR/);
-			expect(broken.text).toContain('session marked failed');
-			expect(broken).toMatchObject({ code: 1, recorded: false });
-		},
-		TOOL_MS,
-	);
+	// The accepted log's own process wrote these lines, so the crash is one of the app.
+	const pid = /null3d\s*\(\s*(\d+)\)/.exec(accepted)?.[1] as string;
+	for (const [fault, text, named] of [
+		['sketch failed', SKETCH_ERROR, 'NULL3D_CREEK_SKETCH_ERROR'],
+		['GPU rejected a command', GPU_ERROR, 'the GPU rejected a command'],
+		['app crashed', NATIVE_CRASH.replace('14624', pid), 'Fatal signal 11'],
+	] as const)
+		test.concurrent(
+			`refuses the run when only the phone's whole log says that the ${fault}`,
+			async () => {
+				const broken = await takePicture(`whole-${fault}`, accepted, `${accepted}\n${text}`);
+				expect(broken.text).toMatch(new RegExp(`the app reported a failure: .*${named}`));
+				expect(broken.text).toContain('session marked failed');
+				expect(broken).toMatchObject({ code: 1, recorded: false });
+			},
+			TOOL_MS,
+		);
 });

@@ -1,24 +1,33 @@
 // Finds the failures that the live Creek app writes in a device log, for each tool that runs the
-// app and reads its log.
+// app and reads its log. The rules are those of the release phones.
 
-/** What every Creek run must keep out of its log. */
-const CREEK_FAILURES = [
-	'NULL3D_CREEK_FAIL',
-	'NULL3D_CREEK_BOOT_FAIL',
-	'NULL3D_CREEK_SKETCH_ERROR',
-	'FATAL EXCEPTION',
-];
+import { lateFailure } from '../../bench/native-h2/phones/rules.mjs';
 
 /**
- * The first line of a log that names a failure of the Creek app, or undefined when the log is
- * clean. The app keeps drawing after an error in the sketch, and goes on to log the result that a
- * tool waits for, so a tool must ask this before it accepts a result. `own` adds the failures that
- * one kind of run logs.
+ * What a tool that reads the log with adb asks for: the lines of the app's Java code and of its
+ * scripts, and what the system writes when the app's Java or native code crashes.
  */
-export function creekFailure(log: string, own: readonly string[] = []): string | undefined {
-	const marks = [...CREEK_FAILURES, ...own];
-	return log
-		.split('\n')
-		.find((line) => marks.some((mark) => line.includes(mark)))
-		?.trim();
+export const CREEK_LOG_TAGS = ['Null3DCreek:V', 'null3d:V', 'AndroidRuntime:E', 'libc:F'] as const;
+
+/** What the app logs when the wrong GPU call of a control run gives no GPU error. */
+const CONTROL_FAIL = 'NULL3D_CREEK_CONTROL_FAIL';
+
+/**
+ * The first line of a log that names a crash of the app, a GPU error or another failure of the Creek
+ * app, or undefined when the log is clean. Another app's crash is no failure. The app keeps drawing
+ * after an error in the sketch or on the GPU, and goes on to log the result that a tool waits for,
+ * so a tool must ask this before it accepts a result. `wrongCall` says that the run makes one wrong
+ * GPU call on purpose, which the GPU must reject.
+ */
+export function creekFailure(
+	log: string,
+	{ wrongCall = false }: { wrongCall?: boolean } = {},
+): string | undefined {
+	return (
+		lateFailure(wrongCall ? 'picture' : 'scene', log) ??
+		log
+			.split('\n')
+			.find((line) => line.includes(CONTROL_FAIL))
+			?.trim()
+	);
 }
