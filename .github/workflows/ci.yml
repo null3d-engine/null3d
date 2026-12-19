@@ -1298,6 +1298,10 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
       - name: Build the x86_64 native core, decoders and Dawn
         run: bun tools/native/build-android-lib.ts --abi x86_64 --prepare-only
+      # The Rust cache keeps parts of every folder below target, so it brings back pieces of an
+      # earlier run's scene, and the scene build refuses to clear a folder without its manifest.
+      - name: Remove the scene of an earlier run
+        run: rm -rf target/native
       - name: Build the CI sketch
         run: >-
           bun tools/native/build-sketch.ts

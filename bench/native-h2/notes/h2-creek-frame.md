@@ -1844,14 +1844,14 @@ high limit, or the middle of the three values. A recorded draw read the steps ba
 | Pixel 9, Mali-G715 | 9,083 | The high limit |
 | Mac, M3 Max | 9,086 | The high limit |
 
-With the middle value the steps are longer, so the rays jump over the mist. The Mac draws the fault
-too when its shader is made to take the middle value: 145 dots, where the S24 draws 143, and the same
+With the middle value the steps are longer, so the rays jump over the mist. The M3 Max draws the
+fault too when its shader is made to take the middle value: 145 dots, where the S24 draws 143, and the same
 19 tiles move by a mean of more than 1 level. An earlier test compared the inner values of the same
 draw between phones. Its control failed by its own rule: 43 of 3,072 Pixel 9 pixels lay more than
-0.02 from the Mac, the farthest by 0.035. So that test proved nothing alone.
+0.02 from the M3 Max, the farthest by 0.035. So that test proved nothing alone.
 
-**Fix.** The step now uses `min(max(...))`, which has one result on every GPU. The Mac's picture of the
-cloud draw is the same to the byte. `tests/image/creek-mist.spec.ts` draws the clouds with each `clamp`
+**Fix.** The step now uses `min(max(...))`, which has one result on every GPU. The M3 Max's picture of
+the cloud draw is the same to the byte. `tests/image/creek-mist.spec.ts` draws the clouds with each `clamp`
 as the GPU has it, and again with each forced to the middle value, and the pictures must match.
 
 **Live run.** The rule was written at 21:06 on 2026-12-19, before the two apps were built. Both apps
@@ -1880,12 +1880,12 @@ too. So the web version of Creek had the fault on that phone, and the same line 
 
 **Other open calls.** The same small WebGL2 page tried the other calls whose results a shader language
 leaves open. `sqrt` of a number just below 0 and `acos` of one just above 1 give no number on all three
-GPUs. `atan(0, 0)` gives no number on the Mac, and 0 on both phones. `normalize` of a zero vector
-gives no number on the Mac and the S24, and 0 on the Pixel 9. `smoothstep` with equal or falling edges gives
+GPUs. `atan(0, 0)` gives no number on the M3 Max, and 0 on both phones. `normalize` of a zero
+vector gives no number on the M3 Max and the S24, and 0 on the Pixel 9. `smoothstep` with equal or falling edges gives
 the expected values on all three.
 
 Three engine shaders can meet the first three cases: the corner shadows, the sky lookup and the lines.
-On this Mac, guards in the shader text of the corner shadows and the sky change at most 33 pixels by 1
+On the M3 Max, guards in the shader text of the corner shadows and the sky change at most 33 pixels by 1
 level of 255, in the image tests and in a scene of walls seen almost edge on. Lines that repeat a point
 draw correctly as they are. So no test can fail there, and those shaders stay as they are.
 
