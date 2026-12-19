@@ -869,6 +869,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				},
 				build: {
 					assetsInlineLimit: inlineLimit(config.build?.assetsInlineLimit),
+					// A sketch reads its settings from its own address, and the files it loads later do not
+					// carry them. Code that the sketch shares with such a file must therefore stay in a file
+					// of its own: merged into the sketch's file, it would split the sketch from its address
+					// or run the sketch a second time.
+					rolldownOptions: { experimental: { chunkOptimization: false } },
 				},
 				// A prebundled copy of the engine would lose the addresses of its workers and core files,
 				// and one of the sound add-on's page half the address of the mixer it loads into the
@@ -1105,14 +1110,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						if (isGeneratedShaderFile(file, address)) continue;
 						const script = await this.resolve(address, id);
 						if (!script || !isImportedModule(script.id)) continue;
-						// The worker imports the compiled module by this address, as a sketch or a task. The
-						// module reads its settings from the same address, so its code must stay in this
-						// chunk. The chunk may therefore export more than the module does: without that, code
-						// that it shares with a later chunk turns it into a file that only passes on another.
+						// The worker imports the compiled module by this address, as a sketch or a task.
 						const ref = this.emitFile({
 							type: 'chunk',
 							id: script.id,
-							preserveSignature: 'allow-extension',
+							preserveSignature: 'strict',
 						});
 						workerChunks.add(ref);
 						workerModules.add(script.id);

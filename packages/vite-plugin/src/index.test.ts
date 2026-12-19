@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Plugin, ResolvedConfig, Rollup, UserConfig } from 'vite';
 import { build, createLogger, createServer } from 'vite';
 import { DRACO_RELEASE } from '../../../tools/lib/draco-vendor';
@@ -1085,32 +1087,59 @@ export const other = () => new URL('./shaders-other.js', import.meta.url);
 });
 
 describe('a sketch module in a production build', () => {
-	it('keeps its code in the file that its address names, beside a module it also loads later', async () => {
+	/**
+	 * Builds a small game, runs its files and returns what its sketch reports. The sketch marks the
+	 * state that it shares with a part that it loads later, so a second copy of the state shows. Node
+	 * makes one module for each address, query included, as a browser does.
+	 */
+	async function run(files: Record<string, string>): Promise<unknown> {
 		const root = fixture({
 			'index.html': '<script type="module" src="/main.js"></script>',
 			'main.js': `const sketch = new URL('./sketch.js', import.meta.url);
 sketch.searchParams.set('view', 'harbor');
-import(/* @vite-ignore */ sketch.href);`,
-			'sketch.js': `import { decode } from './decode.js';
-export default async () => {
-	const later = await import('./decode.js');
-	return [new URL(import.meta.url).searchParams.get('view'), decode(1), later.decode(2)];
-};`,
-			'decode.js': 'export const decode = (n) => [n, globalThis.name].join();',
+globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`,
+			'state.js': `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
+export const state = { owner: 'nobody' };`,
+			'run.mjs': `await import(process.argv[2]);
+console.log(JSON.stringify({ ...(await globalThis.game), sketches: globalThis.sketchRuns, states: globalThis.stateRuns }));`,
+			...files,
 		});
 		const built = await build({
 			root,
+			base: './',
 			logLevel: 'silent',
 			configFile: false,
 			plugins: [null3d()],
-			build: { write: false },
+			build: { modulePreload: false },
 		});
-		const chunks = (built as Rollup.RollupOutput).output.filter((file) => file.type === 'chunk');
-		const page = chunks.find((chunk) => chunk.facadeModuleId?.endsWith('index.html'));
-		const address = /sketch-[\w-]+\.js/.exec(page?.code ?? '')?.[0] ?? 'no address';
-		const sketch = chunks.find((chunk) => chunk.fileName.endsWith(address));
-		expect(sketch?.code ?? '').toContain('searchParams');
-		expect(sketch?.exports).toContain('default');
+		const page = (built as Rollup.RollupOutput).output.find(
+			(file) => file.type === 'chunk' && file.facadeModuleId?.endsWith('index.html'),
+		);
+		writeFileSync(join(root, 'dist/package.json'), '{"type":"module"}');
+		const script = pathToFileURL(join(root, 'dist', page?.fileName ?? '')).href;
+		const node = spawnSync('node', [join(root, 'run.mjs'), script], { encoding: 'utf8' });
+		expect(node.stderr).toBe('');
+		return JSON.parse(node.stdout);
+	}
+	const whole = { view: 'harbor', owner: 'sketch', sketches: 1, states: 1 };
+	const sketch = (later: string) => `import { state } from './state.js';
+globalThis.sketchRuns = (globalThis.sketchRuns ?? 0) + 1;
+const view = new URL(import.meta.url).searchParams.get('view');
+export default async () => {
+	state.owner = 'sketch';
+	return { view, owner: await (${later}) };
+};`;
+
+	it('runs once with its settings, and shares its state with a part that loads later', async () => {
+		const later = `import { state } from './state.js';
+export const owner = () => state.owner;`;
+		const call = "import('./later.js').then(({ owner }) => owner())";
+		expect(await run({ 'sketch.js': sketch(call), 'later.js': later })).toEqual(whole);
+	});
+
+	it('does so too when it loads a module later that it also uses at once', async () => {
+		const call = "import('./state.js').then((module) => module.state.owner)";
+		expect(await run({ 'sketch.js': sketch(call) })).toEqual(whole);
 	});
 });
 
