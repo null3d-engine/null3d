@@ -9,7 +9,7 @@ import {
 	pullPaths,
 } from '../creek-frame/web/ci-shared.mjs';
 import { sleep as realSleep } from '../runner/lib/util.mjs';
-import { kindOf, LIMITS } from './rules.mjs';
+import { deathIn, kindOf, LIMITS } from './rules.mjs';
 
 const PACKAGE = 'dev.null3d.nativehost.live';
 const CREEK = `${PACKAGE}/.CreekActivity`;
@@ -19,7 +19,7 @@ const SCENE_FILE = 'creek-live.png';
 const on = (name) => ['z', name, 'true'];
 
 /** The marks that end a run early, because nothing more can come. */
-const CRASH = /FATAL EXCEPTION|Fatal signal|NULL3D_CREEK_(BOOT_)?FAIL|NULL3D_CREEK_STEADY_FAIL/;
+const FAILED = /NULL3D_CREEK_(BOOT_)?FAIL|NULL3D_CREEK_STEADY_FAIL/;
 /** The longest wait for each run, in seconds. A slow phone may need minutes to load the scene. */
 const WAIT_SECONDS = {
 	picture: 180,
@@ -49,7 +49,7 @@ async function follow(phone, seconds, done, { sleep, now, step = async () => {} 
 	let log = '';
 	for (;;) {
 		log += `${await phone.readLog()}\n`;
-		if (done(log) || CRASH.test(log) || now() > end) return log;
+		if (done(log) || FAILED.test(log) || deathIn(log) || now() > end) return log;
 		await step(log);
 		await sleep(READ_EVERY_MS);
 	}

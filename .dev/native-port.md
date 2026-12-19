@@ -1369,6 +1369,15 @@ node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek --base <a
   --out bench/native-h2/phones/results/galaxy-s25/chrome-creek.png
 ```
 
+The runner opens phones on BrowserStack and on TestMu AI. The table names the service of each phone.
+TestMu's account is in `~/.testmu-user` and `~/.testmu`, which only their owner may read. Its list
+leaves out busy phones and some phones that open all the same, so the runner asks for a phone even when the
+list lacks it. `testmu.test.ts` runs this service against a fake one.
+
+The web firewall in front of TestMu refuses the upload of the Creek app and of the sound app, and accepts
+the app of the small sketch. The size is not the cause, because TestMu takes files of up to 1 GB. Only
+TestMu's support can allow these files. Until then, only the `picture` run works there.
+
 These rules keep a row honest:
 
 - The phone must be the one that the row names. The runner checks the model, the Android version and the

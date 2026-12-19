@@ -161,6 +161,7 @@ export async function takePhone({
 				manufacturer: result.facts.manufacturer,
 				model: result.facts.model,
 				platformVersion: result.facts.platformVersion,
+				...(result.facts.gpu && { gpu: result.facts.gpu }),
 			},
 			...(result.given?.pictureBytes && { pictureSha256: sha256(result.given.pictureBytes) }),
 			...(result.fault && { fault: true }),

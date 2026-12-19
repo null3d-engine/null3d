@@ -1,7 +1,7 @@
 // The device services that the runner can use. A service answers four questions: whether it can give
 // the phone now, where an app file lives once it is uploaded, how to open a phone with that app, and
-// how to close it and get its whole log. Everything that happens on the phone goes through Appium, which every service
-// here speaks, so a second service needs only its own address, sign-in and capabilities.
+// how to close it and get its whole log. Everything that happens on the phone goes through Appium,
+// which every service here speaks, so a service needs only its own address, sign-in and capabilities.
 
 import { basename } from 'node:path';
 import {
@@ -17,7 +17,15 @@ import { appiumClient } from '../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../runner/lib/credentials.mjs';
 import { appCapabilities, appDeviceProblems } from '../runner/lib/devices.mjs';
 import { logText } from '../runner/lib/marker.mjs';
-import { shortHash } from '../runner/lib/util.mjs';
+import {
+	gpuOf,
+	readTestMuCredentials,
+	HUB_URL as TESTMU_HUB_URL,
+	testMuApi,
+	testMuCapabilities,
+} from '../runner/lib/testmu.mjs';
+import { sleep as realSleep, shortHash } from '../runner/lib/util.mjs';
+import { appLines } from './rules.mjs';
 
 const HOME_KEY = 3;
 /** The Android flag that brings a running screen to the front and keeps its state. */
@@ -130,5 +138,51 @@ export function browserStack() {
 	};
 }
 
+/** TestMu AI's real phones, with the account that the home folder names. */
+export function testMu({
+	credentials = readTestMuCredentials(),
+	fetchFn = fetch,
+	sleep = realSleep,
+} = {}) {
+	const redact = makeRedactor(credentials);
+	const api = testMuApi(credentials, { fetchFn, redact, sleep });
+	const client = appiumClient(TESTMU_HUB_URL, authHeaders(credentials), { fetchFn, redact });
+	return {
+		name: 'TestMu AI',
+		redact,
+		/** Checks the plan alone, because the service's list leaves out phones that it can open. */
+		async check() {
+			const limit = await api.limit();
+			if (limit.most === 0)
+				throw new Error('the TestMu plan allows no app session on a real phone');
+			if (limit.running + limit.queued >= limit.most)
+				throw new Error('every session of the TestMu plan is in use');
+		},
+		upload: (app) =>
+			api.upload(basename(app.record.path), app.bytes, `phones-${shortHash(app.record.sha256)}`),
+		async open(app, phone, names) {
+			const region = await api.regionOf(phone);
+			const id = await client.newSession(testMuCapabilities(phone, app, names, region));
+			const opened = appiumPhone(client, id);
+			return {
+				id,
+				names,
+				...opened,
+				facts: async () => ({ ...(await opened.facts()), gpu: await gpuOf(client, id) }),
+				// This service logs the whole phone, which is too much to search at each reading.
+				readLog: async () => appLines(await opened.readLog()),
+			};
+		},
+		/** Ends a session and returns the whole device log, with the way to mark its verdict. */
+		async close(session) {
+			await client.deleteSession(session.id).catch(() => {});
+			return {
+				log: await api.deviceLog(session.id),
+				mark: (passed) => api.mark(session.id, passed).catch(() => {}),
+			};
+		},
+	};
+}
+
 /** The services by the name that the table of classes gives them. */
-export const SERVICES = { browserstack: browserStack };
+export const SERVICES = { browserstack: browserStack, testmu: testMu };
