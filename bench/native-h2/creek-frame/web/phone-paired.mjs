@@ -25,7 +25,9 @@
 //                          sample standard deviation by the section 8 escalation rule
 //   --seconds <n>          each measurement window in seconds; default 60
 //   --pairs <n>            the number of pairs; default 7
+//   --stop-after <n>       stop after this many new pairs, so that --resume can go on later
 //   --wait <seconds>       how long to wait for a page settle or app steady probe; default 900
+//   --start-wait <seconds> how long the app may take to log its first line; default 120
 //   --server-log <file>    the dev server's log; a reload or import error fails the run
 //   --serve-dir <dir>      the dev server's root; default the folder this script runs from
 //   --log-dir <dir>        where redacted native device logs go, when one is given
@@ -82,7 +84,19 @@ const FAILURE_MARKERS = [
 	'NULL3D_CREEK_BOOT_FAIL',
 	'NULL3D_CREEK_STEADY_FAIL',
 	'FATAL EXCEPTION',
+	'Fatal signal',
 ];
+/** The log tags of the app, with the tag that Android gives an uncaught exception. */
+const APP_TAGS = /\b(?:null3d|Null3DCreek|AndroidRuntime)\s*(?:\(\s*\d+\))?:/;
+/** The largest difference between a window's measured length and the length asked for. */
+const WINDOW_TOLERANCE = 0.02;
+/** The largest share of the native frames that may be drawn and not handed to the display. */
+const PRESENT_TOLERANCE = 0.02;
+/** The model name that each phone reports about itself. */
+const DEVICE_MODELS = {
+	'Google Pixel 9': /^Pixel 9$/,
+	'Samsung Galaxy S25': /^SM-S931/,
+};
 const USAGE = `usage: node bench/native-h2/creek-frame/web/phone-paired.mjs [options]
 
 Options:
@@ -95,7 +109,9 @@ Options:
   --baseline <file>      the phone's web-against-web record
   --seconds <n>          each measurement window in seconds; default 60
   --pairs <n>            the number of pairs; default 7
+  --stop-after <n>       stop after this many new pairs
   --wait <seconds>       how long to wait for a settle or steady probe; default 900
+  --start-wait <seconds> how long the app may take to log its first line; default 120
   --server-log <file>    the dev server's log
   --serve-dir <dir>      the dev server's root
   --log-dir <dir>        where redacted native device logs go
@@ -116,7 +132,9 @@ const parsed = parseOptions(process.argv.slice(2), {
 		'--baseline',
 		'--seconds',
 		'--pairs',
+		'--stop-after',
 		'--wait',
+		'--start-wait',
 		'--server-log',
 		'--serve-dir',
 		'--log-dir',
@@ -137,7 +155,9 @@ const base = options.base?.replace(/\/+$/, '');
 const localIdentifier = options.localId;
 const seconds = Number(options.seconds ?? '60');
 const pairs = Number(options.pairs ?? '7');
+const stopAfter = options.stopAfter === undefined ? null : Number(options.stopAfter);
 const waitSeconds = Number(options.wait ?? '900');
+const startWaitSeconds = Number(options.startWait ?? '120');
 const serverLogPath = options.serverLog ? resolve(options.serverLog) : null;
 const serveDir = resolve(options.serveDir ?? repo);
 const logDir = options.logDir ? resolve(options.logDir) : null;
@@ -160,6 +180,10 @@ if (!Number.isInteger(pairs) || pairs <= 0)
 	throw new Error('--pairs takes a positive whole number');
 if (!(waitSeconds > 0) || !Number.isFinite(waitSeconds))
 	throw new Error('--wait takes a positive number of seconds');
+if (!(startWaitSeconds > 0) || !Number.isFinite(startWaitSeconds))
+	throw new Error('--start-wait takes a positive number of seconds');
+if (stopAfter !== null && (!Number.isInteger(stopAfter) || stopAfter <= 0))
+	throw new Error('--stop-after takes a positive whole number');
 if (!dryRun && !base)
 	throw new Error(
 		'--base names the HTTPS address of the dev server, such as https://bs-local.com:7431',
@@ -461,6 +485,60 @@ async function endSession(sessionId) {
 	}
 }
 
+/**
+ * The lines that the app itself logged. The app splits a long result over several lines, and a line
+ * of another process between two pieces would break the result apart.
+ */
+function appLines(text) {
+	return String(text)
+		.split('\n')
+		.filter((line) => APP_TAGS.test(line))
+		.join('\n');
+}
+
+/** The problem of a window whose measured length is not the length asked for, if it has one. */
+function windowProblem(kind, measuredSeconds) {
+	if (Math.abs(measuredSeconds - seconds) <= seconds * WINDOW_TOLERANCE) return [];
+	return [`the ${kind} window ran ${String(measuredSeconds)} s, not ${seconds} s`];
+}
+
+/** The problems of a phone whose own model or Android version is not the one asked for. */
+function phoneProblems(kind, phone) {
+	const problems = [];
+	const expected = DEVICE_MODELS[device];
+	if (expected && !expected.test(String(phone?.model)))
+		problems.push(`the ${kind} phone says it is ${String(phone?.model)}, not a ${device}`);
+	if (Number.parseInt(phone?.androidVersion, 10) !== Number.parseInt(osVersion, 10))
+		problems.push(
+			`the ${kind} phone runs Android ${String(phone?.androidVersion)}, not ${osVersion}`,
+		);
+	return problems;
+}
+
+/** The model and Android version in the native app's user agent, which the app reads from the phone. */
+function nativePhone(userAgent) {
+	const found = /\(Linux; Android ([^;]+); ([^)]+)\)/.exec(String(userAgent ?? ''));
+	return found ? { androidVersion: found[1], model: found[2].trim() } : null;
+}
+
+/** The model and Android version that Chrome reports; its user agent string hides both. */
+async function webPhone(session) {
+	return JSON.parse(
+		await execute(
+			session,
+			`return navigator.userAgentData
+				? navigator.userAgentData
+						.getHighEntropyValues(['model', 'platformVersion', 'uaFullVersion'])
+						.then((values) => JSON.stringify({
+							androidVersion: values.platformVersion,
+							model: values.model,
+							chromeFullVersion: values.uaFullVersion,
+						}))
+				: 'null';`,
+		),
+	);
+}
+
 function firstFailure(text) {
 	const line = String(text)
 		.split('\n')
@@ -469,7 +547,7 @@ function firstFailure(text) {
 }
 
 /** The problems of one native steady probe result against the pinned conditions. */
-function nativeConditionProblems(steady, memory, probeOk) {
+function nativeConditionProblems({ steady, memory, profile, probeOk }) {
 	const problems = [];
 	if (!probeOk) problems.push('the app logged no NULL3D_CREEK_STEADY_PROBE_OK');
 	if (!steady) {
@@ -546,6 +624,12 @@ function nativeConditionProblems(steady, memory, probeOk) {
 		problems.push(
 			`the native page visibility was not steady: ${JSON.stringify(visibility ?? null)}`,
 		);
+	problems.push(...phoneProblems('native', nativePhone(steady.userAgent)));
+	const presents = Number(profile?.native?.presentCalls);
+	if (!(presents >= frames * (1 - PRESENT_TOLERANCE)))
+		problems.push(
+			`the native app drew ${frames} frames and handed ${String(profile?.native?.presentCalls)} to the display`,
+		);
 	if (!memory) problems.push('the app logged no NULL3D_CREEK_PROBE_MEMORY result');
 	else if (Number(memory.steadySeconds) !== seconds)
 		problems.push(`the memory probe ran ${String(memory.steadySeconds)} s, not ${seconds} s`);
@@ -582,16 +666,20 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 	};
 	record.sessionDetails.push(detail);
 	log(`session native (pair ${pair} run ${run}): ${sessionId}`);
+	let deviceText = '';
 	try {
 		let liveText = '';
 		let lastLogError;
-		let marks = { steady: undefined, memory: undefined, probeOk: false };
+		let marks = { steady: undefined, memory: undefined, profile: undefined, probeOk: false };
 		const deadline = Date.now() + waitSeconds * 1000;
+		const startDeadline = Date.now() + startWaitSeconds * 1000;
 		for (;;) {
 			try {
 				const raw = await client.getLog(sessionId, 'logcat');
 				const chunk = typeof raw === 'string' ? raw : logText(raw);
-				if (chunk) liveText += `${chunk}\n`;
+				if (chunk) deviceText += `${chunk}\n`;
+				const lines = appLines(chunk);
+				if (lines) liveText += `${lines}\n`;
 				lastLogError = undefined;
 			} catch (error) {
 				if (isGone(error)) throw error;
@@ -601,19 +689,21 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 					log(`native log read retry: ${message}`);
 				}
 			}
-			const failure = firstFailure(liveText);
+			const failure = firstFailure(deviceText);
 			if (failure) throw new Error(`the app reported a failure: ${failure}`);
 			const steady = parseMarkerFromLog(liveText, 'NULL3D_CREEK_STEADY');
 			const memory = parseMarkerFromLog(liveText, 'NULL3D_CREEK_PROBE_MEMORY');
 			const probeOk = /NULL3D_CREEK_STEADY_PROBE_OK/.test(liveText);
-			marks = { steady, memory, probeOk };
+			const profile = parseMarkerFromLog(liveText, 'NULL3D_CREEK_REPLAY_PROFILE');
+			marks = { steady, memory, profile, probeOk };
 			if (probeOk) break;
+			if (liveText === '' && Date.now() >= startDeadline)
+				throw new Error(`the app logged nothing within ${startWaitSeconds} s of its start`);
 			if (Date.now() >= deadline)
 				throw new Error(`the native steady probe did not finish within ${waitSeconds} s`);
 			await sleep(2000);
 		}
-		const logPath = saveNativeLog({ pair, run, attempt }, liveText);
-		const problems = nativeConditionProblems(marks.steady, marks.memory, marks.probeOk);
+		const problems = nativeConditionProblems(marks);
 		if (problems.length > 0) {
 			const error = new Error(`run ${run} is not comparable: ${problems.join('; ')}`);
 			error.fatal = true;
@@ -621,9 +711,11 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 				probeOk: marks.probeOk,
 				steady: marks.steady ?? null,
 				memory: marks.memory ?? null,
+				replayProfile: marks.profile ?? null,
 			};
 			throw error;
 		}
+		const logPath = saveNativeLog({ pair, run, attempt }, deviceText);
 		const steady = marks.steady;
 		const measuredSeconds = Number(steady.secondsExact ?? steady.seconds);
 		const frames = Number(steady.frames);
@@ -631,7 +723,7 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 		detail.acceptedRuns = 1;
 		detail.endedAt = new Date().toISOString();
 		log(
-			`run ${run} native: ${frames} frames in ${measuredSeconds.toFixed(3)} s, frame time ${frameTimeMs.toFixed(3)} ms, presented ${Number(steady.presentedFps).toFixed(2)} fps, camera ${JSON.stringify(steady.camera.before)}`,
+			`run ${run} native: ${frames} frames in ${measuredSeconds.toFixed(3)} s, frame time ${frameTimeMs.toFixed(3)} ms, presented ${Number(steady.presentedFps).toFixed(2)} fps, ${marks.profile.native.presentCalls} handed to the display, camera ${JSON.stringify(steady.camera.before)}`,
 		);
 		return {
 			run,
@@ -647,6 +739,8 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 			frames,
 			frameTimeMs,
 			frameTimeLoggedMs: steady.frameTimeMs ?? null,
+			displayPresents: marks.profile.native.presentCalls,
+			phone: nativePhone(steady.userAgent),
 			presentedFrames: steady.presentedFrames ?? null,
 			presentedFps: steady.presentedFps ?? null,
 			updatedFps: steady.updatedFps ?? null,
@@ -673,11 +767,13 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 			probeOk: marks.probeOk,
 			probe: steady,
 			memory: marks.memory,
+			replayProfile: marks.profile,
 			log: logPath,
 		};
 	} catch (error) {
 		error.sessionId ??= sessionId;
 		detail.error = redact(error.message);
+		detail.log = saveNativeLog({ pair, run, attempt }, deviceText);
 		throw error;
 	} finally {
 		await endSession(sessionId);
@@ -711,6 +807,8 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 			base,
 			waitSeconds,
 		});
+		const phone = await webPhone(sessionId);
+		problems.push(...phoneProblems('web', phone));
 		if (!record.browser) {
 			record.browser = facts.userAgent;
 			record.chromeVersion = chromeVersion(facts.userAgent);
@@ -719,7 +817,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 		if (problems.length > 0) {
 			const error = new Error(`run ${run} is not comparable: ${problems.join('; ')}`);
 			error.fatal = true;
-			error.diagnostics = { facts };
+			error.diagnostics = { facts, phone };
 			throw error;
 		}
 		log(`run ${run} web${attempt > 1 ? ` (attempt ${attempt})` : ''}: measuring ${seconds} s`);
@@ -750,6 +848,7 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 			harnessSha256,
 			...result,
 			frameTimeMs,
+			phone,
 			facts,
 			visibility: measured.visibility,
 			serverLog: attemptLog,
@@ -766,7 +865,10 @@ async function runWebAttempt({ pair, run, slot, attempt }) {
 
 /** Checks that the native and Chrome runs drew the same pinned scene and conditions. */
 function compareRuns(nativeRun, webRun) {
-	const problems = [];
+	const problems = [
+		...windowProblem('native', nativeRun.seconds),
+		...windowProblem('web', webRun.seconds),
+	];
 	const view = nativeRun.view ?? {};
 	const canvas = webRun.facts?.canvas ?? {};
 	const sizePairs = [
@@ -836,7 +938,7 @@ function compareRuns(nativeRun, webRun) {
 		nativeTrianglesMean: frameFigure(nativeRun.triangles) || null,
 		webTrianglesMean: frameFigure(webRun.triangles) || null,
 		triangleCountNote:
-			'the native Rust replay counts triangles for direct draws only, while the web TypeScript replay counts the indirect draw-list triangles too; draw calls and camera pose carry the scene check',
+			'both builds count each direct and indirect draw as one draw call; the web figure adds the triangles of the draws culled on the GPU, which it reads back on sampled frames, and the native figure holds the direct draws alone, so draw calls and camera pose carry the scene check',
 	};
 	return { problems, summary };
 }
@@ -859,6 +961,8 @@ let record = {
 		seconds,
 		pairs,
 		slowMs: 50,
+		windowTolerance: WINDOW_TOLERANCE,
+		presentTolerance: PRESENT_TOLERANCE,
 		width: WIDTH,
 		height: HEIGHT,
 		pixelRatio: 1,
@@ -981,6 +1085,13 @@ apk.appUrl = appUrl;
 
 let currentRun = null;
 
+/** Keeps the good runs of a pair that failed, which the pair's next try measures again. */
+function setAside(pair, results, reason) {
+	const runs = Object.values(results).filter(Boolean);
+	if (runs.length > 0)
+		record.setAsideRuns = [...(record.setAsideRuns ?? []), { pair, reason, ...results }];
+}
+
 /** Writes the record with the ratios and verdict from the pairs done so far. */
 function persist() {
 	const ratios = record.pairs.map((pair) => pair.ratio);
@@ -1008,8 +1119,13 @@ function persist() {
 		done.sampleStandardDeviationDefinition = stats.sampleStandardDeviationDefinition;
 		done.standardErrorDefinition = stats.standardErrorDefinition;
 		done.ratioRule = 'the native median pair ratio must be at most 1.05';
-		done.passesRatioRule = stats.median <= 1.05;
-		done.verdict = stats.median <= 1.05 ? 'pass' : 'fail';
+		if (record.status === 'complete' && baseline) {
+			done.passesRatioRule = stats.median <= 1.05;
+			done.verdict = stats.median <= 1.05 ? 'pass' : 'fail';
+		} else {
+			delete done.passesRatioRule;
+			delete done.verdict;
+		}
 	} else {
 		for (const key of [
 			'medianRatio',
@@ -1034,7 +1150,8 @@ function persist() {
 }
 
 try {
-	for (let pair = record.pairs.length + 1; pair <= pairs; pair++) {
+	const lastPair = stopAfter === null ? pairs : Math.min(pairs, record.pairs.length + stopAfter);
+	for (let pair = record.pairs.length + 1; pair <= lastPair; pair++) {
 		const orderKinds = pair % 2 === 1 ? ['native', 'web'] : ['web', 'native'];
 		const order = orderKinds[0] === 'native' ? 'native-first' : 'web-first';
 		const results = {};
@@ -1053,6 +1170,7 @@ try {
 					break;
 				} catch (error) {
 					const message = redact(error.message);
+					const ends = error.fatal || attempt >= MAX_ATTEMPTS;
 					const logCheck = serverLogState?.read() ?? null;
 					const logFatal = Boolean(logCheck && (logCheck.events.length > 0 || logCheck.truncated));
 					record.failedAttempts = [
@@ -1069,9 +1187,10 @@ try {
 							serverLog: logCheck,
 						},
 					];
+					if (ends || logFatal) setAside(pair, results, message);
 					persist();
 					log(`run ${run} ${kind} attempt ${attempt} failed: ${message}`);
-					if (error.fatal || logFatal || attempt >= MAX_ATTEMPTS)
+					if (ends || logFatal)
 						throw new Error(
 							`run ${run} ${kind} failed after ${attempt} attempt(s) of ${MAX_ATTEMPTS}: ${message}${logFatal ? `; server log: ${logCheck.events[0] ?? 'truncated'}` : ''}`,
 						);
@@ -1087,6 +1206,7 @@ try {
 				...(record.failedAttempts ?? []),
 				{ pair, stage: 'compare', error: message },
 			];
+			setAside(pair, results, message);
 			const error = new Error(message);
 			error.fatal = true;
 			throw error;
@@ -1105,7 +1225,7 @@ try {
 		log(
 			`pair ${pair} ${order}: native ${results.native.frameTimeMs.toFixed(3)} ms, web ${results.web.frameTimeMs.toFixed(3)} ms, ratio ${ratio.toFixed(4)}`,
 		);
-		if (pair < pairs) await sleep(1000);
+		if (pair < lastPair) await sleep(1000);
 	}
 	const tail = serverLogState?.finish() ?? { events: [] };
 	if (tail.events.length > 0) {
@@ -1115,11 +1235,14 @@ try {
 		error.fatal = true;
 		throw error;
 	}
-	record.status = 'complete';
+	const finished = record.pairs.length >= pairs;
+	record.status = finished ? 'complete' : 'paused';
 	persist();
-	const stats = ratioStatistics(record.pairs.map((pair) => pair.ratio));
+	const { median } = ratioStatistics(record.pairs.map((pair) => pair.ratio));
 	log(
-		`complete: ${record.pairs.length} pairs on ${device}; median native/web ratio ${stats.median.toFixed(4)}, verdict ${stats.median <= 1.05 ? 'pass' : 'fail'}`,
+		finished
+			? `complete: ${record.pairs.length} pairs on ${device}; median native/web ratio ${median.toFixed(4)}, verdict ${baseline ? (median <= 1.05 ? 'pass' : 'fail') : 'none without a baseline'}`
+			: `paused: ${record.pairs.length} of ${pairs} pairs on ${device}; continue with --resume`,
 	);
 } catch (error) {
 	const failure = redact(error.message);
