@@ -127,30 +127,100 @@ vegetation-wind. The fair comparison is therefore rewritten against rewritten:
 The old shares past the threshold are 0.393% for Creek and 0.084% for vegetation-wind. The figures
 against the old references are reported as well, and decide nothing.
 
+## Second run: valid, and the fault is confirmed
+
+The run of 19 December 2026 is not void. Every Pixel 9 row at anisotropy 1 blends evenly, the Mac and
+the emulator blend every linear row evenly, and the control row takes one level on every GPU. Both
+phones had 0 validation errors and equal calls. Chrome gives the same answer under the same rule.
+
+| Galaxy S24 rows | Result |
+| --- | --- |
+| Every format, linear and sRGB, color and alpha, 2D and cube, at any anisotropy | Take one level: the change runs from 0.46 to 0.55 of the way |
+| Anisotropy 4 and 16, a level bias, two level clamps, nearest filters, a plain 2D view, a texture that can be drawn into | The same. No setting turns the short blend off |
+| The shader's blend, in all five kinds of read | Blends evenly |
+| Chrome with WebGL2, all 28 linear rows | Take one level, 0.46 to 0.55 |
+
+By the table above, the driver shortens the blend of every texture, and the engine can correct it with a
+second read. The driver is Samsung's 24.0.545 (git hash `1fc295b0d2`) for the Xclipse 940, on Android
+16.0. Chrome 152 reaches it through ANGLE on Vulkan, so the web build has the same fault on this phone.
+The sessions are `2335d51f` (Galaxy S24) and `e20f6b92` (Pixel 9) for the app, and `8fe999d0` (Galaxy
+S24) for Chrome. The evidence is `results/mip-blend-2-*`.
+
+## The old frames with the shader's blend: result
+
+| Frame and pair | Past the threshold | Mean | Tiles past the old limits |
+| --- | ---: | ---: | ---: |
+| Creek, Galaxy S24 against Pixel 9, as they are | 0.393% | 1.017 | 132 |
+| Creek, the same pair, both rewritten | 0.007% | 0.281 | 19 |
+| Creek, Mac against Pixel 9, both rewritten | 0.023% | 0.240 | 3 |
+| Creek, Galaxy S24 rewritten against Pixel 9 as it is | 0.013% | 0.366 | 19 |
+| Vegetation-wind, Galaxy S24 against Pixel 9, as they are | 0.062% | 0.426 | 28 |
+| Vegetation-wind, the same pair, both rewritten | 0.032% | 0.213 | 1 |
+| Vegetation-wind, Mac against Pixel 9, both rewritten | 0.058% | 0.294 | 6 |
+
+**Creek: the short blend is the main cause.** The share falls to less than a fiftieth. The whole picture is then
+inside the old limits. The 19 tiles that are left all lie where the mist meets the foot of the cliffs. No
+tile on a tree is left. Dark dots in that mist are a second fault, which has its own study. The
+Mac's rewritten picture is also refused, for 3 tiles, so the rewrite itself adds a little.
+
+**Vegetation-wind: not clear.** The statement gave a wrong old share. Its 0.084% is the Galaxy S24
+against the emulator, and the share against the Pixel 9 is 0.062%. The wrong figure was found after the
+Galaxy S24 had run, by the reviewer and then again here. It changes the answer. Half of 0.062% is
+0.031%, and the new share is 0.032%, so the stated rule says that the short blend is not the main cause.
+The wrong figure would have said that it is. That frame was never refused for its share, which is inside
+the old limit of 0.1%. It was refused for 28 tiles, and 27 of them pass when both phones blend in the
+shader. The rule did not look at tiles, so it cannot settle this frame. The last tile is at 448,224, the
+worst one of the old run as well.
+
 ## The cost of the shader's blend, stated before the phone run
 
 `web/blend-cost.mjs` measures live Creek on the Galaxy S24. The app is the live app of the A2 frame-time
-test, built from the clean commit `30c41fd26`, with one change to its boot script. A start that asks for
-an odd number of seconds rewrites every engine shader with `web/blended-reads.mjs`. An even number leaves
-the shaders alone. So one app file holds both versions, and the engine's source does not change.
+test, built from the clean commit `30c41fd26`, with one change to its boot script. The last digit of the
+seconds that a start asks for names a form of the blend. The script then rewrites the engine's shaders
+with `web/blended-reads.mjs`. One app file holds every form, and the engine's source does not change.
+
+| Form | What it does |
+| --- | --- |
+| Plain | The shaders as they are |
+| Both | Two reads of whole levels for every read with mip levels, mixed in the shader |
+| Cutout | The same, only in shaders that discard pixels, which are those of leaves and their shadows |
+| Skip | As "both", with one read where the other level has at most a sixteenth of the share |
+| Window | One read, at a level that is moved into the phone's own short ramp |
+
+The "window" form uses the fault itself. The phone does blend two levels evenly between 0.4555 and
+0.5443 of the way. A shader that maps the whole way onto that part gets an even blend from one read.
 
 | Item | Value |
 | --- | --- |
 | Conditions | Low preset, 960 x 540 canvas at pixel ratio 1, WebGPU, indirect draws, governor off, render scale 1, camera held at the start of its route |
-| Window | 20 s after the scene settles |
-| Order | Plain, blended, blended, plain, then the same again, with a new app process each time |
-| Amount | Two sessions of four pairs |
+| Window of time | 20 s after the scene settles |
+| Order | One block is the five forms in turn and then the five in the opposite order, with a new app process each time. A phone that warms steadily then adds the same time to each form |
+| Amount | Four blocks, each in its own session |
 | Figures | Frame time, as the measured time over the frames drawn, and the median GPU time of a frame |
 
-The ratio of a pair is blended over plain. The result is the median of the eight ratios, with the least
-and the most. The blend counts as slower when at least seven of the eight ratios are above 1. With
-fewer, the run says only that the cost is below the phone's own noise. When the plain frame time is
-within 5% of the display's period, the display hides the cost, and the GPU time alone is the answer.
-The test has no limit to pass. It gives the owner a figure.
+The ratio of a block is the sum of a form's two runs over the sum of the two plain runs. The result is
+the median of the four ratios, with all four beside it. A form counts as slower when all four ratios
+are above 1. Otherwise the run says only that its cost is below the phone's own noise. When the plain
+frame time is within 5% of the display's period, the display hides the cost, and the GPU time alone is
+the answer. The test has no limit to pass. It gives the owner figures.
+
+An earlier statement, in `1da6f687d`, had pairs of "plain" and "both" alone. No phone ran it.
 
 The rewrite is a first version, not the engine's fix. It works out the level of detail in the shader
-for every read, and it names the samplers that have anisotropy 2 in the recorded frame. A real fix could
-cost less.
+for every read, and it names the samplers that have anisotropy 2 in the recorded frame.
+
+## The third test: one read in the window, stated before its run
+
+The level probe has five new rows for the "window" form: a cube map at a named level, the alpha of an
+ETC2 texture, and 2D reads at anisotropy 1, 2 and 16. Its record has 49 rows and 552 calls, with the
+trace SHA-256 `dcb4b247…bdaebb74`. Only the Galaxy S24 draws it, because only its ramp has this shape. The run is
+void when an old row differs from the second run in its verdict. A window row that blends evenly, by the
+same limit of 0.05, shows that one read can correct the fault for that kind of read. A row that blends in
+part shows that the ramp is too coarse or that the phone works out another level than the shader does.
+
+The same sessions draw the old Creek frame in the forms "cutout", "skip" and "window", and the floor
+below in "skip" and "window". Each Creek picture is compared with the Pixel 9's picture under the old
+limits. The figures show how much of the correction each form keeps. They pass no frame.
 
 ## A plain floor, stated before the phone run
 

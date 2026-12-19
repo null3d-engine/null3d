@@ -13,7 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sha256, writeJson } from '../../runner/lib/util.mjs';
-import { blendedReads } from './blended-reads.mjs';
+import { blendedReads, RAMP } from './blended-reads.mjs';
 import { countCalls } from './counts.mjs';
 import { describeRow, PER_LEVEL, rowOf, STEP } from './level-blend.mjs';
 import { needsOf } from './needs.mjs';
@@ -22,7 +22,7 @@ import { engineBuild, loadPng, option } from './page.mjs';
 const [WIDTH, HEIGHT] = [960, 540];
 const SIZE = 512;
 const LEVELS = 10;
-const ROW = 12;
+const ROW = 11;
 
 const SOLID = {
 	rgba8unorm: (on) => Buffer.alloc(4, on ? 255 : 0),
@@ -120,11 +120,24 @@ const ROWS = [
 	row('rgba8unorm, a texture that can be drawn into', 'rgba8unorm', SAMPLE, { drawable: true }),
 	// The kind of map that reflections read, and the blend that the shader makes.
 	row('rgba8unorm cube, level named', 'rgba8unorm', CUBE, { view: 'cube' }),
-	row('rgba8unorm cube, level named, blended', 'rgba8unorm', CUBE, { view: 'cube', blended: true }),
+	row('rgba8unorm cube, level named, blended', 'rgba8unorm', CUBE, { view: 'cube', way: 'both' }),
 	...[undefined, 2, 16].map((anisotropy) =>
 		row(`rgba8unorm${isotropy(anisotropy)}, blended`, 'rgba8unorm', SAMPLE, {
 			anisotropy,
-			blended: true,
+			way: 'both',
+		}),
+	),
+	// One read at a level that is moved into the Galaxy S24's short ramp. Another GPU draws a blend
+	// that is too narrow or too wide here, so only a GPU with that ramp can blend evenly.
+	row('rgba8unorm cube, level named, in the window', 'rgba8unorm', CUBE, {
+		view: 'cube',
+		way: 'window',
+	}),
+	row(`${LEAF}, alpha, in the window`, LEAF, SAMPLE, { channel: 'a', way: 'window' }),
+	...[undefined, 2, 16].map((anisotropy) =>
+		row(`rgba8unorm${isotropy(anisotropy)}, in the window`, 'rgba8unorm', SAMPLE, {
+			anisotropy,
+			way: 'window',
 		}),
 	),
 	row('control: the nearest mip filter', 'rgba8unorm', SAMPLE, { mip: 'nearest' }),
@@ -150,7 +163,9 @@ const source = ({
 	return vec4f(vec3f(texel.${channel}), 1);
 }`;
 const shader = (each) =>
-	each.blended ? blendedReads(source(each), () => each.anisotropy ?? 1).code : source(each);
+	each.way
+		? blendedReads(source(each), () => each.anisotropy ?? 1, { way: each.way, ramp: RAMP }).code
+		: source(each);
 
 function build() {
 	const ops = [];
@@ -279,7 +294,7 @@ function build() {
 /** How each row of a picture of the record blends. */
 const readRows = ({ width, rgb }) =>
 	ROWS.map(({ name }, i) => {
-		const start = (i * ROW + ROW / 2) * width;
+		const start = (i * ROW + (ROW >> 1)) * width;
 		return rowOf(name, (x) => rgb[(start + x) * 3]);
 	});
 

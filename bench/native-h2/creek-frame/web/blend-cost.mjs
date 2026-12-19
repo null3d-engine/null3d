@@ -1,15 +1,15 @@
 // Measures what it costs a phone to blend two mip levels in the shader, with live Creek in the native
-// app. One app holds both versions. Its boot script rewrites each shader with blended-reads.mjs when
-// the start asks for an odd number of seconds, and leaves the shaders alone for an even number. Both
-// measure the even number of seconds. One session starts the app again and again, in the order plain,
-// blended, blended, plain, so that the warming of the phone falls on both versions alike.
+// app. One app holds each form of the blend. The last digit of the seconds that a start asks for names
+// the form, and the boot script rewrites each shader with blended-reads.mjs. The digit 0 leaves the
+// shaders alone. A block starts the app once for each form, and then once more in the opposite order,
+// so that a phone that warms steadily adds the same time to every form.
 //
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --pack <live.apk> --app <out.apk>
 //   node bench/native-h2/creek-frame/web/blend-cost.mjs --app <out.apk> --device <name> --os-version <v>
-//       --out <file.json> [--pairs <n>] [--seconds <n>] [--logs <folder>] [--serial <adb serial>]
+//       --out <file.json> [--blocks <n>] [--seconds <n>] [--logs <folder>] [--serial <adb serial>]
 //
 // With --serial it drives a connected device or an emulator through adb, and no cloud session. The
-// output file grows with each session: a second run adds its pairs.
+// output file grows with each session: a second run adds its blocks.
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -28,7 +28,7 @@ import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
 import { logText, parseMarkerFromLog } from '../../runner/lib/marker.mjs';
 import { sha256, sleep, writeJson } from '../../runner/lib/util.mjs';
-import { REWRITE } from './blended-reads.mjs';
+import { RAMP, REWRITE } from './blended-reads.mjs';
 import { option } from './page.mjs';
 
 const BOOT = 'assets/boot.js';
@@ -37,6 +37,15 @@ const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
 const FAILED = /CREEK_FAIL|BOOT_FAIL|STEADY_FAIL|FATAL EXCEPTION|Fatal signal/;
 const RUN_LIMIT_MS = 300_000;
 
+/** The forms of the blend, with the unchanged shaders first. */
+const FORMS = [
+	{ name: 'plain' },
+	{ name: 'both', way: 'both', ramp: RAMP },
+	{ name: 'cutout', way: 'both', ramp: RAMP, cutout: true },
+	{ name: 'skip', way: 'skip', ramp: RAMP },
+	{ name: 'window', way: 'window', ramp: RAMP },
+];
+
 /**
  * The part of the boot script that rewrites the page's shaders. A module does not say which sampler
  * a draw binds, so the materials that the recorded Creek frame draws at anisotropy 2 are named here.
@@ -44,16 +53,16 @@ const RUN_LIMIT_MS = 300_000;
 const PRELUDE = `(() => {
 	const config = globalThis.__null3dSteadyProbe;
 	if (!config) return;
-	const wanted = config.seconds % 2 === 1;
-	config.seconds -= config.seconds % 2;
+	const form = ${JSON.stringify(FORMS)}[config.seconds % 10];
+	config.seconds -= config.seconds % 10;
 	${Object.entries(REWRITE)
 		.map(([name, code]) => `const ${name} = ${code};`)
 		.join('\n\t')}
 	const anisotropyOf = (name) =>
 		/^(detail|detailOrm|detailNormal)Sampler$|^(base_color|metal_rough|normal)_sampler$/.test(name) ? 2 : 1;
-	const totals = { blended: wanted, shaders: 0, reads: 0 };
+	const totals = { form: form.name, shaders: 0, reads: 0 };
 	globalThis.__blendTotals = totals;
-	if (!wanted) return;
+	if (!form.way) return;
 	const requestAdapter = navigator.gpu.requestAdapter;
 	navigator.gpu.requestAdapter = async (...options) => {
 		const adapter = await requestAdapter.apply(navigator.gpu, options);
@@ -63,7 +72,7 @@ const PRELUDE = `(() => {
 				const device = await requestDevice.apply(adapter, needs);
 				const createShaderModule = device.createShaderModule;
 				device.createShaderModule = (descriptor) => {
-					const { code, reads } = blendedReads(descriptor.code, anisotropyOf);
+					const { code, reads } = blendedReads(descriptor.code, anisotropyOf, form);
 					if (reads > 0) totals.shaders++;
 					totals.reads += reads;
 					return createShaderModule.call(device, { ...descriptor, code });
@@ -195,7 +204,7 @@ function cloudDriver(device, osVersion, app) {
 }
 
 /** What makes one window unfit to compare, as a list of lines. */
-function problemsOf(result, blended, seconds) {
+function problemsOf(result, form, seconds) {
 	const problems = [];
 	const expect = (name, actual, wanted) => {
 		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
@@ -207,15 +216,16 @@ function problemsOf(result, blended, seconds) {
 	expect('the start options', result.urlOptions, 'render-scale=1&still-route');
 	expect('the camera movement', result.camera.delta, 0);
 	expect('the page hidden', result.view.hidden, false);
-	expect('the blend', result.blend?.blended, blended);
-	expect('rewritten shaders', result.blend?.shaders > 0, blended);
-	if (Math.abs(result.secondsExact - seconds) > seconds * 0.05)
+	expect('the form', result.blend?.form, form.name);
+	expect('rewritten shaders', result.blend?.shaders > 0, Boolean(form.way));
+	// A slow last frame makes the window longer, and the frame time counts that.
+	if (result.secondsExact < seconds * 0.98 || result.secondsExact > seconds * 1.25)
 		problems.push(`the window ran ${result.secondsExact} s, not ${seconds} s`);
 	return problems;
 }
 
-async function runOnce(driver, blended, seconds, logFile) {
-	await driver.start(seconds + (blended ? 1 : 0));
+async function runOnce(driver, form, seconds, logFile) {
+	await driver.start(seconds + FORMS.indexOf(form));
 	const deadline = Date.now() + RUN_LIMIT_MS;
 	let text = '';
 	while (!text.includes(DONE)) {
@@ -229,16 +239,16 @@ async function runOnce(driver, blended, seconds, logFile) {
 	}
 	if (logFile) writeFileSync(logFile, text);
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
-	const problems = problemsOf(result, blended, seconds);
+	const problems = problemsOf(result, form, seconds);
 	if (problems.length > 0) throw new Error(`the window does not count: ${problems.join('; ')}`);
 	const { frames, secondsExact, gpuMs, cpuMs, intervalMs, refreshHz, blend, userAgent, perSecond } =
 		result;
 	const frameMs = (secondsExact * 1000) / frames;
 	console.log(
-		`${blended ? 'blended' : 'plain  '} ${frameMs.toFixed(2)} ms a frame, GPU median ${gpuMs?.median?.toFixed(2)} ms, CPU median ${cpuMs.median.toFixed(2)} ms, ${refreshHz} Hz, ${blend.shaders} shaders with ${blend.reads} reads`,
+		`${form.name.padEnd(7)} ${frameMs.toFixed(2)} ms a frame, GPU median ${gpuMs?.median?.toFixed(2)} ms, CPU median ${cpuMs.median.toFixed(2)} ms, ${refreshHz} Hz, ${blend.shaders} shaders with ${blend.reads} reads`,
 	);
 	return {
-		blended,
+		form: form.name,
 		frameMs,
 		frames,
 		seconds: secondsExact,
@@ -258,17 +268,16 @@ const median = (values) => {
 	return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
 };
 
-/** The ratio of blended to plain in each pair, its median and how many pairs are above 1. */
-function ratios(pairs, figureOf) {
-	const each = pairs.map(({ plain, blended }) => figureOf(blended) / figureOf(plain));
-	return {
-		median: median(each),
-		least: Math.min(...each),
-		most: Math.max(...each),
-		above: each.filter((ratio) => ratio > 1).length,
-		pairs: each.length,
-		each,
-	};
+/** What each form takes over the unchanged shaders, as a ratio in each block and the median of them. */
+function ratios(blocks, figureOf) {
+	const total = ({ runs }, name) =>
+		runs.filter((run) => run.form === name).reduce((sum, run) => sum + figureOf(run), 0);
+	return Object.fromEntries(
+		FORMS.slice(1).map(({ name }) => {
+			const each = blocks.map((block) => total(block, name) / total(block, FORMS[0].name));
+			return [name, { median: median(each), each }];
+		}),
+	);
 }
 
 const app = resolve(option('--app'));
@@ -281,9 +290,10 @@ else {
 	const appSha256 = sha256(readFileSync(app));
 	const record = existsSync(out)
 		? JSON.parse(readFileSync(out, 'utf8'))
-		: { appSha256, seconds, sessions: [], pairs: [] };
+		: { appSha256, seconds, blocks: [] };
+	if (seconds % 10 !== 0) throw new Error('the window must be a multiple of 10 seconds');
 	if (record.appSha256 !== appSha256 || record.seconds !== seconds)
-		throw new Error('the output file holds pairs of another app or of another window length');
+		throw new Error('the output file holds blocks of another app or of another window length');
 	const serial = option('--serial');
 	const driver = serial
 		? adbDriver(serial, app)
@@ -291,26 +301,24 @@ else {
 	try {
 		await driver.open();
 		console.log(`session ${driver.name}`);
-		record.sessions.push(driver.name);
-		for (let pair = 0; pair < Number(option('--pairs', '4')); pair++) {
-			const runs = {};
-			for (const blended of pair % 2 ? [true, false] : [false, true]) {
-				const name = blended ? 'blended' : 'plain';
-				const logFile = logs && resolve(logs, `${driver.name}-${pair + 1}-${name}.log`);
-				runs[name] = await runOnce(driver, blended, seconds, logFile);
+		for (let n = 0; n < Number(option('--blocks', '1')); n++) {
+			const runs = [];
+			for (const form of [...FORMS, ...FORMS.toReversed()]) {
+				const logFile =
+					logs && resolve(logs, `${driver.name}-${n}-${runs.length}-${form.name}.log`);
+				runs.push(await runOnce(driver, form, seconds, logFile));
 			}
-			record.pairs.push({ session: driver.name, ...runs });
-			record.frameTime = ratios(record.pairs, (run) => run.frameMs);
-			record.gpuTime = ratios(record.pairs, (run) => run.gpuMs.median);
+			record.blocks.push({ session: driver.name, runs });
+			record.frameTime = ratios(record.blocks, (run) => run.frameMs);
+			record.gpuTime = ratios(record.blocks, (run) => run.gpuMs.median);
 			writeJson(out, record);
 		}
 	} finally {
 		await driver.close();
 	}
-	for (const name of ['frameTime', 'gpuTime']) {
-		const { median: middle, least, most, above, pairs } = record[name];
-		console.log(
-			`${name}: blended over plain, median ${middle.toFixed(3)}, from ${least.toFixed(3)} to ${most.toFixed(3)}, above 1 in ${above} of ${pairs} pairs`,
-		);
-	}
+	for (const figure of ['frameTime', 'gpuTime'])
+		for (const [name, { median: middle, each }] of Object.entries(record[figure]))
+			console.log(
+				`${figure}, ${name} over plain: median ${middle.toFixed(3)} of ${each.map((ratio) => ratio.toFixed(3)).join(', ')}`,
+			);
 }

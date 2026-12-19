@@ -1,12 +1,17 @@
 // Rewrites the texture reads of a record's shaders so that the shader itself blends two mip levels.
-// Each read asks the sampler for whole levels alone, which a GPU that shortens its own blend still
-// reads correctly. The result is a diagnostic record: it shows what a picture would be with even
-// blending, and no run can pass by it.
+// The result is a diagnostic record: it shows what a picture would be with another blend, and no run
+// can pass by it.
 //
-//   node bench/native-h2/creek-frame/web/blended-reads.mjs --from <record> --out <folder> [--ramp <from>,<to>]
+//   node bench/native-h2/creek-frame/web/blended-reads.mjs --from <record> --out <folder>
+//       [--way <name>] [--ramp <from>,<to>] [--cutout]
 //
-// --ramp blends only over that part of the way between two levels, as a GPU that shortens its
-// blend does. It shows what the fault alone does to a picture on a GPU that does not have it.
+// --way names how a read is made. A GPU that shortens its own blend reads whole levels correctly, and
+// it blends evenly inside the part of the way that --ramp names:
+//   both    reads the two whole levels and mixes them; this is the default
+//   skip    reads one whole level where the other has at most a sixteenth of the share
+//   window  reads once, at a level that is moved into the GPU's own short ramp
+//   short   mixes two whole levels over the ramp alone, which copies the fault onto another GPU
+// --cutout rewrites only the shaders that discard pixels, such as those of leaves.
 
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,58 +37,71 @@ function callArguments(code, open) {
 	throw new Error('a call in a shader has no end');
 }
 
+/** The part of the way between two levels over which the Galaxy S24 blends, from the level probe. */
+export const RAMP = [0.4555, 0.5443];
+
+/** The lines that blend two levels, from `near`, `part` and a function that reads at a level. */
+function blendLines(way, [start, end], read) {
+	const mixed = (part) => `return mix(${read('near')}, ${read('near + 1.0')}, ${part});`;
+	if (way === 'both') return mixed('part');
+	if (way === 'short') return mixed(`saturate((part - ${start}) / ${end - start})`);
+	if (way === 'window') return `return ${read(`near + ${start} + part * ${end - start}`)};`;
+	if (way === 'skip')
+		return `if (part < 0.0625) { return ${read('near')}; }
+	if (part > 0.9375) { return ${read('near + 1.0')}; }
+	${mixed('part')}`;
+	throw new Error(`no way of blending is called ${way}`);
+}
+
 /**
  * The function that reads one texture with derivatives. It works out the level of detail as the
- * WebGPU specification describes, scales the derivatives to the whole level below and above, and
- * mixes the two reads. The scaled derivatives keep the direction of an anisotropic read.
+ * WebGPU specification describes. An anisotropic read scales the derivatives to the level that it
+ * wants, which keeps their direction. An isotropic read names the level.
  */
-const derivativeRead = (name, map, sampler, share, anisotropy) => `
+const derivativeRead = (name, map, sampler, lines, anisotropy) => `
 fn ${name}(uv: vec2<f32>, layer: i32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
 	let size = vec2<f32>(textureDimensions(${map}));
 	let across = length(dx * size);
 	let down = length(dy * size);
 	let longest = max(across, down);
 	let texels = max(max(min(across, down), longest / ${anisotropy.toFixed(1)}), 1e-6);
-	let level = log2(texels);
 	let last = f32(textureNumLevels(${map}) - 1u);
-	let held = clamp(level, 0.0, last);
+	let held = clamp(log2(texels), 0.0, last);
 	let near = min(floor(held), max(last - 1.0, 0.0));
-	let to_near = exp2(near) / texels;
-	let first = textureSampleGrad(${map}, ${sampler}, uv, layer, dx * to_near, dy * to_near);
-	let second = textureSampleGrad(${map}, ${sampler}, uv, layer, dx * to_near * 2.0, dy * to_near * 2.0);
-	return mix(first, second, ${share('held - near')});
+	let part = held - near;
+	${lines((level) =>
+		anisotropy === 1
+			? `textureSampleLevel(${map}, ${sampler}, uv, layer, ${level})`
+			: `textureSampleGrad(${map}, ${sampler}, uv, layer, dx * (exp2(${level}) / texels), dy * (exp2(${level}) / texels))`,
+	)}
 }
 `;
 
 /** The function that reads one cube map at a level that the shader names. */
-const levelRead = (name, map, sampler, share) => `
+const levelRead = (name, map, sampler, lines) => `
 fn ${name}(at: vec3<f32>, level: f32) -> vec4<f32> {
 	let last = f32(textureNumLevels(${map}) - 1u);
 	let held = clamp(level, 0.0, last);
-	let near = floor(held);
-	let first = textureSampleLevel(${map}, ${sampler}, at, near);
-	let second = textureSampleLevel(${map}, ${sampler}, at, min(near + 1.0, last));
-	return mix(first, second, ${share('held - near')});
+	let near = min(floor(held), max(last - 1.0, 0.0));
+	let part = held - near;
+	${lines((each) => `textureSampleLevel(${map}, ${sampler}, at, ${each})`)}
 }
 `;
 
-/** The share of the farther level at a place between two levels: the place itself, or a ramp. */
-const shareOf = (ramp) => (place) =>
-	ramp ? `saturate((${place} - ${ramp[0]}) / ${ramp[1] - ramp[0]})` : place;
-
 /**
  * A shader whose reads of mipmapped 2D arrays and cubes blend in the shader. `anisotropyOf` gives
- * the anisotropy of the sampler that a shader variable is bound to. `ramp` is the part of the way
- * between two levels over which the blend changes, and the whole way when it is left out.
+ * the anisotropy of the sampler that a shader variable is bound to.
  */
-export function blendedReads(code, anisotropyOf = () => 1, ramp) {
+export function blendedReads(code, anisotropyOf, { way, ramp, cutout }) {
+	if (cutout && !/\bdiscard\b/.test(code)) return { code, reads: 0 };
 	const types = new Map(
 		[...code.matchAll(/var (\w+): (texture_\w+)<f32>/g)].map(([, name, type]) => [name, type]),
 	);
+	const lines = (read) => blendLines(way, ramp, read);
 	const added = new Map();
 	const add = (make, map, sampler, ...rest) => {
 		const name = `blended_${map}_${sampler}`;
-		added.set(name, make(name, map, sampler, shareOf(ramp), ...rest));
+		added.set(name, make(name, map, sampler, lines, ...rest));
 		return name;
 	};
 	let out = '';
@@ -107,14 +125,14 @@ export function blendedReads(code, anisotropyOf = () => 1, ramp) {
 }
 
 /** The functions that a page needs to rewrite its own shaders, by name. */
-export const REWRITE = { callArguments, derivativeRead, levelRead, shareOf, blendedReads };
+export const REWRITE = { callArguments, blendLines, derivativeRead, levelRead, blendedReads };
 
 /**
  * The operations of a record whose reads blend in the shader. A shader can serve draws whose
  * samplers differ in anisotropy. It then gets one copy for each set of values, with its own
  * pipeline, which the draws of that set use.
  */
-function blendRecord(ops, ramp) {
+function blendRecord(ops, form) {
 	const byId = new Map(ops.filter((op) => typeof op[1] === 'number').map((op) => [op[1], op]));
 	let last = Math.max(...byId.keys());
 	const samplers = new Map();
@@ -135,7 +153,7 @@ function blendRecord(ops, ramp) {
 		const key = `${module} ${JSON.stringify(values)}`;
 		if (!copies.has(key)) {
 			const descriptor = byId.get(module)[2];
-			const changed = blendedReads(descriptor.code, (variable) => values[variable] ?? 1, ramp);
+			const changed = blendedReads(descriptor.code, (variable) => values[variable] ?? 1, form);
 			let copy = module;
 			if (changed.reads > 0) {
 				copy = ++last;
@@ -204,10 +222,14 @@ if (import.meta.main) {
 	const from = option('--from');
 	const out = resolve(option('--out'));
 	const lines = readFileSync(resolve(from, 'trace.jsonl'), 'utf8').split('\n').filter(Boolean);
-	const ramp = option('--ramp')?.split(',').map(Number);
+	const form = {
+		way: option('--way', 'both'),
+		ramp: option('--ramp')?.split(',').map(Number) ?? RAMP,
+		cutout: process.argv.includes('--cutout'),
+	};
 	const { ops, shaders, reads } = blendRecord(
 		lines.map((line) => JSON.parse(line)),
-		ramp,
+		form,
 	);
 	const trace = `${ops.map((op) => JSON.stringify(op)).join('\n')}\n`;
 	const meta = JSON.parse(readFileSync(resolve(from, 'meta.json'), 'utf8'));
