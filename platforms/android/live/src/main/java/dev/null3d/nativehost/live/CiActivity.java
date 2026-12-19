@@ -399,7 +399,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             created =
                     new NativeHost(
                             getApplicationContext().getAssets(),
-                            CapturePixelRatio.hostOverride(captureMode));
+                            CapturePixelRatio.hostOverride(true));
             int width;
             int height;
             synchronized (hostLock) {
