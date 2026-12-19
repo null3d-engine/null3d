@@ -39,8 +39,8 @@
 //   --dry-run           check the account, plan and device list, and start no session
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchBrowsers, HUB_URL } from '../../runner/lib/api.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
@@ -55,8 +55,11 @@ import {
 	makePhonePage,
 	QUERY,
 	ratioStatistics,
+	setAside,
+	settleStopped,
 	sourceBuild,
 	WIDTH,
+	writeRecord,
 } from './phone-web.mjs';
 
 const AUTOMATE_API = 'https://api.browserstack.com/automate';
@@ -302,6 +305,7 @@ if (resume && existsSync(out)) {
 	record.sessions ??= [];
 	record.sessionDetails ??= [];
 	record.failedAttempts ??= [];
+	settleStopped(record);
 	log(`resume: ${record.pairs.length} of ${pairs} pairs already complete`);
 }
 let session = null;
@@ -352,8 +356,7 @@ function persist() {
 			delete done[key];
 	}
 	if (currentRun && record.status !== 'complete') done.partialRun = currentRun;
-	mkdirSync(dirname(out), { recursive: true });
-	writeFileSync(out, `${JSON.stringify(done, null, '\t')}\n`);
+	writeRecord(out, done);
 }
 
 /** Ends the current Automate session, quietly ignoring one that has already gone. */
@@ -371,12 +374,17 @@ async function closeSession() {
 }
 
 /** Starts a fresh Automate session, ending the previous one first. */
-async function openSession() {
+async function openSession({ pair, run, slot, attempt }) {
 	await closeSession();
 	session = await client.newSession(capabilities);
 	record.sessions.push(session);
 	record.sessionDetails.push({
 		id: session,
+		kind: 'web',
+		pair,
+		run,
+		slot,
+		attempt,
 		startedAt: new Date().toISOString(),
 		commit: build.commit,
 		coreSha256: build.coreSha256,
@@ -384,6 +392,7 @@ async function openSession() {
 		acceptedRuns: 0,
 	});
 	sessionRuns = 0;
+	persist();
 	log(`session: ${session}`);
 }
 
@@ -397,7 +406,8 @@ try {
 				currentRun = { pair, run, slot, attempt };
 				let attemptLog = null;
 				try {
-					if (!session || sessionRuns >= sessionRunsLimit) await openSession();
+					if (!session || sessionRuns >= sessionRunsLimit)
+						await openSession({ pair, run, slot, attempt });
 					const { facts, problems } = await phonePage.openPage(session, {
 						run,
 						base,
@@ -465,9 +475,13 @@ try {
 						serverLog: logCheck,
 					};
 					record.failedAttempts = [...(record.failedAttempts ?? []), failed];
+					const detail = record.sessionDetails.find((item) => item.id === session);
+					if (detail) detail.error = message;
+					const ends = error.fatal || logFatal || attempt >= MAX_ATTEMPTS;
+					if (ends) setAside(record, pair, { first: runs[0] }, message);
 					persist();
 					log(`run ${run} attempt ${attempt} failed: ${message}`);
-					if (error.fatal || logFatal || attempt >= MAX_ATTEMPTS)
+					if (ends)
 						throw new Error(
 							`run ${run} failed after ${attempt} attempt(s) of ${MAX_ATTEMPTS}: ${message}${logFatal ? `; server log: ${logCheck.events[0] ?? 'truncated'}` : ''}`,
 						);
@@ -476,9 +490,12 @@ try {
 				}
 			}
 			runs.push(entry);
+			record.openPair = { pair, results: { first: runs[0] } };
+			persist();
 		}
 		const ratio = runs[0].frameTimeMs / runs[1].frameTimeMs;
 		record.pairs.push({ pair, order: 'first-second', ratio, runs });
+		delete record.openPair;
 		currentRun = null;
 		persist();
 		log(
