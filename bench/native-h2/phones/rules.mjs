@@ -373,8 +373,8 @@ function judgeScene({ log, holds = [], ...given }, phone) {
 /** What a service says when an app does not install or start while the session opens. */
 const APP_FAULT =
 	/INSTALL_|\binstall|never started|cannot start the|app (?:launch|crash)|has crashed|could not be launched/i;
-/** The app that the service itself puts on the phone, whose faults are not ours. */
-const SERVICE_APP = /io\.appium\./i;
+/** A failed install of the app that the service itself puts on the phone, which is no fault of ours. */
+const SERVICE_APP = /install[^.\n]{0,40}io\.appium\./i;
 /** What a service says when it has no free phone of the kind. */
 const NO_PHONE =
 	/currently unavailable|device (?:is )?(?:busy|offline|not (?:available|found))|QUEUE_TIMEOUT|could not find (?:a |any )?device/i;
