@@ -85,12 +85,13 @@ const frameStart = presents.length > 1 ? presents.at(-2) + 1 : 0;
 const pinnedTrace = `${pinned.map((op) => JSON.stringify(op)).join('\n')}\n`;
 const pinnedBlobs = Buffer.concat(parts);
 let picture;
-const { agreed, seen } = await agree(async () => {
+const drawInChrome = async () => {
 	const drawn = await replayInChrome({ trace: pinnedTrace, blobs: pinnedBlobs, places });
 	if (drawn.errors.length) throw new Error(drawn.errors.join('\n'));
 	picture = drawn.picture;
 	return picture.bytes;
-});
+};
+const [{ agreed, seen }] = await agree([drawInChrome]);
 if (!agreed) throw new Error(`${seen.length} different pictures, and too few replays agree on one`);
 picture = { ...picture, bytes: agreed };
 mkdirSync(out, { recursive: true });
