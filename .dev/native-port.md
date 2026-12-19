@@ -451,9 +451,10 @@ limit. The 16 KB emulator records are
 
 On a Galaxy S20 (`SM-G981B`, Android 10, Mali-G77), `CiActivity` starts and draws the CI sketch on
 the WebGPU tier in 3851 ms. Its picture passes against the Pixel 9's under limits written before the
-run (section 8): no pixel past the color threshold, largest difference 7 levels. The look by someone
-who did not build the change is open, so A1's Galaxy S20 part is not yet passed. The test and the
-figures are in `bench/native-h2/notes/h2-creek-frame.md`. `web/ci-live-app.mjs` in
+run (section 8): no pixel past the color threshold, largest difference 7 levels. An agent that did
+not build the change looked at both pictures and recorded the same scene, drawn right. On the CI
+job's SwiftShader emulator the first frame took 9982 ms, inside the 60 s limit. So A1's Galaxy S20
+part is passed. The test and the figures are in `bench/native-h2/notes/h2-creek-frame.md`. `web/ci-live-app.mjs` in
 `bench/native-h2/creek-frame/` runs the sketch on a cloud phone: the cloud opens only launcher
 activities, so the tool starts `CiActivity` itself.
 
