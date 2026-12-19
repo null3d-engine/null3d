@@ -5,8 +5,10 @@
 /** The classes and calls of a page that the function reads. */
 export interface GivenBytesScope {
 	Blob: new (
-		parts: (ArrayBuffer | Uint8Array<ArrayBuffer>)[],
+		parts: (ArrayBuffer | Uint8Array<ArrayBuffer> | GivenBytes)[],
 	) => { arrayBuffer(): Promise<ArrayBuffer>; slice(start: number, end: number): GivenBytes };
+	/** The engine's public service function, which a game calls in place of the class. */
+	createBlob(parts: ArrayBuffer[]): GivenBytes;
 	Response: new (body: ArrayBuffer | Uint8Array<ArrayBuffer>) => GivenBytes;
 	ImageData: new (
 		pixels: Uint8ClampedArray<ArrayBuffer>,
@@ -50,6 +52,8 @@ export async function readGivenBytes(
 		blob: (buffer) => new scope.Blob([buffer]),
 		'blob of a view': (buffer) => new scope.Blob([new Uint8Array(buffer, 1, 2)]),
 		'slice of a blob': (buffer) => new scope.Blob([buffer]).slice(1, 3),
+		'blob of the service': (buffer) => scope.createBlob([buffer]),
+		'blob of a service blob': (buffer) => new scope.Blob([scope.createBlob([buffer])]),
 		response: (buffer) => new scope.Response(buffer),
 		'response of a view': (buffer) => new scope.Response(new Uint8Array(buffer, 1, 2)),
 	};
@@ -88,6 +92,8 @@ export const GIVEN_BYTES_READ: Record<string, number[]> = {
 			[`blob, ${what}`, [1, 2, 3, 4]],
 			[`blob of a view, ${what}`, [2, 3]],
 			[`slice of a blob, ${what}`, [2, 3]],
+			[`blob of the service, ${what}`, [1, 2, 3, 4]],
+			[`blob of a service blob, ${what}`, [1, 2, 3, 4]],
 			[`response, ${what}`, [1, 2, 3, 4]],
 			[`response of a view, ${what}`, [2, 3]],
 			[`image bitmap, ${what}`, [10, 20, 30, 255]],

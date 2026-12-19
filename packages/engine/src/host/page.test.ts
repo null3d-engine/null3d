@@ -6,6 +6,8 @@ import {
 } from '../../../../tests/lib/given-bytes';
 import { compileWasm } from '../shared/wasm';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
+import { createBlob } from './services/blob.native.ts';
+import { createOwnedBlob } from './services/owned-blob.native.ts';
 import { adoptSceneCanvas } from './services/scene-canvas.native.ts';
 import type {
 	HostCanvasLike,
@@ -570,7 +572,8 @@ describe('native page bootstrap', () => {
 
 	it('keeps the bytes of a blob, a response and a bitmap as a browser does', async () => {
 		const { target: globals } = install();
-		const reads = await readGivenBytes(globals as unknown as GivenBytesScope);
+		const scope = { ...globals, createBlob } as unknown as GivenBytesScope;
+		const reads = await readGivenBytes(scope);
 		expect(reads).toEqual(GIVEN_BYTES_READ);
 	});
 
@@ -580,6 +583,9 @@ describe('native page bootstrap', () => {
 		const blob = await (await host.fetch('file.bin')).blob();
 		asset.fill(7);
 		expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([7, 7, 7]);
+		const owned = createOwnedBlob([asset]);
+		asset.fill(8);
+		expect([...new Uint8Array(await owned.arrayBuffer())]).toEqual([8, 8, 8]);
 	});
 
 	it('reads response bodies', async () => {

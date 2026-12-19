@@ -7,5 +7,10 @@ test('an object made from bytes keeps them when the page changes or gives away t
 	page,
 }) => {
 	await page.goto('index.html');
+	await page.evaluate(async () => {
+		const service = '/packages/engine/src/host/services/blob.ts';
+		const { createBlob } = await import(service);
+		Object.assign(globalThis, { createBlob });
+	});
 	expect(await page.evaluate(readGivenBytes, undefined)).toEqual(GIVEN_BYTES_READ);
 });

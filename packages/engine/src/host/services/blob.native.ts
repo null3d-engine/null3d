@@ -7,15 +7,12 @@ import type { HostBlobLike, HostBlobPart } from '../types.ts';
 import { HostURL } from '../url.ts';
 import { baseHrefOf } from './network.native.ts';
 
-/**
- * Makes a blob from `parts`, with `type` when given. It keeps the engine's bytes without a copy, so
- * the caller neither changes nor transfers them while the blob is in use.
- */
+/** Makes a blob from a copy of `parts`, with `type` when given. */
 export function createBlob(
 	parts: readonly HostBlobPart[] = [],
 	options: { type?: string } = {},
 ): HostBlobLike {
-	return HostBlob.owning(parts as HostBlobPart[], options);
+	return new HostBlob(parts as HostBlobPart[], options);
 }
 
 /** True when `value` is a blob. */

@@ -3,10 +3,7 @@
 
 import type { HostBlobLike, HostBlobPart } from '../types.ts';
 
-/**
- * Makes a blob from `parts`, with `type` when given. The native host keeps the bytes without a copy,
- * so the caller neither changes nor transfers them while the blob is in use.
- */
+/** Makes a blob from a copy of `parts`, with `type` when given. */
 export function createBlob(
 	parts?: readonly HostBlobPart[],
 	options?: BlobPropertyBag,
