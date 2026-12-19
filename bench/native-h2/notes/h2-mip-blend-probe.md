@@ -219,6 +219,34 @@ two kinds, whose last passes take about 0.5 ms and 12.5 ms, so a window's median
 this reason the mean is the figure. That choice was made from the control, before any form ran. The control also shows
 that the swap reaches 26 pipelines in every window, and that no draw is left out.
 
+### What the blend costs
+
+All nine sessions count, on 19 December from 21:44 to 22:12. No session was refused or run again. No draw
+was left out, and every window had 26 swapped pipelines. The largest noise is 1.3%. The control gives 0.998.
+
+| Form | Mean GPU time of a frame against plain, in each session | Result | Added time | By the rule |
+| --- | --- | ---: | ---: | --- |
+| Two reads | 1.028, 1.010, 1.042 | +2.8% | 0.6 ms | Below the noise, because the second session is |
+| Mixed | 1.036, 1.040, 1.038 | +3.8% | 0.8 ms | Slower |
+| Two reads with the skip | 1.086, 1.102, 1.093 | +9.3% | 2.0 ms | Slower |
+
+The plain frame takes about 22 ms of GPU time. In the second session of "two reads", `78e34a4a…`, the phone
+itself was slow. Its first window took 40.7 ms and the others about 29 ms, plain and rewritten alike. The
+other two sessions of that form give 2.8% and 4.2%. The rule keeps all three, so the run does not prove a
+cost for two reads. It shows that the cost is small.
+
+The shadow passes take the same time in both sets, to within 3%. So no change of the GPU's clock shows between
+the two.
+
+The skip was meant to save time, and it costs the most. Most of its time is in the pass that draws the
+opaque objects: 1.6 ms more there, against 0.5 ms for two reads. The likely reason is the branch in the shader,
+which costs this GPU more than the read that it saves. No test has shown that reason.
+
+"Two reads" is therefore the best form that was tested. It has the fewest failing tiles, with "mixed", and the
+lowest cost. All of this is at Low, with the display's limit in place, on one model of phone. The frame
+rate did not change with any form. The figures of every window are in
+`creek-frame/results/mip-blend-cost-galaxys24-pairs.json`.
+
 ### Earlier statements and runs, which give no result
 
 | Session | What ran | Why it does not count |
@@ -230,6 +258,8 @@ that the swap reaches 26 pipelines in every window, and that no draw is left out
 | `06927175…` | Without the display's limit: plain and window | No figure, for the same reason |
 | `6aa623c1…` | Without the display's limit, repaired: plain alone | GPU times came back, at 22.1 ms, but a frame still took 33.2 ms |
 | `fbe6e7cb…` | The control, on the app's JavaScript drawing path | About one frame a second. It ran into its time limit |
+
+The figures of `caef2ba4…` and `18dbede3…` are in `creek-frame/results/mip-blend-cost-galaxys24-capped-*.json`.
 
 The 3,333 ms came from the test and not from the phone. Its loop asked for the next frame with a timer of
 no delay. The app's event loop runs every due timer before it looks for finished GPU work, so it never
@@ -317,6 +347,37 @@ that level by 12. Two reads of whole levels do not.
 The form "mixed" tests this: one read at the true edges where the sampler has anisotropy 1, and two reads
 where it has more. It was stated before its run. If its failing tiles come close to the 19 of the two-read form, the
 level of an anisotropic read is the cause. If they stay near 86, it is not.
+
+### The forms side by side
+
+Four more sessions drew Creek with no validation error and equal call counts: `13d8eeb0…` (two reads by
+the present tool), `4da2fb7b…` (skip), `4250ccf3…` (one read with the skip) and `c02c2711…` (mixed).
+
+| Creek on the Galaxy S24 against the Pixel 9, old limits | Past the threshold | Mean | Pixels over 16 levels | Failing tiles |
+| --- | ---: | ---: | ---: | ---: |
+| As it is | 0.3926% | 1.017 | 6,380 | 132 |
+| Two reads | 0.0131% | 0.365 | 258 | 19 |
+| Mixed | 0.0245% | 0.512 | 450 | 19 |
+| Two reads with the skip | 0.0183% | 0.379 | 352 | 20 |
+| One read at the true edges with the skip | 0.0282% | 0.523 | 535 | 48 |
+| One read at the true edges | 0.0245% | 0.613 | 481 | 86 |
+
+"Mixed" comes to 19 tiles, so by the question above the level of an anisotropic read causes the cliff
+errors of the one-read form. No form passes the old limits, because the mist and the left waterfall fail
+with every form. Those tiles are a second fault, which is not the blend of levels.
+
+The skip leaves out the second read where it would change little. It gives one more failing tile, and the
+test of the cost above shows that it saves no time.
+
+Three sheets show the forms at full size, with the same places enlarged three times. Their columns are the
+Pixel 9, the Galaxy S24 as it is, two reads, one read at the true edges, and one read with the skip. On the
+floor, the Galaxy S24 as it is shows a sudden change of grain, and every form removes it. On Creek at full
+size, no difference shows to the eye.
+
+- `mip-blend-crops-floor.png` and `mip-blend-crops-floor-x3.png`, at 240, 368
+- `mip-blend-crops-creek.png` and `mip-blend-crops-creek-x3.png`, at 688, 48; 448, 32; and 288, 64
+- `mip-blend-crops-cliff-x3.png`, at 704, 112. Its columns are two reads, one read, the Pixel 9, and the
+  Galaxy S24 as it is
 
 ## A plain floor, stated before the phone run
 
