@@ -352,7 +352,7 @@ function ordered(tufts: readonly GrassTuft[], high: number): GrassTuft[] {
 	let from = 0;
 	for (const preset of PRESETS) {
 		const to = Math.min(tufts.length, Math.ceil(high * PRESET_SHARE[preset]));
-		bands.push(...tufts.slice(from, to).sort((a, b) => key(a) - key(b)));
+		for (const tuft of tufts.slice(from, to).sort((a, b) => key(a) - key(b))) bands.push(tuft);
 		from = to;
 	}
 	return bands;

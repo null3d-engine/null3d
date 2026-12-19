@@ -20,6 +20,7 @@ import {
 	type CameraBounds,
 	createCinematic,
 	routePosition,
+	routeShots,
 	routeStart,
 	routeTimeline,
 	type Shot,
@@ -334,8 +335,11 @@ const params = new URL(import.meta.url).searchParams;
  */
 const LATER = { group: 'detail', progressive: true } as const;
 
+/** The shots that the Auto camera plays: this scene's own, or the ones that the address gives. */
+const ROUTE = routeShots(params, SHOTS);
+
 /** The places that the camera's route visits, where the island's people walk as models. */
-const WATCH = SHOTS.map((shot) => shot.position);
+const WATCH = ROUTE.map((shot) => shot.position);
 
 export default defineSketch(
 	// The island's frames are limited by the sketch thread, not the GPU: the governor's lowest tier
@@ -391,7 +395,7 @@ export default defineSketch(
 			layers: CAMERA_LAYERS,
 		});
 		scene.setActiveCamera(camera);
-		const opening = SHOTS[0]?.target ?? [0, 25, 0];
+		const opening = ROUTE[0]?.target ?? [0, 25, 0];
 		const target: [number, number, number] = [opening[0], opening[1], opening[2]];
 
 		// The analytic sky that Low would draw matches the physical sky only in its mean light over the whole
@@ -487,7 +491,7 @@ export default defineSketch(
 		});
 
 		const film = createCinematic(ctx, camera, {
-			shots: SHOTS,
+			shots: ROUTE,
 			start: routeStart(params),
 			target,
 			groups: controls.groups,
@@ -512,7 +516,7 @@ export default defineSketch(
 		// The ground's first blocks start to build for the first view while the rest of the setup
 		// runs, and the page's loading card waits for them.
 		const first = new Float32Array(6);
-		routePosition(routeTimeline(SHOTS), routeStart(params), first);
+		routePosition(routeTimeline(ROUTE), routeStart(params), first);
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
 		const sea = createSea(ctx, camera);

@@ -49,6 +49,11 @@ export const AIR = { density: 0.0068, falloff: 0.02, grey: 0.9, curve: 'exp2' } 
  * The garden's air is thick, so the lit part is modest and reaches across the valley.
  */
 const CREEK_SHAFTS = { intensity: 4, anisotropy: 0.65, distance: 400 } as const;
+/**
+ * The lit fog for a low view among the trees. It covers only the garden, so its steps in depth are
+ * fine enough to draw each ray between the branches.
+ */
+const GARDEN_SHAFTS = { intensity: 10, anisotropy: 0.75, distance: 45 } as const;
 
 /** The Creek's stage options, the air's among them. */
 export const STAGE: StageOptions = {
@@ -81,7 +86,10 @@ export function createCreekStage(
 	room: StageMap,
 	/** How much of the fog the sky and the background take, from 0 to 1. */
 	backgroundFog = 0,
+	/** True draws the light's rays for a low view among the trees, not across the valley. */
+	gardenShafts = false,
 ): Stage {
 	ctx.post.set({ toneMapping: TONE_CURVE });
-	return createMoods(ctx, sun, sky, room, { ...STAGE, backgroundFog });
+	const volumetric = gardenShafts ? GARDEN_SHAFTS : CREEK_SHAFTS;
+	return createMoods(ctx, sun, sky, room, { ...STAGE, backgroundFog, volumetric });
 }
