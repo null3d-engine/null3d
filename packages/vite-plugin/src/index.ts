@@ -869,6 +869,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				},
 				build: {
 					assetsInlineLimit: inlineLimit(config.build?.assetsInlineLimit),
+					// A sketch reads its settings from its own address, and the files it loads later do not
+					// carry them. Code that the sketch shares with such a file must therefore stay in a file
+					// of its own: merged into the sketch's file, it would split the sketch from its address
+					// or run the sketch a second time.
+					rolldownOptions: { experimental: { chunkOptimization: false } },
 				},
 				// A prebundled copy of the engine would lose the addresses of its workers and core files,
 				// and one of the sound add-on's page half the address of the mixer it loads into the
