@@ -227,14 +227,15 @@ describe('createNativePageEngine', () => {
 		expect(reports).toEqual([[5, true, null]]);
 		GLOBALS.Null3dSketch = {
 			async createEngine() {
-				throw new Error('setup failed');
+				// JavaScriptCore leaves the message out of the stack.
+				throw Object.assign(new Error('setup failed'), { stack: 'createEngine@sketch.js:1:2' });
 			},
 		};
 		await startFunction()(6, 'other.js', '', false);
 		expect(reports).toHaveLength(2);
 		expect(reports[1]?.[0]).toBe(6);
 		expect(reports[1]?.[1]).toBe(false);
-		expect(reports[1]?.[2]).toContain('setup failed');
+		expect(reports[1]?.[2]).toBe('Error: setup failed\ncreateEngine@sketch.js:1:2');
 	});
 	test('reports an engine stop through the host hook once the native sketch is ready', async () => {
 		const reports: Array<[number, boolean, string | null]> = [];

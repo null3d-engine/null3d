@@ -4,6 +4,7 @@
 
 import type { Engine, EngineOptions } from '../page/engine';
 import { observeSketchMessages } from '../page/sketch-messages';
+import { errorText } from './error-text';
 import { NATIVE_ASSET_BASE, nativeHostHooks } from './native-hooks';
 import { log } from './services/log';
 import { NativeMessageBridge } from './services/messages.native';
@@ -63,7 +64,7 @@ function installNativeStart(): void {
 			pageEngineReady = true;
 			hooks?.reportStart?.(token, true, null);
 		} catch (caught) {
-			const message = caught instanceof Error ? (caught.stack ?? caught.message) : String(caught);
+			const message = caught instanceof Error ? errorText(caught) : String(caught);
 			hooks?.reportStart?.(token, false, message);
 		}
 	};
