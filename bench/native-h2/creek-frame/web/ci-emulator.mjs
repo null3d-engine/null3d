@@ -8,10 +8,9 @@
 //     --log bench/native-h2/creek-frame/results/emulator-host-gpu-ci-log.txt
 
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { sleep, writeJson, writeText } from '../../runner/lib/util.mjs';
 import {
 	CI_ACTIVITY,
@@ -24,9 +23,10 @@ import {
 	checkNativeHeld,
 	ciMarkersFromLog,
 	firstFailure,
+	readApk,
 	verifyCaptureFile,
 } from './ci-shared.mjs';
-import { engineBuild, option, repo } from './page.mjs';
+import { option, repo } from './page.mjs';
 
 const RESULTS = resolve(repo, 'bench/native-h2/creek-frame/results');
 const DEFAULT_APK = resolve(repo, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -56,7 +56,6 @@ const logPath = resolve(option('--log', resolve(RESULTS, `emulator-${suffix}-log
 const acceptedRunPath = resolve(
 	option('--accepted-run', resolve(RESULTS, 'emulator-host-gpu-ci-run.json')),
 );
-if (!existsSync(apk)) throw new Error(`no app file at ${apk}`);
 if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('--timeout must be positive');
 
 const adbPath = findAdb();
@@ -72,20 +71,13 @@ const adb = (argv, allowFailure = false) => {
 	}
 };
 const shell = (command, allowFailure = false) => adb(['shell', command], allowFailure);
-const bytesOf = (path) => readFileSync(path);
-const sha = (buffer) => createHash('sha256').update(buffer).digest('hex');
 const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 
-const apkBytes = bytesOf(apk);
-const apkRecord = {
-	path: relative(repo, apk),
-	fileName: basename(apk),
-	sizeBytes: apkBytes.length,
-	sha256: sha(apkBytes),
+const { record: apkRecord } = readApk(apk);
+const tool = {
+	commit: git('rev-parse', 'HEAD'),
+	dirty: git('status', '--porcelain', '--untracked-files=no').length > 0,
 };
-const build = engineBuild();
-const commit = git('rev-parse', 'HEAD');
-const dirty = git('status', '--porcelain', '--untracked-files=no').length > 0;
 const apiLevel = Number(shell('getprop ro.build.version.sdk').trim());
 const pageSize = Number(shell('getconf PAGESIZE').trim());
 const model = shell('getprop ro.product.model').trim();
@@ -101,7 +93,7 @@ if (invalidCall) {
 		throw new Error(`--invalid-call needs the accepted picture run at ${acceptedRunPath}`);
 	if (acceptedRun.apk?.sha256 && acceptedRun.apk.sha256 !== apkRecord.sha256)
 		throw new Error('the invalid-call APK is not the accepted picture APK');
-	if (acceptedRun.coreSha256 && acceptedRun.coreSha256 !== build.coreSha256)
+	if (acceptedRun.coreSha256 && acceptedRun.coreSha256 !== apkRecord.coreSha256)
 		throw new Error('the accepted picture run used a different engine core');
 }
 
@@ -109,7 +101,7 @@ console.log(
 	`device: ${adb(['get-state']).trim()} (${model}, ${deviceName}, Android API ${apiLevel}, ${pageSize} byte pages)`,
 );
 console.log(`apk: ${apkRecord.path} (${apkRecord.sizeBytes} bytes, sha256 ${apkRecord.sha256})`);
-console.log(`engine: commit ${build.commit}, core sha256 ${build.coreSha256}`);
+console.log(`app source: commit ${apkRecord.commit}, core sha256 ${apkRecord.coreSha256}`);
 console.log(
 	`intent arguments: --ez capture true${invalidCall ? ' --ez invalid_call true' : ''}${omit ? ` --es omit ${omit}` : ''}`,
 );
@@ -186,24 +178,26 @@ if (!pulledPath) {
 const picture = verifyCaptureFile(outPath, capture);
 if (logPath) writeText(logPath, logs);
 
+const deviceRecord = {
+	serial: serial ?? null,
+	model,
+	device: deviceName,
+	apiLevel,
+	pageSize,
+	density,
+	reported: markers.device,
+	gpu: markers.gpu,
+};
+
 if (!invalidCall) {
 	const record = {
 		generatedAt: new Date().toISOString(),
 		kind: 'ci-emulator-capture',
-		commit,
-		dirty,
-		coreSha256: build.coreSha256,
+		commit: apkRecord.commit,
+		coreSha256: apkRecord.coreSha256,
+		tool,
 		apk: apkRecord,
-		device: {
-			serial: serial ?? null,
-			model,
-			device: deviceName,
-			apiLevel,
-			pageSize,
-			density,
-			avd: process.env.NULL3D_AVD ?? null,
-			emulatorArgs: process.env.NULL3D_EMULATOR_ARGS ?? null,
-		},
+		device: deviceRecord,
 		intentArguments: extras,
 		method:
 			'PixelCopy SurfaceView latest queued 320x180 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer',
@@ -270,11 +264,11 @@ if (!invalidCall) {
 	const record = {
 		generatedAt: new Date().toISOString(),
 		kind: 'ci-emulator-invalid-call',
-		commit,
-		dirty,
-		coreSha256: build.coreSha256,
+		commit: apkRecord.commit,
+		coreSha256: apkRecord.coreSha256,
+		tool,
 		apk: apkRecord,
-		device: { serial: serial ?? null, model, device: deviceName, apiLevel, pageSize, density },
+		device: deviceRecord,
 		intentArguments: extras,
 		command: `node bench/native-h2/creek-frame/web/ci-emulator.mjs ${process.argv.slice(2).join(' ')}`,
 		pullCommand: `adb pull ${pulledPath} ${relative(repo, outPath)}`,

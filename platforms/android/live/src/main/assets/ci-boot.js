@@ -1,8 +1,8 @@
 // Starts the small CI sketch on the host page canvas, waits for the first frame and publishes the
 // result for CiActivity. In capture mode it holds the frame at the requested time, checks the held
-// frame's size, tier, draw path, pixel ratio and presentation, publishes the hold facts, and sets
-// up the optional invalid GPU call control. Console errors go through the native log service,
-// which maps their stack locations through the build's source maps.
+// frame's size, tier, draw path, pixel ratio and presentation, publishes the GPU's name and the hold
+// facts, and sets up the optional invalid GPU call control. Console errors go through the native log
+// service, which maps their stack locations through the build's source maps.
 (async () => {
 	const format = (value) => {
 		if (value && typeof value === 'object' && typeof value.stack === 'string')
@@ -190,6 +190,12 @@
 						JSON.stringify({ before: beforePresent, present, delta: presentDelta }),
 				);
 			}
+			const adapter = await navigator.gpu.requestAdapter();
+			if (!adapter) throw new Error('no WebGPU adapter names the GPU of the held picture');
+			const { vendor, architecture, device, description } = adapter.info;
+			console.info(
+				'NULL3D_CI_GPU ' + JSON.stringify({ vendor, architecture, device, description }),
+			);
 			console.info(
 				'NULL3D_CI_HOLD ' +
 					JSON.stringify({
