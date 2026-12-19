@@ -133,6 +133,22 @@ WGSL's `%` on floats keeps the sign of the left value, as in C: `-1.5 % 1.0` is 
 
 On integers, give `%` values of zero or more, or use `u32`. GLSL ES 3.00 leaves the result undefined when a value is negative, so WebGL2 can give another result than WebGPU.
 
+### The order of limits
+
+Keep the low limit of `clamp` at or below the high one. WGSL leaves a float `clamp` with crossed limits open: a GPU may give the high limit, or the middle of the three values. Apple and Pixel 9 GPUs give the high limit. The Samsung Galaxy S24 gives the middle value.
+
+Such a shader can look right on your machine and wrong on a phone. Limits that you compute can cross at some pixels only. Where they can, write the order that you want:
+
+```wgsl
+// Near the camera the shortest step is longer than the longest one, and GPUs differ.
+let stride = clamp(wanted, shortest, longest);
+
+// The longest step wins on every GPU.
+let stride = min(max(wanted, shortest), longest);
+```
+
+Give `smoothstep` a low edge below its high edge. Equal edges divide by zero, so keep a small gap where a setting can be 0, such as `smoothstep(0.0, max(softness, 1e-4), gap)`. Write a falling ramp as `1.0 - smoothstep(low, high, x)`. WGSL allows the edges in falling order, but GLSL leaves the result open, so WebGL2 can give another one.
+
 ## Related pages
 
 - [GPU tiers and backends](../concepts/backends.md): the three paths and the capability flags.

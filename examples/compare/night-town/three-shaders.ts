@@ -414,8 +414,8 @@ function streetNodes(
 	let paint = mix(texel.rgb, vec3(0.62, 0.42, 0.05).mul(worn), select(lineZ.or(lineX), one, zero));
 	paint = mix(paint, vec3(0.7, 0.7, 0.68).mul(worn), select(crossZ.or(crossX), one, zero));
 	const curb = max(
-		smoothstep(16.4, 15, a.x).mul(select(onZ, one, zero)),
-		smoothstep(16.4, 15, a.y).mul(select(onX, one, zero)),
+		one.sub(smoothstep(15, 16.4, a.x)).mul(select(onZ, one, zero)),
+		one.sub(smoothstep(15, 16.4, a.y)).mul(select(onX, one, zero)),
 	);
 	const depth = water.r.add(curb.mul(0.25)).add(texel.a.mul(0.15));
 	const edge = 1 - settings.puddleShare;

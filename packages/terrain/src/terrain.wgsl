@@ -84,7 +84,7 @@ fn surface(input: SurfaceInput) -> Surface {
         let sideX = textureSampleGrad(layerTwo, layerTwoSampler, input.worldPosition.zy / t, sideGrads[0].zy / t, sideGrads[1].zy / t);
         let sideZ = textureSampleGrad(layerTwo, layerTwoSampler, input.worldPosition.xy / t, sideGrads[0].xy / t, sideGrads[1].xy / t);
         let facing = abs(input.normal);
-        let steep = smoothstep(0.75, 0.45, facing.y);
+        let steep = 1.0 - smoothstep(0.45, 0.75, facing.y);
         let sideways = mix(sideX, sideZ, smoothstep(0.35, 0.65, facing.z / max(facing.x + facing.z, 0.0001)));
         c2 = mix(c2, sideways, steep);
     }
