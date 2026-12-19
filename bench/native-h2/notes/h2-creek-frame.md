@@ -872,6 +872,21 @@ The phone slows down as it warms, inside a window and not only between windows. 
 frames a second to 10 after 17 seconds. The older S25 record, at `da3dd650f`, had the governor on and
 sets no pair count.
 
+### Frame pacing on the Galaxy S25, stated before its first native pair
+
+Chrome on the Galaxy S25 shows a new frame at most once every 33.3 ms. All 14 baseline runs report a
+refresh rate of 30 Hz, and the shortest step between two frames is 33.2 ms. Each Chrome frame
+therefore lasts 33.3 ms or a multiple of it. The native app can be given 60 or 120 Hz on the same
+phone, so its steps can be finer. On the Pixel 9 both sides run at 60 Hz.
+
+The coarser steps can only make Chrome's frames longer, so they can favour the native side. The
+verdict rule does not change, because it compares what a player gets on that phone. The record
+keeps the refresh rate and the spread of frame steps for both sides of every pair, and the result
+will report them beside the median. If the S25 passes and the native side ran at a higher rate, the
+result will say that the pacing may have helped. It will not claim that the engine's own work is
+faster. The GPU times cannot settle that point. On the native side a frame's span also covers the
+wait behind the frame before it, so the two spans do not measure the same thing.
+
 ### The pair count, settled before the first native pair
 
 The formula takes `s` as the sample standard deviation of the pair ratios, as a plain number and not
@@ -915,6 +930,25 @@ Chrome's range on the same phone.
 One trial pair then ran the whole program on the Pixel 9, declared as uncounted before it started.
 Native took 77.30 ms a frame and Chrome 69.20 ms, a ratio of 1.117. It went to a scratch file, and
 the counted record starts empty after it. The harness did not change between the two.
+
+### The Pixel 9 native series is paused at 8 of 59 pairs
+
+The counted Pixel 9 series started at 18:39 on 19 December 2026 and paused at 19:45, after pair 8.
+The team lead paused it for scheduling. Other work waited for the same phone slot, the 51 pairs left
+take about five hours, and the search for the cause of the native frame time needs the slot first.
+The pause is no verdict and no early stop. No pair was on a phone when the loop stopped. The record,
+the 59 pairs, the limit of 1.05, the statistic and the app stay as they are, and the figures so far
+decide nothing.
+
+If the search finds no fix, the series goes on from pair 9 with the same app. If a fix changes the
+app, the eight pairs stay in the repository as a partial record. A new test is then stated before
+its first pair, and it starts at pair 1 with the same `N`, limit and statistic.
+
+Two attempts in the eight pairs were refused and run again, and both are in the record. In pair 4
+the app lost the screen partway through the window. In pair 5 the app failed at start-up, because
+Android still held its drawing window for an earlier connection. The rerun of pair 4 overwrote the
+device log of the refused attempt, so only its figures remain. From pair 9, each chunk writes its
+logs to a folder of its own.
 
 ## A1 Pixel 9 live engine picture test, stated before the run
 
