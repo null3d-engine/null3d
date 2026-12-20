@@ -29,7 +29,7 @@ A game can play with no network after its first visit. Its own service worker ca
 | Every shader feature in [Shaders that load on first use](first-use-shaders.md), such as `skinning`, `bloom` or `color_copy` | The feature's shaders, and the code of sprites and lines | The call that the same page names for it |
 | `gltf` | The glTF loader, its worker, and the meshopt and Draco decoders | `assets.loadGltf` |
 | `ktx2` | The KTX2 loader and the Basis Universal transcoder | `assets.loadTexture` or `assets.loadGltf` with a KTX2 texture |
-| `environment` | The readers of environment maps, the built-in environments and the code that prefilters them | `assets.loadEnvironment` or `assets.builtinEnvironment` |
+| `environment` | The readers of environment maps, the built-in environments and the code that prefilters them | `assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment` |
 | `lut` | The readers and makers of color grading tables | `assets.loadLut` or `assets.lutFromData` |
 
 Read `features` in your build's own `null3d-files.json` to see every name that it holds.

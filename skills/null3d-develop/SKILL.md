@@ -225,7 +225,7 @@ Effects:
 | Fog or sky | `scene.setFog` with the fog's color in `scene.setBackground`; `scene.setBackground({ sky })`; a physical sky that also hazes distant objects: `scene.setBackground({ atmosphere })` | `api/environment` |
 | An aurora, a second layer of clouds, or a backdrop of space over the sky | `scene.setSkyLayer(description, { wgsl })` with a feature description at the `'background'` point and WGSL that declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`; it draws over the core sky on every path, reaches its map, and lights the scene | `api/environment` |
 | Light shafts, rays through trees, glowing cones under lamps and headlights | `scene.setFog({ color, density, heightFalloff, volumetric: { intensity, anisotropy, distance } })`; quality setting `fogSlices`, 0 on Low, where the fog keeps its `sunGlow` | `api/environment`, `concepts/environment` |
-| Light from the sky, or a time of day | `scene.setEnvironment(await assets.skyEnvironment())`; `timeOfDay(hours)` values for the sky, the sun, the fog and the exposure | `concepts/environment` |
+| Light from the sky, pixels you compute, or a time of day | `scene.setEnvironment(await assets.skyEnvironment())`; `assets.environmentFromData(image)`; `timeOfDay(hours)` values for the sky, the sun, the fog and the exposure | `concepts/environment` |
 | Reflections of a room or a street on floors and metal | `scene.createReflectionProbe({ box: { min, max }, position })`, one per room; `refresh: 'always'` for moving things | `api/environment` |
 
 ## 7. Custom shaders in brief

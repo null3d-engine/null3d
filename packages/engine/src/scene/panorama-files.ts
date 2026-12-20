@@ -1,5 +1,6 @@
 // Panoramas of the light around a point, in Radiance (.hdr) and OpenEXR (.exr) files, which
-// `assets.loadEnvironment` prefilters on the GPU at load. The panorama worker
+// `assets.loadEnvironment` prefilters on the GPU at load, and in pixels that a sketch computes,
+// which `assets.environmentFromData` does the same with. The panorama worker
 // (workers/panorama-worker.ts) runs these readers off the sketch's frames.
 //
 // Each reader hands its rows, as 32-bit floats of red, green and blue, to a builder. The builder
@@ -14,9 +15,10 @@
 // `EXRLoader` (MIT), which follows TinyEXR and OpenEXR (BSD-3-Clause). THIRD-PARTY-NOTICES.txt
 // holds their notices.
 //
-// The module imports only the file limits and the files' identifiers, so the worker's bundle holds
-// its own copy of them.
+// The module imports only types, the file limits and the files' identifiers, so the worker's bundle
+// holds its own copy of them.
 
+import type { EnvironmentData } from './environment';
 import { isPanoramaFile } from './environment-file';
 import { FILE_LIMITS } from './file-limits';
 
@@ -54,11 +56,52 @@ export async function readPanorama(bytes: ArrayBuffer, maxSide: number): Promise
 	return file[0] === 0x23 ? readRadiance(file, maxSide) : readOpenExr(file, maxSide);
 }
 
-/** Throws unless the image's sides are from 1 to the largest image side that the engine reads. */
-function checkSize(width: number, height: number): void {
+/**
+ * Builds a panorama at most `maxSide` texels on each side from an image's pixels, as the readers
+ * build one from a file that holds them, or throws an Error that says what is wrong with them.
+ */
+export function panoramaFromPixels(
+	{ width, height, data }: EnvironmentData,
+	maxSide: number,
+): PanoramaFile {
+	if (!(Number.isInteger(width) && Number.isInteger(height) && sizeFits(width, height)))
+		throw new Error(
+			`an image of ${width} x ${height} pixels; give whole numbers from 1 to ${FILE_LIMITS.imageSide} for its width and height`,
+		);
+	const pixels = width * height;
+	const stride = data.length / pixels;
+	if (stride !== 3 && stride !== 4)
+		throw new Error(
+			`${data.length} numbers for an image of ${width} x ${height} pixels: give ${3 * pixels}, three per pixel, or ${4 * pixels}, four per pixel`,
+		);
+	const builder = new PanoramaBuilder(width, height, maxSide);
+	const red = new Float32Array(width);
+	const green = new Float32Array(width);
+	const blue = new Float32Array(width);
+	let at = 0;
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++, at += stride) {
+			red[x] = data[at] as number;
+			green[x] = data[at + 1] as number;
+			blue[x] = data[at + 2] as number;
+		}
+		builder.row(y, red, green, blue);
+	}
+	return builder.finish();
+}
+
+/** True when both sides are from 1 to the largest image side that the engine reads. */
+function sizeFits(width: number, height: number): boolean {
 	const most = FILE_LIMITS.imageSide;
-	if (!(width >= 1 && height >= 1 && width <= most && height <= most))
-		throw new Error(`it is ${width} x ${height} texels; give an image from 1 to ${most} a side`);
+	return width >= 1 && height >= 1 && width <= most && height <= most;
+}
+
+/** Throws unless a file's image has a size that the engine reads. */
+function checkSize(width: number, height: number): void {
+	if (!sizeFits(width, height))
+		throw new Error(
+			`it is ${width} x ${height} texels; give an image from 1 to ${FILE_LIMITS.imageSide} a side`,
+		);
 }
 
 // --- The builder --------------------------------------------------------------------------------

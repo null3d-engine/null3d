@@ -170,6 +170,7 @@ export type { Effect, EffectOptions } from './scene/effects';
 export type {
 	BuiltinEnvironmentName,
 	Environment,
+	EnvironmentData,
 	EnvironmentFormat,
 	EnvironmentOptions,
 } from './scene/environment';

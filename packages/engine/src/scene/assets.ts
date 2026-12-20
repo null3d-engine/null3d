@@ -2,9 +2,10 @@
 // by the KTX2 transcoder (ktx2.ts), by the color grading table makers (lut-files.ts), by the
 // environment map reader (environment-file.ts) or by the HDR file readers (panorama.ts), outside
 // the sketch's frames, and the bytes of the downloads for loading screens. Built-in environments need
-// no file: the GPU makes them (builtin-environments.ts), as it filters HDR files. Relative addresses resolve against the page's address, in every thread
-// mode. The downloads themselves, with the files that `preload` and the sketch's download list
-// fetched ahead of their loads, are downloads.ts's.
+// no file: the GPU makes them (builtin-environments.ts), as it filters HDR files and light that the
+// sketch computes. Relative addresses resolve against the page's address, in every thread mode.
+// The downloads themselves, with the files that `preload` and the sketch's download list fetched
+// ahead of their loads, are downloads.ts's.
 
 import { type CheckMode, checkModeFault, checkRuns, DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
@@ -16,12 +17,13 @@ import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
 import { Downloads } from './downloads';
-import { type BuiltinEnvironmentName, Environment } from './environment';
+import { type BuiltinEnvironmentName, Environment, type EnvironmentData } from './environment';
 import { FILE_LIMITS, imageSize, imageTooLarge } from './file-limits';
 import { GltfExtensions } from './gltf-extensions';
 import type { LightProbeGridData, LightProbeGridOptions } from './light-probes';
 import { Lut, type LutData } from './lut';
 import type { CoreMemory } from './memory';
+import type { PanoramaFile } from './panorama-files';
 import type { Prefab } from './prefab';
 import type { ResidencyGroups, TextureLoad } from './residency';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
@@ -698,19 +700,42 @@ export class Assets {
 		const call = 'assets.loadEnvironment';
 		const address = this.resolve(url);
 		const load = this.groups.begin(options.group, call, options.priority, address.href);
-		if (HDR_FILE.test(address.pathname)) this.prepareHdr();
-		load.expect(address.href);
-		try {
+		if (HDR_FILE.test(address.pathname)) this.preparePanorama();
+		return countedEnvironment(load, address.href, async () => {
 			await load.waitForTurn();
-			const environment = await this.environment(address, call, load.group !== 0);
-			load.decodedTexture(environment.texture, address.href);
-			return environment;
-		} catch (error) {
-			load.failedTexture(address.href);
-			throw error;
-		} finally {
-			load.end();
-		}
+			return this.environment(address, call, load.group !== 0);
+		});
+	}
+
+	/**
+	 * Makes an `Environment` from light that your code computes, such as a sky of your own, for
+	 * `scene.setEnvironment`. It takes an equirectangular image of linear light, laid out as an HDR
+	 * file holds one, and a file and its pixels make the same environment. A worker reads the
+	 * pixels, off the sketch's frames, and the GPU filters them as it filters an HDR file for
+	 * `loadEnvironment`: the map has faces of 256 texels, light brighter than a 16-bit float keeps
+	 * its share of the rough reflections and the diffuse light, and the next frame makes the whole
+	 * map before it draws. Call it while the scene loads, since a call during play makes one long
+	 * frame. It counts as a load of the group `'first-view'`, so the page's loading signals wait for
+	 * it.
+	 *
+	 * The call copies the numbers once, and the copy moves to the worker. Your array stays yours:
+	 * leave its numbers as they are until the promise resolves, then use it again. Each call makes a
+	 * new environment, so destroy the one that it replaces. The first call loads the code that
+	 * `loadEnvironment` loads for an HDR file. Throws E1208 when a side is not a whole number from 1
+	 * to 16,384, and when `data` is not a `Float32Array` of three or four numbers per pixel. Throws
+	 * E1406 when the code does not load, and E1420 when the engine stops first.
+	 */
+	async environmentFromData(image: EnvironmentData): Promise<Environment> {
+		const call = 'assets.environmentFromData';
+		const load = this.groups.begin(undefined, call, undefined, call);
+		this.preparePanorama();
+		const environment = await countedEnvironment(load, call, () =>
+			this.panorama(`${call}()`, call, (loader) =>
+				loader.readPanoramaPixels(image, call, engineError),
+			),
+		);
+		if (DEV) this.downloads.noteMade(`${call}()`);
+		return environment;
 	}
 
 	/**
@@ -769,8 +794,10 @@ export class Assets {
 		]);
 		const bytes = await file.arrayBuffer();
 		if (reader.isPanoramaFile(new Uint8Array(bytes))) {
-			this.prepareHdr();
-			return this.panorama(bytes, address, call);
+			this.preparePanorama();
+			return this.panorama(`${call}() of ${address}`, call, (loader) =>
+				loader.readPanoramaFile(bytes, address, call, engineError),
+			);
 		}
 		let map: import('./environment-file').EnvironmentFile;
 		try {
@@ -787,11 +814,11 @@ export class Assets {
 	}
 
 	/**
-	 * Starts what an HDR file needs while it downloads: the generators' code and shaders on the
-	 * thread that draws, and the reader with its worker here. A failure waits for the load that
+	 * Starts what a panorama needs, while an HDR file downloads: the generators' code and shaders on
+	 * the thread that draws, and the reader with its worker here. A failure waits for the load that
 	 * needs them, which reports it.
 	 */
-	private prepareHdr(): void {
+	private preparePanorama(): void {
 		this.makers?.materials.shaders.needGenerators();
 		panoramaLoader().then(
 			(loader) => loader.startPanoramaReader(engineError),
@@ -800,21 +827,25 @@ export class Assets {
 	}
 
 	/**
-	 * Reads a Radiance or OpenEXR file in the panorama worker, and makes its cube texture on the
-	 * GPU with the environment generator.
+	 * Reads a panorama with `read`, which hands its source to the panorama worker, and makes its cube
+	 * texture on the GPU with the environment generator. `what` names the load in an error.
 	 */
-	private async panorama(bytes: ArrayBuffer, address: URL, call: string): Promise<Environment> {
+	private async panorama(
+		what: string,
+		call: string,
+		read: (loader: typeof import('./panorama')) => Promise<PanoramaFile>,
+	): Promise<Environment> {
 		let loader: typeof import('./panorama');
 		try {
 			loader = await panoramaLoader();
 		} catch (error) {
 			throw new EngineError(
 				'E1406',
-				`the HDR file reader did not download for ${call}() of ${address}: ${reasonOf(error)}.`,
+				`the panorama reader did not download for ${what}: ${reasonOf(error)}.`,
 			);
 		}
 		const { size, levels } = loader.PANORAMA_MAP;
-		const { panorama, sh } = await loader.readPanoramaFile(bytes, address, call, engineError);
+		const { panorama, sh } = await read(loader);
 		const texture = await this.textures.fromGenerator(panorama, size, levels, call);
 		return new Environment(texture, size, levels, 'rgb9e5ufloat', sh);
 	}
@@ -1359,7 +1390,7 @@ async function builtinEnvironments(call: string): Promise<typeof import('./built
 	}
 }
 
-/** The HDR file loader, once its import started. A failed import lets the next load try again. */
+/** The panorama loader, once its import started. A failed import lets the next load try again. */
 let panoramaImport: Promise<typeof import('./panorama')> | undefined;
 
 function panoramaLoader(): Promise<typeof import('./panorama')> {
@@ -1368,6 +1399,28 @@ function panoramaLoader(): Promise<typeof import('./panorama')> {
 		throw error;
 	});
 	return panoramaImport;
+}
+
+/**
+ * Makes an environment with `make` as one load, which `address` names in its group's progress, and
+ * ends the load.
+ */
+async function countedEnvironment(
+	load: TextureLoad,
+	address: string,
+	make: () => Promise<Environment>,
+): Promise<Environment> {
+	load.expect(address);
+	try {
+		const environment = await make();
+		load.decodedTexture(environment.texture, address);
+		return environment;
+	} catch (error) {
+		load.failedTexture(address);
+		throw error;
+	} finally {
+		load.end();
+	}
 }
 
 type EnvironmentReader = typeof import('./environment-file');

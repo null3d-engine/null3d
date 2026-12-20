@@ -1,7 +1,7 @@
 ---
 id: api/assets
 title: Assets
-summary: "loadGltf, registerGltfExtension, loadTexture, loadImageBitmap, loadLut, lutFromData, loadEnvironment, builtinEnvironment, skyEnvironment, loadCubemap, loadLightProbeGrid, loadLightMap, lightProbeGridFile, loadJson, loadBinary, preload, onProgress, cache."
+summary: "loadGltf, registerGltfExtension, loadTexture, loadImageBitmap, loadLut, lutFromData, loadEnvironment, environmentFromData, builtinEnvironment, skyEnvironment, loadCubemap, loadLightProbeGrid, loadLightMap, lightProbeGridFile, loadJson, loadBinary, preload, onProgress, cache."
 ---
 
 # Assets
@@ -42,6 +42,7 @@ The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/p
 | `loadLut(url)` | A color grading table from a `.cube` or a `.3dl` file, for `post.set({ lut })`. [Color grading tables](#color-grading-tables) says what it reads |
 | `lutFromData({ size, data })` | A color grading table made from numbers in code, with no file. [Tables from numbers](#tables-from-numbers) says what it takes |
 | `loadEnvironment(url)` | An `Environment` for `scene.setEnvironment`, from a file of `bunx @null3d/cli assets env` or from an HDR file: Radiance (`.hdr`) or OpenEXR (`.exr`). [Environments](#environments) says what it reads |
+| `environmentFromData({ width, height, data })` | An `Environment` made from light that your code computes, with no file. [Environments from pixels](#environments-from-pixels) says what it takes |
 | `builtinEnvironment('room')` | The built-in room, a white room with boxes and glowing panels for soft, neutral light, as an `Environment` |
 | `skyEnvironment()` | The light of the scene's sky, as an `Environment` that follows the sky background |
 | `loadCubemap(urls)` | A `Cubemap` of six images, a sky box for `scene.setBackground`. [Cube maps](#cube-maps) says what it reads |
@@ -325,6 +326,8 @@ Prefer the tool's KTX2 file for maps that ship with a game; use an HDR file for 
 
 `builtinEnvironment('room')` makes a white room with six boxes, six glowing panels and one point light. It gives soft, neutral light. `skyEnvironment()` makes the light of the sky that [`scene.setBackground({ sky })`](environment.md#environments-cube-maps-and-the-sky) draws. The GPU draws each of them and filters it, so no file downloads. Give any of them to [`scene.setEnvironment`](environment.md#the-environment).
 
+For a sky or a room of your own, [compute its pixels](#environments-from-pixels).
+
 ```ts
 import { defineSketch } from '@null3d/engine';
 
@@ -340,7 +343,7 @@ export default defineSketch(async ({ scene, assets }) => {
 ```
 
 - An `Environment` has its cube map's `size`, the width of the largest faces, its `levels`, its `format` and its GPU `bytes`.
-- The first room, sky or HDR call starts the download of the code and shaders that make the room, and each call resolves once they are ready.
+- The first room, sky, HDR or pixel call starts the download of the code and shaders that make the room, and each call resolves once they are ready.
 - A KTX2 file's cube map uploads in the frames after the load, and the scene draws without it until it is on the GPU. Load it while the scene loads.
 - The first HDR file loads its reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files while the scene loads.
 - `builtinEnvironment` resolves once the code and the shaders that make the room are ready. The GPU then makes the whole map in the next frame, before that frame draws. Ask for the room while the scene loads. During play, the call makes one long frame.
@@ -353,7 +356,7 @@ export default defineSketch(async ({ scene, assets }) => {
 <details>
 <summary>Technical details: sizes, limits and GPU times</summary>
 
-The first room, sky or HDR call downloads the code and shaders that make the room, about 12 KB after Brotli. The first HDR file's reader and its worker take about 6.5 KB after Brotli, and a worker reads the file outside the sketch's frames. The sky refreshes in stages, one a frame.
+The first room, sky, HDR or pixel call downloads the code and shaders that make the room, about 12 KB after Brotli. The first HDR file or image of pixels loads a reader and its worker, about 6.5 KB after Brotli. The worker reads each one outside the sketch's frames. The sky refreshes in stages, one a frame.
 
 The first environment file loads the file reader, under 1 KB after Brotli. An unclipped sun, or other light beyond 65,408, keeps its share of the rough levels and the diffuse light. Only the sharpest level stops at 65,408, as in the tool's files.
 
@@ -366,6 +369,46 @@ After Brotli, Venice Sunset's 2K Radiance file takes 3.8 MB and its map 1.4 MB. 
 </details>
 
 [Sky, fog and environment light](../concepts/environment.md#environment-maps) says how an environment lights the scene.
+
+### Environments from pixels
+
+`environmentFromData` makes an environment from light that your code computes, such as a sky of your own. It takes the pixels of an equirectangular image. A file and its pixels make the same environment:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  // A blue sky that pales toward the horizon, over dark ground, with a warm glow toward +X.
+  const [width, height] = [256, 128];
+  const data = new Float32Array(width * height * 3);
+  let at = 0;
+  for (let y = 0; y < height; y++) {
+    const up = Math.cos(((y + 0.5) / height) * Math.PI);
+    for (let x = 0; x < width; x++) {
+      const toward = Math.max(0, Math.cos(((x + 0.5) / width - 0.5) * 2 * Math.PI));
+      const glow = up > 0 ? 4 * toward ** 8 * (1 - up) ** 4 : 0;
+      data[at++] = (up > 0 ? 0.6 - 0.4 * up : 0.08) + glow;
+      data[at++] = (up > 0 ? 0.7 - 0.3 * up : 0.07) + glow * 0.6;
+      data[at++] = (up > 0 ? 0.9 : 0.06) + glow * 0.3;
+    }
+  }
+  const sky = await assets.environmentFromData({ width, height, data });
+  scene.setEnvironment(sky);
+  scene.setBackground(sky);
+  return {};
+});
+```
+
+- `data` is a `Float32Array` of linear light. It holds three numbers per pixel, red, green and blue, or four, whose fourth the environment skips.
+- The top row, straight up, comes first. The middle column faces +X, and the column three quarters of the way across faces +Z. An HDR file holds its image the same way.
+- A number that is negative or not finite counts as no light, as in a file. Light brighter than 65,408 keeps its share of the rough reflections and the diffuse light.
+- Each side is a whole number from 1 to 16,384. An image wider than 2,048 pixels is averaged down first, so a larger one adds no detail. The map has faces of 256 texels, as an HDR file's has.
+- The call copies the numbers once, and the copy moves to the worker. Leave the array's numbers as they are until the promise resolves. Then change it, and use it again.
+- A worker reads the pixels outside the sketch's frames. The GPU filters the whole map in the next frame, before that frame draws. Make environments while the scene loads, because a call during play makes one long frame.
+- The call takes no `group`. It counts as a load of the group `'first-view'`, so [`engine.settled`](engine.md) waits for it when the setup does not.
+- Each call makes a new environment. To replace one, give the new one to `scene.setEnvironment` and then call `destroy()` on the old one.
+- For the sky that `scene.setBackground({ sky })` draws, use `skyEnvironment()`. It follows the sun with no pixels to compute.
+- Input that makes no image throws [E1208](../errors/E1208.md), and the message names the fault. That is a side out of range, an array that is not a `Float32Array`, or a wrong count of numbers.
 
 ## Cube maps
 
@@ -595,12 +638,12 @@ Each call rejects with an engine error that says how to fix the problem:
 | --- | --- |
 | [E1411](../errors/E1411.md) | The file did not download: the server answered with an error, such as 404, or the network failed |
 | [E1412](../errors/E1412.md) | The file downloaded, but the browser could not decode the image, the file was not a KTX2 file that the engine loads, the file was not valid JSON, it held no color grading table that the engine reads, or it was not an environment map of `bunx @null3d/cli assets env`. A KTX2 file also fails before it transcodes when it passes a limit, such as a side larger than `textures.maxSize` |
-| [E1208](../errors/E1208.md) | An option value that the call does not take, such as a `decodedMemoryMiB` outside 64 to 16,384 or an `anisotropy` outside 1 to 16. A texture option that the engine does not know, or one that a KTX2 file cannot take. Also numbers that `lutFromData` cannot make a table from |
+| [E1208](../errors/E1208.md) | An option value that the call does not take, such as a `decodedMemoryMiB` outside 64 to 16,384 or an `anisotropy` outside 1 to 16. A texture option that the engine does not know, or one that a KTX2 file cannot take. Also numbers that `lutFromData` cannot make a table from, or pixels that `environmentFromData` cannot make an environment from |
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |
 | [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a version that is wrong for its kind, a count that does not match its payload, or text that stopped early. `loadLightMap` with `directionCheck: 'error'` also refuses a direction fault |
-| [E1406](../errors/E1406.md) | The files of the KTX2 transcoder, the glTF loader or its decoders, the table makers, the environment map reader or the baked light reader did not download, when the first such file, table or grid loads |
+| [E1406](../errors/E1406.md) | The files of the KTX2 transcoder, the glTF loader or its decoders, the table makers, the environment map reader, the panorama reader or the baked light reader did not download, when the first such file, table, environment or grid loads |
 | [E1213](../errors/E1213.md) | `builtinEnvironment` got a name that no built-in environment has |
 | [E1413](../errors/E1413.md) | A file from another origin, whose server did not allow the page to read it |
 

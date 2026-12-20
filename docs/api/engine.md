@@ -215,7 +215,8 @@ reduced chain's bytes. The done bytes reach the total once the group has settled
 
 `current` names the item that the stage waits for: its `address`, its `reason`, the `seconds` that it
 has waited, and `stalled`. The address is a file's address, or a label such as `<gltf> image 3` for
-an image that a model embeds. A load that names no texture yet gives its own file's address. The
+an image that a model embeds. A load that names no texture yet gives its own file's address, and an
+environment made from pixels gives the call's name, `assets.environmentFromData`. The
 reason is one of these:
 
 | Reason | The item waits for |

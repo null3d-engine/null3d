@@ -37,7 +37,7 @@ The color set before a texture shows until the texture's texels are on the GPU, 
 
 `setBackground` also takes four backgrounds that surround the scene:
 
-- An environment from [`assets.loadEnvironment` or `assets.builtinEnvironment`](assets.md#environments). It can blur.
+- An environment from [`assets.loadEnvironment`, `assets.environmentFromData` or `assets.builtinEnvironment`](assets.md#environments). It can blur.
 - A cube map of six images from [`assets.loadCubemap`](assets.md#cube-maps), a sky box.
 - The analytic sky: `{ sky: { sunPosition } }`, the Preetham daylight model with a sun disc and drifting clouds.
 - The physical sky: `{ atmosphere: { sunPosition } }`, the earth's air lit by the sun and the moon. The same air hazes distant objects ([The physical sky](#the-physical-sky)).
@@ -354,7 +354,7 @@ Until the first capture of a new layer lands, the scene keeps the core sky's own
 
 ## The environment
 
-`setEnvironment` lights the scene with an environment map from [`assets.loadEnvironment`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). Standard materials reflect it, sharply when smooth and blurred when rough, and take its diffuse light. `setEnvironment(null)` removes it. The background stays as `setBackground` set it.
+`setEnvironment` lights the scene with an environment map from [`assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). Standard materials reflect it, sharply when smooth and blurred when rough, and take its diffuse light. `setEnvironment(null)` removes it. The background stays as `setBackground` set it.
 
 ```ts
 const sunset = await assets.loadEnvironment('/env/sunset.ktx2');
@@ -368,7 +368,7 @@ scene.setEnvironment(sunset, { intensity: 0.8, rotation: [0, Math.PI / 2, 0] });
 
 Each call sets both options, and an option left out takes its default. The call allocates nothing, so a sketch can turn the environment in every frame. The engine's allocation benchmark checks it. A material's `envIntensity` scales the light on that material.
 
-The scene draws without a file's environment until its map is on the GPU. The built-in room's map and the sky's map are whole in the first frame that uses them. The sky's map follows the sky background. After a change that shows, the new light starts to blend in 20 frames later, and it is whole 20 frames after that. A smaller change waits for its next step. The scene draws without the environment again after `environment.destroy()`.
+The scene draws without a KTX2 file's environment until its map is on the GPU. Every other map is whole in the first frame that uses it: an HDR file's, one from pixels, the built-in room's and the sky's. The sky's map follows the sky background. After a change that shows, the new light starts to blend in 20 frames later, and it is whole 20 frames after that. A smaller change waits for its next step. The scene draws without the environment again after `environment.destroy()`.
 
 Development builds throw E1203, E1108 and E1213 for values that they refuse, and every build throws E1101 for an environment that was destroyed ([Errors](#errors)). [Sky, fog and environment light](../concepts/environment.md#environment-maps) says how the environment lights a surface, and what it costs.
 
