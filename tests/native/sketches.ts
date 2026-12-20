@@ -21,6 +21,23 @@ const CANVAS = { width: 1280, height: 720 };
 /** The time between two frames, in milliseconds. */
 const FRAME_MS = 1000 / 60;
 
+/** The output of each anti-aliasing mode for a device that writes the scene in `sceneColor`. */
+function outputs(sceneColor: number, effectsSceneColor: number): CoreDevice['outputs'] {
+	const mode = (antialias: number) => ({
+		sceneColor,
+		sceneColorTruncates: false,
+		antialias,
+		effectsSceneColor,
+		effectsSceneColorTruncates: false,
+		effectsAntialias: antialias,
+	});
+	return {
+		none: mode(C.ANTIALIAS_NONE),
+		fxaa: mode(C.ANTIALIAS_FXAA),
+		msaa: mode(C.ANTIALIAS_MSAA),
+	};
+}
+
 /** A device on WebGL2, which culls on the CPU. */
 const WEBGL2: CoreDevice = {
 	webgl2: true,
@@ -58,6 +75,7 @@ const WEBGL2: CoreDevice = {
 	occlusionBuffer: 0,
 	occlusionCheck: true,
 	recordsShaders: false,
+	outputs: outputs(FORMAT_RG11B10_UFLOAT, FORMAT_RG11B10_UFLOAT),
 };
 
 /** A device on WebGPU, which culls in compute passes. */
@@ -72,6 +90,7 @@ const WEBGPU: CoreDevice = {
 	depthPrepass: true,
 	shadowDepthBits: 32,
 	gpuOcclusion: true,
+	outputs: outputs(FORMAT_RGBA16_FLOAT, FORMAT_RGBA16_FLOAT),
 };
 
 /** The devices that each sketch runs on, by name. */

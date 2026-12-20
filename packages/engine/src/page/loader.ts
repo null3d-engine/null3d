@@ -4,7 +4,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
-import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
+import { installedCoreMemory } from '../host/services/engine-core';
 import { setTimeout } from '../host/services/timers';
 import { createMemory } from '../host/services/wasm';
 import { QUALITY_SETTINGS } from '../quality/presets';
@@ -180,15 +180,8 @@ export async function loadCore(
 	memoryWait?: () => void,
 	downloaded?: (loaded: number, total: number) => void,
 ): Promise<LoadedCore> {
-	if (isNativeHost()) {
-		const memory = nativeHostMemory();
-		if (memory === undefined)
-			throw new EngineError(
-				'E1402',
-				`the native host has not installed the ${build} engine core memory in this context.`,
-			);
-		return { build, memory };
-	}
+	const installed = installedCoreMemory(build);
+	if (installed) return { build, memory: installed };
 	const threaded = build === 'threaded';
 	const url = coreUrls(build).wasm;
 	const { module, head: limits } = await compileWasm(

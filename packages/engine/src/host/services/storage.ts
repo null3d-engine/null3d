@@ -66,6 +66,15 @@ export function localStorage(): unknown | undefined {
 	}
 }
 
+/** The tab's sessionStorage, or undefined where the browser refuses it. */
+export function sessionStorage(): unknown | undefined {
+	try {
+		return (globalThis as { sessionStorage?: unknown }).sessionStorage ?? undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /** SHA-256 of bytes through the browser's subtle crypto, when the page offers it. */
 export function cryptoDigest(): ((data: BufferSource) => Promise<ArrayBuffer>) | undefined {
 	const subtle = (

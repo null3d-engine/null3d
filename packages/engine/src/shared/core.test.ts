@@ -1,6 +1,6 @@
 // The development check that a generated core module belongs with the engine's code.
 import { describe, expect, test } from 'bun:test';
-import { glueMismatch, type LoadedGlue, loadGlue, startCore } from './core';
+import { glueMismatch, type LoadedGlue } from './core';
 
 /** A generated module with every function, and `coreSources` as its build wrote it. */
 function glue(coreSources?: string, without?: string): LoadedGlue {
@@ -60,45 +60,11 @@ function nativeBinding(without?: string): LoadedGlue {
 	) as LoadedGlue;
 }
 
-describe('native core glue selection', () => {
-	test('the native check accepts a binding without initSync', () => {
+describe('the check of a core binding that the host installed', () => {
+	test('passes a binding without initSync, and names any other missing function', () => {
 		expect(glueMismatch('threaded', nativeBinding(), undefined, true)).toBeUndefined();
 		const missing = glueMismatch('threaded', nativeBinding('batchArrays'), undefined, true);
 		expect(missing?.code).toBe('E1402');
 		expect(missing?.message).toContain('the threaded engine core lacks batchArrays.');
-	});
-
-	test('loadGlue and startCore use the binding and memory that the host installed', async () => {
-		const glue = nativeBinding();
-		const memory = { buffer: new ArrayBuffer(1024) };
-		const globals = globalThis as Record<string, unknown>;
-		globals.__null3dHost = {};
-		globals.glue = glue;
-		globals.memory = memory;
-		try {
-			expect(await loadGlue('threaded')).toBe(glue as never);
-			const steps: string[] = [];
-			const started = await startCore('threaded', undefined, undefined, (step) => steps.push(step));
-			expect(started.glue).toBe(glue as never);
-			expect(started.memory).toBe(memory as never);
-			expect(steps).toEqual(['glue loaded', 'core started']);
-		} finally {
-			Reflect.deleteProperty(globals, '__null3dHost');
-			Reflect.deleteProperty(globals, 'glue');
-			Reflect.deleteProperty(globals, 'memory');
-		}
-	});
-
-	test('a native context without the core binding fails with E1402', async () => {
-		const globals = globalThis as Record<string, unknown>;
-		globals.__null3dHost = {};
-		Reflect.deleteProperty(globals, 'glue');
-		try {
-			const error = await loadGlue('single').catch((failure: unknown) => failure);
-			expect((error as { code?: string }).code).toBe('E1402');
-			expect((error as Error).message).toContain('engine core binding');
-		} finally {
-			Reflect.deleteProperty(globals, '__null3dHost');
-		}
 	});
 });

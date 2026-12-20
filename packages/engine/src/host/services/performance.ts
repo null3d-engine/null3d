@@ -27,11 +27,16 @@ export interface HostResourceTimingLike {
 	readonly encodedBodySize: number;
 }
 
+/** A navigation timing entry that the engine reads. */
+export interface HostNavigationTimingLike {
+	readonly type?: string;
+}
+
 interface PerformanceGlobals {
 	readonly performance?: {
 		readonly measureUserAgentSpecificMemory?: () => Promise<HostMemoryMeasurement>;
 		readonly memory?: { readonly usedJSHeapSize?: number };
-		getEntriesByType?: (type: string) => readonly HostResourceTimingLike[];
+		getEntriesByType?: (type: string) => readonly unknown[];
 		mark?: (name: string, options?: { readonly startTime?: number }) => unknown;
 	};
 	readonly PerformanceObserver?: {
@@ -65,7 +70,17 @@ export function heapMemoryBytes(): number | undefined {
 /** The browser's resource timing entries. */
 export function resourceEntries(): readonly HostResourceTimingLike[] {
 	const entries = globals().performance?.getEntriesByType;
-	return typeof entries === 'function' ? entries.call(globals().performance, 'resource') : [];
+	return typeof entries === 'function'
+		? (entries.call(globals().performance, 'resource') as readonly HostResourceTimingLike[])
+		: [];
+}
+
+/** The browser's navigation timing entries; the first names how the page loaded, such as `reload`. */
+export function navigationEntries(): readonly HostNavigationTimingLike[] {
+	const entries = globals().performance?.getEntriesByType;
+	return typeof entries === 'function'
+		? (entries.call(globals().performance, 'navigation') as readonly HostNavigationTimingLike[])
+		: [];
 }
 
 /** Writes a user timing mark; browsers without marks leave the timeline unchanged. */

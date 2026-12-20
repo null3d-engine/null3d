@@ -8,6 +8,7 @@
 // camera's height, the clouds' speed, cover, growth, size and the haze (./panel.ts). The scene's
 // layers, sun path and march settings are in ./layers.ts.
 import { defineSketch, emptyTimeOfDay, math, timeOfDay } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { interact } from '../lib/interact';
 import {
 	applyCloudPreset,
@@ -33,7 +34,7 @@ import {
 	tick,
 } from './panel';
 
-const START_STATE = startState(new URL(import.meta.url).searchParams);
+const START_STATE = startState(hostUrl(importMetaUrl()).searchParams);
 
 export default defineSketch(
 	async (ctx) => {

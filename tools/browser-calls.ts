@@ -76,6 +76,8 @@ const GROUPS: Readonly<Record<string, readonly string[]>> = {
 		'WheelEvent',
 		'Element',
 		'HTMLElement',
+		'EventTarget',
+		'Event',
 		'HTMLCanvasElement',
 		'FileReader',
 		'ResizeObserver',

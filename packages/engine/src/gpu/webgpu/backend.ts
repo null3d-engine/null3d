@@ -7,7 +7,7 @@ import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import { GPUBufferUsage } from '../../host/services/gpu';
-import { logError } from '../../host/services/log';
+import { logError, logWarn } from '../../host/services/log';
 import { now as hostNow } from '../../host/services/timers';
 import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../../render/loss';
 import { DEV } from '../../shared/dev';
@@ -1853,7 +1853,7 @@ export class WebGPUBackend {
 		permutation: number,
 	): PipelineFailure & { name: string } {
 		const name = this.pipelines.describe(template, permutation);
-		console.warn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
+		logWarn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
 		return { name, ...pipelineFailure(error, template) };
 	}
 

@@ -155,7 +155,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 	): void {
 		try {
 			if (this.buildFailure !== undefined)
-				throw new Error(`a pipeline failed to build: ${this.buildFailure}`);
+				throw new Error(`a pipeline failed to build: ${this.buildFailure.reason}`);
 			const target = this.canvasTarget;
 			const capture = target !== undefined;
 			if (target) this.session.setCaptureTarget(target);

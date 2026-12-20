@@ -1,14 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import {
-	areaLightTablesUrl,
-	basisTranscoderUrl,
-	coreFiles,
-	dracoDecoderUrl,
-	meshoptClusterizerUrl,
-	meshoptDecoderUrl,
-	meshoptEncoderUrl,
-	meshoptSimplifierUrl,
-} from './assets.ts';
+import { areaLightTablesUrl } from './area-light-assets.ts';
+import { coreFiles } from './assets.ts';
+import { dracoDecoderUrl, meshoptDecoderUrl } from './gltf-assets.ts';
+import { basisTranscoderUrl } from './ktx2-assets.ts';
+import { meshoptClusterizerUrl, meshoptEncoderUrl, meshoptSimplifierUrl } from './level-assets.ts';
 
 describe('asset URL host service', () => {
 	test('names the engine core and decoder files', () => {

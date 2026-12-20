@@ -27,6 +27,11 @@ export interface HostResourceTimingLike {
 	readonly encodedBodySize: number;
 }
 
+/** A navigation timing entry that the engine reads. */
+export interface HostNavigationTimingLike {
+	readonly type?: string;
+}
+
 /** True when the native host offers whole-page memory measurement. */
 export function memoryMeasure(): HostMemoryMeasure | undefined {
 	return undefined;
@@ -39,6 +44,11 @@ export function heapMemoryBytes(): number | undefined {
 
 /** The native host's resource timing entries; it reports none. */
 export function resourceEntries(): readonly HostResourceTimingLike[] {
+	return [];
+}
+
+/** The native host's navigation timing entries; it reports none. */
+export function navigationEntries(): readonly HostNavigationTimingLike[] {
 	return [];
 }
 

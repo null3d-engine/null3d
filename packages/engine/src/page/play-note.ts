@@ -8,6 +8,13 @@
 // player who comes back finds the note too. A start therefore takes it as a reason to run one lighter
 // start, and for nothing more. Storage that cannot be read or written counts as no note.
 
+import {
+	addPageListener,
+	observeDocumentVisibility,
+	removePageListener,
+} from '../host/services/dom';
+import { navigationEntries } from '../host/services/performance';
+import { sessionStorage as hostSessionStorage } from '../host/services/storage';
 import { isPreset, type QualityPreset } from '../quality/presets';
 import { pageHidden, thisPage } from './start-marker';
 
@@ -15,25 +22,21 @@ const KEY_PREFIX = 'null3d.play:';
 
 /** What the note holds while the game runs. */
 interface Note {
-	/** The page load that runs the game, by its `performance.timeOrigin`. */
+	/** The page load that runs the game, by its `thisPage()`. */
 	page: number;
 	/** The calibrated preset that it runs. */
 	preset: QualityPreset;
 }
 
 /** How the browser loaded this page, or undefined where it does not tell. */
-function loadKind(): NavigationTimingType | undefined {
-	const [load] = globalThis.performance?.getEntriesByType?.('navigation') ?? [];
-	return (load as PerformanceNavigationTiming | undefined)?.type;
+function loadKind(): string | undefined {
+	const [load] = navigationEntries();
+	return load?.type;
 }
 
 /** The tab's own storage, or undefined where the browser refuses it. */
 function tabStorage(): Storage | undefined {
-	try {
-		return globalThis.sessionStorage ?? undefined;
-	} catch {
-		return undefined;
-	}
+	return hostSessionStorage() as Storage | undefined;
 }
 
 /**
@@ -71,6 +74,8 @@ export class PlayNote {
 	private preset: QualityPreset | undefined;
 	/** True from `pagehide` until the page comes back, as from the browser's back cache. */
 	private left = false;
+	/** Stops hearing that the document's visibility changed. */
+	private stopVisibility: (() => void) | undefined;
 	private readonly onVisibility = () => {
 		// A page that leaves can still hear that it shows, and nothing would take that note away.
 		if (this.left || pageHidden()) this.takeAway();
@@ -102,9 +107,10 @@ export class PlayNote {
 		if (!preset) return;
 		this.preset = preset;
 		this.onVisibility();
-		globalThis.addEventListener?.('pagehide', this.onPageHide);
-		globalThis.addEventListener?.('pageshow', this.onPageShow);
-		globalThis.document?.addEventListener('visibilitychange', this.onVisibility);
+		addPageListener('pagehide', this.onPageHide);
+		addPageListener('pageshow', this.onPageShow);
+		this.stopVisibility?.();
+		this.stopVisibility = observeDocumentVisibility(this.onVisibility);
 	}
 
 	/** Ends the note, as when the engine stops. */
@@ -112,9 +118,10 @@ export class PlayNote {
 		if (!this.preset) return;
 		this.preset = undefined;
 		this.takeAway();
-		globalThis.removeEventListener?.('pagehide', this.onPageHide);
-		globalThis.removeEventListener?.('pageshow', this.onPageShow);
-		globalThis.document?.removeEventListener('visibilitychange', this.onVisibility);
+		removePageListener('pagehide', this.onPageHide);
+		removePageListener('pageshow', this.onPageShow);
+		this.stopVisibility?.();
+		this.stopVisibility = undefined;
 	}
 
 	private stand(): void {

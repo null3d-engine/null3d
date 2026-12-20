@@ -2,6 +2,7 @@
 // path, drawing role and fixed shader bits. The Vite plugin writes them into the early core script,
 // so the engine reads them without a request and starts the chosen path's files together while the
 // core downloads.
+import { url as hostUrl, locationHref } from '../host/services/url';
 import { type GpuPath, pathOfTier, type Tier } from '../shared/tier';
 
 /** The manifest slot that the early core script fills. */
@@ -33,16 +34,8 @@ export function startFilesFor(tier: Tier, bits: number, role: StartFileRole): st
 	const path: GpuPath = pathOfTier(tier);
 	const files = manifest[path];
 	if (files === undefined) return [];
-	const base = manifest.base ?? globalThis.location?.href;
-	if (base === undefined) return [];
+	const base = manifest.base ?? locationHref();
+	if (base === '') return [];
 	const names = [...(files[role] ?? []), ...(files.shaders?.[String(bits)] ?? [])];
-	return [...new Set(names)].map((name) => new URL(name, base).href);
-}
-
-/**
- * Starts the downloads of the start files together. The renderer and shader modules use the same
- * addresses later, so the browser keeps one module for each and downloads each file once.
- */
-export function prefetchStartFiles(files: readonly string[] | undefined): void {
-	for (const file of files ?? []) void import(/* @vite-ignore */ file).catch(() => undefined);
+	return [...new Set(names)].map((name) => hostUrl(name, base).href);
 }

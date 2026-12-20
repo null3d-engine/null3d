@@ -11,7 +11,7 @@ import {
 	meshoptClusterizerUrl,
 	meshoptEncoderUrl,
 	meshoptSimplifierUrl,
-} from '../host/services/assets';
+} from '../host/services/level-assets';
 import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';

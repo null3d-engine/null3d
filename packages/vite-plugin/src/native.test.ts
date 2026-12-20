@@ -263,6 +263,53 @@ self.onmessage = () => fromB();
 		delete (globalThis as { __null3dStartOptions?: string }).__null3dStartOptions;
 	});
 
+	it('runs the sketch once with its settings when it also loads a module later that it uses at once', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'src/state.ts': `globalThis.__stateRuns = (globalThis.__stateRuns ?? 0) + 1;
+export const state = { owner: 'nobody' };`,
+			'src/later.ts': `import { state } from './state';
+export const owner = () => state.owner;`,
+			'src/library.cjs': 'module.exports = { word: "library" };',
+			'src/later-library.ts': "export { word } from './library.cjs';",
+			'src/sketch.ts': `import library from './library.cjs';
+import { state } from './state';
+globalThis.__sketchRuns = (globalThis.__sketchRuns ?? 0) + 1;
+const view = new URL(import.meta.url).searchParams.get('view');
+export const task = new URL('./task.ts?view=garden', import.meta.url);
+export default async () => {
+	state.owner = 'sketch';
+	const [named, shared, words] = await Promise.all([
+		import('./state'),
+		import('./later'),
+		import('./later-library'),
+	]);
+	return [view, named.state.owner, shared.owner(), library.word, words.word];
+};`,
+			'src/task.ts': `import { state } from './state';
+export const read = () => state.owner;
+export const later = () => import('./state');`,
+		});
+		const { out, sketch } = await buildNative(root);
+		const scripts = filesIn(out).filter((name) => name.endsWith('.js'));
+		expect(scripts.sort()).toEqual(['sketch.js', 'worker.js']);
+		const scope = globalThis as Record<string, unknown>;
+		scope.__null3dStartOptions = '?view=harbor';
+		try {
+			const run = new Function(`${sketch}\nreturn Null3dSketch;`) as () => {
+				default: () => Promise<string[]>;
+				task: URL;
+			};
+			const scene = run();
+			expect(await scene.default()).toEqual(['harbor', 'sketch', 'sketch', 'library', 'library']);
+			expect(scene.task.searchParams.get('view')).toBe('garden');
+			expect([scope.__sketchRuns, scope.__stateRuns]).toEqual([1, 1]);
+		} finally {
+			for (const name of ['__null3dStartOptions', '__sketchRuns', '__stateRuns'])
+				delete scope[name];
+		}
+	});
+
 	it('stops with the browser API name when project code uses what the platform lacks', async () => {
 		const root = fixture({
 			'package.json': '{"name":"demo","private":true}',

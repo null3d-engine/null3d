@@ -10,7 +10,7 @@
 // bytes after them. Smooth tables predict well, so the differences are small and compress to less
 // than half.
 
-import { areaLightTablesUrl } from '../host/services/assets';
+import { areaLightTablesUrl } from '../host/services/area-light-assets';
 import { fetch as hostFetch } from '../host/services/network';
 import { decompress } from '../host/services/streams';
 import type { CoreMemory } from './memory';

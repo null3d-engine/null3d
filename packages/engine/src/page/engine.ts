@@ -36,6 +36,11 @@ import {
 } from '../host/services/dom';
 import { gltfWorker } from '../host/services/gltf-thread';
 import { loadInspector } from '../host/services/inspector-loader';
+import {
+	stopJobWorkers,
+	waitForJobWorkersToLeave,
+	yieldJobWorkers,
+} from '../host/services/job-workers';
 import { labelHostFactory, type NativeLabelHost } from '../host/services/label-host';
 import { logError, logWarn } from '../host/services/log';
 import { createMessageChannel } from '../host/services/messaging';
@@ -113,6 +118,7 @@ import { memoryBytes } from '../shared/memory-views';
 import { createMetricsBuffer, MetricsReader, threadRoles } from '../shared/metrics';
 import { addMeasurementRelease } from '../shared/page-measurement';
 import { GPU_PATH_EVENT, PERMUTATION_WORD_EVENT } from '../shared/permutation-words';
+import { prefetchStartFiles } from '../shared/prefetch-files';
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import {
@@ -234,17 +240,10 @@ import {
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
 import { SketchMessageRouter } from './sketch-messages';
-import { prefetchStartFiles, type StartFileRole, startFilesFor } from './start-files';
+import { type StartFileRole, startFilesFor } from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
-import {
-	DRAWING_STOP_LIMIT_MS,
-	STOP_TIMEOUT_MS,
-	settleWithin,
-	stopJobWorkers,
-	waitForJobWorkersToLeave,
-	yieldJobWorkers,
-} from './stop-jobs';
+import { DRAWING_STOP_LIMIT_MS, STOP_TIMEOUT_MS, settleWithin } from './stop-jobs';
 import {
 	type DepthMode,
 	debugStartOf,
@@ -2758,7 +2757,7 @@ async function startEngine(
 	// without a calibration.
 	const firstRun =
 		choiceAllowed && checkTiming === 'first-run'
-			? import('./first-run').catch((error) => console.warn(error))
+			? import('./first-run').catch((error) => logWarn(error))
 			: undefined;
 	/** The name of what the browser keeps for the game and its player. */
 	// A new build can change the sketch's address, and a calibration holds for every build.
@@ -3023,7 +3022,7 @@ async function startEngine(
 		if (ended) canvasHold.webgpu = 'refused';
 		const moved = chosenPath.fail(error.message, ended);
 		if (moved)
-			console.warn(
+			logWarn(
 				`null3D: the GPU refused a shader of the engine on WebGPU, so ${moved === 'site' ? 'the next starts on this site in this browser draw' : 'the next start in this page draws'} with WebGL2, on a new canvas.`,
 			);
 	};
@@ -3143,7 +3142,7 @@ async function startEngine(
 			texturesResident.reached();
 		},
 		built: () => {
-			marks.mark('scene-built', performance.now());
+			marks.mark('scene-built', hostNow());
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
@@ -3755,7 +3754,7 @@ async function startEngine(
 		if (tier !== 'webgl2') {
 			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
 		} else if (refusal !== undefined)
-			console.warn(
+			logWarn(
 				`null3D: this start draws with WebGL2, because the GPU refused a shader of the engine on WebGPU in an earlier one. A later visit tries WebGPU again. engine.mode.webgpuRefusal gives the reason: ${refusal}`,
 			);
 		const { forceCompat } = choice;

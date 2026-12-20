@@ -5,6 +5,9 @@
 // that stop for as long as a whole calibration takes, while the page shows, mean a frozen picture.
 // A sketch whose first call waited in vain can calibrate later, with the same reports and screen.
 
+import { observeDocumentVisibility } from '../host/services/dom';
+import { logWarn } from '../host/services/log';
+import { clearTimeout, setTimeout } from '../host/services/timers';
 import type { QualityPreset } from '../quality/presets';
 import type { CalibrationScreen } from './calibration-screen';
 import type { StartupProgress } from './engine';
@@ -29,6 +32,8 @@ export class CalibrationProgress {
 	/** True from the calibration's first test on, after its wait for the scene. */
 	private tests = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	/** Stops hearing that the document's visibility changed. */
+	private stopVisibility: (() => void) | undefined;
 	private readonly watch = () => {
 		clearTimeout(this.timer);
 		if (!pageHidden()) this.timer = setTimeout(() => this.watcher.froze(), this.total);
@@ -56,7 +61,8 @@ export class CalibrationProgress {
 			if (!this.tests) {
 				this.tests = true;
 				this.watcher.began();
-				globalThis.document?.addEventListener('visibilitychange', this.watch);
+				this.stopVisibility?.();
+				this.stopVisibility = observeDocumentVisibility(this.watch);
 			}
 			this.watch();
 		}
@@ -76,7 +82,8 @@ export class CalibrationProgress {
 		this.total = 0;
 		this.tests = false;
 		clearTimeout(this.timer);
-		globalThis.document?.removeEventListener('visibilitychange', this.watch);
+		this.stopVisibility?.();
+		this.stopVisibility = undefined;
 		this.screen?.remove();
 		this.screen = undefined;
 		this.watcher.ended();
@@ -93,6 +100,6 @@ export class CalibrationProgress {
 			if (this.total === 0 || this.screen) return;
 			this.screen = new CalibrationScreen(canvas);
 			this.screen.show(this.share);
-		}, console.warn);
+		}, logWarn);
 	}
 }
