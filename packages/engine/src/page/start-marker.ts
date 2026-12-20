@@ -24,6 +24,16 @@ interface StartNote {
 	tier: Tier;
 	/** The page load that wrote the note: its `performance.timeOrigin`. */
 	page: number;
+	/** The time when the page wrote the note, by the clock. */
+	at?: number;
+}
+
+/** A page load that died in front of the visitor. */
+export interface CrashedStart {
+	/** The page load, by its `performance.timeOrigin`: the same end has the same one for every start. */
+	page: number;
+	/** When it wrote its note, by the clock, if the note says so. */
+	at?: number;
 }
 
 /** What the note says about the starts before this one. */
@@ -32,6 +42,8 @@ export interface StartHistory {
 	crashed: number;
 	/** The GPU path of the last start that crashed, or null. */
 	lastTier: Tier | null;
+	/** The last start that crashed, which a later start can find again. */
+	end?: CrashedStart;
 }
 
 /** The history of a start without a note. */
@@ -46,7 +58,8 @@ function parseNote(text: string | null): StartNote | undefined {
 			Number.isInteger(note.crashed) &&
 			(note.crashed as number) >= 0 &&
 			TIERS.includes(note.tier as string) &&
-			typeof note.page === 'number'
+			typeof note.page === 'number' &&
+			(note.at === undefined || Number.isFinite(note.at))
 			? (note as StartNote)
 			: undefined;
 	} catch {
@@ -63,7 +76,9 @@ export function historyOf(text: string | null, page: number): StartHistory {
 	const note = parseNote(text);
 	if (!note) return NO_HISTORY;
 	if (note.page === page) return { crashed: note.crashed, lastTier: null };
-	return { crashed: note.crashed + 1, lastTier: note.tier };
+	const { at } = note;
+	const end = { page: note.page, ...(at !== undefined && { at }) };
+	return { crashed: note.crashed + 1, lastTier: note.tier, end };
 }
 
 /** True while the visitor sees another page or app. */
@@ -156,7 +171,7 @@ export class StartMarker {
 
 	private write(): void {
 		try {
-			this.storage?.setItem(this.key, JSON.stringify(this.note));
+			this.storage?.setItem(this.key, JSON.stringify({ ...this.note, at: Date.now() }));
 		} catch {
 			// A start without its note still runs; only a crash during it goes unnoticed.
 		}

@@ -3,18 +3,28 @@
 // never calibrates again. A preset that the player picks in the game's settings wins over it. The
 // store also holds a calibration that has not ended: each switch to another preset writes the one
 // to keep first, so a start after a tab that died during a trial keeps that one, and never tries
-// the heavier one again. A stored preset that crashes twice gives way to the one below it. The
-// store counts the calibrations that began and never ended, and the starts whose scene never
-// settled. Storage that cannot be read or written counts as empty.
+// the heavier one again. A stored preset at which the game ends twice in front of the player, within
+// days, gives way to the one below it: such an end is a crashed start, or a game that died during
+// play. Each end names the page load that died, so one end never counts twice, whoever finds it. The
+// store counts the calibrations that began and never ended, and the starts whose scene
+// never settled. Storage that cannot be read or written counts as empty.
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
-import { isPreset, lowered, type QualityPreset } from '../quality/presets';
+import type { DeviceKind } from '../quality/chooser';
+import { isPreset, lowered, presetIndex, type QualityPreset } from '../quality/presets';
 import { isRound } from './check-store';
-import { pageStorage } from './start-marker';
+import { type CrashedStart, pageStorage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.calibration:';
-/** The crashes at the stored preset, with no start that lived in between, that lower it for good. */
-const CRASHES_TO_LOWER = 2;
+const PLAY_KEY_PREFIX = 'null3d.play:';
+/** The longest time between two ends at the stored preset that lower it, and the age of one that counts. */
+const ENDS_WITHIN_MS = 7 * 24 * 3_600_000;
+/** How many page loads the store remembers whose ends it has counted. */
+const COUNTED_PAGES = 8;
+/** The shortest time in front, in one page load, that forgets an end. */
+const LIVED_MS = 600_000;
+/** How many times as long as the page load that died another one must last to forget its end. */
+const OUTLIVES = 2;
 /** The calibrations that vanished without an end after which the game calibrates no more. */
 const ATTEMPTS = 3;
 /** The starts whose scene never settled after which a later one waits for a short load alone. */
@@ -22,6 +32,25 @@ const LONG_LOADS = 2;
 
 /** A check that names the preset to run. */
 type CheckWithPreset = PresetCheck & { endedAt: QualityPreset };
+
+/** The end of a game that died during play, in front of the player. */
+export interface PlayEnd extends CrashedStart {
+	/** The preset that it ran. */
+	preset: QualityPreset;
+	/** How long that page load had shown the game at the preset, in ms. */
+	frontMs: number;
+}
+
+/** An end that counted against the stored preset. */
+interface CountedEnd {
+	/** When the game ended, by the clock. */
+	at: number;
+	/** How long that page load had shown the game at the preset, in ms. */
+	frontMs: number;
+}
+
+/** The storage key of the play note of `game`. */
+export const playNoteKey = (game: string): string => PLAY_KEY_PREFIX + game;
 
 /** What the store keeps for a game. */
 interface StoredCalibration {
@@ -33,11 +62,18 @@ interface StoredCalibration {
 	attempts: number;
 	/** The starts whose scene never settled, so no calibration began. */
 	loads: number;
-	/** The crashed starts at the stored preset since the last one that lived. */
-	crashes: number;
+	/**
+	 * The last end in front of the player at the stored preset, until a page load clearly outlives
+	 * the one that died.
+	 */
+	lastEnd?: CountedEnd;
+	/** The page loads whose ends were counted, the newest last. */
+	counted?: number[];
+	/** The page load whose end lowered the preset, so no later start lowers it for that end again. */
+	loweredFor?: number;
 }
 
-const NOTHING: StoredCalibration = { ended: false, attempts: 0, loads: 0, crashes: 0 };
+const NOTHING: StoredCalibration = { ended: false, attempts: 0, loads: 0 };
 
 const isCount = (value: unknown): value is number =>
 	Number.isInteger(value) && (value as number) >= 0;
@@ -56,6 +92,25 @@ function isResult(value: unknown): value is CheckWithPreset {
 	);
 }
 
+const isEnd = (value: unknown): value is CountedEnd => {
+	const end = value as Partial<CountedEnd> | null | undefined;
+	return Number.isFinite(end?.at) && Number.isFinite(end?.frontMs);
+};
+
+/** Browsers that can lose what a page changes in its storage while it leaves, or can quit with the page on screen. */
+const ENDS_WITHOUT_WORD = / Gecko\/|Windows|CrOS|X11/;
+
+/**
+ * Whether a note that stays in the storage means that the game died, on a device of `kind` in a
+ * browser with `userAgent`. A phone or a tablet hides a page before it closes the browser. A
+ * computer's browser can quit with the game on screen, and may keep the note. Firefox loses a removal
+ * that comes a few milliseconds after `pagehide`, as from a busy page whose tab closes.
+ */
+export const endsTell = (
+	kind: DeviceKind,
+	userAgent = globalThis.navigator?.userAgent ?? '',
+): boolean => kind !== 'desktop' && !ENDS_WITHOUT_WORD.test(userAgent);
+
 /** The stored calibration in `text`, or an empty one for text that is not one. */
 function parseCalibration(text: string | null): StoredCalibration {
 	if (text === null) return NOTHING;
@@ -64,13 +119,20 @@ function parseCalibration(text: string | null): StoredCalibration {
 		if (
 			!stored ||
 			typeof stored.ended !== 'boolean' ||
-			![stored.attempts, stored.loads, stored.crashes].every(isCount)
+			![stored.attempts, stored.loads].every(isCount)
 		)
 			return NOTHING;
-		const { check, ended } = stored;
-		return (check === undefined ? !ended : isResult(check))
-			? (stored as StoredCalibration)
-			: NOTHING;
+		const { check, ended, lastEnd, counted, loweredFor, ...rest } = stored;
+		if (check === undefined ? ended : !isResult(check)) return NOTHING;
+		// A damaged note of the ends costs only itself, never the calibration.
+		return {
+			...(rest as StoredCalibration),
+			ended,
+			...(check && { check: check as CheckWithPreset }),
+			...(isEnd(lastEnd) && { lastEnd }),
+			...(Array.isArray(counted) && { counted: counted.filter(Number.isFinite) }),
+			...(Number.isFinite(loweredFor) && { loweredFor }),
+		};
 	} catch {
 		return NOTHING;
 	}
@@ -88,49 +150,85 @@ export interface CalibrationResult {
 export class CalibrationStore {
 	private readonly key: string;
 
-	/** `storage` stands in for the page's localStorage in tests. */
+	/**
+	 * `storage` stands in for the page's localStorage in tests. `highest` is the heaviest preset that
+	 * the GPU path runs, so a heavier one that is stored runs as that one.
+	 */
 	constructor(
-		key: string,
+		private readonly game: string,
 		private readonly storage: Storage | undefined = pageStorage(),
+		private readonly highest: QualityPreset = 'ultra',
 	) {
-		this.key = KEY_PREFIX + key;
+		this.key = KEY_PREFIX + game;
 	}
 
 	/**
 	 * The result that a start after `crashed` crashed starts runs, or undefined when the game has no
-	 * result. A calibration that never ended counts only after a crash: the preset that it was about
-	 * to leave is then the result, for good, and the crash counts against the trial alone. A start
-	 * reads it once, since each call
-	 * after a crash counts that crash against the stored preset.
+	 * result. `end` is the last of them, or the end of a game that died during play. A calibration
+	 * that never ended counts only after a crash: the preset that it was about to leave is then the
+	 * result, for good, and the crash counts against the trial alone. Every end counts once against
+	 * the stored preset, also when several starts find the same one.
 	 */
-	read(crashed: number): CalibrationResult | undefined {
+	read(crashed: number, end?: CrashedStart | PlayEnd): CalibrationResult | undefined {
 		if (crashed === 0) this.forgetLeft();
-		const stored = this.stored();
-		const { check, ended } = stored;
+		const { check, ended } = this.stored();
 		if (!check) return undefined;
-		const result = (kept: PresetCheck, crashes: number) => ({
-			check: { ...kept, reused: true },
-			crashes,
-		});
-		if (!ended) {
+		if (ended) this.countEnd(end);
+		else {
 			this.keepHeld();
-			return result(check, crashed - 1);
+			if (end) this.write({ ...this.stored(), counted: [end.page], loweredFor: end.page });
 		}
-		if (crashed === 0) return result(check, 0);
-		const crashes = stored.crashes + 1;
-		if (crashes < CRASHES_TO_LOWER) {
-			this.write({ ...stored, crashes });
-			return result(check, crashed);
-		}
-		const kept = { ...check, endedAt: lowered(check.endedAt, 1) };
-		this.write({ ...stored, check: kept, crashes: 0 });
-		return result(kept, crashed - 1);
+		const { check: kept = check, loweredFor } = this.stored();
+		// A preset that this crash lowered already does not answer for it.
+		const answered = crashed > 0 && (!ended || (end !== undefined && loweredFor === end.page));
+		return { check: { ...kept, reused: true }, crashes: answered ? crashed - 1 : crashed };
 	}
 
-	/** The stored result, for a start that runs the player's pick instead. It counts no crash. */
+	/**
+	 * Counts an end of the game against the stored preset, if the game ran at it and no start counted
+	 * that end before. The second end within days stores the preset below.
+	 */
+	private countEnd(end: CrashedStart | PlayEnd | undefined): void {
+		const { lastEnd, counted = [], ...stored } = this.stored();
+		const { check } = stored;
+		if (!check || !end || counted.includes(end.page)) return;
+		const runs = this.runs(check);
+		const { preset, frontMs } = { preset: runs, frontMs: 0, ...end };
+		if (preset !== runs) return;
+		// A clock that was set back gives no end that is still to come.
+		const now = Date.now();
+		const at = Math.min(end.at ?? now, now);
+		if (now - at > ENDS_WITHIN_MS) return;
+		const pages = { counted: [...counted, end.page].slice(-COUNTED_PAGES) };
+		if (!lastEnd || Math.abs(at - lastEnd.at) > ENDS_WITHIN_MS)
+			this.write({ ...stored, ...pages, lastEnd: { at, frontMs } });
+		else
+			this.write({
+				...stored,
+				...pages,
+				check: { ...check, endedAt: lowered(runs, 1) },
+				loweredFor: end.page,
+			});
+	}
+
+	/** The preset that a start runs with the result `check`, on this GPU path. */
+	private runs({ endedAt }: CheckWithPreset): QualityPreset {
+		return presetIndex(endedAt) > presetIndex(this.highest) ? this.highest : endedAt;
+	}
+
+	/** The stored result, for a start that runs the player's pick instead. It counts no end. */
 	get result(): CheckWithPreset | undefined {
 		const { check, ended } = this.stored();
 		return ended ? check : undefined;
+	}
+
+	/** True when the storage holds a play note of the game, from a page that lives or that ended. */
+	get playNoteStands(): boolean {
+		try {
+			return !!this.storage?.getItem(playNoteKey(this.game));
+		} catch {
+			return false;
+		}
 	}
 
 	/** True when so many calibrations vanished without an end that the game tries no more. */
@@ -183,10 +281,15 @@ export class CalibrationStore {
 		if (check && !ended) this.write({ ...NOTHING, check, ended: true });
 	}
 
-	/** Hears that a start at the stored preset drew for its first seconds, so it does not crash. */
-	lived(): void {
-		const stored = this.stored();
-		if (stored.crashes > 0) this.write({ ...stored, crashes: 0 });
+	/**
+	 * Hears that one page load has shown the game at `preset` for `frontMs` so far. It forgets an end
+	 * only once it clearly outlives the page load that died: a game that fills the memory slowly
+	 * dies after about the same time each day.
+	 */
+	lived(preset: QualityPreset, frontMs: number): void {
+		const { lastEnd, ...stored } = this.stored();
+		if (!lastEnd || !stored.check || this.runs(stored.check) !== preset) return;
+		if (frontMs >= Math.max(LIVED_MS, OUTLIVES * lastEnd.frontMs)) this.write(stored);
 	}
 
 	/**

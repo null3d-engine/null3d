@@ -22,7 +22,7 @@ The design:
 5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down one step, under D-472's rule of a 10% gain.
 6. A preset holds at 90% of the target, from the lower of the presented and the completed rates ([D-415](D-415-preset-check-thresholds.md)). A screen that caps the frame rate caps the target too, so reaching the cap holds. Nothing depends on the GPU's own time, which not every device reports.
 7. The 10 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
-8. The result has no end date and needs no second start, unlike the check's lowering ([D-471](D-471-confirm-a-lowered-preset-check.md)). The 4 GB rule still caps the calibration, and crashed starts still lower the result. Two crashes at the stored preset, with no start at it that lived in between, store the preset below it. A player's pick stays stored, and only the start after a crash runs lower. The crash note covers the start and the first 5 s of play. A game that runs out of memory later, at a preset that held its frame rate, leaves no note and keeps that preset: see [Open](#open).
+8. The result has no end date and needs no second start, unlike the check's lowering ([D-471](D-471-confirm-a-lowered-preset-check.md)). The 4 GB rule still caps the calibration, and crashed starts still lower the result. On a phone or tablet, two crashes at the stored preset within seven days store the preset below it. Rule 14 says which browsers count them, and what sets that counter back. A player's pick always stays stored. The one start right after a crash runs a level below it, and the next good start runs the pick again. The crash note covers the start and the first 5 s of play, and the play note of rule 14 the rest.
 9. Before each switch the page stores the preset that held. When the tab dies during a trial, the next start takes that preset as the result and never tries the heavier one. Only a tab that dies while the page shows counts: the crash note leaves the storage while the page is hidden, for every start, because a phone often ends a hidden page with no `pagehide` event. A browser that crashes as a whole may lose that note. So the store also counts the calibrations that began and never ended while the page showed, and after three the game calibrates no more. A start that finds no crash forgets the rounds of a calibration that the player left, at once. A later crash, such as one while the scene loads, is then not taken for a trial's.
 10. A lost GPU during a trial is a miss. A picture that freezes for as long as a whole calibration takes, and a GPU that never comes back, make the preset that held the result, as a crash does.
 11. A display at half the target or less, such as a phone that saves power at 30 Hz, gives no result. The start keeps the device's preset and stores nothing. A GPU that falls behind also slows the reading of the refresh rate. So the reading from the setup counts, and a setup too short for one is followed by frames that draw nothing, for 1.2 s at most, until the meter has read the display. During the calibration a low reading counts when the GPU had room. One case stays open: a display that starts to save power after that reading, with a GPU that needs longer than a frame, is measured against 60.
@@ -34,6 +34,16 @@ The design:
     - The time that the meter needs to read the display, at most 1.2 s, counts in the 10 seconds of the calibration.
     - `calibrate()` resolves with true when it measured a preset, and with false when it did not.
 13. A player can go back to the engine's choice with "Automatic". That forgets the pick and runs the stored result, or the device's preset while there is none. It measures nothing. The calibration runs once, and after it the player changes the level in the game's settings.
+14. A game that ends in front of the player during play counts against the stored preset, as a crashed start does.
+    - Only a browser whose notes tell the truth counts an end: on a phone or a tablet, and not Firefox. A note that stays must mean that the game died, never that the player closed a tab. A phone hides a page before it closes the browser, and the page then takes its note away. [What browsers do with the note at a normal close](#what-browsers-do-with-the-note-at-a-normal-close) has the tests. Elsewhere no play note is written, and a crashed start lowers the one start after it and nothing else.
+    - Three notes cover a session, one after another and never two at once. The crash note covers the start until 5 s after the first frame. The calibration has its own while it runs. The play note covers the rest, from the moment when neither of the others stands.
+    - One end counts once. Every note names its page load, and the store remembers the last eight page loads whose ends it counted. Several starts can find the same end: a player reloads before the new start has written its own note, a start runs in a hidden tab, or a browser opens two windows of the game together.
+    - The play note names the preset, the page load, and the time in front so far. It stands in the page's localStorage while the page shows. It goes away on `pagehide`, when the page is hidden, when the page stops the engine, and while a preset runs that the player picked. It comes back when the page shows again, but never between `pagehide` and `pageshow`. Frames write nothing. The Web Lock that marks a living page goes with the note, on `pagehide` too, so it cannot keep the page out of the browser's back cache.
+    - A start that finds a play note of another page load counts one end, if the note names the preset that the stored result runs on this GPU path. The start runs the stored preset, since one end can have another cause.
+    - One counter holds both kinds of end: the crashed starts of rule 8 and the ends during play. Two ends within seven days store the preset below, and the counter starts anew. At Low nothing changes. An end that is older than seven days does not count. The note holds the time at which it was last written, and that is the date of the end, not the day on which a start finds it. The page writes the note when it shows and then once a minute, so the date is right to a minute.
+    - One thing sets the counter back: a page load that clearly outlives the one that died. It must show the game at the stored preset for twice as long, and for ten minutes at least. So a game that dies after twelve minutes each time is lowered after the second end. A game that fills the memory slowly at every preset also goes down to Low.
+    - The stored pick of the player is never lowered, and the ends at it count nothing. Such a pick is also the way back from a preset that was lowered for nothing.
+    - This part is for the web. An app has no `localStorage` for the page's notes, so nothing counts there.
 
 ## Public names
 
@@ -100,6 +110,30 @@ Creek on a vivo Y22, in the app and with its files on the phone, shows why the c
 
 A game that hides its loading screen earlier, though it names later work, calibrates during play. The guide tells such a game to start the calibration itself.
 
+## What browsers do with the note at a normal close
+
+A small page held the note, and the test looked at the storage after each close. "Busy" means that the page worked for some milliseconds before the removal.
+
+| Browser | Tab closed, page idle | Tab closed, page busy | Whole browser quit |
+| --- | --- | --- | --- |
+| Chromium, no window | note gone | note gone, 12 of 12 | note stays, 3 of 3 |
+| Chromium, normal window | not tested | not tested | note gone, 3 of 3 |
+| WebKit, no window | note gone | note gone, 12 of 12 | not tested |
+| Firefox, no window | note gone | note stays, 12 of 12 | not tested |
+| Firefox, normal window | note gone | note stays, 5 of 5 | not tested |
+
+Firefox sends the events in the same order as the others. It does not wait for a change of the storage that comes a few milliseconds after `pagehide`, so the removal is lost. A removal as the first act of the event holds, but a game cannot promise that: other code can hear `pagehide` first. So Firefox gives no sure sign. Firefox on an iPhone runs WebKit and counts.
+
+A computer's browser can quit with the game on screen. The note then goes in one kind of quit and stays in another, and no test covers Safari's. So a computer counts nothing either, nor does a tablet with Windows or ChromeOS. Tabs die of memory on phones, so little is lost.
+
+## Where the count of ends can go wrong
+
+- The end had another cause: the battery ran out, the phone was switched off hard, or the whole browser crashed. Two of these within seven days, with no page load between them that clearly outlives the first, lower the preset for nothing. The player can pick the level in the settings.
+- Two windows show the same game side by side. The second start finds the note of the first, which still runs. The page holds a Web Lock with the note's name, and a note whose lock is held counts nothing. A browser without Web Locks, or a page on plain `http`, writes no note at all.
+- A browser can lose the note when the whole browser ends. That end is then not counted, which is the safe side.
+- A player who plays once in eight days never reaches two ends that count.
+- The engine cannot tell memory that the game's own code fills from memory of the preset. Both lower the preset.
+
 ## Alternatives rejected
 
 - A wait of 30 s before play for a scene that still loads. The player sees no sign of what the game waits for.
@@ -116,6 +150,7 @@ A game that hides its loading screen earlier, though it names later work, calibr
 
 - `sketch/calibration.ts`, `quality/check.ts` (times) and `quality/chooser.ts` (`calibrationCeiling`).
 - `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates.
+- `page/play-note.ts`: the note of play in front of the player. Its code loads once the first seconds of play are over, or at a start that finds a note.
 - `quality/presets.ts`: settings that change with the preset. `page/limits.ts`: the outputs of every anti-aliasing mode. `lights.rs`: a new default reaches the lights that follow it.
 - `probes.rs`: a frame that draws nothing leaves a probe's capture waiting.
 - The calibration sees the view that the setup leaves, or the one on screen at the sketch's call. The guide tells a game to show its busiest view.
@@ -126,7 +161,3 @@ A game that hides its loading screen earlier, though it names later work, calibr
 - The signal is `engine.settleAfter`, which games name their later loads with already. A second call that says that the scene is ready would say the same.
 - It never runs with a preset that the page or `?preset=` names, after a pick, in hold mode, in a replay, or on the start after a crash.
 - Docs: [The calibration of a first run](../../docs/concepts/quality-presets.md#the-calibration-of-a-first-run).
-
-## Open
-
-- A game that runs out of memory after the first seconds of play, at a preset that the calibration chose, starts at that preset each time. A note that covers the whole time in front is the next step.

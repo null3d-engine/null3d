@@ -285,6 +285,53 @@ test.describe('on a phone', () => {
 		expect([result.mode.presetCheck, result.calibration]).toEqual([null, []]);
 	});
 
+	test.describe('in a browser that hides a page before it ends', () => {
+		test.use({
+			userAgent:
+				'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36',
+		});
+		const playNotes = (page: Page) =>
+			page.evaluate(() =>
+				Object.keys(localStorage).filter((key) => key.startsWith('null3d.play:')),
+			);
+
+		test('a game that ends twice during play at its calibrated preset starts a preset lower', async ({
+			context,
+		}) => {
+			// Each page plays past the first seconds, which the crash note covers, before its tab dies.
+			const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=ends&wait=7000';
+			const presets: QualityPreset[] = [];
+			for (let k = 0; k < 3; k++) {
+				const page = await context.newPage();
+				const { mode } = await openQuality(page, query);
+				expect(mode.crashedStarts).toBe(0);
+				presets.push(mode.preset);
+				await crash(context, page);
+			}
+			const [first = 'low'] = presets;
+			expect(first).not.toBe('low');
+			// One end can have another cause, so the game starts at the same preset after it.
+			expect(presets).toEqual([first, first, lowered(first, 1)]);
+		});
+
+		test('a tab that the player closes during play counts nothing', async ({ context }) => {
+			const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=closes&wait=7000';
+			const presets: QualityPreset[] = [];
+			for (let k = 0; k < 3; k++) {
+				const page = await context.newPage();
+				presets.push((await openQuality(page, query)).mode.preset);
+				// The game plays, so its note stands. A page beside it sees what stays after the close.
+				await expect.poll(() => playNotes(page)).toHaveLength(1);
+				const beside = await context.newPage();
+				await beside.goto(page.url().replace(/\/[^/]*$/, '/favicon.ico'));
+				await page.close();
+				await expect.poll(() => playNotes(beside)).toEqual([]);
+				await beside.close();
+			}
+			expect(new Set(presets).size).toBe(1);
+		});
+	});
+
 	test('a game with a screen of its own turns the calibration card off', async ({ page }) => {
 		const result = await openQuality(page, 'gpu=webgl2&preset-check=first-run&card=off');
 		expect(result.calibration.length).toBeGreaterThan(1);

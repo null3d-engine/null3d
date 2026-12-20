@@ -264,7 +264,9 @@ A preset that the player picks in the game's settings, through `quality.setPrese
 
 The pick and the result hold through every release of the game. Without `storageKey`, the page's address is the name. Give the option when a page runs several games, when a site shows the game at several addresses, or when a host puts each release in its own folder. The game would otherwise calibrate at each address.
 
-A stored preset that crashes the tab twice, with no start at it that lived in between, gives way to the one below it for good. A player's pick stays, and the start after a crash only runs lower. The engine sees a crash during the start and the first 5 seconds of play. A game that runs out of memory later keeps its preset, so test the heaviest preset on a phone with little memory.
+On a phone or tablet, a stored preset gives way to the one below it for good when the game ends twice at it in front of the player, within seven days. The engine counts a start that crashed the tab, and a tab that died later during play, as a phone that runs out of memory ends it. One end never counts twice, and a tab that the player closes never counts. A computer's browser and Firefox for Android cannot tell the two apart, so nothing counts there. A later start sets the count back when it plays at the preset for twice as long as the one that died, and for ten minutes at least.
+
+The engine cannot tell why a tab died. A phone that was switched off hard, or a browser that crashed as a whole, counts too. The stored pick of a player is never lowered: the one start right after a crash runs a level below it, and the next good start runs the pick again. So a player who finds the game at a lighter preset can pick the heavier one again. Test the heaviest preset on a phone with little memory all the same.
 
 Some starts give no result. The next start then calibrates again, but for the last two cases:
 
