@@ -1360,29 +1360,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				/** True for a build with a list that reached the engine's shader set. */
 				const listing =
 					shaderList !== undefined && [...copiedShaders.values()].some((copy) => !copy.custom);
-				// Each table takes its final content and name first, from every module that imports
-				// one: the copies that the streamed shader step made, and the bundle's own assets.
-				// Its name hashes that content, so a changed paragraph always has a new address.
+				// Each table takes its final content and name first, from every copy that the
+				// streamed shader step made. Its name hashes that content, so a changed paragraph
+				// always has a new address.
 				const moduleCopies: TableModuleFile[] = [...copiedShaders.values()].map((copy) => ({
 					file: copy.bytes,
 					source: copy.source,
-					folder: assetsDir,
 					module: projectPath(root, copy.source),
 				}));
-				const paragraphs = emitParagraphTables.call(this, bundle, {
-					root,
-					narrow: shaderList !== undefined,
-					workerFiles,
+				const paragraphs = emitParagraphTables.call(this, {
 					copies: moduleCopies,
+					folder: assetsDir,
+					narrow: shaderList !== undefined,
 				});
-				// A worker's copied file reaches this bundle without its build's records, so a
-				// renamed entry takes the record that the worker build kept for it.
-				for (const [from, to] of paragraphs.renamed) {
-					const worker = workerFiles.get(from);
-					if (worker === undefined) continue;
-					workerFiles.delete(from);
-					workerFiles.set(to, worker);
-				}
 				// A copied module that imports a table takes the name of its final bytes, after the
 				// table's new address replaces the old one. The import head is read once and rewritten,
 				// and the rest of the source streams to a temp file. A module that imports no table
@@ -1465,10 +1455,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						`null3D: the shader list ${shaderList?.file} names ${missing.map(wordText).join(', ')}, which no shader build of this project holds: none of the engine's shader set and none of its own shaders. Record the list again against this version of the engine with bunx @null3d/cli shaders record, or remove the word. A set that ${ENGINE_SHADERS_ENV} names must hold every listed word.`,
 					);
 				if (buildingPages) {
-					const listed = listedFiles(bundle, workerFiles, packageOf, root, paragraphs.files);
+					const listed = listedFiles(bundle, workerFiles, packageOf, root);
 					// The copied shader files are not in the bundle, so the list of files for offline
 					// play takes them here, by the module each one holds. A copy's name holds the hash
-					// of its bytes, so the name stands for them in the list's version.
+					// of its bytes, so the name stands for them in the list's version. A copy's loads
+					// name the tables that it imports, so the tables join its feature's files and never
+					// the start's, which keeps a page's first download free of them.
 					for (const [name, copy] of copiedShaders) {
 						const module = engineModule(copy.source, packageOf);
 						listed.push({

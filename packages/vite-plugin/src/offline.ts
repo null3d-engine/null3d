@@ -434,19 +434,14 @@ function textOf(fileName: string, source: string | Uint8Array): string | undefin
 
 /**
  * The files of a client build's bundle as the list reads them, with what the worker builds
- * recorded for the files that they made. A file copied from the engine's source, such as a shader
- * module, holds no script that names another file, so its text is left out; `tables` names the
- * files such a module does load, its kind's shared table of shader paragraphs and one for each
- * feature family whose paragraphs it holds. A module of a feature that loads on first use names
- * them, so the tables join that feature's files and never the start's, which is what keeps a
- * page's first download free of them.
+ * recorded for the files that they made. A file copied from the engine's source holds no script
+ * that names another file, so its text is left out.
  */
 export function listedFiles(
 	bundle: Rollup.OutputBundle,
 	workerFiles: ReadonlyMap<string, WorkerFile>,
 	packageOf: (file: string) => Null3dPackage | undefined,
 	root: string,
-	tables: ReadonlyMap<string, readonly string[]> = new Map(),
 ): ListedFile[] {
 	const modulesOf = (ids: readonly string[]) => engineModulesOf(ids, root, packageOf);
 	return Object.values(bundle).map((file): ListedFile => {
@@ -472,7 +467,7 @@ export function listedFiles(
 			entry: file.fileName.endsWith('.html'),
 			modules,
 			imports: worker?.imports ?? [],
-			loads: [...(worker?.loads ?? []), ...(tables.get(file.fileName) ?? [])],
+			loads: worker?.loads ?? [],
 			digest,
 			text: copied ? undefined : textOf(file.fileName, file.source),
 		};

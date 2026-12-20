@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { basename as posixBasename } from 'node:path/posix';
@@ -11,6 +18,7 @@ import { build, createLogger, createServer } from 'vite';
 import { DRACO_RELEASE } from '../../../tools/lib/draco-vendor';
 import { fixture } from '../../../tools/lib/fixture';
 import { decodeMappings } from '../../cli/src/source-names.js';
+import { ENGINE_SHADERS_ENV } from './engine-shaders';
 import { HOT_CLIENT_ID, PERMUTATION_WORD_EVENT, UNLISTED_WORD_EVENT } from './hot';
 import null3d, {
 	CORE_FILES,
@@ -1440,6 +1448,40 @@ export const FILES = {
 			(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(copy),
 		);
 		expect(naming.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it("puts a copy's tables in its feature's files, not in the start's", async () => {
+		const root = realpathSync(
+			fixture({
+				'package.json': '{"name":"demo","private":true}',
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'shaders.ts':
+					"export const skinning = () => new URL('./shaders-skinning-glsl.js', import.meta.url);\n",
+				'shaders-skinning-glsl.js':
+					"import { TABLE } from './shader-paragraphs-glsl.js';\nexport const value = TABLE;\n",
+				'shader-paragraphs-glsl.js': 'export const TABLE = 1;\n',
+				'main.js': "import { skinning } from './shaders.ts';\nconsole.log(skinning());\n",
+			}),
+		);
+		// The list knows a module of the engine's shader set by its folder, so the fixture stands
+		// for that set.
+		const before = process.env[ENGINE_SHADERS_ENV];
+		process.env[ENGINE_SHADERS_ENV] = root;
+		try {
+			await build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] });
+		} finally {
+			if (before === undefined) delete process.env[ENGINE_SHADERS_ENV];
+			else process.env[ENGINE_SHADERS_ENV] = before;
+		}
+		const list = JSON.parse(readFileSync(join(root, 'dist', FILES_LIST), 'utf8')) as {
+			start: string[];
+			features: Record<string, string[]>;
+		};
+		expect(list.features.skinning).toEqual([
+			expect.stringMatching(/^assets\/shader-paragraphs-glsl-[0-9a-f]{8}\.js$/),
+			expect.stringMatching(/^assets\/shaders-skinning-glsl-[0-9a-f]{8}\.js$/),
+		]);
+		expect(list.start.filter((name) => name.includes('shader'))).toEqual([]);
 	});
 
 	it('gives a changed table and its importers new names, and other names stay', async () => {

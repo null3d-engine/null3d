@@ -58,18 +58,18 @@ The count is the named constant `SHARED_PARAGRAPH_MIN_USES`. Changing that one n
 
 Only modules of features that load on first use take part, and only they name a table. A module of the start keeps its own paragraphs. So a page that uses no feature downloads none of the table. That gives up about one per cent of the text the sharing could save, and keeps the start's bytes free of the tables.
 
-The plugin emits each table. A bundler copies a device module as an asset and does not read it, so the relative import the shader build writes survives as written. The file it names is then never emitted, and the build reports no warning. The load fails only in a browser.
+The plugin emits each table. The plugin copies each device module itself, outside the bundle, so the relative import that the shader build writes survives as written. No file of the bundle names the table, so the bundler never emits it, and the build reports no warning. The load fails only in a browser.
 
-`emitParagraphTables` reads the head of each copied engine shader module for that import. The main build emits the table in the folder that the bundler put each importing module in, at the name the import uses. The table then sits beside every module that names it. This holds whatever a project's assets folder and asset naming pattern are.
+`emitParagraphTables` reads the head of each copied engine shader module for that import. The main build emits each table once, in the folder of the copies. The table then sits beside every module that names it, whatever a project's assets folder is.
 
-A worker's copied modules reach the main build, so it emits their tables too. The client build and every worker build then use one name for one table.
+The worker builds copy their modules through the same step, so the main build emits their tables too. The client build and every worker build then use one name for one table.
 
 A copied shader module carries no text that the list of a build's files for offline play reads. So the plugin also gives such a module the table it names in its `loads`. Without that, nothing names the table, and `offlineFiles` then puts it in the start's files. A table's name carries no `shaders-` prefix, so `featuresOf` reads it as no feature of its own.
 
 ## Consequences
 
 - `crates/null3d-shaders/src/typescript.rs` holds `SharedParagraphs`, `shared_paragraphs`, `paragraphs_module` and the table's constant. `Writer::shared_sources` names a table entry in place of a shared paragraph. `lib.rs` deletes a stale table that the build does not write.
-- `packages/vite-plugin/src/paragraphs.ts` holds `emitParagraphTables`. `packages/vite-plugin/src/index.ts` runs it in the client build. That build emits every table, including those of the worker builds' copied modules. `listedFiles` in `offline.ts` takes the file of each module's table.
+- `packages/vite-plugin/src/paragraphs.ts` holds `emitParagraphTables`. `packages/vite-plugin/src/index.ts` runs it in the client build. That build emits every table, including those of the worker builds' copied modules. It gives each copy's entry in the offline list the files of its tables.
 - `tools/lib/size-report.ts` measures a table as one more file that a feature's first use loads, so the three limits of a first-use shader file hold it. `tools/build-wasm.ts` reads a table out of the built page by its name, because the plugin emits it at a name of its own and so it carries no source map. `tools/hooks/check-size-growth.ts` accepts a `Size-Growth:` trailer that names one.
 - `tools/lib/shader-modules.ts` counts the tables among the files the shader build writes, so the shared cache copies them with the rest. `.gitignore` names them.
 - A device module imports its kind's tables. A table that fails to arrive fails every device module that names it. That shows as pipelines waiting, rather than one feature's pipelines waiting.

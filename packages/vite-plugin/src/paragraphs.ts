@@ -2,12 +2,11 @@
 // paragraph that many of a target's device modules hold once, in a module of its own beside them,
 // and each device module imports that module by a relative path.
 //
-// A bundler emits a device module as an asset and copies its bytes without reading them, so the
-// imports survive exactly as the shader build wrote them. Nothing else names the tables, so the
-// bundler never emits them, and the load fails only in a browser. This plugin reads each copied
-// device module's imports and emits the tables they name, in the folder the bundler put the module
-// in, at the names the imports use. The tables then sit beside every module that imports them,
-// whatever the project's assets folder and asset naming pattern are.
+// The build copies each device module itself, outside the bundle, so the imports survive exactly as
+// the shader build wrote them. Nothing else names the tables, so the bundler never emits them, and
+// the load fails only in a browser. This plugin reads each copied device module's imports and emits
+// the tables they name in the copies' folder, so each table sits beside every module that imports
+// it.
 //
 // Each table, and each module that imports one, takes a name that carries the hash of its final
 // bytes. A host may then keep every file under a given name for a year, and a changed table or a
@@ -23,7 +22,7 @@ import {
 	statSync,
 	writeSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 import type { Rollup } from 'vite';
 import { narrowParagraphTable } from './shader-list.ts';
 
@@ -58,12 +57,6 @@ export interface TableImport {
  * this much: the reader then takes a larger part of the file, up to the end of its imports.
  */
 const IMPORT_WINDOW = 4096;
-
-/** A file's first `bytes` bytes as text. */
-function headOf(source: string | Uint8Array, bytes: number): string {
-	if (typeof source === 'string') return source.slice(0, bytes);
-	return new TextDecoder().decode(source.subarray(0, bytes));
-}
 
 /**
  * The paragraph tables that a device module imports, with the names it takes from each. A module
@@ -134,8 +127,6 @@ export interface TableModuleFile {
 	readonly file: string;
 	/** Its source file, beside which its tables sit. */
 	readonly source: string;
-	/** The folder of the build's output that holds the module, where the table must sit. */
-	readonly folder: string;
 	/** Its name in a build error. */
 	readonly module: string;
 }
@@ -269,134 +260,35 @@ export function rewriteCopyFile(
 	}
 }
 
-/**
- * The file of the table that `file` imports, or undefined when the engine's package does not hold
- * it: a table the build did not write, which would otherwise fail as a load in a browser and never
- * in the build.
- */
-function tablePath(
-	file: Rollup.OutputAsset,
-	stem: string,
-	root: string,
-	workerFiles: ReadonlyMap<string, { readonly moduleIds: readonly string[] }> | undefined,
-): string | undefined {
-	const names =
-		file.originalFileNames.length > 0
-			? file.originalFileNames
-			: (workerFiles?.get(file.fileName)?.moduleIds ?? []);
-	for (const name of names) {
-		// A build names a copied file as the page's root sees it, relative or absolute; the table
-		// sits beside the file it came from.
-		const folder = isAbsolute(name) ? dirname(name) : resolve(root, dirname(name));
-		const path = join(folder, `${stem}.js`);
-		if (existsSync(path)) return path;
-	}
-	return undefined;
-}
-
-/** A source path as a message names it: from the project's root when it is inside it. */
-function displayPath(root: string, name: string): string {
-	const path = isAbsolute(name) ? relative(root, name) : name;
-	return path.split(sep).join('/');
-}
-
-/** A bundle asset's original name without its extension, or its file name when it has none. */
-function assetStem(file: Rollup.OutputAsset): string {
-	const name = file.name?.length ? file.name : file.fileName;
-	return basename(name).replace(/\.[cm]?js$/, '');
-}
-
-/** Replaces every mention of a renamed file in the bundle's scripts and text assets. */
-function renameReferences(bundle: Rollup.OutputBundle, from: string, to: string): void {
-	for (const file of Object.values(bundle)) {
-		if (file.fileName === to) continue;
-		if (file.type === 'chunk') {
-			if (file.code.includes(from)) file.code = file.code.replaceAll(from, to);
-			continue;
-		}
-		if (!/\.(?:[cm]?js|html|css|json)$/.test(file.fileName)) continue;
-		const text =
-			typeof file.source === 'string' ? file.source : new TextDecoder().decode(file.source);
-		if (!text.includes(from)) continue;
-		file.source = text.replaceAll(from, to);
-	}
-}
-
-/** What a build must give `emitParagraphTables` beyond the bundle it reads. */
+/** What a build gives `emitParagraphTables`. */
 export interface ParagraphTableOptions {
-	/** The project's root, which a relative source name resolves against. */
-	readonly root?: string;
+	/** The shader files that the build copies itself, which hold every import of a table. */
+	readonly copies: readonly TableModuleFile[];
+	/** The folder of the build's output that holds the copies, where each table must sit. */
+	readonly folder: string;
 	/** True for a build with a list of permutation words, which keeps only the named paragraphs. */
 	readonly narrow?: boolean;
-	/** What each worker build made, which names the source of a worker's copied file. */
-	readonly workerFiles?: ReadonlyMap<string, { readonly moduleIds: readonly string[] }>;
-	/** The modules that the bundle lacks, such as the shader files that the build copies itself. */
-	readonly copies?: readonly TableModuleFile[];
 }
 
 /** What `emitParagraphTables` gives the caller. */
 export interface ParagraphTables {
-	/** The tables that each bundle file names, by the file's final output name. */
-	readonly files: Map<string, string[]>;
 	/** Each table's final content and name, by the source file that it comes from. */
 	readonly plan: TablePlan;
 	/** The tables that the build emits, by each table's place in the output. */
 	readonly tables: Map<string, PlannedTable>;
-	/** The bundle files that this call renamed, by the name each had before. */
-	readonly renamed: Map<string, string>;
 }
 
 /**
- * Emits each shared table of shader paragraphs beside the modules that import it, gives the files
- * of the tables that each bundle file names, and names each bundle asset that imports one by the
- * hash of its final bytes. A build's bundle is the same after a second call, because a table is
- * emitted once for each folder it belongs in.
+ * Emits each shared table of shader paragraphs that a copied module imports, once, in the copies'
+ * folder, and gives each table's final content and name. The caller names each copy that imports
+ * a table by the hash of its bytes once the copy's imports name the tables' final names.
  */
 export function emitParagraphTables(
 	this: Rollup.PluginContext,
-	bundle: Rollup.OutputBundle,
-	options: ParagraphTableOptions = {},
+	{ copies, folder, narrow = false }: ParagraphTableOptions,
 ): ParagraphTables {
-	const { root = process.cwd(), narrow = false, workerFiles, copies = [] } = options;
 	/** The names that the importers take from each table, by the table's source file. */
 	const names = new Map<string, Set<string>>();
-	/** The output folders that hold a module that names each table. */
-	const folders = new Map<string, Set<string>>();
-	const add = (path: string, imported: readonly string[], folder: string) => {
-		let table = names.get(path);
-		if (table === undefined) {
-			table = new Set();
-			names.set(path, table);
-		}
-		for (const name of imported) table.add(name);
-		let where = folders.get(path);
-		if (where === undefined) {
-			where = new Set();
-			folders.set(path, where);
-		}
-		where.add(folder);
-	};
-	/** The tables that each bundle asset names, with its source name and the table files. */
-	const assets = new Map<Rollup.OutputAsset, { module: string; paths: string[] }>();
-	for (const file of Object.values(bundle)) {
-		if (file.type !== 'asset') continue;
-		const imports = tableImports((bytes) => headOf(file.source, bytes), file.source.length);
-		if (imports.length === 0) continue;
-		const source =
-			file.originalFileNames[0] ?? workerFiles?.get(file.fileName)?.moduleIds[0] ?? file.fileName;
-		const module = displayPath(root, source);
-		const paths: string[] = [];
-		for (const { stem, names: imported } of imports) {
-			const path = tablePath(file, stem, root, workerFiles);
-			if (!path)
-				this.error(
-					`null3D: ${module} imports ${stem}.js, which the engine's shader modules do not hold. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
-				);
-			paths.push(path);
-			add(path, imported, posix.dirname(file.fileName));
-		}
-		assets.set(file, { module, paths });
-	}
 	// Each copy's head is read once and its names join the union, which holds each name once.
 	for (const copy of copies) {
 		for (const { stem, names: imported } of tableImportsOfFile(copy.file)) {
@@ -405,7 +297,12 @@ export function emitParagraphTables(
 				this.error(
 					`null3D: ${copy.module} imports ${stem}.js, which the engine's shader modules do not hold. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
 				);
-			add(path, imported, copy.folder);
+			let table = names.get(path);
+			if (table === undefined) {
+				table = new Set();
+				names.set(path, table);
+			}
+			for (const name of imported) table.add(name);
 		}
 	}
 	let plan: TablePlan;
@@ -413,58 +310,16 @@ export function emitParagraphTables(
 		plan = planParagraphTables(names, narrow);
 	} catch (error) {
 		if (!(error instanceof TableExportError)) throw error;
-		this.error(missingExportMessage(error, copies, assets));
+		this.error(missingExportMessage(error, copies));
 	}
-	/** The final name of the table that a module's source file names. */
-	const nameOf = (path: string): string => {
-		const table = plan.get(path);
-		if (table === undefined)
-			throw new Error(`null3D: the build planned no table for ${basename(path)}.`);
-		return table.name;
-	};
-	// Each table keeps the folder of every module that names it, so a relative import resolves.
 	const tables = new Map<string, PlannedTable>();
-	for (const [path, where] of folders) {
-		const table = plan.get(path);
-		if (table === undefined) continue;
-		for (const folder of where) {
-			const output = posix.join(folder, table.name);
-			if (tables.has(output)) continue;
-			tables.set(output, table);
-			this.emitFile({ type: 'asset', fileName: output, source: table.source });
-		}
+	for (const table of plan.values()) {
+		const output = posix.join(folder, table.name);
+		if (tables.has(output)) continue;
+		tables.set(output, table);
+		this.emitFile({ type: 'asset', fileName: output, source: table.source });
 	}
-	const files = new Map<string, string[]>();
-	const renamed = new Map<string, string>();
-	const renames: { from: string; to: string; file: Rollup.OutputAsset }[] = [];
-	for (const [file, { paths }] of assets) {
-		const names = new Map(paths.map((path) => [basename(path, '.js'), nameOf(path)]));
-		const text =
-			typeof file.source === 'string' ? file.source : new TextDecoder().decode(file.source);
-		const rewritten = rewriteTableImports(text, names);
-		const folder = posix.dirname(file.fileName);
-		const loads = paths.map((path) => posix.join(folder, nameOf(path)));
-		const source = Buffer.isBuffer(file.source) ? file.source : Buffer.from(file.source);
-		const after = Buffer.from(rewritten);
-		if (after.equals(source)) {
-			files.set(file.fileName, loads);
-			continue;
-		}
-		const to = posix.join(folder, `${assetStem(file)}-${contentHash(after)}.js`);
-		files.set(to, loads);
-		if (bundle[to] !== undefined)
-			this.error(
-				`null3D: two shader files would share the name ${to}. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
-			);
-		renames.push({ from: file.fileName, to, file: { ...file, fileName: to, source: after } });
-	}
-	for (const { from, to, file } of renames) {
-		delete bundle[from];
-		bundle[to] = file;
-		renamed.set(from, to);
-		renameReferences(bundle, from, to);
-	}
-	return { files, plan, tables, renamed };
+	return { plan, tables };
 }
 
 /**
@@ -472,11 +327,7 @@ export function emitParagraphTables(
  * build pays for naming them, and a build that keeps a module name for every imported name holds
  * too much memory.
  */
-function missingExportMessage(
-	error: TableExportError,
-	copies: readonly TableModuleFile[],
-	assets: ReadonlyMap<Rollup.OutputAsset, { readonly module: string; readonly paths: string[] }>,
-): string {
+function missingExportMessage(error: TableExportError, copies: readonly TableModuleFile[]): string {
 	const missing = new Set(error.missing);
 	const modules = new Set<string>();
 	for (const copy of copies) {
@@ -486,14 +337,6 @@ function missingExportMessage(
 				entry.names.some((name) => missing.has(name)),
 		);
 		if (named) modules.add(copy.module);
-	}
-	for (const [file, { module, paths }] of assets) {
-		const imports = tableImports((bytes) => headOf(file.source, bytes), file.source.length);
-		const named = imports.some(
-			(entry, index) =>
-				paths[index] === error.path && entry.names.some((name) => missing.has(name)),
-		);
-		if (named) modules.add(module);
 	}
 	return `null3D: ${[...modules].join(', ') || 'a shader module'} imports ${error.missing.join(', ')} from ${basename(error.path)}, and that table does not export ${error.missing.length === 1 ? 'it' : 'them'}. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`;
 }
