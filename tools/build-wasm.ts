@@ -151,6 +151,7 @@ import {
 	type CORE_BUILDS,
 	CORE_FILES,
 	type Column,
+	checkStartFiles,
 	downloadSizes,
 	ENGINE_SOURCE,
 	FIRST_USE_SHADER_BUDGET,
@@ -1240,7 +1241,14 @@ function buildEngineTestPage(): BuiltFile[] {
  * order: the engine's JavaScript by part, then the files besides code that load on first use.
  */
 function engineTestPageFiles(): ReportFile[] {
-	const js = [...findEngineParts(buildEngineTestPage())].map(([part, file]) => ({
+	const built = buildEngineTestPage();
+	const parts = findEngineParts(built);
+	const helpers = checkStartFiles(built, parts);
+	if (helpers.length > 0)
+		console.log(
+			`the starts also load the bundler's own helpers, which no size counts: ${helpers.join(', ')}`,
+		);
+	const js = [...parts].map(([part, file]) => ({
 		name: `js/${part}`,
 		built: file.file,
 		weight: file.text.length,

@@ -415,6 +415,15 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'sketch-worker.js',
 		onFirstCall: true,
 	},
+	// The half-float helpers are read by several of the start's own modules, so the bundler writes
+	// them to a file of their own that every page loads: a part of the start, not a first-use file.
+	// The page's entry names it, before any file that loads on demand can take its place.
+	{
+		name: 'page-half-float.js',
+		module: 'scene/half-float.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
 	{
 		name: 'page-record-button.js',
 		module: 'page/record-button.ts',
@@ -457,14 +466,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		name: 'page-light-map-checks.js',
 		module: 'scene/light-map-checks.ts',
 		loadedBy: 'page-assets.js',
-	},
-	// The half-float helpers are read by several of the start's own modules, so the bundler writes
-	// them to a file of their own that every page loads: a part of the start, not a first-use file.
-	{
-		name: 'page-half-float.js',
-		module: 'scene/half-float.ts',
-		loadedBy: 'page-assets.js',
-		alsoInStart: true,
 	},
 	// Modules that both the page's start and the file loader carry, which the bundler puts in files
 	// of their own that every page loads: they are parts of the start, not first-use files.
@@ -1155,6 +1156,59 @@ export function downloadSizes(
 	});
 }
 
+/** The files that `text` imports at once, by their names in the build's folder. */
+const importedAtOnce = (text: string): string[] =>
+	[...text.matchAll(/(?:\bfrom|\bimport)\s*["'`]\.\/([^"'`]+\.js)["'`]/g)].map(
+		(match) => match[1]!,
+	);
+
+/**
+ * Follows the imports of the files that each thread mode's download counts, and throws when one of
+ * them loads a file of the engine that the download leaves out: every file that a start imports at
+ * once arrives before the first frame. Returns the names of the bundler's own helper files that the
+ * starts load, which hold no engine code and which no budget counts.
+ */
+export function checkStartFiles(
+	files: readonly BuiltFile[],
+	found: ReadonlyMap<string, BuiltFile>,
+	downloads: readonly Download[] = DOWNLOADS,
+): string[] {
+	const byName = new Map(files.map((file) => [file.file, file]));
+	const partOf = new Map([...found].map(([part, file]) => [file.file, part]));
+	const problems = new Map<string, string[]>();
+	const helpers = new Set<string>();
+	const imports = new Map<string, string[]>();
+	/** The files that a file imports at once, read from its text the first time only. */
+	const importsOf = (name: string): string[] => {
+		const known = imports.get(name);
+		if (known) return known;
+		const names = importedAtOnce(byName.get(name)?.text ?? '');
+		imports.set(name, names);
+		return names;
+	};
+	for (const { mode, parts, shaders } of downloads) {
+		const shaderParts = [...found.keys()].filter(
+			(part) => part.startsWith(shaders) && !isFirstUseShaderPart(part) && !isCombosPart(part),
+		);
+		const counted = [...parts, ...shaderParts].flatMap((part) => found.get(part)?.file ?? []);
+		const loaded = new Set(counted);
+		for (const name of loaded) for (const next of importsOf(name)) loaded.add(next);
+		for (const name of counted) loaded.delete(name);
+		for (const name of loaded) {
+			if (!byName.get(name)?.sources.some((source) => source.startsWith(ENGINE_PACKAGE)))
+				helpers.add(name);
+			else problems.set(name, [...(problems.get(name) ?? []), mode]);
+		}
+	}
+	if (problems.size > 0)
+		throw new Error(
+			`the start loads engine files that its size does not count: ${[...problems]
+				.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
+				.join(', ')}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
+		);
+	return [...helpers].sort();
+}
+
 /**
  * The budget for the engine's JavaScript that a page downloads at its start, in whichever thread
  * mode downloads the most. The core's generated glue counts with the WebAssembly files instead.
@@ -1177,8 +1231,8 @@ export function downloadSizes(
  *
  * The gzip figure holds the probe grid's sampling, which every lit build carries, the scene
  * colour's dither, the shadow lookups' move off a receiver's own face, and the texture load's
- * progress by residency group with its pipeline count: the pipelined WebGL2 start measures 468,136
- * bytes, so 460 KB leaves about 2.8 KB of room for another machine's build. The owner's standing
+ * progress by residency group with its pipeline count: the pipelined WebGL2 start measures 469,407
+ * bytes, so 460 KB leaves about 1.6 KB of room for another machine's build. The owner's standing
  * ruling lets this figure rise without waiting (D-460).
  */
 export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 256 * 1024 };
