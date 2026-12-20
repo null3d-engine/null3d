@@ -115,7 +115,7 @@ A game that hides its loading screen earlier, though it names later work, calibr
 ## Consequences
 
 - `sketch/calibration.ts`, `quality/check.ts` (times) and `quality/chooser.ts` (`calibrationCeiling`).
-- `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates.
+- `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates. `page/first-run.ts` holds the store and the progress report together, and the page loads it only in a game that asks for a calibration. Without that file, a start reads no result, calibrates nothing and runs the device's preset, which can be heavier than the stored one. It stores nothing, so the next start finds the result again.
 - `quality/presets.ts`: settings that change with the preset. `page/limits.ts`: the outputs of every anti-aliasing mode. `lights.rs`: a new default reaches the lights that follow it.
 - `probes.rs`: a frame that draws nothing leaves a probe's capture waiting.
 - The calibration sees the view that the setup leaves, or the one on screen at the sketch's call. The guide tells a game to show its busiest view.

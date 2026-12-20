@@ -31,7 +31,13 @@ import {
 	type PresetCheck,
 	type PresetCheckRound,
 } from '../quality/check';
-import { isPreset, presetAfterMiss, presetIndex, type QualityPreset } from '../quality/presets';
+import {
+	isPreset,
+	lowered,
+	presetAfterMiss,
+	presetIndex,
+	type QualityPreset,
+} from '../quality/presets';
 import type { Tier } from '../shared/tier';
 import type { CapabilityReport } from './capabilities';
 import { pageStorage } from './start-marker';
@@ -103,32 +109,44 @@ export function checkedPreset(
 	return checkEnded(check) ? last.preset : presetAfterMiss(last);
 }
 
+/** The check with its preset one step lower, down to Low at most. */
+export const loweredCheck = <Check extends PresetCheck>(
+	check: Check,
+): Check & { endedAt: QualityPreset } => ({ ...check, endedAt: lowered(checkedPreset(check), 1) });
+
 /** True when a stored round names a preset and holds its two rates. */
-export const isRound = (round: Partial<PresetCheckRound> | null): boolean =>
+const isRound = (round: Partial<PresetCheckRound> | null): boolean =>
 	round !== null &&
 	isPreset(round.preset) &&
 	typeof round.presentedFps === 'number' &&
 	typeof round.completedFps === 'number';
+
+/** True for a stored check with rounds, which may not have ended yet. */
+export function isCheck(value: unknown): value is PresetCheck {
+	const check = value as Partial<PresetCheck> | null | undefined;
+	return (
+		!!check &&
+		isPreset(check.from) &&
+		(check.endedAt === undefined || isPreset(check.endedAt)) &&
+		typeof check.targetFps === 'number' &&
+		Array.isArray(check.rounds) &&
+		check.rounds.length > 0 &&
+		check.rounds.every(isRound)
+	);
+}
 
 /** The stored check in `text`, or undefined for text that is not one. */
 function parseStored(text: string | null): StoredCheck | undefined {
 	if (text === null) return undefined;
 	try {
 		const stored = JSON.parse(text) as Partial<StoredCheck> | null;
-		const check = stored?.check as Partial<PresetCheck> | undefined;
 		return stored &&
 			typeof stored.conditions === 'string' &&
 			typeof stored.area === 'number' &&
 			typeof stored.savedAt === 'number' &&
 			typeof stored.runId === 'string' &&
 			typeof stored.confirmed === 'boolean' &&
-			check &&
-			isPreset(check.from) &&
-			(check.endedAt === undefined || isPreset(check.endedAt)) &&
-			typeof check.targetFps === 'number' &&
-			Array.isArray(check.rounds) &&
-			check.rounds.length > 0 &&
-			check.rounds.every(isRound)
+			isCheck(stored.check)
 			? (stored as StoredCheck)
 			: undefined;
 	} catch {

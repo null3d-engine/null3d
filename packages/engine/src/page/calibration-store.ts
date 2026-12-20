@@ -8,8 +8,8 @@
 // settled. Storage that cannot be read or written counts as empty.
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
-import { isPreset, lowered, type QualityPreset } from '../quality/presets';
-import { isRound } from './check-store';
+import type { QualityPreset } from '../quality/presets';
+import { isCheck, loweredCheck } from './check-store';
 import { pageStorage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.calibration:';
@@ -43,18 +43,8 @@ const isCount = (value: unknown): value is number =>
 	Number.isInteger(value) && (value as number) >= 0;
 
 /** True for a check with rounds that names the preset to run. */
-function isResult(value: unknown): value is CheckWithPreset {
-	const check = value as Partial<PresetCheck> | null;
-	return (
-		!!check &&
-		isPreset(check.from) &&
-		isPreset(check.endedAt) &&
-		typeof check.targetFps === 'number' &&
-		Array.isArray(check.rounds) &&
-		check.rounds.length > 0 &&
-		check.rounds.every(isRound)
-	);
-}
+const isResult = (value: unknown): value is CheckWithPreset =>
+	isCheck(value) && value.endedAt !== undefined;
 
 /** The stored calibration in `text`, or an empty one for text that is not one. */
 function parseCalibration(text: string | null): StoredCalibration {
@@ -122,7 +112,7 @@ export class CalibrationStore {
 			this.write({ ...stored, crashes });
 			return result(check, crashed);
 		}
-		const kept = { ...check, endedAt: lowered(check.endedAt, 1) };
+		const kept = loweredCheck(check);
 		this.write({ ...stored, check: kept, crashes: 0 });
 		return result(kept, crashed - 1);
 	}
