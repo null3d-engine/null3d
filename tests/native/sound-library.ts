@@ -35,6 +35,9 @@ const MIXER = {
 	sound_test_second_mixer: { args: [], returns: bool },
 	sound_test_stop: { args: [], returns: none },
 	sound_test_clip: { args: [pointer, u64, pointer], returns: u32 },
+	sound_test_mp3_header: { args: [pointer, u64], returns: bool },
+	sound_test_silent_frame: { args: [pointer, u64, pointer], returns: u64 },
+	sound_test_cut_frame: { args: [pointer, u64, u64, u32, pointer, u64], returns: u64 },
 	sound_test_decode: { args: [pointer, u64, u32, u32, pointer, u64], returns: u64 },
 	sound_test_pan: { args: [pointer, pointer, u32, pointer], returns: none },
 	sound_test_table: { args: [pointer], returns: bool },
@@ -73,6 +76,8 @@ export interface SoundCore {
 
 /** The mixer's number for each kind of sound. */
 export const KINDS = { loop: 0, group: 1, shot: 2 } as const;
+/** The delay of an MP3 decoder, in samples. */
+export const MP3_DELAY = 529;
 /** The most samples of one channel that a test file decodes to. */
 const RATE_ROOM = 1 << 20;
 /** The most voices and the values of each voice besides its gain. */
@@ -215,6 +220,32 @@ export class NativeMixer {
 		if (frames > out.length) throw new Error('the test file is longer than the room for it');
 		return frames === 0 ? null : out.slice(0, frames);
 	}
+	/** True when an MP3 file starts with the header that records its encoder's delay. */
+	hasMp3Header(file: Uint8Array): boolean {
+		return this.calls.sound_test_mp3_header(ptr(file), file.length);
+	}
+	/** A silent frame like an MP3 file's first one, or nothing for another format. */
+	silentMp3Frame(frame: Uint8Array): Uint8Array {
+		const out = new Uint8Array(frame.length);
+		return out.slice(
+			0,
+			Number(this.calls.sound_test_silent_frame(ptr(frame), frame.length, ptr(out))),
+		);
+	}
+	/** A phone's interleaved samples of a silent frame and `frames` more, without the silent one. */
+	cutSilentMp3Frame(
+		silent: Uint8Array,
+		frames: number,
+		channels: number,
+		samples: Float32Array,
+	): Float32Array {
+		const held = samples.slice();
+		const { sound_test_cut_frame: cut } = this.calls;
+		return held.slice(
+			0,
+			Number(cut(ptr(silent), silent.length, frames, channels, ptr(held), held.length)),
+		);
+	}
 	/** What each ear gets of a sound with these steady levels from a place, left then right. */
 	pan(place: readonly number[], levels: readonly number[]): number[] {
 		const ears = new Float32Array(2);
@@ -292,7 +323,16 @@ export class NativeMixer {
 }
 
 /** The calls that play a scene on the mixer. */
-export type Mixer = Omit<NativeMixer, 'allowsSecond' | 'decode' | 'pan' | 'mute'>;
+export type Mixer = Omit<
+	NativeMixer,
+	| 'allowsSecond'
+	| 'decode'
+	| 'hasMp3Header'
+	| 'silentMp3Frame'
+	| 'cutSilentMp3Frame'
+	| 'pan'
+	| 'mute'
+>;
 
 export type NativeSound = Awaited<ReturnType<typeof nativeSound>>;
 

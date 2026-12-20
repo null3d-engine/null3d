@@ -60,6 +60,27 @@ uint32_t sound_test_clip(const uint8_t* bytes, size_t length, double* facts) {
 	return mixer->AddClip(std::move(clip));
 }
 
+bool sound_test_mp3_header(const uint8_t* bytes, size_t length) {
+	return HasMp3Header(bytes, length);
+}
+
+/** Writes the silent frame for an MP3 frame, and returns its length or 0 for another format. */
+size_t sound_test_silent_frame(const uint8_t* frame, size_t length, uint8_t* out) {
+	const std::vector<uint8_t> silent = SilentMp3Frame({frame, frame + length});
+	std::copy(silent.begin(), silent.end(), out);
+	return silent.size();
+}
+
+/** Cuts a silent frame from the start of `count` samples in place, and returns how many are left. */
+size_t sound_test_cut_frame(
+	const uint8_t* silent, size_t length, size_t frames, uint32_t channels, float* samples,
+	size_t count) {
+	DecodedAudio audio{48000, channels, {samples, samples + count}};
+	CutSilentMp3Frame({silent, silent + length}, frames, &audio);
+	std::copy(audio.samples.begin(), audio.samples.end(), samples);
+	return audio.samples.size();
+}
+
 /** Decodes a WAV file at `sample_rate` and copies one channel's samples to `out`. */
 size_t sound_test_decode(
 	const uint8_t* bytes, size_t length, uint32_t sample_rate, uint32_t channel, float* out,

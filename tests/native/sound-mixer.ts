@@ -2,7 +2,7 @@
 
 import { tableLayout } from '../../packages/sound/src/layout.ts';
 import type { SoundSpec } from '../../packages/sound/src/protocol.ts';
-import type { NativeMixer, NativeSound } from './sound-library.ts';
+import { MP3_DELAY, type NativeMixer, type NativeSound } from './sound-library.ts';
 import { type WavSamples, wavFile } from './sound-wav.ts';
 
 const RATE = 48_000;
@@ -144,6 +144,61 @@ function checkDecoder(mixer: NativeMixer): void {
 	check('a tone above the new range goes silent', left < 1e-3, left);
 }
 
+/** The first frame of an MP3 file, with a header's name after its side data. */
+function mp3Frame(name: string, firstVersion: boolean, mono: boolean): Uint8Array {
+	const frame = new Uint8Array(417);
+	frame.set([0xff, firstVersion ? 0xfb : 0xf3, 0x90, mono ? 0xc4 : 0x04]);
+	const side = firstVersion ? (mono ? 17 : 32) : mono ? 9 : 17;
+	frame.set(new TextEncoder().encode(name), 4 + side);
+	return frame;
+}
+
+/** Checks which MP3 files have a header, and the silent frame that goes before one without. */
+function checkMp3(mixer: NativeMixer): void {
+	// A tag whose size needs two of its 7-bit bytes, with bytes inside that look like a frame.
+	const tag = new Uint8Array(10 + 300).fill(0xff);
+	tag.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 2, 44]);
+	for (const firstVersion of [true, false])
+		for (const mono of [true, false]) {
+			const what = `an MP3 of version ${firstVersion ? 1 : 2}, ${mono ? 'mono' : 'stereo'},`;
+			for (const name of ['Xing', 'Info']) {
+				const frame = mp3Frame(name, firstVersion, mono);
+				check(`${what} with ${name} has a header`, mixer.hasMp3Header(frame));
+				const tagged = Uint8Array.from([...tag, ...frame]);
+				check(`${what} with a tag and ${name} has a header`, mixer.hasMp3Header(tagged));
+			}
+			check(`${what} with no name has none`, !mixer.hasMp3Header(mp3Frame('', firstVersion, mono)));
+		}
+	const mp2 = mp3Frame('', true, false);
+	mp2[1] = 0xfd;
+	check('a file with no frame has no header', !mixer.hasMp3Header(new Uint8Array(64)));
+
+	check('a frame of another layer has no silent one', mixer.silentMp3Frame(mp2).length === 0);
+	// What a phone's decoder gives for a silent frame and two more: it cuts its delay from the start,
+	// and may add as much silence to the end.
+	for (const [firstVersion, length] of [
+		[true, 1152],
+		[false, 576],
+	] as const)
+		for (const channels of [1, 2]) {
+			const what = `${channels} channels of ${length} samples a frame`;
+			const frame = mp3Frame('', firstVersion, channels === 1).fill(0xaa, 4);
+			const silent = mixer.silentMp3Frame(frame);
+			const quiet = silent.every((byte, i) => byte === (i < 4 ? frame[i] : 0));
+			check(`${what} get a silent frame`, silent.length === frame.length && quiet);
+			const sound = Float32Array.from({ length: 2 * length * channels }, (_, i) => i + 1);
+			const given = new Float32Array((3 * length - MP3_DELAY) * channels);
+			given.set(sound, (length - MP3_DELAY) * channels);
+			const padded = new Float32Array(given.length + MP3_DELAY * channels);
+			padded.set(given);
+			for (const samples of [given, padded]) {
+				const got = mixer.cutSilentMp3Frame(silent, 2, channels, samples);
+				const same = got.length === sound.length && got.every((v, i) => v === sound[i]);
+				check(`${what} keep each sample after it`, same, got.length);
+			}
+		}
+}
+
 function checkPlay(mixer: NativeMixer): void {
 	const tone = wavFile([sine(480, 4800)], RATE, 'float32');
 	const silence = new Float32Array(1000);
@@ -267,6 +322,7 @@ function checkPlay(mixer: NativeMixer): void {
 export function checkMixer({ mixer }: NativeSound): number {
 	checks = 0;
 	checkDecoder(mixer);
+	checkMp3(mixer);
 	checkPlay(mixer);
 	return checks;
 }

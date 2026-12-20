@@ -3,11 +3,11 @@
 //   bun --conditions=null3d-source tests/native/sound-android.ts --serial <device> [file ...]
 //
 // The device decodes every sample sound, and Chrome decodes the same files with decodeAudioData. The
-// add-on's own code then finds the part of each that holds sound. The two parts must have the same
-// length within one sample, and their difference must lie far under the sound's own level. The same
-// comparison must fail when the device's sound comes one sample late, and when its channels swap.
-// Files on the command line are compared too, but only reported. The program also opens, stops and
-// reopens the output, and refuses bytes that hold no sound.
+// add-on's own code then finds the part of each that holds sound. The two parts must match by the rule
+// of sound-decode.ts, and each broken copy that the rule names must fail it. Every sample sound is
+// compared a second time without its encoder's header, and then whole, because such a file keeps the
+// decoder's own delay in Chrome. Files on the command line are compared too, but only reported. The
+// program also opens, stops and reopens the output, and refuses bytes that hold no sound.
 //
 // The device then replays the scenes of sound.ts on the Android library. Its Rust code must give the
 // computer's values bit for bit, and its mixer's sound must hold Chrome's levels by the same rule.
@@ -21,6 +21,7 @@ import { androidDawnOutputDir } from '../../tools/lib/native-dawn.ts';
 import { samplesDir } from '../../tools/lib/samples.ts';
 import { compareCores, readReference } from './sound.ts';
 import { chromeDecode, type Decoded } from './sound-chrome.ts';
+import { brokenDecodes, matchDecodes, withoutHeader } from './sound-decode.ts';
 import { nativeSound, webSoundCore } from './sound-library.ts';
 import { nativeRender } from './sound-native.ts';
 import { Calls, recordCore, recordMixer } from './sound-replay.ts';
@@ -29,14 +30,24 @@ import { blockLevels, compareLevels, MOST_APART } from './sound-scene.ts';
 const ROOT = resolve(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-sound');
 const FOLDER = '/data/local/tmp/null3d-sound';
-/** The least that the difference of two decodes lies under the sound's own level, in decibels. */
-const LEAST_UNDER = 50;
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--serial');
 const serial = at < 0 ? process.env.ANDROID_SERIAL : args[at + 1];
 const extra = args.filter((_, i) => at < 0 || (i !== at && i !== at + 1));
 const device = androidAdb(serial);
+
+/** Runs a program on the device and reads the JSON line of its answer. Prints every other line. */
+function askProgram<T>(command: string): T {
+	const lines = device
+		.shell(command)
+		.split('\n')
+		.filter((line) => line.trim() !== '');
+	const answer = lines.find((line) => line.startsWith('{'));
+	for (const line of lines) if (line !== answer) console.log(`the device also wrote: ${line}`);
+	if (answer === undefined) throw new Error(`the device gave no answer to ${command}`);
+	return JSON.parse(answer) as T;
+}
 
 /** Builds the program for the device and puts it there. */
 async function pushProgram(): Promise<void> {
@@ -48,6 +59,7 @@ async function pushProgram(): Promise<void> {
 		...['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-static-libstdc++'],
 		...['-Inative/host', `-I${cpp}`, `-I${join(androidDawnOutputDir('arm64-v8a'), 'include')}`],
 		...['tests/native/sound-android.cpp', `${cpp}/android_audio.cpp`],
+		'native/host/audio_decode.cpp',
 		...['-laaudio', '-lmediandk', '-o', program],
 	]);
 	device.shell(`rm -rf ${FOLDER} && mkdir -p ${FOLDER}`);
@@ -72,11 +84,9 @@ async function checkLibrary(): Promise<void> {
 		const local = join(OUT, 'calls');
 		await Bun.write(local, calls.bytes());
 		device.adb(['push', local, `${FOLDER}/calls`]);
-		return JSON.parse(
-			device.shell(
-				`LD_LIBRARY_PATH=${FOLDER} ${FOLDER}/sound-replay ${mode} ${FOLDER}/calls ${out}`,
-			),
-		) as T;
+		return askProgram<T>(
+			`LD_LIBRARY_PATH=${FOLDER} ${FOLDER}/sound-replay ${mode} ${FOLDER}/calls ${out}`,
+		);
 	};
 
 	const native = await nativeSound();
@@ -130,9 +140,10 @@ async function pullSamples(): Promise<Float32Array> {
 async function deviceDecode(path: string): Promise<Decoded & { ms: number }> {
 	device.adb(['push', path, `${FOLDER}/file`]);
 	const start = performance.now();
-	const said = device.shell(`${FOLDER}/program decode ${FOLDER}/file ${FOLDER}/samples`);
+	const facts = askProgram<{ rate: number; channels: number; samples: number }>(
+		`${FOLDER}/program decode ${FOLDER}/file ${FOLDER}/samples`,
+	);
 	const ms = performance.now() - start;
-	const facts = JSON.parse(said) as { rate: number; channels: number; samples: number };
 	const all = await pullSamples();
 	if (all.length !== facts.samples) throw new Error(`${path} lost samples on its way`);
 	const channels = Array.from({ length: facts.channels }, (_, c) =>
@@ -153,24 +164,6 @@ function soundOf(decoded: Decoded, bytes: Uint8Array): Float32Array[] {
 	);
 }
 
-const power = (samples: Float32Array): number =>
-	samples.reduce((sum, value) => sum + value * value, 0) / samples.length;
-
-/** How far the worst channel's difference lies under that channel's own level, in decibels. */
-function under(
-	reference: readonly Float32Array[],
-	found: readonly Float32Array[],
-	late = 0,
-): number {
-	return Math.min(
-		...reference.map((channel, c) => {
-			const other = found[c] as Float32Array;
-			const difference = channel.slice(late, -1).map((v, i) => v - (other[i] ?? 0));
-			return 10 * Math.log10(power(channel) / Math.max(power(difference), 1e-20));
-		}),
-	);
-}
-
 await pushProgram();
 const samples = join(samplesDir(ROOT), 'sources/sound');
 const mp3s = readdirSync(samples, { recursive: true })
@@ -179,7 +172,14 @@ const mp3s = readdirSync(samples, { recursive: true })
 	.sort()
 	.map((name) => join(samples, name));
 if (mp3s.length === 0) throw new Error('no sample sounds: run bun run samples:fetch first');
-const paths = [...mp3s, ...extra.map((path) => resolve(path))];
+mkdirSync(OUT, { recursive: true });
+const bare: string[] = [];
+for (const path of mp3s) {
+	const file = join(OUT, `no-header-${basename(path)}`);
+	await Bun.write(file, withoutHeader(await Bun.file(path).bytes()));
+	bare.push(file);
+}
+const paths = [...mp3s, ...bare, ...extra.map((path) => resolve(path))];
 const files = await Promise.all(paths.map((path) => Bun.file(path).bytes()));
 const references = await chromeDecode(files);
 
@@ -187,19 +187,18 @@ const problems: string[] = [];
 for (const [i, path] of paths.entries()) {
 	const bytes = files[i] as Uint8Array;
 	const found = await deviceDecode(path);
-	const [chrome, phone] = [soundOf(references[i] as Decoded, bytes), soundOf(found, bytes)];
-	const lengths = [chrome, phone].map((channels) => channels[0]?.length ?? 0) as [number, number];
-	const level = under(chrome, phone);
-	const passes = Math.abs(lengths[0] - lengths[1]) <= 1 && level >= LEAST_UNDER;
+	const whole = bare.includes(path);
+	const [chrome, phone] = [references[i] as Decoded, found].map((decoded) =>
+		whole ? decoded.channels : soundOf(decoded, bytes),
+	) as [readonly Float32Array[], readonly Float32Array[]];
+	const { passes, decibels, lengths } = matchDecodes(chrome, phone);
 	console.log(
-		`${basename(path)}: ${found.channels.length} channels at ${found.rate} Hz, ${lengths[1]} samples of sound (Chrome ${lengths[0]}), the difference ${level.toFixed(1)} dB under the sound, in ${found.ms.toFixed(0)} ms`,
+		`${basename(path)}: ${phone.length} channels at ${found.rate} Hz, ${lengths[1]} samples of sound (Chrome ${lengths[0]}), the difference holds ${decibels.toFixed(1)} dB of full scale, in ${found.ms.toFixed(0)} ms`,
 	);
-	if (i >= mp3s.length) continue;
+	if (i >= mp3s.length + bare.length) continue;
 	if (!passes) problems.push(`${basename(path)} differs from Chrome's decode`);
-	if (under(chrome, phone, 1) >= LEAST_UNDER)
-		problems.push(`${basename(path)} passes one sample late`);
-	if (phone.length === 2 && under(chrome, phone.toReversed()) >= LEAST_UNDER)
-		problems.push(`${basename(path)} passes with its channels swapped`);
+	for (const [what, copy] of brokenDecodes(phone))
+		if (matchDecodes(chrome, copy).passes) problems.push(`${basename(path)} passes ${what}`);
 }
 device.adb(['push', mp3s[0] as string, `${FOLDER}/file`]);
 device.shell(`${FOLDER}/program refuse ${FOLDER}/file`);
@@ -209,4 +208,6 @@ console.log(
 await checkLibrary();
 device.shell(`rm -rf ${FOLDER}`);
 if (problems.length > 0) throw new Error(problems.join('\n'));
-console.log(`the phone decodes ${mp3s.length} sample sounds as Chrome does`);
+console.log(
+	`the phone decodes ${mp3s.length} sample sounds as Chrome does, with their headers and without`,
+);

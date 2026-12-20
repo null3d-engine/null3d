@@ -174,33 +174,65 @@ bool CopySamples(
 	}
 }
 
-/** Gives the codec the track's next packet, or its end. Returns false when it takes none yet. */
-bool FeedCodec(AMediaCodec* codec, AMediaExtractor* extractor, bool* ended) {
+/** What a codec decodes: the packets of a track, after a first one that may come from elsewhere. */
+struct Packets {
+	AMediaExtractor* extractor = nullptr;
+	std::vector<uint8_t> first;
+	/** The packets of the track that the codec took. */
+	size_t taken = 0;
+	bool first_taken = false;
+	bool ended = false;
+};
+
+/** The next packet of a track, which stays the next one. */
+std::vector<uint8_t> PeekPacket(AMediaExtractor* extractor) {
+	std::vector<uint8_t> packet(
+		static_cast<size_t>(std::max<ssize_t>(0, AMediaExtractor_getSampleSize(extractor))));
+	const ssize_t length = AMediaExtractor_readSampleData(extractor, packet.data(), packet.size());
+	packet.resize(static_cast<size_t>(std::max<ssize_t>(0, length)));
+	return packet;
+}
+
+/** Gives the codec the next packet, or the end. Returns false when it takes none yet. */
+bool FeedCodec(AMediaCodec* codec, Packets* packets) {
 	const ssize_t index = AMediaCodec_dequeueInputBuffer(codec, 0);
 	if (index < 0) return false;
 	size_t capacity = 0;
 	uint8_t* buffer = AMediaCodec_getInputBuffer(codec, static_cast<size_t>(index), &capacity);
+	if (!packets->first_taken) {
+		packets->first_taken = true;
+		const std::vector<uint8_t>& first = packets->first;
+		if (!first.empty() && buffer != nullptr && first.size() <= capacity) {
+			std::copy(first.begin(), first.end(), buffer);
+			AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(index), 0, first.size(), 0, 0);
+			return true;
+		}
+		packets->first.clear();
+	}
+	AMediaExtractor* extractor = packets->extractor;
 	const ssize_t length =
 		buffer != nullptr ? AMediaExtractor_readSampleData(extractor, buffer, capacity) : -1;
+	bool* ended = &packets->ended;
 	*ended = length < 0;
 	const int64_t time = *ended ? 0 : std::max<int64_t>(0, AMediaExtractor_getSampleTime(extractor));
 	AMediaCodec_queueInputBuffer(
 		codec, static_cast<size_t>(index), 0, *ended ? 0 : static_cast<size_t>(length),
 		static_cast<uint64_t>(time), *ended ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0);
-	if (!*ended) AMediaExtractor_advance(extractor);
+	if (*ended) return true;
+	packets->taken++;
+	AMediaExtractor_advance(extractor);
 	return true;
 }
 
-/** Runs a started codec over the whole track. */
+/** Runs a started codec over all the packets. */
 bool DrainCodec(
-	AMediaCodec* codec, AMediaExtractor* extractor, const std::atomic<bool>& cancelled,
+	AMediaCodec* codec, Packets* packets, const std::atomic<bool>& cancelled,
 	DecodedAudio* output, std::string* error) {
 	int32_t encoding = kPcm16;
-	bool input_ended = false;
 	auto moved = std::chrono::steady_clock::now();
 	for (;;) {
 		if (!MayGoOn(cancelled, *output, error)) return false;
-		const bool fed = !input_ended && FeedCodec(codec, extractor, &input_ended);
+		const bool fed = !packets->ended && FeedCodec(codec, packets);
 		AMediaCodecBufferInfo info{};
 		const ssize_t index = AMediaCodec_dequeueOutputBuffer(codec, &info, fed ? 0 : kBufferWaitUs);
 		if (index == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
@@ -233,7 +265,7 @@ bool DrainCodec(
 
 /** Decodes a track with the phone's own decoder for it. */
 bool DecodeTrack(
-	AMediaExtractor* extractor, AMediaFormat* format, const std::string& mime,
+	Packets* packets, AMediaFormat* format, const std::string& mime,
 	const std::atomic<bool>& cancelled, DecodedAudio* output, std::string* error) {
 	const Codec codec(AMediaCodec_createDecoderByType(mime.c_str()));
 	if (!codec) {
@@ -245,7 +277,7 @@ bool DecodeTrack(
 		*error = "the phone's decoder for " + mime + " did not start";
 		return false;
 	}
-	const bool decoded = DrainCodec(codec.get(), extractor, cancelled, output, error);
+	const bool decoded = DrainCodec(codec.get(), packets, cancelled, output, error);
 	AMediaCodec_stop(codec.get());
 	return decoded;
 }
@@ -368,11 +400,16 @@ bool DecodeAudioWithCodec(
 		*error = "the file has no sound track";
 		return false;
 	}
+	Packets packets;
+	packets.extractor = extractor.get();
+	if (mime == "audio/mpeg" && !HasMp3Header(bytes.data(), bytes.size()))
+		packets.first = SilentMp3Frame(PeekPacket(extractor.get()));
 	const bool decoded =
 		mime == "audio/raw"
 			? CopySamples(extractor.get(), format.get(), cancelled, output, error)
-			: DecodeTrack(extractor.get(), format.get(), mime, cancelled, output, error);
+			: DecodeTrack(&packets, format.get(), mime, cancelled, output, error);
 	if (!decoded) return false;
+	if (!packets.first.empty()) CutSilentMp3Frame(packets.first, packets.taken, output);
 	if (!output->samples.empty() && output->sample_rate > 0) return true;
 	*error = "the sound has no samples";
 	return false;
