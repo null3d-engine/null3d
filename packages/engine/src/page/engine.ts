@@ -3622,7 +3622,7 @@ async function startEngine(
 				? new PathStore(sketchUrl, pathConditions(report), DEV ? null : undefined)
 				: undefined;
 		const found = pathStore?.read();
-		if (found !== undefined && canvasHold.webgpu === 'refused')
+		if ((found !== undefined || requested === 'webgl2') && canvasHold.webgpu === 'refused')
 			throw new EngineError(
 				'E1419',
 				'createEngine() got a canvas that drew with WebGPU, which can never draw with WebGL2. The GPU refused a shader on WebGPU, so this start needs WebGL2. Put a new canvas element in its place',

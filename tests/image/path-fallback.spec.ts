@@ -358,6 +358,17 @@ test('a new canvas draws with WebGL2 after any refusal, also without storage', a
 	]);
 });
 
+test('a page that asks for WebGL2 by name after a refusal hears that it needs a new canvas', async ({
+	page,
+}) => {
+	await refusePipelines(page);
+	expect(await threeStarts(page, 'threads=off&render=main&refuse=invalid&named')).toEqual([
+		'E1309',
+		'E1419',
+		'webgl2',
+	]);
+});
+
 test('a canvas that drew without some objects keeps WebGPU', async ({ page }) => {
 	await refusePipelines(page);
 	expect(await threeStarts(page, 'threads=off&render=main&refuse=internal&missing')).toEqual([

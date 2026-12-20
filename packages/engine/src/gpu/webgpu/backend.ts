@@ -193,7 +193,7 @@ const COMPILER_REFUSAL = /Program (?:compilation|link) failed:\s*(?!- While|at \
 
 /** The words of a compiler or a driver that ran out of memory, rather than of the GPU's registers. */
 const MEMORY_TEXT =
-	/out[ _]of[ _](?:\w+[ _])?memory|(?:not enough|insufficient) memory|memory (?:is )?exhausted|memory alloc\w* fail|fail\w* to alloc\w* (?:\w+ )?memory/i;
+	/out[ _]?of[ _]?(?:\w+[ _])?memory|(?:not enough|insufficient) memory|memory (?:is )?exhausted|memory alloc\w* fail|fail\w* to alloc\w* (?:\w+ )?memory/i;
 
 /** Why a pipeline did not build. */
 export interface PipelineFailure {

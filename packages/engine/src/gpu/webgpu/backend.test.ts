@@ -1420,6 +1420,7 @@ describe('the failures of a pipeline that refuse the GPU path', () => {
 			['internal', compilerText('Memory allocation failure')],
 			['internal', compilerText('failed to allocate GPU memory')],
 			['internal', 'CreateGraphicsPipelines failed with VK_ERROR_OUT_OF_DEVICE_MEMORY'],
+			['internal', 'D3D12 create graphics pipeline state failed with E_OUTOFMEMORY (0x8007000E)'],
 			[undefined, 'The operation was aborted'],
 			['validation', compilerText(S0032), G.TEMPLATE_CUSTOM_FIRST],
 		] as const)
