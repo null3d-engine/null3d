@@ -419,6 +419,25 @@ fn a_multisampled_target_that_resolves_twice_in_a_frame_resolves_into_two_textur
         },
         texture_of_surface(&split, last)
     );
+    // The text dump names both.
+    let mut dumped = graph(1);
+    let dot = dumped.dot();
+    let shown = |surface: Option<Surface>| match surface {
+        Some(Surface::Texture(index)) => index,
+        _ => panic!("the color resolves into textures"),
+    };
+    let (dumped_so_far, dumped_last) = sampled(&dumped);
+    assert!(
+        dot.contains(&format!("resolves into texture {}:", shown(dumped_last))),
+        "{dot}"
+    );
+    assert!(
+        dot.contains(&format!(
+            "resolves before its last draw into texture {}:",
+            shown(dumped_so_far)
+        )),
+        "{dot}"
+    );
     let mut later = graph(1);
     later.add_pass(
         Pass::new("Effect", PassKind::Fullscreen)

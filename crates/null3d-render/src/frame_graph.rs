@@ -3293,6 +3293,10 @@ impl FrameGraph {
 
     /// Keeps each view's passes in the plan once the view has drawn, and marks them resting while it
     /// does not draw. Its transparent pass stays only while some object blends too.
+    ///
+    /// Only a view with a target of its own may rest. One that draws into the scene color must
+    /// leave the plan instead: the frame would skip its pass, and with it the scene color's last
+    /// resolve, so the final pass would show an earlier picture.
     fn enable_views(&mut self) {
         for place in 0..self.view_passes.len() {
             let (index, pass) = self.view_passes[place];
@@ -10340,6 +10344,26 @@ mod tests {
         frames
             .upload(&mut list, &mut arena, Output::default(), Grading::default())
             .unwrap();
+        // The copy reads the scene color as the opaque pass resolved it, and the resolve reads it
+        // with the blended surfaces.
+        let so_far = frames.sampled_so_far_id(SCENE_COLOR).unwrap();
+        let last = frames.sampled_id(SCENE_COLOR).unwrap();
+        assert_ne!(so_far, last);
+        let groups = operands(&list, Op::CreateBindGroup);
+        let reads = |layout: u32, id: u32| {
+            groups
+                .iter()
+                .filter(|group| (140..143).contains(&group[0]) && group[1] == layout)
+                .any(|group| {
+                    group[3..]
+                        .chunks(5)
+                        .any(|entry| entry[1] == resource_kind::TEXTURE && entry[2] == id)
+                })
+        };
+        assert!(reads(bind_layout::VIEW_COPY, so_far));
+        assert!(!reads(bind_layout::VIEW_COPY, last));
+        assert!(reads(bind_layout::TAA_MS, last));
+        assert!(!reads(bind_layout::TAA_MS, so_far));
         let layouts: Vec<u32> = operands(&list, Op::CreateBindGroup)
             .iter()
             .filter(|group| (140..143).contains(&group[0]))

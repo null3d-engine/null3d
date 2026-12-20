@@ -185,7 +185,9 @@ impl Plan {
 
     /// Where the passes that come before a target's last draw sample it: a texture apart from
     /// [`Plan::sampled_texture_of`] for a multisampled color target, which then resolves more than
-    /// once, and the same texture otherwise.
+    /// once, and the same texture otherwise. It knows nothing of the pass that asks: a pass after
+    /// the last draw, or one before the first draw of a target that outlives its frame, must ask
+    /// [`Plan::sampled_texture_of`] instead.
     pub fn sampled_so_far_texture_of(&self, resource: ResourceId) -> Option<Surface> {
         let placement = self.placements.get(resource.index())?;
         placement.so_far.or(placement.sampled)
