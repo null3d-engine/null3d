@@ -334,7 +334,7 @@ the total, because most frames have none. The figures of every window are in
 
 | Session | What ran | Why it does not count |
 | --- | --- | --- |
-| `fe2d64bb…` | Five forms, in blocks of ten starts (`4f42150e3`) | The app did not get its settings, because the tool used Appium's `intent` option and not `component` |
+| `fe2d64bb…` | Five forms, in blocks of ten starts (`4f42150e3`) | The app did not get its settings, because the tool used Appium's `intent` option and not `component`. The run also failed: the app logged an engine error. No figure comes from it |
 | `caef2ba4…` | Low: plain, window, plain. GPU 20.91, 23.43 and 20.97 ms | One pair, under the first statement (`06ed5c99f`) |
 | `18dbede3…` | High: plain, window, plain. GPU 35.06, 38.93 and 38.21 ms | The phone slowed by 9% between the two plain runs |
 | `08622c86…` | Without the display's limit: plain and both | No figure. Every run gave 3,333 ms for a frame and no GPU time |
@@ -563,7 +563,7 @@ session above +5%.
 
 **Refusals.** A session is refused, reported and run again only for one of these reasons:
 
-1. The log holds a GPU error, a crash or a failed start, or it lacks the error that the tool makes on purpose.
+1. The log holds any failure that the shared log rule names (`runner/lib/app-log.mjs`), or the planned error is missing.
 2. A window is missing, or the log ends before the app does.
 3. The start check did not answer `short`, or the tool did not catch the text of an edited shader.
 4. The canvas, the GPU path, the preset, the start options or the camera are not those of the conditions.
@@ -580,8 +580,8 @@ again. The app rests for two minutes before each. The figure is the number of fr
 last five minutes, and the report gives every minute. The repaired run is compared with the mean of the
 two plain runs. Over 5% fewer frames stops the work, and the owner decides. If the two plain runs differ
 by more than 5% of their mean, the run decides nothing and goes to the owner. `web/blend-long-run.mjs`
-measures each minute by itself. It refuses a run for an error in the log, a missing minute, a skipped
-draw, or the wrong preset or repair, and for nothing else.
+measures each minute by itself. It refuses a run for any failure in the log that the shared log rule names,
+a missing minute, a skipped draw, or the wrong preset or repair, and for nothing else.
 
 **The start check.** Each phone starts the app ten times, with `web/start-check.mjs`. Each start logs
 the time of the check and the two values that it read. The figure is the median time, with the longest

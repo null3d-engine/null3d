@@ -193,6 +193,26 @@ describe('the tools that measure the live app', () => {
 			await expect(measure([[result], [result, text]])).rejects.toThrow(named);
 		});
 	}
+	const read = (name: string, log: readonly string[]) => {
+		const tool = join(ROOT, 'bench/native-h2/creek-frame/web/blend-cost.mjs');
+		const from = inFolder(name, `${log.join('\n')}\n`);
+		const out = join(folder, `${name}.json`);
+		const args = ['node', tool, '--read', from, '--form', 'repair', '--out', out];
+		const { exitCode, stderr } = Bun.spawnSync(args, { stdout: 'ignore', stderr: 'pipe' });
+		expect(exitCode).not.toBe(0);
+		expect(existsSync(out)).toBe(false);
+		return stderr.toString();
+	};
+	const REFUSED = 'the app reported a failure';
+	measured('read a kept log by the same rule as a running app', async () => {
+		// A log with the planned failure alone gets past the rule, and then lacks the app's result.
+		expect(read('planned', [plannedLine, GPU_ERROR, result])).not.toContain(REFUSED);
+		expect(read('second', [plannedLine, GPU_ERROR, GPU_ERROR, result])).toContain(REFUSED);
+		for (const [fault, text] of FAULTS)
+			expect(read(fault.replaceAll(/\W/g, '-'), [text, plannedLine, GPU_ERROR, result])).toContain(
+				REFUSED,
+			);
+	});
 	measured('refuse a native crash after the planned call', async () => {
 		const log = [plannedLine, GPU_ERROR, NATIVE_CRASH, result];
 		await expect(measure([log], PLANNED)).rejects.toThrow('Fatal signal 11');

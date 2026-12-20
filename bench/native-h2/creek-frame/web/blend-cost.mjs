@@ -34,6 +34,7 @@ import {
 	median,
 	ON_DEVICE,
 	packApp,
+	refusalIn,
 	runApp,
 	uploadLiveApp,
 	WATCH_EDITS,
@@ -288,10 +289,14 @@ function overNeighbours(values, from, step, reach) {
 
 /** What the windows of one log say about a form. */
 function readWindows(text, form, preset) {
+	// The same rule as while the app runs, so a kept log of a refused session cannot count later.
+	const failure = refusalIn(text, PLANNED);
+	if (failure)
+		throw new Error(`the session does not count: the app reported a failure: ${failure}`);
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
 	const [drawn] = linesOf(text, 'NULL3D_BLEND_SHADERS ');
 	const windows = linesOf(text, WINDOW);
-	const [before, after = ''] = text.split(PLANNED);
+	const [, after = ''] = text.split(PLANNED);
 	const problems = [];
 	const expect = (name, actual, wanted) => {
 		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
@@ -309,7 +314,6 @@ function readWindows(text, form, preset) {
 	expect('the form', drawn?.form, form.name);
 	expect('the number of windows', windows.length, WINDOWS);
 	expect('the planned error in the log', after.includes(ERROR_LINE), true);
-	expect('an error before it', before.includes(ERROR_LINE), false);
 	const plainDraws = windows.filter(({ second }) => !second).map(({ drawCalls }) => drawCalls);
 	const fewest = Math.min(...plainDraws.map(({ min }) => min));
 	const most = Math.max(...plainDraws.map(({ max }) => max));
