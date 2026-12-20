@@ -138,22 +138,26 @@ fn the_engine_passes_compile_to_their_order_and_memory_plan() {
             PlannedTexture {
                 target: DEPTH.layers(4),
                 size: SHADOW_MAP,
-                usage: sampled
+                usage: sampled,
+                resolved_from_kept: false,
             },
             PlannedTexture {
                 target: DEPTH.samples(SAMPLES),
                 size: Size::Full,
-                usage: transient
+                usage: transient,
+                resolved_from_kept: false,
             },
             PlannedTexture {
                 target: HDR.samples(SAMPLES),
                 size: Size::Full,
-                usage: transient
+                usage: transient,
+                resolved_from_kept: false,
             },
             PlannedTexture {
                 target: HDR,
                 size: Size::Full,
-                usage: sampled
+                usage: sampled,
+                resolved_from_kept: false,
             },
         ]
     );
@@ -357,6 +361,95 @@ fn a_pass_that_reads_a_target_so_far_runs_between_the_writers_declared_around_it
         graph.compile(),
         Err(GraphError::MissingInput { .. })
     ));
+}
+
+#[test]
+fn a_multisampled_target_that_resolves_twice_in_a_frame_resolves_into_two_textures() {
+    let graph = |views: usize| {
+        let mut graph = RenderGraph::new();
+        let pass = |name: &'static str| Pass::new(name, PassKind::Scene);
+        graph.add_pass(pass("Opaque").creates("color", HDR.samples(SAMPLES)));
+        for (copy, draw) in [("CopyA", "BlendA"), ("CopyB", "BlendB")]
+            .into_iter()
+            .take(views)
+        {
+            graph.add_pass(
+                Pass::new(copy, PassKind::Fullscreen)
+                    .reads_so_far("color")
+                    .creates(format!("{copy}.target"), HDR),
+            );
+            graph.add_pass(pass(draw).writes("color").reads(format!("{copy}.target")));
+        }
+        graph.add_pass(
+            Pass::new("Final", PassKind::Fullscreen)
+                .size(Size::Canvas)
+                .reads("color")
+                .writes(CANVAS),
+        );
+        graph
+    };
+    let resolve_of = |graph: &RenderGraph, pass: &str| {
+        let color = attachments_of(graph, pass)[0];
+        (color.resolve, color.store)
+    };
+    let sampled = |graph: &RenderGraph| {
+        let plan = graph.plan().unwrap();
+        let color = graph.find_resource("color").unwrap();
+        (
+            plan.sampled_so_far_texture_of(color),
+            plan.sampled_texture_of(color),
+        )
+    };
+
+    // One pass reads the color before the last draw. The first resolve goes into a texture of its
+    // own, which that pass samples, and the last one into the texture that the final pass samples.
+    let split = compiled(graph(1));
+    let (so_far, last) = sampled(&split);
+    assert_ne!(so_far, last);
+    assert_eq!(resolve_of(&split, "Opaque"), (so_far, StoreOp::Store));
+    assert_eq!(resolve_of(&split, "BlendA"), (last, StoreOp::Discard));
+    // The two textures differ in the mark alone. It keeps every other use out of the first one: an
+    // effect's target has the same shape and starts after the last pass that samples it.
+    let first = texture_of_surface(&split, so_far);
+    assert!(first.resolved_from_kept);
+    assert_eq!(
+        PlannedTexture {
+            resolved_from_kept: false,
+            ..first
+        },
+        texture_of_surface(&split, last)
+    );
+    let mut later = graph(1);
+    later.add_pass(
+        Pass::new("Effect", PassKind::Fullscreen)
+            .reads("color")
+            .creates("effect", HDR),
+    );
+    later.add_pass(
+        Pass::new("Show", PassKind::Fullscreen)
+            .size(Size::Canvas)
+            .reads("effect")
+            .writes(CANVAS),
+    );
+    let later = compiled(later);
+    let (so_far, last) = sampled(&later);
+    assert_ne!(texture_index(&later, "effect"), so_far);
+    assert_ne!(texture_index(&later, "effect"), last);
+
+    // Every resolve before the last keeps the samples, so those share a texture.
+    let twice = compiled(graph(2));
+    let (so_far, last) = sampled(&twice);
+    assert_ne!(so_far, last);
+    assert_eq!(resolve_of(&twice, "Opaque"), (so_far, StoreOp::Store));
+    assert_eq!(resolve_of(&twice, "BlendA"), (so_far, StoreOp::Store));
+    assert_eq!(resolve_of(&twice, "BlendB"), (last, StoreOp::Discard));
+
+    // With no pass between the draws the target resolves once, into one texture.
+    let whole = compiled(graph(0));
+    let (so_far, last) = sampled(&whole);
+    assert_eq!(so_far, last);
+    assert_eq!(resolve_of(&whole, "Opaque"), (last, StoreOp::Discard));
+    assert_eq!(whole.plan().unwrap().textures().len(), 2);
 }
 
 #[test]
@@ -749,6 +842,7 @@ fn half_size_targets_with_separate_lifetimes_share_one_texture() {
         target: HDR,
         size: Size::HALF,
         usage: usage::RENDER_ATTACHMENT | usage::TEXTURE_BINDING,
+        resolved_from_kept: false,
     };
     assert_eq!(texture_of(&graph, "half a"), half);
     assert_eq!(texture_of(&graph, "half c"), half);
@@ -1001,6 +1095,7 @@ fn each_layer_of_a_multisampled_array_resolves_after_its_last_draw() {
             target: HDR.layers(2),
             size: Size::Full,
             usage: usage::RENDER_ATTACHMENT | usage::TEXTURE_BINDING,
+            resolved_from_kept: false,
         }
     );
     let ops = |pass: &str| {
@@ -1370,12 +1465,14 @@ fn a_resolve_pass_resolves_its_target_into_the_canvas_in_the_render_pass_that_dr
             PlannedTexture {
                 target: Target::color(format::CANVAS).samples(SAMPLES),
                 size: Size::Full,
-                usage: transient
+                usage: transient,
+                resolved_from_kept: false,
             },
             PlannedTexture {
                 target: DEPTH.samples(SAMPLES),
                 size: Size::Full,
-                usage: transient
+                usage: transient,
+                resolved_from_kept: false,
             },
         ],
         "no texture to resolve into, and both targets stay in tile memory"

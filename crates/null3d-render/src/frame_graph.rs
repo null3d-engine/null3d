@@ -6188,7 +6188,9 @@ impl FrameGraph {
                 motion: id(MOTION_TARGET),
                 histories: TAA_HISTORIES.map(id),
                 resolved: id(TAA_COLOR),
-                scene: id(SCENE_COLOR),
+                scene: self
+                    .sampled_so_far_id(SCENE_COLOR)
+                    .expect("the opaque copy reads the scene color before the blended surfaces"),
                 opaque: id(TAA_OPAQUE),
             }
         });
@@ -6247,7 +6249,10 @@ impl FrameGraph {
                 self.sampled_id(name)
                     .expect("the transmission copy reads and writes planned textures")
             };
-            (id(SCENE_COLOR), id(SCENE_DEPTH), id(TRANSMISSION_COLOR))
+            let color = self
+                .sampled_so_far_id(SCENE_COLOR)
+                .expect("the transmission copy reads the scene color before the blended surfaces");
+            (color, id(SCENE_DEPTH), id(TRANSMISSION_COLOR))
         });
         self.transmission_target = found;
         self.transmission
@@ -7374,6 +7379,14 @@ impl FrameGraph {
     fn sampled_id(&self, name: &str) -> Option<u32> {
         let plan = self.graph.plan()?;
         let surface = plan.sampled_texture_of(self.graph.find_resource(name)?)?;
+        Some(self.texture_id(surface))
+    }
+
+    /// The draw list's id of the texture that the passes before a target's last draw sample for
+    /// the resource of `name`, as [`FrameGraph::sampled_id`] gives it for the passes after.
+    fn sampled_so_far_id(&self, name: &str) -> Option<u32> {
+        let plan = self.graph.plan()?;
+        let surface = plan.sampled_so_far_texture_of(self.graph.find_resource(name)?)?;
         Some(self.texture_id(surface))
     }
 
@@ -12756,7 +12769,9 @@ mod tests {
             // camera's depth, which the copy samples, no longer shares a texture with the other
             // view's depth, which nothing samples.
             let plan = frames.graph().plan().unwrap();
-            assert_eq!(plan.textures().len(), textures + 2);
+            // The scene color resolves once for the copy and once for the final pass, into two
+            // textures.
+            assert_eq!(plan.textures().len(), textures + 3);
             let copy = frames.transmission_texture();
             assert_ne!(copy, IDS.transmission.blank);
             let mut arena = UploadArena::default();
@@ -12892,7 +12907,7 @@ mod tests {
                 .iter()
                 .find(|group| group[0] == IDS.transmission.group)
                 .expect("the copy has a bind group");
-            let color = frames.sampled_id(SCENE_COLOR).unwrap();
+            let color = frames.sampled_so_far_id(SCENE_COLOR).unwrap();
             let depth = frames.sampled_id(SCENE_DEPTH).unwrap();
             assert_eq!(
                 group.as_slice(),
