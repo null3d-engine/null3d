@@ -1,8 +1,8 @@
 # D-491: Colors that are light go above 1
 
-Status: decided and built. The owner approved the API.
+Status: decided and built. The owner approved the API. One choice is open for the owner: whether the day cycle's fog keeps its brightest channel at 1.
 
-Summary: Colors that are light take linear components from 0 to 65504, the largest 16-bit float. They are the fog's, background and emissive colors, a pass's `clearColor`, a `vec3f` uniform, and the `color` of unlit materials, sprites, points and unlit lines. Reflectance colors and light colors stay at 0 to 1. Outside its range a color throws E1204, whose text gives the range of that input.
+Summary: The fog's, background and emissive colors, a pass's clear color and the color of unlit surfaces take linear components from 0 to 65504. Reflectance and light colors stay at 0 to 1, and a `specularColor` takes any finite number of 0 or more, as glTF allows. A `vec3f` uniform keeps any three finite numbers.
 
 ## Question
 
@@ -12,7 +12,8 @@ Which colors may go above 1, how far, and through which call?
 
 ## Rule
 
-- Above 1 only where the value is light. A reflectance above 1 gives off more light than it gets. A light has `intensity` for its strength, so a second way to make it brighter breaks design principle 10.
+- Above 1 only where the value is light. A reflectance above 1 gives off more light than it gets.
+- A light's color stays at 1. The light's `intensity` holds its amount, in lux, lumens or candela where the light has a unit, and the color only tints it. A color above 1 would make that amount untrue, and it would give a light a second way to be brighter (design principle 10).
 - The largest value must survive half precision on every path (hard rule 23). The scene's color target is `rgba16float`, and WebGL2 drivers may keep a struct's floats at half precision.
 - The per-frame setters allocate nothing (hard rule 1).
 
@@ -20,27 +21,68 @@ Which colors may go above 1, how far, and through which call?
 
 | Input | Range | Why |
 | --- | --- | --- |
-| `scene.setFog({ color })`, `scene.setBackground(color)`, `clearColor` | 0 to 65504 | Light that reaches the camera |
+| `scene.setFog({ color })`, `scene.setBackground(color)`, a pass's `clearColor` | 0 to 65504 | Light that reaches the camera |
 | `emissive`; the `color` of an unlit material, of sprites, of points and of unlit lines | 0 to 65504 | Light that the surface gives off |
-| A `vec3f` uniform as a color array | 0 to 65504 stated; an array takes any finite numbers | The shader decides what the numbers mean |
-| The `color` of a lit material and of lit lines; sheen, attenuation, diffuse transmission, decal and custom base colors | 0 to 1 | A share of the light |
+| `specularColor` | Any finite number of 0 or more | glTF's specular color factor has no upper limit |
+| The `color` of a lit material and of lit lines; sheen, attenuation, diffuse transmission, subsurface, decal and custom base colors | 0 to 1 | A share of the light |
 | Light colors, outline colors, debug colors | 0 to 1 | `intensity` scales a light; the others are display colors |
+| A `vec3f` uniform of a custom material or effect | A hex color, or any three finite numbers | The shader decides what the numbers mean |
 
-The shaders limit each color that they write to 65,472 (`HDR_LIMIT` in `color.wgsl`). Some GPUs store a larger one as infinity, and the tone curve draws infinity black. The background clears on the CPU, so `SceneColor::clear_color` applies the same limit after the exposure. Without it, a background of 65504 at an exposure of 4 asks for 262,016.
+`KHR_materials_specular` gives `specularColorFactor` a minimum of 0 and no maximum. Its text says that the factor "is allowed to be set to values greater than [1, 1, 1]". The product with the reflectance of the index of refraction is then clamped to 1. Source: the extension's README and its schema, `material.KHR_materials_specular.schema.json`, in the Khronos glTF repository.
 
-The final pass limits each texel that it reads in the same way. So on a Mac's GPU such a clear draws white with or without the core's limit, and the spec's brightest background passes either way. The core's limit keeps the clear in the range that every other reader of the scene color gets. The unit test in `output.rs` guards it.
+The lit shaders do that clamp (`min(reflectance * color, vec3f(1.0))` in `lighting.wgsl`).
+
+The shaders limit each color that they write to 65,472 (`HDR_LIMIT` in `color.wgsl`). Some GPUs store a larger one as infinity, and the tone curve draws infinity black.
+
+The CPU hands three exposed colors to the GPU. They are the background's clear, the fog's color, and the background color that the 8-bit path shades while the vignette is on. Each takes the same limit after the exposure, through `exposed` in `output.rs`.
+
+Without the limit, a background of 65504 at an exposure of 4 asks for 262,016. A value below the limit keeps its value, so no picture moves.
+
+A sum in the scene color can still pass the limit after the shaders write. Two colors above 32,752 that blend by adding do, and so does a weighted layer's weight times a bright color. Some GPUs then store infinity.
+
+The final pass, bloom, depth of field and the automatic exposure read the scene color through `limit_hdr`. The temporal resolve does too (`color_at` in `taa.wgsl`). Without it, the spread of its neighborhood turns infinity into NaN. The history then keeps the NaN, and the final pass draws it black.
+
+The final pass limits each texel that it reads in the same way. So on a Mac's GPU a clear past the limit draws white with or without the core's limit. The spec's brightest background passes either way. The core's limit keeps the clear in the range that every other reader of the scene color gets.
+
+The unit tests in `output.rs`, `fog.rs` and `gpu_driven/mod.rs` guard the three exposed colors.
 
 How the data was produced: a read of each place that takes these colors, and `tests/image/bright-colors.spec.ts`. The spec draws one scene of fog, background, unlit, emissive, uniform, sprite, line and cleared pass twice. The first has colors above 1 at an exposure of 0.5, and the second has half the colors at an exposure of 1.
 
-In Chrome for Testing on a Mac, the frames match within one step of 255 on WebGPU, compatibility mode, WebGL2 and the 8-bit paths. A pass's texture holds light after the exposure, and the material that shows it takes the exposure again. So the panel of the cleared pass gets the square of the exposure. Its unlit `color` is 2 in the bright scene and 1 in the half one.
+The two frames of each run match to the level: at most 0 of 255 apart on WebGPU, compatibility mode, WebGL2 and both 8-bit paths. The spec allows 1.
+
+The run was `NULL3D_PORT=6211 NULL3D_PRODUCTION_PAGES=skip bun run --cwd tests test bright-colors.spec.ts --workers=1` at commit f47c4e110, with one worker. It drew in Chrome for Testing 156.0.8078.80 on a Mac's GPU, an Apple M5 Max with 18 CPU cores. Other work on the machine held its load average at 8.0 before the run and 7.3 after it.
+
+A pass's texture holds light after the exposure, and the material that shows it takes the exposure again. So the panel of the cleared pass gets the square of the exposure. Its unlit `color` is 2 in the bright scene and 1 in the half one.
 
 ## Look
 
 The options draw the same light where each can express it. The range decides only whether a scene can ask for it without a lower exposure or a stand-in material.
 
+The sprites and lines demo shows the gain. A line keeps each point's color in 8-bit sRGB, so a point's color stops at 1. The demo gave its points colors above 1 before, and the store clipped them. So the gold dashes drew pale yellow, with no glow.
+
+Now the dashes take a `color` of [2.4, 1.3, 0.3], and the helix takes [2, 2, 2] over its teal to violet points. Bloom spreads the gold, and the violet top of the helix glows a little more. The pictures were judged on a Mac's GPU in Chrome for Testing. They were the demo's references on WebGPU, compatibility mode and WebGL2, and the docs picture at 1,600 pixels wide.
+
 ## Decision
 
-The inputs in the table's first three rows take components from 0 to 65504. An unlit material shares `color` with the lit ones, so the material's kind picks the range, at creation, in `set`, in `setUniform` and in an animation's track. The check names the shadings that the lights do not reach: unlit, unlit with a map, sprite (which points use too) and unlit line. Hex strings and numbers keep their meaning and reach 1 at most.
+The inputs in the table's first two rows take components from 0 to 65504. An unlit material shares `color` with the lit ones, so the material's kind picks the range.
+
+`mostOf` in `resources.ts` gives the range of each material color. Creation, `set`, `setUniform` and an animation's track all read it. It names the unlit shadings that take a user color: unlit, unlit with a map, sprite (which points use too) and unlit line. Hex strings and numbers keep their meaning and reach 1 at most.
+
+`emissive` takes a color above 1, beside `emissiveIntensity`, while a light's color stops at 1. The reasons:
+
+- The owner's request named emissive among the colors that are light, and the owner approved that list.
+- An emissive color is light that the surface gives off, as an unlit color is. A value that an unlit material, the fog or the background shares then goes in as it is.
+- three.js's emissive `Color` takes any value, so ported code keeps its numbers.
+
+A light's color stops at 1 for the reason under Rule. So that a reader still finds one clear way (design principle 10), the docs name one way for a glow. The hue goes in `emissive`, from 0 to 1, and the strength in `emissiveIntensity`. glTF splits it the same way, with `emissiveFactor` and `KHR_materials_emissive_strength`. In a scene in real units, the nits go in `emissiveIntensity`. `docs/concepts/color-management.md` and `docs/api/materials.md` say so.
+
+`specularColor` follows `KHR_materials_specular`: any finite number of 0 or more, in creation, `set`, `setUniform` and a track. Before, creation and `set` took such values, but `setUniform` threw above 1 and a track held the color to 1.
+
+A `vec3f` uniform keeps what it took before: a hex color, or an array of any three finite numbers, negative ones included. A uniform need not be a color, such as a direction of [-1, 0.5, 0]. Its shader decides what the numbers mean, so neither the range nor the exposure applies. The E1204 for a value that is neither form gives no range.
+
+The approval names "a scene pass's `clearColor`" and "unlit". A reflection pass's `clearColor` takes the same range, and so do sprites, points and unlit lines. The same rule covers them: they are light that reaches the camera or that a surface gives off.
+
+E1204's message gives the range of the input that threw, also for a hex string or a name. The error's fix tells the reader to take the range from the message.
 
 Rejected:
 
@@ -49,11 +91,21 @@ Rejected:
 - **No upper limit.** Some devices turn a value above the largest half float into infinity. A scene would then look right on one device and black on another.
 - **Clamping to the range.** The call would hide a wrong value, and the other color inputs throw.
 - **A list of the lit shadings**, with every code from the first custom one up counted as lit. A custom material whose WGSL reads object ids sets the shading code's highest bit, which makes the code negative in JavaScript. Its base color would then take 65504.
+- **The range of a light for a `vec3f` uniform's array.** The approved API leaves custom uniforms as they are, and a uniform that is no color would then throw.
+- **`specularColor` held to 1.** glTF allows more, and a file that gives more would lose the brighter highlight that its author asked for.
+
+## Open choice for the owner
+
+The day cycle (`timeOfDay`) still scales its fog's color down until its brightest channel is 1 (`holdFogPeak` in `time-of-day.ts`). The old reason, that fog took colors from 0 to 1, no longer holds. Without the scale, the fog near sunset would match the horizon, as the module means it to.
+
+But the change would alter the look of every scene that uses the day cycle, and their pictures. So the scale stays until the owner decides.
 
 ## Consequences
 
-- `writeLinearColor` and `linearColor` in `packages/engine/src/scene/color.ts` take the largest component, 1 unless the caller gives another. `mostOf` in `resources.ts` gives it for a material's value.
+- `writeLinearColor` and `linearColor` in `packages/engine/src/scene/color.ts` take the largest component, 1 unless the caller gives another. `UNBOUNDED`, the largest finite number, sets no upper limit. A component that is not a number throws E1204 in every color check, as NaN does.
+- `writeHexColor` reads the hex form of a `vec3f` uniform.
+- The lighting report counts a custom material whose WGSL reads object ids as custom. It reads the shading code without its sign.
 - E1204's message states the range of the input that threw.
-- A property track holds an `emissive` or unlit `color` to its range and a reflectance or light color to 1.
+- A property track holds an `emissive` or unlit `color` to its range, leaves `specularColor` without an upper limit, and holds a reflectance or light color to 1.
 - The inspector's color fields show the nearest hex color of a color above 1.
-- `docs/concepts/color-management.md` holds the table of ranges that the API pages link to.
+- `docs/concepts/color-management.md` holds the table of ranges that the API pages link to. In a scene in real units, `docs/concepts/lighting.md` gives the EV100 above which 65504 no longer reaches white.
