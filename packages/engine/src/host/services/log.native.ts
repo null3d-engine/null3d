@@ -7,14 +7,22 @@ import { requireNativeHostHooks } from '../native-hooks.ts';
 import { mapHookLogs, remapperFor } from '../source-map-hooks.ts';
 import type { HostLogLevel } from '../types.ts';
 
+/** Names a typed array by its kind and length, as its elements would make a text of many megabytes. */
+function shortenView(_key: string, value: unknown): unknown {
+	if (!ArrayBuffer.isView(value)) return value;
+	const { length = value.byteLength } = value as { length?: number };
+	return `${Object.prototype.toString.call(value).slice(8, -1)}(${length})`;
+}
+
 function formatLogArg(value: unknown): string {
 	if (typeof value === 'string') return value;
 	if (value instanceof Error) return errorText(value);
 	if (typeof value === 'bigint' || typeof value === 'symbol') return value.toString();
 	if (value === undefined) return 'undefined';
+	if (ArrayBuffer.isView(value)) return String(shortenView('', value));
 	if (typeof value === 'object' && value !== null) {
 		try {
-			return JSON.stringify(value);
+			return JSON.stringify(value, shortenView);
 		} catch {
 			return String(value);
 		}
