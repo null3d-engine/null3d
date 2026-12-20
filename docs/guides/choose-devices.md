@@ -63,7 +63,10 @@ When a phone runs out of memory, it closes the tab or the app with no message. T
 
 "Closed" does not say why. A fault in the graphics driver closes a game too, and it looks the same. So look for the reason:
 
-- **An app on Android 11 or later.** The system keeps [the reason of each end](https://developer.android.com/reference/android/app/ApplicationExitInfo). With the phone on USB, `adb shell dumpsys activity exit-info <your package name>` prints it. `LOW_MEMORY` proves that memory ran out. Some phones do not know that reason and report signal 9 (`SIGKILL`) instead, which can be memory or something else.
+- **An app on Android 11 or later.** The system keeps [the reason of each end](https://developer.android.com/reference/android/app/ApplicationExitInfo). With the phone on USB, `adb shell dumpsys activity exit-info <your package name>` prints the last ends, so take the one with the time of your run:
+  - `LOW_MEMORY`: the phone ran out of memory, and the system closed your game to get some back.
+  - `MEMORY_LIMITER`, or `OTHER` with `MemoryLimiter:AnonSwap` in its description: your game used more than [Android 17 gives one app](https://developer.android.com/about/versions/17/behavior-changes-all) on a phone with this much memory. First make the game smaller, because a phone with more memory only moves the limit.
+  - Signal 9 (`SIGKILL`): perhaps memory, perhaps something else. Some phones do not know the reason `LOW_MEMORY` and report this instead.
 - **A web page.** The browser gives no reason, so it stays unknown. A lighter level, a lighter scene or a phone with more memory can show whether memory is the cause.
 
 ## Write down what you saw
