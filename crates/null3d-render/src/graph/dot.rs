@@ -221,6 +221,12 @@ impl RenderGraph {
         {
             label += &format!("\nresolves into texture {index}: {usage}");
         }
+        let so_far = plan.sampled_so_far_texture_of(resource);
+        if so_far != plan.sampled_texture_of(resource)
+            && let Some((index, usage)) = texture(so_far)
+        {
+            label += &format!("\nresolves before its last draw into texture {index}: {usage}");
+        }
         let into_canvas = plan.steps().iter().any(|step| {
             plan.attachments(step)
                 .iter()
