@@ -48,8 +48,9 @@ of `.wgsl` and `?optimized` imports, add `@null3d/vite-plugin/client` to the `ty
   writes the builds of your custom materials, effects and tone curves beside the page too, in
   files that the bundler never reads.
 - Each built page that loads the engine gets a small script that starts the core's download at
-  once. The build also writes the third-party notices and a list of its files
-  (`null3d-files.json`) for offline play.
+  once. The build also writes the third-party notices and a list of its files,
+  `null3d-files.json`. The list serves offline play. Its `head` field names the files for the head
+  of a page that Vite does not build, such as a page of Gatsby, Next.js or a CMS.
 
 ## Options
 
@@ -100,6 +101,8 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   each job of the plugin, and the shader cache.
 - [Hosting](https://github.com/null3d-engine/null3d/blob/generated/docs/getting-started/hosting.md):
   the headers, and a certificate for HTTPS on a phone.
+- [Add null3D to an existing website](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/existing-websites.md):
+  the build for a site that makes its own pages, and the tags for a page's head.
 - [Custom shaders](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/custom-shaders.md)
   and [the asset pipeline](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/assets-pipeline.md).
 - [Ship only the shaders you draw with](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/shader-builds.md):

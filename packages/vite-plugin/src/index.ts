@@ -74,9 +74,12 @@ import {
 	engineModule,
 	FILES_LIST,
 	featuresOf,
+	headFiles,
 	listedFiles,
 	missingWorkerAssets,
+	type OfflineFiles,
 	offlineFiles,
+	offlineList,
 	type WorkerFile,
 	workerFilesPlugin,
 } from './offline.ts';
@@ -315,25 +318,10 @@ function reportShaderSource(message: string): void {
 	console.log(message);
 }
 
-/** The chunks that a page's entry chunk imports, directly or through others, with the entry. */
-function staticChunks(
-	entry: Rollup.OutputChunk,
-	bundle: Rollup.OutputBundle,
-): Rollup.OutputChunk[] {
-	const seen = new Map<string, Rollup.OutputChunk>([[entry.fileName, entry]]);
-	for (const chunk of seen.values())
-		for (const name of chunk.imports) {
-			const imported = bundle[name];
-			if (imported?.type === 'chunk' && !seen.has(name)) seen.set(name, imported);
-		}
-	return [...seen.values()];
-}
-
 /**
  * The script tag of the early script for a built page, or undefined when the page's scripts do not
- * load the engine core. The core files are the WebAssembly files that the early script names, and a
- * page loads the core when one of its chunks names one of them too. `htmlFile` is the page's path in
- * the build, and `base` the build's public base.
+ * load the engine core. `htmlFile` is the page's path in the build, and `base` the build's public
+ * base.
  */
 export function earlyCoreTag(
 	early: Rollup.OutputChunk,
@@ -342,12 +330,7 @@ export function earlyCoreTag(
 	htmlFile: string,
 	base: string,
 ): HtmlTagDescriptor | undefined {
-	const cores = Object.values(bundle)
-		.filter((file) => file.type === 'asset' && file.fileName.endsWith('.wasm'))
-		.map((file) => posix.basename(file.fileName))
-		.filter((name) => early.code.includes(name));
-	if (!staticChunks(entry, bundle).some((chunk) => cores.some((name) => chunk.code.includes(name))))
-		return undefined;
+	if (headFiles(early, entry, bundle) === undefined) return undefined;
 	const relativeBase = base === '' || base.startsWith('.');
 	const path = posix.relative(posix.dirname(htmlFile), early.fileName);
 	const src = relativeBase
@@ -640,6 +623,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
 	let earlyCoreSought = false;
+	/** The entry chunk of each built HTML page, by the page's path in the build. */
+	const pageEntries = new Map<string, Rollup.OutputChunk>();
+	/** The early script's chunk in a build's bundle, when the build has one. */
+	const earlyCoreChunk = (bundle: Rollup.OutputBundle): Rollup.OutputChunk | undefined =>
+		earlyCoreId === undefined
+			? undefined
+			: Object.values(bundle).find(
+					(file): file is Rollup.OutputChunk =>
+						file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
+				);
 	let root = process.cwd();
 	let base = '/';
 	let assetsDir = 'assets';
@@ -658,6 +651,33 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const workerModules = new Set<string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
+	/**
+	 * The files for the head of a page that Vite does not build, by entry: each HTML page and each
+	 * entry script that loads the core. The plugin's own chunks are entries to the bundler too, but
+	 * no page loads them: the early script, and the scripts that a worker imports with the modules
+	 * that they share. Vite puts an entry that only imports other files into the page itself and
+	 * takes its file out of the bundle, so a list names only the files that the bundle still holds.
+	 */
+	const headLists = (
+		early: Rollup.OutputChunk,
+		bundle: Rollup.OutputBundle,
+	): OfflineFiles['head'] => {
+		const entries = new Map(pageEntries);
+		const listed = new Set([early, ...pageEntries.values()].map((chunk) => chunk.fileName));
+		for (const file of Object.values(bundle)) {
+			if (file.type !== 'chunk' || !file.isEntry || listed.has(file.fileName)) continue;
+			const module = file.facadeModuleId;
+			if (module !== null && (workerModules.has(module) || sharedModules.separates(module)))
+				continue;
+			entries.set(file.fileName, file);
+		}
+		const head: OfflineFiles['head'] = {};
+		for (const [name, entry] of entries) {
+			const files = headFiles(early, entry, bundle)?.filter((file) => bundle[file] !== undefined);
+			if (files !== undefined) head[name] = files;
+		}
+		return head;
+	};
 	/** Hashes the generated shader files on worker threads, so the build goes on meanwhile. */
 	const hasher = new HashPool();
 	/**
@@ -939,6 +959,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			shaderList = undefined;
 			earlyCoreId = undefined;
 			earlyCoreSought = false;
+			pageEntries.clear();
 			if (!building) return;
 			const list = options.shaders?.list;
 			if (list !== undefined) {
@@ -1009,12 +1030,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							injectTo: 'head',
 						},
 					];
-				if (!earlyCoreId || !bundle || !chunk) return;
-				const early = Object.values(bundle).find(
-					(file): file is Rollup.OutputChunk =>
-						file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
-				);
-				const tag = early && earlyCoreTag(early, chunk, bundle, path.replace(/^\//, ''), base);
+				if (!bundle || !chunk) return;
+				const page = path.replace(/^\//, '');
+				pageEntries.set(page, chunk);
+				const early = earlyCoreChunk(bundle);
+				const tag = early && earlyCoreTag(early, chunk, bundle, page, base);
 				return tag ? { html, tags: [tag] } : html;
 			},
 		},
@@ -1389,20 +1409,14 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							loads: loads.get(name) ?? [],
 						});
 					}
-					const files = offlineFiles(listed);
+					const early = earlyCoreChunk(bundle);
+					const files = offlineFiles(listed, early && headLists(early, bundle));
 					this.emitFile({
 						type: 'asset',
 						fileName: FILES_LIST,
 						source: `${JSON.stringify(files, null, '\t')}\n`,
 					});
 					const manifest = startFilesManifest(listed);
-					const early =
-						earlyCoreId === undefined
-							? undefined
-							: Object.values(bundle).find(
-									(file): file is Rollup.OutputChunk =>
-										file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
-								);
 					if (early && Object.keys(manifest).length > 0) {
 						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
 						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
@@ -1435,9 +1449,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
 					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
 				}
-				const recovered = missingWorkerAssets(bundle, workerFiles).filter(
-					({ fileName, source }) => !existsSync(join(outDir, fileName)) && existsSync(source),
-				);
+				// A worker build names each source from the project's root.
+				const recovered = missingWorkerAssets(bundle, workerFiles)
+					.map(({ fileName, source }) => ({ fileName, source: resolve(root, source) }))
+					.filter(
+						({ fileName, source }) => !existsSync(join(outDir, fileName)) && existsSync(source),
+					);
 				if (recovered.length === 0) return;
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
@@ -1446,10 +1463,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				}
 				const listPath = join(outDir, FILES_LIST);
 				if (!existsSync(listPath)) return;
-				const list = JSON.parse(readFileSync(listPath, 'utf8')) as {
-					start: string[];
-					features: Record<string, string[]>;
-				};
+				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
 					const feature = modules.flatMap((id) => {
@@ -1466,14 +1480,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					files.sort();
 				}
 				list.start.sort();
-				const version = createHash('sha256')
-					.update(JSON.stringify({ start: list.start, features: list.features }))
-					.digest('hex')
-					.slice(0, 16);
-				writeFileSync(
-					listPath,
-					`${JSON.stringify({ version, start: list.start, features: list.features }, null, '\t')}\n`,
-				);
+				writeFileSync(listPath, `${JSON.stringify(offlineList(list), null, '\t')}\n`);
 			},
 		},
 		configureServer(server) {

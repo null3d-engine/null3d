@@ -9,6 +9,7 @@ import {
 	engineModule,
 	FEATURE_MODULES,
 	featuresOf,
+	headFiles,
 	type ListedFile,
 	listedFiles,
 	missingWorkerAssets,
@@ -253,6 +254,45 @@ describe('offlineFiles', () => {
 		);
 		expect(offlineFiles(build).version).toBe(offlineFiles(build).version);
 		expect(offlineFiles(renamed).version).not.toBe(offlineFiles(build).version);
+	});
+
+	it("keeps the lists for a page's head, which name no file of their own for the version", () => {
+		const head = { 'index.html': ['assets/early-l2.js', 'assets/index-a1.js'] };
+		const list = offlineFiles(build, head);
+		expect(list.head).toEqual(head);
+		expect(list.version).toBe(offlineFiles(build).version);
+		expect(offlineFiles(build).head).toEqual({});
+	});
+});
+
+describe('headFiles', () => {
+	const chunk = (fileName: string, code: string, imports: string[] = []) =>
+		({ type: 'chunk', fileName, code, imports }) as unknown as Rollup.OutputChunk;
+	const core = { type: 'asset', fileName: 'assets/null3d_bg-Core0000.wasm' } as Rollup.OutputAsset;
+	const names = 'new URL("null3d_bg-Core0000.wasm",import.meta.url)';
+	const early = chunk('assets/early-core-AbCd1234.js', names);
+	const entry = chunk('entry.js', '', ['assets/page.js', 'assets/math.js']);
+	const bundle = (...files: (Rollup.OutputChunk | Rollup.OutputAsset)[]) =>
+		Object.fromEntries([early, entry, core, ...files].map((file) => [file.fileName, file]));
+
+	it('names the early script, the entry and each file that it imports, once', () => {
+		const files = bundle(
+			chunk('assets/page.js', '', ['assets/loader.js', 'assets/math.js']),
+			chunk('assets/math.js', ''),
+			chunk('assets/loader.js', names, ['assets/math.js', early.fileName, 'entry.js']),
+		);
+		expect(headFiles(early, entry, files)).toEqual([
+			'assets/early-core-AbCd1234.js',
+			'entry.js',
+			'assets/page.js',
+			'assets/math.js',
+			'assets/loader.js',
+		]);
+	});
+
+	it('names nothing for an entry whose files do not load the core', () => {
+		const files = bundle(chunk('assets/page.js', ''), chunk('assets/math.js', ''));
+		expect(headFiles(early, entry, files)).toBeUndefined();
 	});
 });
 
