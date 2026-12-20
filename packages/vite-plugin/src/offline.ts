@@ -19,6 +19,7 @@ import { posix, relative, resolve, sep } from 'node:path';
 import type { Plugin, Rollup } from 'vite';
 import { ENGINE_SHADERS_ENV, engineShadersRoot } from './engine-shaders.ts';
 import type { Null3dPackage } from './package-files.ts';
+import { contentHash } from './paragraphs.ts';
 
 /** The file that a production build writes beside the page, with the build's files by group. */
 export const FILES_LIST = 'null3d-files.json';
@@ -41,17 +42,30 @@ export interface OfflineFiles {
 	head: Record<string, string[]>;
 }
 
-/** Puts the groups of a build's files together, with the version that follows from the files. */
-export function offlineList({
-	start,
-	features,
-	head,
-}: Omit<OfflineFiles, 'version'>): OfflineFiles {
-	const version = createHash('sha256')
-		.update(JSON.stringify({ start, features }))
-		.digest('hex')
-		.slice(0, 16);
-	return { version, start, features, head };
+/**
+ * Puts the groups of a build's files together, with a version that follows the names and the bytes
+ * of every file in them. `digests` gives the hash of each file's bytes, by the file's name. A
+ * `head` list names only files of the groups, so the version takes nothing from it.
+ */
+export function offlineList(
+	{ start, features, head }: Omit<OfflineFiles, 'version'>,
+	digests: ReadonlyMap<string, string>,
+): OfflineFiles {
+	const hash = createHash('sha256').update(JSON.stringify({ start, features }));
+	for (const name of [...new Set([...start, ...Object.values(features).flat()])].sort()) {
+		const digest = digests.get(name);
+		if (digest === undefined)
+			throw new Error(
+				`null3D: the list of files for offline play names ${name}, whose bytes the build did not read.`,
+			);
+		hash.update(`\n${name}\n${digest}`);
+	}
+	return { version: hash.digest('hex').slice(0, 16), start, features, head };
+}
+
+/** The hash of a file's bytes, as the list's version takes it in: every digit of SHA-256. */
+export function fileDigest(source: string | Uint8Array): string {
+	return contentHash(source, 64);
 }
 
 /**
@@ -153,6 +167,11 @@ export interface ListedFile {
 	/** The files that the file imports on demand. */
 	loads: readonly string[];
 	/**
+	 * The hash of the file's bytes, which the list's version takes in. A file whose name the plugin
+	 * makes from the hash of its bytes may give its name.
+	 */
+	digest: string;
+	/**
 	 * The file's text, when it may name other files: a script, a page or a style sheet. A script's
 	 * text leaves out the list of the files that its imports on demand import, which Vite writes
 	 * for the browser to fetch beside them: those files load only with their importers.
@@ -184,8 +203,11 @@ export function offlineFiles(
 			const file = byName.get(name);
 			if (!file) continue;
 			for (const next of file.imports) if (byName.has(next)) seen.add(next);
+			// A module outside the build, such as one that the bundler leaves external, holds no
+			// file of the build for a page to fetch.
 			for (const next of named.get(name) ?? [])
-				if (!seen.has(next) && enters(fileFeatures.get(next) ?? new Set())) seen.add(next);
+				if (byName.has(next) && !seen.has(next) && enters(fileFeatures.get(next) ?? new Set()))
+					seen.add(next);
 		}
 		return seen;
 	};
@@ -206,7 +228,8 @@ export function offlineFiles(
 		for (const name of own) grouped.add(name);
 	}
 	for (const file of listed) if (!grouped.has(file.fileName)) start.add(file.fileName);
-	return offlineList({ start: [...start].sort(), features, head });
+	const digests = new Map(listed.map((file) => [file.fileName, file.digest]));
+	return offlineList({ start: [...start].sort(), features, head }, digests);
 }
 
 /** The entry chunk, then the chunks that it imports statically, directly or through others. */
@@ -416,6 +439,10 @@ export function listedFiles(
 			(id) => engineModule(id.startsWith('\0') ? id : resolve(root, id), packageOf) ?? [],
 		);
 	return Object.values(bundle).map((file): ListedFile => {
+		// No list names a source map, so its bytes go unread.
+		const digest = UNLISTED.test(file.fileName)
+			? ''
+			: fileDigest(file.type === 'chunk' ? file.code : file.source);
 		if (file.type === 'chunk')
 			return {
 				fileName: file.fileName,
@@ -423,6 +450,7 @@ export function listedFiles(
 				modules: modulesOf(file.moduleIds),
 				imports: file.imports,
 				loads: file.dynamicImports,
+				digest,
 				text: textOf(file.fileName, file.code),
 			};
 		const worker = workerFiles.get(file.fileName);
@@ -434,6 +462,7 @@ export function listedFiles(
 			modules,
 			imports: worker?.imports ?? [],
 			loads: [...(worker?.loads ?? []), ...(tables.get(file.fileName) ?? [])],
+			digest,
 			text: copied ? undefined : textOf(file.fileName, file.source),
 		};
 	});

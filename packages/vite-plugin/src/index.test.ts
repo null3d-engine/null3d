@@ -775,6 +775,36 @@ describe('the list of files for offline play', () => {
 		});
 		expect(resolvedPlugin(root, 'serve').emitted).toEqual([]);
 	});
+
+	it.each([
+		['the entry script, whose name is fixed', { 'main.js': 'console.log(2);' }],
+		[
+			'the page',
+			{ 'index.html': '<title>Two</title><script type="module" src="/main.js"></script>' },
+		],
+	])("changes the list's version when only %s changes", async (_, change) => {
+		const built = async (files: Record<string, string>) => {
+			const root = fixture({
+				'package.json': '{"name":"demo","private":true}',
+				'index.html': '<title>One</title><script type="module" src="/main.js"></script>',
+				'main.js': 'console.log(1);',
+				...files,
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				plugins: [null3d()],
+				build: { rolldownOptions: { output: { entryFileNames: 'entry.js' } } },
+			});
+			return JSON.parse(readFileSync(join(root, 'dist', FILES_LIST), 'utf8')) as OfflineFiles;
+		};
+		const before = await built({});
+		const after = await built(change);
+		expect(after.start).toEqual(['entry.js', 'index.html']);
+		expect(after.start).toEqual(before.start);
+		expect(after.version).not.toBe(before.version);
+	});
 });
 
 describe('the worker format', () => {

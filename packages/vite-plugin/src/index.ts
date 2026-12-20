@@ -73,6 +73,7 @@ import {
 	engineModule,
 	FILES_LIST,
 	featuresOf,
+	fileDigest,
 	headFiles,
 	listedFiles,
 	missingWorkerAssets,
@@ -700,6 +701,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let renderedChunks: Readonly<Record<string, Rollup.RenderedChunk>> | undefined;
 	/** The chunks that a worker runs, by those names, once a build has rendered its chunks. */
 	let workerRun: ReadonlySet<string> | undefined;
+	/** The hash of the bytes of each file that a build's list of files for offline play names. */
+	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
 	/**
@@ -1470,7 +1473,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				if (buildingPages) {
 					const listed = listedFiles(bundle, workerFiles, packageOf, root, paragraphs.files);
 					// The copied shader files are not in the bundle, so the list of files for offline
-					// play takes them here, by the module each one holds.
+					// play takes them here, by the module each one holds. A copy's name holds the hash
+					// of its bytes, so the name stands for them in the list's version.
 					for (const [name, copy] of copiedShaders) {
 						const module = engineModule(copy.source, packageOf);
 						listed.push({
@@ -1479,8 +1483,22 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							modules: module === undefined ? [] : [module],
 							imports: [],
 							loads: loads.get(name) ?? [],
+							digest: name,
 						});
 					}
+					// The tables that this step emits are not in the bundle yet, and each name holds the
+					// hash of the table's bytes too.
+					const held = new Set(listed.map((file) => file.fileName));
+					for (const [fileName, table] of paragraphs.tables)
+						if (!held.has(fileName))
+							listed.push({
+								fileName,
+								entry: false,
+								modules: [],
+								imports: [],
+								loads: [],
+								digest: table.name,
+							});
 					const early = earlyCoreChunk(bundle);
 					const manifest = startFilesManifest(listed);
 					if (early && Object.keys(manifest).length > 0) {
@@ -1490,9 +1508,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						// name of its final bytes before the list of files for offline play names it.
 						const named = listed.find((file) => file.fileName === early.fileName);
 						nameByFinalCode(early, bundle);
-						if (named) named.fileName = early.fileName;
+						if (named) {
+							named.fileName = early.fileName;
+							named.digest = fileDigest(early.code);
+						}
 					}
 					const files = offlineFiles(listed, early && headLists(early, bundle));
+					listDigests = new Map(listed.map((file) => [file.fileName, file.digest]));
 					this.emitFile({
 						type: 'asset',
 						fileName: FILES_LIST,
@@ -1536,10 +1558,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
 					mkdirSync(dirname(path), { recursive: true });
-					writeFileSync(path, readFileSync(source));
+					const bytes = readFileSync(source);
+					writeFileSync(path, bytes);
+					listDigests.set(fileName, fileDigest(bytes));
 				}
 				const listPath = join(outDir, FILES_LIST);
-				if (!existsSync(listPath)) return;
+				if (!buildingPages || !existsSync(listPath)) return;
 				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
@@ -1557,7 +1581,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					files.sort();
 				}
 				list.start.sort();
-				writeFileSync(listPath, `${JSON.stringify(offlineList(list), null, '\t')}\n`);
+				writeFileSync(listPath, `${JSON.stringify(offlineList(list, listDigests), null, '\t')}\n`);
 			},
 		},
 		configureServer(server) {

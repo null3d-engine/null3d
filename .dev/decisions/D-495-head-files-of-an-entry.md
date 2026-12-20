@@ -46,7 +46,7 @@ The paths are relative to the build's folder, as in `start`, and the site puts t
 - An entry that does not load the core with its static imports has no list. The first file of a list is always the early script, and such an entry has no use for it. The same holds for a whole build without the early script, whose `head` is empty.
 - An HTML page has the same list, under the page's path. A site that takes a built page's scripts into a page of its own needs no manifest for them. Vite puts an entry that only imports other files into the page and drops its file, so the list leaves that file out.
 - The sketch, the scripts that a worker imports and the modules that they share are entries to the bundler, but no page loads them. The plugin emits them itself, so it knows them and gives them no list.
-- `version` does not follow `head`. Every file that `head` names is in `start`, so the version already changes with the files, and a service worker caches nothing for `head`.
+- `version` takes nothing from `head`. Every file that `head` names is in `start`, and the version follows the bytes of every file there. So the fixed name `entry.js` still gives a new version when its code changes. A service worker caches nothing for `head`.
 
 Rejected:
 
