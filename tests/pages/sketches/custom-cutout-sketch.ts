@@ -8,7 +8,8 @@
 // ?motion draws the motion view, where the holes that the alpha cuts show the still scene behind:
 // the motion build tests the same alpha as the surface. ?solid draws the cards opaque, which the
 // motion spec compares with the masked cards to find the holes. ?hard cuts the leaves at the alpha
-// cutoff alone, without alpha to coverage.
+// cutoff alone, without alpha to coverage, and places the level switch so that a card in view lies
+// in the middle of its hand-over band, where the fade dithers its pixels between the two levels.
 import { defineSketch, type Geometry } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -43,6 +44,12 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 const [CARD_WIDTH, CARD_HEIGHT] = [1.5, 2.1];
+/** The camera's position, which the hard-edged picture's level distance is measured from. */
+const CAMERA: [number, number, number] = [0, 2.4, 9];
+/** The radius of a card's bounding sphere about its centre: half the diagonal of its rectangle. */
+const CARD_RADIUS = Math.hypot(CARD_WIDTH / 2, CARD_HEIGHT / 2);
+/** The share of the switch distance over which two levels hand over, as null3d-core sets it. */
+const FADE_BAND = 0.08;
 
 export default defineSketch(({ scene, materials, geometry, debug }) => {
 	if (MOTION) debug.view('motion');
@@ -52,7 +59,7 @@ export default defineSketch(({ scene, materials, geometry, debug }) => {
 			fov: 38,
 			near: 0.1,
 			far: 40,
-			position: [0, 2.4, 9],
+			position: CAMERA,
 			target: [0, 1.4, 0],
 		}),
 	);
@@ -95,11 +102,13 @@ export default defineSketch(({ scene, materials, geometry, debug }) => {
 	});
 	if (!leaves.values || !leaves.ranges) throw new Error('a batch with values and ranges has both');
 	const distances: number[] = [];
+	const places: [number, number][] = [];
 	for (let row = 0; row < copies; row++) {
 		// The cards stand in a row across the view, at depths that straddle the level's switch and
 		// the far edge of a distance band.
 		const x = (row - (copies - 1) / 2) * (CARD_WIDTH * 1.35);
 		const z = 1.6 - row * 0.75;
+		places.push([x, z]);
 		leaves.positions.set([x, 0, z], row * 3);
 		leaves.rotations.set(
 			[0, Math.sin((row - 2.5) * 0.18), 0, Math.cos((row - 2.5) * 0.18)],
@@ -114,8 +123,17 @@ export default defineSketch(({ scene, materials, geometry, debug }) => {
 	}
 	leaves.markDirty();
 	// The level's switch lies inside the row of cards, so the copies beside it fade between the two
-	// levels, and the copies past it draw the coarser one.
-	fine.setLevels([{ mesh: coarse, distance: (distances[2] ?? 9) - 0.3 }]);
+	// levels, and the copies past it draw the coarser one. The hard-edged picture instead puts the
+	// switch so that the fourth card stands in the middle of its hand-over band: the engine measures
+	// a distance switch to the card's bounding sphere, and the band is 8% of the switch wide past it.
+	const hardSwitch = (() => {
+		const [x = 0, z = 0] = places[3] ?? [];
+		const centre = Math.hypot(x - CAMERA[0], CARD_HEIGHT / 2 - CAMERA[1], z - CAMERA[2]);
+		return (centre - CARD_RADIUS) / (1 + FADE_BAND / 2);
+	})();
+	fine.setLevels([
+		{ mesh: coarse, distance: params.has('hard') ? hardSwitch : (distances[2] ?? 9) - 0.3 },
+	]);
 });
 
 /**

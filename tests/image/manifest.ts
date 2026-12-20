@@ -2762,8 +2762,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0.4,
 		size: [480, 270],
 	},
-	// The same cards cut hard at the cutoff, without alpha to coverage: the mask and the fading level
-	// then both drop whole fragments.
+	// The same cards cut hard at the cutoff, without alpha to coverage, with the level's switch placed
+	// so that a card in view lies in the middle of its hand-over band: the mask drops whole fragments
+	// outside the leaf, and the fade dithers the card's pixels between its two levels.
 	{
 		name: 'custom-cutout-hard',
 		sketch: 'tests/pages/sketches/custom-cutout-sketch.ts?hard',
