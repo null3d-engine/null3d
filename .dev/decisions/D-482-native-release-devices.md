@@ -86,10 +86,10 @@ More of them have Android 11. The
 
 The app's minimum stays at Android 10. The recommendation is to keep it, because a higher one would shut
 out supported phones. But no young phone on either service has Android 10, so the oldest system that a
-phone can prove is Android 11, on the Oppo A96. TestMu AI has that phone and does not take our app files
-yet. So milestone A5 stays open until the Oppo A96 has run. Until then the Moto G71 5G on BrowserStack
-is to check Android 11. That is an extra check of the system. The phone is not on the list, and it counts in
-no share. Android 10 is checked on the emulator only.
+phone can prove is Android 11, on the Oppo A96 of TestMu AI. So milestone A5 stays open until the Oppo
+A96 has run. Until then the Moto G71 5G on BrowserStack is to check Android 11. That is an extra check of
+the system. The phone is not on the list, and it counts in no share. Android 10 is checked on the
+emulator only.
 
 ## What the 90% counts
 
@@ -276,12 +276,12 @@ and GE8320, Mali-G710 and G720, and Adreno 810, 710 and 642L.
   Pixel 9's in 0.393% of pixels and is over the limits in 128 tiles. The owner chose a repair in the
   engine. The row cannot pass before that repair, and its limits stay.
 - The web firewall of TestMu AI refused four of our five app files, one build of the small sketch among
-  them. So no run can start on its 10 phones until its support allows our files. They count as not tested.
-  The Vivo Y22 is one of them, so no phone with a Mali-G52 can run today.
+  them. TestMu fetches our app from a link instead
+  ([the runner](../native-port.md#the-runner)). Its 10 phones count as not tested until they have run.
 - The picture of Chrome is not taken on any of the 10 phones of TestMu AI. Without it the game picture
   fails on Android 12 and later. The script for it exists, and it worked on a Pixel 9 there.
 
-If TestMu AI never allows the files, no phone of BrowserStack can take the place of one of the 10. None
+If TestMu AI stops taking our app, no phone of BrowserStack can take the place of one of the 10. None
 has the same maker, a GPU of the same generation and a close Android version. BrowserStack has a phone of
 one more maker, the OnePlus 12R. With it the brands would hold 33.94%. Xiaomi, vivo, Oppo, Honor and
 realme, which hold 46.00%, would have no full run of a game. No phone with a cheap PowerVR GPU would have
