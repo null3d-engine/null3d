@@ -1,5 +1,8 @@
 //! The rules of WebGL2's GLSL ES 3.00 that the tests check every GLSL shader against: its
-//! precision rules under the strictest WebGL2 driver, and the built-in functions it lacks.
+//! precision rules under the strictest WebGL2 driver, and the built-in functions it lacks. The
+//! array rule of that driver binds the WGSL of WebGPU's compatibility mode too.
+
+use naga::{Arena, Expression, Function, Handle, Module, ScalarKind, Type, TypeInner};
 
 /// The breaks of GLSL ES 3.00's precision rules in one shader, as messages, under the strictest
 /// WebGL2 driver: Arm's Mali compiler. A fragment shader sets the default precision of `float`
@@ -161,4 +164,70 @@ pub fn newer_built_in_calls(source: &str) -> Vec<String> {
         }
     }
     calls
+}
+
+/// The arrays of floats that a WGSL shader constructs from values that are not constants, as
+/// messages. In WebGPU's compatibility mode Chrome hands the shader to the phone's OpenGL ES
+/// driver as GLSL, where Mali's compiler refuses such a constructor.
+pub fn float_array_constructors(wgsl: &str) -> Vec<String> {
+    // Reading a module back takes far longer than finding the few lines that can hold one.
+    let suspect = wgsl
+        .lines()
+        .any(|line| line.starts_with(' ') && line.contains("array<") && line.contains(">("));
+    if !suspect {
+        return Vec::new();
+    }
+    let module = match naga::front::wgsl::parse_str(wgsl) {
+        Ok(module) => module,
+        Err(error) => return vec![format!("naga does not read the WGSL back: {error}")],
+    };
+    let functions = module.functions.iter().map(|(_, function)| function);
+    let entries = module.entry_points.iter().map(|entry| &entry.function);
+    functions
+        .chain(entries)
+        .flat_map(|function| {
+            let name = function.name.as_deref().unwrap_or("an entry point");
+            let found = constructed_float_arrays(&module, function);
+            (found > 0).then(|| {
+                format!("`{name}` constructs {found} arrays of floats from values that are not constants")
+            })
+        })
+        .collect()
+}
+
+/// How many arrays of floats `function` constructs from values that are not constants.
+fn constructed_float_arrays(module: &Module, function: &Function) -> usize {
+    function
+        .expressions
+        .iter()
+        .filter(|(handle, expression)| {
+            matches!(expression, Expression::Compose { ty, .. }
+                if matches!(module.types[*ty].inner, TypeInner::Array { .. })
+                    && innermost_floats(module, *ty))
+                && !is_constant(&function.expressions, *handle)
+        })
+        .count()
+}
+
+/// True when the innermost elements of an array type are floats, or vectors or matrices of them.
+fn innermost_floats(module: &Module, ty: Handle<Type>) -> bool {
+    match &module.types[ty].inner {
+        TypeInner::Array { base, .. } => innermost_floats(module, *base),
+        TypeInner::Scalar(scalar)
+        | TypeInner::Vector { scalar, .. }
+        | TypeInner::Matrix { scalar, .. } => scalar.kind == ScalarKind::Float,
+        _ => false,
+    }
+}
+
+/// True for an expression of literals and constants alone.
+fn is_constant(expressions: &Arena<Expression>, handle: Handle<Expression>) -> bool {
+    match &expressions[handle] {
+        Expression::Literal(_) | Expression::Constant(_) | Expression::ZeroValue(_) => true,
+        Expression::Splat { value, .. } => is_constant(expressions, *value),
+        Expression::Compose { components, .. } => components
+            .iter()
+            .all(|component| is_constant(expressions, *component)),
+        _ => false,
+    }
 }

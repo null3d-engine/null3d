@@ -15,6 +15,7 @@
 //!   loads on first use go into device modules of their own there, and each shader that loads on
 //!   a feature's first use as a whole has a module of its own for each target.
 
+mod arrays;
 mod cache;
 mod composition;
 mod effect;
@@ -900,7 +901,8 @@ impl Compiler {
                 )]
             })?;
             Some(WgslOutput {
-                source: finish_source(&literals::compact_floats(&written)).into(),
+                source: finish_source(&arrays::fill_float_arrays(&literals::compact_floats(&written)))
+                    .into(),
                 pipelines: pipelines.clone(),
             })
         } else {

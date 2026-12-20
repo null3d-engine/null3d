@@ -16,7 +16,7 @@ use null3d_shaders::{
     ALLOWED_LANGUAGE_FEATURES, Binding, Cache, Compiler, GlslTexture, GlslUniformBlock, Inputs,
     Output, Part, ShaderSource, Shard, ShardPlan, literals_safari_refuses, typescript,
 };
-use precision::{newer_built_in_calls, precision_breaks};
+use precision::{float_array_constructors, newer_built_in_calls, precision_breaks};
 
 /// A vertex and fragment pair with a flat varying, a uniform block per stage, a data texture read
 /// in the vertex stage and a sampled texture in the fragment stage.
@@ -1325,6 +1325,7 @@ fn the_repository_build_is_the_same_each_time_and_keeps_every_portability_rule()
             [
                 glsl_keeps_the_rules_of_strict_drivers_and_webgl2(&output, divide),
                 glsl_declares_no_structure_value(&output),
+                wgsl_constructs_no_float_array_from_values(&output),
                 wgsl_has_only_number_literals_that_safari_reads(&output, divide),
                 standard_material_samples_each_map_without_a_switch_on_webgpu(&output),
             ]
@@ -1905,6 +1906,55 @@ int b = findMSB(c);
     assert_eq!(found.len(), 2, "{found:#?}");
     assert!(found[0].starts_with("line 1: `bitCount`"));
     assert!(found[1].starts_with("line 3: `findMSB`"));
+}
+
+/// Fails when a built WGSL shader constructs an array of floats from values that are not constants,
+/// which Mali GPUs refuse in WebGPU's compatibility mode.
+fn wgsl_constructs_no_float_array_from_values(output: &Output) -> Result<(), String> {
+    let mut breaks = Vec::new();
+    let mut checked = std::collections::HashMap::new();
+    for (shader, variants) in &output.shaders {
+        for (variant, built) in variants {
+            let Some(wgsl) = &built.wgsl else { continue };
+            let found: &Vec<String> = checked
+                .entry(&*wgsl.source)
+                .or_insert_with(|| float_array_constructors(&wgsl.source));
+            breaks.extend(found.iter().map(|b| format!("{shader}.{variant}: {b}")));
+        }
+    }
+    if breaks.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "WGSL that Mali GPUs refuse in compatibility mode:\n{}",
+            breaks.join("\n")
+        ))
+    }
+}
+
+#[test]
+fn the_array_check_finds_each_function_that_constructs_floats_from_values() {
+    let shader = "const A: array<f32, 2> = array<f32, 2>(1f, 2f);
+
+fn good(v: vec3<f32>) -> f32 {
+    var a: array<vec3<f32>, 2>;
+    a[0] = v;
+    let b = array<vec3<f32>, 2>(vec3(1f), vec3(2f, 3f, 4f));
+    let c = array<u32, 2>(u32(v.x), 1u);
+    return a[1].x + b[c[0]].x + A[c[1]];
+}
+
+fn bad(v: vec3<f32>) -> f32 {
+    let a = array<vec3<f32>, 2>(v, vec3(1f));
+    return a[u32(v.x)].x;
+}
+";
+    let found = float_array_constructors(shader);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(
+        found[0].starts_with("`bad` constructs 1 arrays"),
+        "{found:#?}"
+    );
 }
 
 fn wgsl_has_only_number_literals_that_safari_reads(

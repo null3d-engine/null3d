@@ -1237,6 +1237,19 @@ fn custom_materials_build_arrays_without_sized_array_types_in_glsl() {
     assert!(checked > 30, "only {checked} GLSL programs were built");
 }
 
+#[test]
+fn custom_materials_fill_float_arrays_one_element_at_a_time_in_wgsl() {
+    let built = compile(ARRAYS).expect("the surface function builds");
+    let mut checked = 0;
+    for (name, variant) in &built.variants {
+        let Some(wgsl) = &variant.wgsl else { continue };
+        checked += 1;
+        let breaks = precision::float_array_constructors(&wgsl.source);
+        assert!(breaks.is_empty(), "{name}: {breaks:#?}\n{}", wgsl.source);
+    }
+    assert!(checked > 10, "only {checked} WGSL shaders were built");
+}
+
 /// A surface function with an array of arrays, which WGSL allows and GLSL ES 3.00 does not.
 const NESTED_ARRAYS: &str = "fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
