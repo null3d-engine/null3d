@@ -713,9 +713,16 @@ export default defineSketch(({ scene, geometry, materials, quality, page }) => {
   scene.createAmbientLight({ intensity: 0.5 });
   scene.createMesh({ mesh: geometry.box(), material: materials.standard({ color: '#c49a5a' }) });
 
-  const tell = () => page.post('quality', { level: quality.preset, highest: quality.highest });
-  // The engine's own check can lower the level too, and the menu then shows it.
-  quality.onChange(tell);
+  let told: QualityPreset | undefined;
+  const tell = () => {
+    told = quality.preset;
+    page.post('quality', { level: told, highest: quality.highest });
+  };
+  // The engine's own check can lower the level too, and the menu then shows it. Other changes of
+  // the settings leave the menu alone.
+  quality.onChange(() => {
+    if (quality.preset !== told) tell();
+  });
   page.onMessage((name, data) => {
     if (name === 'show-quality') tell();
     if (name === 'set-quality') void quality.setPreset(data as QualityPreset);
@@ -745,7 +752,9 @@ menu.addEventListener('change', () => engine.postToSketch('set-quality', menu.va
 engine.postToSketch('show-quality');
 ```
 
-The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#repeat-visits)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. On phones and tablets the engine still lowers the render scale when frames take too long, at every level.
+The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#repeat-visits)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. After a first choice, the menu offers no way back to the engine's own choice, unless the player clears the site's data.
+
+Most settings change at once. A few, such as the anti-aliasing, take the new level's value at the next start ([Switching presets](../api/quality.md#switching-presets)). On phones and tablets the engine still lowers the render scale when frames take too long, at every level.
 
 ## Related pages
 

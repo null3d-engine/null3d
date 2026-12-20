@@ -33,13 +33,16 @@ Know exactly which device you hold. One name can stand for phones with different
 
 A phone gets warm after some minutes and then slows down. Memory can also grow while a player moves from level to level. A run of ten minutes shows both, and a run of one minute shows neither.
 
-1. Make a production build and serve it over HTTPS. Over plain HTTP on a network address, the engine falls back to WebGL2, so you would test another path ([Testing on real devices](phones.md#testing-on-real-devices)).
-2. Charge the device, let it cool, and turn its battery saver off.
-3. Start the game as a player would, with no switch in the address. Wait for `engine.presetChecked`, because the engine can lower the level in the first seconds.
-4. Play the heaviest part of the game for ten minutes. Do not leave the page.
-5. Measure the first minute and the last one.
+For a store, run the app that you will upload, not the web page. An app has other memory limits than a tab in a browser, so a run of the page proves nothing for the store. For a website, run the page in the browser that you want to name.
 
-This page code puts the two measurements on the screen, where you can read them on the phone:
+1. Make a production build. Serve a web page over HTTPS. Over plain HTTP on a network address, the engine falls back to WebGL2, so you would test another path ([Testing on real devices](phones.md#testing-on-real-devices)).
+2. Charge the device, let it cool, and turn its battery saver off.
+3. Clear the site's data, or the app's data, before the first run on a device. The engine keeps the last choice of a menu, the result of its check and the note of a crash, and all three change the level of the next start.
+4. Start the game as a player would, with no switch in the address. Wait for `engine.presetChecked`, because the engine can lower the level in the first seconds.
+5. Play the heaviest part of the game for ten minutes. Do not leave the page or the app.
+6. Measure the first minute and the last one. Write the first figure down at once, because a game that closes takes it away.
+
+This page code puts a measurement on the screen, where you can read it on the phone. Call `note` when play starts, and again after nine minutes:
 
 ```ts
 import type { Engine } from '@null3d/engine';
@@ -58,6 +61,11 @@ async function note(engine: Engine, list: HTMLElement) {
 
 When a phone runs out of memory, it closes the tab or the app with no message. The page comes back empty or starts again. Write such an end down as "closed".
 
+"Closed" does not say why. A fault in the graphics driver closes a game too, and it looks the same. So look for the reason:
+
+- **An app on Android 11 or later.** The system keeps [the reason of each end](https://developer.android.com/reference/android/app/ApplicationExitInfo). With the phone on USB, `adb shell dumpsys activity exit-info <your package name>` prints it. `LOW_MEMORY` proves that memory ran out. Some phones do not know that reason and report signal 9 (`SIGKILL`) instead, which can be memory or something else.
+- **A web page.** The browser gives no reason, so it stays unknown. A lighter level, a lighter scene or a phone with more memory can show whether memory is the cause.
+
 ## Write down what you saw
 
 Keep one line for each run. The lines below are examples, not real runs:
@@ -66,7 +74,8 @@ Keep one line for each run. The lines below are examples, not real runs:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Maker A, model A-100 | 8 GB | Android 15, Chrome | WebGPU, Medium | 60 | 55 | 1.2, 0.3.2 | Works |
 | Maker B, model B-20 | 6 GB | Android 14, Chrome | WebGL2, Low | 41 | 22 | 1.2, 0.3.2 | Too slow |
-| Maker B, model B-10 | 4 GB | Android 14, Chrome | WebGL2, Low | 38 | | 1.2, 0.3.2 | Closed after 4 minutes |
+| Maker B, model B-20 | 6 GB | Android 14, our app | WebGPU, Low | 52 | 47 | 1.2, 0.3.2 | Works |
+| Maker B, model B-10 | 4 GB | Android 14, our app | WebGPU, Low | 38 | | 1.2, 0.3.2 | Closed after 4 minutes, `LOW_MEMORY` |
 | Maker C, model C-7 | 4 GB | Android 13, Chrome | WebGL2, Low | 45 | | 1.2, 0.3.2 | Not known: the connection broke |
 
 Choose the lowest frame rate that your game accepts before you test. 30 frames per second is a common choice for a slow game, and a fast one needs more.
@@ -118,7 +127,7 @@ Do not test for a browser's name in your code. Ask [`engine.capabilities`](../co
 
 ## Publish on Google Play
 
-This part is for a game that you ship as an Android app. The rules are Google's, and they can change, so read the linked pages before you decide.
+This part is for a game that you ship as an Android app. Base each rule on runs of that app, not on runs of a web page in Chrome. The rules are Google's, and they can change, so read the linked pages before you decide.
 
 Google has two places for such a rule:
 
@@ -132,7 +141,7 @@ Use the memory rule for a game that closes on small phones. Google advises the s
 3. Take one of the limits between Google's own memory classes, not the exact figure of your test phone. [Google's table](https://developer.android.com/google/play/vitals) puts a "4 GB" phone between 3,200 and 4,800 MB, and a "6 GB" phone between 4,800 and 6,800 MB. Another phone of the same class can report a little less than yours.
 4. Look at the list of devices that the rule shuts out before you save it.
 
-For example, your game closes on phones with 4 GB and works on phones with 6 GB. The rule is then "below 4,800 MB". When a phone with less memory works and one with more does not, memory is not the cause. Do not write a memory rule then.
+For example, the system closes your app for low memory on phones with 4 GB, and the app works on phones with 6 GB. Both ran at the same level and with the same versions. The rule is then "below 4,800 MB". When a phone with less memory works and one with more does not, memory is not the cause. Do not write a memory rule then.
 
 Some more facts for your decision:
 
@@ -140,13 +149,13 @@ Some more facts for your decision:
 - Avoid a rule for a whole chip. It also shuts out new phones that carry the chip with a better driver.
 - "Device exclusion rules don't apply to internal testers". So you cannot test a rule with the internal test track.
 - A player who has the game and whose phone a manifest filter shuts out "will not see that an update is available". For exclusions in the Play Console, we found no such statement.
-- Google measures the memory of your app on the players' phones. An app that stays above [Google's limits](https://developer.android.com/google/play/vitals) can become less visible in the store. The limits depend on the phone's memory and differ for games.
+- Google measures the memory of your app on the players' phones. An app that stays above [Google's memory limits](https://developer.android.com/google/play/vitals) "may see store visibility impact starting February 15, 2027". The limits depend on the phone's memory and differ for games. <!-- outside date -->
 
 After the release, the Play Console shows crashes and memory for each device model. Look there before you exclude more.
 
 ## Publish in the App Store
 
-This part is for a game that you ship as an iPhone or iPad app.
+This part is for a game that you ship as an iPhone or iPad app. Base your decision on runs of that app, not on runs of a web page in Safari.
 
 Apple has no list of models and no memory rule. An app names the lowest iOS version, and the capabilities that it needs, in the key [`UIRequiredDeviceCapabilities`](https://developer.apple.com/documentation/bundleresources/information-property-list/uirequireddevicecapabilities). The App Store then "prevents customers from installing an app on a device that doesn't support the required capabilities".
 
@@ -185,7 +194,7 @@ An emulator shows neither the phone's GPU nor its heat nor its memory. These are
 | --- | --- | --- |
 | [BrowserStack](https://www.browserstack.com/) | Web pages with [Automate](https://www.browserstack.com/automate), and apps with [App Automate](https://www.browserstack.com/app-automate), on Android and iOS. You upload the app file and read the [device's log](https://www.browserstack.com/docs/app-automate/appium/debug-failed-tests/device-logs). A tunnel lets the phone open a page on your own computer | The Windows computers that we got had no graphics chip. App Automate refused our commands to the Android system, so we could not read an app's memory from outside |
 | [TestMu AI](https://www.testmuai.com/real-device-cloud/), once LambdaTest | Web pages and apps on Android and iOS. It has young phones of Xiaomi, vivo, Oppo, realme, Honor and Motorola too. We could ask the Android system for the app's memory and for the reason why it closed | Its protection against attacks refused several of our app files, and only its support can allow them. Upload your app before you count on it |
-| [Firebase Test Lab](https://firebase.google.com/docs/test-lab) from Google | Apps on Android and iOS. A [game loop test](https://firebase.google.com/docs/test-lab/android/game-loop) lets the game play by itself. Runs on real Android phones [report the memory](https://firebase.google.com/docs/test-lab/android/analyzing-results) | Google shuts it down on 30 September 2027 and names its [Developer Device Platform](https://docs.cloud.google.com/developer-device-platform/device-run/migrate) as the successor. <!-- outside date --> Its overview names tests for apps only. We have not used either of them yet |
+| [Firebase Test Lab](https://firebase.google.com/docs/test-lab) from Google | Apps on Android and iOS. A [game loop test](https://firebase.google.com/docs/test-lab/android/game-loop) lets the game play by itself. Runs on real Android phones [report the memory](https://firebase.google.com/docs/test-lab/android/analyzing-results) | Google will [shut it down on 30 September 2027](https://firebase.google.com/docs/test-lab/android/available-testing-devices). <!-- outside date --> The successor is the [Developer Device Platform](https://docs.cloud.google.com/developer-device-platform/device-run/migrate), which is a preview today. Its overview names tests for apps only. We have not used either of them yet |
 
 We used BrowserStack and TestMu AI for null3D ourselves. The prices are on the services' own pages.
 

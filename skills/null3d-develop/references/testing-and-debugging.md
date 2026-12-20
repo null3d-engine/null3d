@@ -332,11 +332,11 @@ Rendering:
 
 Devices (`guides/choose-devices`):
 
-- The game ran for ten minutes on each device that the claim rests on, with no switch in the address. One of them is the phone with the least memory that the game supports.
+- The game ran for ten minutes on each device that the claim rests on, with no switch in the address and with the site's data cleared before the first run. For a store, the runs are of the app itself, not of the web page. One of them is the phone with the least memory that the game supports.
 - Each run is written down: the model code, the memory, the system, the browser, the GPU path, the level, the frame rates of the first and the last minute, the versions, and how the run ended.
 - "Works" means that a person can play it: the last minute holds the lowest frame rate that the game accepts. A game that only stays open does not work there.
 - A short run, a lost connection and a device that nobody tested are "not known". Never write them as "works" or "fails", and never invent a run. Ask the user for the runs that you cannot make.
-- A rule for a lowest memory needs a device that the system closed for memory, and one with more memory that worked, both at the same level and the same versions. An engine error is a report to null3D, not a reason to exclude.
+- A rule for a lowest memory needs a device that the system closed for memory, and one with more memory that worked, both at the same level and the same versions. `adb shell dumpsys activity exit-info <package>` gives the reason; only `LOW_MEMORY` proves it, and signal 9 is a "perhaps". An engine error is a report to null3D, not a reason to exclude.
 - On Google Play, set such a rule at a limit between Google's memory classes. Do not exclude a whole chip. In the App Store, a needed capability must be in the first release, because an update can only relax it.
 - A settings menu lets the player change the level (`cookbook/index`, "A quality menu for the player").
 - The page shows its own message for E1301, E1303 and E1306.
