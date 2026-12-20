@@ -263,6 +263,9 @@ test('a page that closes during its start leaves the next start alone', async ({
 	expect(await kept(page)).toBe('nothing');
 });
 
+/** How long the engine waits for the news of a lost GPU before it reports a refusal, in milliseconds. */
+const REPORT_WAIT = 250;
+
 /** What the page counts while it holds the engine's reports back. */
 interface HeldReports {
 	heldReports?: { held: number; given: number };
@@ -271,9 +274,9 @@ interface HeldReports {
 /**
  * Holds back each report of a pipeline that did not build until the engine has destroyed its device,
  * so every report comes after the stop. The engine says in the console that a pipeline did not build,
- * and starts the wait for its report in the same task.
+ * and waits `reportWait` milliseconds from the same task on for a loss that would explain it.
  */
-function holdReports(): void {
+function holdReports(reportWait: number): void {
 	const globals = globalThis as unknown as PageGlobals & HeldReports;
 	const { GPUDevice, setTimeout: wait } = globals as typeof globals & typeof globalThis;
 	if (!GPUDevice) return;
@@ -281,6 +284,7 @@ function holdReports(): void {
 	globals.heldReports = counts;
 	const reports: (() => void)[] = [];
 	let failing = false;
+	let stopped = false;
 	const { warn } = console;
 	console.warn = (...words: unknown[]) => {
 		warn(...words);
@@ -291,13 +295,14 @@ function holdReports(): void {
 		}, 0);
 	};
 	globalThis.setTimeout = ((then: () => void, ms?: number) => {
-		if (!failing || !ms) return wait(then, ms);
+		if (!failing || stopped || ms !== reportWait) return wait(then, ms);
 		counts.held++;
 		return reports.push(then);
 	}) as typeof setTimeout;
 	const { destroy } = GPUDevice.prototype;
 	GPUDevice.prototype.destroy = function (this: Device) {
 		destroy.call(this);
+		stopped ||= reports.length > 0;
 		for (const report of reports.splice(0))
 			wait(() => {
 				counts.given++;
@@ -310,17 +315,15 @@ test('an engine that stops before the report of a refusal leaves the next start 
 	page,
 }) => {
 	await refusePipelines(page);
-	await page.addInitScript(holdReports);
+	await page.addInitScript(holdReports, REPORT_WAIT);
 	await page.goto(`${START}&nomeasure&refuse=internal`);
 	expect((await pageResult<StartResult>(page, WAIT)).error).toBeUndefined();
-	await page.waitForFunction(
-		() => {
-			const { held, given } = (globalThis as HeldReports).heldReports ?? { held: 0, given: 0 };
-			return held > 0 && given === held;
-		},
-		undefined,
-		{ timeout: WAIT },
-	);
+	const given = () =>
+		page.evaluate(() => {
+			const { heldReports } = globalThis as HeldReports;
+			return `${heldReports?.given} of ${heldReports?.held}`;
+		});
+	await expect.poll(given).toMatch(/^([1-9]\d*) of \1$/);
 	expect(await kept(page)).toBe('nothing');
 });
 
