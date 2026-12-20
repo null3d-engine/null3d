@@ -127,6 +127,40 @@ describe('a mark of the app', () => {
 	});
 });
 
+describe('the native part of the app', () => {
+	const native = ['native/host', 'platforms/android/lib/src/main/cpp']
+		.flatMap((folder) =>
+			readdirSync(join(REPO, folder), { recursive: true, encoding: 'utf8' })
+				.filter((file) => file.endsWith('.cpp'))
+				.map((file) => readFileSync(join(REPO, folder, file), 'utf8')),
+		)
+		.join('\n');
+	test('fails a run with each fault that it writes', () => {
+		for (const text of [
+			'the platform surface could not present the canvas texture',
+			'the canvas present could not wait for submitted work',
+			'the window surface was not destroyed',
+			'a graphics call still used the window when the window changed',
+			'ANativeWindow_fromSurface returned null',
+			'null3D host could not start its job workers',
+			'the audio output did not start again',
+		]) {
+			expect(native).toContain(text);
+			refused(`[error] ${text}`);
+		}
+	});
+	test('passes while the window is away, as at a turn or a pause', () => {
+		for (const text of [
+			'the Android surface cannot be configured while paused',
+			'no Android native window is attached',
+			'the canvas draws off screen until the window is ready',
+		]) {
+			expect(native).toContain(text);
+			accepted(text);
+		}
+	});
+});
+
 describe('a good run', () => {
 	test('passes beside the errors of other apps and beside texts that look like a code', () => {
 		accepted('[error] E1305: the GPU of another app', 'OtherApp');

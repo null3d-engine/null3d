@@ -278,6 +278,7 @@ public:
 	// The platform callbacks and the job worker lifecycle.
 	double Now() const;
 	void Report(const char* bytes, size_t length) const;
+	void ReportFault(std::string_view message) const;
 	void StartJobWorkers();
 	void StopJobWorkers();
 	size_t job_threads() const;

@@ -606,7 +606,7 @@ void EventLoop::ReportUncaught(const std::string& text) {
 		uncaught_handler_(text);
 		return;
 	}
-	if (!logged) host_.Report(text.data(), text.size());
+	if (!logged) host_.ReportFault(text);
 }
 
 void EventLoop::SetUncaughtHandler(std::function<void(const std::string&)> handler) {

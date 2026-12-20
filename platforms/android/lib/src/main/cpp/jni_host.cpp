@@ -460,10 +460,6 @@ jbyteArray ToJavaBytes(JNIEnv* env, const std::vector<uint8_t>& bytes) {
 	return array;
 }
 
-void LogError(null3d::host::AndroidPlatform& platform, const std::string& message) {
-	platform.Log(message.data(), message.size());
-}
-
 // The longest wait for one step of a check, which a busy machine can stretch far beyond its usual time.
 constexpr std::chrono::seconds kStepLimit{20};
 
@@ -777,7 +773,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeAttachSurface(
 	if (host == nullptr || surface == nullptr) return JNI_FALSE;
 	ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
 	if (window == nullptr) {
-		LogError(host->platform, "ANativeWindow_fromSurface returned null");
+		host->platform.LogFault("ANativeWindow_fromSurface returned null");
 		return JNI_FALSE;
 	}
 	host->platform.AttachSurface(window);
@@ -793,7 +789,14 @@ Java_dev_null3d_nativehost_NativeHost_nativeConfigureSurface(
 	const bool configured = host->host.ConfigureSurface(
 		static_cast<uint32_t>(width < 0 ? 0 : width),
 		static_cast<uint32_t>(height < 0 ? 0 : height), transparent == JNI_TRUE, nullptr, &error);
-	if (!configured) LogError(host->platform, "configureSurface: " + error);
+	if (!configured) {
+		const std::string text = "configureSurface: " + error;
+		// Android can take the window away or pause the app before a new size arrives.
+		const bool waits = host->platform.paused() ||
+			host->platform.NativeSurfaceHandle().kind == null3d::host::SurfaceHandleKind::None;
+		if (waits) host->platform.Log(text.data(), text.size());
+		else host->platform.LogFault(text);
+	}
 	return configured ? JNI_TRUE : JNI_FALSE;
 }
 
