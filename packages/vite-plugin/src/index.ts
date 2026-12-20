@@ -246,13 +246,17 @@ function readCertificate(root: string, certDir: string): { cert: Buffer; key: Bu
 
 /**
  * A script that a page passes by address, such as `new URL('./sketch.ts', import.meta.url)`. The
- * address can carry settings that the script reads, such as `./sketch.ts?view=harbor`.
+ * address can carry settings that the script reads, such as `./sketch.ts?view=harbor`. Between
+ * backticks, the settings can hold values that the page works out, but the path cannot.
  */
 const SCRIPT_URL =
-	/new\s+URL\(\s*(['"])(\.{1,2}\/[^'"?]+?\.[cm]?[jt]sx?)(\?(?:(?!\1)[^\\\n])*)?\1\s*,\s*import\.meta\.url\s*\)/g;
+	/new\s+URL\(\s*(['"`])(\.{1,2}\/(?:(?!\$\{)[^'"`?])+?\.[cm]?[jt]sx?)(\?(?:(?!\1)[^\\\n])*)?\1\s*,\s*import\.meta\.url\s*\)/g;
 
-/** A query that tells Vite how to treat a file, and so is no setting of a script. */
-const VITE_QUERY = /[?&](?:(?:raw|sharedworker|url|worker)(?=&|$)|(?:no-)?inline\b)/;
+/**
+ * A query that tells Vite how to treat a file, and so is no setting of a script. A setting may have
+ * the same name with a value, as in `?inline=2`.
+ */
+const VITE_QUERY = /[?&](?:raw|sharedworker|url|worker|(?:no-)?inline)(?=&|$)/;
 
 /**
  * Marks a copied shader file's address in a transformed module until the build knows where the
@@ -1141,7 +1145,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						workerChunks.add(ref);
 						workerModules.add(script.id);
 						sharedModules.addScript(this, script.id);
-						const query = settings === '' ? '' : ` + ${JSON.stringify(settings)}`;
+						// Settings between backticks stay a template, with the values that the page puts in.
+						const text = match[1] === '`' ? `\`${settings}\`` : JSON.stringify(settings);
+						const query = settings === '' ? '' : ` + ${text}`;
 						out ??= new MagicString(code);
 						out.overwrite(
 							start,

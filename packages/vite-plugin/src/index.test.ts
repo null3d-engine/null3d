@@ -1264,6 +1264,19 @@ globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module
 		expect(await run(files)).toEqual(whole);
 	});
 
+	it.each([
+		['in backticks', '`./sketch.js?view=harbor`'],
+		['in backticks, with a setting from the page', `\`./sketch.js?view=\${place}\``],
+		['with a setting named inline', "'./sketch.js?inline=2&view=harbor'"],
+		['with a setting whose name opens with no-inline', "'./sketch.js?view=harbor&no-inline-css=1'"],
+	])('reads the settings of an address %s', async (_, address) => {
+		const game = `const place = 'harbor';
+const sketch = new URL(${address}, import.meta.url);
+globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`;
+		const files = { 'main.js': game, 'sketch.js': sketch('state.owner') };
+		expect(await run(files)).toEqual(whole);
+	});
+
 	it('does so too when another plugin makes up the module that it also loads later', async () => {
 		const made: Plugin = {
 			name: 'made-up-state',
