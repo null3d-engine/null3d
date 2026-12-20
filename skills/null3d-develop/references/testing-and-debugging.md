@@ -330,6 +330,17 @@ Rendering:
 - Run the scene where it misses its frame rate, such as at a heavier `?preset=` than the device starts at. Then `quality.renderScale` and `quality.governor.steps` fall to their lowest and climb back. No frame stays black or stuck, and your `quality.onChange` handlers run both ways.
 - A scene with more than 1,048,576 objects and instance rows ran on the smallest devices your users have, on both GPU paths. On WebGPU every device draws 2,097,152. On WebGL2 a device whose textures reach only 2,048 pixels draws 1,048,576. The limit of each device is in `engine.capabilities.maxInstances`.
 
+Devices (`guides/choose-devices`):
+
+- The game ran for ten minutes on each device that the claim rests on, with no switch in the address. One of them is the phone with the least memory that the game supports.
+- Each run is written down: the model code, the memory, the system, the browser, the GPU path, the level, the frame rates of the first and the last minute, the versions, and how the run ended.
+- "Works" means that a person can play it: the last minute holds the lowest frame rate that the game accepts. A game that only stays open does not work there.
+- A short run, a lost connection and a device that nobody tested are "not known". Never write them as "works" or "fails", and never invent a run. Ask the user for the runs that you cannot make.
+- A rule for a lowest memory needs a device that the system closed for memory, and one with more memory that worked, both at the same level and the same versions. An engine error is a report to null3D, not a reason to exclude.
+- On Google Play, set such a rule at a limit between Google's memory classes. Do not exclude a whole chip. In the App Store, a needed capability must be in the first release, because an update can only relax it.
+- A settings menu lets the player change the level (`cookbook/index`, "A quality menu for the player").
+- The page shows its own message for E1301, E1303 and E1306.
+
 Startup:
 
 - The Vite plugin's `shaders.list` names a list of the shader permutation words that the pages draw with. `bunx @null3d/cli shaders record` wrote it after the last change of the scenes. The browser tests pass against the production build with it. Without one, the build copies the engine's whole shader set and warns with its size. An app that gets its content while it runs, such as user uploads, ships without a list. No recording sees its words (`guides/shader-builds`, "When to ship the full set").

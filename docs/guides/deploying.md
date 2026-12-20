@@ -95,10 +95,11 @@ To shorten the start, begin the first view's downloads at the top of the setup. 
 2. Read `engine.capabilities.threaded` and `engine.capabilities.tier` in your page, to see which build and GPU path the engine took.
 3. In the network panel, check that the `.wasm` files arrive compressed, with `Content-Type: application/wasm`.
 4. Reload the page. The files in `assets/` should come from the cache, with no request to the host.
-5. Open the page on a phone, over the deployed HTTPS address.
+5. Open the page on a phone, over the deployed HTTPS address. [Choose the devices that your game supports](choose-devices.md) shows how to test on more devices, and how to name them in a store.
 
 ## Related pages
 
+- [Choose the devices that your game supports](choose-devices.md)
 - [Hosting and cross-origin isolation](../getting-started/hosting.md)
 - [Add null3D to an existing website](existing-websites.md)
 - [Offline play](offline-play.md)

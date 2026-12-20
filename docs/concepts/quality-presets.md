@@ -82,7 +82,7 @@ High and Ultra need WebGPU. A WebGL2 page runs Medium at most.
 
 The [highest preset of each GPU path](quality-preset-tables.md#highest-preset-of-each-gpu-path) gives each cap.
 
-A page can name a preset instead, such as a preset that a player picked in a menu. The GPU path still caps it:
+A page can name a preset instead, for example for one device that you know. The GPU path still caps it. For a choice that the player makes in a menu, use [`quality.setPreset`](#switching-presets), because the engine keeps that choice for the next start:
 
 ```ts
 const engine = await createEngine({ canvas, sketch, preset: 'high' });
