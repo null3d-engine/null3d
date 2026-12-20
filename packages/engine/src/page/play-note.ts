@@ -146,13 +146,14 @@ export class PlayNote {
 		if (this.timer === undefined) return;
 		clearInterval(this.timer);
 		this.timer = undefined;
-		this.countFront();
+		// First of all: a browser can lose a change that the page makes late while it leaves.
 		try {
 			if (parseNote(this.storage?.getItem(this.key))?.page === this.page)
 				this.storage?.removeItem(this.key);
 		} catch {
 			// A note that stays counts one end too many, at worst.
 		}
+		this.countFront();
 		this.release?.();
 		this.release = undefined;
 	}

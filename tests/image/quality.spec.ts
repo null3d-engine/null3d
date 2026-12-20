@@ -92,6 +92,9 @@ function settingsOf(report: SketchReport): QualitySettings {
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
 
+const CHROME_ON_ANDROID =
+	'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+
 /** The longest that the quality page may go without reporting a new step. */
 const STALL_MS = 30_000;
 
@@ -286,10 +289,7 @@ test.describe('on a phone', () => {
 	});
 
 	test.describe('in a browser that hides a page before it ends', () => {
-		test.use({
-			userAgent:
-				'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36',
-		});
+		test.use({ userAgent: CHROME_ON_ANDROID });
 		const playNotes = (page: Page) =>
 			page.evaluate(() =>
 				Object.keys(localStorage).filter((key) => key.startsWith('null3d.play:')),
@@ -329,6 +329,60 @@ test.describe('on a phone', () => {
 				await beside.close();
 			}
 			expect(new Set(presets).size).toBe(1);
+		});
+	});
+
+	test.describe('a tab that vanishes while the calibration tries a heavier preset', () => {
+		/**
+		 * Opens the game, and lets its tab crash once a preset held and the next one is on trial.
+		 * `again` waits for the second calibration, which a browser without a sure sign gets.
+		 */
+		const vanish = async (context: BrowserContext, again = false) => {
+			const page = await context.newPage();
+			await page.goto(`quality.html?${TRIAL}`);
+			await page.waitForFunction(
+				(again) =>
+					Object.entries(localStorage).some(
+						([key, value]) =>
+							key.startsWith('null3d.calibration:') &&
+							value.includes('"endedAt"') &&
+							value.includes('"ended":false') &&
+							(value.includes('"vanished"') && !value.includes('"resting"')) === again,
+					),
+				again,
+				{ timeout: STALL_MS, polling: 20 },
+			);
+			await crash(context, page);
+		};
+		const TRIAL = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=trial';
+		/** Whether the next start runs a stored preset. The player then closes its tab. */
+		const reused = async (context: BrowserContext) => {
+			const page = await context.newPage();
+			const { mode } = await openQuality(page, TRIAL);
+			await page.close();
+			return mode.presetCheck?.reused;
+		};
+
+		test.describe('in Firefox, which gives no sure sign', () => {
+			test.use({
+				userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:152.0) Gecko/152.0 Firefox/152.0',
+			});
+			test('one start rests at the preset that held, and the next calibrates again, once', async ({
+				context,
+			}) => {
+				await vanish(context);
+				expect(await reused(context)).toBe(true);
+				await vanish(context, true);
+				expect([await reused(context), await reused(context)]).toEqual([true, true]);
+			});
+		});
+
+		test.describe('in a browser with a sure sign', () => {
+			test.use({ userAgent: CHROME_ON_ANDROID });
+			test('the next start keeps the preset that held', async ({ context }) => {
+				await vanish(context);
+				expect([await reused(context), await reused(context)]).toEqual([true, true]);
+			});
 		});
 	});
 

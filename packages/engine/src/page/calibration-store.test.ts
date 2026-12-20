@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { PresetCheck } from '../quality/check';
 import { afterCrashes } from '../quality/chooser';
 import { CalibrationStore, endsTell, type PlayEnd } from './calibration-store';
+import { StartMarker } from './start-marker';
 
 const GAME = 'my-game';
 const MINUTE = 60_000;
@@ -47,7 +48,7 @@ let pages = 0;
  */
 function runs(storage: Storage, crashed = 0, page = ++pages) {
 	const end = crashed > 0 ? { page } : undefined;
-	const result = new CalibrationStore(GAME, storage).read(crashed, end);
+	const result = new CalibrationStore(GAME, { storage }).read(crashed, end);
 	return result && afterCrashes(result.check.endedAt as 'high', result.crashes);
 }
 
@@ -60,7 +61,7 @@ const died = (
 /** A game whose calibration ended at High, with its storage. */
 function atHigh(highest?: 'medium') {
 	const { items, storage } = memoryStorage();
-	const store = new CalibrationStore(GAME, storage, highest);
+	const store = new CalibrationStore(GAME, { storage, highest });
 	store.save({ ...CHECK, endedAt: 'high' }, true, 60);
 	return { items, storage, store };
 }
@@ -93,17 +94,17 @@ describe('endsTell', () => {
 describe('CalibrationStore', () => {
 	it('gives every later start the result of a calibration that ended', () => {
 		const { items, storage } = memoryStorage();
-		expect(new CalibrationStore(GAME, storage).read(0)).toBeUndefined();
-		new CalibrationStore(GAME, storage).save(CHECK, true, 60);
+		expect(new CalibrationStore(GAME, { storage }).read(0)).toBeUndefined();
+		new CalibrationStore(GAME, { storage }).save(CHECK, true, 60);
 		expect([...items.keys()]).toEqual(['null3d.calibration:my-game']);
-		const later = new CalibrationStore(GAME, storage);
+		const later = new CalibrationStore(GAME, { storage });
 		expect(later.read(0)).toEqual({ check: { ...CHECK, reused: true }, crashes: 0 });
-		expect(new CalibrationStore('another', storage).read(0)).toBeUndefined();
+		expect(new CalibrationStore('another', { storage }).read(0)).toBeUndefined();
 	});
 
 	it('calibrates again after a page that left in the middle', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		store.begin();
 		store.save(CHECK, false, 60);
 		expect(store.read(0)).toBeUndefined();
@@ -111,14 +112,14 @@ describe('CalibrationStore', () => {
 
 	it('keeps the last preset that held for good when a trial of the next one ended the tab', () => {
 		const { storage } = memoryStorage();
-		new CalibrationStore(GAME, storage).save(CHECK, false, 60);
+		new CalibrationStore(GAME, { storage }).save(CHECK, false, 60);
 		// The crash counts against the trial, so the preset that held is not lowered for it.
 		expect([runs(storage, 1), runs(storage)]).toEqual(['medium', 'medium']);
 	});
 
 	it('lowers a stored preset for good once it crashed twice', () => {
 		const { storage } = memoryStorage();
-		new CalibrationStore(GAME, storage).save({ ...CHECK, endedAt: 'high' }, true, 60);
+		new CalibrationStore(GAME, { storage }).save({ ...CHECK, endedAt: 'high' }, true, 60);
 		// High crashes each time, and Medium lives, so the crash note is gone after it.
 		expect(runs(storage)).toBe('high');
 		expect(runs(storage, 1)).toBe('medium');
@@ -129,7 +130,7 @@ describe('CalibrationStore', () => {
 
 	it('lowers the start further while crashes follow each other', () => {
 		const { storage } = memoryStorage();
-		new CalibrationStore(GAME, storage).save({ ...CHECK, endedAt: 'high' }, true, 60);
+		new CalibrationStore(GAME, { storage }).save({ ...CHECK, endedAt: 'high' }, true, 60);
 		expect([1, 2, 3].map((crashed) => runs(storage, crashed))).toEqual(['medium', 'low', 'low']);
 	});
 
@@ -208,7 +209,7 @@ describe('CalibrationStore', () => {
 
 	it('counts the crash of a trial against the trial alone, also when two starts find it', () => {
 		const { storage } = memoryStorage();
-		new CalibrationStore(GAME, storage).save(CHECK, false, 60);
+		new CalibrationStore(GAME, { storage }).save(CHECK, false, 60);
 		expect([runs(storage, 1, 1), runs(storage, 1, 1), runs(storage, 1, 1)]).toEqual([
 			'medium',
 			'medium',
@@ -260,7 +261,7 @@ describe('CalibrationStore', () => {
 
 	it('takes no later crash for the trial of a calibration that the player left', () => {
 		const { storage } = memoryStorage();
-		new CalibrationStore(GAME, storage).save(CHECK, false, 60);
+		new CalibrationStore(GAME, { storage }).save(CHECK, false, 60);
 		// The next start finds no crash, and dies while the scene loads, before it calibrates.
 		expect([runs(storage), runs(storage, 1), runs(storage)]).toEqual([
 			undefined,
@@ -271,7 +272,7 @@ describe('CalibrationStore', () => {
 
 	it('keeps counting the calibrations that vanished while it forgets their rounds', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		for (let k = 0; k < 3; k++) {
 			store.begin();
 			store.save(CHECK, false, 60);
@@ -282,14 +283,14 @@ describe('CalibrationStore', () => {
 
 	it('counts no long load for a first preset that lost the GPU before its first round', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		for (let k = 0; k < 3; k++) store.save(LOADED, false, 60);
 		expect(store.loadsLong).toBe(false);
 	});
 
 	it('keeps the preset that held when a trial froze or lost the GPU for good', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		store.begin();
 		store.keepHeld();
 		expect(store.read(0)).toBeUndefined();
@@ -301,7 +302,7 @@ describe('CalibrationStore', () => {
 
 	it('stores no preset from a display that saves power', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		for (let k = 0; k < 4; k++) {
 			store.begin();
 			store.save({ ...LOADED, targetFps: 30 }, true, 60);
@@ -314,7 +315,7 @@ describe('CalibrationStore', () => {
 
 	it("gives the result to a start at the player's pick, and counts none of its crashes", () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		expect(store.result).toBeUndefined();
 		store.begin();
 		store.save(CHECK, false, 60);
@@ -326,7 +327,7 @@ describe('CalibrationStore', () => {
 
 	it('never stores a preset for a scene that never settled, and tells of the second one', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		for (const long of [false, true, true]) {
 			store.save(LOADED, true, 60);
 			expect([store.read(0), store.loadsLong]).toEqual([undefined, long]);
@@ -338,9 +339,149 @@ describe('CalibrationStore', () => {
 		expect([runs(storage), store.loadsLong]).toEqual(['medium', false]);
 	});
 
+	describe('start after start', () => {
+		/**
+		 * Plays `starts` starts of a game in one browser, through its crash note, its store and the
+		 * engine's choice. High crashes the page, at a `start` or on `trial`. `sure` says whether the
+		 * browser gives a sure sign of a normal close. `reloads` names starts that the player reloads
+		 * before they write their own note. Gives what each start did.
+		 */
+		function play(
+			high: 'start' | 'trial',
+			sure: boolean,
+			starts: number,
+			reloads: number[] = [],
+		): string[] {
+			const { storage } = memoryStorage();
+			const open = () => new CalibrationStore(GAME, { storage, tellsEnds: sure });
+			if (high === 'start') open().save({ ...CHECK, endedAt: 'high' }, true, 60);
+			return Array.from({ length: starts }, (_, page) => {
+				const marker = new StartMarker('sketch.js', page, storage);
+				const history = marker.read();
+				const store = open();
+				const result = store.read(history.crashed, history.end);
+				if (reloads.includes(page)) return 'reload';
+				if (!result) {
+					if (history.crashed > 0 || store.gaveUp) return 'no result';
+					marker.begin(history, 'webgpu');
+					store.begin();
+					store.save(CHECK, false, 60);
+					return 'crash on trial';
+				}
+				const preset = afterCrashes(result.check.endedAt as 'high', result.crashes);
+				marker.begin(history, 'webgpu');
+				if (preset === 'high') return 'crash at the start';
+				marker.end();
+				if (history.crashed === 0) store.startLived();
+				return preset;
+			});
+		}
+
+		for (const sure of [true, false])
+			it(`ends a game that crashes at each start after the second crash, ${sure ? 'with' : 'without'} a sure sign`, () => {
+				const [crash, medium] = ['crash at the start', 'medium'];
+				expect(play('start', sure, 10)).toEqual([
+					crash,
+					medium,
+					crash,
+					...Array.from({ length: 7 }, () => medium),
+				]);
+			});
+
+		it('keeps the preset that held after one vanished trial, where the sign is sure', () => {
+			expect(play('trial', true, 5)).toEqual([
+				'crash on trial',
+				'medium',
+				'medium',
+				'medium',
+				'medium',
+			]);
+		});
+
+		it('rests at the preset that held, calibrates again, and then keeps it, without a sure sign', () => {
+			expect(play('trial', false, 6)).toEqual([
+				'crash on trial',
+				'medium',
+				'crash on trial',
+				'medium',
+				'medium',
+				'medium',
+			]);
+		});
+
+		it('takes no second step for a reload that finds the same crash again', () => {
+			expect(play('trial', false, 8, [1, 2, 5])).toEqual([
+				'crash on trial',
+				'reload',
+				'reload',
+				'medium',
+				'crash on trial',
+				'reload',
+				'medium',
+				'medium',
+			]);
+		});
+	});
+
+	describe('without a sure sign of a normal close', () => {
+		const unsure = (storage: Storage) => new CalibrationStore(GAME, { storage, tellsEnds: false });
+		/** A page that vanished while it tried High, and the start that found it. */
+		const rested = () => {
+			const { storage } = memoryStorage();
+			const store = unsure(storage);
+			store.begin();
+			store.save(CHECK, false, 60);
+			return { storage, store, rest: store.read(1, { page: 1 }) };
+		};
+
+		it('stores no result for the start that rests, whatever ends that start', () => {
+			const { store, rest } = rested();
+			expect([rest?.check.endedAt, rest?.crashes, store.result]).toEqual(['medium', 0, undefined]);
+			store.keepHeld();
+			expect(store.result).toBeUndefined();
+			// A crash at rest is one of the preset that held, and no trial.
+			const next = store.read(2, { page: 2 });
+			expect([next?.check.endedAt, next?.crashes, store.result]).toEqual(['medium', 1, undefined]);
+			expect([store.read(0), store.gaveUp]).toEqual([undefined, false]);
+		});
+
+		it('takes the result of the second calibration, and no second try after a clean leave', () => {
+			const { storage, store } = rested();
+			store.read(0);
+			store.begin();
+			store.save({ ...CHECK, endedAt: 'high' }, true, 60);
+			expect(unsure(storage).read(0)?.check.endedAt).toBe('high');
+			const left = rested().store;
+			left.read(0);
+			left.begin();
+			left.save(CHECK, false, 60);
+			left.forgetLeft();
+			left.begin();
+			left.save(CHECK, false, 60);
+			left.read(1, { page: 3 });
+			expect(left.result?.endedAt).toBe('medium');
+		});
+
+		it('counts no end during play, and forgets a crashed start once one lived', () => {
+			const { storage, items } = atHigh();
+			const before = [...items];
+			const store = unsure(storage);
+			for (let k = 0; k < 3; k++) expect(died(store, {})).toBe('high');
+			expect([...items]).toEqual(before);
+			for (let k = 0; k < 3; k++) {
+				expect(store.read(1, { page: ++pages })).toMatchObject({
+					check: { endedAt: 'high' },
+					crashes: 1,
+				});
+				store.startLived();
+				expect(runs(storage)).toBe('high');
+			}
+		});
+	});
+
 	it('gives up after three calibrations that vanished, and counts none that the player left', () => {
 		const { storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		for (let k = 0; k < 5; k++) {
 			store.begin();
 			store.shows(false);
@@ -359,7 +500,7 @@ describe('CalibrationStore', () => {
 
 	it('counts text that is no calibration, and storage that refuses, as none', () => {
 		const { items, storage } = memoryStorage();
-		const store = new CalibrationStore(GAME, storage);
+		const store = new CalibrationStore(GAME, { storage });
 		const counts = { attempts: 0, loads: 0 };
 		for (const text of [
 			'',
@@ -376,10 +517,10 @@ describe('CalibrationStore', () => {
 			items.set('null3d.calibration:my-game', text);
 			expect([text, store.read(1)]).toEqual([text, undefined]);
 		}
-		const refused = new CalibrationStore(GAME, memoryStorage(true).storage);
+		const refused = new CalibrationStore(GAME, { storage: memoryStorage(true).storage });
 		refused.begin();
 		refused.save(CHECK, true, 60);
 		expect(refused.read(0)).toBeUndefined();
-		expect(new CalibrationStore(GAME, undefined).read(0)).toBeUndefined();
+		expect(new CalibrationStore(GAME).read(0)).toBeUndefined();
 	});
 });
