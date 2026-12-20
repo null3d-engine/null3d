@@ -41,6 +41,12 @@ export interface CloudDevice {
 	model?: string;
 }
 
+/** The system and its version that a session asks for, in the words of the record of tested devices. */
+export function cloudSystem({ os, osVersion, device }: CloudDevice): string {
+	const name = { android: 'Android', ios: 'iOS', Windows: 'Windows', 'OS X': 'macOS' }[os];
+	return `${device?.startsWith('iPad') ? 'iPadOS' : name} ${osVersion.replace(/\.0$/, '')}`;
+}
+
 /** The phones and tablets, whose sessions run on real devices. */
 export const isMobile = (device: CloudDevice) => device.os === 'android' || device.os === 'ios';
 
@@ -139,9 +145,17 @@ export const CLOUD_DEVICES: readonly CloudDevice[] = [
 		browser: 'safari',
 	},
 	{
-		runner: 'bsiphone13-safari',
+		runner: 'bsiphone15-safari',
 		tier: 'B',
-		device: 'iPhone 13',
+		device: 'iPhone 15',
+		os: 'ios',
+		osVersion: '26',
+		browser: 'safari',
+	},
+	{
+		runner: 'bsiphone14-safari',
+		tier: 'B',
+		device: 'iPhone 14',
 		os: 'ios',
 		osVersion: '18',
 		browser: 'safari',
@@ -185,15 +199,12 @@ export const CLOUD_DEVICES: readonly CloudDevice[] = [
 		allowNoWebgpu: true,
 	},
 	{
-		runner: 'bsgalaxym32-chrome',
+		runner: 'bspixel7-chrome',
 		tier: 'B',
-		device: 'Samsung Galaxy M32',
+		device: 'Google Pixel 7',
 		os: 'android',
-		osVersion: '11.0',
+		osVersion: '13.0',
 		browser: 'chrome',
-		allowNoWebgpu: true,
-		standIn:
-			'Automate has no Galaxy A16 5G; the M32 has a low-end Mali-G52 and 4 to 6 GB, on Android 11, so it runs WebGL2 only',
 	},
 	{
 		runner: 'bsgalaxytabs11-chrome',

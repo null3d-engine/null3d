@@ -6,6 +6,7 @@
 - GPU: ARM Mali-G715 (WebGPU adapter: arm valhall)
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: TestingBot's device cloud
+- Memory: 8 GB
 
 ## Known issues
 

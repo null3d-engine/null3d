@@ -6,6 +6,7 @@
 - GPU: Samsung Xclipse 940 (ANGLE on Vulkan 1.3.279)
 - GPU paths: WebGL2; no WebGPU adapter
 - Where: BrowserStack Automate
+- Memory: 8 GB
 
 ## Known issues
 

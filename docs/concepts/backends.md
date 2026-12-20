@@ -238,6 +238,14 @@ The sketch worker keeps running, so your sketch's state survives. If the GPU is 
 
 The engine also gives the GPU away itself while the browser keeps the page in its back-forward cache, where it keeps texture copies. A cached page would otherwise hold all its GPU memory, and on a phone with little memory the next page could lack it. When the page shows again, the thread that draws makes a new device and draws the scene again, as after a loss. This counts as no loss.
 
+## The age of devices
+
+We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work. The age counts from the first day that the model was sold in any country, not from the day that you bought yours.
+
+The engine does not read a device's age, and it blocks no device for it. An older device whose browser meets the [minimum version](#minimum-browsers) still starts.
+
+[Tested devices](tested-devices.md) lists the models that pass the engine's device tests.
+
 ## Minimum browsers
 
 | Browser | Minimum version |

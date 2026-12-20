@@ -1,6 +1,8 @@
 // The record of tested devices. Run from the repository root:
 //   bun tools/tested-devices.ts                     print every row with all its runs' plans and
 //                                                   results, as one table
+//   bun tools/tested-devices.ts --readme            write the README's part about tested devices
+//                                                   again, from the record
 //   bun tools/tested-devices.ts --branch <commit>   write the record's files for what a branch
 //                                                   added to the old single table: its rows'
 //                                                   new runs, new rows, new facts and issues.
@@ -13,6 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { withReadmePart } from './lib/device-page';
 import {
 	branchEntries,
 	factsOf,
@@ -43,7 +46,17 @@ function write(files: ReadonlyMap<string, string>): void {
 
 const branch = option('--branch');
 const table = option('--from-table');
-if (branch) {
+if (args.includes('--readme')) {
+	const readme = withReadmePart(
+		readFileSync(join(root, 'README.md'), 'utf8'),
+		readRecord(recordFiles(root)).rows,
+	);
+	if (readme === undefined) {
+		console.error('error: README.md has no part about tested devices to write again');
+		process.exit(1);
+	}
+	write(new Map([['README.md', readme]]));
+} else if (branch) {
 	const base = option('--base') ?? git('merge-base', branch, 'origin/main').trim();
 	const before = git('show', `${base}:${RECORD_PAGE}`);
 	const after = git('show', `${branch}:${RECORD_PAGE}`);

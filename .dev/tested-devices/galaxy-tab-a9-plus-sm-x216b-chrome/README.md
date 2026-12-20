@@ -6,6 +6,7 @@
 - GPU: Adreno (TM) 619; WebGPU adapter: qualcomm adreno-6xx
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory: 4 or 8 GB
 
 ## Known issues
 

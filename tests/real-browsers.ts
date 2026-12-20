@@ -38,7 +38,8 @@
 //   bun tests/real-browsers.ts --plan smoke --cloud bsiphone17-safari,bspixel10-chrome --parallel 2
 // Options:
 //   --plan <name>       the plan to run: checks (the default), smoke, a tenth of the checks for a
-//                       device in a cloud session of limited time, parity, bench, memory, which loads
+//                       device in a cloud session of limited time, devices, the pages that a device
+//                       must pass to join the public list of tested devices, parity, bench, memory, which loads
 //                       the engine page 20 times at each shared memory maximum from 256 to 4096 MiB,
 //                       startup, which times cold and warm loads of the engine page's production
 //                       build in each thread mode, depth, which runs the image test manifest's depth
@@ -205,6 +206,7 @@ import {
 	type StoredBaselines,
 } from '../bench/lib/parity.ts';
 import {
+	type Check as DeviceCheck,
 	factsOf,
 	RECORD_DIR,
 	readRecord,
@@ -223,7 +225,7 @@ import {
 	refuseBackgroundPriority,
 } from './lib/app-window.ts';
 import { browserStackSessions, readCredentials } from './lib/browserstack.ts';
-import { type CloudDevice, cloudDevice } from './lib/browserstack-devices.ts';
+import { type CloudDevice, cloudDevice, cloudSystem } from './lib/browserstack-devices.ts';
 import type { CloudSessions } from './lib/cloud-sessions.ts';
 import {
 	browserMismatch,
@@ -569,6 +571,33 @@ export const shieldsText = (state: ShieldsState | null) =>
 /** The browser a runner page ran in: as the page detected it, or from its facts in an older run. */
 const browserOf = (device: DeviceFacts) => device.browser ?? detectBrowser(device);
 
+/** The plans whose runs check a whole device, for the public list of tested devices. */
+const DEVICE_CHECK_PLANS: ReadonlySet<string> = new Set(['checks', 'smoke', 'devices']);
+
+/**
+ * How much of a device's check a run covers, or undefined for a plan that checks no whole device.
+ * A run of chosen pages is a part, which a person changes when it goes on with an earlier run.
+ */
+export function checkExtent(
+	options: Pick<Options, 'plan' | 'only' | 'shard'>,
+	rerun: boolean,
+): DeviceCheck['extent'] | undefined {
+	if (!DEVICE_CHECK_PLANS.has(options.plan)) return undefined;
+	if (rerun) return 'again';
+	return options.only || options.shard ? 'part' : 'complete';
+}
+
+/** The commit and the engine version of this checkout, whose pages a run serves. */
+function checkedBuild(): Pick<DeviceCheck, 'commit' | 'version'> {
+	const commit = execFileSync('git', ['rev-parse', '--short=9', 'HEAD'], {
+		cwd: REPO_ROOT,
+		encoding: 'utf8',
+	}).trim();
+	const manifest = join(REPO_ROOT, 'packages/engine/package.json');
+	const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version: string };
+	return { commit, version };
+}
+
 /**
  * Prints each runner's entry for the record of tested devices, for the runners whose page started:
  * the run's file, and the folder where it goes, or a new folder's README.
@@ -577,6 +606,7 @@ function printRecordEntries(
 	run: string,
 	runners: readonly LaunchedRunner[],
 	summary: Readonly<Record<string, RunnerSummary>>,
+	extent: DeviceCheck['extent'] | undefined,
 ): void {
 	const { rows } = readRecord(recordFiles(REPO_ROOT));
 	const entries = runners.flatMap(({ name, launch }) => {
@@ -584,7 +614,27 @@ function printRecordEntries(
 		const counts = summary[name];
 		if (!device || !counts) return [];
 		const entry = testedDeviceEntry({ run, launch: launch.kind, device, ...counts });
-		return [runEntryText(rows, run, factsOf(entry.facts), entry.plans, entry.result)];
+		const facts = factsOf(entry.facts);
+		// Safari hides the system's version, and the cloud's device list gives it.
+		const system = facts.OS || (launch.kind === 'cloud' ? cloudSystem(launch.device) : '');
+		const check = extent && {
+			...checkedBuild(),
+			// A failure without a page is a runner page that stopped.
+			extent:
+				counts.endedEarly || counts.failed.length !== counts.fail
+					? ('stopped early' as const)
+					: extent,
+			passed: counts.pass,
+			skipped: counts.skip,
+			failed: counts.failed,
+			passedAgain: extent === 'again' ? counts.passed : [],
+			on: {
+				system: system || 'Not known',
+				browser: facts.Browser,
+				paths: facts['GPU paths'],
+			},
+		};
+		return [runEntryText(rows, run, facts, entry.plans, entry.result, check)];
 	});
 	if (entries.length > 0)
 		console.log(
@@ -597,6 +647,9 @@ export interface RunnerSummary {
 	pass: number;
 	skip: number;
 	fail: number;
+	/** The pages that passed and the pages that failed, in the plan's order. */
+	passed: string[];
+	failed: string[];
 	/** The browser that the runner page found itself in, with its version, when it started. */
 	browser?: string;
 	/** After a turn that ended early: the pages that never ran. */
@@ -618,7 +671,10 @@ export interface RunnerSummary {
  * of its Shields, the GPU paths whose pages it skipped, why its turn ended early, and why its timing
  * figures are unreliable, where these apply.
  */
-export function summaryLine(runner: string, summary: RunnerSummary): string {
+export function summaryLine(
+	runner: string,
+	summary: Omit<RunnerSummary, 'passed' | 'failed'>,
+): string {
 	const browser = summary.browser ? ` (${summary.browser})` : '';
 	const notRun = summary.notRun === undefined ? '' : `, ${summary.notRun} not run`;
 	return [
@@ -1603,6 +1659,8 @@ async function runPlan(
 			pass: 0,
 			skip: 0,
 			fail: 0,
+			passed: [],
+			failed: [],
 			...(endedEarly && { notRun: 0, endedEarly }),
 			...(unreliableTiming && { unreliableTiming }),
 			...(braveShields !== undefined && { braveShields }),
@@ -1681,9 +1739,11 @@ async function runPlan(
 			}
 			if (verdict.length === 0) {
 				counts.pass++;
+				counts.passed.push(item.id);
 				console.log(`pass  ${name}: ${item.id}`);
 			} else {
 				counts.fail++;
+				counts.failed.push(item.id);
 				if (item.check.kind === 'image') imageFailures++;
 				const again = !rerun && rerunsInNewTab(browser.name, verdict, device);
 				if (again) reruns.set(name, [...(reruns.get(name) ?? []), { item, verdict }]);
@@ -1754,7 +1814,7 @@ async function runPlan(
 		if (unreliableTiming) console.log(refreshText(name, launches.get(name), unreliableTiming));
 		if (endedEarly) console.log(endedEarlyText(name, endedEarly));
 	}
-	printRecordEntries(run, runners, summary);
+	printRecordEntries(run, runners, summary, checkExtent(options, rerun));
 	console.log(`results: ${runFolder(run)}`);
 	if (imageFailures > 0)
 		console.log('Review the new and changed images with their diffs: bun run images:review');

@@ -6,6 +6,7 @@
 - GPU: Apple GPU
 - GPU paths: WebGL2
 - Where: BrowserStack Automate
+- Memory: 4 GB
 
 ## Known issues
 

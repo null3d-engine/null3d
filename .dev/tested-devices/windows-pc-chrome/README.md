@@ -6,6 +6,7 @@
 - GPU: ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11) (a software renderer: no GPU)
 - GPU paths: WebGL2
 - Where: BrowserStack Automate
+- Memory:
 
 ## Known issues
 

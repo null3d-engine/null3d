@@ -6,6 +6,7 @@
 - GPU: Mali-G715; WebGPU adapter: arm valhall
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory: 12 GB
 
 ## Known issues
 

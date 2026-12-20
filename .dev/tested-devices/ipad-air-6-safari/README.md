@@ -6,6 +6,7 @@
 - GPU: Apple GPU
 - GPU paths: None: the engine refuses to start
 - Where: BrowserStack Automate
+- Memory: 8 GB
 
 ## Known issues
 

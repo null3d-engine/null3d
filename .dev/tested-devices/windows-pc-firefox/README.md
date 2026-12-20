@@ -6,6 +6,7 @@
 - GPU: None
 - GPU paths: None
 - Where: BrowserStack Automate
+- Memory:
 
 ## Known issues
 
