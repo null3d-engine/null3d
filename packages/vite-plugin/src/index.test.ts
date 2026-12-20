@@ -264,19 +264,17 @@ describe('the early core script', () => {
 		},
 	);
 
-	it('writes the chosen path renderer files into the early script', async () => {
-		const root = earlyProject();
-		const engine = join(root, 'node_modules/@null3d/engine');
-		mkdirSync(join(engine, 'lib/render'), { recursive: true });
-		writeFileSync(join(engine, 'lib/render/webgpu-renderers.js'), 'export const renderer = 1;\n');
-		writeFileSync(
-			join(engine, 'lib/index.js'),
-			"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
-		);
-		writeFileSync(
-			join(root, 'main.js'),
-			"import { core, path } from '@null3d/engine';\nconsole.log(core, path);\n",
-		);
+	/** An early project whose engine loads one GPU path's renderer, which holds `renderer`. */
+	const rendererProject = (renderer = 1) =>
+		earlyProject({
+			'node_modules/@null3d/engine/lib/render/webgpu-renderers.js': `export const renderer = ${renderer};\n`,
+			'node_modules/@null3d/engine/lib/index.js':
+				"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+			'main.js': "import { core, path } from '@null3d/engine';\nconsole.log(core, path);\n",
+		});
+
+	it('writes the chosen path renderer files into the early script, named by its final bytes', async () => {
+		const root = rendererProject();
 		await build({
 			root,
 			logLevel: 'silent',
@@ -295,7 +293,62 @@ describe('the early core script', () => {
 		const text = readFileSync(early as string, 'utf8');
 		expect(text).toContain('Symbol.for("null3d.start-files")');
 		expect(text).toMatch(/"webgpu":\{"page":\["[^"]*webgpu-renderers-[^"]+\.js"/);
+		const hash = createHash('sha256').update(text).digest('hex').slice(0, 8);
+		expect((early as string).endsWith(`${sep}early-core-${hash}.js`)).toBe(true);
 	});
+
+	it.each([true, 'hidden', 'inline'] as const)(
+		'gives the early script a new name when its start files change, in every file, with sourcemap %p',
+		async (sourcemap) => {
+			const built = async (renderer: number) => {
+				const root = rendererProject(renderer);
+				await build({
+					root,
+					logLevel: 'silent',
+					configFile: false,
+					build: { manifest: true, sourcemap },
+					plugins: [null3d()],
+				});
+				const out = join(root, 'dist');
+				const names = filesIn(out).map((path) => relative(out, path).split(sep).join('/'));
+				const early = names.find((name) => /^assets\/early-core-[\w-]+\.js$/.test(name));
+				if (early === undefined) throw new Error('the build has no early script');
+				return { names, early, text: (name: string) => readFileSync(join(out, name), 'utf8') };
+			};
+			const first = await built(1);
+			const second = await built(2);
+			expect(second.early).not.toBe(first.early);
+			for (const { names, early, text } of [first, second]) {
+				const base = early.slice(early.lastIndexOf('/') + 1);
+				const files = names.filter((name) => name.includes('early-core')).sort();
+				expect(files).toEqual(sourcemap === 'inline' ? [early] : [early, `${early}.map`]);
+				// No file of the build names the name that the bundler gave the script first.
+				for (const name of names)
+					for (const found of text(name).match(/early-core-[\w-]+\.js/g) ?? [])
+						expect([name, found]).toEqual([name, base]);
+				expect(text('index.html')).toContain(`src="/${early}"`);
+				const list = JSON.parse(text(FILES_LIST)) as OfflineFiles;
+				expect(list.start).toContain(early);
+				expect(list.head['index.html']?.[0]).toBe(early);
+				const manifest = JSON.parse(text('.vite/manifest.json')) as Record<
+					string,
+					{ file: string }
+				>;
+				expect(Object.values(manifest).map((entry) => entry.file)).toContain(early);
+				const inline =
+					/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/=]+)/.exec(
+						text(early),
+					)?.[1];
+				const map = JSON.parse(
+					inline === undefined
+						? text(`${early}.map`)
+						: Buffer.from(inline, 'base64').toString('utf8'),
+				) as { file: string };
+				expect(map.file).toBe(base);
+				if (sourcemap === true) expect(text(early)).toContain(`sourceMappingURL=${base}.map`);
+			}
+		},
+	);
 });
 
 describe('earlyCoreTag', () => {

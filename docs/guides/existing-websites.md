@@ -83,7 +83,7 @@ The build names the files for the head in `null3d-files.json`. Its `head` field 
 ```json
 {
   "head": {
-    "entry.js": ["assets/early-core-DRbV3Hx0.js", "entry.js", "assets/src-tUb5QWNE.js"]
+    "entry.js": ["assets/early-core-4c1f0e9a.js", "entry.js", "assets/src-tUb5QWNE.js"]
   }
 }
 ```

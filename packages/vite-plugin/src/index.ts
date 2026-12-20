@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
 	copyFileSync,
 	existsSync,
@@ -86,6 +85,7 @@ import {
 import { narrowShaderPack, ShaderPack, templateLiteral, UNPACK } from './pack.ts';
 import { null3dPackages } from './package-files.ts';
 import {
+	contentHash,
 	emitParagraphTables,
 	rewriteCopyFile,
 	type TableModuleFile,
@@ -109,6 +109,7 @@ import {
 } from './shader-list.ts';
 import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
+	editedWithInlineMaps,
 	replaceOnLines,
 	shiftedInlineMap,
 	shiftedMappings,
@@ -343,6 +344,44 @@ export function earlyCoreTag(
 		attrs: { type: 'module', async: true, src },
 		injectTo: 'head-prepend',
 	};
+}
+
+/** A hash's place in the name that the bundler gives a file before it knows the file's bytes. */
+const HASH_STAND_IN = /!~\{[\w$]+\}~/g;
+
+/** The files that can name a page's script, besides its source map: pages and manifests. */
+const NAMING_FILE = /\.(?:html|json)$/;
+
+/**
+ * Names a chunk by the hash of its final code, in each place where the project's naming pattern
+ * puts a hash and at that hash's length. A chunk that the build changes after the bundler named it
+ * then keeps the rule that a name identifies its bytes, so a host may keep the file for good. Its
+ * source map takes the matching name, and each page and manifest of the bundle names the new file.
+ * A pattern without a hash keeps the name.
+ */
+function nameByFinalCode(chunk: Rollup.OutputChunk, bundle: Rollup.OutputBundle): void {
+	const to = chunk.preliminaryFileName.replace(HASH_STAND_IN, (standIn) =>
+		contentHash(chunk.code, standIn.length),
+	);
+	const from = chunk.fileName;
+	if (to === from) return;
+	// The whole path first, for a pattern that puts the hash in a folder's name, then the file's own
+	// name, as a file in the same folder names it.
+	const rename = (text: string) =>
+		text.replaceAll(from, to).replaceAll(posix.basename(from), posix.basename(to));
+	const map = chunk.sourcemapFileName === null ? undefined : bundle[chunk.sourcemapFileName];
+	for (const file of Object.values(bundle)) {
+		if (file.type !== 'asset' || (file !== map && !NAMING_FILE.test(file.fileName))) continue;
+		const text = sourceText(file.source);
+		const renamed = rename(text);
+		if (renamed !== text) file.source = renamed;
+	}
+	if (map !== undefined) {
+		map.fileName = rename(map.fileName);
+		chunk.sourcemapFileName = map.fileName;
+	}
+	chunk.code = editedWithInlineMaps(chunk.code, rename);
+	chunk.fileName = to;
 }
 
 /** The file in which each null3D package lists the third-party code that it ships, with licences. */
@@ -671,9 +710,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				continue;
 			entries.set(file.fileName, file);
 		}
+		// The bundle keeps a renamed file under its old key until the hook ends, so the names decide.
+		const held = new Set(Object.values(bundle).map((file) => file.fileName));
 		const head: OfflineFiles['head'] = {};
 		for (const [name, entry] of entries) {
-			const files = headFiles(early, entry, bundle)?.filter((file) => bundle[file] !== undefined);
+			const files = headFiles(early, entry, bundle)?.filter((file) => held.has(file));
 			if (files !== undefined) head[name] = files;
 		}
 		return head;
@@ -703,7 +744,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/** Writes the text of a narrowed copy, named by its hash, into this build's folder of them. */
 	const narrowedCopy = (stem: string, text: string, source?: string): ShaderCopy => {
 		narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-		const name = `${stem}-${createHash('sha256').update(text).digest('hex').slice(0, 8)}.js`;
+		const name = `${stem}-${contentHash(text)}.js`;
 		const bytes = join(narrowedFolder, name);
 		if (!existsSync(bytes)) writeFileSync(bytes, text);
 		return { name, stem, bytes, source: source ?? bytes };
@@ -1410,17 +1451,22 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						});
 					}
 					const early = earlyCoreChunk(bundle);
+					const manifest = startFilesManifest(listed);
+					if (early && Object.keys(manifest).length > 0) {
+						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
+						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
+						// The list changes the script after the bundler named it, so the script takes the
+						// name of its final bytes before the list of files for offline play names it.
+						const named = listed.find((file) => file.fileName === early.fileName);
+						nameByFinalCode(early, bundle);
+						if (named) named.fileName = early.fileName;
+					}
 					const files = offlineFiles(listed, early && headLists(early, bundle));
 					this.emitFile({
 						type: 'asset',
 						fileName: FILES_LIST,
 						source: `${JSON.stringify(files, null, '\t')}\n`,
 					});
-					const manifest = startFilesManifest(listed);
-					if (early && Object.keys(manifest).length > 0) {
-						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
-						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
-					}
 				}
 				if (notices) this.emitFile({ type: 'asset', fileName: NOTICES_FILE, source: notices });
 			},

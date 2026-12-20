@@ -17,7 +17,7 @@ A game can play with no network after its first visit. Its own service worker ca
     "ktx2": ["assets/basis_transcoder-D165VYSC.wasm"]
   },
   "head": {
-    "index.html": ["assets/early-core-DRbV3Hx0.js", "assets/index-B1x9Qd2e.js"]
+    "index.html": ["assets/early-core-4c1f0e9a.js", "assets/index-B1x9Qd2e.js"]
   }
 }
 ```

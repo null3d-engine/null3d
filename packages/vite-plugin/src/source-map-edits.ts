@@ -138,6 +138,22 @@ export function shiftedMapText(json: string, edits: readonly LineEdit[]): string
 const INLINE_MAP =
 	/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/]*=*)/y;
 
+/** Each comment of a text that carries a whole source map in base64, wherever it stands. */
+const INLINE_MAPS =
+	/(sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,)([A-Za-z0-9+/]*=*)/g;
+
+/**
+ * `text` after `edit`, with each source map that a comment of it carries in base64 after the same
+ * edit. Base64 holds no dot, so an edit of file names leaves the encoded text alone.
+ */
+export function editedWithInlineMaps(text: string, edit: (text: string) => string): string {
+	return edit(text).replace(INLINE_MAPS, (comment, start: string, data: string) => {
+		const json = Buffer.from(data, 'base64').toString('utf8');
+		const edited = edit(json);
+		return edited === json ? comment : `${start}${Buffer.from(edited, 'utf8').toString('base64')}`;
+	});
+}
+
 /**
  * `text` with the source map that its last comment carries moved by `edits`, which `text` already
  * holds. A text that does not end with such a comment comes back as it is.

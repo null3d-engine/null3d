@@ -111,9 +111,12 @@ export function tableImportsOfFile(file: string): TableImport[] {
 	}
 }
 
-/** The hash that a file's final bytes give it: the first eight hexadecimal digits of SHA-256. */
-export function contentHash(source: string | Uint8Array): string {
-	return createHash('sha256').update(source).digest('hex').slice(0, 8);
+/**
+ * The hash that a file's final bytes give it: the first hexadecimal digits of SHA-256, eight unless
+ * the caller asks for another number.
+ */
+export function contentHash(source: string | Uint8Array, length = 8): string {
+	return createHash('sha256').update(source).digest('hex').slice(0, length);
 }
 
 /** The kind of a table: its file name without the shared prefix and `.js`, such as `wgsl-morph`. */
