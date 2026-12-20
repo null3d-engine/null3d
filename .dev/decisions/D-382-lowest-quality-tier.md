@@ -68,6 +68,14 @@ takes two cuts only: the reflection at a quarter size, and the maple leaves beyo
 not take the plants, the cloud sea, the creek, the particles, the falls or the fog. A coarser
 planting level would be the next lever, and it waits for the owner.
 
+Creek does not make the leaves cut. It was built, and taken out before the tier reached `main`. The
+cut gave the leaves' mesh an empty level at 60 m, and the engine refuses such a level with E1221: a
+level must carry the attributes of its base mesh. All the maple leaves cost 5.24 ms on the S8, and the
+cut would save an estimated 1 to 2 ms of it.
+
+That did not pay for a second mesh in the sketch. So the reflection's share is the only further cut
+in the code.
+
 ## Decision
 
 1. **The tier is a governor state, not a preset.** It exists only below the active preset. The
@@ -89,18 +97,18 @@ planting level would be the next lever, and it waits for the owner.
    live setting. The frame graph's `set_depth_prepass` follows it each frame. The tier flips it. A
    page that starts in the tier gets the prepass off from its first frame.
 4. **The settings surface** has the live flags `castShadows` and `bloom`, and `depthPrepass` becomes
-   live. Every preset's row equals today's behavior, so no other preset changes. The owner keeps two
-   further cuts, and both use what exists. One is the reflection passes' share, `reflectionScale`, at
-   a quarter. The other is the maple leaves beyond 60 m, which the scene hides with the leaves mesh's
-   own level switch. No new flag is needed for them. A sketch reads the cuts through the settings and
+   live. Every preset's row equals today's behavior, so no other preset changes. One further
+   cut is in the code, and it uses what exists: the reflection passes' share, `reflectionScale`, at a
+   quarter. The owner also allowed hiding the maple leaves beyond 60 m, but Creek does not do it, as
+   the data above explains. No new flag is needed. A sketch reads the cuts through the settings and
    `quality.governor.lowest`. The governor writes the settings, and the engine applies the bloom cut
    itself. A sketch that sets the setting also moves the engine's cut.
 5. **The further cuts are measured one at a time, and the owner keeps two.** Each was measured alone
    on the S8, in the tier's state, and ranked below by gain. A cut is kept only when its gain is
-   above the run's noise, and its look loss is acceptable to the owner. The kept cuts are the
-   reflection share and the leaves beyond 60 m. The plants, the cloud sea, the creek, the particles,
-   the falls and the fog are not cut. The next lever would be a coarser planting level, and it waits
-   for the owner.
+   above the run's noise, and its look loss is acceptable to the owner. The owner kept the
+   reflection share and the leaves beyond 60 m, and the code has the first. The plants, the cloud
+   sea, the creek, the particles, the falls and the fog are not cut. The next lever would be a
+   coarser planting level, and it waits for the owner.
 6. **No other preset's look changes.** The settings' four preset rows reproduce the current behavior
    exactly. The tier's values live in the tier code. The docs state the tier and its cuts. The preset
    table shows only the values the other presets keep.
@@ -132,6 +140,6 @@ planting level would be the next lever, and it waits for the owner.
 - `packages/water/`: the reflection's off and quarter-size values where the cheap path needs them.
 - Tests: the preset rows equal the old behavior. The governor enters and leaves the tier. The live
   prepass changes the passes without a restart. The engine applies the bloom cut on entry and gives
-  it back on exit. The sketch applies the reflection and leaves cuts. The docs and the preset docs
-  list the tier.
+  it back on exit. The engine applies the reflection share. The docs and the preset docs list
+  the tier.
 - The ranking table and the kept-cut list fill as the S8's measurements land.
