@@ -1,23 +1,73 @@
 // A sketch that reports its quality preset and settings during setup, with the texture settings
 // that the core holds. When the page sends 'budget', it sets its own upload budget. When the page
-// sends 'set', it changes its settings, and it reports each change it hears of, with the core's
-// texture settings, or the error that refused one.
+// sends 'pick', it changes the preset and reports the one that then runs. When the page sends
+// 'set', it changes its settings, and it reports each change it hears of, with the core's texture
+// settings, or the error that refused one. It answers 'now' with the preset and the settings of
+// that moment. With ?calibrate=call in its own address, it leaves the calibration of a first run to
+// the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
+// that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
+// ends.
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(({ quality, page, textures }) => {
-	const report = () => ({
-		settings: { ...quality.settings },
-		core: { uploadBudget: textures.uploadBudget, maxAnisotropy: textures.maxAnisotropy },
-	});
-	page.post('quality', { preset: quality.preset, ...report() });
-	quality.onChange(() => page.post('changed', report()));
-	page.onMessage((name, data) => {
-		if (name === 'budget') textures.setUploadBudget(data as number);
-		if (name !== 'set') return;
-		try {
-			quality.set(data as Parameters<typeof quality.set>[0]);
-		} catch (error) {
-			page.post('refused', (error as Error).message);
-		}
-	});
-});
+const calibrate = new URL(import.meta.url).searchParams.get('calibrate');
+/** The boxes of the later work, and the width and height of each one's map. */
+const BOXES = 8;
+const MAP_SIZE = 2048;
+
+/** A map of noise, so that no level of it is one flat color. */
+async function noiseMap(): Promise<ImageBitmap> {
+	const pixels = new Uint32Array(MAP_SIZE * MAP_SIZE);
+	for (let k = 0; k < pixels.length; k++) pixels[k] = (0xff000000 | ((k * 2654435761) >>> 8)) >>> 0;
+	return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.buffer), MAP_SIZE, MAP_SIZE));
+}
+
+export default defineSketch(
+	({ scene, geometry, materials, quality, page, textures, engine }) => {
+		const grow = async () => {
+			await engine.firstFrame;
+			scene.setActiveCamera(
+				scene.createPerspectiveCamera({ fov: 50, near: 0.1, far: 50, position: [0, 0, 9] }),
+			);
+			scene.createDirectionalLight({ direction: [-1, -2, -2], intensity: 3, castShadows: true });
+			const mesh = geometry.box();
+			for (let k = 0; k < BOXES; k++)
+				scene.createMesh({
+					mesh,
+					material: materials.standard({ map: textures.fromImageBitmap(await noiseMap()) }),
+					position: [(k % 4) * 1.6 - 2.4, k < 4 ? 0.9 : -0.9, 0],
+					castShadows: true,
+					receiveShadows: true,
+				});
+			page.post('grown', null);
+		};
+		if (calibrate === 'grown') engine.settleAfter(grow());
+		if (calibrate === 'never') engine.settleAfter(new Promise(() => {}));
+		const report = () => ({
+			settings: { ...quality.settings },
+			core: { uploadBudget: textures.uploadBudget, maxAnisotropy: textures.maxAnisotropy },
+		});
+		const state = () => ({ preset: quality.preset, choice: quality.choice, ...report() });
+		page.post('quality', state());
+		quality.onChange(() => page.post('changed', report()));
+		const measure = async () => {
+			const measured = await quality.calibrate();
+			page.post('calibrated', { measured, ...state() });
+		};
+		page.onMessage((name, data) => {
+			if (name === 'budget') textures.setUploadBudget(data as number);
+			if (name === 'calibrate') void measure();
+			if (name === 'now') page.post('now', state());
+			if (name === 'pick')
+				void quality
+					.setPreset(data as Parameters<typeof quality.setPreset>[0])
+					.then(() => page.post('picked', state()));
+			if (name !== 'set') return;
+			try {
+				quality.set(data as Parameters<typeof quality.set>[0]);
+			} catch (error) {
+				page.post('refused', (error as Error).message);
+			}
+		});
+	},
+	{ calibrateOnCall: calibrate === 'call' },
+);

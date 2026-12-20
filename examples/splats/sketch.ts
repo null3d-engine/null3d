@@ -95,7 +95,12 @@ export default defineSketch(async (ctx) => {
 	await splats.ready;
 	if (ctx.engine.held || GROWN) await splats.settle();
 	// A live page streams the rest in behind its frames, and its loading card waits for them.
-	else ctx.engine.settleAfter(splats.settle());
+	else
+		ctx.engine.settleAfter(
+			splats.settle().then(() => {
+				if (splats.failed > 0) throw new Error(`${splats.failed} parts of the scan did not load`);
+			}),
+		);
 	clearInterval(counting);
 
 	const view = interact(ctx, camera, { target, minDistance: 3, maxDistance: 80 });

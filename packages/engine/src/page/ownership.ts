@@ -103,6 +103,11 @@ export interface CanvasHold {
 	pageContext: boolean;
 	/** The reason no engine can draw on the canvas again, after its drawing worker failed. */
 	dead: string | undefined;
+	/**
+	 * What became of WebGPU on the canvas, which can then never draw with WebGL2: an engine drew with
+	 * it, or the GPU refused a shader that the drawing needed.
+	 */
+	webgpu: 'drew' | 'refused' | undefined;
 	/** True once an engine fixed the canvas's CSS size, which only a fresh canvas needs. */
 	sized: boolean;
 }
@@ -122,6 +127,7 @@ export function canvasHold(canvas: HTMLCanvasElement): CanvasHold {
 			movedTo: undefined,
 			pageContext: false,
 			dead: undefined,
+			webgpu: undefined,
 			sized: false,
 		};
 		holds.set(canvas, hold);

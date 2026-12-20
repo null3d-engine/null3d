@@ -216,15 +216,15 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
     let bits = in.ids.y;
     let m = material_of(id);
     let dashed = (bits & DASHED_BIT) != 0u;
+    // True for a fragment that the line leaves out: past the dashes' ends, in a gap between two
+    // dashes, or outside the round ends. One test below drops them all. With a test for each
+    // reason, a phone's driver left out the solid surface behind the dropped fragments too.
+    var left_out = false;
     if dashed {
         // Dash size, gap size, dash scale and dash offset.
         let dash = custom_value(id, DASH_VALUES);
-        if in.uv.y < -1.0 || in.uv.y > 1.0 {
-            discard;
-        }
-        if modulo(in.distance + dash.w, dash.x + dash.y) > dash.x {
-            discard;
-        }
+        left_out = abs(in.uv.y) > 1.0
+            || modulo(in.distance + dash.w, dash.x + dash.y) > dash.x;
     }
     if (bits & WORLD_UNITS_BIT) != 0u {
         // The closest points of the view ray through the fragment and of the segment.
@@ -234,15 +234,14 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
         let line = in.world_end - in.world_start;
         let t = closest_line_to_line(in.world_start, in.world_end, ray_start, ray_end);
         let gap = in.world_start + line * t.x - mix(ray_start, ray_end, t.y);
-        if !dashed && length(gap) / in.width > 0.5 {
-            discard;
-        }
+        left_out = left_out || (!dashed && length(gap) / in.width > 0.5);
     } else if abs(in.uv.y) > 1.0 {
         let a = in.uv.x;
         let b = select(in.uv.y + 1.0, in.uv.y - 1.0, in.uv.y > 0.0);
-        if a * a + b * b > 1.0 {
-            discard;
-        }
+        left_out = left_out || a * a + b * b > 1.0;
+    }
+    if left_out {
+        discard;
     }
     var shaded = m.color.rgb * in.color;
 #ifdef LIT

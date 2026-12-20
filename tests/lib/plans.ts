@@ -142,10 +142,10 @@ import {
 	HEAVY_SPHERES,
 	heavyCheckProblems,
 	PRESET_CHANGE,
-	PRESET_CHANGE_SWITCHES,
 	type PresetChangeResult,
 	type PresetMode,
 	presetChangeProblems,
+	presetChangeSwitches,
 	roundText,
 } from './preset-checks.ts';
 import {
@@ -714,7 +714,7 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 				`preset-change-${tier}`,
 				'preset-change',
 				{ kind: 'preset-change', tier },
-				{ switches: [`gpu=${tier}`, ...PRESET_CHANGE_SWITCHES] },
+				{ switches: [`gpu=${tier}`, ...presetChangeSwitches(PRESET_CHANGE)] },
 			),
 		),
 		...TIERS.map((tier) =>

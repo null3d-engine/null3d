@@ -180,6 +180,7 @@ When `work` rejects, the scene misses a part:
 
 - `engine.sceneBuilt` and `engine.settled` reject with [E1448](../errors/E1448.md), whose message holds the work's own message. A signal that has resolved stays resolved.
 - [`onSketchError`](engine.md#failures-and-sketch-errors) receives the failure once, and so does the console. This is all that happens for work that the sketch named after the scene settled.
+- The [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again.
 - The engine keeps drawing.
 - Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part.
 
@@ -192,6 +193,8 @@ engine.settleAfter(
 );
 ```
 
+A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
+
 ## Options
 
 `defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
@@ -200,6 +203,7 @@ engine.settleAfter(
 | --- | --- | --- |
 | `fixedRate` | 60 | Fixed steps per second of sketch time, a number above 0: how often `onFixedUpdate` runs |
 | `maxFixedSteps` | 8 | The most fixed steps that one frame runs, a whole number from 1 up, after a slow frame |
+| `calibrateOnCall` | false | `true` when the sketch starts the calibration of a first run itself, with `quality.calibrate()`, as a game that opens with a menu does: [The view to calibrate with](../concepts/quality-presets.md#the-view-to-calibrate-with) |
 | `lowestTier` | true | `false` keeps the governor out of its [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), which cuts the render scale and bloom. Set it when the sketch's own code, not the GPU, makes frames slow: the cuts cannot make that code faster. The page's `?tier=off` switch does the same. |
 | `cache` | the engine's own store | Where loads keep data that they make from files, such as transcoded KTX2 textures: a `CacheStore`, or `false` for none ([Choosing a store](assets.md#choosing-a-store)). The page's `?derived-cache=off` switch keeps none. |
 | `downloads` | none | The files that the setup loads, which start to download as soon as the module has loaded ([The download list](#the-download-list)) |

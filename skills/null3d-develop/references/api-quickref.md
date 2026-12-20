@@ -36,7 +36,9 @@ const engine = await createEngine({
   sketch: new URL('./sketch.ts', import.meta.url),   // the sketch module
   preset: 'auto',        // 'auto' | 'low' | 'medium' | 'high' | 'ultra'; WebGL2 runs at most 'medium'
   targetFps: 'display',  // the frame rate that the preset check and governor defend: 'display' for 120 or 144 Hz games, or a whole number; default the display's rate, at most 60
-  presetCheck: 'during-play',  // the default: the preset check measures the first frames of play; 'before-play' makes createEngine wait for it behind the loading screen
+  presetCheck: 'during-play',  // the default: the preset check measures the first frames of play; 'before-play' makes createEngine wait for it behind the loading screen; 'first-run' calibrates once, at a game's first run, up to High in 10 seconds at most
+  calibrationScreen: true,   // the default: the engine's small card during that calibration; false when the game draws its own from onProgress's 'calibration' stage
+  storageKey: 'my-game',     // the name of the player's pick and the calibration's result in localStorage; default the page's address with 'first-run', else the sketch's address, which a new build can change
   maxPixelRatio: 2,      // cap for devicePixelRatio in place of the preset's cap
   antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above; FXAA at every preset on a phone or tablet without transient attachments)
   depthPrepass: false,   // true draws opaque depth first, so each pixel shades once; presets: on for WebGL2, off for WebGPU
@@ -49,7 +51,7 @@ const engine = await createEngine({
   morphTargets: 8,       // WebGL2: the most morph weights drawn per object, 1 to 256; the preset sets it; WebGPU draws every weight
   cloudSteps: 32,        // volumetric cloud steps at start, 0 to 64 (0 draws the flat layer); the preset sets it: 0 on Low and Medium
   textureMemoryMiB: 512, // GPU memory for textures, 64 to 16,384; past it, the engine drops the largest mips; the preset sets it
-  momentTransparency: false,  // true blends blended surfaces in the moment transparency layer, with no sort; every preset leaves it off; fixed at start
+  momentTransparency: false,  // true blends blended surfaces in the moment transparency layer, with no sort; every preset leaves it off
   gpu: 'auto',           // 'auto' | 'webgpu' | 'webgl2' (testing only)
   powerPreference: 'high-performance',   // the default; 'low-power' saves battery on devices with two GPUs
   latency: 'pipelined',  // or 'low'; 'pipelined' is the default
@@ -57,7 +59,7 @@ const engine = await createEngine({
   maxLabels: 4096,                       // the default; labels that ui.trackLabel holds at once, 1 to 65,536
   maxLabels3d: 256,                      // the default; labels that are planes of the scene, 0 to 65,536
   expectedObjects: 22000,                // the scene starts with room for this many objects (default 1,023) and never grows in play; it grows on its own past it
-  onProgress: (stage, progress) => {},   // 'core-download' with progress { done, total, unit: 'bytes' }, 'core', 'sketch' after the setup (and the preset check with presetCheck: 'before-play'), 'texture-decode' and 'texture-upload' with { done, total, unit: 'textures', group } while each group's textures decode and reach the GPU, both out of the textures that the group's loads started (a decode can come before 'sketch'), 'pipelines' with { done, total, unit: 'pipelines' } from 'core' until the scene settles, then 'first-frame' with { done, total, unit: 'pipelines' }, the count of load.firstFramePipelines; 'memory-wait' before 'core' if the browser refuses memory for 10 s. A texture stage also gives perSecond, etaSeconds, texelBytesDone/texelBytesTotal (upload), fraction (the group's share of done work, 0 to 1, by texel bytes with full chains, never falls, 1 only once settled: draw a bar from it), and current { address, reason, seconds, stalled } with reason 'turn' | 'load' | 'decode' | 'upload' | 'first-frame' | 'full-chain'; stalled turns true after that stage has made no progress for 30 s, never for a turn or the first frame, and a group reports once a second while any of its work remains
+  onProgress: (stage, progress) => {},   // 'core-download' with progress { done, total, unit: 'bytes' }, 'core', 'sketch' after the setup (and the preset check with presetCheck: 'before-play' or 'first-run'), 'calibration' with { done, total, unit: 'ms', preset } during a first run's calibration, 'texture-decode' and 'texture-upload' with { done, total, unit: 'textures', group } while each group's textures decode and reach the GPU, both out of the textures that the group's loads started (a decode can come before 'sketch'), 'pipelines' with { done, total, unit: 'pipelines' } from 'core' until the scene settles, then 'first-frame' with { done, total, unit: 'pipelines' }, the count of load.firstFramePipelines; 'memory-wait' before 'core' if the browser refuses memory for 10 s. A texture stage also gives perSecond, etaSeconds, texelBytesDone/texelBytesTotal (upload), fraction (the group's share of done work, 0 to 1, by texel bytes with full chains, never falls, 1 only once settled: draw a bar from it), and current { address, reason, seconds, stalled } with reason 'turn' | 'load' | 'decode' | 'upload' | 'first-frame' | 'full-chain'; stalled turns true after that stage has made no progress for 30 s, never for a turn or the first frame, and a group reports once a second while any of its work remains
   onSketchMessage: (type, data) => {},     // sketch messages from the start of setup, such as load progress
   onSketchError: (error) => {},            // each distinct error the sketch's own code threw in a frame, or that work named with ctx.engine.settleAfter rejected with; the engine keeps drawing
   debug: { view: 'lightmap-zero', lightMaps: true, lightMapDirections: false, metalEnvironment: 'off' },  // development only: the view and light-map switches from before the setup; ?view=, ?lightmaps=, ?lightmap-direction= and ?metal-env= win field by field
@@ -98,7 +100,7 @@ engine.onFailure((error) => { /* error.code: E1302 GPU lost for good, E1404 engi
 engine.onStop(() => { /* once: destroy() began, or E1302, E1404, E1424 or E1438 ended the frames, after onFailure heard it; end the page's own loop */ });
 engine.onSketchError((error) => { /* the sketch's update threw, or its named work (ctx.engine.settleAfter) failed, which also rejects engine.settled with E1448; the engine keeps drawing, and measure().updateErrors counts the failed updates */ });
 engine.simulateGpuLoss();                         // acts out a driver reset; the engine recovers
-await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas. Retry a failed start once after E1404 only: E1438 and E1424 stay until the caches are purged and the page reloads
+await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas. Retry a failed start once, after E1404 or E1309 only, on a new canvas element: E1438 and E1424 stay until the caches are purged and the page reloads
 await engine.destroy({ release: true }); // also frees the memory that the page keeps about 30 s for the next engine
 
 const image = await engine.capture();             // PNG Blob of the next frame; E1414 after destroy()
@@ -807,9 +809,9 @@ quality.set({ maxPixelRatio: 1.5 });    // from the next frame; E1213 for anothe
 quality.renderScale;                    // the part of the canvas's width and height the scene draws at now
 quality.set({ minRenderScale: 0.5, maxRenderScale: 1 });  // the range dynamic resolution moves in; 1 and 1 turn it off
 quality.set({ maxAnisotropy: 4, uploadBytesPerFrame: 2 * 1024 * 1024 });  // texture sampling cap, upload bytes per frame
-quality.settings.antialias;             // 'msaa' | 'fxaa' | 'none', fixed at the start; set it with createEngine's option
+quality.settings.antialias;             // 'msaa' | 'fxaa' | 'none', changes only with the preset; createEngine's option fixes it for every preset
 quality.settings.depthPrepass;          // true when opaque depth draws first; changes during play
-await createEngine({ canvas, sketch, momentTransparency: true });  // blend the blended surfaces in the moment layer, without the sort; fixed at the start, off on every preset
+await createEngine({ canvas, sketch, momentTransparency: true });  // blend the blended surfaces in the moment layer, without the sort; off on every preset
 quality.settings.gpuOcclusion;          // true when the GPU skips hidden opaque objects (High and Ultra on desktops); fixed at the start
 quality.set({ shadowFilter: 5, farCascadeInterval: 1 });  // shadow edge softness, 3 or 5 texels; far cascades every frame
 quality.set({ followMovingCasters: false }); // far cascades keep their turns while dynamic casters move in them (on by default)
@@ -820,11 +822,13 @@ quality.governor.farCascadeInterval;    // the shadow settings drawn now, which 
 quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, and bloom off; the sun's shadows stay on
 quality.set({ governor: true });        // the governor on every device; by default phones and tablets run it, desktops do not
 quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
-quality.settings.shadowCascades;        // cascades of lights that name none; fixed at the start, with shadowMapSize
-quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; fixed at the start
+quality.settings.shadowCascades;        // cascades of lights that name none; changes only with the preset, as shadowMapSize does
+quality.settings.morphTargets;          // most morph weights per object on WebGL2, the largest; changes only with the preset
 quality.set({ textureMemoryMiB: 512 }); // texture GPU memory budget; past it, textures from files drop mip levels
 quality.textureMemory;                  // { bytes, budgetBytes, droppedLevels, droppedTextures }; onChange runs on drops
-await quality.setPreset('low');         // the live settings take Low's values; start-time ones stay; resolves once its frame is on screen
+await quality.calibrate();              // a game with a menu: defineSketch(setup, { calibrateOnCall: true }), then this call with the busiest view on screen; true when it found a preset; false at once when a result or the player's pick exists or without presetCheck 'first-run', and false after 10 s when the scene still loads
+await quality.setPreset('auto');        // a menu's "Automatic": forgets the player's pick and runs the preset that the engine measured or would choose; quality.choice is 'auto' or the pick
+await quality.setPreset('low');         // every setting takes Low's value, but for gpuOcclusion and the page's options; resolves once its frame is on screen
 const PARTICLES = { low: 500, medium: 2000, high: 5000, ultra: 10000 };  // your values per preset, in one table
 quality.onChange(() => { particles.setActiveCount(PARTICLES[quality.preset]); });
 const ai = quality.setBudget({ name: 'ai', ms: 2, min: 0.25, onScale: (scale) => { aiRate = scale; } });  // the governor, where it runs, lowers it in steps of 0.25 before each render-scale step; ai.ms = 2 x scale; ai.remove()

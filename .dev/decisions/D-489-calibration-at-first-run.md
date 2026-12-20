@@ -1,0 +1,200 @@
+# D-489: A game calibrates its quality preset once, at its first run
+
+Status: decided by the owner, and built for the engine on the web. An app takes it as its default on phones and tablets with the native host, whose store it needs. `presetCheck: 'first-run'` and `?preset-check=first-run` turn it on. The web keeps the check during play ([D-386](D-386-preset-check-during-play.md)) as its default. Not yet measured on phones: the calibration's own times, which [Times to confirm on phones](#times-to-confirm-on-phones) lists.
+
+Summary: At a game's first run on a device, once its scene stands whole, a calibration of 10 seconds at most goes up from the device's preset while each preset holds the target, to High at most. The last preset that held is the result. The browser keeps it for good under the game's name, and the player's own pick replaces it. Every setting of a preset now follows a change of the preset, apart from GPU occlusion, so a trial draws what a start at that preset draws.
+
+## Question
+
+A phone starts at Low and a tablet at Medium, whatever its GPU can do, and no check goes up from there. The preset check lowers a preset, and [D-472](D-472-preset-check-trials-and-shadows.md) tries a heavier one only on a desktop at High. How does a strong phone get the preset that it can draw, without a change of the picture during play?
+
+## Rule
+
+The owner's rules:
+
+1. The calibration runs when a game runs for the first time on a device, takes 10 seconds at most, and is visible to the player. It begins only when the scene is loaded.
+2. Its result is the preset to start with. After it the preset is the player's: the player can change it in the game's settings, and the engine never overrules that pick.
+3. It leaves no margin for heat. The frame-budget governor lowers the quality during play when the device gets hot.
+4. One calibration, at the first run. A later start uses the stored result, and calibrates only when there is none. Play loads no heavier preset for a later start.
+
+The design:
+
+5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down one step, under D-472's rule of a 10% gain.
+6. A preset holds at 90% of the target, from the lower of the presented and the completed rates ([D-415](D-415-preset-check-thresholds.md)). A screen that caps the frame rate caps the target too, so reaching the cap holds. Nothing depends on the GPU's own time, which not every device reports.
+7. The 10 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
+    - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. That can happen, for example, when the first frames of the heavier preset take seconds. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.
+    - The store keeps that first preset until a later run ends. It stays also when the player leaves the second run, or when its page vanishes. After the second unfinished run the heavier preset of the two is the result, unless the second run measured it and left it.
+    - A preset that was measured and missed, a lost GPU and a frozen picture are results at once. A page that vanishes during a trial is no result: rule 14 says what follows.
+8. The result has no end date and needs no second start, unlike the check's lowering ([D-471](D-471-confirm-a-lowered-preset-check.md)). Only an unfinished run is repeated, once. The 4 GB rule still caps the calibration, and a start right after a crash still runs a preset lower. Rules 14 and 15 say when a start runs a lighter preset than the stored one. A player's pick always stays stored. The one start right after a crash runs a level below it, and the next good start runs the pick again. The crash note covers the start and the first 5 s of play.
+9. Before each switch the page stores the preset that held, and the calibration names its page load. A start that finds the crash note of that page load runs the preset that held, or the device's preset where none did. It does not calibrate. Later starts calibrate again, after the rest of rule 14.
+    - A page that is hidden when it ends counts nothing: the crash note leaves the storage while the page is hidden, for every start, because a phone often ends a hidden page with no `pagehide` event. A start that finds no crash forgets the rounds of a calibration that the player left.
+10. A lost GPU during a trial is a miss. A picture that freezes for as long as a whole calibration takes, and a GPU that never comes back, make the preset that held the result.
+11. A display at half the target or less, such as a phone that saves power at 30 Hz, gives no result. The start keeps the device's preset and stores nothing. A GPU that falls behind also slows the reading of the refresh rate. So the reading from the setup counts, and a setup too short for one is followed by frames that draw nothing, for 1.2 s at most, until the meter has read the display. During the calibration a low reading counts when the GPU had room. One case stays open: a display that starts to save power after that reading, with a GPU that needs longer than a frame, is measured against 60.
+12. The calibration measures the whole scene, and never waits without a sign.
+    - A scene whose setup named later work with `engine.settleAfter` is whole only after that work, which runs in play. The calibration then begins when `engine.settled` would resolve, and `engine.settled` resolves after it. A game whose loading screen waits for that signal so shows the calibration behind it, with the sketch updating. This wait has no limit of its own, holds nobody up, and shows no card: the game's own loading screen is up. A scene that never settles plays at the device's preset, stores nothing and adds nothing to the count below. A preset that the player picks meanwhile ends the wait, and so does a texture stall, which makes `engine.settled` fail. The crash note of the start ends 5 s after the first frame, as for every start, and the calibration begins one of its own. So a tab that dies between the two counts as no crash.
+    - Named work that fails gives no calibration, because a scene without a part would give a preset that is too heavy for the whole one. The start plays at the device's preset, measures, stores and counts nothing, and `engine.settled` still resolves. The next start may calibrate, however many starts failed before: such a start costs the player nothing, and a count would punish a player with a bad connection. So a scene with a part that never loads on a phone is never calibrated there. The card that showed while the scene loaded goes away without a word of success. The engine sees the failure only when the work's promise rejects, so a sketch that catches the error must throw it again. Other failed loads do not count: one harmless file that is missing would stop the calibration at every start.
+    - Any other scene is measured before play. The wait for it ends after 10 s, and play starts at the device's preset. The next start tries again. The store counts these starts, and after two a start waits 2 s.
+    - On the sketch's call during play, the page hears at once that the calibration waits (`done` is 0), and the card shows. The wait ends after 10 s.
+    - The time that the meter needs to read the display, at most 1.2 s, counts in the 10 seconds of the calibration.
+    - `calibrate()` resolves with true when it measured a preset, and with false when it did not.
+13. A player can go back to the engine's choice with "Automatic". That forgets the pick and runs the stored result, or the device's preset while there is none. It measures nothing. The calibration runs once, and after it the player changes the level in the game's settings.
+14. A page that vanished changes no preset for good. It can have died because the preset was too heavy, or the player can have closed it in a way that the page never heard of. No sign tells the two apart in every browser, and a normal close must never lower a preset for good. So the game rests at a lighter preset, and then tries again.
+    - After a vanished trial it rests at the preset that held, and then calibrates. After a page that vanished in its first seconds at the stored preset, it rests one preset lower, and then runs the stored one.
+    - It rests for one start after the first such page, for two after the second in a row, and for four from the third on. So a game that crashes each time does so at every fifth start in the long run. A close never keeps a game at a lighter preset.
+    - Two things end the row: a calibration that gives its result, and a start that lives through its first 5 s at the stored preset. A start at rest uses up one rest and leaves the row alone. A start that finds the same crash again, as after a reload, changes neither.
+    - A start at rest that crashes lowers the next one by one more preset, as every crashed start does. Nothing is stored for it.
+15. A game that dies later in play, at the calibration's result, gets one start at the preset below. The start after that runs the stored one again.
+    - The crash note covers the first seconds alone. So the page also keeps a play note in `sessionStorage`, which belongs to the tab. A page that dies leaves its tab behind, and the player or the browser loads the page again there. A tab that closes takes the note along, whichever way it closes.
+    - The note names the page load and the preset. It stands only while the calibration's result runs, so not at the player's pick. It goes away on `pagehide`, when the page is hidden, and when the page stops the engine. It comes back when the page shows again, but never between `pagehide` and `pageshow`.
+    - The next start takes the note out, whatever it makes of it. It counts after a reload. On a phone or a tablet it also counts after a load that the browser names `back_forward`, because Safari names the load after a death so. A load that the browser names `navigate` counts nothing: the player came by a link, by an address or in a new window.
+    - It costs one start, always, and takes no part in the row of rule 14. With rests that grow, a Safari player who often visits other sites would play at a lighter preset in most starts. Where a page left both notes, as in its first seconds, only the crash note counts.
+    - The note counts only when it names the preset that the stored result runs, and never at Low.
+    - The price: in Safari, a visit to another site and back can cost one lighter start, because the note can stay.
+    - This part is for the web. An app must take the sign from its host.
+
+## Public names
+
+| Name | What it is |
+| --- | --- |
+| `presetCheck: 'first-run'`, `?preset-check=first-run` | Turns the calibration on |
+| `storageKey` | The game's name for the player's pick and the result. With the calibration the default is the page's address, which a release does not change. The sketch's address, the default of other pages, can hold a bundler's hash. A site that shows the game at several addresses, or a host that puts each release in its own folder, needs the option: each address would otherwise calibrate on its own |
+| `onProgress('calibration', { done, total, unit: 'ms', preset })` | The share that has passed, and the preset on trial. The last report is full |
+| `defineSketch(setup, { calibrateOnCall: true })`, `ctx.quality.calibrate()` | A game with a menu starts the calibration itself, with a demanding view on screen. It does nothing when a result or a pick exists |
+| `quality.setPreset('auto')`, `quality.choice` | Forgets the player's pick, and says who chose the preset: `'auto'` or the pick. Every page has them |
+| `calibrationScreen: false` | Turns off the engine's own card, for a game with a screen of its own |
+| `engine.mode.presetCheck` | The rounds and `endedAt`, as for the check. `unfinished` is true when the time ended before the next preset was measured. `reused` is true on later starts |
+
+`createEngine` resolves after a calibration before play. It does not wait for one that the sketch starts, nor for one behind `engine.settled`. `engine.presetChecked` resolves after each of them, and never for a scene that never settles.
+
+## Settings that follow the preset
+
+Nine settings were fixed at the start: anti-aliasing, the sun's cascades and map size, the shadow atlas and its tiles, the hero tile, point light shadows, moment transparency and the morph weights. The check already moved the anti-aliasing to a lighter mode. So a trial of High on a phone that started at Low drew Low's shadows with FXAA, and measured less than High costs at the next start.
+
+The core reads each of them in every frame, so nothing needed them fixed. They now change with the preset, from `quality.setPreset` and from the check, and `quality.set` still refuses them. Lights that name no cascades, map size or hero tile follow the preset, and a light's own numbers stay. The page works out the canvas's output for each anti-aliasing mode at the start, so a change takes exactly the output of a start in that mode. Only `gpuOcclusion` stays fixed, because the start decides its buffers; phones and tablets keep it off at every preset.
+
+## A switch that can stop
+
+A change of preset used to publish one frame that waits for all of its pipelines, and no later frame can pass it. Shader builds that take longer than the 10 seconds would then hold the screen. The calibration instead draws frames that create their resources and draw nothing ([D-425](D-425-software-upload-frames.md) made them for texture uploads). The frame before stays on screen, and the switch can stop after any of them. The way back draws at once, since the preset that held has its pipelines. After a lost GPU the way back waits for them, because the new device has none.
+
+A preset can give the reflection probes another size, and each probe then captures again. A frame that draws nothing must not count as that capture, so `probes.rs` keeps the request until a frame draws.
+
+## Times to confirm on phones
+
+| Part | Time | Why |
+| --- | --- | --- |
+| Warm-up of the first preset | 1 s | The check's 3 s and the windows of three presets do not fit into 10 s |
+| Frames after a switch, before its window | 0.3 s | A new pixel ratio and shadow map need a few frames |
+| Window of each preset | 1 s | 60 frames at the target, against the check's 1.5 s |
+
+From these parts follows how long a settled scene calibrates, with the time of a switch and its first frames on top:
+
+| Phone | Trials | Time |
+| --- | --- | --- |
+| Weak: misses at Low | Low twice | 3.9 s |
+| Middle: holds Low, misses at Medium | Low, then Medium twice | 5.2 s and one switch |
+| Strong: holds High | Low, Medium and High | 5.2 s and two switches |
+
+These times come from the 10 seconds, not from a measurement. The test on phones with the final app confirms or replaces them.
+
+For a settled scene, the measurements take the largest part, 2.6 to 3.9 s, and the warm-up 1 s. The first frames of a heavier preset are the part that no record measures yet, and they can be the longest on a slow phone. The warm-up is shorter than the check's 3 s, which covers the busy first seconds of play. Before play the scene has already settled.
+
+## In an app
+
+The app turns the calibration on by default, and the web leaves it off. An app that names a preset gets that preset and no calibration.
+
+The host keeps the engine's notes: the result, the player's pick and the note of a crashed start. They go into the folder that Android leaves out of its backups (`Context.getNoBackupFilesDir()`).
+
+| Event | What the next start does |
+| --- | --- |
+| The app updates, or the phone restarts | Uses the stored result |
+| The player clears the app's data | Calibrates again, and the player's pick is gone too |
+| A backup comes back on another phone | Calibrates again, because the result belongs to the old phone |
+| The file is missing or cannot be read | Calibrates again |
+
+## The load of a large scene on a weak phone
+
+Creek on a vivo Y22, in the app and with its files on the phone, shows why the calibration cannot wait behind a fixed time. Its setup returned after 16 to 19 s, and its first frame came 32 to 35 s after that. Its garden and the full textures, which the setup names with `settleAfter`, ended 85 to 99 s after the first frame. A wait of 10 or 30 s before play would give one of two wrong answers: no calibration on the phones that need it, or a result for a scene without its garden. So the calibration waits for the same signal as the loading screen, and that screen stays up for 10 s longer at the first run.
+
+A game that hides its loading screen earlier, though it names later work, calibrates during play. The guide tells such a game to start the calibration itself.
+
+## What browsers do with the note
+
+A small page held the note and worked for most of each frame, as a game does. Each row names a way to leave it, what the next page in that tab found, and how the browser named that load.
+
+| What happened | Chromium 153, computer | Firefox 155, computer | WebKit 26.6, computer |
+| --- | --- | --- | --- |
+| The page reloads itself | gone, 10 of 10 | gone, 10 of 10 | gone, 10 of 10 |
+| The player reloads the page | gone, 10 of 10 | gone, 10 of 10 | gone, 10 of 10 |
+| A link to a page of the same site | gone, 10 of 10 | gone, 10 of 10 | gone, 10 of 10 |
+| Another site, and back | gone, 5 of 5 | gone, 5 of 5 | stays, 5 of 5, `back_forward` |
+| The tab closes, a new tab opens | gone, 5 of 5 | gone, 5 of 5 | gone, 5 of 5 |
+| A portal removes the game's frame and opens it again | gone, 10 of 10 | gone, 10 of 10 | gone, 10 of 10 |
+| A window that the game opened loads the game later | stays, 5 of 5, `navigate` | stays, 5 of 5, `navigate` | stays, 5 of 5, `navigate` |
+| The browser throws a hidden tab away | gone, 5 of 5, `back_forward` | not tested | not tested |
+| The browser quits, or is killed, and restores its tabs | stays, 6 of 6, `back_forward` | not tested | not tested |
+| The page dies, and the player reloads | stays, 5 of 5, `reload` | not tested | not tested |
+
+WebKit moves a tab to another process when it goes to another site, and then loses what the page changed as it left. A player who comes back and reloads before the game's script has run even gives the picture of a death. So no rule on the note and the kind of load is sure in every browser.
+
+The same small page ran on two real phones. The table counts the tries in which the next page in that tab gave an answer. Other tries gave none. In one of them full memory seems to have ended Chrome itself, and what the next start finds then is not measured.
+
+| What happened | Chrome 152 on a Pixel 9 | Safari on an iPhone 17 Pro |
+| --- | --- | --- |
+| The page dies from full memory | stays, 3 of 3, `reload` | stays, 2 of 2, `back_forward` |
+| The page dies at Chrome's own crash address | stays, 4 of 4, `reload` | does not exist |
+| The phone throws a hidden tab away | gone, 3 of 3, `back_forward` | not tested |
+| The page reloads itself | gone, 5 of 5 | not tested |
+| Another site, and back | not measured: the back key left Chrome | not tested |
+| A swipe in the app switcher, or a close in the tab overview | gone, 6 of 6 | not tested |
+
+On the Pixel 9 the page took its note out as it left for another site, 7 of 7. So a start after the way back would find none, but no try showed that.
+
+The browser test of the engine kills a real tab in Chromium, and a new tab stands in for the dead one. So that test sets the kind of load, `reload`, itself.
+
+## Where the notes can be wrong
+
+Each of these costs one lighter start for nothing, or leaves a heavy preset in place. None changes the stored preset.
+
+- The end had another cause. The browser can end a page that hangs, or one page of many when another app needs the memory. The engine also cannot tell memory that the game's own code fills from memory of the preset.
+- A game that always dies late in play at the stored preset never settles. Each reload of the dead page gives one start at the preset below, and the start after it runs the stored one again. This holds on an Android phone, on an iPhone, and on a computer whose player reloads the dead page. A later sure sign in Chromium would change it there, and not on an iPhone.
+- A game that dies late in play at both presets does the same. The death at the lighter one counts nothing, and the stored one runs again.
+- The player closes the dead tab and opens the game in a new one. Nobody sees a death later in play then, so the heavy preset runs at every start.
+- A portal shows the game in a frame, and the game dies there. A page in a frame names its own kind of load, and no test shows which one a portal's reload gives it. Where it is `navigate`, the death counts nothing, and the heavy preset runs again.
+- A start that names its preset, with the page's option or `?preset=`, loads no calibration file and leaves an old note in the tab. A later start can then take it for a death.
+- Two windows open the same game at once. The second start finds the crash note of the first, which still starts, and takes it for a page that vanished.
+
+## Alternatives rejected
+
+- A wait of 30 s before play for a scene that still loads. The player sees no sign of what the game waits for.
+- Ten seconds that include the load. A slow download would eat them, and the player would wait at each start for a result that never comes.
+- A margin for heat, such as one preset below the last that held. The owner ruled it out: the governor handles heat during play.
+- The check's result for a week. The player's preset would change on its own later.
+- Loading a heavier preset in the background during play, for the next start. The owner ruled it out.
+- A second measurement of a lowered result at the next start, as D-471 asks of the check. The owner wants a stored result used as it is. The cost: a strong phone that was busy at its first run, and so missed at a measured preset, stays at a lighter preset until its player picks another. The guide says so. A run whose time ended first measured no miss, so it calibrates again.
+- A call that calibrates once more, for a button in the settings. The owner wants one calibration. The player's pick corrects a wrong result.
+- The work of a frame as the measure on a slow display. Saving power also lowers the GPU's clock, and many browsers give no GPU time.
+- The user agent and the kind of device as the sign that a note tells the truth. A Chrome window inside another app has Chrome's user agent, and it closes with no word to the page.
+- A preset that becomes final after the second page that vanished. Two normal closes would do the same.
+- A sure sign in Chromium alone, from the play note and a load by `reload`. No normal leave gave that picture there. It needs more proof on phones, and Safari, where memory is shortest, would gain nothing. It can come as a change of its own.
+- The length of the tab's history, to tell a death in Safari from a visit to another site. A player who goes back to a search page and forward again leaves the length as it was.
+- Trials with the settings fixed at the start left as they were. The result would be too heavy for the next start, whose shadows and anti-aliasing cost more than the trial's.
+
+## Consequences
+
+- `sketch/calibration.ts`, `quality/check.ts` (times) and `quality/chooser.ts` (`calibrationCeiling`).
+- `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates. `page/first-run.ts` holds the store, the progress report and the play note together, and the page loads it only in a game that asks for a calibration. Without that file, a start reads no result, calibrates nothing and runs the device's preset, which can be heavier than the stored one. It stores nothing, so the next start finds the result again.
+- `page/play-note.ts`: the note of a game in front of the player. `page/first-run.ts` holds it too.
+- `quality/presets.ts`: settings that change with the preset. `page/limits.ts`: the outputs of every anti-aliasing mode. `lights.rs`: a new default reaches the lights that follow it.
+- `probes.rs`: a frame that draws nothing leaves a probe's capture waiting.
+- The calibration sees the view that the setup leaves, or the one on screen at the sketch's call. The guide tells a game to show its busiest view.
+- The stored result of the ordinary check is read while a pick is stored too, because the player can go back to it.
+- It takes the place of the preset check on every device whose page asks for it, tablets and desktops too. Nothing lets the player skip it. A player who leaves starts it again at the next run.
+- A preset that the sketch asks for ends the calibration with no result, before play too, and is stored as the pick. One that the setup asks for lets none begin.
+- `engine.swapScene` throws E1427 while the calibration measures, as during a check, and the calibration goes on. A swap before it begins changes the scene that it measures.
+- The signal is `engine.settleAfter`, which games name their later loads with already. A second call that says that the scene is ready would say the same.
+- It never runs with a preset that the page or `?preset=` names, after a pick, in hold mode, in a replay, or on the start after a crash.
+- Docs: [The calibration of a first run](../../docs/concepts/quality-presets.md#the-calibration-of-a-first-run).
+
+## Open
+
+- A device that needs seconds for one frame gets no measurement of even the first preset in 10 seconds. The store then keeps nothing, and each start calibrates again.

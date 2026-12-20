@@ -10,6 +10,7 @@ import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
 import type { CoreDevice } from '../page/limits';
 import type { GlTimingMode } from '../page/switches';
+import type { QualityPreset } from '../quality/presets';
 import type { FramePacing } from '../render/loop';
 import type { GpuErrorKind } from '../render/loss';
 import type { DrawingPreload, Tier } from '../render/renderer';
@@ -328,6 +329,11 @@ export type WorkerReply =
 	| { type: 'settled' }
 	/** Work that the sketch named failed before the scene settled, for the reason in `detail`. */
 	| { type: 'work-failed'; detail: string }
+	/**
+	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
+	 * one that waits for the scene to settle, and tests nothing yet.
+	 */
+	| { type: 'calibrating'; done: number; total: number; preset: QualityPreset; waits?: boolean }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
 	/** A load or a texture first named a residency group, which takes `id` from 0. */

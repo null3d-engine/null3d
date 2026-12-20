@@ -677,7 +677,7 @@ fn a_light_without_a_named_distance_follows_the_farthest_visible_receiver() {
 }
 
 #[test]
-fn new_lights_start_with_the_tables_defaults() {
+fn lights_follow_the_tables_defaults_until_they_get_numbers_of_their_own() {
     let mut world = World::new();
     let (_, before) = world.light(kind::DIRECTIONAL, [0.0; 3], NO_TURN);
     world
@@ -693,15 +693,20 @@ fn new_lights_start_with_the_tables_defaults() {
         [value::SHADOW_CASCADES, value::SHADOW_MAP_SIZE]
             .map(|code| lights.value(row, code).unwrap())
     };
-    // A light that exists keeps its numbers, and a new one starts with the new defaults.
-    assert_eq!(numbers(&world.lights, before), [3.0, 2048.0]);
+    // A light that exists follows the new defaults, and a new one starts with them.
+    assert_eq!(numbers(&world.lights, before), [2.0, 1024.0]);
     assert_eq!(numbers(&world.lights, after), [2.0, 1024.0]);
-    // A number of its own still wins.
+    // A number of its own wins, also over a later default.
     world
         .lights
         .set_value(after, value::SHADOW_CASCADES, 4.0)
         .unwrap();
+    world
+        .lights
+        .set_default(value::SHADOW_CASCADES, 3.0)
+        .unwrap();
     assert_eq!(numbers(&world.lights, after), [4.0, 1024.0]);
+    assert_eq!(numbers(&world.lights, before), [3.0, 1024.0]);
     assert!(world.lights.set_default(value::LAST + 1, 1.0).is_err());
 }
 

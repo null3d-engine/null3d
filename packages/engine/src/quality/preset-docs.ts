@@ -344,6 +344,7 @@ export function settingRows(): SettingRow[] {
 /** When a setting can change, as the preset table says it. */
 export const CHANGE_DOCS: Record<SettingChange, string> = {
 	live: 'during play',
+	preset: 'with the preset',
 	start: 'at the start',
 	load: 'before loading',
 };

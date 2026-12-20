@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play, before it or once at a game's first run; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -243,8 +243,9 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - An asset load that fails rejects with an error that names the file and the cause. The sketch's setup throws, so `createEngine` rejects. Show `error.message` and the retry.
 - A shader file that a pipeline needs and did not download fails the thread that draws with [E1424](../errors/E1424.md). A GPU that is lost and not replaced fails with [E1302](../errors/E1302.md), and a failed engine thread with [E1404](../errors/E1404.md). `engine.onFailure` hears each of them. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start.
 - A page and a worker of two engine builds fail the start with [E1438](../errors/E1438.md), which names both versions. A dependency cache can serve an older build beside a newer one. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. A deployed build needs a new build and a host cache purge.
-- A retry is bounded: at most one, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
-- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404.
+- A retry is bounded: at most one, and only after E1404, whose cause can pass, or after [E1309](../errors/E1309.md), where the GPU refused a shader on WebGPU. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads.
+- Every retry puts a new canvas element in place of the old one. After E1309 the next engine draws with WebGL2 ([GPU tiers](../concepts/backends.md)), and a canvas that drew with WebGPU never can: a start on it fails with [E1419](../errors/E1419.md). A page that needs no other retry can use [`startWithFallback`](../concepts/backends.md), which does this step alone.
+- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404 or E1309.
 
 A retry covers both a start that rejects and a failure after it. A start's error waits for the fix text, so its message holds the fix. A failure after the start gains the fix in the same message a moment later.
 
@@ -255,11 +256,20 @@ Show `error.docs` at once, and re-read the message when it changes. E1438 names 
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 
 let engine: Engine | undefined;
+let canvas = document.querySelector('canvas')!;
 let retried = false;
 
-/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+/** Puts a new canvas element in place: one that drew with WebGPU can never draw with WebGL2. */
+const renewCanvas = () => {
+  const fresh = document.createElement('canvas');
+  fresh.className = canvas.className;           // copy what your page's CSS and scripts need
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+};
+
+/** True when the page may start again: once, and only after a failure that a new start can pass. */
 const mayRetry = (error: EngineError) => {
-  if (error.code !== 'E1404' || retried) return false;
+  if (!['E1404', 'E1309'].includes(error.code) || retried) return false;
   retried = true;
   return true;
 };
@@ -282,13 +292,16 @@ const start = async () => {
   try {
     await engine?.destroy();                    // a new scene, tab or model starts clean
     engine = await createEngine({
-      canvas: document.querySelector('canvas')!,
+      canvas,
       sketch: new URL('./sketch.ts', import.meta.url),
     });
     engine.onFailure((error) => {
       handled = true;                           // the failure handler owns this failure
       if (!mayRetry(error)) return showError(error, true);
-      void engine?.destroy().then(start);       // the same canvas takes the new engine
+      void engine?.destroy().then(() => {
+        renewCanvas();
+        return start();
+      });
     });
     await Promise.all([engine.firstFrame, engine.texturesResident]);
     showScene();                                // hide the loader here
@@ -297,6 +310,7 @@ const start = async () => {
     if (!mayRetry(error as EngineError)) return showError(error as EngineError);
     await engine?.destroy();
     engine = undefined;
+    renewCanvas();
     return start();
   }
 };
@@ -304,7 +318,7 @@ const start = async () => {
 
 `showFallback` shows the message and links its docs page, and `showScene` hides the loader.
 
-[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
+[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a page can start one more engine after a caught E1404, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried. [The fall back test](https://github.com/null3d-engine/null3d/blob/main/tests/image/path-fallback.spec.ts) proves the start with WebGL2 after E1309.
 
 A new scene, tab or model resets the loader. A change of scene in the same page should call `engine.swapScene` instead of destroying the engine: [Change the scene without a cold start](#change-the-scene-without-a-cold-start) shows its loader. When the page does start a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
 
@@ -323,7 +337,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 - A unit test of the stream routing. A `files` message goes to the files stream, and a `build` message goes to the scene stream. A new phase in a stream replaces the old one. A counted phase at its end leaves no bar.
 - A browser test that the loader appears, advances, and disappears at the first frame. It reads the `progressbar` role and the phase name, not a screenshot. It waits for the app's own first-frame hook, never a fixed sleep.
 - A browser test of a failed asset. Fail one asset's request, then check that the loader shows the error and the retry, and that no bar stays stuck.
-- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on the same canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
+- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on a new canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
 
 ## Pipelines and warm-up
 
@@ -443,6 +457,8 @@ const engine = await createEngine({
 ```
 
 The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
+
+A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
 
 <details>
 <summary>Technical details: what the check costs on each device</summary>

@@ -44,11 +44,12 @@ The first error in a thread can show its fix a moment later, while the engine do
 | The setup function throws | `createEngine` rejects with [E1405](../errors/E1405.md), which quotes your error |
 | During the start, an engine thread fails or the GPU is lost for good | `createEngine` stops the engine and rejects with [E1404](../errors/E1404.md) or [E1302](../errors/E1302.md) |
 | During the start, a worker's script or core comes from another engine build than the page | `createEngine` stops the engine and rejects with [E1438](../errors/E1438.md), which names both versions. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. A production deploy needs a new build and a purge of the host's cache |
+| The GPU refuses a shader of the engine that the frames need, on WebGPU | `createEngine` rejects with [E1309](../errors/E1309.md), or `engine.firstFrame` rejects and `engine.onFailure` receives it. The next start in the page draws with WebGL2 on a new canvas ([GPU tiers](../concepts/backends.md)) |
 | A callback such as `onUpdate` throws | The console shows each distinct error once, with its stack. The engine carries on, and calls the callback again when it next runs |
 | Work that the sketch named with `ctx.engine.settleAfter` rejects | `engine.sceneBuilt` and `engine.settled` reject with [E1448](../errors/E1448.md), which quotes the work's error. `onSketchError` and the console get the work's error once. The engine carries on |
-| After the start, the GPU is lost and cannot come back, an engine thread fails, or a job worker runs another engine build | `engine.onFailure` receives [E1302](../errors/E1302.md), [E1404](../errors/E1404.md) or [E1438](../errors/E1438.md). The first handler that attaches after the failure still receives it, and the console shows it too. The canvas keeps the last frame: destroy the engine. Start a new one at most once after E1404; E1438 needs a cache purge and a reload |
+| After the start, the GPU is lost and cannot come back, an engine thread fails, or a job worker runs another engine build | `engine.onFailure` receives [E1302](../errors/E1302.md), [E1404](../errors/E1404.md) or [E1438](../errors/E1438.md). The first handler that attaches after the failure still receives it, and the console shows it too. The canvas keeps the last frame: destroy the engine. Start a new one at most once after E1404, on a new canvas; E1438 needs a cache purge and a reload |
 | After the start, the WebGPU device runs out of memory or rejects the engine's work | `engine.onFailure` receives [E1304](../errors/E1304.md) or [E1305](../errors/E1305.md), once per GPU device. The engine draws on without the objects that failed |
-| After the start, the GPU's driver refuses to build a pipeline that draws objects, such as a custom material's | The engine builds it once more, alone, after the other builds. When the driver refuses it again, `engine.onFailure` receives [E1307](../errors/E1307.md), once per GPU device, with the pipeline's name. The engine draws on without the objects that draw with that pipeline. A refused pipeline of a pass of the frame's own, such as the final pass, or a descriptor that the browser's validation refuses, still ends the frames with [E1404](../errors/E1404.md) |
+| After the start, the GPU's driver refuses to build a pipeline that draws objects, such as a custom material's | The engine builds it once more, alone, after the other builds. When the driver refuses it again, `engine.onFailure` receives [E1307](../errors/E1307.md), once per GPU device, with the pipeline's name. The engine draws on without the objects that draw with that pipeline. A refused pipeline of a pass of the frame's own, such as the final pass, or a pipeline that the browser's validation refuses, ends the frames: with [E1309](../errors/E1309.md) for a shader of the engine on WebGPU, and with [E1404](../errors/E1404.md) otherwise |
 | Sketch code runs after `destroy()`, from a timer, a promise or an event listener | The call throws [E1420](../errors/E1420.md). Remove such code in the sketch's `onDestroy` |
 | Hold mode | The hold stops at the first error, and the result says why. [Testing your sketch](testing.md#when-a-hold-fails) lists the cases |
 
@@ -71,7 +72,7 @@ try {
 
 `showFallback` stands for your own code, such as a still image and a short message.
 
-A failure that ends the frames after the start reaches `engine.onFailure`, so start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again. Show `error.docs` at once. Re-read the message for the fix, which the engine adds a moment later.
+A failure that ends the frames after the start reaches `engine.onFailure`, so start again at most once, on a new canvas, and only after E1404 or [E1309](../errors/E1309.md). E1438 and E1424 are deterministic, so a retry meets them again. Show `error.docs` at once. Re-read the message for the fix, which the engine adds a moment later.
 
 ```ts
 // page.ts
@@ -80,9 +81,9 @@ import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 let engine: Engine | undefined;
 let retried = false;
 
-/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+/** True when the page may start again: once, and only after a failure that a new start can pass. */
 const mayRetry = (error: EngineError) => {
-  if (error.code !== 'E1404' || retried) return false;
+  if (!['E1404', 'E1309'].includes(error.code) || retried) return false;
   retried = true;
   return true;
 };
@@ -99,28 +100,38 @@ const showError = (error: EngineError, laterFix = false) => {
   }, 100);
 };
 
+/** Puts a new canvas element in place: one that drew with WebGPU can never draw with WebGL2. */
+const renewCanvas = () => {
+  const old = document.querySelector('canvas')!;
+  const fresh = document.createElement('canvas');
+  fresh.className = old.className;              // copy what your page's CSS and scripts need
+  old.replaceWith(fresh);
+};
+
 const start = async () => {
   try {
-    await engine?.destroy();
     engine = await createEngine({
       canvas: document.querySelector('canvas')!,
       sketch: new URL('./sketch.ts', import.meta.url),
     });
     engine.onFailure((error) => {
       if (!mayRetry(error)) return showError(error, true);
-      // The same canvas takes a new engine once the failed one has stopped.
-      void engine?.destroy().then(start);
+      void engine?.destroy().then(() => {
+        renewCanvas();
+        return start();
+      });
     });
   } catch (error) {
     if (!mayRetry(error as EngineError)) return showError(error as EngineError);
     await engine?.destroy();
     engine = undefined;
+    renewCanvas();
     return start();
   }
 };
 ```
 
-`showFallback` shows the message and links its docs page. A start's error arrives with its fix; a failure after the start gains it in the same message later, so the handler re-reads the message. [The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
+`showFallback` shows the message and links its docs page. A start's error arrives with its fix; a failure after the start gains it in the same message later, so the handler re-reads the message. [The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a page can start one more engine after a caught E1404, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried. After E1309 the second engine draws with WebGL2, and a start on the old canvas fails with [E1419](../errors/E1419.md). A page that needs no other retry can use [`startWithFallback`](../concepts/backends.md).
 
 ## Development checks
 

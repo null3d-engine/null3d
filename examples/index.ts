@@ -11,7 +11,7 @@
 // relative, so it runs under any address prefix. It is one layout of the demos: another page can
 // show them its own way with the list and startDemo.
 
-import type { QualityPreset } from '@null3d/engine';
+import { type QualityPreset, startWithFallback } from '@null3d/engine';
 import { COMPARE_GROUP, COMPARISON_LISTINGS } from './compare/listing';
 import { DEMO_GROUPS, DEMOS, type Demo } from './demos';
 import { COARSE_INPUT, type InputKind, watchInputKind } from './lib/input-kind';
@@ -529,22 +529,38 @@ async function runDemo(demo: Demo): Promise<void> {
 	// page's switches go on to it.
 	const sketch = new URL(demo.sketch);
 	for (const [key, value] of params) if (key !== 'demo') sketch.searchParams.set(key, value);
+	// Where the GPU refuses the engine's shaders on WebGPU, the demo starts again on a new canvas. The
+	// first start then leaves none of its controls and labels, and the page shows the refusal only when
+	// no second start follows it.
+	let attempt = new AbortController();
+	let showRefusal: (() => void) | undefined;
 	try {
-		await startDemo({
-			canvas,
-			demo: { ...demo, sketch },
-			labels,
-			choices,
-			// The address can name the option that each choice starts at, such as ?layout=inset.
-			picks: Object.fromEntries(params),
-			hud,
-			preset,
-			// ?ui=off shows the scene alone, for a screen recording.
-			ui: params.get('ui') !== 'off',
-			// A production build reads no switches, so the page reads ?stats=off itself.
-			stats: params.get('stats') !== 'off',
+		await startWithFallback(canvas, (canvas) => {
+			attempt.abort();
+			attempt = new AbortController();
+			choices?.replaceChildren();
+			labels.replaceChildren();
+			return startDemo({
+				canvas,
+				demo: { ...demo, sketch },
+				labels,
+				choices,
+				// The address can name the option that each choice starts at, such as ?layout=inset.
+				picks: Object.fromEntries(params),
+				hud,
+				preset,
+				// ?ui=off shows the scene alone, for a screen recording.
+				ui: params.get('ui') !== 'off',
+				// A production build reads no switches, so the page reads ?stats=off itself.
+				stats: params.get('stats') !== 'off',
+				signal: attempt.signal,
+				onRefused: (show) => {
+					showRefusal = show;
+				},
+			});
 		});
 	} catch (error) {
+		if ((error as { code?: string } | undefined)?.code === 'E1309') showRefusal?.();
 		sheet.showError(error instanceof Error ? error.message : String(error));
 		sheet.open();
 	}

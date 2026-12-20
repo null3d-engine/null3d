@@ -13,12 +13,17 @@ export interface DemoFailure {
 }
 
 /**
- * The text that a failed demo shows. Only a GPU loss or an out-of-memory failure is rewritten; any
- * other failure keeps the engine's own message.
+ * The text that a failed demo shows. A GPU loss, a full memory and a refused shader of the engine
+ * get a plain sentence; any other failure keeps the engine's own message.
  */
 export function friendlyFailure(error: unknown): DemoFailure {
 	const code = (error as { code?: string } | undefined)?.code;
 	const message = error instanceof Error ? error.message : String(error);
+	if (code === 'E1309')
+		return {
+			text: 'The graphics driver of this device cannot draw this scene with WebGPU. Update the browser, then load the page again.',
+			retry: false,
+		};
 	const lost = code === 'E1302' || (code === 'E1404' && GPU_LOSS_TEXT.test(message));
 	if (!lost) return { text: message, retry: false };
 	return {
