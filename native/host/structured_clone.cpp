@@ -41,6 +41,7 @@ enum Tag : uint8_t {
 	kBoxedString = 21,
 	kBoxedBoolean = 22,
 	kBoxedBigInt = 23,
+	kKept = 24,
 };
 
 constexpr size_t kMaxDepth = 512;
@@ -326,6 +327,9 @@ private:
 			if (name == nullptr) return Fail("cannot encode the typed array name");
 			return WriteNamedTypedArray(object, name);
 		}
+		if (kind == "kept") return WriteKept(object);
+		if (kind == "move-only")
+			return Fail("DataCloneError: a MessagePort must be listed in the transfer list");
 		if (kind == "promise") return Fail("a Promise cannot be cloned");
 		if (kind == "weakmap") return Fail("a WeakMap cannot be cloned");
 		if (kind == "weakset") return Fail("a WeakSet cannot be cloned");
@@ -336,7 +340,29 @@ private:
 		if (kind == "webassembly")
 			return Fail("DataCloneError: a WebAssembly object cannot be cloned on the native host; send its bytes");
 		if (JSValueIsDate(context_, value)) return WriteDate(object);
-		return WritePlainObject(object);
+		const uint32_t id = AssignId(object);
+		WriteU8(kObject);
+		WriteU32(id);
+		return WriteFields(object);
+	}
+
+	// Writes an object of a class that the receiver also has: the place of the class in the list that
+	// both sides gave, and the fields that the object sends.
+	bool WriteKept(JSObjectRef object) {
+		const uint32_t id = AssignId(object);
+		JSValueRef args[1] = {object};
+		JSValueRef index = loop_.CallHelper("keptIndex", 1, args, exception_);
+		if (!CheckException()) return false;
+		const double place = JSValueToNumber(context_, index, exception_);
+		JSValueRef fields = loop_.CallHelper("keptFields", 1, args, exception_);
+		if (!CheckException()) return false;
+		TrackedRef fields_root(loop_, fields);
+		JSObjectRef fields_object = JSValueToObject(context_, fields, exception_);
+		if (fields_object == nullptr || !CheckException()) return false;
+		WriteU8(kKept);
+		WriteU32(id);
+		WriteU8(static_cast<uint8_t>(place));
+		return WriteFields(fields_object);
 	}
 
 	bool WriteArray(JSObjectRef object) {
@@ -679,8 +705,8 @@ private:
 		return WriteValue(cause);
 	}
 
-	bool WritePlainObject(JSObjectRef object) {
-		const uint32_t id = AssignId(object);
+	// Writes the number of own fields of an object, and then each key and value.
+	bool WriteFields(JSObjectRef object) {
 		JSValueRef args[1] = {object};
 		JSValueRef keys = loop_.CallHelper("objectKeys", 1, args, exception_);
 		if (!CheckException()) return false;
@@ -689,8 +715,6 @@ private:
 		if (key_array == nullptr || !CheckException()) return false;
 		size_t count = 0;
 		if (!GetLength(loop_, context_, key_array, &count, exception_)) return false;
-		WriteU8(kObject);
-		WriteU32(id);
 		WriteU64(static_cast<uint64_t>(count));
 		for (size_t i = 0; i < count; ++i) {
 			JSValueRef key = JSObjectGetPropertyAtIndex(context_, key_array, static_cast<unsigned>(i), exception_);
@@ -799,6 +823,22 @@ private:
 		if (result == nullptr) return Fail("cannot make a message string");
 		*value = Track(result);
 		return true;
+	}
+
+	// Sets an own field. A field named __proto__ is defined, because a set would change the prototype.
+	bool SetField(JSObjectRef object, JSValueRef key, JSValueRef item) {
+		if (proto_key_ == nullptr) {
+			proto_key_ = Track(MakeJsStringValue(context_, "__proto__", 9));
+			if (proto_key_ == nullptr) return Fail("cannot make a message string");
+		}
+		if (JSValueIsStrictEqual(context_, key, proto_key_)) {
+			JSValueRef args[3] = {object, key, item};
+			loop_.CallHelper("defineField", 3, args, exception_);
+		} else {
+			JSObjectSetPropertyForKey(
+				context_, object, key, item, kJSPropertyAttributeNone, exception_);
+		}
+		return CheckException();
 	}
 
 	JSValueRef Track(JSValueRef value) {
@@ -1088,10 +1128,12 @@ private:
 			if (!CheckException()) return false;
 			return StoreObject(id, boxed, value);
 		}
-		case kObject: {
+		case kObject:
+		case kKept: {
 			uint32_t id = 0;
+			uint8_t place = 0;
 			uint64_t count = 0;
-			if (!ReadU32(&id) || !ReadU64(&count)) return false;
+			if (!ReadU32(&id) || (tag == kKept && !ReadU8(&place)) || !ReadU64(&count)) return false;
 			JSObjectRef object = JSObjectMake(context_, nullptr, nullptr);
 			if (object == nullptr) return Fail("cannot make a message object");
 			if (!StoreObject(id, object, value)) return false;
@@ -1099,11 +1141,12 @@ private:
 				JSValueRef key = nullptr;
 				JSValueRef item = nullptr;
 				if (!ReadStringValue(&key) || !ReadValue(&item)) return false;
-				JSObjectSetPropertyForKey(
-					context_, object, key, item, kJSPropertyAttributeNone, exception_);
-				if (!CheckException()) return false;
+				if (!SetField(object, key, item)) return false;
 			}
-			return true;
+			if (tag != kKept) return true;
+			JSValueRef args[2] = {object, JSValueMakeNumber(context_, place)};
+			loop_.CallHelper("adoptKept", 2, args, exception_);
+			return CheckException();
 		}
 		case kArray: {
 			uint32_t id = 0;
@@ -1144,9 +1187,7 @@ private:
 				JSValueRef key = nullptr;
 				JSValueRef item = nullptr;
 				if (!ReadStringValue(&key) || !ReadValue(&item)) return false;
-				JSObjectSetPropertyForKey(
-					context_, array, key, item, kJSPropertyAttributeNone, exception_);
-				if (!CheckException()) return false;
+				if (!SetField(array, key, item)) return false;
 			}
 			return true;
 		}
@@ -1163,6 +1204,7 @@ private:
 	std::vector<JSValueRef> objects_;
 	std::vector<JSValueRef> transfer_objects_;
 	std::vector<JSValueRef> created_;
+	JSValueRef proto_key_ = nullptr;
 	size_t depth_ = 0;
 };
 

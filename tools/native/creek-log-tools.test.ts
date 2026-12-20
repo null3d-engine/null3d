@@ -209,6 +209,21 @@ describe('the tools that measure the live app', () => {
 		for (const [name, text] of places)
 			expect(`${name}: ${boot.split(text).length - 1}`).toBe(`${name}: 1`);
 	});
+	test('the boot script names a typed array in an error by its kind and length', () => {
+		const boot = readFileSync(join(ROOT, 'platforms/android/live/src/main/assets/boot.js'), 'utf8');
+		const body = boot.slice(
+			boot.indexOf('const shortenView'),
+			boot.indexOf('if (!globalThis.Null3dSketch ||'),
+		);
+		const lines: string[] = [];
+		const page = { error: (..._args: unknown[]) => {} };
+		new Function('console', 'log', body)(page, (_level: string, text: string) => lines.push(text));
+		const bytes = new Uint8Array(4096);
+		page.error('bad', bytes, { bytes }, [bytes, 1n], new Error('gone').message);
+		expect(lines).toEqual([
+			'NULL3D_CREEK_CONSOLE bad Uint8Array(4096) {"bytes":"Uint8Array(4096)"} Array(2) gone',
+		]);
+	});
 
 	/**
 	 * The log of the planned wrong call on a stand-in GPU. An error of the last frames arrives after

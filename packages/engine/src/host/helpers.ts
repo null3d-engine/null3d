@@ -614,6 +614,12 @@ export class HostImageData implements HostImageDataLike {
 	}
 }
 
+/** An object that a message moves but never copies, such as a message port. */
+export abstract class HostMoveOnly {
+	/** Tells this class from others for the type checker alone. */
+	declare protected readonly moveOnly: true;
+}
+
 /** A decoded image in TypeScript for the native host, over the pixels that decodeImage returns. */
 export class HostImageBitmap implements HostImageBitmapLike {
 	readonly width: number;
@@ -635,6 +641,12 @@ export class HostImageBitmap implements HostImageBitmapLike {
 
 	get isClosed(): boolean {
 		return this.closed;
+	}
+
+	/** What a message carries of the picture. */
+	messageFields(): object {
+		if (this.closed) throw dataCloneError();
+		return this;
 	}
 }
 
@@ -810,29 +822,25 @@ export function decodeBase64(text: string): string {
 	return out;
 }
 
+/** The kinds of error that a copy keeps. Each other error arrives as an Error with its own name. */
+const ERROR_KINDS = [TypeError, RangeError, ReferenceError, SyntaxError, EvalError, URIError];
+
+/** A new error of the same kind with the name, the message and the stack of the given one. */
+export function copyError(value: Error): Error {
+	const Kind = ERROR_KINDS.find((kind) => kind.name === value.name) ?? Error;
+	const out = new Kind(value.message);
+	if (out.name !== value.name) out.name = value.name;
+	if (typeof value.stack === 'string') out.stack = value.stack;
+	return out;
+}
+
 function cloneError(
 	value: Error,
 	seen: Map<object, unknown>,
 	transfer: Set<ArrayBuffer> | undefined,
 	detach: Set<ArrayBuffer>,
 ): Error {
-	let out: Error;
-	try {
-		const Constructor = value.constructor as new (message?: string) => Error;
-		const made = new Constructor(value.message);
-		if (!(made instanceof Error)) throw new TypeError('not an error');
-		out = made;
-	} catch {
-		out = new Error(value.message);
-	}
-	if (out.name !== value.name) out.name = value.name;
-	if (typeof value.stack === 'string') {
-		try {
-			out.stack = value.stack;
-		} catch {
-			// A frozen error keeps its own stack.
-		}
-	}
+	const out = copyError(value);
 	seen.set(value, out);
 	if ('cause' in value)
 		(out as Error & { cause?: unknown }).cause = cloneGeneric(
@@ -861,6 +869,28 @@ function unshareable(value: object): boolean {
 	if (Object.prototype.toString.call(value) === '[object SharedArrayBuffer]') return true;
 	for (const type of WEBASSEMBLY_TYPES) if (value instanceof type) return true;
 	return false;
+}
+
+/** True for an object that no message can copy. */
+export function neverCopied(value: object): boolean {
+	return (
+		value instanceof Promise ||
+		value instanceof WeakMap ||
+		value instanceof WeakSet ||
+		value instanceof HostMoveOnly ||
+		value instanceof Symbol ||
+		unshareable(value)
+	);
+}
+
+/** True for a number, text, boolean or big integer in an object of its own. */
+export function isBoxed(value: object): boolean {
+	return (
+		value instanceof Number ||
+		value instanceof String ||
+		value instanceof Boolean ||
+		value instanceof BigInt
+	);
 }
 
 function cloneBuffer(
@@ -905,6 +935,18 @@ function cloneView(
 	}
 	if (isDataView) return new DataView(buffer, byteOffset, byteLength);
 	return new Constructor(buffer, byteOffset, byteLength / bytesPerElement);
+}
+
+/** Sets an own field, also one named `__proto__`, which an assignment would take for the prototype. */
+export function setField(target: object, key: string, value: unknown): void {
+	if (key === '__proto__')
+		Object.defineProperty(target, key, {
+			value,
+			writable: true,
+			enumerable: true,
+			configurable: true,
+		});
+	else (target as Record<string, unknown>)[key] = value;
 }
 
 function cloneGeneric(
@@ -956,21 +998,18 @@ function cloneGeneric(
 		for (const entry of value) out.add(cloneGeneric(entry, seen, transfer, detach));
 		return out;
 	}
-	if (
-		value instanceof Promise ||
-		value instanceof WeakMap ||
-		value instanceof WeakSet ||
-		unshareable(value)
-	)
-		throw dataCloneError();
+	if (neverCopied(value)) throw dataCloneError();
+	if (isBoxed(value)) {
+		const out = Object(value.valueOf());
+		seen.set(value, out);
+		return out;
+	}
 	if (Array.isArray(value)) {
 		const out: unknown[] = new Array(value.length);
 		seen.set(value, out);
-		const outRecord = out as unknown as Record<string, unknown>;
 		const valueRecord = value as unknown as Record<string, unknown>;
-		for (const key of Object.keys(value)) {
-			outRecord[key] = cloneGeneric(valueRecord[key], seen, transfer, detach);
-		}
+		for (const key of Object.keys(value))
+			setField(out, key, cloneGeneric(valueRecord[key], seen, transfer, detach));
 		return out;
 	}
 	if (value instanceof HostBlob) {
@@ -978,12 +1017,15 @@ function cloneGeneric(
 		seen.set(value, out);
 		return out;
 	}
+	if (value instanceof HostImageBitmap) value.messageFields();
 	const proto = Object.getPrototypeOf(value);
-	const out = Object.create(proto === null ? null : Object.prototype) as Record<string, unknown>;
+	const keepsClass = value instanceof HostImageBitmap;
+	const outProto = keepsClass || proto === null ? proto : Object.prototype;
+	const out = Object.create(outProto) as Record<string, unknown>;
 	seen.set(value, out);
-	for (const key of Object.keys(value)) {
-		out[key] = cloneGeneric((value as Record<string, unknown>)[key], seen, transfer, detach);
-	}
+	const record = value as Record<string, unknown>;
+	for (const key of Object.keys(value))
+		setField(out, key, cloneGeneric(record[key], seen, transfer, detach));
 	return out;
 }
 

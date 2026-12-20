@@ -21,6 +21,21 @@ function fnv32(bytes) {
 	return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+class Picture {
+	closed = false;
+	messageFields() {
+		if (this.closed) throw new Error('closed ImageBitmap');
+		return this;
+	}
+}
+class Bytes {
+	text() {
+		return this.parts.join('');
+	}
+}
+class MoveOnly {}
+host.setMessageClasses([Picture, Bytes], MoveOnly);
+
 if (workerName === 'fail') throw new Error('worker setup failed');
 
 function handle(message) {

@@ -1040,9 +1040,13 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   regular expressions, maps, sets, errors with their name, message, stack and cause, boxed Number,
   String, Boolean and BigInt objects, `ArrayBuffer`s, typed arrays and `DataView`s. Symbol values,
   boxed Symbols, functions, Promises and weak collections throw an `Error`. As in structured
-  clone, other own properties of an Error are not copied. The host's helpers keep copies of the
-  built-in constructors and methods they use, so a script that replaces a global such as
-  `Object.keys` or `Promise.resolve` does not break them.
+  clone, other own properties of an Error are not copied. A picture outside the transfer list is
+  copied too, and keeps its class: `setMessageClasses` tells the copy code of each context which
+  classes to keep. A message with a port outside the list is refused, and a refused message moves
+  nothing. Send a large set of numbers as a typed array: a copied list costs one text string for
+  each element, because the copy must also find the list's extra properties. The host's helpers
+  keep copies of the built-in constructors and methods they use, so a script that replaces a
+  global such as `Object.keys` or `Promise.resolve` does not break them.
 - Broadcast channels: `broadcastOpen(name, onMessage)` returns a channel id, `broadcastPost(id,
   data)` sends a structured clone, and `broadcastClose(id)` closes a channel. The hooks work in
   the main and worker contexts. The host serializes once, then deserializes a fresh copy on each

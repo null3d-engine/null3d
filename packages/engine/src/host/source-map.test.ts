@@ -102,6 +102,10 @@ describe('native log service', () => {
 		expect(logs).toEqual([
 			'Uint8Array(4096) {"name":"rock","bytes":"Uint8Array(4096)"} DataView(4096) [1,2]',
 		]);
+		const loop: unknown[] = [bytes];
+		loop.push(loop);
+		log('info', [bytes, 1n], loop);
+		expect(logs[1]).toBe('Array(2) Array(2)');
 	});
 
 	it('shares one remapper between service logs and direct hook logs', () => {

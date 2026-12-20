@@ -24,7 +24,8 @@ function formatLogArg(value: unknown): string {
 		try {
 			return JSON.stringify(value, shortenView);
 		} catch {
-			return String(value);
+			// The text of a list is the text of each element.
+			return Array.isArray(value) ? `Array(${value.length})` : String(value);
 		}
 	}
 	return String(value);

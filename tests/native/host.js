@@ -2399,6 +2399,82 @@ async function runHostHookTests() {
 		second: shared,
 		sparse: { a: undefined },
 	};
+	class Picture {
+		constructor(text) {
+			this.pixels = text;
+			this.closed = false;
+		}
+		messageFields() {
+			if (this.closed) throw new Error('closed ImageBitmap');
+			return this;
+		}
+	}
+	class Bytes {
+		constructor(...parts) {
+			this.parts = parts;
+			this.read = () => {};
+		}
+		messageFields() {
+			return { parts: [this.text()] };
+		}
+		text() {
+			return this.parts.join('');
+		}
+	}
+	class MoveOnly {}
+	class Port extends MoveOnly {}
+	host.setMessageClasses([Picture, Bytes], MoveOnly);
+	const picture = new Picture('pixels');
+	const protoField = (value) =>
+		Object.defineProperty({ kept: 1 }, '__proto__', {
+			value,
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
+	host.postToWorker(worker.id, {
+		kind: 'echo',
+		value: {
+			pictures: [picture, picture],
+			proto: protoField(picture),
+			bytes: new Bytes('ro', 'ck'),
+		},
+	});
+	const pictureEcho = await worker.waitMessage(
+		(data) => data && data.kind === 'echo' && data.value && data.value.pictures !== undefined,
+		'picture echo',
+	);
+	const [firstPicture, secondPicture] = pictureEcho.value.pictures;
+	check(
+		firstPicture instanceof Picture && firstPicture.pixels === 'pixels' && !firstPicture.closed,
+		'a picture did not arrive as a picture',
+	);
+	check(firstPicture === secondPicture, 'a picture that is sent twice arrived as two');
+	check(firstPicture !== picture, 'a picture was not copied');
+	const { bytes } = pictureEcho.value;
+	check(
+		bytes instanceof Bytes && bytes.parts.length === 1 && bytes.text() === 'rock',
+		'an object that names its own fields for a message changed',
+	);
+	check(
+		Object.getPrototypeOf(pictureEcho.value.proto) === Object.prototype &&
+			Object.getOwnPropertyDescriptor(pictureEcho.value.proto, '__proto__')?.value === firstPicture,
+		'a field named __proto__ was lost',
+	);
+	picture.closed = true;
+	for (const [value, part] of [
+		[picture, 'closed ImageBitmap'],
+		[{ port: new Port() }, 'a MessagePort must be listed'],
+	]) {
+		let refusal = '';
+		try {
+			host.postToWorker(worker.id, { kind: 'echo', value });
+		} catch (error) {
+			refusal = String(error);
+		}
+		check(refusal.includes(part), `a message with ${part} gave "${refusal}"`);
+	}
+
 	host.postToWorker(worker.id, { kind: 'echo', value: cloneValue });
 	const echo = await worker.waitMessage(
 		(data) => data && data.kind === 'echo' && data.value && data.value.big !== undefined,
