@@ -14,7 +14,7 @@ import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { FORMAT_R32_FLOAT, FORMAT_RGBA8_UNORM, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
-import { type ColorInput, linearColor } from './color';
+import { BRIGHTEST, type ColorInput, linearColor } from './color';
 import {
 	type CompiledEffect,
 	effectTemplate,
@@ -104,7 +104,8 @@ export interface ScenePassOptions {
 	readonly reads?: readonly string[];
 	/**
 	 * The color that the texture clears to before the pass draws. With it, the pass draws no
-	 * background. Without it, the pass draws the scene's background.
+	 * background. Without it, the pass draws the scene's background. Its linear components run from 0
+	 * to 65504.
 	 */
 	readonly clearColor?: ColorInput;
 	/** The alpha that the texture clears to with `clearColor`, from 0 to 1. It is 1 by default. */
@@ -166,7 +167,7 @@ export interface ReflectionPassOptions {
 	readonly reads?: readonly string[];
 	/**
 	 * The color that the texture clears to before the pass draws, behind the scene's background.
-	 * It is the scene's background color by default.
+	 * It is the scene's background color by default. Its linear components run from 0 to 65504.
 	 */
 	readonly clearColor?: ColorInput;
 	/** The alpha that the texture clears to with `clearColor`, from 0 to 1. It is 1 by default. */
@@ -732,7 +733,9 @@ export class Render {
 				`${call}() got the pass "${name}", which reads "${writes}", the texture it writes. A pass cannot read its own texture.`,
 			);
 		const clear =
-			options.clearColor === undefined ? undefined : linearColor(options.clearColor, call);
+			options.clearColor === undefined
+				? undefined
+				: linearColor(options.clearColor, call, BRIGHTEST);
 		const alpha = options.clearAlpha ?? 1;
 		const layers = options.layers === undefined ? undefined : options.layers >>> 0;
 		const [r, g, b] = clear ?? [0, 0, 0];

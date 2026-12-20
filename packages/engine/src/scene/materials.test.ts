@@ -124,9 +124,16 @@ import {
 import { fromHex } from '../math/color';
 import type { CoreGlue } from '../shared/core';
 import type { CustomShader } from '../shared/images';
+import { BRIGHTEST, type ColorInput } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
-import { type InternalShaderOptions, type MapChanges, Materials, slotOwners } from './resources';
+import {
+	type InternalShaderOptions,
+	type MapChanges,
+	type Material,
+	Materials,
+	slotOwners,
+} from './resources';
 import { ShaderPreloads } from './shader-preloads';
 import { ShaderTemplates } from './shader-templates';
 import { Texture, type Textures } from './textures';
@@ -356,6 +363,106 @@ function thrown(call: () => void): EngineError {
 	}
 	throw new Error('the call did not throw');
 }
+
+describe('colors of light', () => {
+	/** A color past 1 that a light, but no reflectance, may have. */
+	const BRIGHT = [0.5, 1, 1.6] as const;
+	/** Colors with a component outside the range of every color. */
+	const OUTSIDE = [BRIGHTEST + 1, -0.1, Number.NaN].map((bad) => [0, bad, 0] as const);
+
+	/** Three values of the row of the last material made, from place `at` on. */
+	const last = (table: number[][], at: number) => table.at(-1)?.slice(at, at + 3);
+
+	test('an emissive color and an unlit color run up to the largest half float, through every call', () => {
+		const { table, materials } = fakeCore();
+		const map = texture(3);
+		const kinds = [
+			[
+				'emissive',
+				MATERIAL_PARAM_EMISSIVE,
+				(emissive?: ColorInput) => materials.standard({ emissive }),
+			],
+			[
+				'emissive',
+				MATERIAL_PARAM_EMISSIVE,
+				(emissive?: ColorInput) => materials.decal({ emissive }),
+			],
+			[
+				'emissive',
+				MATERIAL_PARAM_EMISSIVE,
+				(emissive?: ColorInput) => materials.shader({ wgsl: compiledMaterial(), emissive }),
+			],
+			['color', MATERIAL_PARAM_COLOR, (color?: ColorInput) => materials.unlit({ color })],
+			['color', MATERIAL_PARAM_COLOR, (color?: ColorInput) => materials.unlit({ color, map })],
+		] as const;
+		for (const [name, at, make] of kinds) {
+			for (const color of [BRIGHT, [0, 0, BRIGHTEST]] as const) {
+				make(color);
+				expect(last(table, at)).toEqual([...color]);
+				const set = make() as Material<{ color?: ColorInput; emissive?: ColorInput }>;
+				set.set({ [name]: color });
+				expect(last(table, at)).toEqual([...color]);
+				// The inspector's record of the values takes the color too, as its nearest hex.
+				expect(set.values()[name]).toBe(color === BRIGHT ? '#bcffff' : '#0000ff');
+				const one = make() as Material<{ color?: ColorInput; emissive?: ColorInput }>;
+				one.setUniform(name, color);
+				expect(last(table, at)).toEqual([...color]);
+			}
+			const kept = make(BRIGHT) as Material<{ color?: ColorInput; emissive?: ColorInput }>;
+			for (const color of OUTSIDE)
+				for (const call of [
+					() => make(color),
+					() => kept.set({ [name]: color }),
+					() => kept.setUniform(name, color),
+				]) {
+					const error = thrown(call);
+					expect(error.code).toBe('E1204');
+					expect(error.message).toContain(`Its linear components run from 0 to ${BRIGHTEST}.`);
+				}
+			expect(last(table, at)).toEqual([...BRIGHT]);
+		}
+	});
+
+	test('a color that reflects light still stops at 1, through every call', () => {
+		const { materials } = fakeCore();
+		const plain = materials.standard();
+		const custom = materials.shader({ wgsl: compiledMaterial() });
+		const calls = [
+			() => materials.standard({ color: BRIGHT }),
+			() => plain.set({ color: BRIGHT }),
+			() => plain.setUniform('color', BRIGHT),
+			() => materials.decal({ color: BRIGHT }),
+			() => materials.shader({ wgsl: compiledMaterial(), color: BRIGHT }),
+			() => custom.set({ color: BRIGHT }),
+			() => custom.setUniform('color', BRIGHT),
+			() => materials.standard({ sheenColor: BRIGHT }),
+			() => materials.standard({ attenuationColor: BRIGHT }),
+			() => materials.standard({ diffuseTransmissionColor: BRIGHT }),
+		];
+		for (const call of calls) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1204');
+			expect(error.message).toContain('Its linear components run from 0 to 1.');
+		}
+	});
+
+	test("a custom material's vec3f uniform takes a color of light through every call", () => {
+		const { custom, materials } = fakeCore();
+		const wgsl = compiledMaterial(UNIFORMS);
+		const tint = () => last(custom, 4);
+		for (const color of [BRIGHT, [0, 0, BRIGHTEST]] as const) {
+			materials.shader({ wgsl, uniforms: { tint: color } });
+			expect(tint()).toEqual([...color]);
+			materials.shader({ wgsl }).set({ tint: color });
+			expect(tint()).toEqual([...color]);
+			materials.shader({ wgsl }).setUniform('tint', color);
+			expect(tint()).toEqual([...color]);
+		}
+		expect(thrown(() => materials.shader({ wgsl, uniforms: { tint: 'glow' } })).message).toContain(
+			`Its linear components run from 0 to ${BRIGHTEST}.`,
+		);
+	});
+});
 
 describe('Material.set', () => {
 	test('changes the opacity alone and keeps the color', () => {

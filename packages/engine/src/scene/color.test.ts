@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { fromHex, fromHsl } from '../math/color';
 import { create } from '../math/vec3';
-import { linearColor, writeLinearColor } from './color';
+import { BRIGHTEST, linearColor, writeLinearColor } from './color';
 
 describe('linearColor', () => {
 	it('reads hex strings, short hex strings and numbers alike, as sRGB', () => {
@@ -49,5 +49,17 @@ describe('linearColor', () => {
 			expect(() => linearColor(bad as never, 'setBackground')).toThrow(
 				`E1204: setBackground() got the color ${JSON.stringify(bad)}.`,
 			);
+	});
+
+	it('takes components up to the most that the caller gives, and states that range', () => {
+		expect(linearColor([0.5, 1, 1.6], 'setFog', BRIGHTEST)).toEqual([0.5, 1, 1.6]);
+		expect(linearColor([0, 0, BRIGHTEST], 'setFog', BRIGHTEST)).toEqual([0, 0, BRIGHTEST]);
+		for (const bad of [BRIGHTEST + 1, -0.1, Number.NaN, Number.POSITIVE_INFINITY])
+			expect(() => linearColor([0, bad, 0], 'setFog', BRIGHTEST)).toThrow(
+				`Its linear components run from 0 to ${BRIGHTEST}.`,
+			);
+		expect(() => linearColor([0, 1.6, 0], 'setColor')).toThrow(
+			'E1204: setColor() got the color [0,1.6,0]. Its linear components run from 0 to 1.',
+		);
 	});
 });

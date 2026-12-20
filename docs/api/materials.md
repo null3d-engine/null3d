@@ -67,7 +67,7 @@ Roughness and metalness.
 | `alphaCutoff` | 0 to 1 | 0.5 | With the `mask` alpha mode, the alpha below which the surface draws nothing |
 | `metalness` | 0 to 1 | 0 | 0 is a surface such as paint or plastic, and 1 is a metal |
 | `roughness` | 0 to 1 | 1 | 0 is a mirror finish with a small, sharp highlight, and 1 is fully matte |
-| `emissive` | An sRGB color | Black | Light that the surface gives off itself, whatever the lights |
+| `emissive` | A [color](#color), which may go past 1 | Black | Light that the surface gives off itself, whatever the lights |
 | `emissiveIntensity` | 0 or more | 1 | The factor of the emissive color |
 | `normalScale` | Two finite numbers | `[1, 1]` | How strongly the normal map bends normals along u and v |
 | `bumpScale` | A finite number | 1 | How strongly the bump map bends normals. Negative values turn bumps into dents |
@@ -110,7 +110,9 @@ The next page, [Material layers](material-layers.md), explains the specular, tra
 
 ## Color
 
-`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
+`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
+
+Linear components run from 0 to 1. `emissive` and the `color` of an unlit material are light themselves, so theirs run from 0 to 65504. See [The range of a color](../concepts/color-management.md#the-range-of-a-color).
 
 The linear components of `specularColor` may also exceed 1, as glTF allows.
 
@@ -208,7 +210,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 `set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table.
 
-An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
+An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`. Its `color` may go [past 1](#color).
 
 `set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 

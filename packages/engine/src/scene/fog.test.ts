@@ -10,6 +10,7 @@ import {
 } from '../generated/core';
 import { fromHex } from '../math/color';
 import type { CoreGlue } from '../shared/core';
+import { BRIGHTEST } from './color';
 import { withCallValues } from './fake-call-values';
 import { type FogOptions, setSceneFog } from './fog';
 import { CoreMemory } from './memory';
@@ -158,5 +159,20 @@ describe('setFog', () => {
 			[false, 1, 0.6, 100, 0.01],
 			[false, 0, 0, 0, 0],
 		]);
+	});
+
+	test('takes a color of light up to the largest half float, and refuses one outside it', () => {
+		const { calls, core } = fakeCore();
+		setSceneFog(core, { color: [0.5, 1, 1.6] });
+		setSceneFog(core, { color: [0, 0, BRIGHTEST] });
+		expect(calls.map((call) => call.slice(1, 4))).toEqual([
+			[0.5, 1, 1.6],
+			[0, 0, BRIGHTEST],
+		]);
+		for (const bad of [BRIGHTEST + 1, -0.1, Number.NaN])
+			expect(thrown(() => setSceneFog(core, { color: [bad, 0, 0] })).message).toContain(
+				`E1204: setFog() got the color ${JSON.stringify([bad, 0, 0])}. Its linear components run from 0 to ${BRIGHTEST}.`,
+			);
+		expect(calls).toHaveLength(2);
 	});
 });

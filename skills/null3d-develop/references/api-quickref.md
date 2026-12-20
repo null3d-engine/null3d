@@ -917,7 +917,7 @@ time.now; time.dt; time.frame;            // seconds, the frame's step in second
 - Angles are in radians. `quat.fromEuler` takes the axis orders of `setRotationEuler`, `'XYZ'` by default; gl-matrix's function of that name takes degrees.
 - `quat.lookAt` gives a mesh's rotation. For a camera or a light, which looks down -Z, swap `eye` and `target`.
 - `math.random` draws from one generator per thread. `math.seed(n)` makes a run repeatable. Hold mode seeds it and routes `Math.random` to it.
-- Color options take `'#rrggbb'` or `'#rgb'` strings and `0xrrggbb` numbers, which are sRGB, and `[r, g, b]` arrays from 0 to 1, which are linear. The engine converts hex colors to linear once, when the call receives them. The `color` helpers give linear RGB, which color options and instance colors take.
+- Color options take `'#rrggbb'` or `'#rgb'` strings and `0xrrggbb` numbers, which are sRGB, and `[r, g, b]` arrays, which are linear. Components run from 0 to 1 for a lit `color`, the other reflectance colors and a light's color, which its `intensity` scales. They run from 0 to 65504 for a color that is light: `setFog`, `setBackground`, an unlit `color`, `emissive`, a pass's `clearColor` and a `vec3f` uniform. Outside its range, a color throws E1204. The engine converts hex colors to linear once, when the call receives them. The `color` helpers give linear RGB, which color options and instance colors take.
 
 A simulation that a server replays imports its math from the maths entry, never from `@null3d/engine`. That bundle brings engine code with a top-level `FinalizationRegistry`, which a replaying engine's scan refuses. A bundler that keeps namespaces whole, such as Bun 1.3.11, also brings `Math.sin`, `Math.random` and page code:
 

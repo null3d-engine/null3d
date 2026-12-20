@@ -4,9 +4,13 @@
 
 import { EngineError } from '../errors/engine-error';
 
-/** The error E1204 for a color that `call` cannot read. */
-export function invalidColor(color: unknown, call: string): EngineError {
-	return new EngineError('E1204', `${call}() got the color ${JSON.stringify(color)}.`);
+/**
+ * The error E1204 for a color that `call` cannot read. `most` is the most that each linear component
+ * may be, where the call takes components.
+ */
+export function invalidColor(color: unknown, call: string, most?: number): EngineError {
+	const range = most === undefined ? '' : ` Its linear components run from 0 to ${most}.`;
+	return new EngineError('E1204', `${call}() got the color ${JSON.stringify(color)}.${range}`);
 }
 
 /** The value of one hex digit's character code, or -1 for a character that is not a hex digit. */

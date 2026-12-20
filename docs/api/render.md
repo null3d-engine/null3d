@@ -59,7 +59,7 @@ A scene pass's texture on a material.
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers |
 | `every` | The pass draws in one frame of every `every`, from the first, and the texture keeps its last image between. | 1: every frame |
 | `reads` | The textures of other passes that the objects of this pass may show, by their `writes` names. | None |
-| `clearColor` | The color that the texture clears to before the pass draws. With it, the pass draws no background. | The scene's background, drawn |
+| `clearColor` | The color that the texture clears to before the pass draws. Its linear components run from 0 to 65504. With it, the pass draws no background. | The scene's background, drawn |
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - A pass runs only while something shows its texture: a texture from `textures.fromPass`, or another running pass that names it in `reads`. A pass that nothing shows costs nothing, not even its texture's memory.
@@ -155,7 +155,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 | `name` | The pass's name in `render.dumpGraph()` and errors. | `writes` |
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers, which it follows |
 | `reads` | The textures of other passes that the objects of this pass may show, as for a scene pass. | None |
-| `clearColor` | The color that the texture clears to, behind the scene's background. | The scene's background color |
+| `clearColor` | The color that the texture clears to, behind the scene's background, as for a scene pass. | The scene's background color |
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - The pass follows the active camera, its lens and the canvas's shape, so it needs no camera of its own. Its texture follows the render size: `RenderPass.width` and `height` are 0.

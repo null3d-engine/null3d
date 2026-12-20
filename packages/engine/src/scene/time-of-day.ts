@@ -147,9 +147,9 @@ const DUSK_SUN = -1.2;
 const NIGHTFALL = [-6, -12] as const;
 
 /**
- * The sky's intensity by day. three.js's sky is about 5 at the horizon. Lights and fog take
- * colors from 0 to 1, and a sun of about 3. This scale brings the sky to the lights' range, so the
- * fog's color can match the horizon and the sun outshines the sky.
+ * The sky's intensity by day. three.js's sky is about 5 at the horizon. Lights take colors
+ * from 0 to 1, and a sun of about 3. This scale brings the sky to the lights' range, so the fog's
+ * color can match the horizon and the sun outshines the sky.
  */
 const DAY_SKY = 0.15;
 /**

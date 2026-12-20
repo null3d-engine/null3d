@@ -160,7 +160,7 @@ import { linearToSrgb } from '../math/color';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
 import type { WgslUpdate } from '../shared/wgsl-updates';
-import { type ColorInput, linearColor, writeLinearColor } from './color';
+import { BRIGHTEST, type ColorInput, linearColor, writeLinearColor } from './color';
 import type { SceneInput } from './features';
 import type { PiecesData } from './gltf-parse';
 import type { LevelsTaskOutput, TaskLevel } from './levels-task';
@@ -2050,8 +2050,8 @@ export interface StandardValues extends MaterialOptions {
 	/** How rough the surface is, from 0 (a mirror) to 1 (fully matte). The default is 1. */
 	roughness?: number;
 	/**
-	 * The color the surface gives off without any light, in the forms that `color` takes. The
-	 * default is black, which gives off nothing.
+	 * The color the surface gives off without any light, in the forms that `color` takes. Its linear
+	 * components run from 0 to 65504. The default is black, which gives off nothing.
 	 */
 	emissive?: ColorInput;
 	/** The factor of the emissive color: 0 or more. The default is 1. */
@@ -2572,6 +2572,11 @@ export interface StandardOptions extends StandardBaseOptions, StandardMaps {}
  * @category api/materials
  */
 export interface UnlitValues extends MaterialOptions {
+	/**
+	 * The color that the surface shows whatever the lights: a hex string or a number in sRGB, or
+	 * three linear components from 0 to 65504. Above 1, the surface is brighter than white.
+	 */
+	color?: ColorInput;
 	/** Where the map sits on the texture coordinates. The default leaves it as it is. */
 	uvTransform?: UvTransform;
 	/** The map's own transform, where a file gives it one, as it does each of its textures. */
@@ -3892,9 +3897,9 @@ function sendOneNumber(
 
 /**
  * Writes one standard value of material `id` that is not a plain number, by name, through the core's
- * call values: a color, which may be a hex number. It allocates nothing. Throws E1216 for a name that
- * `setUniform` does not take, and, in a development build, E1203 for a value that is no number where
- * the value takes one.
+ * call values: a color, which may be a hex number and whose range `shading` decides. It allocates
+ * nothing. Throws E1216 for a name that `setUniform` does not take, and, in a development build,
+ * E1203 for a value that is no number where the value takes one.
  */
 function writeOneValue(
 	core: CoreMemory,
@@ -3903,6 +3908,7 @@ function writeOneValue(
 	name: string,
 	value: number | ColorInput,
 	scaled: BakeScaled,
+	shading: number,
 ): void {
 	const param = oneValueParam(name, call);
 	if (COLOR_VALUES.has(name)) {
@@ -3910,7 +3916,7 @@ function writeOneValue(
 			core,
 			id,
 			param,
-			writeLinearColor(core.callValues(), value as ColorInput, call),
+			writeLinearColor(core.callValues(), value as ColorInput, call, 0, mostOf(name, shading)),
 			call,
 		);
 		return;
@@ -3938,12 +3944,11 @@ interface BakeScaled {
 }
 
 /**
- * The range of values that half precision keeps: WebGL2 shaders on some drivers keep the floats
- * of a struct at half precision, read a smaller value as 0 and a larger one as the largest
- * (hard rule 23).
+ * The smallest value that half precision keeps: WebGL2 shaders on some drivers keep the floats of a
+ * struct at half precision, read a smaller value as 0 and a larger one as the largest (hard rule
+ * 23).
  */
 const HALF_SMALLEST = 2 ** -14;
-const HALF_LARGEST = 65504;
 
 /** The materials whose light map strength a development build warned of, by id. */
 const strengthWarned = new Set<number>();
@@ -3953,7 +3958,7 @@ const strengthWarned = new Set<number>();
  * cannot keep: the intensity times the bake's scale, above 0 and outside half precision's range.
  */
 function warnLightMapStrength(strength: number, id: number, call: string): void {
-	if (strength === 0 || (strength >= HALF_SMALLEST && strength <= HALF_LARGEST)) return;
+	if (strength === 0 || (strength >= HALF_SMALLEST && strength <= BRIGHTEST)) return;
 	if (strengthWarned.has(id)) return;
 	strengthWarned.add(id);
 	const fault =
@@ -3993,13 +3998,28 @@ const SCATTER = new Float64Array(3);
 const SHEEN = new Float64Array(3);
 const UNIFORM_COLOR = new Float64Array(3);
 
-/** The linear value of a color option in `out`, or none when it is not set. */
+/**
+ * The most that a linear component of the color value `name` takes on a material of `shading`: a
+ * color that is light goes past 1, as the emissive color and an unlit material's color are.
+ *
+ * @internal
+ */
+export function mostOf(name: string, shading: number): number {
+	const unlit = shading === SHADING_UNLIT || shading === SHADING_UNLIT_MAP;
+	return name === 'emissive' || (unlit && name === 'color') ? BRIGHTEST : 1;
+}
+
+/**
+ * The linear value of a color option in `out`, or none when it is not set. Its components run from 0
+ * to `most`.
+ */
 function linearOrNone(
 	color: ColorInput | undefined,
 	call: string,
 	out: Float64Array,
+	most = 1,
 ): Float64Array | undefined {
-	return color === undefined ? undefined : writeLinearColor(out, color, call);
+	return color === undefined ? undefined : writeLinearColor(out, color, call, 0, most);
 }
 
 /** A linear RGB color as an sRGB hex string, for the inspector's color fields. */
@@ -4393,7 +4413,7 @@ function numberFits(type: CompiledUniform['type'], value: number): boolean {
 function checkUniform(uniform: CompiledUniform, value: UniformValue, call: string): void {
 	const { type } = uniform;
 	if (type === 'vec3f' && !Array.isArray(value)) {
-		writeLinearColor(UNIFORM_COLOR, value as ColorInput, call);
+		writeLinearColor(UNIFORM_COLOR, value as ColorInput, call, 0, BRIGHTEST);
 		return;
 	}
 	const count = UNIFORM_FLOATS[type];
@@ -4481,7 +4501,7 @@ function readUniform(
 	const { type } = uniform;
 	if (!Array.isArray(value)) {
 		if (type !== 'vec3f') return false;
-		writeLinearColor(numbers, value as ColorInput, call);
+		writeLinearColor(numbers, value as ColorInput, call, 0, BRIGHTEST);
 		return true;
 	}
 	const count = UNIFORM_FLOATS[type];
@@ -4517,7 +4537,8 @@ function writeUniforms(
 		if (value === undefined) continue;
 		const uniform = uniforms.get(name) as CompiledUniform;
 		if (Array.isArray(value)) numbers.set(value);
-		else if (uniform.type === 'vec3f') writeLinearColor(numbers, value as ColorInput, call);
+		else if (uniform.type === 'vec3f')
+			writeLinearColor(numbers, value as ColorInput, call, 0, BRIGHTEST);
 		else numbers[0] = value as number;
 		sendUniform(core, id, uniform, call);
 	}
@@ -4877,8 +4898,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
-	 * @internal Records the values that the inspector shows. Even `set` writes only into arrays and
-	 * fields, because a sketch may call it in every frame. A production build does nothing here.
+	 * @internal Records the values that the inspector shows, which the material has checked. Even
+	 * `set` writes only into arrays and fields, because a sketch may call it in every frame. A
+	 * production build does nothing here.
 	 */
 	recordInspector(options: Values, defaults: boolean): void {
 		if (!DEV) return;
@@ -4886,7 +4908,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (this.inspectorColor === undefined) this.inspectorColor = new Float64Array(3);
 		const color = this.inspectorColor;
 		if (values.color !== undefined) {
-			writeLinearColor(color, values.color, 'a material');
+			writeLinearColor(color, values.color, 'a material', 0, BRIGHTEST);
 			this.inspectorColorGiven = true;
 		} else if (defaults) {
 			color.set([1, 1, 1]);
@@ -4895,7 +4917,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (this.inspectorEmissive === undefined) this.inspectorEmissive = new Float64Array(3);
 		const emissive = this.inspectorEmissive;
 		if (values.emissive !== undefined) {
-			writeLinearColor(emissive, values.emissive, 'a material');
+			writeLinearColor(emissive, values.emissive, 'a material', 0, BRIGHTEST);
 			this.inspectorEmissiveGiven = true;
 		} else if (defaults) {
 			emissive.fill(0);
@@ -4980,8 +5002,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const values = options as AnyValues;
 		const id = this.id;
 		if (DEV) checkValues(values, call);
-		const color = linearOrNone(values.color, call, COLOR);
-		const emissive = linearOrNone(values.emissive, call, EMISSIVE);
+		const color = linearOrNone(values.color, call, COLOR, mostOf('color', this.shading));
+		const emissive = linearOrNone(values.emissive, call, EMISSIVE, BRIGHTEST);
 		const specular = specularOrNone(values.specularColor, call);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
@@ -5209,13 +5231,21 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		this.noteLighting();
 		if (COLOR_VALUES.has(name))
-			writeOneValue(core, this.id, this.oneCall, name, core.callValues()[0] as number, this);
+			writeOneValue(
+				core,
+				this.id,
+				this.oneCall,
+				name,
+				core.callValues()[0] as number,
+				this,
+				this.shading,
+			);
 		else sendOneNumber(core, this.id, this.oneCall, name, this);
 	}
 
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
-		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this);
+		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
 		this.noteLighting();
 	}
 
@@ -5233,7 +5263,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			sendOneNumber(core, this.id, this.oneCall, name, this);
 			return;
 		}
-		writeOneValue(core, this.id, this.oneCall, name, value, this);
+		writeOneValue(core, this.id, this.oneCall, name, value, this, this.shading);
 	}
 
 	/**
@@ -5388,7 +5418,8 @@ class ShaderMaterial extends Material<ShaderValues> {
 		}
 		const { core, oneCall } = this;
 		const numbers = core.callValues();
-		if (uniform.type === 'vec3f') writeLinearColor(numbers, numbers[0] as number, oneCall);
+		if (uniform.type === 'vec3f')
+			writeLinearColor(numbers, numbers[0] as number, oneCall, 0, BRIGHTEST);
 		else if (!(UNIFORM_FLOATS[uniform.type] === 1 && numbersFit(uniform.type, numbers, 1)))
 			checkUniform(uniform, numbers[0] as number, oneCall);
 		sendUniform(core, this.id, uniform, oneCall);
@@ -5513,8 +5544,8 @@ export class Materials {
 		lightMapIntensity: number;
 		lightMapMinRadiance: number;
 	} {
-		const [r, g, b] = linearColor(options.color ?? '#ffffff', call);
-		const emissive = linearOrNone(options.emissive, call, EMISSIVE);
+		const [r, g, b] = linearColor(options.color ?? '#ffffff', call, mostOf('color', shading));
+		const emissive = linearOrNone(options.emissive, call, EMISSIVE, BRIGHTEST);
 		const specular = specularOrNone(options.specularColor, call);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);

@@ -11,6 +11,7 @@
 
 import * as C from '../generated/core';
 import { DEV } from '../shared/dev';
+import type { ColorInput } from './color';
 import type { CoreMemory, ViewHolder } from './memory';
 import type {
 	ObjectEventHandler,
@@ -49,6 +50,11 @@ export type LineMode = 'segments' | 'strip' | 'loop';
 export interface LineValues
 	extends Omit<MaterialOptions, 'alphaCutoff'>,
 		Pick<StandardValues, 'metalness' | 'roughness' | 'emissive' | 'emissiveIntensity'> {
+	/**
+	 * The color of the lines: a hex string or a number in sRGB, or three linear components. They run
+	 * from 0 to 65504, and from 0 to 1 for `lit` lines, whose color reflects light.
+	 */
+	color?: ColorInput;
 	/** The length of each dash, along the line. The default is 1. */
 	dashSize?: number;
 	/** The length of each gap between dashes. The default is 1. */

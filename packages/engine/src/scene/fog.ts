@@ -13,7 +13,7 @@ import {
 	FOG_CURVE_LINEAR,
 	FOG_CURVE_NONE,
 } from '../generated/core';
-import { type ColorInput, writeLinearColor } from './color';
+import { BRIGHTEST, type ColorInput, writeLinearColor } from './color';
 import type { CoreMemory } from './memory';
 
 /**
@@ -34,7 +34,10 @@ export type FogCurve = 'exponential' | 'exp2' | 'linear';
  * @category api/environment
  */
 export interface FogOptions {
-	/** The fog's color. A scene whose background takes the fog needs no other color for it. */
+	/**
+	 * The fog's color, whose linear components run from 0 to 65504: above 1, the fog is brighter than
+	 * white. A scene whose background takes the fog needs no other color for it.
+	 */
 	color: ColorInput;
 	/** How the fog thickens with distance. The default is `'exponential'`. */
 	curve?: FogCurve;
@@ -270,7 +273,7 @@ export function setSceneFog(core: CoreMemory, fog: FogOptions | null): boolean {
 		checkFog(fog, values);
 		if (on) checkVolume(volume, intensity, anisotropy, distance);
 	}
-	writeLinearColor(values, fog.color, CALL);
+	writeLinearColor(values, fog.color, CALL, 0, BRIGHTEST);
 	core.glue.setFog(CURVES[fog.curve ?? 'exponential']);
 	// The volumetric fog reads its four numbers from the call values, which setFog has read.
 	const density = values[FIRST] as number;

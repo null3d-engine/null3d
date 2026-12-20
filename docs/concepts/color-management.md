@@ -35,7 +35,7 @@ Every call that takes a color takes one of three forms:
 | --- | --- | --- |
 | Hex string | `'#4a8cff'` or `'#48f'` | sRGB |
 | Number | `0x4a8cff` | sRGB |
-| Three numbers from 0 to 1 | `[0.07, 0.26, 1]` | Linear |
+| Three numbers | `[0.07, 0.26, 1]` | Linear |
 
 ```ts
 const blue = materials.standard({ color: '#4a8cff' });
@@ -43,7 +43,26 @@ const same = materials.standard({ color: [0.07, 0.26, 1] }); // the same color, 
 scene.createDirectionalLight({ color: '#fff4e0', intensity: 3 });
 ```
 
-Three numbers are linear. The color helpers give linear numbers too: `color.fromSrgb` converts sRGB components, and `color.fromHsl` reads a hue, a saturation and a lightness as linear RGB ([Math helpers](../api/math.md#colors)). A light's intensity multiplies its linear color. A color in any other form throws [E1204](../errors/E1204.md). The [`color.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/color.ts) module reads a color's form, and [`math/color.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/color.ts) holds the helpers.
+Three numbers are linear. The color helpers give linear numbers too: `color.fromSrgb` converts sRGB components, and `color.fromHsl` reads a hue, a saturation and a lightness as linear RGB ([Math helpers](../api/math.md#colors)). A light's intensity multiplies its linear color. The [`color.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/color.ts) module reads a color's form, and [`math/color.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/color.ts) holds the helpers.
+
+### The range of a color
+
+Each of the three numbers has a range, which depends on what the color is for:
+
+| The color | Range | To make it brighter |
+| --- | --- | --- |
+| What a surface reflects, such as a lit material's `color` or `sheenColor` | 0 to 1 | Light the surface more |
+| A light's color | 0 to 1 | Raise the light's `intensity` |
+| Light itself: the fog, the background, an unlit material's `color`, a material's `emissive`, a pass's `clearColor`, and a `vec3f` uniform | 0 to 65504 | Give numbers above 1 |
+
+```ts
+scene.setFog({ color: [0.5, 1, 1.6], density: 0.02 }); // blue light, brighter than white has in blue
+const sign = materials.unlit({ color: [4, 0.6, 0.2] });
+```
+
+A hex color reaches 1 at most, so a brighter color takes three numbers. The exposure scales these colors and the tone curve maps them, as with every light in the scene. [Bloom](../api/post.md) glows around what is bright enough.
+
+A color outside its range, or in any other form, throws [E1204](../errors/E1204.md), whose message gives the range. The `specularColor` of a material may also go past 1, as [Materials](../api/materials.md#color) explains.
 
 ## Texture color spaces
 

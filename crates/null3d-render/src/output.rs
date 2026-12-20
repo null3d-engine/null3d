@@ -38,6 +38,11 @@ use null3d_gpu::drawlist::{format, permutation, sizes::OUTPUT_UNIFORM_BYTES};
 
 use crate::frame::linear_to_srgb;
 
+/// The brightest linear color that the scene color stores, as `null3d::color` has it. The scene
+/// shaders limit what they write to it, because some GPUs store a larger value as infinity, which
+/// the tone mapping curves turn into black.
+const HDR_LIMIT: f32 = 65_472.0;
+
 /// How the output maps HDR color to the display, named after three.js's operators.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
@@ -307,7 +312,8 @@ impl SceneColor {
     }
 
     /// The color that clears the scene color: the exposed linear background for HDR color, and
-    /// the background after the output transform, encoded as sRGB, on the 8-bit path. `None` for
+    /// the background after the output transform, encoded as sRGB, on the 8-bit path. Both take the
+    /// exposed background no brighter than `HDR_LIMIT`, as the scene shaders take theirs. `None` for
     /// no background clears to transparent black on a transparent canvas, and to opaque black
     /// elsewhere.
     pub fn clear_color(
@@ -319,7 +325,7 @@ impl SceneColor {
         let Some(background) = background else {
             return [0.0, 0.0, 0.0, if transparent { 0.0 } else { 1.0 }];
         };
-        let exposed = output.expose(background);
+        let exposed = output.expose(background).map(|v| v.min(HDR_LIMIT));
         let [r, g, b] = if self.is_hdr() {
             exposed
         } else {
@@ -544,6 +550,27 @@ mod tests {
         assert_eq!((uniform.exposure, uniform.tone_mapping), (2.0, 0));
         assert_eq!((uniform.flags, uniform.render_size), (0, 0));
         assert_eq!(uniform.as_bytes().len(), OUTPUT_UNIFORM_BYTES as usize);
+    }
+
+    #[test]
+    fn a_background_brighter_than_the_scene_color_holds_clears_to_the_shaders_limit() {
+        let library = include_str!("../../null3d-shaders/wgsl/lib/color.wgsl");
+        assert!(library.contains(&format!("const HDR_LIMIT: f32 = {HDR_LIMIT:.1};")));
+        let brighter = Output {
+            tone_mapping: ToneMapping::Aces,
+            exposure: 4.0,
+        };
+        let background = Some([1.6, 65_504.0, 0.25]);
+        let hdr = SceneColor::from_format(format::RGBA16_FLOAT);
+        assert_eq!(
+            hdr.clear_color(background, false, brighter),
+            [6.4, HDR_LIMIT, 1.0, 1.0]
+        );
+        let [r, g, b, _] = SceneColor::EIGHT_BIT.clear_color(background, false, brighter);
+        let expected = ToneMapping::Aces
+            .apply([6.4, HDR_LIMIT, 1.0])
+            .map(linear_to_srgb);
+        assert_eq!([r, g, b], expected);
     }
 
     #[test]

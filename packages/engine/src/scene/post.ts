@@ -19,7 +19,7 @@ import { hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
 import { importOnce } from '../shared/import-once';
 import type { Quality } from '../sketch/quality';
-import { type ColorInput, writeLinearColor } from './color';
+import { type ColorInput, isComponent, writeLinearColor } from './color';
 import { type Effect, EffectChain, type EffectOptions } from './effects';
 import type { FeatureEffect, FeatureEffectOptions } from './feature-effects';
 import type { FeatureDescription } from './features';
@@ -1482,10 +1482,10 @@ const within = (value: number, low: number, high: number): number =>
 function displayColor(color: ColorInput, call: string): Rgb {
 	if (typeof color === 'string' || typeof color === 'number') {
 		const value = hexValue(color);
-		if (value < 0) throw invalidColor(color, call);
+		if (value < 0) throw invalidColor(color, call, 1);
 		return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 	}
-	if (color?.length !== 3 || !color.every((c) => c >= 0 && c <= 1)) throw invalidColor(color, call);
+	if (color?.length !== 3 || !color.every(isComponent)) throw invalidColor(color, call, 1);
 	return [color[0], color[1], color[2]];
 }
 
