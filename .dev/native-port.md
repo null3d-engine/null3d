@@ -1346,6 +1346,26 @@ ones. So it is not proved that the set reaches the goal.
 A share of brands is not a count of phones that were proved to work, and it also holds the old phones of
 a brand. The decision record gives the conditions of the figures.
 
+#### One device service or two
+
+The runs use BrowserStack and TestMu AI. TestMu AI's phone list holds almost every phone that this guide
+takes from BrowserStack, except the Huawei Nova 11 SE and the Galaxy Tab S10 Plus. Its list leaves out busy phones, so those two may be there.
+
+Before BrowserStack goes, one week shows that TestMu AI alone is enough:
+
+1. The browser runner opens phones on TestMu AI, and the smoke plan gives the same verdict for each page as
+   on BrowserStack. It runs on a Pixel 9, a Galaxy S25, an iPhone 17 and an iPad.
+2. The app runner takes the Pixel 9 and the Galaxy S24 through the pass list on both services. The
+   pictures agree within the limits of [When a picture counts](#when-a-picture-counts), and the median
+   frame time differs by at most 5%.
+3. A signed app for iOS installs, starts and gives its log on one iPhone of TestMu AI.
+4. Of 40 sessions that ask for a phone by its model, at least 36 give that model, a whole log and no break.
+   A session that only finds the phone busy counts apart.
+5. The two phones that the list lacks open on request, or another phone takes their place in the table.
+6. The round for a release fits into the hours of a night with the sessions that the plan allows.
+
+A point that fails keeps BrowserStack for that kind of run.
+
 #### The pass list
 
 Every phone must pass each line. The numbers were set before the first run, and a result never moves
