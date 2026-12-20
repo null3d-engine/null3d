@@ -4419,7 +4419,6 @@ async function startEngine(
 					wasmDownloadBytes,
 				} = await loadFrameStats();
 				const mainThread = new MainThreadWatch();
-				const started = hostNow();
 				const heap = new HeapSampler();
 				heap.start();
 				const drain = setInterval(() => reader.drain(), DRAIN_INTERVAL_MS);
@@ -4428,7 +4427,7 @@ async function startEngine(
 				reader.end();
 				const firstFrame = reader.firstFrameTime;
 				return {
-					seconds: (hostNow() - started) / 1000,
+					seconds: reader.seconds,
 					...summarizeFrames(reader.records, threadRoles(mode)),
 					memory: { wasmBytes: memoryBytes(wasmMemory) ?? null, ...heap.stop() },
 					load: {
