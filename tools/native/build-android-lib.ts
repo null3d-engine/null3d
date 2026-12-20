@@ -111,6 +111,7 @@ console.log(`dawn library: ${dawn.library}`);
 for (const setting of [
 	'use_spirv_reconvergence_mode',
 	'vulkan_relax_max_inter_stage_shader_variables',
+	'vulkan_use_dynamic_rendering',
 ]) {
 	if (!readFileSync(dawn.library).includes(`\0${setting}\0`)) {
 		throw new Error(

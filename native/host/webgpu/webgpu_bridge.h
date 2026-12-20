@@ -40,6 +40,8 @@ struct AdapterInfoData {
 struct AdapterOptions {
 	WGPUFeatureLevel feature_level = WGPUFeatureLevel_Core;
 	WGPUPowerPreference power_preference = WGPUPowerPreference_Undefined;
+	// Draws with render passes that the driver knows in advance, for drivers that need them.
+	bool fixed_passes = false;
 };
 
 struct CompatibilityLimits {

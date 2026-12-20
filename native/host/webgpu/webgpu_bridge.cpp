@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cctype>
 #include <cstring>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
@@ -592,9 +593,32 @@ void UncapturedErrorCallback(
 
 struct AdapterRequest {
 	std::shared_ptr<Bridge> bridge;
-	WGPUFeatureLevel feature_level = WGPUFeatureLevel_Core;
+	AdapterOptions options;
 	std::function<void(std::shared_ptr<Adapter>, std::string)> done;
 };
+
+// The major version of a Vulkan driver for an Arm GPU that can draw a pass with the settings of an
+// earlier one, or nothing for any other driver. Arm's own driver keeps what it worked out for a
+// dynamic render pass under the handles of the pass's texture views, also after a view is destroyed
+// and a new view takes its handle. The rule is Dawn's own for the toggle
+// `vulkan_use_dynamic_rendering`, from a newer Dawn than the one in this host. Dawn leaves Mesa's
+// driver for these GPUs out. This test does not tell the two apart, and fixed passes are right on
+// both.
+std::optional<uint32_t> DriverThatKeepsOldPassSettings(WGPUAdapter adapter) {
+	constexpr uint32_t kArmVendor = 0x13b5;
+	constexpr uint32_t kFirstRightMajor = 52;
+	if (!wgpuAdapterHasFeature(adapter, WGPUFeatureName_AdapterPropertiesVk)) return std::nullopt;
+	WGPUAdapterPropertiesVk vulkan = WGPU_ADAPTER_PROPERTIES_VK_INIT;
+	WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+	info.nextInChain = &vulkan.chain;
+	if (wgpuAdapterGetInfo(adapter, &info) != WGPUStatus_Success) return std::nullopt;
+	const uint32_t vendor = info.vendorID;
+	wgpuAdapterInfoFreeMembers(info);
+	// Vulkan holds a driver's major version in the top ten bits.
+	const uint32_t major = vulkan.driverVersion >> 22;
+	if (vendor != kArmVendor || major >= kFirstRightMajor) return std::nullopt;
+	return major;
+}
 
 void RequestAdapterCallback(
 	WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void* userdata1,
@@ -611,6 +635,20 @@ void RequestAdapterCallback(
 	}
 	if (adapter == nullptr) {
 		if (request->done) request->done(nullptr, {});
+		return;
+	}
+	// The driver's version is known only from an adapter, so the first one is asked, and given back
+	// when its driver needs fixed passes.
+	const std::optional<uint32_t> driver = request->options.fixed_passes
+		? std::nullopt
+		: DriverThatKeepsOldPassSettings(adapter);
+	if (driver) {
+		wgpuAdapterRelease(adapter);
+		const std::string line = "WebGPU: the Arm driver r" + std::to_string(*driver) +
+			" gets fixed render passes, because it can draw a dynamic one with old settings";
+		request->bridge->platform().Log(line.data(), line.size());
+		request->options.fixed_passes = true;
+		request->bridge->RequestAdapter(request->options, std::move(request->done));
 		return;
 	}
 	AdapterInfoData info;
@@ -641,7 +679,7 @@ void RequestAdapterCallback(
 		compatibility.maxStorageTexturesInFragmentStage};
 	auto wrapped = std::make_shared<Adapter>(
 		request->bridge, adapter, std::move(info), AdapterFeatures(adapter), limits,
-		compatibility_limits, request->feature_level);
+		compatibility_limits, request->options.feature_level);
 	if (request->done) request->done(std::move(wrapped), {});
 }
 
@@ -1554,11 +1592,15 @@ void Bridge::RequestAdapter(
 		if (done) done(nullptr, "cannot create a Dawn surface for the platform's native window");
 		return;
 	}
+	const char* const disabled_toggles[] = {"vulkan_use_dynamic_rendering"};
+	WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+	toggles.disabledToggleCount = std::size(disabled_toggles);
+	toggles.disabledToggles = disabled_toggles;
+	if (options.fixed_passes) adapter_options.nextInChain = &toggles.chain;
 	WGPURequestAdapterCallbackInfo callback = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &RequestAdapterCallback;
-	auto* request = new AdapterRequest{
-		shared_from_this(), options.feature_level, std::move(done)};
+	auto* request = new AdapterRequest{shared_from_this(), options, std::move(done)};
 	callback.userdata1 = request;
 	wgpuInstanceRequestAdapter(instance_, &adapter_options, callback);
 }
