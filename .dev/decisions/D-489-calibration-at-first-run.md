@@ -139,6 +139,8 @@ An app can throw its own web view away with no word, while the game is on screen
 - A browser can lose the note when the whole browser ends. That end is then not counted, which is the safe side.
 - A player who plays once in eight days never reaches two ends that count.
 - The engine cannot tell memory that the game's own code fills from memory of the preset. Both lower the preset.
+- An app on an iPhone can add `Safari/` to the user agent of its web view. That web view then counts as a browser, so two closes during play lower the preset for nothing.
+- A web app on the iPhone's home screen probably has no `Safari/` in its user agent. Its ends during play then do not count. No test covers this yet.
 
 ## Alternatives rejected
 
