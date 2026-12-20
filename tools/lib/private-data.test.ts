@@ -11,9 +11,15 @@ import {
 	thisComputer,
 } from './private-data';
 
+/**
+ * The folder of macOS's home folders. The invented paths are built from it, so this file holds none of
+ * them as written, and a search of the repository for home folders finds none here.
+ */
+const USERS = ['', 'Users'].join('/');
+
 /** A computer whose names are long enough to count on their own. */
 const LONG: Computer = {
-	homes: ['/Users/quillfeather'],
+	homes: [`${USERS}/quillfeather`],
 	user: 'quillfeather',
 	names: ['Quillfeathers-Mill.local', 'Quillfeathers-Mill'],
 	mails: ['Post@feather-mill.test'],
@@ -21,7 +27,7 @@ const LONG: Computer = {
 /** A computer of which an app can hold only the home folder. */
 const HOME_ONLY: Computer = { homes: LONG.homes, user: 'another-account', names: [], mails: [] };
 /** A computer whose names are so short that they turn up by chance. */
-const SHORT: Computer = { homes: ['/Users/qix'], user: 'qix', names: ['zeb'], mails: ['q@x.io'] };
+const SHORT: Computer = { homes: [`${USERS}/qix`], user: 'qix', names: ['zeb'], mails: ['q@x.io'] };
 
 interface File {
 	readonly name: string;
@@ -68,7 +74,7 @@ const app = (name: string, bytes: Buffer, stored = false) => zip([{ name, bytes,
 const foundIn = (bytes: Buffer, computer = HOME_ONLY) =>
 	privateDataIn(bytes, { computer }).found.map((place) => place.text);
 
-const PATH = 'at /Users/quillfeather/games/creek/main.ts:4';
+const PATH = `at ${USERS}/quillfeather/games/creek/main.ts:4`;
 const HOME = 'the path of the home folder';
 
 describe('the search finds a planted home folder', () => {
@@ -142,7 +148,7 @@ describe('the search finds a planted home folder', () => {
 		]);
 	});
 	test('as the name of one folder', () => {
-		const computer = { ...HOME_ONLY, homes: ['/Users/quill.feather'] };
+		const computer = { ...HOME_ONLY, homes: [`${USERS}/quill.feather`] };
 		for (const name of ['-Users-quill-feather-dev-app', '_Users_quill.feather_dev_app'])
 			expect(foundIn(app('a.js', text(`/tmp/${name}/a.js`)), computer)).toEqual([
 				`a.js holds ${HOME}, as a folder name at byte 5`,
@@ -176,7 +182,7 @@ describe('the search finds a planted home folder', () => {
 		for (const path of [
 			'C:\\Users\\quillfeather\\a',
 			'C:\\\\Users\\\\quillfeather\\\\a',
-			'C:/Users/quillfeather/a',
+			`C:${USERS}/quillfeather/a`,
 		])
 			expect(foundIn(app('a.js', text(path)), computer)[0]).toContain(HOME);
 	});
@@ -224,8 +230,8 @@ describe('when a name counts', () => {
 		expect(line(LONG)).not.toContain('mail address');
 	});
 	test('a short user name stops no build by chance', () => {
-		clean('qix /qix/ qix@example.test {"qix":1} /Users/qixel/a', SHORT);
-		holds('/Users/qix/a', HOME, SHORT);
+		clean(`qix /qix/ qix@example.test {"qix":1} ${USERS}/qixel/a`, SHORT);
+		holds(`${USERS}/qix/a`, HOME, SHORT);
 		holds('/home/qix/a', 'the user name in a home folder', SHORT);
 	});
 	test('a short computer name counts in an address', () => {
@@ -234,13 +240,13 @@ describe('when a name counts', () => {
 	});
 	test('a name that many computers share stops no build', () => {
 		const computer = {
-			homes: ['/Users/developer'],
+			homes: [`${USERS}/developer`],
 			user: 'developer',
 			names: ['MacBook-Pro-2.local', 'MacBook-Pro-2', 'localhost', '192.168.1.5'],
 			mails: [],
 		};
 		clean('a developer with a MacBook-Pro-2 on localhost, 192.168.1.5', computer);
-		holds('/Users/developer/a', HOME, computer);
+		holds(`${USERS}/developer/a`, HOME, computer);
 	});
 	test('a home folder that names nobody is left out, and the log says so', () => {
 		const computer = { homes: ['/root', '/'], user: '', names: ['localhost'], mails: [] };

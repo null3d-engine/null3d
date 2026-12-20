@@ -2,7 +2,7 @@
 // `url` setting, then closes the address and shows that it is dead.
 // An app that holds private data of this computer gets no address.
 // node testmu-link.mjs <app file> <name> <custom id> <log file> [--local]
-// --local opens no tunnel and asks nobody outside: a fetch from this Mac takes TestMu's place.
+// --local opens no tunnel and asks nobody outside: a fetch from this computer takes TestMu's place.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -45,7 +45,7 @@ const say = (event, more = {}) => {
 };
 let whole = 0;
 const server = createServer((request, response) => {
-	const from = request.headers['cf-connecting-ip'] ?? 'this Mac';
+	const from = request.headers['cf-connecting-ip'] ?? 'this computer';
 	const agent = request.headers['user-agent'];
 	const right = request.url === path && ['GET', 'HEAD'].includes(request.method);
 	if (!right) {

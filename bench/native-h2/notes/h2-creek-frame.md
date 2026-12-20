@@ -819,7 +819,7 @@ Two checks held the code for the figures back by one second. In Chrome, the gaps
 about 0.1 s apart with the fix and about 0.9 s apart with the old clock. The app's host on a Mac drew
 Creek for 10 s. There they were 0.023 s apart with the fix and 1.443 s apart with the old clock, one run
 each. Two runs before them gave no figures, because of the test setup: the start script waits for two
-signs of Android's memory probe, which the Mac host never gives. The test scenes then set the two signs
+signs of Android's memory probe, which a host on a Mac never gives. The test scenes then set the two signs
 themselves, so they differ from the app in those two lines.
 
 The figures in this note stay as they were recorded.
