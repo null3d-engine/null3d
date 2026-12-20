@@ -54,16 +54,19 @@ The plugin also writes `null3d-files.json` into the folder. It names the files f
 
 ## Load the entry from the page
 
-The site's page creates the engine from the folder's entry. In a site that webpack builds, such as Gatsby or Next.js, the `webpackIgnore` comment stops the bundler from resolving the address, so the browser loads it:
+The site's page creates the engine from the folder's entry. In a site that webpack or Turbopack builds, such as Gatsby or Next.js, the `webpackIgnore` comment stops the bundler from resolving the address. The browser then loads it:
 
 ```ts
 // page.ts, in the page that shows the scene
-const entry = await import(/* webpackIgnore: true */ '/scene/entry.js');
+const ENTRY = '/scene/entry.js';
+const entry = await import(/* webpackIgnore: true */ ENTRY);
 const engine = await entry.createEngine({
   canvas: document.querySelector('canvas')!,
   sketch: entry.SKETCH,
 });
 ```
+
+The address is in a constant for TypeScript. TypeScript looks for a module at an address that is written in the `import()` itself. It cannot find one, so a type check fails with TS2307, and `next build` stops. From a constant, the entry's type is `any`.
 
 A site with no bundler uses the same `import()` without the comment. A site that another bundler builds uses its own syntax for an address it must leave alone, or imports from a variable. The folder can sit at a sub-path, such as `/app/scene/entry.js`.
 
@@ -73,7 +76,7 @@ Call `createEngine` as soon as the page has its canvas, not after hydration. It 
 
 A page that Vite builds gets a small script in its head, the early core script. The script starts the engine core's download as soon as the HTML arrives. It also holds the list of the renderer and shader files that each GPU path needs. Here your site makes the page, so your site adds the script.
 
-Without it, the browser asks for the core only after your page's scripts, the entry and the entry's imports have arrived. The tags of this section brought the first frame of a one-box scene 0.6 seconds sooner, on a simulated phone link of 150 ms and 10 Mbit/s.
+Without it, the browser asks for the core only after your page's scripts, the entry and the entry's imports have arrived. With the tags of this section, the first frame of a one-box scene came 0.6 seconds sooner. The test simulated a phone link of 150 ms and 10 Mbit/s.
 
 The build names the files for the head in `null3d-files.json`. Its `head` field has a list for each entry, by the entry's file:
 
@@ -122,24 +125,22 @@ exports.onRenderBody = ({ pathname, setHeadComponents }) => {
 };
 ```
 
-In the App Router of Next.js, a server component renders the tags, and React moves them into the page's head:
+In the App Router of Next.js, a server component calls React's `preinitModule` for the early core script and `preloadModule` for each other file. React writes the tags into the page's head: the script first, then the links in the order of the calls:
 
 ```tsx
 // app/product/scene-head.tsx, which app/product/page.tsx renders
+import { preinitModule, preloadModule } from 'react-dom';
 import files from '../../public/scene/null3d-files.json';
 
 export function SceneHead() {
   const [early, ...modules] = files.head['entry.js'];
-  return (
-    <>
-      <script type="module" async src={`/scene/${early}`} />
-      {modules.map((file) => (
-        <link key={file} rel="modulepreload" href={`/scene/${file}`} />
-      ))}
-    </>
-  );
+  preinitModule(`/scene/${early}`, { as: 'script' });
+  for (const file of modules) preloadModule(`/scene/${file}`);
+  return null;
 }
 ```
+
+Use the calls, not `<script>` and `<link>` elements. React also moves such elements into the head, but it writes each `modulepreload` link there twice.
 
 - Add the tags only to pages that start the engine as they load. On a page that starts it on a click, the early core script downloads the core for visitors who never click.
 - The folder can sit at another address than the page, such as `/app/scene/` or `https://cdn.example.com/scene/`. The early core script finds the core and the start's files from its own address. Files on another origin need the CORS header that [Files from other sites](../getting-started/hosting.md#files-from-other-sites) describes.
@@ -151,7 +152,8 @@ The page passes the state it knows before the start in `sketchData`, which the s
 
 ```ts
 // page.ts
-const entry = await import(/* webpackIgnore: true */ '/scene/entry.js');
+const ENTRY = '/scene/entry.js';
+const entry = await import(/* webpackIgnore: true */ ENTRY);
 const canvas = document.querySelector('canvas')!;
 const theme = () => document.documentElement.dataset.theme ?? 'light';
 const running = await entry.createEngine({

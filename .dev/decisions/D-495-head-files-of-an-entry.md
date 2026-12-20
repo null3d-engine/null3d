@@ -59,4 +59,8 @@ Rejected:
 
 - `headFiles` in `packages/vite-plugin/src/offline.ts` decides whether an entry loads the core and names its files. `earlyCoreTag` uses it for the pages that Vite builds.
 - The guide to existing websites shows the tags for a site's own script, Gatsby and Next.js. The guides to offline play, deploying and a fast start, the plugin's README and the develop skill name the field.
+- The guide's Gatsby and Next.js code ran as written in new projects: Gatsby 5.16.1 with React 18, and Next.js 16.5.3 with Turbopack and React 19. Each used an engine folder of this change. Each page's HTML held the tags once, in the list's order, and the home page held none.
+- On both pages, the core's request started before the page imported the entry, each file downloaded once, and the box drew. Next.js drew single-threaded, and threaded with the isolation headers.
+- React 19 writes each `modulepreload` element of a server component into the head twice. So the Next.js example calls `preinitModule` and `preloadModule`, which write each tag once.
+- The guide's `import()` of the entry had its address in the call. TypeScript then looks for a module at that address, and `next build` stopped with TS2307. The guide now imports from a constant. Webpack and Turbopack both leave that import to the browser.
 - `packages/vite-plugin/src/index.test.ts` builds the guide's setup, several entries, HTML pages and four bases. It compares each list with the imports in the built files. `tests/image/existing-website.spec.ts` loads the folder from a page that the test writes. It reads the browser's resource timing: the core's request starts before the page imports the entry, and each file downloads once.
