@@ -5,7 +5,7 @@
 import { messageOf } from '../../errors/message';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
-import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../generated/shaders';
 import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../../render/loss';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
@@ -325,11 +325,8 @@ export class WebGPUBackend {
 		string,
 		EarlyBuild<GPURenderPipeline | GPUComputePipeline>
 	>();
-	/**
-	 * True when the vertex shaders skin skinned meshes, so a preload of skinning prepares the
-	 * shaders of its SKIN builds.
-	 */
-	skinsInVertexShaders = false;
+	/** True once a frame has drawn, which lets go of the shader modules that no pipeline took. */
+	private firstDrawn = false;
 	/** Why a pipeline failed to build, which the next replay reports. */
 	private buildFailure: PipelineFailure | undefined;
 	/** The opcode and word of the command that the replay is carrying out. */
@@ -1261,22 +1258,30 @@ export class WebGPUBackend {
 
 	/**
 	 * Prepares the shaders of `module`, a module that the page or the sketch preloaded, whose builds
-	 * need `features`: it creates each build's shader module, which the features' pipelines then
-	 * share, and builds the compute pipelines of skinning and occlusion culling, whose layouts are
-	 * fixed, from the module of that one feature. A render
-	 * pipeline also needs the targets, the vertex format and the state of the objects that draw with
-	 * it, which the scene gives, so `scene.warmUp()` builds those. Skinning's file holds the SKIN
-	 * builds, which skin in the vertex shader, and the skinning pass, which morphs and skins what
-	 * they cannot. It builds the pass's pipelines in every mode, and prepares the SKIN builds only
-	 * while the vertex shaders skin.
+	 * need `features`. It builds the compute pipelines of skinning and occlusion culling, whose
+	 * layouts are fixed, from the module of that one feature. For any other feature's passes it
+	 * creates the shader modules, which the passes' pipelines then share.
+	 *
+	 * The shaders of the scene's objects stay unprepared: they have a build for each mix of a
+	 * material's features, tens in one module, and a scene draws with a few of them. A shader module
+	 * costs the time to parse it and megabytes while it lives, so `scene.warmUp()` builds the ones
+	 * that the scene needs. A shader module is prepared only until the first frame has drawn, because
+	 * that frame is what lets go of those that no pipeline took (`takeListing`).
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		const [feature, ...others] = features;
 		const compute = feature !== undefined && others.length === 0 ? PRECOMPILED[feature] : undefined;
-		if (!compute || (feature === 'skinning' && this.skinsInVertexShaders))
-			for (const [name, builds] of Object.entries(module))
+		if (!compute && !this.firstDrawn) {
+			const held = this.moreShaders?.shaders as
+				| Readonly<Record<string, ShaderVariants>>
+				| undefined;
+			for (const [name, builds] of Object.entries(module)) {
+				const variants = held?.[name];
+				if (variants && this.pipelines.shadesObjects(variants)) continue;
 				for (const build of Object.values(builds))
 					if (build.wgsl) this.pipelines.prepareModule(name, build.wgsl);
+			}
+		}
 		for (const [template, bits] of compute ?? []) {
 			try {
 				const descriptor = this.pipelines.compute(template, bits);
@@ -1327,6 +1332,7 @@ export class WebGPUBackend {
 		this.early = undefined;
 		this.ahead.clear();
 		this.aheadByKey.clear();
+		this.firstDrawn = true;
 		// Modules prepared for pipelines that did not come are not kept once the first frame has
 		// drawn: each live module costs Safari's GPU process memory.
 		this.pipelines.releasePrepared();

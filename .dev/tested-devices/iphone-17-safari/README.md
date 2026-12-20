@@ -10,6 +10,9 @@
 
 ## Known issues
 
+On WebGPU and in compatibility mode, edges and fine patterns differ from the reference, so five image tests fail so far ([run](20261220-095414-devices.md), [run](20261220-101440-devices.md)).
+The iPhone 15 shows the same figures. The engine smooths edges with FXAA on these phones, because Safari keeps multisampled targets in memory ([D-450](../../decisions/D-450-mobile-fxaa-without-transient-attachments.md)), and the reference pictures use MSAA.
+
 Under BrowserStack Automate, Safari keeps the memory of engines in frames that a live page removed.
 The cloud iPhone 16 and iPhone 18 Pro do the same.
 So `frame-destroyed-restarts-pipelined` fails with E1109 once the room is gone, which takes 2 to 6 starts ([run](20261012-014322-smoke.md), [run](20261012-020348-smoke.md), [Where Automate differs from Live](../../devices.md#where-automate-differs-from-live)).

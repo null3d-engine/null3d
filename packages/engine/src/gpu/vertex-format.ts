@@ -84,9 +84,9 @@ const UV1_LOCATION = locationOfAttribute(VERTEX_UV1);
  * its leaf cards, in the variants that thin them. Each location comes once, so a custom material
  * whose vertex offset reads the colors keeps one attribute for them in its vertex color variants.
  *
- * The CARDS bit shares its value with the multisampled depth bit, so `cards` says whether the
- * template's shader builds leaf cards at all: a decal template's multisampled depth build reads no
- * vertex record, where a card mesh would fail the pipeline on an attribute it lacks.
+ * The CARDS bit shares its value with the multisampled depth bit, so `cards` says which of the two
+ * the bit means to the template: a decal template's multisampled depth build reads no vertex
+ * record, where a card mesh would fail the pipeline on an attribute it lacks.
  */
 export function variantLocations(
 	template: readonly number[],

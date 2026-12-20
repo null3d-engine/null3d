@@ -269,6 +269,36 @@ With shared paragraphs, the largest file that loads on first use takes 35% of th
 
 D is not built: it changes how the shader text reads, which is the owner's choice.
 
+### The order of the paragraphs
+
+A module writes the shared paragraphs of one function beside each other, the longest first. The functions keep the order in which the module's sources first hold them.
+
+One function has up to 16 versions in a start file. They differ by the features of the builds that hold them, and share most of their text. gzip finds a repeat only within 32 KB. So versions that sit further apart compress as if each were new. The order changes no shader: every module gives the same builds, string for string.
+
+Sizes of a full build, each before and after:
+
+| Files | gzip 9 | Brotli 11 |
+| --- | --- | --- |
+| `shaders-glsl-draw-index-tone-map-half.js`, the largest WebGL2 start file | 244.3 to 120.9 KB | 61.5 to 60.7 KB |
+| `shaders-wgsl-tone-map-half.js`, the largest WebGPU start file | 94.6 to 60.2 KB | 41.9 to 42.1 KB |
+| The 7,887 files that load later, in all | 709.0 to 621.2 MB | 185.3 to 185.2 MB |
+
+The saving depends on the host. For the largest WebGL2 start file it is 126,308 bytes with gzip 9, and 855 bytes with Brotli 11:
+
+- A host that sends gzip gains the most: a page that draws with WebGL2 downloads half the shader text at its start.
+- A host that sends files compressed ahead of time at Brotli 11 gains almost nothing, because Brotli at that level finds repeats across the whole file.
+- A host that compresses with Brotli as it sends uses a faster level, which finds fewer repeats. At Brotli 4 the file goes from 97.4 to 88.6 KB.
+
+null3d.dev compresses as it sends. On 20 December 2026, the day after release 0.3.2, it sent this file as 134,050 bytes. Brotli 11 gives 61,350 for the same text. A later release changes both figures. <!-- outside date -->
+
+Brotli 2 with a window of 256 or 512 KB comes nearest to that size. With it, the new order makes the file 25 to 27% smaller. That is an estimate for the site, not a measurement of it.
+
+Single files can grow. The four WebGPU start files do, by 120 to 244 bytes after Brotli 11. After Brotli 11, 3,544 of the files that load later do, by at most 362 bytes. After gzip 9, 1,145 do, by at most 1,305 bytes. All of them together shrink with both. The order of a module depends on its paragraphs alone, so every build of the same sources writes the same bytes.
+
 ### Main module
+
+The main module names the modules of builds that need several features. It holds one list for each target, and a build that ships one target alone still keeps both. Most names repeat the name before them but for a feature or two. So each entry is the number of features that it keeps and a letter for each further one.
+
+A page reads the names from its target's list once, when it first needs them. The short form saves 2,898 bytes after gzip and 1,240 after Brotli in the drawing worker.
 
 The main module shares whole sources only. A bundle keeps only the exports of `shaders.ts` that it imports. But the minifier keeps a template literal that names a constant, even where nothing reads it. In a trial build with paragraphs there, `page-renderer.js` grew from 27.9 to 39.1 KB after Brotli, with the paragraphs of the test shaders it never imports.

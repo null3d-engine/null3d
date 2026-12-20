@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
-import type { DeviceShaders } from '../../generated/shaders';
+import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
@@ -254,6 +254,85 @@ describe('WebGPUBackend', () => {
 		await settle();
 		replay(backend, drawList(texture(1, 64, 1, 3, G.VIEW_2D_ARRAY), [G.OP_GENERATE_MIPMAPS, 1, 0]));
 		expect(log.filter((entry) => entry.startsWith('build'))).toEqual([]);
+	});
+
+	/**
+	 * A backend whose mesh shader has many builds and whose bloom shader has two, with the count of
+	 * the shader modules that its device made.
+	 */
+	async function preloading() {
+		const builds = (shader: string, count: number) =>
+			Object.fromEntries(
+				Array.from({ length: count }, (_, permutation) => [
+					`build${permutation}`,
+					{
+						...SHADER.main,
+						permutation,
+						wgsl: { ...SHADER.main.wgsl, source: `${shader} ${permutation}` },
+					},
+				]),
+			);
+		const held = { lit: builds('lit', 24), bloom: builds('bloom', 2) };
+		const shaders = new Proxy(held, {
+			get: (all, name) => (all as Record<string | symbol, unknown>)[name] ?? SHADER,
+		}) as unknown as DeviceShaders;
+		const { device, log } = fakeDevice();
+		let made = 0;
+		device.createShaderModule = () => {
+			made++;
+			return {} as GPUShaderModule;
+		};
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shaders);
+		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
+		// The pipelines that make mip levels build in the background, and let go of their module.
+		await settle();
+		const start = { made, live: backend.liveModules };
+		return {
+			backend,
+			log,
+			objects: { lit: held.lit } as unknown as FirstUseShaders,
+			pass: { bloom: held.bloom } as unknown as FirstUseShaders,
+			/** The modules made, and those held, since the backend started. */
+			modules: () => ({ made: made - start.made, live: backend.liveModules - start.live }),
+		};
+	}
+
+	it('makes no shader module ahead for the scene’s objects, and drops a pass’s unused ones after the first frame', async () => {
+		const { backend, objects, pass, modules } = await preloading();
+		backend.precompile(['skinning', 'hash'], objects);
+		expect(modules()).toEqual({ made: 0, live: 0 });
+		backend.precompile(['bloom'], pass);
+		expect(modules()).toEqual({ made: 2, live: 2 });
+		backend.takeListing();
+		expect(modules()).toEqual({ made: 2, live: 0 });
+	});
+
+	it('makes and holds no shader module for files that arrive after the first frame', async () => {
+		const { backend, objects, pass, modules } = await preloading();
+		backend.takeListing();
+		backend.precompile(['skinning', 'hash'], objects);
+		backend.precompile(['bloom'], pass);
+		await settle();
+		expect(modules()).toEqual({ made: 0, live: 0 });
+	});
+
+	it('builds the pipeline of a later object from a file that arrived after the first frame, and lets go of its module', async () => {
+		const { backend, log, objects, modules } = await preloading();
+		backend.takeListing();
+		backend.precompile(['skinning', 'hash'], objects);
+		log.length = 0;
+		const permutation = 0;
+		const words = drawList([
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[1, G.TEMPLATE_INSTANCED_LIT, permutation],
+			...[G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		backend.prepare(words, 0, words.length);
+		expect(modules()).toEqual({ made: 1, live: 1 });
+		await settle();
+		expect(log).toEqual(['background build rgba8unorm']);
+		expect(backend.building).toBe(false);
+		expect(modules()).toEqual({ made: 1, live: 0 });
 	});
 
 	it('skips a compute pass’s dispatches while its pipeline is pending, and runs them once it is built', async () => {
