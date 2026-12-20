@@ -32,6 +32,12 @@ const CLOSED_TRIES = 3;
 /** The least time between two such tries, because a phone that is in use is soon free again. */
 const CLOSED_GAP_MS = 3_600_000;
 
+/**
+ * The share that the set must exceed, in percent, on each of its two counts: the brands, and the
+ * Android versions among those that the engine supports.
+ */
+const GOAL = 90;
+
 /** Whether a try counts: a fault of the service does not, nor one that someone set aside. */
 const counts = (one) => !one.fault && !one.setAside;
 /** Whether other rules judged a try than those of this tree. A phone that never opened has no verdict. */
@@ -143,6 +149,16 @@ const sum = (shares, names) =>
 	Number(names.reduce((total, name) => total + shares[name], 0).toFixed(2));
 
 /**
+ * The phones that are too old for a release on a day, because their first sale lies more years back
+ * than the rule allows. A first sale of which only the month is known counts from its first day.
+ */
+export function tooOld(table, day) {
+	const oldest = new Date(day);
+	oldest.setUTCFullYear(oldest.getUTCFullYear() - table.age.mostYears);
+	return phonesOf(table).filter((phone) => Date.parse(phone.firstSold) < oldest.getTime());
+}
+
+/**
  * What the phones that pass stand for. Every phone of the round stays in the count, also one that
  * the service never opened or whose app it refused. A phone that the list keeps for a later round
  * stays out until it has a run, and `later` names it. A stand-in takes the place of its phone once
@@ -152,7 +168,8 @@ const sum = (shares, names) =>
  * says nothing for a cheaper one of the same brand. A share is null until every phone passes, so no
  * figure can hide a class that fails. Only a phone whose stand-in never opened either does not hold
  * the share back: then its brand counts for nothing. No source gives brand and version together, so
- * `jointAtLeast` is only the least that both can share.
+ * `jointAtLeast` is only the least that both can share. The list of versions holds only those that the
+ * engine supports, so `supportedVersionShare` is the share among the devices that have one of them.
  */
 export function coverage(table, rows) {
 	const good = (phone) => rowState(rows[phone.key]) === 'pass';
@@ -173,7 +190,8 @@ export function coverage(table, rows) {
 	const brands = whole((phone) => phone.brand);
 	const versions = whole((phone) => phone.osVersion.split('.')[0]);
 	const ofBrands = share(table.brands.shares, brands);
-	const ofVersions = share(table.versions.shares, versions);
+	const supported = table.versions.shares;
+	const ofVersions = share(supported, versions);
 	return {
 		passing: phones.filter(good).length,
 		phones: phones.length,
@@ -192,6 +210,9 @@ export function coverage(table, rows) {
 		versions,
 		brandShare: ofBrands,
 		versionShare: ofVersions,
+		supportedVersionShare: complete
+			? Number(((100 * ofVersions) / sum(supported, Object.keys(supported))).toFixed(1))
+			: null,
 		jointAtLeast: complete ? Number(Math.max(0, ofBrands + ofVersions - 100).toFixed(2)) : null,
 	};
 }
@@ -209,6 +230,11 @@ function summaryOf(table, rows) {
 	const all = coverage(table, rows);
 	const list = (names) => (names.length > 0 ? names.join(', ') : 'none');
 	const lines = [`${all.passing} of ${all.phones} phones pass the whole list.`];
+	const old = tooOld(table, new Date().toISOString().slice(0, 10));
+	if (old.length > 0)
+		lines.push(
+			`Too old for a release today, but still in any shares below: ${list(old.map((phone) => phone.device))}.`,
+		);
 	if (all.later.length > 0)
 		lines.push(
 			`Not run, because they wait for a later round: ${list(all.later)}.`,
@@ -227,9 +253,15 @@ function summaryOf(table, rows) {
 		].join('\n');
 	return [
 		...lines,
-		`Their brands hold ${all.brandShare}% of the devices that AppBrain counts, and their Android`,
-		`versions ${all.versionShare}% of the devices that Google Play counts. Brand and version`,
-		`together hold for at least ${all.jointAtLeast}%.`,
+		`Their brands hold ${all.brandShare}% of the devices that AppBrain counts. Their Android versions`,
+		`hold ${all.supportedVersionShare}% of the devices with a version that the engine supports, by Google`,
+		`Play's count, and ${all.versionShare}% of all its devices. Brand and version together hold for at`,
+		`least ${all.jointAtLeast}% of all devices.`,
+		Math.min(all.brandShare, all.supportedVersionShare) > GOAL
+			? `The first two shares are over ${GOAL}%, as a release needs.`
+			: `Each of the first two shares must be over ${GOAL}%, so a release does not pass.`,
+		...(old.length > 0 ? ['A phone of the list is too old, so a release does not pass.'] : []),
+		'The shares also count phones that are too old, so they are no proof for the supported phones alone.',
 	].join('\n');
 }
 
