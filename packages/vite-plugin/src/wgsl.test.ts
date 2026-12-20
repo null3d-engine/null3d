@@ -1335,7 +1335,7 @@ export { text };
 				...SHARED,
 				'src/wall.wgsl': SHARING.material,
 				// Its second literal reaches no shared module.
-				'src/roof.ts': `${script(SHARING.material.replace('roughness', 'metallic'))}export const plain = /* wgsl */ \`${own}\`;\n`,
+				'src/roof.ts': `${script(SHARING.material.replace('roughness', 'metalness'))}export const plain = /* wgsl */ \`${own}\`;\n`,
 				'src/plain.wgsl': own
 					.replace('input);', 'input) ;')
 					.replace('return', 'var t = 1.0;\n    return'),
@@ -1393,10 +1393,7 @@ export { text };
 
 				// The engine swaps no effect, so an edit of its WGSL or of a module reloads the page.
 				await server.transformRequest('/src/grade.wgsl');
-				const sent = await change(
-					'shaders/bump.wgsl',
-					SHARED['shaders/bump.wgsl'].replace('0.625', '0.875'),
-				);
+				const sent = await change('shaders/bump.wgsl', lifted.replace('0.625', '0.875'));
 				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
 			} finally {
 				await server.close();
@@ -1406,11 +1403,17 @@ export { text };
 	);
 
 	it(
-		'reloads the page once an edit mends a shared module that broke as the page loaded',
+		'reloads the page once an edit mends a WGSL file or a shared module that broke as it loaded',
 		async () => {
 			const broken = SHARED['shaders/noise.wgsl'].replace('fract', 'lost');
 			const { server, change } = await hotServer(
-				{ ...SHARED, 'shaders/noise.wgsl': broken, 'src/wall.wgsl': SHARING.material },
+				{
+					...SHARED,
+					'shaders/noise.wgsl': broken,
+					'src/wall.wgsl': SHARING.material,
+					'src/plain.wgsl': surface.replace('input)', 'input) 2.0'),
+					'src/page.ts': "import plain from './plain.wgsl';\nexport default plain;\n",
+				},
 				MODULES,
 			);
 			try {
@@ -1421,6 +1424,14 @@ export { text };
 				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
 				const wall = await server.transformRequest('/src/wall.wgsl');
 				expect(wall?.code).toContain('virtual:null3d/builds/material-wgsl');
+				// Vite updates no module whose first load failed, so the plugin reloads the page itself.
+				// Vite knows the file from the script that imports it, as the page loads that first.
+				await server.transformRequest('/src/page.ts');
+				await expect(server.transformRequest('/src/plain.wgsl')).rejects.toThrow(
+					'src/plain.wgsl:2',
+				);
+				const mended = await change('src/plain.wgsl', surface);
+				expect(mended.map(({ type }) => type)).toEqual(['full-reload']);
 			} finally {
 				await server.close();
 			}

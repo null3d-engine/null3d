@@ -477,12 +477,6 @@ fn joined_effects_make_a_valid_group_shader() {
     assert_eq!(joined.matches(" effectColor(vec2 ").count(), 1);
 }
 
-/// The hosts' chains take the input's members, in the order the structure declares them, because
-/// the WebGL2 build flattens the structure away (`flatten.rs`). The engine's joiner writes the
-/// same members in the same order (`GLSL_INPUT` in `packages/engine/src/gpu/effect-joiner.ts`),
-/// and a chain that takes other members, or takes them in another order, leaves the calls it
-/// writes for the pieces fitting no function at all: a driver refuses the whole shader then, and
-/// the engine draws the joined effects in a pass each instead.
 /// Two packages of one app may each build an effect with a module of its own, and both modules may
 /// give one name to functions that differ. Effects that share one module share its items.
 #[test]
@@ -520,6 +514,12 @@ fn effects_join_with_the_items_of_the_modules_that_each_was_built_with() {
     }
 }
 
+/// The hosts' chains take the input's members, in the order the structure declares them, because
+/// the WebGL2 build flattens the structure away (`flatten.rs`). The engine's joiner writes the
+/// same members in the same order (`GLSL_INPUT` in `packages/engine/src/gpu/effect-joiner.ts`),
+/// and a chain that takes other members, or takes them in another order, leaves the calls it
+/// writes for the pieces fitting no function at all: a driver refuses the whole shader then, and
+/// the engine draws the joined effects in a pass each instead.
 #[test]
 fn the_host_chains_take_the_input_members_in_the_structure_order() {
     // The qualifiers that may stand before a parameter's type, which is the last word after them.

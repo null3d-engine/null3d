@@ -305,8 +305,8 @@ The engine raises these errors for a custom material:
 
 On the dev server, the plugin sends a shader that you change to the running page, as [hot.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/hot.ts) does. The page does not reload, so the sketch keeps its state, its camera and its time:
 
-1. You save a `.wgsl` file, a shared module, or a script file in which only the WGSL of tagged literals changed.
-2. The plugin compiles the new WGSL, or each shader that reaches the shared module, and sends it to each page of the dev server, with its builds.
+1. You save a `.wgsl` file, a shared module, or a script file whose only change is the WGSL of its tagged literals.
+2. The plugin compiles the new WGSL, or each shader that reaches the shared module. It sends the result to each page of the dev server, with its builds.
 3. The engine builds the new shader's pipelines in the background. The old shader draws until they are ready, so no frame loses an object.
 
 On a desktop computer, an edit shows within about a second. Most of that time is the compile, which builds every variant of a custom material for both GPU paths.
@@ -315,6 +315,7 @@ These rules apply:
 
 - A change to other code in the script file runs the module again, so Vite reloads the page as it does for any module.
 - WGSL that does not compile shows in Vite's overlay and in the terminal. The page keeps drawing with the last shader that compiled. The overlay closes when your fix compiles.
+- When a `.wgsl` file or a shared module does not compile as the page loads, the page reloads once your fix compiles.
 - A change to the uniforms, the textures or the vertex attributes of a custom material reloads the page. So does a change between a surface function and a full shader, a vertex offset that you add or remove, and the scene inputs that the WGSL reads. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
 - A `.wgsl` file is one place, however many modules import it, so an edit of it reaches every material made from it without a reload.
 - An edit to [a shared module](#share-functions-between-shaders) counts as an edit of each shader that reaches it. The page reloads when one of those shaders needs a reload, such as an effect.

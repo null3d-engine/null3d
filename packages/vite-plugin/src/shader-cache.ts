@@ -3,11 +3,11 @@
 // compiles the same WGSL again from nothing. The plugin keeps each result in
 // `node_modules/.cache/null3d-shaders`, as the asset tool keeps its own results in
 // `node_modules/.cache/null3d-assets`. A cache entry is keyed by everything that decides the
-// output: the WGSL, the path it came from, the project's shared modules that it reaches, the variant
-// spec that the compiler is given, and the compiler's version. The version is the engine's version with the shader build's own stamp, so
-// an engine or compiler upgrade misses every entry. A changed source, spec or compiler therefore
-// misses, and the plugin never serves a wrong shader. Set `NULL3D_NO_CACHE=1`, or run Vite with
-// `--force`, to ignore the cache.
+// output: the WGSL, the path it came from, the project's shared modules that it reaches, the
+// variant spec that the compiler is given, and the compiler's version. The version is the engine's
+// version with the shader build's own stamp, so an engine or compiler upgrade misses every entry.
+// A changed source, module, spec or compiler therefore misses, and the plugin never serves a wrong
+// shader. Set `NULL3D_NO_CACHE=1`, or run Vite with `--force`, to ignore the cache.
 //
 // A game project's cache is not one of the repository's own build caches: it lives in the project,
 // not under `~/.cache/null3d`, and a project that installs this package cannot load repository

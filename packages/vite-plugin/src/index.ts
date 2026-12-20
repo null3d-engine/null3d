@@ -641,6 +641,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 * the other path, and a build narrows the set and the project's own shaders to this.
 	 */
 	const shipped = shippedTargets(options.shaders);
+	/** True when compiled WGSL needs WebGL2 builds: on the dev server, or a build that ships them. */
+	const needsGlsl = () => !building || shipped.glsl;
 	/** The early script's module, once a build of pages that imports the engine has added it. */
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
@@ -800,7 +802,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/**
 	 * Hands WGSL that compiled again to the dev server's pages: `sent` once they have it, `error`
 	 * when some did not compile, which the pages show while they keep their shaders, and `reload`
-	 * when a page cannot take some of it without one.
+	 * when a page cannot take some of it without one, and so reloads. Vite's own update stops at a
+	 * module whose first load failed, so the reload comes from here.
 	 */
 	const swap = (
 		environment: DevEnvironment,
@@ -814,7 +817,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				return 'error';
 			}
 			showWarnings(environment, result.warnings);
-			if (!hot.swaps(key, result.shader)) return 'reload';
+			if (!hot.swaps(key, result.shader)) {
+				environment.logger.info(`null3D page reload ${key}`, { timestamp: true });
+				environment.hot.send({ type: 'full-reload', path: '*' });
+				errorShown = false;
+				return 'reload';
+			}
 			updates.push({ key, shader: result.shader });
 		}
 		for (const { key, shader } of updates) hot.remember(key, shader);
@@ -868,7 +876,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		const code = ran !== undefined && !changedLiterals(ran, now, file) ? ran : now;
 		await noteShared(file, code);
 		const path = projectPath(root, file);
-		const glsl = !building || shipped.glsl;
+		const glsl = needsGlsl();
 		const results = WGSL_FILE.test(file)
 			? [{ key: hotKey(path), result: await compileWgslFile(path, file, code, shaders, glsl) }]
 			: await Promise.all(
@@ -886,8 +894,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let sharedUpdate = 0;
 	/**
 	 * Updates the pages after a change of a shared module: compiles each WGSL that reaches it,
-	 * directly or through another module. It gives the modules that Vite still updates, which reload
-	 * the page when it cannot take the new WGSL.
+	 * directly or through another module. It gives the other modules of the file, which Vite
+	 * updates.
 	 */
 	const updateShared = async (
 		modules: WgslModules,
@@ -926,7 +934,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		if (outcome === 'sent')
 			for (const user of current)
 				if (user && hot.scripts.has(user.file)) hot.scripts.set(user.file, user.code);
-		return outcome === 'reload' ? [...others, ...nodes] : others;
+		return others;
 	};
 	/**
 	 * Resolves the engine's import of one of its generated shader modules into the set on this
@@ -1221,7 +1229,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				const text = readFileSync(id, 'utf8');
 				const watch = (file: string) => this.addWatchFile(file);
 				await noteShared(id, text, watch);
-				const compiled = await compileWgslFile(path, id, text, shaders, !building || shipped.glsl);
+				const compiled = await compileWgslFile(path, id, text, shaders, needsGlsl());
 				if ('error' in compiled) {
 					hot.forget(path, id);
 					noteFailure(id, watch);
@@ -1240,7 +1248,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					}
 				}
 				const pack = new ShaderPack();
-				const builds = new ModuleBuilds(!building || shipped.glsl);
+				const builds = new ModuleBuilds(needsGlsl());
 				const value = builds.value(pack, compiled.shader, key);
 				return {
 					code: `export default ${value};\n${pack.unpacker()}${finishBuilds(id, builds)}`,
@@ -1261,13 +1269,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					const path = projectPath(root, file);
 					const watch = (module: string) => this.addWatchFile(module);
 					await noteShared(file, code, watch);
-					const tagged = await compileTaggedWgsl(
-						code,
-						file,
-						path,
-						shaders,
-						!building || shipped.glsl,
-					);
+					const tagged = await compileTaggedWgsl(code, file, path, shaders, needsGlsl());
 					if ('error' in tagged) {
 						hot.forget(path, file);
 						noteFailure(file, watch);
@@ -1275,7 +1277,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					}
 					for (const warning of tagged.warnings) this.warn(warning);
 					const pack = new ShaderPack();
-					const builds = new ModuleBuilds(!building || shipped.glsl);
+					const builds = new ModuleBuilds(needsGlsl());
 					for (const [literal, { start, end, shader }] of tagged.shaders.entries()) {
 						const key = keyOf(file, path, literal);
 						if (key !== undefined) hot.remember(key, shader);
@@ -1348,7 +1350,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			const before = WGSL_FILE.test(file) ? null : hot.scripts.get(file);
 			if (before === undefined) return;
 			const path = projectPath(root, file);
-			const glsl = !building || shipped.glsl;
+			const glsl = needsGlsl();
 			const { code, update } = await readChanged(options);
 			await noteShared(file, code);
 			if (before === null) {
@@ -1357,8 +1359,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				if (!fileUpdates.newest(file, update)) return [];
 				const outcome = swap(environment, [{ key: hotKey(path), result }]);
 				if (outcome === 'error') noteFailure(file);
-				// Without a hot update, Vite reloads the page as it does for any module.
-				return outcome === 'reload' ? undefined : otherModules(modules, file);
+				return otherModules(modules, file);
 			}
 			const changed = changedLiterals(before, code, file);
 			if (!changed) return;
@@ -1371,7 +1372,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			if (!fileUpdates.newest(file, update)) return [];
 			const outcome = swap(environment, results);
 			if (outcome === 'error') noteFailure(file);
-			if (outcome === 'reload') return;
 			// The script's code that pages run changes only once its updates go out, so an edit
 			// after an error sends every literal that changed since.
 			if (outcome === 'sent') hot.scripts.set(file, code);
