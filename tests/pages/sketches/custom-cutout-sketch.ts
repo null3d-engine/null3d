@@ -7,7 +7,8 @@
 //
 // ?motion draws the motion view, where the holes that the alpha cuts show the still scene behind:
 // the motion build tests the same alpha as the surface. ?solid draws the cards opaque, which the
-// motion spec compares with the masked cards to find the holes.
+// motion spec compares with the masked cards to find the holes. ?hard cuts the leaves at the alpha
+// cutoff alone, without alpha to coverage.
 import { defineSketch, type Geometry } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -82,6 +83,7 @@ export default defineSketch(({ scene, materials, geometry, debug }) => {
 		doubleSided: true,
 		alphaMode: SOLID ? 'opaque' : 'mask',
 		alphaCutoff: 0.5,
+		...(params.has('hard') && { alphaToCoverage: false }),
 	});
 	const copies = 6;
 	const leaves = scene.createInstances(fine, copies, {
