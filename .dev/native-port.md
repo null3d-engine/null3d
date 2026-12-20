@@ -1876,7 +1876,7 @@ Sound has no picture, so it has three checks of its own:
   levels. The same command holds the panner to Chrome's from 299 places, with one channel and with
   two. They go around the listener, straight above and below, a hair beside both, and through the top.
   Chrome plays a sound almost straight above or below in the middle, so a rounding error in its place
-  must not send it to one ear. On the Mac, the native panner must give Chrome's values bit for bit.
+  must not send it to one ear. On a Mac, the native panner must give Chrome's values bit for bit.
   The scripted scene and the mixed scene also run on the library that a phone gets.
   `tests/native/sound-android.ts` records every call of both on the computer, and a program on the
   device replays them. Both pass on an Android 16 emulator, with the same 0.02 dB. The panner's 299
