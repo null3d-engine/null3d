@@ -362,7 +362,7 @@ const DOCS = {
 		example:
 			"E1307: the render worker's GPU driver could not build the pipeline of custom material 135, so the objects that draw with it are missing. It failed twice, the second time alone: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN.",
 		details:
-			'The driver refused the pipeline among the other builds, and again when the engine built it alone. A driver does this when it runs short of memory as it compiles the shader, or when its compiler fails on the shader.\n\nOn WebGL2, a program that the driver refuses to link twice counts the same. The engine reports the first failure of each kind on each GPU device.',
+			'The driver refused the pipeline among the other builds, and again when the engine built it alone. A driver does this when it runs short of memory as it compiles the shader, or when its compiler fails on the shader.\n\nThe message may say that the GPU refused a shader of the engine. Where the engine chose WebGPU by itself, the next start of the sketch in that browser then draws with WebGL2.\n\nOn WebGL2, a program that the driver refuses to link twice counts the same. The engine reports the first failure of each kind on each GPU device.',
 		detailsSummary: 'how the engine builds the pipeline',
 	},
 	E1308: {
@@ -398,6 +398,7 @@ const DOCS = {
 		cases: [
 			"The message may quote a failed import of a table of shared shader paragraphs. An older build's module names a fixed table file, so a deploy that mixes builds can pair it with a table from another build. The browser reports that the module does not provide an export that it imports, such as AREA_LIGHTS_SHARED_126.",
 			'The message may name a bound texture that does not exist. The draw-list words and the binding table then come from two engine builds, and a dependency cache served an older build beside a newer one.',
+			"The message may say that the GPU refused a shader of the engine. Where the engine chose WebGPU by itself, the next start of the sketch in that browser draws with WebGL2. The message may also say that the browser refused the engine's pipeline. Then it takes two failed starts in a row. The console says when the path changes, and it holds the browser's whole text.",
 		],
 		fixCases: [
 			"If an older build's page shows this, rebuild it with this version of the plugin. That version names each table after its content, so the page cannot ask for an old table. A cache purge also removes the old files.",

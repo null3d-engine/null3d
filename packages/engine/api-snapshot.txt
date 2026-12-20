@@ -637,6 +637,7 @@ export interface EngineMode {
 	renderFallback: RenderFallback | null;
 	renderThread: 'main' | 'render-worker' | 'sketch-worker';
 	sketchThread: SketchThread;
+	webgpuRefusal: null | string;
 }
 
 export interface EngineOptions {

@@ -23,6 +23,24 @@ flowchart TD
 
 The engine picks the tier once, at startup, from feature tests. It tests the thread that will draw: where a worker draws, the engine picks the best tier that the worker can use. Where no worker can draw, the page draws in pipelined mode, even when the page asks for low latency ([Architecture](architecture.md#where-the-sketch-runs)). After two starts in a row that crashed the tab on WebGPU, the engine starts on WebGL2. A page that names a GPU path keeps it ([Quality presets](quality-presets.md#starts-that-crashed-the-tab)).
 
+A phone's GPU driver can refuse a shader that the browser accepted. The engine then stops drawing and reports [E1404](../errors/E1404.md) with the driver's reason. In some browsers it tries once more, reports [E1307](../errors/E1307.md) and draws on without the objects. A canvas that drew with WebGPU cannot change to WebGL2, so that start keeps its path. The engine keeps a note in the page's `localStorage`, and the next start of the sketch draws with WebGL2:
+
+- The engine writes the note only where it chose WebGPU by itself. A page that names a GPU path keeps that path.
+- Only a refused shader of the engine counts. A lost GPU, a full memory, a page that closes and a shader of your sketch leave no note.
+- Where the browser quotes the text of the driver's compiler, one failed start is enough. Safari quotes no such text, and it gives the same reason for causes that pass. There the engine waits for a second failed start in a row, and that note lasts one week.
+- The note ends with the next major version of the browser, and with the next build of the engine on your site. The engine then tries WebGPU again. A new GPU driver alone does not end the note.
+- A scene may draw everything with lit materials of your own, whose WGSL holds the engine's lighting. A driver that refuses them leaves no note, because the engine cannot tell whose code it refused. The console names the material. To draw with WebGL2 there, reload the page once with `gpu: 'webgl2'`.
+- `engine.mode.webgpuRefusal` gives the reason while the note applies, and `null` otherwise. The console warns at each such start.
+- The development server keeps no note, so a shader that you repair gets its next try on the same path.
+
+To try WebGPU again before that, remove the notes in the browser's console and reload the page:
+
+```js
+for (const key of Object.keys(localStorage)) if (key.startsWith('null3d.path:')) localStorage.removeItem(key);
+```
+
+To draw without waiting for the next visit, reload the page from `engine.onFailure`, or when `createEngine` fails with E1404. Do so only where the message says that the GPU refused the engine's shader. Reload once only, because WebGL2 may fail too. Show a message in place of the canvas until then: the canvas stays black.
+
 The tests are in [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [caps.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/caps.rs). [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts) picks the tier.
 
 Other pages call the tier the GPU path. `engine.capabilities.tier` says which one the engine started on ([tier.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/tier.ts)).

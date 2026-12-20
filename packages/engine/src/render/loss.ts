@@ -6,6 +6,7 @@
 
 import { LOST_EVENTS, RESTORED_EVENTS } from '../gpu/webgl2/context';
 import { DEV } from '../shared/dev';
+import { PIPELINE_REFUSED, SHADER_REFUSED } from '../shared/tier';
 
 /** How long a lost WebGL2 context may take to come back before the engine gives up on it. */
 const RESTORE_TIMEOUT_MS = 5000;
@@ -30,10 +31,14 @@ export class GpuLostError extends Error {
 const LOSS_TEXT =
 	/Unable to (create|begin|make|finish|write|map)|Range consisting of offset and length are out of bounds|GPU\s*device(\s+was)?\s+lost|out of memory/i;
 
-/** True when `error` reads like a call on a device that is no longer valid. */
+/**
+ * True when `error` reads like a call on a device that is no longer valid. A refused shader or
+ * pipeline counts too: the page can give up WebGPU for it, so the engine first makes sure that no
+ * loss explains it.
+ */
 export function deviceLossText(error: unknown): boolean {
 	const text = error instanceof Error ? error.message : String(error);
-	return LOSS_TEXT.test(text);
+	return LOSS_TEXT.test(text) || text.includes(SHADER_REFUSED) || text.includes(PIPELINE_REFUSED);
 }
 
 /**
@@ -156,15 +161,20 @@ function logGpuError(kind: GpuErrorKind, message: string): void {
 export class GpuReports {
 	/** The failures of a kind that was reported already. */
 	repeated = 0;
-	private readonly reported = { memory: false, rejected: false, pipeline: false };
+	private readonly reported = new Set<string>();
 	private warned = false;
 
 	constructor(private readonly report: GpuErrorReport = logGpuError) {}
 
-	/** Hears a failure of `kind`, with the GPU path's own text. */
+	/**
+	 * Hears a failure of `kind`, with the GPU path's own text. A refused shader of the engine is a
+	 * kind of its own, because the page changes its GPU path for it: no other pipeline's failure
+	 * hides it.
+	 */
 	hear(kind: GpuErrorKind, message: string): void {
-		if (!this.reported[kind]) {
-			this.reported[kind] = true;
+		const reported = message.includes(SHADER_REFUSED) ? SHADER_REFUSED : kind;
+		if (!this.reported.has(reported)) {
+			this.reported.add(reported);
 			this.report(kind, message);
 			return;
 		}

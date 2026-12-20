@@ -60,7 +60,7 @@ import type { DrawingPreload, EarlyStart, Renderer, Tier } from '../render/rende
 import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { type Build, type CoreGlue, loadGlue, startCore } from '../shared/core';
+import { type Build, type CoreGlue, coreUrls, loadGlue, startCore } from '../shared/core';
 import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
 import { encodeFrame } from '../shared/frame-image';
@@ -175,6 +175,7 @@ import {
 	takeParkedWorker,
 	takeWhenFree,
 } from './ownership';
+import { PathStore, pathConditions } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
@@ -845,6 +846,13 @@ export interface EngineMode {
 	 * after two at `low`.
 	 */
 	crashedStarts: number;
+	/**
+	 * Why this start draws with WebGL2 in place of WebGPU, or null. In an earlier start the GPU
+	 * refused a shader of the engine on the WebGPU path that the engine chose, and this is that
+	 * failure's message. The engine keeps it in `localStorage` until the browser's major version or
+	 * the engine's build changes.
+	 */
+	webgpuRefusal: string | null;
 	/**
 	 * The shared memory's maximum in MiB, or null for the single-threaded build, whose memory is not
 	 * shared.
@@ -2920,9 +2928,21 @@ async function startEngine(
 	let starting = true;
 	const cancelStart = () => start.abort(signal?.reason);
 	signal?.addEventListener('abort', cancelStart, { once: true });
+	/**
+	 * The note of a refused GPU path, while the engine draws on a WebGPU path that it chose by
+	 * itself and could draw with WebGL2 instead.
+	 */
+	let chosenPath: PathStore | undefined;
 	const onFailure = (error: EngineError, endsStart = true, endsHold = true) => {
 		if (reported.has(error.message)) return;
 		reported.add(error.message);
+		// What fails while the engine stops, or after the caller gave the start up, says nothing of the
+		// GPU path.
+		if (!stopping && !start.signal.aborted && chosenPath?.fail(error)) {
+			console.warn(
+				'null3D: the next start of this sketch in this browser draws with WebGL2, because the GPU refused a shader of the engine on WebGPU.',
+			);
+		}
 		if (starting && endsStart) {
 			start.abort(error);
 			return;
@@ -3573,8 +3593,22 @@ async function startEngine(
 		);
 		const probeMs = performance.now() - startedAt;
 		const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
+		// A path that the engine chooses by itself gives way to WebGL2 after a start where the GPU
+		// refused a shader of the engine. A held frame, a replay and a development build keep to the
+		// engine's first choice: a shader that its author is repairing must get its next try on the
+		// same path.
+		const pathStore =
+			requested === 'auto' && hold === undefined && replay === undefined && !DEV
+				? new PathStore(sketchUrl, pathConditions(report, coreUrls(build).wasm.href))
+				: undefined;
+		const refusal = pathStore?.read();
 		// After starts that crashed on WebGPU, WebGL2 comes first, unless the page names a GPU path.
-		const safeGpu = requested === 'auto' ? crashTier(history.crashed, history.lastTier) : undefined;
+		const safeGpu =
+			refusal !== undefined
+				? 'webgl2'
+				: requested === 'auto'
+					? crashTier(history.crashed, history.lastTier)
+					: undefined;
 		const pickTier = (inWorker: boolean) =>
 			(safeGpu && chooseTier(report, safeGpu, inWorker)) || chooseTier(report, requested, inWorker);
 
@@ -3604,6 +3638,12 @@ async function startEngine(
 		if (!choice) throw noTierError(report, requested, renderThread !== 'main');
 		tier = choice.tier;
 		announceGpuPath(tier);
+		if (tier !== 'webgl2') {
+			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
+		} else if (refusal !== undefined)
+			console.warn(
+				`null3D: this start draws with WebGL2, because the GPU refused a shader on WebGPU in an earlier one. The engine tries WebGPU again after an update of the browser or of the engine. ${refusal}`,
+			);
 		const { forceCompat } = choice;
 		// Where the page draws, it moves the label elements right after each frame it draws.
 		const labels = new PageLabels(views, renderThread === 'main');
@@ -3700,6 +3740,7 @@ async function startEngine(
 			preset,
 			presetCheck: storedCheck ?? null,
 			crashedStarts: history.crashed,
+			webgpuRefusal: tier === 'webgl2' ? (refusal ?? null) : null,
 			memoryMaximumMiB: threaded ? maximumMiB : null,
 			renderFallback,
 			keepTextureCopies,
@@ -4232,6 +4273,7 @@ async function startEngine(
 				const pipelines = header.firstFramePipelines ?? 0;
 				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
+				chosenPath?.drew();
 				// A held frame is the scene that hold mode shows, so the scene is built and settled with it.
 				if (hold !== undefined) {
 					events.built?.();

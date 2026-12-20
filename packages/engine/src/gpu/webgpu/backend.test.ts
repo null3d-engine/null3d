@@ -5,6 +5,7 @@ import type { DeviceShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
+import { PIPELINE_REFUSED, SHADER_REFUSED } from '../../shared/tier';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
@@ -974,20 +975,22 @@ describe('WebGPUBackend', () => {
 });
 
 /** The error of a build that the GPU's driver refused, as Chrome's `GPUPipelineError` gives it. */
-const refusal = (reason: 'internal' | 'validation') =>
-	Object.assign(new Error('CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN\n    at Check'), {
-		reason,
-	});
+const refusal = (
+	reason: 'internal' | 'validation',
+	text = 'CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN\n    at Check',
+) => Object.assign(new Error(text), { reason });
 
 /**
  * A backend whose device refuses the first `refused` render pipelines that it builds after the
- * start, with `reason`, and the list of a frame that creates pipeline 1 of `template` and draws
+ * start, with `reason` and `text`, and the list of a frame that creates pipeline 1 of `template` and draws
  * with it once.
  */
 async function refusingBackend(
 	refused: number,
 	reason: 'internal' | 'validation',
 	template: number,
+	text?: string,
+	early = false,
 ) {
 	const { device } = fakeDevice();
 	const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
@@ -998,16 +1001,17 @@ async function refusingBackend(
 	device.createRenderPipelineAsync = (() => {
 		built.count++;
 		return refusals-- > 0
-			? Promise.reject(refusal(reason))
+			? Promise.reject(refusal(reason, text))
 			: Promise.resolve({ getBindGroupLayout: () => ({}) });
 	}) as unknown as GPUDevice['createRenderPipelineAsync'];
 	const reports: [string, string][] = [];
 	backend.refused = (pipeline, why) => reports.push([pipeline, why]);
+	const operands = [
+		...[template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+	];
+	if (early) backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...operands));
 	const words = drawList(
-		[
-			G.OP_CREATE_RENDER_PIPELINE,
-			...[1, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
-		],
+		[G.OP_CREATE_RENDER_PIPELINE, 1, ...operands],
 		[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
 		[G.OP_SET_PIPELINE, 1],
 		[G.OP_DRAW, 3, 1, 0, 0],
@@ -1061,6 +1065,46 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		]);
 	});
 
+	it("names a shader of the engine that the driver's compiler refused twice", async () => {
+		const { backend, built, reports } = await refusingBackend(
+			2,
+			'internal',
+			G.TEMPLATE_INSTANCED_LIT,
+			'#version 310 es\nProgram compilation failed:\n0:11: S0032: no default precision\n - While initializing',
+		);
+		await settle();
+		expect(backend.building).toBe(true);
+		// The report waits a moment for the loss of the GPU that would explain it.
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(built.count).toBe(2);
+		expect(reports).toEqual([
+			[
+				'engine template mesh lit',
+				`${SHADER_REFUSED}: Program compilation failed: 0:11: S0032: no default precision - While initializing`,
+			],
+		]);
+	});
+
+	it('builds a pipeline again whose build from the pipeline list failed', async () => {
+		for (const reason of ['validation', 'internal'] as const) {
+			const { backend, built, reports, words, from } = await refusingBackend(
+				1,
+				reason,
+				G.TEMPLATE_INSTANCED_LIT,
+				undefined,
+				true,
+			);
+			expect(built.count).toBe(1);
+			await settle();
+			expect(built.count).toBe(2);
+			expect(backend.building).toBe(false);
+			replayFrom(backend, words, from);
+			expect(backend.counts.drawCalls).toBe(1);
+			expect(backend.counts.pipelines).toBe(1);
+			expect(reports).toEqual([]);
+		}
+	});
+
 	it('forgets the retry of a pipeline that the list destroys before it builds again', async () => {
 		const { backend, built, reports } = await refusingBackend(
 			1,
@@ -1075,18 +1119,99 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 	});
 
 	it("stops the replays at a refusal by the browser's validation, or of a pass of the frame's own", async () => {
-		for (const [reason, template] of [
-			['validation', G.TEMPLATE_INSTANCED_LIT],
-			['internal', G.TEMPLATE_FINAL],
+		for (const [reason, template, message] of [
+			[
+				'validation',
+				G.TEMPLATE_INSTANCED_LIT,
+				`a pipeline failed to build, engine template mesh lit: ${PIPELINE_REFUSED}`,
+			],
+			['internal', G.TEMPLATE_FINAL, 'a pipeline failed to build, engine template final'],
 		] as const) {
 			const { backend, built, reports, words, from } = await refusingBackend(1, reason, template);
 			await settle();
 			expect(backend.building).toBe(false);
 			expect(built.count).toBe(1);
 			expect(() => replayFrom(backend, words, from)).toThrow(
-				'a pipeline failed to build: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN',
+				`${message}: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN`,
 			);
 			expect(reports).toEqual([]);
+		}
+	});
+
+	/** The command that creates the render pipeline `id` of `template`. */
+	const create = (id: number, template: number): [number, ...number[]] => [
+		G.OP_CREATE_RENDER_PIPELINE,
+		...[id, template, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+	];
+
+	it('names a refused shader of the engine, whichever pipeline failed first', async () => {
+		for (const first of ['compiler', 'other']) {
+			const { device } = fakeDevice();
+			const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+			backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+			await settle();
+			const errors = [
+				refusal('validation', 'Program compilation failed:\n0:11: S0032: no default precision'),
+				refusal('internal'),
+			];
+			if (first === 'other') errors.reverse();
+			device.createRenderPipelineAsync = (() =>
+				Promise.reject(errors.shift())) as unknown as GPUDevice['createRenderPipelineAsync'];
+			const words = drawList(create(1, G.TEMPLATE_FINAL), create(2, G.TEMPLATE_FINAL));
+			const from = backend.prepare(words, 0, words.length);
+			await settle();
+			expect(() => replayFrom(backend, words, from)).toThrow(
+				`${SHADER_REFUSED}: Program compilation failed: 0:11: S0032: no default precision`,
+			);
+		}
+	});
+
+	it('keeps the build of a destroyed pipeline away from a new one with its id', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const builds: PromiseWithResolvers<GPURenderPipeline>[] = [];
+		device.createRenderPipelineAsync = (() => {
+			const build = Promise.withResolvers<GPURenderPipeline>();
+			builds.push(build);
+			return build.promise;
+		}) as unknown as GPUDevice['createRenderPipelineAsync'];
+		for (const ends of ['builds', 'fails']) {
+			builds.length = 0;
+			for (const commands of [
+				[create(1, G.TEMPLATE_INSTANCED_LIT)],
+				[[G.OP_DESTROY_PIPELINE, 1]],
+				[create(1, G.TEMPLATE_INSTANCED_LIT)],
+			] satisfies [number, ...number[]][][]) {
+				const words = drawList(...commands);
+				replayFrom(backend, words, backend.prepare(words, 0, words.length));
+			}
+			expect(builds).toHaveLength(2);
+			const [old, current] = builds;
+			const pipeline = { getBindGroupLayout: () => ({}) } as unknown as GPURenderPipeline;
+			if (ends === 'builds') old?.resolve(pipeline);
+			else old?.reject(refusal('validation'));
+			await settle();
+			const draw = drawList(
+				[
+					G.OP_BEGIN_RENDER_PASS,
+					...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
+				],
+				[G.OP_SET_PIPELINE, 1],
+				[G.OP_DRAW, 3, 1, 0, 0],
+				[G.OP_END_RENDER_PASS],
+			);
+			expect(backend.building).toBe(true);
+			backend.resetCounts();
+			replay(backend, draw);
+			expect(backend.counts.skippedDraws).toBe(1);
+			current?.resolve(pipeline);
+			await settle();
+			expect(backend.building).toBe(false);
+			replay(backend, draw);
+			expect(backend.counts.drawCalls).toBe(1);
+			replay(backend, drawList([G.OP_DESTROY_PIPELINE, 1]));
 		}
 	});
 });

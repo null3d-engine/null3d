@@ -6,16 +6,18 @@ import { messageOf } from '../../errors/message';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
-import { DeviceLossState, GpuLostError } from '../../render/loss';
+import { DeviceLossState, deviceLossText, GpuLostError } from '../../render/loss';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
+import { PIPELINE_REFUSED, SHADER_REFUSED } from '../../shared/tier';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
 	keyOf,
 	type ListedPipelines,
+	operandsAfterId,
 	PipelineListing,
 } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
@@ -168,6 +170,8 @@ interface RefusedBuild {
 	readonly template: number;
 	readonly permutation: number;
 	readonly descriptor: GPURenderPipelineDescriptor;
+	/** Whether the draw list still waits for this build. */
+	readonly waits: () => boolean;
 }
 
 /**
@@ -177,6 +181,41 @@ interface RefusedBuild {
  */
 export function refusedByDriver(error: unknown): boolean {
 	return (error as { reason?: unknown } | null)?.reason === 'internal';
+}
+
+/** The most characters of a browser's text about a failed pipeline that the engine's error quotes. */
+const QUOTED_LENGTH = 300;
+
+/**
+ * The words with which Chrome's OpenGL path introduces the compiler's or the linker's own text, with
+ * some text after them. Where that text is empty, Chrome's own lines follow, which say what it was
+ * doing and where. Chrome gives this refusal the reason `internal`, as it does a full memory, and
+ * older versions give it `validation`.
+ */
+const COMPILER_REFUSAL = /Program (?:compilation|link) failed:\s*(?!- While|at \S+ \()\S/;
+
+/** The words of a compiler or a driver that ran out of memory. */
+const MEMORY_TEXT =
+	/out[ _]of[ _](?:\w+[ _])?memory|(?:not enough|insufficient) memory|memory (?:is )?exhausted|alloc\w* fail|fail\w* to alloc/i;
+
+/**
+ * Why a pipeline of `template` did not build, for the engine's error. A browser may put the whole
+ * translated shader before the compiler's text, so this quotes from that text on, in one line. For
+ * a shader of the engine it starts with `SHADER_REFUSED` where the compiler's text stands in the
+ * error, and with `PIPELINE_REFUSED` where the browser's validation refused the pipeline without
+ * that text. A full memory, a lost GPU and a driver's failure without a reason can pass, so they
+ * get neither.
+ */
+export function failureReason(error: unknown, template: number): string {
+	const text = messageOf(error).trim();
+	const compiler = COMPILER_REFUSAL.exec(text);
+	const canPass =
+		template >= SHADING_CUSTOM_FIRST || MEMORY_TEXT.test(text) || deviceLossText(error);
+	const invalid = (error as { reason?: unknown } | null)?.reason === 'validation';
+	const refusal = canPass ? '' : compiler ? SHADER_REFUSED : invalid ? PIPELINE_REFUSED : '';
+	const said = compiler ? text.slice(compiler.index).replace(/\s+/g, ' ') : text;
+	const quoted = said.slice(0, QUOTED_LENGTH);
+	return refusal ? `${refusal}: ${quoted}` : quoted;
 }
 
 export class WebGPUBackend {
@@ -228,6 +267,8 @@ export class WebGPUBackend {
 	 * compiles many shaders at once.
 	 */
 	private readonly retries: RefusedBuild[] = [];
+	/** How often the draw list destroyed the render pipeline of each id. */
+	private readonly renderEnds: number[] = [];
 	/**
 	 * Hears each render pipeline that the GPU's driver refused twice, by its name and the driver's
 	 * reason. Its draws draw nothing from then on, and the frames go on without them.
@@ -1285,9 +1326,17 @@ export class WebGPUBackend {
 
 	/**
 	 * Gives the pipeline `id` of `table` the build that started for it ahead of its command: at once
-	 * when it is built, else when it is.
+	 * when it is built, else when it is. Where that build fails, the command at `a` of `words` builds
+	 * the pipeline itself, and meets the error.
 	 */
-	private adopt<T>(table: (T | null | undefined)[], id: number, early: EarlyBuild<unknown>): void {
+	private adopt<T>(
+		table: (T | null | undefined)[],
+		id: number,
+		early: EarlyBuild<unknown>,
+		op: number,
+		words: Uint32Array,
+		a: number,
+	): void {
 		const pipeline = early.pipeline as T | undefined;
 		if (pipeline) {
 			table[id] = pipeline;
@@ -1295,9 +1344,23 @@ export class WebGPUBackend {
 		}
 		table[id] = null;
 		this.builds++;
+		const operands = words.slice(a, a + 1 + operandsAfterId(op));
+		const waits = this.waits(table, id);
 		(early.done as Promise<T>).then(
-			(built) => this.built(table, id, built),
-			(error: unknown) => this.failed(error),
+			(built) => this.built(table, id, built, waits),
+			() => {
+				if (!waits()) {
+					this.builds--;
+					return;
+				}
+				this.counts.pipelines--;
+				try {
+					this.createPipeline(op, operands, 0, true);
+					this.builds--;
+				} catch (error) {
+					this.failed(error, operands[1] as number, operands[2] as number);
+				}
+			},
 		);
 	}
 
@@ -1390,7 +1453,7 @@ export class WebGPUBackend {
 			const early = background ? this.early?.take(op, words, a) : undefined;
 			if (early) {
 				this.pipelines.release(descriptor);
-				this.adopt(this.computePipelines, id, early);
+				this.adopt(this.computePipelines, id, early, op, words, a);
 				return;
 			}
 			if (!background) {
@@ -1410,16 +1473,17 @@ export class WebGPUBackend {
 			this.computePipelines[id] = null;
 			this.builds++;
 			this.running++;
+			const waits = this.waits(this.computePipelines, id);
 			device.createComputePipelineAsync(descriptor).then(
 				(pipeline) => {
 					this.pipelines.release(descriptor);
 					this.running--;
-					this.built(this.computePipelines, id, pipeline);
+					this.built(this.computePipelines, id, pipeline, waits);
 				},
 				(error: unknown) => {
 					this.pipelines.release(descriptor);
 					this.running--;
-					this.failed(error);
+					this.failed(error, template, permutation);
 				},
 			);
 			return;
@@ -1445,7 +1509,7 @@ export class WebGPUBackend {
 			this.customOperands.set(id, words.slice(a, a + RENDER_PIPELINE_OPERANDS));
 		const early = background && !joined ? this.early?.take(op, words, a) : undefined;
 		if (early) {
-			this.adopt(this.renderPipelines, id, early);
+			this.adopt(this.renderPipelines, id, early, op, words, a);
 			return;
 		}
 		if (!background && !joined) {
@@ -1469,17 +1533,19 @@ export class WebGPUBackend {
 		this.builds++;
 		this.running++;
 		const start = performance.now();
+		const waits = this.waits(this.renderPipelines, id);
 		device.createRenderPipelineAsync(descriptor).then(
 			(pipeline) => {
 				this.pipelines.release(descriptor);
 				this.running--;
 				if (joined) this.joins.built(template, performance.now() - start);
-				this.built(this.renderPipelines, id, pipeline);
+				this.built(this.renderPipelines, id, pipeline, waits);
 			},
 			(error: unknown) => {
 				this.pipelines.release(descriptor);
 				this.running--;
-				if (!joined) return this.refusedOnce({ id, template, permutation, descriptor }, error);
+				if (!joined)
+					return this.refusedOnce({ id, template, permutation, descriptor, waits }, error);
 				this.builds--;
 				this.joins.failed(template, error);
 			},
@@ -1556,9 +1622,10 @@ export class WebGPUBackend {
 	 * reports.
 	 */
 	private refusedOnce(build: RefusedBuild, error: unknown): void {
-		if (refusedByDriver(error) && this.pipelines.drawsObjects(build.template))
+		if (!build.waits()) this.builds--;
+		else if (refusedByDriver(error) && this.pipelines.drawsObjects(build.template))
 			this.retries.push(build);
-		else this.failed(error);
+		else this.failed(error, build.template, build.permutation);
 	}
 
 	/**
@@ -1572,18 +1639,18 @@ export class WebGPUBackend {
 			(pipeline) => {
 				this.pipelines.release(build.descriptor);
 				this.running--;
-				this.built(this.renderPipelines, build.id, pipeline);
+				this.built(this.renderPipelines, build.id, pipeline, build.waits);
 			},
 			(error: unknown) => {
 				this.pipelines.release(build.descriptor);
 				this.running--;
 				this.builds--;
-				// A pipeline destroyed meanwhile is no loss.
-				if (this.renderPipelines[build.id] === null)
-					this.refused?.(
-						this.pipelines.describe(build.template, build.permutation),
-						messageOf(error),
-					);
+				if (!build.waits()) return;
+				const { name, reason } = this.explain(error, build.template, build.permutation);
+				// The recovery of a lost GPU builds the pipeline again.
+				void this.lossState.confirm(new Error(reason)).then((lost) => {
+					if (lost === undefined) this.refused?.(name, reason);
+				});
 			},
 		);
 	}
@@ -1603,9 +1670,25 @@ export class WebGPUBackend {
 		);
 	}
 
-	private built<T>(table: (T | null | undefined)[], id: number, pipeline: T): void {
-		// A pipeline destroyed while it built stays gone.
-		if (table[id] === null) table[id] = pipeline;
+	/**
+	 * Tells, at each later call, whether the draw list still waits for the build of the pipeline `id`
+	 * of `table` that starts now. The core gives the id of a destroyed pipeline to a new one, so an
+	 * empty place in the table may wait for another build.
+	 */
+	private waits<T>(table: (T | null | undefined)[], id: number): () => boolean {
+		if ((table as unknown) !== this.renderPipelines) return () => true;
+		const ends = this.renderEnds[id];
+		return () => this.renderEnds[id] === ends;
+	}
+
+	/** Puts a built pipeline in its place, unless the list destroyed it while it built. */
+	private built<T>(
+		table: (T | null | undefined)[],
+		id: number,
+		pipeline: T,
+		waits: () => boolean,
+	): void {
+		if (waits()) table[id] = pipeline;
 		this.builds--;
 	}
 
@@ -1626,15 +1709,34 @@ export class WebGPUBackend {
 			this.builds--;
 		}
 		this.renderPipelines[id] = undefined;
+		this.renderEnds[id] = (this.renderEnds[id] ?? 0) + 1;
 		if (DEV) {
 			this.customOperands.delete(id);
 			this.swaps.delete(id);
 		}
 	}
 
-	private failed(error: unknown): void {
+	/**
+	 * The name of a pipeline that did not build, and why, for the engine's error. The console gets the
+	 * browser's whole text, which the error shortens.
+	 */
+	private explain(error: unknown, template: number, permutation: number) {
+		const name = this.pipelines.describe(template, permutation);
+		console.warn(`null3D: the pipeline of ${name} did not build: ${messageOf(error)}`);
+		return { name, reason: failureReason(error, template) };
+	}
+
+	/**
+	 * Keeps why a pipeline that the frames need did not build, for the next replay: the first failure,
+	 * or the first refused shader of the engine, for which the page changes its GPU path.
+	 */
+	private failed(error: unknown, template: number, permutation: number): void {
 		this.builds--;
-		this.buildFailure ??= error instanceof Error ? error.message : String(error);
+		const refused = (text: string) => text.includes(SHADER_REFUSED);
+		const first = this.buildFailure;
+		if (first !== undefined && (refused(first) || !refused(failureReason(error, template)))) return;
+		const { name, reason } = this.explain(error, template, permutation);
+		this.buildFailure = `a pipeline failed to build, ${name}: ${reason}`;
 	}
 
 	/**
@@ -1721,8 +1823,7 @@ export class WebGPUBackend {
 		const device = this.device;
 		let pass: GPURenderPassEncoder | undefined;
 		let computePass: GPUComputePassEncoder | undefined;
-		if (this.buildFailure !== undefined)
-			throw new Error(`a pipeline failed to build: ${this.buildFailure}`);
+		if (this.buildFailure !== undefined) throw new Error(this.buildFailure);
 
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
