@@ -310,6 +310,18 @@ export function refuseSketchErrors(run, { updateErrors, sketchError = null }) {
 	);
 }
 
+/**
+ * Refuses a Chrome window when the engine reported a failure, or lost the GPU since its start. The
+ * engine draws on after most failures without the objects that failed, so the frame holds less work
+ * than the app's. The app's side has the same rule, which reads the app's log.
+ */
+export function refuseEngineFailure(run, { gpuLosses, engineFailure = null }) {
+	if (gpuLosses === 0 && engineFailure === null) return;
+	throw new Error(
+		`run ${run}: the engine reported a failure, or lost the GPU (${String(gpuLosses)} times)${engineFailure ? `: ${engineFailure}` : ''}`,
+	);
+}
+
 /** Writes a record beside its old copy and then swaps them, so a stop part-way leaves a whole file. */
 export function writeRecord(path, record) {
 	mkdirSync(dirname(path), { recursive: true });
@@ -421,6 +433,9 @@ export function makePhonePage({ client, execute, log }) {
 						globalThis.__steadyWatch = watch;
 						engine.onSketchError((error) => {
 							watch.sketchError ??= String(error?.stack ?? error).slice(0, 1000);
+						});
+						engine.onFailure((error) => {
+							watch.failure ??= String(error?.stack ?? error).slice(0, 1000);
 						});
 						engine.settled.then(
 							() => { watch.status = 'settled'; },
@@ -557,6 +572,8 @@ export function makePhonePage({ client, execute, log }) {
 								slowFrames: metrics.slow ? metrics.slow.length : null,
 								updateErrors: metrics.updateErrors,
 								sketchError: globalThis.__steadyWatch?.sketchError ?? null,
+								gpuLosses: metrics.gpuLosses,
+								engineFailure: globalThis.__steadyWatch?.failure ?? null,
 								perSecond: metrics.perSecond,
 								camera: {
 									before: cameraBefore,
@@ -630,6 +647,7 @@ export function makePhonePage({ client, execute, log }) {
 			if (state.status === 'done') {
 				const visibility = { hiddenSeen, pollCount: polls.length, polls };
 				refuseSketchErrors(run, state.result);
+				refuseEngineFailure(run, state.result);
 				const problems = webResultProblems(state.result);
 				if (problems.length > 0) {
 					const error = new Error(`run ${run} is not comparable: ${problems.join('; ')}`);
