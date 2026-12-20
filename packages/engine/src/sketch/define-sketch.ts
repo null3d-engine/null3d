@@ -150,12 +150,17 @@ export interface SketchEngine {
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	/**
-	 * Holds the page's `engine.settled` until `work` ends, whether it fulfils or rejects. Name the
+	 * Holds the page's `engine.sceneBuilt` and `engine.settled` until `work` ends. When `work`
+	 * rejects, both reject with E1448, whose message carries the work's own, and `onSketchError`
+	 * receives the failure once. The engine keeps drawing. Work that the scene can do without
+	 * catches its own rejection, and then nothing is reported. Hold mode stops at a failure. Name the
 	 * work that the engine cannot see on its own, such as plants that the sketch grows over many
 	 * frames, a later group that it loads after the first frame, or a `scene.warmUp()` of objects
 	 * that show later. Call it in the setup, or before the work's own first wait, so the scene
 	 * never settles in the gap before it. Work named after the scene has settled does not reopen
-	 * it. A swap ends the holds of the scene that it replaces, so the new scene names its own work.
+	 * it, and its failure reaches `onSketchError` alone. A swap ends the holds of the scene that it
+	 * replaces, so the new scene names its own work. Work that rejects because the engine stopped or
+	 * the scene was replaced reports nothing.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
 }

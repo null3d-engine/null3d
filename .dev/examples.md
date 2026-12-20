@@ -162,7 +162,8 @@ ended. So the viewer never sees the scene fill in. The card's bar counts that wo
 frame, and the stage takes `data-scene-ready` as the card closes, for the tools that wait for a
 finished scene ([D-449](decisions/D-449-loading-card-waits-for-settled-scene.md)). A scene that has not
 settled 30 s after its first frame shows as it is, with a warning in the console and no
-`data-scene-ready`. A texture that stalls for engine memory shows the drawn scene at once, and a
+`data-scene-ready`. A texture that stalls for engine memory, or named work that fails, shows
+the drawn scene at once, with no `data-scene-ready`. A
 failure after the first frame brings the card back with its error.
 
 Measure a start with a cold browser profile at `localhost` on this machine. Record the load average

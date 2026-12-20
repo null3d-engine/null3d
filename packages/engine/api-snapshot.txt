@@ -4411,6 +4411,7 @@ declare const ERROR_FIXES: {
 	E1437: string;
 	E1438: string;
 	E1439: string;
+	E1448: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;

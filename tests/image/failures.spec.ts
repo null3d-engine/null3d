@@ -302,3 +302,57 @@ for (const query of ['threads=off', 'sketch-thread=main'])
 		expect(result.destroyed).toBe(1);
 		expect(result.frames).toBeGreaterThan(0);
 	});
+
+/** What the page heard of work that its sketch named with `ctx.engine.settleAfter`. */
+interface NamedWorkResult {
+	built: { code: string; message: string };
+	settled: { code: string; message: string };
+	/** The messages that the `onSketchError` option and `engine.onSketchError` received. */
+	option: string[];
+	handler: string[];
+	/** The rejections that the page or the sketch's thread left unhandled. */
+	unhandled: string[];
+	frames: number;
+	/** The readiness marks of a whole scene that the canvas holds. */
+	marks: string[];
+	error?: string;
+}
+
+for (const mode of ENGINE_MODES) {
+	test(`named work that fails rejects sceneBuilt and settled, ${mode.name}`, async ({ page }) => {
+		const errors = consoleErrors(page, 'missing.png');
+		await page.context().route('**/missing.png', (route) => route.fulfill({ status: 404 }));
+		await page.goto(`failures.html?case=named-work&${mode.query}`);
+		const result = await pageResult<NamedWorkResult>(page, 45_000);
+		expect(result.error).toBeUndefined();
+		// The page hears the work's own failure once, in each handler.
+		expect(result.option).toEqual([expect.stringContaining('missing.png')]);
+		expect(result.handler).toEqual(result.option);
+		expect(errors).toHaveLength(1);
+		for (const signal of [result.built, result.settled]) {
+			expect(signal.code).toBe('E1448');
+			expect(signal.message).toContain('missing.png');
+		}
+		// The engine draws on, and no tool reads the scene as whole.
+		expect(result.frames).toBeGreaterThan(0);
+		expect(result.marks).toEqual([]);
+		expect(result.unhandled).toEqual([]);
+	});
+
+	test(`destroy() with named work in flight reports nothing of it, ${mode.name}`, async ({
+		page,
+	}) => {
+		const errors = consoleErrors(page, '');
+		// The load's answer never comes, so it still runs when the page destroys the engine.
+		await page.context().route('**/held.png', () => {});
+		await page.goto(`failures.html?case=named-work&work=stopped&${mode.query}`);
+		const result = await pageResult<NamedWorkResult>(page, 45_000);
+		expect(result.error).toBeUndefined();
+		expect(result.built.code).toBe('E1420');
+		expect(result.settled.code).toBe('E1420');
+		expect(result.option).toEqual([]);
+		expect(result.handler).toEqual([]);
+		expect(result.unhandled).toEqual([]);
+		expect(errors).toEqual([]);
+	});
+}

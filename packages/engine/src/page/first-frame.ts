@@ -102,10 +102,11 @@ export class SceneBuilt extends StartSignal {
 	}
 
 	/**
-	 * A texture stayed waiting to upload while the engine memory was full, so the scene may never be
-	 * built. The promise rejects with `error`, and a later `reached` changes nothing.
+	 * The scene may never be built, though the engine draws on: a texture stayed waiting to upload
+	 * while the engine memory was full, or work that the sketch named failed. The promise rejects
+	 * with `error`, and a later `reached` changes nothing.
 	 */
-	stalled(error: EngineError): void {
+	failed(error: EngineError): void {
 		this.fail(error);
 	}
 
@@ -134,10 +135,11 @@ export class SceneSettled extends StartSignal {
 	}
 
 	/**
-	 * A texture stayed waiting to upload while the engine memory was full, so the scene may never
-	 * settle. The promise rejects with `error`, and a later `reached` changes nothing.
+	 * The scene may never settle, though the engine draws on: a texture stayed waiting to upload
+	 * while the engine memory was full, or work that the sketch named failed. The promise rejects
+	 * with `error`, and a later `reached` changes nothing.
 	 */
-	stalled(error: EngineError): void {
+	failed(error: EngineError): void {
 		this.fail(error);
 	}
 

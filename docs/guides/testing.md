@@ -239,7 +239,7 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-settled` | The scene finished loading after its first frame, when `engine.settled` resolves: every load, upload, pipeline build and piece of work that the sketch named with `ctx.engine.settleAfter` has ended, and the preset check has ended |
 | `data-null3d-pipelines-count` | How many distinct pipelines the GPU built up to and including the first frame: the figure that `engine.measure()` gives as `load.firstFramePipelines`, and the pipelines of the start's [stored list](start-time.md#pipelines-on-phones). It is a whole number, not a time, and has no performance mark |
 
-A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark. `bunx @null3d/cli bench start` reads the marks of cold starts of your production build under phone and desktop profiles ([The `null3d` command](../cli/null3d.md#bench-start)).
+A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark. The canvas takes neither `data-null3d-scene-built` nor `data-null3d-settled` after work that the sketch named has failed ([E1448](../errors/E1448.md)), so give a wait for them a time limit. `bunx @null3d/cli bench start` reads the marks of cold starts of your production build under phone and desktop profiles ([The `null3d` command](../cli/null3d.md#bench-start)).
 
 ```ts
 // tests/start.spec.ts

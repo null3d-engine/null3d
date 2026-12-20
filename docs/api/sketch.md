@@ -167,12 +167,28 @@ await engine.resident('props');
 for (const prefab of wave) scene.instantiate(prefab);
 ```
 
-`engine.settleAfter(work)` holds the page's [`engine.settled`](engine.md#wait-for-the-whole-scene) until `work` ends, whether it fulfils or rejects. Name the work that the engine cannot see on its own: plants that the sketch grows over many frames, a later group that it loads after the first frame, a `scene.warmUp()` of objects that show later, or an add-on's streamed content. Call it in the setup, or before the work's first wait, so the scene never settles in the gap before it. Work named after the scene has settled does not reopen it. A swap ends the holds of the scene that it replaces, so the new scene names its own work. A promise that never ends holds the signal for good, so name work that ends, or end it with a time limit of your own.
+`engine.settleAfter(work)` holds the page's [`engine.sceneBuilt` and `engine.settled`](engine.md#wait-for-the-whole-scene) until `work` ends. Name the work that the engine cannot see on its own: plants that the sketch grows over many frames, a later group that it loads after the first frame, a `scene.warmUp()` of objects that show later, or an add-on's streamed content. Call it in the setup, or before the work's first wait, so the scene never settles in the gap before it. Work named after the scene has settled does not reopen it. A swap ends the holds of the scene that it replaces, so the new scene names its own work. A promise that never ends holds the signal for good, so name work that ends, or end it with a time limit of your own.
 
 ```ts
 // sketch.ts, in the setup: the loading screen stays until the later group is in
 engine.settleAfter(
   engine.firstFrame.then(() => assets.loadGltf('/models/props.glb', { group: 'props' })),
+);
+```
+
+When `work` rejects, the scene misses a part:
+
+- `engine.sceneBuilt` and `engine.settled` reject with [E1448](../errors/E1448.md), whose message holds the work's own message. A signal that has resolved stays resolved.
+- [`onSketchError`](engine.md#failures-and-sketch-errors) receives the failure once, and so does the console. This is all that happens for work that the sketch named after the scene settled.
+- The engine keeps drawing.
+- Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part.
+
+Work that rejects because the engine stopped, or because `engine.swapScene` replaced its scene, reports nothing. Where the scene can do without the work, catch its rejection in the sketch. The scene then settles without it:
+
+```ts
+// sketch.ts: the scene is whole without its birds
+engine.settleAfter(
+  engine.firstFrame.then(() => loadBirds(assets)).catch((error) => console.warn('no birds', error)),
 );
 ```
 

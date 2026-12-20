@@ -408,11 +408,18 @@ engine.settleAfter(terrain.ready);
 
 ```ts
 // main.ts
-await engine.settled;
-loader.hide();
+try {
+  await engine.settled;
+  loader.hide();
+} catch (error) {
+  if (error.code === 'E1448') loader.hide();  // a part of the scene failed, and the rest draws
+  else loader.fail(error.message);            // the engine stopped, or its memory is full
+}
 ```
 
-When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
+Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. The engine keeps drawing, so the page can show the scene without that part, or show the error. `onSketchError` receives the work's own error once. For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
+
+When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check, and rejects for the same failures. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
 
 Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
 

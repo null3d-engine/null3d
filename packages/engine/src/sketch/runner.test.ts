@@ -1,6 +1,6 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
-import type { EngineError } from '../errors/engine-error';
+import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import * as C from '../generated/core';
 import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
@@ -652,6 +652,8 @@ async function start(
 		groupResidentFull,
 		built,
 		settled,
+		workFailed,
+		sketchError,
 		stall,
 		textureProgress,
 	}: {
@@ -703,6 +705,10 @@ async function start(
 		built?: () => void;
 		/** How the page hears that the scene settled. */
 		settled?: () => void;
+		/** How the page hears that work which the sketch named failed before the scene settled. */
+		workFailed?: (detail: string) => void;
+		/** How the page hears of an error of the sketch's own code. */
+		sketchError?: (message: string) => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
 		/** How the page hears of each residency group's texture loads. */
@@ -806,6 +812,8 @@ async function start(
 			residentFull: groupResidentFull,
 			built,
 			settled,
+			workFailed,
+			reportSketchError: sketchError,
 			textureStall: stall,
 			textureProgress,
 		},
@@ -3015,29 +3023,26 @@ describe('SketchRunner and the settled signal', () => {
 				settlesAfterWindow(scene, scene.now());
 			});
 
-	for (const outcome of ['fulfils', 'rejects'] as const)
-		it(`holds the signal until each piece of work that the sketch named ${outcome}`, async () => {
-			const first = Promise.withResolvers<void>();
-			const second = Promise.withResolvers<void>();
-			const end = (work: PromiseWithResolvers<void>) =>
-				outcome === 'fulfils' ? work.resolve() : work.reject(new Error('the work failed'));
-			const scene = await settling((ctx) => {
-				ctx.engine.settleAfter(first.promise);
-				ctx.engine.settleAfter(second.promise);
-				return {};
-			});
-			scene.firstFrame();
-			scene.frames(3000);
-			expect(scene.heard).toEqual([]);
-			end(first);
-			await flush();
-			scene.frames(3000);
-			expect(scene.heard).toEqual([]);
-			end(second);
-			await flush();
-			scene.frames(50);
-			settlesAfterWindow(scene, scene.now());
+	it('holds the signal until each piece of work that the sketch named ends', async () => {
+		const first = Promise.withResolvers<void>();
+		const second = Promise.withResolvers<void>();
+		const scene = await settling((ctx) => {
+			ctx.engine.settleAfter(first.promise);
+			ctx.engine.settleAfter(second.promise);
+			return {};
 		});
+		scene.firstFrame();
+		scene.frames(3000);
+		expect(scene.heard).toEqual([]);
+		first.resolve();
+		await flush();
+		scene.frames(3000);
+		expect(scene.heard).toEqual([]);
+		second.resolve();
+		await flush();
+		scene.frames(50);
+		settlesAfterWindow(scene, scene.now());
+	});
 
 	it('starts the quiet window again when a load starts inside it', async () => {
 		let context: SketchContext | undefined;
@@ -3102,7 +3107,10 @@ describe('SketchRunner and the settled signal', () => {
 	 * by `ms`, a frame each 50 ms, and `swap` brings in the scene that its setup makes, whose clock
 	 * starts again at 0.
 	 */
-	const swapping = async (setup: (context: SketchContext) => void = () => {}) => {
+	const swapping = async (
+		setup: (context: SketchContext) => void = () => {},
+		listeners: Parameters<typeof start>[2] = {},
+	) => {
 		const heard: number[] = [];
 		let sketchMs = 0;
 		let timestamp = 0;
@@ -3115,6 +3123,7 @@ describe('SketchRunner and the settled signal', () => {
 			{
 				drawing: { presentedMs: 16, completedMs: 16 },
 				settled: () => heard.push(sketchMs),
+				...listeners,
 			},
 		);
 		const { runner, control, metrics } = started;
@@ -3239,6 +3248,340 @@ describe('SketchRunner and the settled signal', () => {
 		},
 		scaledBudget(10_000),
 	);
+
+	/** What the page hears of a scene's end: each signal, named work's failure and sketch error. */
+	const listening = () => {
+		const heard: string[] = [];
+		return {
+			heard,
+			listeners: {
+				built: () => heard.push('built'),
+				settled: () => heard.push('settled'),
+				workFailed: (detail: string) => heard.push(`failed: ${detail}`),
+				sketchError: (message: string) => heard.push(`sketch error: ${message}`),
+			},
+		};
+	};
+
+	/** What the page's signals hear of work that failed with `message`. */
+	const failure = (message: string) =>
+		`failed: work that the sketch named with ctx.engine.settleAfter() failed: ${message}.`;
+
+	/**
+	 * Runs `test` with a silent console, and checks that the console got `errors`, in order, and that
+	 * no rejection stayed unhandled.
+	 */
+	const watched = async (errors: unknown[], test: () => Promise<void>): Promise<void> => {
+		const unhandled: unknown[] = [];
+		const listen = (reason: unknown) => unhandled.push(reason);
+		process.on('unhandledRejection', listen);
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await test();
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			expect(error.mock.calls.map(([first]) => first)).toEqual(errors);
+			expect(unhandled).toEqual([]);
+		} finally {
+			error.mockRestore();
+			process.off('unhandledRejection', listen);
+		}
+	};
+
+	/** A live scene of a running engine that names `works`, with what the page hears of it. */
+	const naming = async (works: readonly PromiseLike<unknown>[]) => {
+		const { heard, listeners } = listening();
+		const control = controlViews(createControlBuffer(false));
+		Atomics.store(control.slots, Slot.Running, 1);
+		let at = 0;
+		const started = await start(
+			(ctx) => {
+				for (const work of works) ctx.engine.settleAfter(work);
+				return {};
+			},
+			undefined,
+			{ control, ...listeners },
+		);
+		started.runner.step(at);
+		return {
+			...started,
+			heard,
+			frames: (ms: number) => {
+				for (const end = at + ms; at < end; at += 50) started.runner.step(at + 50);
+			},
+			firstFrame: () => new FrameRecorder(started.metrics, Role.Render).markFirstFrameDone(),
+		};
+	};
+
+	const BEFORE_OR_AFTER = ['before', 'after'] as const;
+	for (const when of BEFORE_OR_AFTER)
+		it(`reports named work that fails ${when} the first frame once, and the scene never settles`, async () => {
+			const error = new Error('the garden did not grow');
+			await watched([error], async () => {
+				const work = Promise.withResolvers<void>();
+				const scene = await naming([work.promise]);
+				if (when === 'after') scene.firstFrame();
+				scene.frames(1000);
+				work.reject(error);
+				await flush();
+				if (when === 'before') scene.firstFrame();
+				scene.frames(3000);
+				expect(scene.heard).toEqual([
+					failure('the garden did not grow'),
+					'sketch error: the garden did not grow',
+				]);
+			});
+		});
+
+	it('fails the signals at the first of two pieces of work, and reports the failure of both', async () => {
+		const errors = [new Error('the garden did not grow'), new Error('the pond stayed dry')];
+		await watched(errors, async () => {
+			const works = errors.map(() => Promise.withResolvers<void>());
+			const scene = await naming(works.map((work) => work.promise));
+			scene.firstFrame();
+			for (const [k, work] of works.entries()) {
+				work.reject(errors[k]);
+				await flush();
+				scene.frames(1000);
+			}
+			expect(scene.heard).toEqual([
+				failure('the garden did not grow'),
+				'sketch error: the garden did not grow',
+				'sketch error: the pond stayed dry',
+			]);
+		});
+	});
+
+	it('never settles when one piece of work failed and the other one ended well', async () => {
+		const error = new Error('the garden did not grow');
+		await watched([error], async () => {
+			const bad = Promise.withResolvers<void>();
+			const good = Promise.withResolvers<void>();
+			const scene = await naming([bad.promise, good.promise]);
+			scene.firstFrame();
+			bad.reject(error);
+			await flush();
+			good.resolve();
+			await flush();
+			scene.frames(3000);
+			expect(scene.heard).toEqual([
+				failure('the garden did not grow'),
+				'sketch error: the garden did not grow',
+			]);
+		});
+	});
+
+	it('fails the signals for work that had already rejected when the sketch named it', async () => {
+		const error = new Error('the garden did not grow');
+		await watched([error], async () => {
+			const scene = await naming([Promise.reject(error)]);
+			scene.firstFrame();
+			scene.frames(1000);
+			expect(scene.heard).toEqual([
+				failure('the garden did not grow'),
+				'sketch error: the garden did not grow',
+			]);
+		});
+	});
+
+	for (const [reason, text] of [
+		['no garden', 'no garden'],
+		[undefined, 'undefined'],
+		[404, '404'],
+	] as const)
+		it(`reports work that rejects with ${JSON.stringify(reason)}, which is no Error`, async () => {
+			await watched([reason], async () => {
+				const scene = await naming([Promise.reject(reason)]);
+				expect(scene.heard).toEqual([failure(text), `sketch error: ${text}`]);
+			});
+		});
+
+	it('reports nothing for work that catches its own rejection, and the scene settles', async () => {
+		await watched([], async () => {
+			const scene = await naming([Promise.reject(new Error('no birds')).catch(() => {})]);
+			scene.firstFrame();
+			scene.frames(1000);
+			expect(scene.heard).toEqual(['built', 'settled']);
+		});
+	});
+
+	it('reports work that is named after the scene settled and fails as a sketch error alone', async () => {
+		const error = new Error('the later wave did not load');
+		await watched([error], async () => {
+			const scene = await naming([]);
+			scene.firstFrame();
+			scene.frames(1000);
+			expect(scene.heard).toEqual(['built', 'settled']);
+			scene.context.engine.settleAfter(Promise.reject(error));
+			await flush();
+			scene.frames(1000);
+			expect(scene.heard).toEqual([
+				'built',
+				'settled',
+				'sketch error: the later wave did not load',
+			]);
+		});
+	});
+
+	it('reports nothing for work that fails because the engine stops, at each step of the stop', async () => {
+		await watched([], async () => {
+			// A stop clears the running slot first, and ends the sketch later.
+			const stopping = Promise.withResolvers<void>();
+			const first = await naming([stopping.promise]);
+			Atomics.store(first.control.slots, Slot.Running, 0);
+			stopping.reject(new EngineError('E1420', 'a call reached the engine after it stopped.'));
+			await flush();
+			expect(first.heard).toEqual([]);
+			const ended = Promise.withResolvers<void>();
+			const second = await naming([ended.promise]);
+			second.runner.dispose();
+			ended.reject(new Error('the download was cut off'));
+			await flush();
+			expect(second.heard).toEqual([]);
+		});
+	});
+
+	it('reports nothing for work of a scene that a swap replaced, and the new scene settles', async () => {
+		await watched([], async () => {
+			const { heard, listeners } = listening();
+			const old = Promise.withResolvers<void>();
+			const scene = await swapping((ctx) => ctx.engine.settleAfter(old.promise), listeners);
+			try {
+				scene.frames(500);
+				await scene.swap();
+				old.reject(new Error('the old garden did not grow'));
+				await flush();
+				scene.frames(1000);
+				expect(heard).toEqual(['built', 'settled']);
+			} finally {
+				scene.stopDrawing();
+			}
+		});
+	});
+
+	it('reports nothing for work of a swapped scene whose own setup failed', async () => {
+		await watched([], async () => {
+			const { heard, listeners } = listening();
+			const fresh = Promise.withResolvers<void>();
+			const scene = await swapping(() => {}, listeners);
+			try {
+				scene.frames(50);
+				await expect(
+					scene.swap((ctx) => {
+						ctx.engine.settleAfter(fresh.promise);
+						throw new Error('the new setup failed');
+					}),
+				).rejects.toThrow('the new setup failed');
+				fresh.reject(new Error('its objects went'));
+				await flush();
+				expect(heard).toEqual([]);
+			} finally {
+				scene.stopDrawing();
+			}
+		});
+	});
+
+	it(
+		'runs the preset check during play after named work failed, and fails only the settled signal once the scene was built',
+		async () => {
+			const error = new Error('the later wave did not load');
+			await watched([error], async () => {
+				const { heard, listeners } = listening();
+				const work = Promise.withResolvers<void>();
+				let checkedAfter = false;
+				const { runner, control, metrics, updates, context, stopDrawing } = await start(
+					() => ({}),
+					undefined,
+					{
+						...listeners,
+						quality: { ...MEDIUM, check: 'during-play' },
+						drawing: { presentedMs: 16, completedMs: 16.5 },
+						built: () => {
+							heard.push('built');
+							// The check still measures, so the settled signal waits and this work fails it.
+							context?.engine.settleAfter(work.promise);
+							work.reject(error);
+						},
+					},
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					const { slots } = control;
+					const end = performance.now() + scaledBudget(8_000);
+					let time = 0;
+					while (!checkedAfter && performance.now() < end) {
+						const published = Atomics.load(slots, Slot.FramesPublished);
+						if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
+							Atomics.store(slots, Slot.FramesPublished, runner.step(time));
+							time += 16;
+						}
+						checkedAfter = heard.length > 1 && updates.some((update) => update.checked);
+						await new Promise((resolve) => setTimeout(resolve, 1));
+					}
+					expect(checkedAfter).toBe(true);
+					expect(heard).toEqual([
+						'built',
+						failure('the later wave did not load'),
+						'sketch error: the later wave did not load',
+					]);
+				} finally {
+					stopDrawing();
+				}
+			});
+		},
+		scaledBudget(10_000),
+	);
+
+	for (const when of ['the setup', 'a step of the hold'] as const)
+		it(`ends hold mode with the failure of work that fails in ${when}`, async () => {
+			const error = new Error('the garden did not grow');
+			await watched([error], async () => {
+				const { heard, listeners } = listening();
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.Running, 1);
+				const work = Promise.withResolvers<void>();
+				const held = start(
+					(ctx) => {
+						ctx.engine.settleAfter(work.promise);
+						if (when === 'the setup') work.reject(error);
+						return { onUpdate: () => work.reject(error) };
+					},
+					undefined,
+					{ control, holdSeconds: 0.1, ...listeners },
+				);
+				await expect(held).rejects.toThrow(
+					/E1408: hold mode stopped at .* work that the sketch named with ctx\.engine\.settleAfter\(\) failed: the garden did not grow/,
+				);
+				expect(heard).toEqual([
+					failure('the garden did not grow'),
+					'sketch error: the garden did not grow',
+				]);
+			});
+		});
+
+	it('replays the whole session when named work fails, and reports the failure', async () => {
+		const error = new Error('the garden did not grow');
+		await watched([error], async () => {
+			const session = await start(() => ({}), undefined, { record: true });
+			for (const at of [0, 16, 32]) session.runner.step(at);
+			const replay = decodeRecording((await session.runner.saveRecording()) as Uint8Array);
+			const { heard, listeners } = listening();
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.Running, 1);
+			const { runner } = await start(
+				(ctx) => {
+					ctx.engine.settleAfter(Promise.reject(error));
+					return {};
+				},
+				undefined,
+				{ control, replay, ...listeners },
+			);
+			expect(runner.replayOutcome?.frames).toBe(3);
+			expect(heard).toEqual([
+				failure('the garden did not grow'),
+				'sketch error: the garden did not grow',
+			]);
+		});
+	});
 
 	it('leaves a held frame to the page, which settles it with the first frame: the held steps report nothing', async () => {
 		const heard: string[] = [];

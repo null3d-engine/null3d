@@ -326,6 +326,8 @@ export type WorkerReply =
 	/** The scene is built, without waiting for the preset check. */
 	| { type: 'built' }
 	| { type: 'settled' }
+	/** Work that the sketch named failed before the scene settled, for the reason in `detail`. */
+	| { type: 'work-failed'; detail: string }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
 	/** A load or a texture first named a residency group, which takes `id` from 0. */

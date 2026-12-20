@@ -26,7 +26,7 @@ import type { StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
-import { messageOf } from '../errors/message';
+import { messageOf, reasonOf } from '../errors/message';
 import {
 	ANTIALIAS_FXAA,
 	ANTIALIAS_MSAA,
@@ -316,16 +316,23 @@ export interface SketchCore {
 	 * Tells the page that the scene is built after its first frame: no load runs, no texture waits
 	 * for its full chain, no pipeline builds and no work that the sketch named with
 	 * `ctx.engine.settleAfter` runs, for a short quiet time, without waiting for the preset check.
-	 * It reports once per engine.
+	 * It reports once per engine, and never after `workFailed`.
 	 */
 	built?(): void;
 	/**
 	 * Tells the page that the scene has settled after its first frame: no load runs, no texture
 	 * waits for its full chain, no pipeline builds, the preset check has ended and no work that the
 	 * sketch named with `ctx.engine.settleAfter` runs, for a short quiet time. It reports once per
-	 * engine.
+	 * engine, and never after `workFailed`.
 	 */
 	settled?(): void;
+	/**
+	 * Tells the page that work which the sketch named with `ctx.engine.settleAfter` failed before the
+	 * scene settled, so the scene misses a part and neither `built` nor `settled` follows. `detail`
+	 * says what failed, for the error that the page rejects its signals with. It reports once per
+	 * engine, for the first such failure, and the engine keeps drawing.
+	 */
+	workFailed?(detail: string): void;
 	/**
 	 * Tells the page that a texture stayed waiting to upload while every frame failed for engine
 	 * memory. It reports once per stall, and the engine keeps running, so the uploads resume when
@@ -701,8 +708,13 @@ export class SketchRunner {
 	private settleHolds = 0;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
-	/** True once the host heard that the scene settled, which it hears once per engine. */
+	/**
+	 * True once the host heard how the scene's settling ended, which it hears once per engine: that
+	 * the scene settled, or that work which the sketch named failed first.
+	 */
 	private settledReported = false;
+	/** What failed in the first named work that failed, which ends hold mode. */
+	private workFailure: string | undefined;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
 	/** When the scene last became quiet, on the sketch's clock, or -1 while work runs. */
@@ -1636,6 +1648,10 @@ export class SketchRunner {
 			this.stopAddonNotes = undefined;
 		}
 		this.watchesLoads = false;
+		// The work that the scene named may never end once the scene is gone, and the load that it
+		// waits for can fail as its objects go, so it neither holds the signals nor reports.
+		this.settleHolds = 0;
+		this.settleScene++;
 		this.residency.abandon();
 		this.dropResidentWaits();
 		this.ui.clear();
@@ -1678,12 +1694,9 @@ export class SketchRunner {
 		this.input.reset();
 		this.input.resetActions();
 		this.clock.reset();
-		// The old scene's quiet time was read on the clock that restarts, and the work that it named
-		// may never end once its scene is gone, so neither holds the new scene.
+		// The old scene's quiet time was read on the clock that restarts.
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
-		this.settleHolds = 0;
-		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
 		this.frameOutOfMemory = false;
@@ -1767,7 +1780,7 @@ export class SketchRunner {
 		} catch (error) {
 			console.warn(`null3D could not check the quality preset: ${messageOf(error)}`);
 		}
-		if (this.core.stopped || Atomics.load(this.sketch.control.slots, Slot.Running) === 0) return;
+		if (this.engineStopped) return;
 		try {
 			this.quality.report(check);
 		} catch (error) {
@@ -1837,19 +1850,49 @@ export class SketchRunner {
 		this.firstFrameResolve();
 	}
 
+	/** True once the engine stops, from the moment that the page asks for it. */
+	private get engineStopped(): boolean {
+		return this.core.stopped || Atomics.load(this.sketch.control.slots, Slot.Running) === 0;
+	}
+
 	/**
-	 * Holds the settled signal until `work` ends, whether it fulfils or rejects, or until a swap
-	 * replaces the scene that named it. Work named after the scene settled does not reopen the
-	 * signal.
+	 * Holds the settled signal until `work` ends, or until a swap replaces the scene that named it.
+	 * Work that rejects also fails the signal. Work named after the scene settled does not reopen the
+	 * signal, and its failure still reaches the page as a sketch error.
 	 */
 	private settleAfter(work: PromiseLike<unknown>): void {
-		if (this.settledReported) return;
 		this.settleHolds++;
 		const scene = this.settleScene;
-		const release = () => {
-			if (scene === this.settleScene) this.settleHolds--;
-		};
-		Promise.resolve(work).then(release, release);
+		Promise.resolve(work).then(
+			() => {
+				if (scene === this.settleScene) this.settleHolds--;
+			},
+			(error: unknown) => {
+				if (scene !== this.settleScene) return;
+				this.settleHolds--;
+				// A stop fails the loads that still run, which is no fault of the sketch.
+				if (!this.engineStopped) this.failWork(error);
+			},
+		);
+	}
+
+	/**
+	 * Reports the failure of work that the sketch named: to the page's signals while the scene has
+	 * not settled, and as a sketch error. A hold in progress stops at its next frame.
+	 */
+	private failWork(error: unknown): void {
+		const detail = `work that the sketch named with ctx.engine.settleAfter() failed: ${reasonOf(error)}.`;
+		this.workFailure ??= detail;
+		if (!this.settledReported) {
+			this.settledReported = true;
+			this.sketch.workFailed?.(detail);
+		}
+		this.tellFailure(error);
+	}
+
+	/** Throws when work that the sketch named has failed: a held frame would miss its part. */
+	private checkNamedWork(): void {
+		if (this.workFailure !== undefined) throw new Error(this.workFailure);
 	}
 
 	/**
@@ -2333,19 +2376,26 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Reports a failure in the sketch or the core, logging each distinct message once so a repeating
-	 * one does not flood the console. A live engine carries on; hold mode stops at the first one.
+	 * Reports a failure in the sketch or the core during a frame. A live engine carries on; hold mode
+	 * stops at the first one.
 	 */
 	private report(error: unknown): void {
-		const message = messageOf(error);
 		if (this.frameOpen) this.updateFailed = true;
-		if (!this.reported.has(message)) {
-			this.reported.add(message);
-			this.channel?.recordError(message);
-			console.error(error);
-			this.sketch.reportSketchError?.(message);
-		}
+		this.tellFailure(error);
 		if (this.holding) throw error;
+	}
+
+	/**
+	 * Sends a failure to the console and the page, each distinct message once so a repeating one does
+	 * not flood the console.
+	 */
+	private tellFailure(error: unknown): void {
+		const message = messageOf(error);
+		if (this.reported.has(message)) return;
+		this.reported.add(message);
+		this.channel?.recordError(message);
+		console.error(error);
+		this.sketch.reportSketchError?.(message);
 	}
 
 	/** Reports the failure of a frame step, once until the frames recover. */
@@ -2938,6 +2988,7 @@ export class SketchRunner {
 					// does after a GPU loss.
 					this.gpuEpoch = -1;
 				}
+				this.checkNamedWork();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 				for (const one of this.scriptDumps) this.dumpScriptStep(one, dumps, problems);
@@ -2964,6 +3015,7 @@ export class SketchRunner {
 				// does not run again and the held frame keeps its numbers.
 				frame = this.frame(false);
 			}
+			this.checkNamedWork();
 		} catch (error) {
 			// The message alone rarely says where the frame stopped, so name the phase that finished
 			// last: a failure during the phase after it belongs to that part of the frame.

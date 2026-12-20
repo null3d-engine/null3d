@@ -47,6 +47,10 @@
 //   canvas still runs after such a failure and answers the stop, so the canvas stays usable.
 // - after-destroy: a sketch on the page's thread calls the engine after destroy(), and again once
 //   a second engine runs: both calls fail with E1420.
+// - named-work: the sketch names work with `ctx.engine.settleAfter`, and the test refuses the file
+//   that it loads. `engine.sceneBuilt` and `engine.settled` must reject, `onSketchError` must hear
+//   the failure once, and the engine must draw on. With &work=stopped, the page destroys the engine
+//   while the named work runs, and must hear nothing of that work.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 import { framesDrawn } from './lib/measure';
 import { liveWorkers, progress, progressTrail, run } from './lib/result';
@@ -77,6 +81,55 @@ async function started(url = sketch, signal?: AbortSignal): Promise<Engine> {
 	const engine = await createEngine({ canvas, sketch: url, signal });
 	await engine.firstFrame;
 	return engine;
+}
+
+/** How a promise of the engine ended: resolved, or the code and message that it rejected with. */
+const ending = (promise: Promise<void>): Promise<{ code: string; message: string }> =>
+	promise.then(
+		() => ({ code: 'resolved', message: '' }),
+		(error: EngineError) => ({ code: error.code, message: error.message }),
+	);
+
+/**
+ * Runs the sketch whose named work fails, at its file's refusal, or at the engine's stop with
+ * `stopped`, and reports what the page heard of it.
+ */
+async function namedWork(stopped: boolean): Promise<Record<string, unknown>> {
+	const unhandled: string[] = [];
+	addEventListener('unhandledrejection', (event) => unhandled.push(String(event.reason)));
+	const url = new URL('./sketches/named-work-sketch.ts', import.meta.url);
+	if (stopped) url.searchParams.set('work', 'stopped');
+	/** What the option's handler and the engine's handler heard. */
+	const option: string[] = [];
+	const handler: string[] = [];
+	const loading = Promise.withResolvers<void>();
+	const engine = await createEngine({
+		canvas,
+		sketch: url,
+		onSketchError: (error) => option.push(error.message),
+		onSketchMessage: (name, data) => {
+			if (name === 'unhandled') unhandled.push(String(data));
+			else if (name === 'loading') loading.resolve();
+		},
+	});
+	engine.onSketchError((error) => handler.push(error.message));
+	const signals = Promise.all([ending(engine.sceneBuilt), ending(engine.settled)]);
+	await engine.firstFrame;
+	progress('first frame');
+	if (stopped) {
+		await loading.promise;
+		await engine.destroy();
+	} else engine.postToSketch('load');
+	const [built, settled] = await signals;
+	progress('the signals ended');
+	const frames = stopped ? 0 : await framesDrawn(engine);
+	// A second report of the failure, or an unhandled rejection, comes within this time.
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	const marks = ['scene-built', 'settled'].filter((mark) =>
+		canvas.hasAttribute(`data-null3d-${mark}`),
+	);
+	if (!stopped) await engine.destroy();
+	return { built, settled, option, handler, unhandled, frames, marks };
 }
 
 /**
@@ -497,5 +550,6 @@ run('failures', async () => {
 		await second.destroy();
 		return { afterDestroy, whileAnotherRuns, destroyed: left.destroyed, frames };
 	}
+	if (which === 'named-work') return namedWork(params.get('work') === 'stopped');
 	throw new Error(`unknown case ${which}`);
 });
