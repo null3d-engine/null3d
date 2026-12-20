@@ -228,8 +228,8 @@ export class CalibrationStore {
 		const { lastEnd, counted = [], ...stored } = this.stored();
 		const { check } = stored;
 		if (!check || !end || counted.includes(end.page)) return;
-		// An end during play can be a page that the player closed. A start that crashes is too short
-		// for that to happen twice in a row.
+		// An end during play can be a page that the player closed. A crashed start can be one too, but
+		// it counts: a game that crashes at each start must not come back at the same preset for ever.
 		if (!this.tellsEnds && 'preset' in end) return;
 		const runs = this.runs(check);
 		const { preset, frontMs } = { preset: runs, frontMs: 0, ...end };

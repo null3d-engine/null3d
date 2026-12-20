@@ -132,6 +132,7 @@ A computer's browser can quit with the game on screen. The note then goes in one
 ## Where the count of ends can go wrong
 
 - The end had another cause: the battery ran out, the phone was switched off hard, or the whole browser crashed. Two of these within seven days, with no page load between them that clearly outlives the first, lower the preset for nothing. The player can pick the level in the settings.
+- In a browser without a sure sign of a normal close, a player closes the tab while the game still starts, or in its first 5 s. That can look like a crashed start, and on a slow phone a start takes many seconds. Two of these, with no start in between that lived at the stored preset, lower it for nothing. The count stays, because a game that does crash at each start would otherwise never come to rest.
 - Two windows show the same game side by side. The second start finds the note of the first, which still runs. The page holds a Web Lock with the note's name, and a note whose lock is held counts nothing. A browser without Web Locks, or a page on plain `http`, writes no note at all.
 - A browser can lose the note when the whole browser ends. That end is then not counted, which is the safe side.
 - A player who plays once in eight days never reaches two ends that count.

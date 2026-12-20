@@ -362,8 +362,8 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * The preset check loads after the first frame, in the thread that runs the sketch, so no download
  * before the first frame counts it. The calibration of a first run loads in that thread too, and its
  * card on the page, where the page asks for one and the browser holds no result. The note of a game
- * that plays at the calibration's result loads on the page after the first seconds of play. The stats overlay loads on the page when the sketch first asks
- * for it, and the frame figures that it and `debug.frameStats` read load with it, or in the thread
+ * that plays at the calibration's result loads on the page after the first seconds of play. The
+ * stats overlay loads on the page when the sketch first asks for it, and the frame figures that it and `debug.frameStats` read load with it, or in the thread
  * that runs the sketch at the first call of `debug.frameStats`. No download counts them either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
  * the errors' messages load in each thread at its first error, so a page that measures and throws
