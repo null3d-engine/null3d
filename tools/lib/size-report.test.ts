@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'bun:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { scaledBudget } from '../../tests/lib/run-budget.ts';
 import {
 	type BuiltFile,
 	budgetProblems,
 	budgetWarnings,
 	COMBOS_BUDGET,
+	checkStartFiles,
 	DOWNLOADS,
 	downloadSizes,
 	ENGINE_PARTS,
@@ -526,6 +530,65 @@ describe('downloadSizes', () => {
 	});
 });
 
+describe('checkStartFiles', () => {
+	const page = built(
+		'src-A1.js',
+		['page/engine.ts'],
+		'import{t}from"./text-B1.js";import("./late-L1.js")',
+	);
+	const text = built('text-B1.js', ['host/services/text.ts'], 'import"./deep-C1.js";');
+	const deep = built('deep-C1.js', ['shared/deep.ts']);
+	const late = built('late-L1.js', ['scene/late.ts']);
+	const shader = built(
+		'shaders-wgsl-S1.js',
+		['generated/shaders-wgsl.js'],
+		'import"./words-D1.js";',
+	);
+	const words = built('words-D1.js', ['generated/words.ts']);
+	const files = [page, text, deep, late, shader, words];
+	const found = new Map([
+		['page.js', page],
+		['page-text.js', text],
+		['page-deep.js', deep],
+		['page-late.js', late],
+	]);
+	const mode = (parts: string[]) => [{ mode: 'pipelined', parts, shaders: 'shaders-wgsl' }];
+
+	it('accepts a download that counts every file that its start imports at once', () => {
+		const parts = ['page.js', 'page-text.js', 'page-deep.js'];
+		expect(checkStartFiles(files, found, mode(parts))).toEqual([]);
+	});
+
+	it('refuses a download that leaves out a file of the engine, however deep the import', () => {
+		expect(() => checkStartFiles(files, found, mode(['page.js', 'page-text.js']))).toThrow(
+			/page-deep\.js \(deep-C1\.js\) in pipelined/,
+		);
+		expect(() => checkStartFiles(files, found, mode(['page.js', 'page-deep.js']))).toThrow(
+			/page-text\.js \(text-B1\.js\) in pipelined/,
+		);
+	});
+
+	it("follows the imports of the mode's shader file too, and names a file that is no part", () => {
+		const withShader = new Map([...found, ['shaders-wgsl.js', shader]]);
+		const parts = ['page.js', 'page-text.js', 'page-deep.js'];
+		expect(() => checkStartFiles(files, withShader, mode(parts))).toThrow(/words-D1\.js/);
+	});
+
+	it("returns the bundler's own helpers, which hold no engine code", () => {
+		const helped = built('src-A1.js', ['page/engine.ts'], 'import{_}from"./preload-helper-H1.js"');
+		expect(checkStartFiles([helped], new Map([['page.js', helped]]), mode(['page.js']))).toEqual([
+			'preload-helper-H1.js',
+		]);
+	});
+
+	it('refuses a file that the report does not know, which may hold engine code', () => {
+		const glued = built('src-A1.js', ['page/engine.ts'], 'import{_}from"./null3d-G1.js"');
+		expect(() =>
+			checkStartFiles([glued], new Map([['page.js', glued]]), mode(['page.js'])),
+		).toThrow(/null3d-G1\.js/);
+	});
+});
+
 describe('DOWNLOADS', () => {
 	it("gives each thread mode on each GPU path, with that path's renderers and shaders only", () => {
 		const pipelined = DOWNLOADS.filter(({ mode }) => mode.startsWith('pipelined,'));
@@ -555,6 +618,32 @@ describe('ENGINE_PARTS', () => {
 	});
 });
 
+/**
+ * The engine's modules that a start holds: the page's entry and the start's workers, with every
+ * module that they import without waiting for a call, relative to the engine's source.
+ */
+function startModules(): Set<string> {
+	const source = join(import.meta.dirname, '../..', ENGINE_SOURCE);
+	const transpiler = new Bun.Transpiler({ loader: 'ts' });
+	const found = new Set<string>();
+	const queue: string[] = [];
+	const add = (path: string) => {
+		const file = path.endsWith('.ts')
+			? path
+			: [`${path}.ts`, `${path}/index.ts`].find((name) => existsSync(join(source, name)));
+		if (file === undefined || found.has(file)) return;
+		found.add(file);
+		queue.push(file);
+	};
+	add('index.ts');
+	for (const worker of ['sketch', 'render', 'job']) add(`workers/${worker}-worker.ts`);
+	for (let file = queue.pop(); file !== undefined; file = queue.pop())
+		for (const { kind, path } of transpiler.scanImports(readFileSync(join(source, file), 'utf8')))
+			if (kind === 'import-statement' && path.startsWith('.'))
+				add(posix.join(posix.dirname(file), path));
+	return found;
+}
+
 describe('LATER_PARTS', () => {
 	it('holds the parts that load on first use or after the first frame, and no part of a start', () => {
 		const names = LATER_PARTS.map(({ name }) => name);
@@ -565,6 +654,20 @@ describe('LATER_PARTS', () => {
 		expect(names).toContain('sketch-worker-preset-check.js');
 		for (const { parts } of DOWNLOADS) for (const part of parts) expect(names).not.toContain(part);
 	});
+
+	it(
+		'marks each part whose module the start imports, which every page downloads',
+		() => {
+			const start = startModules();
+			expect(start.has('page/engine.ts')).toBe(true);
+			const unmarked = LATER_PARTS.filter(
+				({ module, alsoInStart }) => !alsoInStart && start.has(module),
+			);
+			expect(unmarked.map(({ name }) => name)).toEqual([]);
+			// It reads every module of the start, which takes seconds on a loaded machine.
+		},
+		scaledBudget(30_000),
+	);
 
 	it('marks the preset check as the only part that loads after the first frame', () => {
 		const after = LATER_PARTS.filter(({ afterFirstFrame }) => afterFirstFrame);
