@@ -4,7 +4,7 @@ import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../
 import { FrameReplay } from '../../render/scene-renderer';
 import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
-import { ImageTable } from '../../shared/images';
+import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import type { FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
@@ -924,6 +924,39 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		expect(apart).toEqual([group]);
 		// The general report says that the engine draws without the shader, which is wrong here.
 		expect(reports).toEqual([]);
+		warn.mockRestore();
+	});
+
+	it('gives notice of a group and a fold that one frame keeps apart without background compiles', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const { images, group } = joinedImages();
+		const shaders = await loadGlslShaders(0);
+		const fold = group + 1;
+		const build = Object.values(shaders.final)[0];
+		const joined = {
+			variants: { build: { ...build, permutation: 0 } },
+			locations: [],
+			textures: 0,
+		};
+		images.shaders.set(group, { kind: 'effectGroup', ...joined } as CustomShader);
+		images.shaders.set(fold, { kind: 'effectFold', ...joined } as CustomShader);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		const control = createControlBuffer(false);
+		new FrameReplay(backend, { buffer: new ArrayBuffer(64) } as WebAssembly.Memory, control);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const none = new Uint32Array(0);
+		backend.replay(none, new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		const words: number[] = [];
+		for (const [id, template] of [group, fold].entries())
+			words.push(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id + 1, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0],
+			);
+		const list = new Uint32Array(words);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		const places = controlViews(control).slots.subarray(Slot.JoinFailed0, Slot.JoinFailed7 + 1);
+		expect(Array.from(places)).toEqual([group, fold, 0, 0, 0, 0, 0, 0]);
 		warn.mockRestore();
 	});
 
