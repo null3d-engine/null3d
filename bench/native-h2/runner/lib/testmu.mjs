@@ -7,6 +7,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { refusePrivateData } from '../../../../tools/lib/private-data.ts';
 import { authHeaders, makeRedactor } from './credentials.mjs';
 import { sleep as realSleep } from './util.mjs';
 
@@ -238,8 +239,12 @@ export function testMuApi(credentials, options = {}) {
 			);
 			return REGIONS[at];
 		},
-		/** Uploads an app file and returns the address that a session takes. */
+		/**
+		 * Uploads an app file and returns the address that a session takes. An app that holds private data
+		 * of this computer is not sent.
+		 */
 		async upload(fileName, bytes, customId) {
+			refusePrivateData(fileName, bytes);
 			const form = new FormData();
 			form.set('appFile', new Blob([bytes]), fileName);
 			form.set('name', fileName);

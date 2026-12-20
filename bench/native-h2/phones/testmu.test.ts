@@ -6,6 +6,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { searchTerms, thisComputer } from '../../../tools/lib/private-data.ts';
+import { uploadApp } from '../runner/lib/api.mjs';
 import { deathIn, failureIn } from '../runner/lib/app-log.mjs';
 import { readTestMuCredentials, testMuCapabilities, testMuPhone } from '../runner/lib/testmu.mjs';
 import { takePhone } from './phone.mjs';
@@ -15,7 +17,10 @@ import { openSessions, testMu } from './services.mjs';
 
 const ACCOUNT = { user: 'a-fake-user', key: 'a-fake-key' };
 const PHONE = { key: 'moto', device: 'Motorola Moto G54 5G', osVersion: '15.0' };
-const APP = { record: { path: 'out/live-debug.apk', sha256: 'abcdef0123456789' }, bytes: 'app' };
+const APP = {
+	record: { path: 'out/live-debug.apk', sha256: 'abcdef0123456789' },
+	bytes: Buffer.from('app'),
+};
 const NAMES = { build: 'phones-now', session: 'moto picture' };
 const ID = 'session-1';
 const DEVICE = { manufacturer: 'motorola', model: 'moto g54 5G', platformVersion: '15' };
@@ -179,6 +184,58 @@ describe('a whole run on the fake service', () => {
 		expect(order.indexOf(`DELETE /session/${ID}`)).toBeLessThan(
 			order.indexOf(`GET /sessions/${ID}/log/devicelogzip`),
 		);
+	});
+	test('an app that holds a mail address of the git settings goes to no service', async () => {
+		// Two invented addresses come after those of the computer, as git lists its settings.
+		const mails = ['work@feather-mill.test', 'home@feather-mill.test'];
+		const settings: Record<string, string> = { GIT_CONFIG_COUNT: String(mails.length) };
+		mails.forEach((mail, i) => {
+			settings[`GIT_CONFIG_KEY_${i}`] = 'user.email';
+			settings[`GIT_CONFIG_VALUE_${i}`] = mail;
+		});
+		const before = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
+		const refused = 'live-debug.apk holds private data of this computer';
+		let asked = 0;
+		Object.assign(process.env, settings);
+		try {
+			expect(thisComputer().mails).toEqual(expect.arrayContaining(mails));
+			for (const mail of mails) {
+				const bytes = Buffer.from(`write to ${mail}`);
+				const { service, sent } = fakeService();
+				await expect(service.upload({ ...APP, bytes })).rejects.toThrow(refused);
+				expect(sent).toEqual([]);
+				const fetchFn = async () => {
+					asked++;
+					return Response.json({ app_url: 'bs://app' });
+				};
+				await expect(uploadApp(ACCOUNT, 'live-debug.apk', bytes, { fetchFn })).rejects.toThrow(
+					refused,
+				);
+			}
+			expect(asked).toBe(0);
+		} finally {
+			for (const [key, value] of Object.entries(before))
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+		}
+	});
+	test('an app that holds private data of this computer goes to no service', async () => {
+		const held = searchTerms(thisComputer()).terms[0]?.text ?? '';
+		const bytes = Buffer.from(`built in /${held}/app`);
+		const refused = 'live-debug.apk holds private data of this computer';
+		const { service, sent } = fakeService();
+		await expect(service.upload({ ...APP, bytes })).rejects.toThrow(refused);
+		expect(sent).toEqual([]);
+		let asked = 0;
+		const fetchFn = async () => {
+			asked++;
+			return Response.json({ app_url: 'bs://app' });
+		};
+		await expect(uploadApp(ACCOUNT, 'live-debug.apk', bytes, { fetchFn })).rejects.toThrow(refused);
+		expect(asked).toBe(0);
+		expect(await uploadApp(ACCOUNT, 'live-debug.apk', APP.bytes, { fetchFn })).toMatchObject({
+			appUrl: 'bs://app',
+		});
 	});
 	test('the account travels in the sign-in header alone', async () => {
 		const { service, sent } = fakeService();

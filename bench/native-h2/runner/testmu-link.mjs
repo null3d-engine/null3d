@@ -1,5 +1,6 @@
 // Gives TestMu one app file at a long random address for a few minutes, through their documented
 // `url` setting, then closes the address and shows that it is dead.
+// An app that holds private data of this computer gets no address.
 // node testmu-link.mjs <app file> <name> <custom id> <log file> [--local]
 // --local opens no tunnel and asks nobody outside: a fetch from this Mac takes TestMu's place.
 
@@ -16,12 +17,14 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { refusePrivateData } from '../../../tools/lib/private-data.ts';
 import { authHeaders, makeRedactor } from './lib/credentials.mjs';
 import { readTestMuCredentials, UPLOAD_URL } from './lib/testmu.mjs';
 
 const [file, name, customId, logFile] = process.argv.slice(2);
 const local = process.argv.includes('--local');
+console.log(refusePrivateData(basename(file), readFileSync(file)));
 const OPEN_AT_MOST_MS = 10 * 60_000;
 const ANSWER_AT_MOST_MS = 6 * 60_000;
 const credentials = local ? { user: 'none', key: 'none' } : readTestMuCredentials();

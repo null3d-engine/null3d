@@ -5,7 +5,9 @@
 //
 // libjsc.so comes from bench/native-h2/jsc-choice/scripts/build-webkit.sh and is not in git. The
 // script checks its pinned SHA-256, the packaged libraries' hashes and contents, and Google Play's
-// full 16 KB memory page rule for every library in the AAR and the APK.
+// full 16 KB memory page rule for every library in the AAR and the APK. It also searches the AAR and
+// each app for private data of this computer. It stops for the path of a home folder, and warns of a
+// name or a mail address, which a game can hold on purpose.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -28,6 +30,7 @@ import {
 import { buildNativeDecoders } from '../lib/native-decoders';
 import { buildNativeReplay } from '../lib/native-replay';
 import { refreshScene, SCENE_RECORD, STAGED_SCENE, sceneFiles } from '../lib/native-scene';
+import { refusePrivateData } from '../lib/private-data';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -189,7 +192,15 @@ function checkLibrary(label: string, name: string, bytes: Uint8Array): string {
 	return hash;
 }
 
+/** Searches a package for private data. The Dawn library is left out by its pinned hash, as above. */
+function searchPackage(label: string, bytes: Buffer): void {
+	console.log(
+		refusePrivateData(label, bytes, { pinned: new Set([dawn.library_sha256]), warn: console.warn }),
+	);
+}
+
 const aarBytes = readFileSync(AAR);
+searchPackage('the AAR', aarBytes);
 const aarEntries = readZipEntries(aarBytes);
 const aarLibraries = new Map<string, string>();
 for (const entry of aarEntries) {
@@ -235,8 +246,8 @@ const aapt2 = buildTool('aapt2');
 
 /**
  * Checks one APK's libraries, notices, stored library alignment and the features that its manifest
- * asks for, and that it packs each file of the scene in `assetFolder` unchanged. Returns its
- * libraries.
+ * asks for, that it packs each file of the scene in `assetFolder` unchanged, and that it holds no
+ * path of this computer's home folder. Returns its libraries.
  */
 function checkApk(
 	label: string,
@@ -245,6 +256,7 @@ function checkApk(
 	assetFolder?: string,
 ): Map<string, string> {
 	const bytes = readFileSync(path);
+	searchPackage(label, bytes);
 	const entries = readZipEntries(bytes);
 	const libraries = new Map<string, string>();
 	for (const entry of entries) {
