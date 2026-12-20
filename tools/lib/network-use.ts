@@ -142,6 +142,10 @@ export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'github.com', why: 'a link in a message or the help text' },
 	{ host: 'www.google.com', why: 'a link to install Chrome, printed when it is missing' },
 	{
+		host: 'developer.android.com',
+		why: "a comment's link to Google's memory limits, from which the device rules come",
+	},
+	{
 		host: 'storage.googleapis.com',
 		path: '/chrome-for-testing-public/',
 		why: "Google's releases of Chrome for Testing, from which the command-line tool downloads its pinned build",

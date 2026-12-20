@@ -2,7 +2,7 @@
 // whether the runs support a memory rule for Google Play. Every function takes result files that
 // are already read, and none reaches a device, so a test can hand each one a made-up run.
 
-import { NOT_TOLD } from './device-run.js';
+import { LEVELS, NOT_TOLD } from './device-run.js';
 
 /** @import { DeviceRun, GpuPath } from './device-run.js' */
 
@@ -77,7 +77,7 @@ export function memoryGrowth(readings, from, to) {
 }
 
 /**
- * What a run or a phone shows:
+ * What a run or a device shows:
  *
  * - `works`, and `works-over-play-limit` when an app holds more memory than Play allows on it
  * - `works-memory-grows`: the memory still grew at the end, so the game must be repaired first
@@ -85,9 +85,10 @@ export function memoryGrowth(readings, from, to) {
  * - `closed-low-memory`, and `closed-app-limit` for Android's limit on one app's memory
  * - `closed-perhaps-memory` on a phone that cannot tell an end for low memory, and `closed-unknown`
  * - `game-fault` and `engine-fault`, which are never a reason to exclude a phone
+ * - `unstable`, for a phone on which some runs worked and others did not
  * - `not-known`
  *
- * @typedef {'works' | 'works-over-play-limit' | 'works-memory-grows' | 'slow' | 'closed-low-memory' | 'closed-app-limit' | 'closed-perhaps-memory' | 'closed-unknown' | 'game-fault' | 'engine-fault' | 'not-known'} AnswerKind
+ * @typedef {'works' | 'works-over-play-limit' | 'works-memory-grows' | 'slow' | 'closed-low-memory' | 'closed-app-limit' | 'closed-perhaps-memory' | 'closed-unknown' | 'game-fault' | 'engine-fault' | 'unstable' | 'not-known'} AnswerKind
  */
 
 /** @typedef {{ kind: AnswerKind, text: string }} Answer */
@@ -113,34 +114,42 @@ const OPEN = /** @type {ReadonlySet<AnswerKind>} */ (
 const WORKS = /** @type {ReadonlySet<AnswerKind>} */ (new Set(['works', 'works-over-play-limit']));
 
 /** Android's exit reasons that tell nothing about the game: a person, an update or the app itself. */
-const OUTSIDE_REASONS = new Set([
-	'DEPENDENCY_DIED',
-	'EXIT_SELF',
-	'PACKAGE_STATE_CHANGE',
-	'PACKAGE_UPDATED',
-	'PERMISSION_CHANGE',
-	'USER_REQUESTED',
-	'USER_STOPPED',
-]);
+const OUTSIDE_REASONS = /** @type {ReadonlySet<string>} */ (
+	new Set([
+		'DEPENDENCY_DIED',
+		'EXIT_SELF',
+		'PACKAGE_STATE_CHANGE',
+		'PACKAGE_UPDATED',
+		'PERMISSION_CHANGE',
+		'USER_REQUESTED',
+		'USER_STOPPED',
+	])
+);
 
 /** The signal that ends a process at once, which Android also sends when memory is short. */
 const KILL_SIGNAL = 9;
 
-/** @type {(...parts: readonly string[]) => string} */
-const told = (...parts) => parts.filter((part) => part !== NOT_TOLD).join(': ');
-
-/** What an error, a crash or an app that did not answer shows. @type {(end: DeviceRun['end'], what: string, unknownAt: Answer) => Answer} */
-function faultAnswer({ at, code, text }, what, unknownAt) {
-	if (at === 'game') return answer('game-fault', told(what, text));
-	return at === 'engine' || code !== NOT_TOLD
-		? answer('engine-fault', told(what, code, text))
-		: unknownAt;
+/**
+ * What an error, a crash or an app that did not answer shows, from whose code failed. `otherwise` is
+ * the answer when nothing tells that.
+ * @type {(end: DeviceRun['end'], what: string, otherwise: Answer) => Answer}
+ */
+function faultAnswer({ at, code }, what, otherwise) {
+	if (at === 'game') return answer('game-fault', `${what} in the game's own code`);
+	if (code !== NOT_TOLD)
+		return answer(
+			'engine-fault',
+			`${what} ${code}: look it up first, and report it to null3D if its page does not explain it`,
+		);
+	return at === 'engine'
+		? answer('engine-fault', `${what} in the engine: report it to null3D`)
+		: otherwise;
 }
 
 /** What Android's record of the app's end shows. @type {(end: DeviceRun['end']) => Answer} */
 function exitAnswer(end) {
-	const { reason, signal, description, inFront, tellsLowMemory } = end;
-	const closed = answer('closed-unknown', `closed, reason unknown (${told(reason, description)})`);
+	const { reason, signal, inFront, tellsLowMemory } = end;
+	const closed = answer('closed-unknown', `closed, reason unknown (${reason})`);
 	if (OUTSIDE_REASONS.has(reason))
 		return answer('not-known', `ended by the player, an update or the app itself (${reason})`);
 	if (reason === 'CRASH') return faultAnswer(end, 'crash', closed);
@@ -148,9 +157,9 @@ function exitAnswer(end) {
 		return faultAnswer(
 			end,
 			'crash',
-			answer('engine-fault', told('crash in native code', end.text)),
+			answer('engine-fault', 'crash in native code: report it to null3D'),
 		);
-	if (reason === 'ANR') return faultAnswer(end, 'did not answer', closed);
+	if (reason === 'ANR') return faultAnswer(end, 'no answer', closed);
 	if (inFront !== true)
 		return answer(
 			'not-known',
@@ -159,7 +168,7 @@ function exitAnswer(end) {
 				: 'closed, and the phone does not tell whether the game was in front',
 		);
 	if (reason === 'LOW_MEMORY') return answer('closed-low-memory', 'closed for low memory');
-	if (reason === 'MEMORY_LIMITER' || description.includes('MemoryLimiter'))
+	if (reason === 'MEMORY_LIMITER')
 		return answer(
 			'closed-app-limit',
 			"closed, over Android's memory limit for one app: make the game smaller first",
@@ -239,16 +248,28 @@ export function answerOfRun(run, least = RUN_LIMITS.fps) {
 		case 'silent':
 			return answer('not-known', 'the connection ended during the run');
 		case 'error':
-			return faultAnswer(run.end, 'error', answer('game-fault', told('error', run.end.text)));
+			return faultAnswer(
+				run.end,
+				'error',
+				answer('closed-unknown', 'ended by an error of unknown origin'),
+			);
 	}
 }
 
 /** @typedef {{ game: string, engine: string }} Versions */
 
-/** The versions of the newest run. @type {(runs: readonly DeviceRun[]) => Versions} */
+/**
+ * The versions of the newest run, or null without a run.
+ *
+ * @param {readonly DeviceRun[]} runs
+ * @returns {Versions | null}
+ */
 export function newestVersions(runs) {
-	const newest = runs.reduce((held, run) =>
-		Date.parse(run.date) > Date.parse(held.date) ? run : held,
+	const [first, ...more] = runs;
+	if (!first) return null;
+	const newest = more.reduce(
+		(held, run) => (Date.parse(run.date) > Date.parse(held.date) ? run : held),
+		first,
 	);
 	return { game: newest.game.version, engine: newest.engine.version };
 }
@@ -256,7 +277,7 @@ export function newestVersions(runs) {
 /** @type {(run: DeviceRun, versions: Versions) => boolean} */
 const isOf = (run, { game, engine }) => run.game.version === game && run.engine.version === engine;
 
-/** The order in which an answer of one run decides the answer of its phone. */
+/** The answers of one run, from the one that weighs most to the one that weighs least. */
 const WEIGHT = /** @type {readonly AnswerKind[]} */ ([
 	...CLOSES,
 	'engine-fault',
@@ -267,45 +288,70 @@ const WEIGHT = /** @type {readonly AnswerKind[]} */ ([
 	'works',
 	'not-known',
 ]);
-
-/**
- * What all runs of one phone show together, at one level and on one GPU path. One bad run outweighs
- * good ones of the same versions, because a player can meet it too. One close alone is not sure.
- *
- * @param {readonly DeviceRun[]} runs Runs of one phone, level and GPU path, at least one.
- * @param {Versions} versions The versions that the answer is for.
- * @param {number} [least] The game's lowest frame rate.
- * @returns {Answer & { sure: boolean }} `sure` is false while the phone needs another run.
- */
-export function answerOfPhone(runs, versions, least = RUN_LIMITS.fps) {
-	const answers = runs.filter((run) => isOf(run, versions)).map((run) => answerOfRun(run, least));
-	const worst = WEIGHT.flatMap((kind) => answers.find((one) => one.kind === kind) ?? [])[0];
-	if (!worst || worst.kind === 'not-known') {
-		const before = runs.filter((run) => !isOf(run, versions) && worksIn(run, least));
-		if (before.length === 0)
-			return { ...(worst ?? answer('not-known', 'no run of this version')), sure: false };
-		const { game, engine } = newestVersions(before);
-		const text = `worked with version ${game} on engine ${engine}: run it again`;
-		return { ...answer('not-known', text), sure: false };
-	}
-	const closed = answers.filter(({ kind }) => isClose(kind)).length;
-	if (closed > 0 && closed < RUN_LIMITS.closes)
-		return { kind: worst.kind, text: `${worst.text}, once: run it again`, sure: false };
-	return { ...worst, sure: true };
-}
-
+/** The answer that weighs most. @type {(answers: readonly Answer[]) => Answer | undefined} */
+const worstOf = (answers) =>
+	WEIGHT.flatMap((kind) => answers.find((one) => one.kind === kind) ?? [])[0];
 /** @type {(kind: AnswerKind) => boolean} */
 const isClose = (kind) => /** @type {readonly AnswerKind[]} */ (CLOSES).includes(kind);
-/** @type {(run: DeviceRun, least: number) => boolean} */
-const worksIn = (run, least) => WORKS.has(answerOfRun(run, least).kind);
+/** @type {(answers: readonly Answer[], kind: AnswerKind) => number} */
+const countOf = (answers, kind) => answers.filter((one) => one.kind === kind).length;
 
 /**
- * A phone as a suggestion names it.
+ * What the answers of one device's runs show together. The runs that tell something count. A device
+ * works when each of them worked, and it is unstable when some did. A close is sure only when it
+ * came twice with the same reason.
  *
- * @typedef {object} NamedPhone
- * @property {string} name
+ * @param {readonly Answer[]} answers
+ * @returns {(Answer & { sure: boolean }) | null} Null when no run tells anything.
+ */
+function together(answers) {
+	const counted = answers.filter(({ kind }) => kind !== 'not-known');
+	const worst = worstOf(counted);
+	if (!worst) return null;
+	const worked = counted.filter(({ kind }) => WORKS.has(kind)).length;
+	if (worked > 0 && worked < counted.length) {
+		const others = `it worked in ${worked} of ${counted.length} runs, and another was ${worst.text}`;
+		return { kind: 'unstable', text: `unstable: ${others}`, sure: true };
+	}
+	if (!isClose(worst.kind)) return { ...worst, sure: true };
+	const twice = CLOSES.find((kind) => countOf(counted, kind) >= RUN_LIMITS.closes);
+	const sure = twice && counted.find(({ kind }) => kind === twice);
+	return sure
+		? { ...sure, sure: true }
+		: { kind: worst.kind, text: `${worst.text}, once: run it again`, sure: false };
+}
+
+/**
+ * What all runs of one device show together, at one level and on one GPU path.
+ *
+ * @param {readonly DeviceRun[]} runs Runs of one device, level and GPU path.
+ * @param {Versions} versions The versions that the answer is for.
+ * @param {number} [least] The game's lowest frame rate.
+ * @returns {Answer & { sure: boolean }} `sure` is false while the device needs another run.
+ */
+export function answerOfDevice(runs, versions, least = RUN_LIMITS.fps) {
+	const answers = runs.filter((run) => isOf(run, versions)).map((run) => answerOfRun(run, least));
+	const shown = together(answers);
+	if (shown) return shown;
+	const before = newestVersions(
+		runs.filter((run) => !isOf(run, versions) && WORKS.has(answerOfRun(run, least).kind)),
+	);
+	const unknown = before
+		? answer(
+				'not-known',
+				`worked with version ${before.game} on engine ${before.engine}: run it again`,
+			)
+		: (answers[0] ?? answer('not-known', 'no run of this version'));
+	return { ...unknown, sure: false };
+}
+
+/**
+ * A device as a suggestion names it.
+ *
+ * @typedef {object} NamedDevice
+ * @property {string} name The maker, the model and the memory, since one model can have two sizes.
  * @property {number} memoryMb
- * @property {string} text What the phone showed.
+ * @property {string} text What the device showed.
  */
 
 /**
@@ -316,38 +362,71 @@ const worksIn = (run, least) => WORKS.has(answerOfRun(run, least).kind);
  * @property {GpuPath} path
  * @property {number | null} belowMb Exclude phones with less memory than this, or null for no rule.
  * @property {string} text
- * @property {readonly NamedPhone[]} shutOut The tested phones that the rule shuts out.
- * @property {readonly NamedPhone[]} notCovered Phones above the limit that closed for a reason that
+ * @property {readonly NamedDevice[]} failed The phones that closed the game for memory at the
+ *   lowest level.
+ * @property {readonly NamedDevice[]} shutOut Every tested phone that the rule shuts out.
+ * @property {readonly NamedDevice[]} notCovered Phones above the limit that closed for a reason that
  *   may be memory. The rule does not help them.
  */
 
-/** One run as the memory rule reads it. @typedef {{ run: DeviceRun, name: string, memoryMb: number, answer: Answer }} Judged */
+/**
+ * The runs of one device as the memory rule reads them: one model with one size of memory.
+ *
+ * @typedef {object} Device
+ * @property {string} name
+ * @property {number} memoryMb
+ * @property {number | undefined} limit Play's lowest limit above its memory.
+ * @property {boolean} told False when the phone does not tell its model.
+ * @property {{ run: DeviceRun, answer: Answer }[]} runs
+ */
 
 /** Play's lowest memory limit above an amount. @type {(memoryMb: number) => number | undefined} */
 const limitAbove = (memoryMb) => PLAY_MEMORY.find(({ fromMb }) => fromMb > memoryMb)?.fromMb;
 
-/** Each phone of some runs once, with the answer that weighs most. @type {(judged: readonly Judged[]) => NamedPhone[]} */
-function phonesOf(judged) {
-	/** @type {Map<string, Judged>} */
-	const worst = new Map();
-	for (const one of judged) {
-		const held = worst.get(one.name);
-		if (!held || WEIGHT.indexOf(one.answer.kind) < WEIGHT.indexOf(held.answer.kind))
-			worst.set(one.name, one);
+/** @type {(devices: readonly Device[]) => string} */
+const namesOf = (devices) => devices.map(({ name }) => name).join(', ');
+/** @type {(device: Device) => NamedDevice} */
+const namedDevice = ({ name, memoryMb, runs }) => ({
+	name,
+	memoryMb,
+	text: worstOf(runs.map((one) => one.answer))?.text ?? '',
+});
+
+/**
+ * The Android apps' runs that a memory rule may read, by device: those of the production build in
+ * the given versions, on phones that tell their memory.
+ *
+ * @type {(runs: readonly DeviceRun[], versions: Versions, least: number) => Device[]}
+ */
+function devicesOf(runs, versions, least) {
+	/** @type {Map<string, Device>} */
+	const devices = new Map();
+	for (const run of runs) {
+		const { maker, model, memoryMb, system } = run.device;
+		const counts = run.kind === 'app' && system === 'Android' && run.build === 'production';
+		if (!counts || memoryMb === NOT_TOLD || !isOf(run, versions)) continue;
+		const limit = limitAbove(memoryMb);
+		const told = model !== NOT_TOLD;
+		const who = told ? (maker === NOT_TOLD ? model : `${maker} ${model}`) : 'a phone of no name';
+		const key = `${who} ${limit}`;
+		const held = devices.get(key) ?? {
+			name: `${who} (${(memoryMb / 1024).toFixed(1)} GB)`,
+			memoryMb,
+			limit,
+			told,
+			runs: [],
+		};
+		held.runs.push({ run, answer: answerOfRun(run, least) });
+		devices.set(key, held);
 	}
-	return [...worst.values()].map(({ name, memoryMb, answer: { text } }) => ({
-		name,
-		memoryMb,
-		text,
-	}));
+	return [...devices.values()];
 }
 
 /**
  * The memory rule for Google Play that the runs of an app support, for each GPU path on which a
- * phone closed the game for memory. A phone counts with runs of the app's production build in the
- * given versions. A rule needs phones that closed at the lowest level, since a phone that closes at
- * a higher one may still play. A run on any GPU path can speak against a rule, because a store rule
- * shuts a phone out on every path.
+ * phone closed the game for memory. A rule needs phones that closed at the lowest level, since a
+ * phone that closes at a higher one may still play. It stands only when no phone below its limit
+ * stayed open, at any speed, level or GPU path, because a store rule shuts a phone out from all.
  *
  * @param {readonly DeviceRun[]} runs
  * @param {Versions} versions
@@ -355,80 +434,114 @@ function phonesOf(judged) {
  * @returns {MemoryRule[]}
  */
 export function memoryRules(runs, versions, least = RUN_LIMITS.fps) {
-	const judged = runs.flatMap((run) => {
-		const { maker, model, memoryMb, system } = run.device;
-		const counts = run.kind === 'app' && system === 'Android' && run.build === 'production';
-		return counts && memoryMb !== NOT_TOLD && isOf(run, versions)
-			? [{ run, name: `${maker} ${model}`, memoryMb, answer: answerOfRun(run, least) }]
-			: [];
-	});
+	const devices = devicesOf(runs, versions, least);
 	const paths = new Set(
-		judged.filter((one) => MEMORY_CLOSES.has(one.answer.kind)).map((one) => one.run.gpu.path),
+		devices.flatMap((device) =>
+			device.runs
+				.filter(({ answer: { kind } }) => MEMORY_CLOSES.has(kind))
+				.map(({ run }) => run.gpu.path),
+		),
 	);
-	return [...paths].map((path) => memoryRuleOn(path, judged));
+	return [...paths].map((path) => memoryRuleOn(path, devices));
 }
 
-/** @type {(path: GpuPath, judged: readonly Judged[]) => MemoryRule} */
-function memoryRuleOn(path, judged) {
+/** @type {(path: GpuPath, devices: readonly Device[]) => MemoryRule} */
+function memoryRuleOn(path, devices) {
+	/** The answers of a device on this path, at one level or at all. @type {(device: Device, level?: string) => Answer[]} */
+	const here = (device, level) =>
+		device.runs
+			.filter(({ run }) => run.gpu.path === path && (!level || run.level === level))
+			.map((one) => one.answer);
+	/** @type {(device: Device, level?: string) => boolean} */
+	const closedHere = (device, level) =>
+		here(device, level).some(({ kind }) => MEMORY_CLOSES.has(kind));
+	const openAnswers = (/** @type {readonly Answer[]} */ answers) =>
+		answers.filter(({ kind }) => OPEN.has(kind)).length;
+	const stayedOpen = (/** @type {Device} */ device) =>
+		openAnswers(device.runs.map((one) => one.answer)) > 0;
+
+	const failed = devices.filter((device) => closedHere(device, 'low'));
 	/** @type {(text: string) => MemoryRule} */
-	const none = (text) => ({ path, belowMb: null, text, shutOut: [], notCovered: [] });
-	const here = judged.filter((one) => one.run.gpu.path === path);
-	const closed = here.filter((one) => MEMORY_CLOSES.has(one.answer.kind));
-	const atLow = closed.filter((one) => one.run.level === 'low');
-	const closedAtLow = (/** @type {string} */ name) =>
-		atLow.filter((one) => one.name === name).length;
-	const names = (/** @type {readonly Judged[]} */ some) =>
-		[...new Set(some.map((one) => one.name))].join(', ');
-	if (atLow.length === 0) {
-		const playedAtLow = new Set(
-			here
-				.filter((one) => one.run.level === 'low' && OPEN.has(one.answer.kind))
-				.map((one) => one.name),
-		);
-		const untried = closed.filter((one) => !playedAtLow.has(one.name));
+	const none = (text) => ({
+		path,
+		belowMb: null,
+		text,
+		failed: failed.map(namedDevice),
+		shutOut: [],
+		notCovered: [],
+	});
+
+	if (failed.length === 0) {
+		const closed = devices.filter((device) => closedHere(device));
+		const untried = closed.filter((device) => openAnswers(here(device, 'low')) === 0);
 		return none(
 			untried.length > 0
-				? `start ${names(untried)} at the Low level and run again`
-				: `${names(closed)} stayed open at the Low level: let the game start there at Low`,
+				? `start ${namesOf(untried)} at the Low level and run again`
+				: `${namesOf(closed)} stayed open at the Low level: let the game start there at Low`,
 		);
 	}
-	const once = atLow.filter((one) => closedAtLow(one.name) < RUN_LIMITS.closes);
-	if (once.length > 0) return none(`${names(once)} closed once: run it again`);
+	const unstable = failed.filter((device) => openAnswers(here(device, 'low')) > 0);
+	if (unstable.length > 0)
+		return none(
+			`${namesOf(unstable)} closed in some runs only, so a memory limit does not separate good from bad: find out what differs between its runs`,
+		);
+	const once = failed.filter(
+		(device) =>
+			!CLOSES.some(
+				(kind) =>
+					MEMORY_CLOSES.has(kind) && countOf(here(device, 'low'), kind) >= RUN_LIMITS.closes,
+			),
+	);
+	if (once.length > 0) return none(`${namesOf(once)} closed for memory once: run it again`);
+	const nameless = failed.filter((device) => !device.told);
+	if (nameless.length > 0)
+		return none('a phone that closed does not tell its model, so nobody can count the models');
 
-	const most = Math.max(...atLow.map((one) => one.memoryMb));
-	const open = judged.filter((one) => OPEN.has(one.answer.kind));
-	const against = open.filter((one) => one.memoryMb <= most);
+	const most = Math.max(...failed.map((device) => device.memoryMb));
+	const against = devices.filter((device) => device.memoryMb <= most && stayedOpen(device));
 	if (against.length > 0)
-		return none(`memory is not the cause that separates the phones: ${names(against)} stayed open`);
-	const growing = judged.filter((one) => one.answer.kind === 'works-memory-grows');
+		return none(
+			`no memory limit separates the phones: ${namesOf(failed)} closed, and ${namesOf(against)} stayed open with as much memory or less. Test more phones`,
+		);
+	const growing = devices.filter((device) =>
+		device.runs.some(({ answer: { kind } }) => kind === 'works-memory-grows'),
+	);
 	if (growing.length > 0)
-		return none(`the memory still grows on ${names(growing)}: repair that first`);
+		return none(`the memory still grows on ${namesOf(growing)}: repair that first`);
 
 	const belowMb = limitAbove(most);
 	if (belowMb === undefined)
-		return none('phones with the most memory closed too, so no memory rule can help');
-	const sameClass = atLow.filter((one) => limitAbove(one.memoryMb) === belowMb);
-	if (new Set(sameClass.map((one) => one.name)).size < RUN_LIMITS.models)
-		return none(`${names(sameClass)} closed: try a second model with the same memory first`);
-	const working = here.filter((one) => WORKS.has(one.answer.kind));
-	if (working.length === 0) return none('no phone with more memory works yet: try one');
-	const between = working.filter((one) => one.memoryMb < belowMb);
+		return none('phones with the most memory closed too, so no memory limit can help');
+	const sameClass = failed.filter((device) => device.limit === belowMb);
+	if (sameClass.length < RUN_LIMITS.models)
+		return none(`${namesOf(sameClass)} closed: try a second model with the same memory first`);
+	const between = devices.filter((device) => device.memoryMb < belowMb && stayedOpen(device));
 	if (between.length > 0)
 		return none(
-			`${names(between)} works, and Google has no limit between it and the phones that closed`,
+			`${namesOf(between)} stayed open, and Google has no limit between it and the phones that closed`,
 		);
+	const working = devices.filter(
+		(device) =>
+			device.memoryMb >= belowMb &&
+			LEVELS.some((level) => WORKS.has(together(here(device, level))?.kind ?? 'not-known')),
+	);
+	if (working.length === 0)
+		return none('no phone with more memory works in each of its runs yet: try one');
 
-	const phones = new Set([...atLow, ...working].map((one) => one.name)).size;
-	const appLimit = atLow.some((one) => one.answer.kind === 'closed-app-limit')
+	const appLimit = failed.some((device) => countOf(here(device, 'low'), 'closed-app-limit') > 0)
 		? "First make the game smaller: Android's limit for one app follows the phone's memory, so a rule only moves it. "
 		: '';
 	return {
 		path,
 		belowMb,
-		text: `${appLimit}Exclude phones with less than ${belowMb} MB. From ${phones} phones, at Low. This is a suggestion, not a promise: run them again after an update.`,
-		shutOut: phonesOf(judged.filter((one) => one.memoryMb < belowMb)),
-		notCovered: phonesOf(
-			judged.filter((one) => one.memoryMb >= belowMb && isClose(one.answer.kind)),
-		),
+		text: `${appLimit}Exclude phones with less than ${belowMb} MB. From ${failed.length + working.length} phones, at Low. This is a suggestion, not a promise: run them again after an update.`,
+		failed: failed.map(namedDevice),
+		shutOut: devices.filter((device) => device.memoryMb < belowMb).map(namedDevice),
+		notCovered: devices
+			.filter(
+				(device) =>
+					device.memoryMb >= belowMb && device.runs.some(({ answer: { kind } }) => isClose(kind)),
+			)
+			.map(namedDevice),
 	};
 }
