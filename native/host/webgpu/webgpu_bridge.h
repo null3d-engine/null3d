@@ -431,16 +431,13 @@ public:
 private:
 	uint64_t WindowGeneration() const override;
 	WGPUSurface CreateSurface() override;
-	void ReleaseSurface(WGPUSurface surface, const DeviceReference& device) override;
-	bool WaitForReleasedSurfaces(std::chrono::milliseconds limit) override;
+	void ReleaseSurface(WGPUSurface surface) override;
 	bool FreesImagesInUse() const override;
 	WorkMark MarkWork(const DeviceReference& device) override;
+	WorkMark SubmitMark(const DeviceReference& device) override;
 	bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark,
 		std::chrono::milliseconds limit) override;
-	// Ticks the device until the GPU reaches the mark. Returns false when the deadline passed first.
-	bool FinishWork(
-		WGPUDevice device, const WorkMark& mark, std::chrono::steady_clock::time_point deadline);
 	// True while a frame holds the canvas's texture.
 	bool HasPendingCanvas() const;
 
@@ -450,8 +447,6 @@ private:
 
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
-	// The devices that drew to a released surface, and that may not have destroyed it yet.
-	std::vector<DeviceReference> released_devices_;
 	WindowSurface window_surface_{*this};
 	std::mutex boxes_mutex_;
 	std::vector<std::shared_ptr<void>> boxes_;

@@ -1245,10 +1245,21 @@ namespace {
 // The pause between two looks at the GPU's progress.
 constexpr std::chrono::microseconds kWorkPollInterval{500};
 
-void SubmitNothing(WGPUDevice device) {
-	WGPUQueue queue = wgpuDeviceGetQueue(device);
-	wgpuQueueSubmit(queue, 0, nullptr);
-	wgpuQueueRelease(queue);
+// True while this thread runs a call in which a device destroys what was released before work that
+// has ended. Such a call destroys first and reports the end afterwards. Every other call that sees
+// the end first leaves the released objects in place until later work ends.
+thread_local bool device_cleans = false;
+
+void TickDevice(WGPUDevice device) {
+	device_cleans = true;
+	wgpuDeviceTick(device);
+	device_cleans = false;
+}
+
+void SubmitToQueue(WGPUQueue queue, size_t count, const WGPUCommandBuffer* commands) {
+	device_cleans = true;
+	wgpuQueueSubmit(queue, count, commands);
+	device_cleans = false;
 }
 
 } // namespace
@@ -1298,7 +1309,6 @@ void Bridge::Stop() {
 	if (!window_surface_.Destroy()) {
 		platform_.LogFault("the window surface was not destroyed when the WebGPU bridge stopped");
 	}
-	released_devices_.clear();
 	wgpuInstanceRelease(instance_);
 	instance_ = nullptr;
 }
@@ -1306,6 +1316,8 @@ void Bridge::Stop() {
 void Bridge::ProcessEvents() {
 	if (instance_ == nullptr) return;
 	if (window_surface_.IsStale() && !HasPendingCanvas()) window_surface_.Release();
+	window_surface_.Poll();
+	if (platform_.paused()) window_surface_.NotePause();
 	if (!replay_profile_enabled()) {
 		wgpuInstanceProcessEvents(instance_);
 		return;
@@ -1522,54 +1534,45 @@ WGPUSurface Bridge::CreateSurface() {
 	return instance_ == nullptr ? nullptr : platform_.CreateDawnSurface(instance_);
 }
 
-void Bridge::ReleaseSurface(WGPUSurface surface, const DeviceReference& device) {
-	wgpuSurfaceRelease(surface);
-	if (!device) return;
-	// Dawn destroys the surface after the submission that follows its release. This empty one lets a
-	// device that draws nothing more, such as a paused app's, give the window back.
-	SubmitNothing(device.get());
-	released_devices_.push_back(device);
-}
-
-bool Bridge::WaitForReleasedSurfaces(std::chrono::milliseconds limit) {
-	const auto deadline = std::chrono::steady_clock::now() + limit;
-	while (!released_devices_.empty()) {
-		const DeviceReference& device = released_devices_.back();
-		// Dawn destroys released objects only in a device tick that sees a submission end. Every other
-		// call that sees it first leaves them in place until a later submission. So this submits work
-		// of its own and then only ticks the device. The tick destroys first and calls back afterwards.
-		SubmitNothing(device.get());
-		if (!FinishWork(device.get(), MarkWork(device), deadline)) return false;
-		released_devices_.pop_back();
-	}
-	return true;
-}
+void Bridge::ReleaseSurface(WGPUSurface surface) { wgpuSurfaceRelease(surface); }
 
 bool Bridge::FreesImagesInUse() const { return platform_.FreesWindowImagesInUse(); }
 
 WorkMark Bridge::MarkWork(const DeviceReference& device) {
-	auto mark = std::make_shared<bool>(false);
+	auto mark = std::make_shared<WorkEnd>();
 	WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = &QueueWorkDoneCallback;
 	callback.userdata1 = new QueueWorkDoneRequest{
-		[mark](WGPUQueueWorkDoneStatus, std::string) { *mark = true; }};
+		[mark](WGPUQueueWorkDoneStatus, std::string) {
+			mark->reached = true;
+			mark->cleaned = device_cleans;
+		}};
 	WGPUQueue queue = wgpuDeviceGetQueue(device.get());
 	wgpuQueueOnSubmittedWorkDone(queue, callback);
 	wgpuQueueRelease(queue);
 	return mark;
 }
 
-bool Bridge::WaitForWork(
-	const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) {
-	return FinishWork(device.get(), mark, std::chrono::steady_clock::now() + limit);
+WorkMark Bridge::SubmitMark(const DeviceReference& device) {
+	// The empty submission lets a device that draws nothing more, such as a paused app's, destroy what
+	// was released.
+	WGPUQueue queue = wgpuDeviceGetQueue(device.get());
+	SubmitToQueue(queue, 0, nullptr);
+	wgpuQueueRelease(queue);
+	WorkMark mark = MarkWork(device);
+	// Work that is over by now ended inside the submission, which cleans too. A lost device ends its
+	// work at once and has nothing left to destroy.
+	mark->cleaned = mark->reached;
+	return mark;
 }
 
-bool Bridge::FinishWork(
-	WGPUDevice device, const WorkMark& mark, std::chrono::steady_clock::time_point deadline) {
-	while (!*mark) {
-		wgpuDeviceTick(device);
-		if (*mark) break;
+bool Bridge::WaitForWork(
+	const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) {
+	const auto deadline = std::chrono::steady_clock::now() + limit;
+	while (!mark->reached) {
+		TickDevice(device.get());
+		if (mark->reached) break;
 		if (std::chrono::steady_clock::now() >= deadline) return false;
 		std::this_thread::sleep_for(kWorkPollInterval);
 	}
@@ -2313,12 +2316,12 @@ void Device::Submit(const std::shared_ptr<CommandBuffer>& command, std::string* 
 void Device::SubmitHandles(const WGPUCommandBuffer* handles, size_t count, bool any_commands) {
 	if (bridge_ && bridge_->replay_profile_enabled()) {
 		const auto start = std::chrono::steady_clock::now();
-		wgpuQueueSubmit(queue_, count, count == 0 ? nullptr : handles);
+		SubmitToQueue(queue_, count, count == 0 ? nullptr : handles);
 		const double elapsed = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - start).count();
 		bridge_->RecordReplaySubmit(elapsed);
 	} else {
-		wgpuQueueSubmit(queue_, count, count == 0 ? nullptr : handles);
+		SubmitToQueue(queue_, count, count == 0 ? nullptr : handles);
 	}
 	if (bridge_ && any_commands) bridge_->ScheduleCanvasPresent();
 }
@@ -2777,7 +2780,7 @@ bool CanvasContext::AcceptRefusal(const std::string& reason, std::string* error)
 		if (error != nullptr) *error = reason;
 		return false;
 	}
-	if (window.refused_frames() == 1 || reason != refusal_) {
+	if (window.refusals() == 1 || reason != refusal_) {
 		refusal_ = reason;
 		const std::string message = "the canvas draws off screen until the window is ready: " + reason;
 		bridge_->platform().Log(message.data(), message.size());
@@ -3021,7 +3024,7 @@ std::shared_ptr<Texture> CanvasContext::AcquireWindowTexture(std::string* refusa
 	if (ok && surface_texture.texture != nullptr) {
 		if (const uint32_t refused = window.NoteAccepted(); refused > 0) {
 			const std::string message =
-				"the window is ready after " + std::to_string(refused) + " frames off screen";
+				"the window is ready after " + std::to_string(refused) + " refused tries";
 			bridge_->platform().Log(message.data(), message.size());
 		}
 		return std::make_shared<Texture>(
