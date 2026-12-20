@@ -30,12 +30,19 @@ import { appLines, failureIn, hasAppLines } from '../runner/lib/app-log.mjs';
 import { listOption, parseOptions } from '../runner/lib/cli.mjs';
 import { parseMarkerFromLog } from '../runner/lib/marker.mjs';
 import { buildStamp, readJson, sha256, writeJson, writeText } from '../runner/lib/util.mjs';
-import { closedBy, judgeRun, RUNS, reachesEnd, wrongPhone } from './rules.mjs';
+import {
+	closedBy,
+	HELD_FILES,
+	judgeRun,
+	RUNS,
+	reachesEnd,
+	rulesHash,
+	wrongPhone,
+} from './rules.mjs';
 import { appOf, takeRun } from './runs.mjs';
 import { SERVICES } from './services.mjs';
 
 const HERE = import.meta.dirname;
-const WEB_RESULTS = resolve(HERE, '../creek-frame/results');
 const ROWS = resolve(HERE, 'results');
 /** The folder of the whole logs and of the pictures that the repository does not keep. */
 export const LOGS = resolve(repo, 'target/phones');
@@ -159,6 +166,7 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
  * the phone gave into what the rules read, and keeps the files of the run. `uploaded` holds the app
  * files that the service already has. A try whose session never opened is recorded too, with what
  * stopped it: the upload, the phone or the app. An app that does not install or start fails the run.
+ * `rules` is the hash of the rules that judge the runs.
  */
 export async function takePhone({
 	service,
@@ -166,6 +174,7 @@ export async function takePhone({
 	apps,
 	runs,
 	row,
+	rules,
 	evidenceOf,
 	log,
 	clock,
@@ -209,6 +218,7 @@ export async function takePhone({
 			session: session?.id ?? null,
 			commit: app.record.commit,
 			app: app.record.sha256,
+			rules,
 			facts: result.facts && {
 				manufacturer: result.facts.manufacturer,
 				model: result.facts.model,
@@ -241,11 +251,11 @@ export function readApps(list, folder, coreSha256) {
 
 /** A reference picture with its limits and the engine core that drew it. */
 function heldPicture(recordPath, limitsPath) {
-	const { native, coreSha256 } = readJson(resolve(recordPath));
+	const { native, coreSha256 } = readJson(recordPath);
 	const path = resolve(repo, native.picture);
 	if (sha256(readFileSync(path)) !== native.pngSha256)
 		throw new Error(`the reference ${path} is not the picture that its record names`);
-	return { reference: loadPng(path), limits: readJson(resolve(limitsPath)), coreSha256 };
+	return { reference: loadPng(path), limits: readJson(limitsPath), coreSha256 };
 }
 
 /**
@@ -302,15 +312,13 @@ async function main() {
 	const unknown = runs.filter((run) => !RUNS.includes(run));
 	if (unknown.length > 0) throw new Error(`no such run: ${unknown.join(', ')}`);
 
+	const files = Object.fromEntries(
+		Object.entries(HELD_FILES).map(([name, path]) => [name, resolve(options[name] ?? path)]),
+	);
+	const rules = rulesHash(files);
 	const held = {
-		picture: heldPicture(
-			options.reference ?? resolve(WEB_RESULTS, 'pixel9-ci-run.json'),
-			options.limits ?? resolve(WEB_RESULTS, 'limits-galaxy-s20-ci.json'),
-		),
-		scene: heldPicture(
-			options.sceneReference ?? resolve(WEB_RESULTS, 'pixel9-native-creek-run.json'),
-			options.sceneLimits ?? resolve(WEB_RESULTS, 'limits-release-creek.json'),
-		),
+		picture: heldPicture(files.reference, files.limits),
+		scene: heldPicture(files.sceneReference, files.sceneLimits),
 	};
 	if (held.picture.coreSha256 !== held.scene.coreSha256)
 		throw new Error('the two reference pictures come from two builds of the engine core');
@@ -386,6 +394,7 @@ async function main() {
 				apps,
 				runs: [run],
 				row,
+				rules,
 				evidenceOf,
 				log,
 				uploaded,

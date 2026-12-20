@@ -14,7 +14,7 @@ import { resolve } from 'node:path';
 import { listOption, parseOptions } from '../runner/lib/cli.mjs';
 import { readJson, writeJson } from '../runner/lib/util.mjs';
 import { LOGS, phonesOf, pictureFile } from './phone.mjs';
-import { kindOf, LINES, RUNS } from './rules.mjs';
+import { kindOf, LINES, RUNS, rulesHash } from './rules.mjs';
 
 const ROWS = resolve(import.meta.dirname, 'results');
 const WEB_RESULTS = resolve(import.meta.dirname, '../creek-frame/results');
@@ -25,6 +25,8 @@ const CLASSES = resolve(import.meta.dirname, 'classes.json');
  * app file the service refused does not count to them, because it says nothing about the app.
  */
 const EXCUSED_MOST = 2;
+/** The hash of the rules of this tree, which every run of a row must have been judged with. */
+const RULES = rulesHash();
 /** The tries that found no free phone after which the stand-in of a phone takes its place. */
 const CLOSED_TRIES = 3;
 /** The least time between two such tries, because a phone that is in use is soon free again. */
@@ -32,6 +34,8 @@ const CLOSED_GAP_MS = 3_600_000;
 
 /** Whether a try counts: a fault of the service does not, nor one that someone set aside. */
 const counts = (one) => !one.fault && !one.setAside;
+/** Whether other rules judged a try than those of this tree. A phone that never opened has no verdict. */
+const otherRules = (one) => !one.closed && one.rules !== RULES;
 const passed = (one) => Object.values(one.lines).every((line) => line.passed);
 
 /** The hashes of a row's pictures by name, which a look must cover. */
@@ -92,7 +96,8 @@ const CLOSED_STATES = {
 
 /**
  * Whether a phone's row passes the whole list, and if not, why. Every try of the row's commit
- * counts, so a run cannot be repeated until it passes. A look holds for the pictures it saw.
+ * counts, so a run cannot be repeated until it passes. A look holds for the pictures it saw. A pass
+ * of other rules than those of this tree is no pass, and a failure of other rules stays one.
  */
 export function rowState(row) {
 	const runs = Object.values(row?.runs ?? {});
@@ -110,19 +115,27 @@ export function rowState(row) {
 	if (tooMany) return 'too many excused tries';
 	for (const [kind, state] of Object.entries(CLOSED_STATES))
 		if (runs.some((run) => run.closed === kind)) return state;
+	if (runs.some(otherRules)) return 'judged with other rules';
 	if (RUNS.some((run) => !row.runs[run] || !passed(row.runs[run]))) return 'not complete';
 	if (new Set(runs.map((run) => run.commit)).size !== 1) return 'apps of two commits';
 	return row.look && seen ? 'pass' : 'look open';
 }
 
-/** The result of one line in a row: true, false, 'excused', or undefined when a run for it is missing. */
+/**
+ * The result of one line in a row: true, false, 'excused', 'other' for a pass of other rules, or
+ * undefined when a run for it is missing.
+ */
 function lineResult(row, { id, run }) {
 	const results = RUNS.filter((one) => kindOf(one) === run).map((one) => {
 		const last = row?.runs?.[one];
-		return last && (counts(last) ? last.lines[id]?.passed : 'excused');
+		if (!last) return undefined;
+		if (!counts(last)) return 'excused';
+		const good = last.lines[id]?.passed;
+		return good && otherRules(last) ? 'other' : good;
 	});
 	if (results.includes(false)) return false;
 	if (results.includes('excused')) return 'excused';
+	if (results.includes('other')) return 'other';
 	return results.includes(undefined) ? undefined : true;
 }
 
@@ -183,7 +196,13 @@ export function coverage(table, rows) {
 	};
 }
 
-const MARKS = { true: 'pass', false: 'FAIL', excused: 'not judged', undefined: '-' };
+const MARKS = {
+	true: 'pass',
+	false: 'FAIL',
+	excused: 'not judged',
+	other: 'other rules',
+	undefined: '-',
+};
 
 /** What the rows add up to, in words. */
 function summaryOf(table, rows) {
