@@ -161,8 +161,8 @@ export class DeviceShaderSet {
 
 	/**
 	 * Hands each module that a preload asked for to `listener` once it arrives, with the features
-	 * that its builds need: those that arrived already, at once. A backend starts to build their
-	 * shaders, so the features' first objects wait less.
+	 * that its builds need: those that arrived already, at once. A backend starts to build the ones
+	 * that it can tell the sketch will use, so the features' first use waits less.
 	 */
 	onPreloaded(listener: (features: readonly string[], module: FirstUseShaders) => void): void {
 		this.listener = listener;

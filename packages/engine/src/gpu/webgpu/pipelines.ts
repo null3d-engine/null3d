@@ -2172,6 +2172,13 @@ export class Pipelines {
 		return template?.meshLocations !== undefined || template?.meshless === true;
 	}
 
+	/** True when a template that draws objects of the scene builds its pipelines from `shader`. */
+	shadesObjects(shader: ShaderVariants): boolean {
+		return this.templates.some(
+			(template, id) => template?.shader === shader && this.drawsObjects(id),
+		);
+	}
+
 	/** The name of a render pipeline of a template, for a message (`pipelineName`). */
 	describe(id: number, permutation: number): string {
 		return pipelineName(id, permutation, this.templates[id]?.label);
