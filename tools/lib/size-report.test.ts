@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { scaledBudget } from '../../tests/lib/run-budget.ts';
 import {
 	type BuiltFile,
 	budgetProblems,
@@ -579,6 +580,13 @@ describe('checkStartFiles', () => {
 			'preload-helper-H1.js',
 		]);
 	});
+
+	it('refuses a file that the report does not know, which may hold engine code', () => {
+		const glued = built('src-A1.js', ['page/engine.ts'], 'import{_}from"./null3d-G1.js"');
+		expect(() =>
+			checkStartFiles([glued], new Map([['page.js', glued]]), mode(['page.js'])),
+		).toThrow(/null3d-G1\.js/);
+	});
 });
 
 describe('DOWNLOADS', () => {
@@ -647,14 +655,19 @@ describe('LATER_PARTS', () => {
 		for (const { parts } of DOWNLOADS) for (const part of parts) expect(names).not.toContain(part);
 	});
 
-	it('marks each part whose module the start imports, which every page downloads', () => {
-		const start = startModules();
-		expect(start.has('page/engine.ts')).toBe(true);
-		const unmarked = LATER_PARTS.filter(
-			({ module, alsoInStart }) => !alsoInStart && start.has(module),
-		);
-		expect(unmarked.map(({ name }) => name)).toEqual([]);
-	});
+	it(
+		'marks each part whose module the start imports, which every page downloads',
+		() => {
+			const start = startModules();
+			expect(start.has('page/engine.ts')).toBe(true);
+			const unmarked = LATER_PARTS.filter(
+				({ module, alsoInStart }) => !alsoInStart && start.has(module),
+			);
+			expect(unmarked.map(({ name }) => name)).toEqual([]);
+			// It reads every module of the start, which takes seconds on a loaded machine.
+		},
+		scaledBudget(30_000),
+	);
 
 	it('marks the preset check as the only part that loads after the first frame', () => {
 		const after = LATER_PARTS.filter(({ afterFirstFrame }) => afterFirstFrame);

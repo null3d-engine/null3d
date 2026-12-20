@@ -1162,11 +1162,15 @@ const importedAtOnce = (text: string): string[] =>
 		(match) => match[1]!,
 	);
 
+/** The names of the files that the bundler writes for its own helpers, which hold no engine code. */
+const BUNDLER_HELPER = /^(?:rolldown-runtime|preload-helper)-/;
+
 /**
  * Follows the imports of the files that each thread mode's download counts, and throws when one of
- * them loads a file of the engine that the download leaves out: every file that a start imports at
- * once arrives before the first frame. Returns the names of the bundler's own helper files that the
- * starts load, which hold no engine code and which no budget counts.
+ * them loads a file that the download leaves out: every file that a start imports at once arrives
+ * before the first frame. Returns the names of the bundler's own helper files that the starts load,
+ * which no budget counts. Any other file that the report does not know stops the check too, since
+ * it may hold engine code.
  */
 export function checkStartFiles(
 	files: readonly BuiltFile[],
@@ -1195,14 +1199,13 @@ export function checkStartFiles(
 		for (const name of loaded) for (const next of importsOf(name)) loaded.add(next);
 		for (const name of counted) loaded.delete(name);
 		for (const name of loaded) {
-			if (!byName.get(name)?.sources.some((source) => source.startsWith(ENGINE_PACKAGE)))
-				helpers.add(name);
+			if (BUNDLER_HELPER.test(name)) helpers.add(name);
 			else problems.set(name, [...(problems.get(name) ?? []), mode]);
 		}
 	}
 	if (problems.size > 0)
 		throw new Error(
-			`the start loads engine files that its size does not count: ${[...problems]
+			`the start loads files that its size does not count: ${[...problems]
 				.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
 				.join(', ')}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
 		);
