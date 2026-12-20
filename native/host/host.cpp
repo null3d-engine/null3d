@@ -2766,6 +2766,10 @@ void Host::Report(const char* bytes, size_t length) const {
 	platform_.Log(bytes, length);
 }
 
+void Host::ReportFault(std::string_view message) const {
+	platform_.LogFault(message);
+}
+
 void Host::PrepareInitEngine() {
 	if (!engine_active_.load(std::memory_order_acquire)) StopJobWorkers();
 }
@@ -2814,8 +2818,7 @@ void Host::WorkerLoop(uint32_t index) {
 				try {
 					handler(index);
 				} catch (...) {
-					constexpr char message[] = "null3D host job worker call failed";
-					Report(message, sizeof(message) - 1);
+					ReportFault("null3D host job worker call failed");
 				}
 			}
 			null3d_jobWorkerCallDone(index);
@@ -2861,8 +2864,7 @@ void Host::StartJobWorkers() {
 		for (std::thread& worker : failed) {
 			if (worker.joinable()) worker.join();
 		}
-		constexpr char message[] = "null3D host could not start its job workers";
-		Report(message, sizeof(message) - 1);
+		ReportFault("null3D host could not start its job workers");
 	}
 }
 

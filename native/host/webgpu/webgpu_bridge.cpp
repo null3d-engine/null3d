@@ -1258,9 +1258,7 @@ void Bridge::Stop() {
 	wgpuInstanceProcessEvents(instance_);
 	// The next bridge draws to the same window, so this surface is destroyed before the bridge ends.
 	if (!window_surface_.Destroy()) {
-		static constexpr std::string_view message =
-			"the window surface was not destroyed when the WebGPU bridge stopped";
-		platform_.Log(message.data(), message.size());
+		platform_.LogFault("the window surface was not destroyed when the WebGPU bridge stopped");
 	}
 	released_devices_.clear();
 	wgpuInstanceRelease(instance_);
@@ -1396,6 +1394,7 @@ void Bridge::WaitForWorkAndPresent(std::shared_ptr<CanvasContext> canvas, uint64
 		},
 		&error);
 	if (!error.empty()) {
+		// The page released its device before this picture reached the window, which is its right.
 		platform_.Log(error.data(), error.size());
 		PresentCanvasNow(std::move(canvas));
 	}
@@ -1410,7 +1409,9 @@ void Bridge::FailCanvasPresentWait(WGPUQueueWorkDoneStatus status, const std::st
 	std::string text = "the canvas present could not wait for submitted work, status " +
 		std::to_string(static_cast<unsigned>(status));
 	if (!message.empty()) text += ": " + message;
-	platform_.Log(text.data(), text.size());
+	// The GPU work of a scene that closes is cancelled, and its last picture is not needed.
+	if (status == WGPUQueueWorkDoneStatus_CallbackCancelled) platform_.Log(text.data(), text.size());
+	else platform_.LogFault(text);
 }
 
 void Bridge::PresentCanvasNow(std::shared_ptr<CanvasContext> canvas) {
@@ -1422,9 +1423,7 @@ void Bridge::PresentCanvasNow(std::shared_ptr<CanvasContext> canvas) {
 		++present_frames_;
 	}
 	std::string error;
-	if (!canvas->PresentSurface(&error) && !error.empty()) {
-		platform_.Log(error.data(), error.size());
-	}
+	if (!canvas->PresentSurface(&error) && !error.empty()) platform_.LogFault(error);
 }
 
 void Bridge::RecordSurfacePresent(bool ok) {

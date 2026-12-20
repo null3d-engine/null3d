@@ -604,9 +604,8 @@ JSValueRef Host::BroadcastPostHook(
 			JSValueRef value = nullptr;
 			JSValueRef failure = nullptr;
 			if (!DeserializeMessage(*current, *message, &value, &failure)) {
-				const std::string text =
-					"broadcast channel message: " + JsExceptionText(target_context, failure);
-				current->host().Report(text.data(), text.size());
+				current->host().ReportFault(
+					"broadcast channel message: " + JsExceptionText(target_context, failure));
 				return;
 			}
 			current->ProtectTracked(value);
@@ -680,9 +679,7 @@ void Host::PostToMainFromWorker(
 		JSValueRef value = nullptr;
 		JSValueRef exception = nullptr;
 		if (!DeserializeMessage(*loop, *message, &value, &exception)) {
-			const std::string text =
-				"worker message: " + JsExceptionText(loop->context(), exception);
-			loop->host().Report(text.data(), text.size());
+			loop->host().ReportFault("worker message: " + JsExceptionText(loop->context(), exception));
 			return;
 		}
 		loop->ProtectTracked(value);

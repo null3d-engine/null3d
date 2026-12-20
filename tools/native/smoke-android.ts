@@ -60,6 +60,23 @@ adb(['logcat', '-c']);
 const start = shell(`am start -W -n ${ACTIVITY}`);
 if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
 
+/**
+ * The app configures the surface at wrong moments on purpose. A window that is away is normal on
+ * Android, so its line has no error level, which a check of a run refuses. A size of zero is a fault.
+ */
+const SURFACE_LINES = [
+	{ text: 'the Android surface cannot be configured while paused', fault: false },
+	{ text: 'no Android native window is attached', fault: false },
+	{ text: 'surface width and height must be positive', fault: true },
+];
+function checkSurfaceLines(log: string): void {
+	for (const { text, fault } of SURFACE_LINES) {
+		const lines = log.split('\n').filter((line) => line.includes(`configureSurface: ${text}`));
+		if (lines.length === 0 || lines.some((line) => line.includes('[error]') !== fault))
+			throw new Error(`the log needs "${text}" ${fault ? 'with' : 'without'} the error level`);
+	}
+}
+
 let logs = '';
 for (let waited = 0; waited <= 60000; waited += 500) {
 	await Bun.sleep(500);
@@ -72,6 +89,7 @@ for (let waited = 0; waited <= 60000; waited += 500) {
 	if (ok) {
 		const result = ok.trim();
 		console.log(result);
+		checkSurfaceLines(logs);
 		if (evidenceOption !== undefined) {
 			const target = isAbsolute(evidenceOption) ? evidenceOption : resolve(ROOT, evidenceOption);
 			mkdirSync(dirname(target), { recursive: true });

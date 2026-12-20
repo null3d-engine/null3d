@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -295,6 +296,12 @@ public:
 	virtual double NowMs() const = 0;
 	// A message for the developer, as UTF-8 bytes. Any thread may call it.
 	virtual void Log(const char* bytes, size_t length) = 0;
+	// A fault of the host, marked in the log like an error of the page. A check of a run refuses the
+	// mark, so a refusal that belongs to normal use, such as one of a paused app, goes to Log.
+	void LogFault(std::string_view message) {
+		const std::string line = "[error] " + std::string(message);
+		Log(line.data(), line.size());
+	}
 
 	// Surface: choose a configuration, apply it, reconfigure it after a resize or resume, or release it.
 	virtual SurfaceCapabilities SurfaceOffers() const = 0;

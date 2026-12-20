@@ -138,10 +138,8 @@ void AndroidPlatform::ReplaceWindow(ANativeWindow* window) {
 		}
 	}
 	// A window that takes the place of itself keeps its graphics surface: a window takes only one.
-	if (window != previous && !window_gate_.Change(kWindowChangeLimit)) {
-		const std::string message = "a graphics call still used the window when the window changed";
-		Log(message.data(), message.size());
-	}
+	if (window != previous && !window_gate_.Change(kWindowChangeLimit))
+		LogFault("a graphics call still used the window when the window changed");
 	if (previous != nullptr) ANativeWindow_release(previous);
 }
 

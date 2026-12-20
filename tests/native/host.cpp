@@ -27,6 +27,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -599,6 +600,13 @@ int main(int argc, char** argv) {
 	platform.Log("hello", 5);
 	if (captured_log.str() != "hello\n") {
 		std::fprintf(stderr, "platform Log wrote \"%s\"\n", captured_log.str().c_str());
+		return 1;
+	}
+	captured_log.str("");
+	captured_log.clear();
+	platform.LogFault("no picture");
+	if (captured_log.str() != "[error] no picture\n") {
+		std::fprintf(stderr, "platform LogFault wrote \"%s\"\n", captured_log.str().c_str());
 		return 1;
 	}
 	captured_log.str("");
@@ -1635,6 +1643,15 @@ int main(int argc, char** argv) {
 			std::fprintf(
 				stderr, "expected %zu lines with \"%s\", found %zu in the host log\n", entry.count,
 				entry.text, CountText(logs, entry.text));
+			return 1;
+		}
+		// A check of a run finds an uncaught error by its level, with a log hook or without one.
+		if (std::string_view(entry.text).substr(0, 9) != "uncaught ") continue;
+		const size_t start = logs.rfind('\n', logs.find(entry.text)) + 1;
+		if (logs.compare(start, 8, "[error] ") != 0) {
+			std::fprintf(
+				stderr, "an uncaught error has no error level: %s\n",
+				logs.substr(start, 160).c_str());
 			return 1;
 		}
 	}

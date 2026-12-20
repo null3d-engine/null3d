@@ -97,10 +97,8 @@ bool AppSound::CopyTable(const float* table, size_t length) {
 	const bool first_failure = starts_;
 	std::string error;
 	if (StartOutput(&error)) return true;
-	if (first_failure) {
-		const std::string message = "null3D sound: the audio output did not start again: " + error;
-		platform_.Log(message.data(), message.size());
-	}
+	if (first_failure)
+		platform_.LogFault("null3D sound: the audio output did not start again: " + error);
 	return false;
 }
 

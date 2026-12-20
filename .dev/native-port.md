@@ -467,7 +467,9 @@ limit. The 16 KB emulator records are
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
 `bench/native-h2/android/results/native-host-creek-frame.json`. The app draws on after an error in the
 sketch or on the GPU, so a tool must ask `failureIn` in `bench/native-h2/runner/lib/app-log.mjs`
-before it accepts a result. It refuses every line at error level and every engine error code. The GPU
+before it accepts a result. It refuses every line at error level and every engine error code. Native
+code writes a real fault with `Platform::LogFault`, which gives the line that level, and it writes a
+step of normal use, such as a window that goes away at a turn, with `Platform::Log`. The GPU
 reports its errors late, so a tool that reads the log with adb looks once more after the result.
 
 On a Galaxy S20 (`SM-G981B`, Android 10, Mali-G77), `CiActivity` starts and draws the CI sketch on
