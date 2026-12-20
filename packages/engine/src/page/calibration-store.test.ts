@@ -80,12 +80,20 @@ describe('endsTell', () => {
 			expect([agent, endsTell(kind, agent)]).toEqual([agent, true]);
 	});
 
-	it('trusts none of a computer, with a touch screen or without, nor of Firefox', () => {
+	it('trusts none of a computer, with a touch screen or without, nor of Firefox or a web view', () => {
 		for (const [kind, agent] of [
 			['desktop', `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${CHROME}`],
 			['tablet', `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME}`],
 			['tablet', `Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) ${CHROME}`],
 			['phone', 'Mozilla/5.0 (Android 14; Mobile; rv:152.0) Gecko/152.0 Firefox/152.0'],
+			[
+				'phone',
+				`Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP2A; wv) ${CHROME.replace('Chrome', 'Version/4.0 Chrome')}`,
+			],
+			[
+				'phone',
+				'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+			],
 		] as const)
 			expect([agent, endsTell(kind, agent)]).toEqual([agent, false]);
 	});

@@ -106,19 +106,26 @@ const isEnd = (value: unknown): value is CountedEnd => {
 	return Number.isFinite(end?.at) && Number.isFinite(end?.frontMs);
 };
 
-/** Browsers that can lose what a page changes in its storage while it leaves, or can quit with the page on screen. */
-const ENDS_WITHOUT_WORD = / Gecko\/|Windows|CrOS|X11/;
+/**
+ * Browsers that can lose what a page changes in its storage while it leaves, or can quit with the
+ * page on screen, and the web view of an app on Android, which the app can throw away at any time.
+ */
+const ENDS_WITHOUT_WORD = / Gecko\/|Windows|CrOS|X11|; wv\)/;
+/** What every browser on a phone or a tablet names, and the web view of an app on iOS does not. */
+const BROWSER_NAME = / Safari\//;
 
 /**
  * Whether a note that stays in the storage means that the game died, on a device of `kind` in a
  * browser with `userAgent`. A phone or a tablet hides a page before it closes the browser. A
  * computer's browser can quit with the game on screen, and may keep the note. Firefox loses a removal
- * that comes a few milliseconds after `pagehide`, as from a busy page whose tab closes.
+ * that comes a few milliseconds after `pagehide`, as from a busy page whose tab closes. An app can
+ * throw its web view away with no word.
  */
 export const endsTell = (
 	kind: DeviceKind,
 	userAgent = globalThis.navigator?.userAgent ?? '',
-): boolean => kind !== 'desktop' && !ENDS_WITHOUT_WORD.test(userAgent);
+): boolean =>
+	kind !== 'desktop' && !ENDS_WITHOUT_WORD.test(userAgent) && BROWSER_NAME.test(userAgent);
 
 /** The stored calibration in `text`, or an empty one for text that is not one. */
 function parseCalibration(text: string | null): StoredCalibration {
