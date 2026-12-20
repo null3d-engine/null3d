@@ -13,7 +13,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - A shader imports from a project module as it imports from the engine's library. A project module may import engine modules and other project modules.
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
-- Two custom effects or tone curves join into one valid shader on both GPU paths when they share a module or call the engine's functions of one name. This holds when they set different `#define` values.
+- Two custom effects or tone curves join into one valid shader on both GPU paths. This holds when they share a module, call the engine's functions of one name, or set different `#define` values.
 - On the dev server, an edit to a module updates every shader that reaches it, directly or through another module. It counts as an edit of each of those shaders. A shader that does not compile stops only its own update and shows only its own error.
 - The shader cache never serves a result of an older module. An edit of a module that a shader does not reach keeps that shader's cached result.
 - The engine's built shaders stay byte-identical, and a project that lists no modules sends the same compile requests as before.
@@ -42,10 +42,12 @@ The plugin gives each compile the modules that its WGSL reaches. WGSL reaches a 
 
 A compile that reaches no module carries no list. Its request and its cache key are then those of a project without modules.
 
-A custom effect or tone curve joins other effects as text at run time. The join writes an item once when its text is equal, so one name must never have two texts. The text of a module's item does not follow from the module's text alone. The shader composer gives each imported module the `#define` values of the WGSL that imports it. An engine module's item also changes with the names of the engine's functions that it calls. In these joined builds, the name of each module item says everything that decides its text:
+A custom effect or tone curve joins other effects as text at run time. The join writes an item once when its text is equal, so one name must never have two texts.
 
-- An item of a project module takes a prefix from a hash. The hash covers the module's text, the prefixes of the modules that it imports, and the value of each `#define` name that the module and its imports test.
-- An item of an engine module keeps the name that the host shader gives it, when each `#define` name that its module tests has the host's value. Its text is then the host's own, and the joined shader holds one copy.
+The text of a module's item does not follow from the module's text alone. The shader composer gives each imported module the `#define` values of the WGSL that imports it. An engine module's item also changes with the names of the engine's functions that it calls. In these joined builds, the name of each module item says everything that decides its text:
+
+- An item of a project module takes a prefix from a hash. The hash covers the module's text and the prefixes of the modules that it imports. It also covers the value of each `#define` name that the module and its imports test.
+- An item of an engine module can keep the name that the host shader gives it. It does so when each `#define` name that its module tests has the host's value. Its text is then the host's own, and the joined shader holds one copy.
 - Another item of an engine module keeps its plain name only when no other engine module and no item of the shader declares that name. Else its name takes its module's path.
 - An item of an engine module whose tested `#define` values differ from the host's also takes a prefix. A hash of the module's name and those values gives it.
 
@@ -55,7 +57,9 @@ A module declares no uniforms, storage buffers, textures or samplers. The engine
 
 A uniform without a binding in a module failed in the shader composer, with a message that named no line. The compiler now refuses each resource at its line in the module. Its message says to declare the resource in the shader that reads it. A module can still declare `var<private>` and `var<workgroup>` variables, which take no binding.
 
-A page may need a new load of a module to take new WGSL. The plugin then gives the update to Vite, as it does for a file that reaches no module. Vite reloads the page, or a project's own `import.meta.hot.accept` handler takes the new module. Only a file whose module failed to load gets its reload from the plugin. Vite passes no update through a module whose first load failed, because no page ran it. Without the plugin's reload, such a page would not reload.
+A page may need a new load of a module to take new WGSL. The plugin then gives the update to Vite, as it does for a file that reaches no module. Vite reloads the page, or a project's own `import.meta.hot.accept` handler takes the new module.
+
+Only a file whose module failed to load gets its reload from the plugin. Vite passes no update through a module whose first load failed, because no page ran it. Without the plugin's reload, such a page would not reload.
 
 After an edit to a module, each file that reaches it compiles again. Each file that compiles goes to the pages, and each file that does not shows its own error. A file that fails as it failed before the edit adds nothing new to the overlay. The overlay keeps the error that it shows while its file still gives it.
 
@@ -73,7 +77,9 @@ These users of the compiler needed a decision:
 
 No demo shows the option. The website builds the demos from this repository with `null3d()` and no module list ([Examples](../examples.md#on-the-website)). The package check's copy of `examples/` (`tests/fresh-project.ts`) builds them in the same way. A demo that imported a project module would fail in both builds until each of them listed the module.
 
-The demos' shared WGSL also does not fit a module. The wet surface block samples the material's mirror texture and reads the camera. Its canonical copy is in the weather add-on, whose WGSL cannot import a project module. The copies of Creek's cloud light and of Night town's lot functions read the material's uniforms, which a module cannot declare. The guide's example and the plugin's tests show the option in place of a demo.
+The demos' shared WGSL also does not fit a module. The wet surface block samples the material's mirror texture and reads the camera. Its canonical copy is in the weather add-on, whose WGSL cannot import a project module. The copies of Creek's cloud light and of Night town's lot functions read the material's uniforms, which a module cannot declare.
+
+The guide's example and the plugin's tests show the option in place of a demo.
 
 Options rejected:
 

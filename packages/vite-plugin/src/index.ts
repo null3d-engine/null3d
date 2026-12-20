@@ -921,8 +921,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		sharedOf.set(file, shared.files);
 		if (watch) for (const module of shared.files) watch(module);
 	};
-	/** Notes that the module of `file` failed to load with `error`. */
-	const noteFailedLoad = (file: string, error: WgslError, watch: (module: string) => void) => {
+	/**
+	 * Notes that the module of `file`, at `path` in the project, failed to load with `error`. The
+	 * pages run none of its WGSL, so its hot state goes.
+	 */
+	const noteFailedLoad = (
+		path: string,
+		file: string,
+		error: WgslError,
+		watch: (module: string) => void,
+	) => {
+		hot.forget(path, file);
 		failedLoads.add(file);
 		lastErrors.set(file, errorText(error));
 		shown = { file, error };
@@ -1307,8 +1316,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				await noteShared(id, text, watch);
 				const compiled = await compileWgslFile(path, id, text, shaders, needsGlsl());
 				if ('error' in compiled) {
-					hot.forget(path, id);
-					noteFailedLoad(id, compiled.error, watch);
+					noteFailedLoad(path, id, compiled.error, watch);
 					return this.error(compiled.error);
 				}
 				noteLoad(id);
@@ -1348,8 +1356,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					await noteShared(file, code, watch);
 					const tagged = await compileTaggedWgsl(code, file, path, shaders, needsGlsl());
 					if ('error' in tagged) {
-						hot.forget(path, file);
-						noteFailedLoad(file, tagged.error, watch);
+						noteFailedLoad(path, file, tagged.error, watch);
 						return this.error(tagged.error);
 					}
 					noteLoad(file);
