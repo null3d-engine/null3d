@@ -56,7 +56,7 @@ should the engine do for that class? How far should it go?
 | the water reflection | quarter size, one frame in 16 | 3.70 | 230 | 326 to 231 |
 | the water | the creek and its falls | 6.26 | 230 to 222 | 232 to 222 |
 | the particles | the air's mist and motes | 0.36 | 230 to 226 | 232 to 228 |
-| the maple leaves | the leaves that the maples shed | 5.24 | 230 to 224 | 232 to 226 |
+| the maple leaves | the leaves on the maples | 5.24 | 230 to 224 | 232 to 226 |
 | the plants | the garden's plants | 17.24 | 230 to 116 | 232 to 118 |
 | the cloud sea | the cloud sea and its mist | 10.45 | 230 to 227 | 326 to 322 |
 | the falls | the two waterfalls | 0.33 | 230 to 225 | 326 to 225 |
