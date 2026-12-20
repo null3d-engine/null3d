@@ -315,9 +315,9 @@ These rules apply:
 
 - A change to other code in the script file runs the module again, so Vite reloads the page as it does for any module.
 - WGSL that does not compile shows in Vite's overlay and in the terminal. The page keeps drawing with the last shader that compiled. The overlay closes when your fix compiles.
-- A file that does not compile stops only its own update. After an edit to a shared module, each shader that compiles goes to the page, and the overlay shows the error of a shader that does not.
+- A file that does not compile stops only its own update. After an edit to a shared module, each shader that compiles goes to the page. The overlay shows the error of a shader that does not.
 - When a `.wgsl` file or a shared module does not compile as the page loads, the page reloads once your fix compiles.
-- A change to the uniforms, the textures or the vertex attributes of a custom material needs a new load of the module. So does a change between a surface function and a full shader, or of the scene inputs that the WGSL reads, and a vertex offset that you add or remove. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
+- A change to the uniforms, the textures or the vertex attributes of a custom material needs a new load of the module. So does a change between a surface function and a full shader, or of the scene inputs that the WGSL reads. A vertex offset that you add or remove needs one too. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
 - The plugin gives a change that needs a new load to Vite, which reloads the page, as it does for any module. A module of yours that accepts the update with `import.meta.hot.accept` gets the new module in place of the reload.
 - A `.wgsl` file is one place, however many modules import it, so an edit of it reaches every material made from it without a reload.
 - An edit to [a shared module](#share-functions-between-shaders) counts as an edit of each shader that reaches it. The page reloads when one of those shaders needs a reload, such as an effect.

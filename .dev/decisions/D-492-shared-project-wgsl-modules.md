@@ -26,7 +26,9 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ | not applicable | 0 |
 | Files whose bytes differ after the names of joined items follow their final text | not applicable | 0 |
 
-How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name. The last row compares the set before and after the change of the names, in the same way. No file of the set holds a joined piece, so the change cannot reach it.
+How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
+
+The last row compares the set before and after the change of the names, in the same way. No file of the set holds a joined piece, so the change cannot reach it.
 
 ## Look
 
