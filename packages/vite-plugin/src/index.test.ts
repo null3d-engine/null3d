@@ -357,6 +357,44 @@ describe('the early core script', () => {
 			}
 		},
 	);
+
+	it("lists a start shader file's tables beside it, which the file imports at once", async () => {
+		const root = realpathSync(
+			earlyProject({
+				'shaders.ts': "export const glsl = () => new URL('./shaders-glsl.js', import.meta.url);\n",
+				'shaders-glsl.js':
+					"import { TABLE } from './shader-paragraphs-glsl.js';\nexport const value = TABLE;\n",
+				'shader-paragraphs-glsl.js': 'export const TABLE = 1;\n',
+				'main.js':
+					"import { core } from '@null3d/engine';\nimport { glsl } from './shaders.ts';\nconsole.log(core, glsl());\n",
+			}),
+		);
+		// The list knows a module of the engine's shader set by its folder, so the fixture stands
+		// for that set.
+		const before = process.env[ENGINE_SHADERS_ENV];
+		process.env[ENGINE_SHADERS_ENV] = root;
+		try {
+			await build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] });
+		} finally {
+			if (before === undefined) delete process.env[ENGINE_SHADERS_ENV];
+			else process.env[ENGINE_SHADERS_ENV] = before;
+		}
+		const out = join(root, 'dist');
+		const early = filesIn(out).find((path) => /early-core-[\w-]+\.js$/.test(path)) as string;
+		const manifest = JSON.parse(
+			/null3d\.start-files"\)\]=\{base:import\.meta\.url,\.\.\.(\{.*\})\};/.exec(
+				readFileSync(early, 'utf8'),
+			)?.[1] ?? '{}',
+		) as { webgl2?: { shaders?: Record<string, string[]> } };
+		const files = manifest.webgl2?.shaders?.['0'] ?? [];
+		expect(files).toEqual([
+			expect.stringMatching(/^\.\/shader-paragraphs-glsl-[0-9a-f]{8}\.js$/),
+			expect.stringMatching(/^\.\/shaders-glsl-[0-9a-f]{8}\.js$/),
+		]);
+		// The offline list's start holds the same files.
+		const list = JSON.parse(readFileSync(join(out, FILES_LIST), 'utf8')) as OfflineFiles;
+		for (const file of files) expect(list.start).toContain(`assets/${file.slice(2)}`);
+	});
 });
 
 describe('earlyCoreTag', () => {
