@@ -632,6 +632,8 @@ export class MetricsReader {
 	private publishesAtBegin = 0;
 	/** The count of the GPU memory's publishes by the thread that draws when it began. */
 	private gpuPublishesAtBegin = 0;
+	private beganAt = 0;
+	private endedAt = 0;
 
 	constructor(buffer: ArrayBufferLike) {
 		this.views = new MetricsViews(buffer);
@@ -760,6 +762,7 @@ export class MetricsReader {
 			this.read[ring] = Atomics.load(header, WRITTEN + ring);
 		this.records = Array.from({ length: this.views.rings }, emptyRecords);
 		this.lost = 0;
+		this.beganAt = hostNow();
 		sample(header, MEASURING, true);
 	}
 
@@ -798,7 +801,13 @@ export class MetricsReader {
 	/** Drains the last records and turns costly timing off again. */
 	end(): void {
 		this.drain();
+		this.endedAt = hostNow();
 		sample(this.views.header, MEASURING, false);
+	}
+
+	/** Seconds from `begin` to `end`, the time in which the records were written. */
+	get seconds(): number {
+		return (this.endedAt - this.beganAt) / 1000;
 	}
 
 	/**
