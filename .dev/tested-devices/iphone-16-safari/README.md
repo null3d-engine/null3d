@@ -1,11 +1,12 @@
 # iPhone 16 in Safari
 
 - Device: iPhone 16 (BrowserStack's device list), 393 x 852 at 3x, 4 cores
-- OS:
+- OS: iOS 18 (BrowserStack's device list)
 - Browser: Safari 18.5
 - GPU: Apple GPU
 - GPU paths: WebGL2
 - Where: BrowserStack Automate
+- Memory: 8 GB
 
 ## Known issues
 

@@ -507,6 +507,9 @@ struct Row {
     colors: [[f32; 3]; 2],
     /// Numbers, by [`value`].
     values: [f32; value::LAST as usize + 1],
+    /// One bit for each number that the light was given, by [`value`]. The others follow the
+    /// table's defaults.
+    given: u32,
     /// The object that a directional light draws a shadow of its own for, or
     /// [`Handle::NONE`] for none.
     hero: Handle,
@@ -520,6 +523,7 @@ impl Row {
         order: 0,
         colors: [[0.0; 3]; 2],
         values: [0.0; value::LAST as usize + 1],
+        given: 0,
         hero: Handle::NONE,
     };
 }
@@ -632,13 +636,19 @@ impl LightTable {
             .any(|row| matches!(row.kind, kind::POINT | kind::SPOT | kind::RECT | kind::TUBE))
     }
 
-    /// Sets the number, by [`value`], that each light created from now on starts with, such as the
-    /// shadow cascades that the quality preset gives. Lights that exist keep their numbers.
+    /// Sets the number, by [`value`], of each light that was given none of its own, such as the
+    /// shadow cascades that the quality preset gives. It reaches the lights that exist and those
+    /// created from now on.
     pub fn set_default(&mut self, which: u32, number: f32) -> Result<(), CoreError> {
         *self
             .defaults
             .get_mut(which as usize)
             .ok_or(past(which, value::LAST))? = number;
+        for row in self.rows.iter_mut().filter(|row| row.kind != kind::NONE) {
+            if row.given & (1 << which) == 0 {
+                row.values[which as usize] = number;
+            }
+        }
         Ok(())
     }
 
@@ -681,6 +691,7 @@ impl LightTable {
             order: self.created,
             colors: [[1.0; 3]; 2],
             values: self.defaults,
+            given: 0,
             hero: Handle::NONE,
         };
         self.created = self.created.wrapping_add(1);
@@ -697,6 +708,7 @@ impl LightTable {
         let copy = &mut self.rows[row as usize];
         copy.colors = source.colors;
         copy.values = source.values;
+        copy.given = source.given;
         copy.values[value::IMAGE as usize] = 0.0;
         copy.hero = source.hero;
         Ok(row)
@@ -827,12 +839,13 @@ impl LightTable {
             .ok_or(past(which, color::GROUND))
     }
 
-    /// Sets one of a light's numbers, by [`value`].
+    /// Sets one of a light's numbers, by [`value`], which no longer follows the table's default.
     pub fn set_value(&mut self, light: u32, which: u32, number: f32) -> Result<(), CoreError> {
-        let values = &mut self.row_mut(light)?.values;
-        *values
+        let row = self.row_mut(light)?;
+        *row.values
             .get_mut(which as usize)
             .ok_or(past(which, value::LAST))? = number;
+        row.given |= 1 << which;
         Ok(())
     }
 
@@ -1313,11 +1326,33 @@ mod tests {
         assert_eq!(table.value(sun, value::HERO_SIZE).unwrap(), 1024.0);
         table.set_value(sun, value::HERO_SIZE, 4096.0).unwrap();
         assert_eq!(table.value(sun, value::HERO_SIZE).unwrap(), 4096.0);
-        // The quality preset sets the default for the lights that come after it.
+        // The quality preset sets the default, and a light keeps the size that it was given.
         table.set_default(value::HERO_SIZE, 2048.0).unwrap();
         let later = table.create(Handle::new(2, 0), kind::DIRECTIONAL).unwrap();
         assert_eq!(table.value(later, value::HERO_SIZE).unwrap(), 2048.0);
         assert_eq!(table.value(sun, value::HERO_SIZE).unwrap(), 4096.0);
+    }
+
+    #[test]
+    fn lights_follow_a_default_until_they_get_a_number_of_their_own() {
+        let mut table = LightTable::new();
+        let plain = table.create(Handle::new(1, 0), kind::DIRECTIONAL).unwrap();
+        let own = table.create(Handle::new(2, 0), kind::DIRECTIONAL).unwrap();
+        // A number of its own counts also when it equals the default of that moment.
+        let first = table.value(own, value::SHADOW_MAP_SIZE).unwrap();
+        table.set_value(own, value::SHADOW_MAP_SIZE, first).unwrap();
+        let plain_copy = table.duplicate(plain, Handle::new(3, 0)).unwrap();
+        let own_copy = table.duplicate(own, Handle::new(4, 0)).unwrap();
+        for size in [4096.0, 1024.0] {
+            table.set_default(value::SHADOW_MAP_SIZE, size).unwrap();
+            let map = |light| table.value(light, value::SHADOW_MAP_SIZE).unwrap();
+            assert_eq!([map(plain), map(plain_copy)], [size; 2]);
+            assert_eq!([map(own), map(own_copy)], [first; 2]);
+        }
+        // Another number of the same light still follows its default.
+        table.set_default(value::SHADOW_CASCADES, 4.0).unwrap();
+        assert_eq!(table.value(own, value::SHADOW_CASCADES).unwrap(), 4.0);
+        assert!(table.set_default(value::LAST + 1, 1.0).is_err());
     }
 
     #[test]

@@ -360,9 +360,13 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * line batch. The code of a feature draw, and of the instance draw that a compute pass fills, loads
  * in the thread that runs the sketch with the first call that makes one.
  * The preset check loads after the first frame, in the thread that runs the sketch, so no download
- * before the first frame counts it. The stats overlay loads on the page when the sketch first asks
- * for it, and the frame figures that it and `debug.frameStats` read load with it, or in the thread
- * that runs the sketch at the first call of `debug.frameStats`. No download counts them either.
+ * before the first frame counts it. The calibration of a first run loads in that thread too, and its
+ * card on the page, where the page asks for one and the browser holds no result. The store of the
+ * calibration's result, the report of its progress and the note of a running game load on the page
+ * at each start that asks for a calibration. The stats overlay loads on the page when the sketch
+ * first asks for it, and the frame figures that it and `debug.frameStats` read load with it, or in
+ * the thread that runs the sketch at the first call of `debug.frameStats`. No download counts them
+ * either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
  * the errors' messages load in each thread at its first error, so a page that measures and throws
  * nothing downloads neither.
@@ -414,6 +418,15 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'shared/recording.ts',
 		loadedBy: 'sketch-worker.js',
 		onFirstCall: true,
+	},
+	// The half-float helpers are read by several of the start's own modules, so the bundler writes
+	// them to a file of their own that every page loads: a part of the start, not a first-use file.
+	// The page's entry names it, before any file that loads on demand can take its place.
+	{
+		name: 'page-half-float.js',
+		module: 'scene/half-float.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
 	},
 	{
 		name: 'wasm-service.js',
@@ -482,14 +495,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'scene/light-map-checks.ts',
 		loadedBy: 'page-assets.js',
 	},
-	// The half-float helpers are read by several of the start's own modules, so the bundler writes
-	// them to a file of their own that every page loads: a part of the start, not a first-use file.
-	{
-		name: 'page-half-float.js',
-		module: 'scene/half-float.ts',
-		loadedBy: 'page-assets.js',
-		alsoInStart: true,
-	},
 	{
 		name: 'page-text.js',
 		module: 'host/services/text.ts',
@@ -524,6 +529,7 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
+	{ name: 'page-presets.js', module: 'quality/presets.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
 	{
 		name: 'sketch-worker-core.js',
@@ -601,6 +607,17 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'sketch/preset-check.ts',
 		loadedBy: 'page-sketch-runner.js',
 		afterFirstFrame: true,
+	},
+	{
+		name: 'page-calibration.js',
+		module: 'sketch/calibration.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
+	{ name: 'page-first-run.js', module: 'page/calibration-store.ts', loadedBy: 'page.js' },
+	{
+		name: 'page-calibration-screen.js',
+		module: 'page/calibration-screen.ts',
+		loadedBy: 'page-first-run.js',
 	},
 	{ name: 'page-stats-overlay.js', module: 'debug/overlay.ts', loadedBy: 'page.js' },
 	{ name: 'page-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'page-stats-overlay.js' },
@@ -772,6 +789,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'sketch/preset-check.ts',
 		loadedBy: 'sketch-worker.js',
 		afterFirstFrame: true,
+	},
+	{
+		name: 'sketch-worker-calibration.js',
+		module: 'sketch/calibration.ts',
+		loadedBy: 'sketch-worker.js',
 	},
 	{ name: 'sketch-worker-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'sketch-worker.js' },
 	{ name: 'render-worker.js', module: 'workers/render-worker.ts' },
@@ -1009,6 +1031,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-messaging.js',
 			'page-dom.js',
 			'page-check.js',
+			'page-presets.js',
 			'page-core.js',
 			'page-shader-features.js',
 			'page-control.js',
@@ -1217,6 +1240,62 @@ export function downloadSizes(
 	});
 }
 
+/** The files that `text` imports at once, by their names in the build's folder. */
+const importedAtOnce = (text: string): string[] =>
+	[...text.matchAll(/(?:\bfrom|\bimport)\s*["'`]\.\/([^"'`]+\.js)["'`]/g)].map(
+		(match) => match[1]!,
+	);
+
+/** The names of the files that the bundler writes for its own helpers, which hold no engine code. */
+const BUNDLER_HELPER = /^(?:rolldown-runtime|preload-helper)-/;
+
+/**
+ * Follows the imports of the files that each thread mode's download counts, and throws when one of
+ * them loads a file that the download leaves out: every file that a start imports at once arrives
+ * before the first frame. Returns the names of the bundler's own helper files that the starts load,
+ * which no budget counts. Any other file that the report does not know stops the check too, since
+ * it may hold engine code.
+ */
+export function checkStartFiles(
+	files: readonly BuiltFile[],
+	found: ReadonlyMap<string, BuiltFile>,
+	downloads: readonly Download[] = DOWNLOADS,
+): string[] {
+	const byName = new Map(files.map((file) => [file.file, file]));
+	const partOf = new Map([...found].map(([part, file]) => [file.file, part]));
+	const problems = new Map<string, string[]>();
+	const helpers = new Set<string>();
+	const imports = new Map<string, string[]>();
+	/** The files that a file imports at once, read from its text the first time only. */
+	const importsOf = (name: string): string[] => {
+		const known = imports.get(name);
+		if (known) return known;
+		const names = importedAtOnce(byName.get(name)?.text ?? '');
+		imports.set(name, names);
+		return names;
+	};
+	for (const { mode, parts, shaders } of downloads) {
+		const shaderParts = [...found.keys()].filter(
+			(part) => part.startsWith(shaders) && !isFirstUseShaderPart(part) && !isCombosPart(part),
+		);
+		const counted = [...parts, ...shaderParts].flatMap((part) => found.get(part)?.file ?? []);
+		const loaded = new Set(counted);
+		for (const name of loaded) for (const next of importsOf(name)) loaded.add(next);
+		for (const name of counted) loaded.delete(name);
+		for (const name of loaded) {
+			if (BUNDLER_HELPER.test(name)) helpers.add(name);
+			else problems.set(name, [...(problems.get(name) ?? []), mode]);
+		}
+	}
+	if (problems.size > 0)
+		throw new Error(
+			`the start loads files that its size does not count: ${[...problems]
+				.map(([name, modes]) => `${partOf.get(name) ?? name} (${name}) in ${modes.join('; ')}`)
+				.join(', ')}. Add each part to THREAD_MODES or DOWNLOADS in tools/lib/size-report.ts`,
+		);
+	return [...helpers].sort();
+}
+
 /**
  * The budget for the engine's JavaScript that a page downloads at its start, in whichever thread
  * mode downloads the most. The core's generated glue counts with the WebAssembly files instead.
@@ -1227,8 +1306,8 @@ export function downloadSizes(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 255,677 bytes of WebGL2's
- * pipelined start, the largest, it leaves 6,467 bytes of room. The figure is not a target, and the
+ * for a crossing while the trims run beside it. At the measured 255,314 bytes of WebGL2's
+ * pipelined start, the largest, it leaves 6,830 bytes of room. The figure is not a target, and the
  * first trim that wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which

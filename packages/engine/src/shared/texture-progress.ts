@@ -74,18 +74,46 @@ export function checkResidentOptions(options: unknown, call: string): void {
 export const TEXTURE_HEARTBEAT_MS = 1000;
 
 /**
- * The texture that a texture stage waits for, as `onProgress` reports it.
+ * What the item that a texture stage names waits for, as `onProgress` reports it:
+ *
+ * - `'turn'`: a later group's load waits until the groups before it have no load running and hold
+ *   their full chains on the GPU. Its files download only then.
+ * - `'load'`: the load downloads or reads its file before it knows its textures, or builds what it
+ *   makes from the file after them.
+ * - `'decode'`: the texture's data downloads, decodes or transcodes.
+ * - `'upload'`: the texture's first map waits for its share of the frame upload budget.
+ * - `'first-frame'`: the full chain of a reduced first map waits for the first frame to draw.
+ * - `'full-chain'`: the full chain of a reduced first map waits for its share of the frame upload
+ *   budget.
+ *
+ * @category api/engine
+ */
+export type TextureWaitReason =
+	| 'turn'
+	| 'load'
+	| 'decode'
+	| 'upload'
+	| 'first-frame'
+	| 'full-chain';
+
+/**
+ * The item that a texture stage waits for, as `onProgress` reports it.
  *
  * @category api/engine
  */
 export interface TextureProgressCurrent {
-	/** A file's address, or a label such as `<gltf> image 3` for an image that a model embeds. */
+	/**
+	 * A file's address, or a label such as `<gltf> image 3` for an image that a model embeds. A
+	 * load that waits with no texture named yet gives the address of its file.
+	 */
 	address: string;
-	/** How many seconds the texture has waited. */
+	/** What the item waits for. */
+	reason: TextureWaitReason;
+	/** How many seconds the item has waited. */
 	seconds: number;
 	/**
-	 * True when this stage's finished count has not moved for 30 seconds. Each stage keeps its own
-	 * clock, so progress in one stage does not clear the other's stall.
+	 * True when this stage has made no progress for 30 seconds. Each stage keeps its own clock, so
+	 * progress in one stage does not clear the other's stall.
 	 */
 	stalled: boolean;
 }
@@ -96,10 +124,19 @@ export interface TextureProgressFigures {
 	perSecond?: number;
 	/** Seconds that the stage needs to finish its known work at `perSecond`, when it moves. */
 	etaSeconds?: number;
-	/** Texel bytes that the GPU holds now: an upload-stage figure, below the decoded bytes when levels drop. */
+	/**
+	 * The texel bytes that the upload stage has put on the GPU: a texture's full-level bytes once
+	 * its full chain is up, and its reduced chain's bytes while a reduced first map waits for it.
+	 */
 	texelBytesDone?: number;
 	/** The full-level texel bytes of the textures that decoded so far: the upload stage's known work. */
 	texelBytesTotal?: number;
-	/** The texture that the stage waits for now. */
+	/**
+	 * The share of the group's texture work that is done, from 0 to 1, weighted by texel bytes. It
+	 * never falls while the group loads, and it is 1 only once no load of the group runs and every
+	 * texture of the group holds its full chain on the GPU.
+	 */
+	fraction?: number;
+	/** The item that the stage waits for now. */
 	current?: TextureProgressCurrent;
 }

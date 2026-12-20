@@ -31,6 +31,8 @@ run('ktx2-files', async () => {
 					etaSeconds: figures.etaSeconds,
 					texelBytesDone: figures.texelBytesDone,
 					texelBytesTotal: figures.texelBytesTotal,
+					fraction: figures.fraction,
+					group: figures.group,
 					current: figures.current,
 				});
 		},

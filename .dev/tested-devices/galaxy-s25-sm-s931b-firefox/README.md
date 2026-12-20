@@ -6,6 +6,7 @@
 - GPU: Hidden: Firefox reports "Adreno (TM) 650, or similar"
 - GPU paths: WebGL2
 - Where: BrowserStack Automate
+- Memory: 12 GB
 
 ## Known issues
 

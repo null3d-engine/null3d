@@ -6,7 +6,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readApi } from './api-docs';
+import { readmePartProblems } from './device-page';
 import { generateDocs, libraryProblems, referenceProblems, writeGeneratedDocs } from './docs';
+import { readIfExists } from './files';
 import { firstUseProblems, manifestFeatures } from './first-use-docs';
 import { expectedSkillCopies, syncSkills } from './skills';
 import { readRecord, recordFiles } from './tested-devices';
@@ -26,11 +28,13 @@ export function writeGenerated(root: string): {
 	const written = writeGeneratedDocs(root, files);
 	written.push(...syncSkills(root));
 	for (const [path, content] of expectedSkillCopies(root)) files.set(path, content);
+	const record = readRecord(recordFiles(root));
 	const problems = [
 		...referenceProblems(api),
 		...libraryProblems(root),
 		...firstUseProblems(manifestFeatures(root)),
-		...readRecord(recordFiles(root)).problems,
+		...record.problems,
+		...readmePartProblems(readIfExists(root, 'README.md') ?? '', record.rows),
 	];
 	return { files, written, problems };
 }

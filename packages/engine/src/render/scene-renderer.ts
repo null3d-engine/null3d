@@ -32,6 +32,8 @@ interface SceneBackend {
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
+	/** The pipelines that build now, parked ones included. Read it after `building`. */
+	readonly pendingBuilds: number;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -157,6 +159,8 @@ export class FrameReplay {
 	private builtFirst = 0;
 	/** The pipelines that this replay saw start to build since it was made. */
 	private builds = 0;
+	/** The joined shaders that failed to build and that the sketch thread has not heard of yet. */
+	private readonly failedJoins: number[] = [];
 
 	/**
 	 * `lists` gives the pipeline list of the sketch's last start, whose pipelines the backend starts
@@ -171,7 +175,10 @@ export class FrameReplay {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
 		backend.readSink = new ReadSink(this.views, this.slots);
-		backend.joins.onFailed = (template) => Atomics.store(this.slots, Slot.JoinFailed, template);
+		backend.joins.onFailed = (template) => {
+			this.failedJoins.push(template);
+			this.reportFailedJoins();
+		};
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
 	}
@@ -185,14 +192,30 @@ export class FrameReplay {
 	}
 
 	/**
-	 * Publishes the live pipeline state for a tool that follows the page's loads: whether a build
-	 * runs, a parked one included, and how many pipelines have started to build since the engine
-	 * started. The count lets a tool see a build that started and ended between two reads.
+	 * Gives the sketch thread each joined shader that failed, in a free place of its own. Those that
+	 * find no free place wait for a later frame.
+	 */
+	private reportFailedJoins(): void {
+		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
+			const template = this.failedJoins[0];
+			if (template === undefined) return;
+			if (Atomics.compareExchange(this.slots, place, 0, template) === 0) this.failedJoins.shift();
+		}
+	}
+
+	/**
+	 * Publishes the live pipeline state for the page's start progress and for a tool that follows
+	 * the page's loads: whether a build runs, how many build now, parked ones included, and how many
+	 * pipelines have started to build since the engine started. The count lets a reader see a build
+	 * that started and ended between two reads.
 	 */
 	publishBuilds(started: number): void {
 		this.builds += started;
-		Atomics.store(this.slots, Slot.PipelinesBuilding, this.backend.building ? 1 : 0);
+		const building = this.backend.building;
+		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
+		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, this.builds);
+		this.reportFailedJoins();
 	}
 
 	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */

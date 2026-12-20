@@ -97,6 +97,58 @@ export const CHECK_TIMING: CheckTiming = {
 };
 
 /**
+ * The longest time in ms that the calibration of a game's first run takes, once its scene has
+ * settled. Shader builds and switches between presets count. The load of the scene before it and
+ * time in the background do not.
+ */
+export const CALIBRATION_LIMIT_MS = 10_000;
+/** How long the calibration draws the settled scene before its first measurement, in ms. */
+export const CALIBRATION_WARM_UP_MS = 1000;
+/** How long the calibration draws before it measures after a switch to another preset, in ms. */
+export const CALIBRATION_GRACE_MS = 300;
+/** How long the calibration measures each preset, in ms. */
+export const CALIBRATION_WINDOW_MS = 1000;
+
+/**
+ * The longest time in ms that a calibration waits for the scene to settle before it begins. What
+ * the setup awaited has loaded by then, and a player waits behind the loading screen.
+ */
+export const CALIBRATION_LOAD_MS = 10_000;
+
+/**
+ * The longest time, in ms, that a start waits for the scene to settle after earlier starts waited
+ * for the whole limit, as for a scene that streams without end.
+ */
+export const CALIBRATION_SHORT_LOAD_MS = 2000;
+
+/**
+ * The share of the wanted rate at or below which a display is too slow to calibrate on, as one that
+ * saves power at 30 Hz is: every preset holds that rate, so a result from it would say nothing.
+ */
+const CALIBRATION_SLOW_DISPLAY = 0.5;
+
+/** True when `targetFps` comes from a display too slow to calibrate on. */
+export function slowDisplay(targetFps: number, maxTargetFps: number): boolean {
+	return targetFps > 0 && targetFps <= checkTargetFps(0, maxTargetFps) * CALIBRATION_SLOW_DISPLAY;
+}
+
+/** The calibration's times: those of a check, and the limit on the whole run after the load. */
+export interface CalibrationTiming extends CheckTiming {
+	limitMs: number;
+}
+
+/** The calibration's times, from its constants. */
+export const CALIBRATION_TIMING: CalibrationTiming = {
+	quietMs: CHECK_SETTLE_QUIET_MS,
+	settleLimitMs: CALIBRATION_LOAD_MS,
+	limitMs: CALIBRATION_LIMIT_MS,
+	warmUpMs: CALIBRATION_WARM_UP_MS,
+	graceMs: CALIBRATION_GRACE_MS,
+	uploadWaitMs: CHECK_UPLOAD_WAIT_MS,
+	windowMs: CALIBRATION_WINDOW_MS,
+};
+
+/**
  * What the preset check measured at one preset.
  *
  * @category api/quality
@@ -141,20 +193,33 @@ export interface PresetCheck {
 	 * result from an earlier build, whose rounds alone say where it ended.
 	 */
 	endedAt?: QualityPreset;
+	/**
+	 * True when the time of this start's calibration ended before it had measured the next preset to
+	 * try, for example when the first frames of the heavier preset take seconds. One such run is no
+	 * result yet, so the next start calibrates again. After the second one a result stays, which later
+	 * starts give without this mark.
+	 */
+	unfinished?: true;
 }
 
 /**
  * When the preset check measures, as `createEngine`'s `presetCheck` option and the
  * `?preset-check=` switch name it. With `during-play`, the default, the scene plays from its first
  * frame, and the check measures the first frames of play. With `before-play`, the check measures
- * before the sketch's update runs, and the start waits for it.
+ * before the sketch's update runs, and the start waits for it. With `first-run`, the game
+ * calibrates once on a device, before its first play: it starts at the device's preset, goes up
+ * while a preset holds the target, and keeps the result for good.
  *
  * @category api/engine
  */
-export type PresetCheckTiming = 'during-play' | 'before-play';
+export type PresetCheckTiming = 'during-play' | 'before-play' | 'first-run';
 
 /** The values of `PresetCheckTiming`, for the option's and the switch's checks. */
-export const PRESET_CHECK_TIMINGS: readonly PresetCheckTiming[] = ['during-play', 'before-play'];
+export const PRESET_CHECK_TIMINGS: readonly PresetCheckTiming[] = [
+	'during-play',
+	'before-play',
+	'first-run',
+];
 
 /**
  * The frame rate that the engine defends, as `createEngine`'s `targetFps` option and the

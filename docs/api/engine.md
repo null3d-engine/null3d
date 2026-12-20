@@ -52,7 +52,13 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
 
 `engine.settled` resolves once the scene has finished loading after its first frame. It waits for the first frame, then for every texture of every residency group to hold its full chain, every load to end, every pipeline to finish building, the preset check to end, and every piece of work that the sketch names with [`ctx.engine.settleAfter`](sketch.md#the-engine-field). All of these must hold for a short quiet time, so a scene whose next load starts just as one ends does not settle between them. The canvas then takes the `data-null3d-settled` [readiness mark](../guides/testing.md#readiness-marks).
 
-Await it to hold a loading screen until nothing on the screen changes or sharpens any more. Await `engine.firstFrame` and `engine.texturesResident` instead to show the scene as soon as its first view is ready, and let the rest arrive in view.
+`engine.sceneBuilt` resolves at the same point without waiting for the preset check. It takes the `data-null3d-scene-built` readiness mark.
+
+Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects as `engine.settled` does.
+
+With `presetCheck: 'first-run'`, the calibration of a scene that names later work begins at this point. A game that hides its loader here starts the [calibration](../concepts/quality-presets.md#the-view-to-calibrate-with) itself.
+
+Await `engine.settled` to hold a loading screen until nothing on the screen changes or sharpens any more. Await `engine.firstFrame` and `engine.texturesResident` instead to show the scene as soon as its first view is ready, and let the rest arrive in view.
 
 ```ts
 // main.ts: the loading screen covers the whole load
@@ -112,7 +118,7 @@ A load that starts after the setup counts only when it starts before the promise
 
 In the sketch, `ctx.engine.resident(group)` reads the group as it is at the call. It resolves at the first frame after the call where the group is resident. So a call after a new wave of loads waits for that wave ([The engine field](sketch.md#the-engine-field)).
 
-The `texture-decode` and `texture-upload` stages of `onProgress` give their group in `group`, and each group counts its own loads. The first view's stages report while the setup runs. A later group's stages also report after the setup. So a page can show a bar for the group after the loading screen has gone ([Report the start's progress](#report-the-starts-progress)).
+The `texture-decode` and `texture-upload` stages of `onProgress` give their group in `group`, and each group counts its own loads. The first view's stages count the loads that start before `engine.texturesResident` resolves. A later group's stages count its loads at any time. So a page can show a bar for the group after the loading screen has gone ([Report the start's progress](#report-the-starts-progress)).
 
 A development build warns once of a wait for a group that no load or texture names, on the page or in the sketch. The warning comes after 30 seconds of the scene's time. The count starts at the first frame, or at the wait when the wait comes later. Without the warning, a misspelled name would wait for ever.
 
@@ -169,39 +175,73 @@ A texture that the loads of two groups share joins the earlier group. It keeps t
 - `core-download`, as the engine core's file downloads, with the bytes that have arrived and the
   length that the server announced;
 - `core`, once the engine core is compiled and the GPU paths are tested;
-- `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play`;
-- `texture-decode` and `texture-upload`, while the setup's texture loads decode and reach the GPU;
+- `calibration`, while a game's first run finds its preset, with the `presetCheck` option's `first-run`;
+- `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play` or `first-run`;
+- `texture-decode` and `texture-upload`, while each residency group's texture loads decode and reach the GPU;
+- `pipelines`, from `core` until the scene has settled, while the GPU builds the pipelines that the scene needs;
 - `first-frame`, once the GPU has finished the first frame after the setup. It does not wait for a preset check during play.
 
-The texture stages report as the loads progress, so a decode can come before `sketch`.
+The texture stages report as the loads progress, so a decode can come before `sketch`. The setup's `scene.warmUp()` and the first frame build most of the pipelines, so `pipelines` fills the wait after the last upload.
 
 The handler's second argument carries a stage's figures: `done` and `total`, in bytes, for
-`core-download`, and in textures for `texture-decode` and `texture-upload`. For `first-frame`, both
-are the pipelines that the GPU built up to and including the first frame, with the unit `pipelines`.
-That is the count of `load.firstFramePipelines`. The handler gets the figures only while the stage
-has them.
+`core-download`, and in textures for `texture-decode` and `texture-upload`. For `pipelines`, they
+are the pipelines that are built out of those that started to build since `core`. For `first-frame`,
+both are the pipelines that the GPU built up to and including the first frame, with the unit
+`pipelines`. That is the count of `load.firstFramePipelines`. For `calibration`, they are the
+milliseconds that have passed out of the most that it takes, and `preset` names the preset that it
+tests. The handler gets the figures only while
+the stage has them.
 
-The total is 0 when the response announced no length, so a page shows no fraction then. For
-`texture-decode`, `done` counts the loads that finished decoding or failed, and
-`total` counts the loads that started, which grows as the sketch starts more. The upload stage can
-report after `createEngine` resolves, because textures upload over the frames that follow the setup.
-A page that shows these stages on a secondary bar draws "Decoding textures 37 of 69" without counting
-the sketch's loads itself.
+The total is 0 when the response announced no length, so a page shows no fraction then.
 
-A texture stage also gives `perSecond`, `etaSeconds`, `texelBytesDone`, `texelBytesTotal` and
-`current`. `perSecond` is the textures that the stage finished each second. It comes from the
-stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
+Both texture stages count against the textures that the group's loads started. For
+`texture-decode`, `done` counts the textures that finished decoding or failed. For `texture-upload`,
+`done` counts the first maps that the GPU holds, and the failed textures. A total grows only when a
+load starts or a model names its images, never as decodes land.
 
-The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds now, and
-`texelBytesTotal` is the full-level bytes of the textures that decoded so far. The memory budget can
-drop levels, and a texture destroyed before its upload holds nothing, so the done bytes can stay
-below the total. `current` names the texture that the stage waits for now: its `address`, the
-`seconds` that it has waited, and `stalled`. `stalled` is true when that stage's finished count has
-not moved for 30 seconds. Progress in one stage does not clear the other's stall.
+The upload stage can report after `createEngine` resolves, because textures upload over the frames
+that follow the setup. A page that shows these stages on a secondary bar draws "Decoding textures 37
+of 69" without counting the sketch's loads itself.
 
-The address is a file's address, or a label such as `<gltf> image 3` for an image that a model
-embeds. A running stage reports once a second while work remains. The wait then grows, and the stall
-appears without another count change.
+A texture stage also gives `perSecond`, `etaSeconds`, `fraction` and `current`. `perSecond` is the
+textures that the stage finished each second. It comes from the stage's recent reports.
+`etaSeconds` is the time that its known work needs at that rate.
+
+`fraction` is the group's share of done work, from 0 to 1, for a bar. Each texture weighs its texel
+bytes, and its full chain counts. A texture that has not decoded, or a load that runs, weighs the
+mean of the textures that decoded. The fraction never falls, and it is 1 only once no load of the
+group runs and every texture of it holds its full chain. A bar that follows it never fills while
+a texture uploads or a model still loads.
+
+The upload stage counts texel bytes too. `texelBytesTotal` is the full-level bytes of the textures
+that decoded so far. `texelBytesDone` counts a texture's full-level bytes once its full chain is on
+the GPU, or once it was destroyed. While a reduced first map waits for its full chain, it counts the
+reduced chain's bytes. The done bytes reach the total once the group has settled.
+
+`current` names the item that the stage waits for: its `address`, its `reason`, the `seconds` that it
+has waited, and `stalled`. The address is a file's address, or a label such as `<gltf> image 3` for
+an image that a model embeds. A load that names no texture yet gives its own file's address. The
+reason is one of these:
+
+| Reason | The item waits for |
+| --- | --- |
+| `turn` | The groups before its own, which must have no load running and hold their full chains. A later group's files download only then. |
+| `load` | Its file, which downloads and parses before the load names its textures, or the rest of the load after them. |
+| `decode` | Its data, which downloads, decodes or transcodes. |
+| `upload` | Its first map's share of the frame upload budget. |
+| `first-frame` | The first frame, before the full chain of a reduced first map uploads. |
+| `full-chain` | The full chain's share of the frame upload budget. |
+
+`stalled` is true when the stage has made no progress for 30 seconds. A wait for a turn or for the
+first frame is by design, so it never stalls. Progress in one stage does not clear the other's stall.
+
+A group reports once a second while any of its work remains: a load that runs, a decode, a first map
+or a full chain. The wait then grows, and the stall appears without another count change.
+
+The page warns in the console when no report arrives for 30 seconds while a group has work left.
+The warning names the last item and its reason, because the thread that loads is then blocked. A
+group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
+start does not warn.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 
@@ -258,7 +298,9 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | Option | Default | What it does |
 | --- | --- | --- |
 | `preset` | `'auto'` | The quality preset, which the engine chooses for the device unless the page names one: [Quality presets](../concepts/quality-presets.md). The `?preset=` switch wins over it. |
-| `presetCheck` | `'during-play'` | When the engine checks a preset that it chose: in the first frames of play, while the loading screen is gone, or `'before-play'`, with `createEngine` waiting for it. `engine.presetChecked` resolves once the check has ended: [The preset check](../concepts/quality-presets.md#the-preset-check). The `?preset-check=` switch wins over it. |
+| `presetCheck` | `'during-play'` | When the engine checks a preset that it chose: in the first frames of play, while the loading screen is gone, or `'before-play'`, with `createEngine` waiting for it. `'first-run'` finds the preset once, at the game's first run: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run). `engine.presetChecked` resolves once the check has ended: [The preset check](../concepts/quality-presets.md#the-preset-check). The `?preset-check=` switch wins over it. |
+| `calibrationScreen` | `true` | `false` turns off the engine's own card during the calibration of a first run, for a game that shows its own screen |
+| `storageKey` | The sketch's address, or the page's address with `presetCheck: 'first-run'` | The name under which the browser keeps the player's preset and the result of the first run's calibration. A new build can change the sketch's address. Give a fixed name, such as `'my-game'`, to keep both at every address |
 | `targetFps` | The display's rate, at most 60 | The frame rate that the engine defends. `'display'` defends the display's full rate, such as 120 or 144 for a game. A whole number caps the target at that rate: [Quality presets](../concepts/quality-presets.md#the-target-frame-rate). The `?target-fps=` switch wins over it. |
 | `maxPixelRatio` | The preset's cap | Caps the screen's pixel ratio that the engine draws at, in place of the preset's cap |
 | `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier) |
@@ -567,17 +609,19 @@ bunx @null3d/cli upgrade   # every null3D package takes one version
 An add-on of your own makes the same check as it loads, so that a page which runs another engine version stops the same way:
 
 ```ts
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 
 checkAddonVersion('my-addon', '0.2.0'); // the engine version this build was made for
 ```
+
+The `@null3d/engine/version` entry holds the version checks and no page code or shader modules. An add-on that only returns data, such as `@null3d/geometry`, therefore loads in plain Node and Bun as well as in a page. The main entry exports the same calls.
 
 ### Add-ons from other developers
 
 An add-on that ships on its own schedule declares the range of plugin interface versions that it works with, instead of one engine version. The plugin interface is the set of public calls and hooks that an add-on builds against. Its version is a whole number, `PLUGIN_INTERFACE_VERSION`, which changes only when a stable hook changes. It does not change with every engine release.
 
 ```ts
-import { checkPluginInterface } from '@null3d/engine';
+import { checkPluginInterface } from '@null3d/engine/version';
 
 checkPluginInterface('my-addon', { min: 1, max: 2 }); // the interface versions this build works with
 ```
@@ -593,7 +637,7 @@ The engine's own add-ons need no range. They ship in step with the engine and us
 - [Your first scene](../getting-started/first-scene.md): a page and a sketch that run together.
 - [Sketch API: defineSketch and the context](sketch.md): the sketch's side of the engine.
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that let the engine run threaded.
-- [3D scenes on content pages](../guides/content-pages.md): fallbacks, load deadlines and pausing on product pages.
+- [3D scenes on content pages](../guides/content-pages.md): fallbacks, stills until the scene has settled, and pausing on product pages.
 - [Color management](../concepts/color-management.md): HDR color, tone mapping and transparent canvases.
 - [Large worlds](https://github.com/null3d-engine/null3d/tree/main/examples/large-world): a drive along a road on the Earth's surface, with the option on. The demos' [shared runner](https://github.com/null3d-engine/null3d/blob/main/examples/lib/run.ts) passes the option.
 - [Input from the page](https://github.com/null3d-engine/null3d/tree/main/examples/replay): the engine starts with input off, and the demo's page takes the keys and the pointer lock.

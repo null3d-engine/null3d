@@ -64,6 +64,10 @@ Add `index.html` with a canvas that CSS sizes and a module script for `page.ts`.
 
 A game starts in either build. Do not gate Play on `crossOriginIsolated`. The engine falls back to the single-threaded build by itself. Read `engine.capabilities.threaded` to record the build a run used.
 
+Where the page embeds frames from another site that you cannot change, send `Document-Isolation-Policy: isolate-and-credentialless` in place of the two headers. Chrome desktop 137+ and Android 146+ isolate the page; Firefox and Safari run single-threaded (`getting-started/hosting`).
+
+For a site that has its own build, such as Gatsby, Next.js or webpack, build the engine and sketch as one Vite folder in the site's static files and load it with `import(/* webpackIgnore: true */ '/scene/entry.js')`. Pass state with `sketchData` and `postToSketch`, receive progress with `onSketchMessage`, and use `setPaused`, `detach`, `attach` and `destroy` across routes. Record the shader list against the site and choose the isolation header (`guides/existing-websites`).
+
 ## 2. Orbit camera around a model
 
 ```ts
@@ -302,7 +306,7 @@ To show a page under the drawn scene, start the engine with `createEngine({ tran
 
 ## 8. Progress loader, loading screen and warm-up
 
-Every scene ships with a progress loader. It covers the canvas until the engine draws its first frame. It names each phase and shows a value only when the phase has a measured total.
+Every scene ships with a progress loader. It covers the canvas until the engine draws its first frame. It names each phase and shows a value only when the phase has a measured total. A product or marketing page is the exception: it shows its text and stills of the scene from the first paint, with no loader (`references/content-pages.md`).
 
 The loader reports these phases, in this order:
 
@@ -310,10 +314,10 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | A count of texture loads started; it grows as the sketch starts more. `perSecond` and `etaSeconds` give the rate and the time left |
-| Upload the textures | `onProgress` reports `texture-upload` with counts and texel bytes | The textures the GPU holds, out of those that decoded, with `texelBytesDone` (bytes the GPU holds now) out of `texelBytesTotal` (full decoded bytes). `current` names the texture that waits, and `stalled` turns true after that stage's finished count has not moved for 30 s |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | The textures that decoded or failed, out of those that the group's loads started; the total grows only as a load starts or a model names its images. `perSecond` and `etaSeconds` give the rate and the time left |
+| Upload the textures | `onProgress` reports `texture-upload` with counts, texel bytes and `fraction` | The first maps the GPU holds, out of the textures that started. Draw the bar from `fraction`: the group's share of done work, weighted by texel bytes, full chains and running loads included. It never falls and is 1 only once the group settled. `current` names the waiting item with its `reason` (`turn`, `load`, `decode`, `upload`, `first-frame` or `full-chain`), and `stalled` turns true after that stage has made no progress for 30 s |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
-| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
+| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()`, and `onProgress` reports `pipelines` | The pipelines built, out of those that started to build |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident` |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
@@ -443,8 +447,12 @@ const start = async () => {
   try {
     await engine?.destroy();                      // a new scene, tab or model starts clean
     engine = undefined;
+    const old = document.querySelector('canvas')!;
+    const canvas = document.createElement('canvas');
+    canvas.className = old.className;             // a canvas that drew with WebGPU never draws with WebGL2
+    old.replaceWith(canvas);
     engine = await createEngine({
-      canvas: document.querySelector('canvas')!,
+      canvas,
       sketch: new URL('./sketch.ts', import.meta.url),
       onProgress: (stage, progress) => {
         if (id !== run) return;
@@ -472,7 +480,7 @@ const start = async () => {
 };
 ```
 
-- A shader file that a pipeline needs and did not download fails the thread that draws with E1424. A GPU that is lost and not replaced fails with E1302. A failed engine thread fails with E1404, and a worker of another engine build with E1438. `engine.onFailure` hears each. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start. Retry at most once, and only after E1404; E1438 and E1424 need a cache purge and a reload.
+- A shader file that a pipeline needs and did not download fails the thread that draws with E1424. A GPU that is lost and not replaced fails with E1302. A failed engine thread fails with E1404, and a worker of another engine build with E1438. `engine.onFailure` hears each. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start. Retry at most once, after E1404 or E1309 only, on a new canvas element: after E1309, where the GPU refused a shader on WebGPU, the next start draws with WebGL2, and a canvas that drew with WebGPU never can (E1419). E1438 and E1424 need a cache purge and a reload. A page that needs no other retry uses `startWithFallback(canvas, start)`, as the starter projects do: `start` gets the canvas and returns the engine, and may run twice.
 - `createEngine` rejects when the browser cannot run the engine. Examples are Safari before 18 and every iPhone or iPad browser before iOS 18 (E1306), and a browser without WebAssembly SIMD (E1303). Show a message or a still image in place of the canvas.
 - A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
 - `warmUp` resolves once every pipeline that the scene needs is built, hidden objects included. For a later loading stage, create its objects hidden, await `Promise.all([scene.warmUp(), engine.resident(group)])`, then show them, so nothing appears late or stalls a frame.
@@ -497,7 +505,7 @@ await engine.swapScene({
 hideLoader();
 ```
 
-- Stages: `prepare` loads the new module while the old scene draws; `dispose` frees the old scene; `setup` runs the new one; `texture-decode` and `texture-upload` count its textures; `first-frame` marks the frame the promise waits for. Upload counts can continue after the promise resolves. Each texture report gives a rate and an estimate, and names the waiting texture in `current`, whose `stalled` turns true after that stage's counts stall for 30 s.
+- Stages: `prepare` loads the new module while the old scene draws; `dispose` frees the old scene; `setup` runs the new one; `texture-decode` and `texture-upload` count its textures; `first-frame` marks the frame the promise waits for. Upload counts can continue after the promise resolves. Each texture report gives a rate, an estimate and the group's `fraction`. Its `current` names the waiting item and its `reason`, and `stalled` turns true after that stage stalls for 30 s.
 - A module that fails to load, or a `signal` abort before `dispose`, keeps the old scene and rejects. An abort after `dispose` is ignored, so the swap finishes.
 - A setup that throws frees what it made and leaves an empty scene; the engine keeps running, so retry or restart.
 - Materials, meshes, textures and loaded resources belong to the setup that made them. A swap frees all of them, so build new ones in each setup. A setup that reuses one from an earlier setup gets E1101 that names the swap: cache options and texture descriptions, not the objects.

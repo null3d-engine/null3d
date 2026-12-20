@@ -15,6 +15,14 @@ import { MAX_STEP_SECONDS } from '../../packages/engine/src/sketch/clock.ts';
 /** True on the software GPU, where the page draws a smaller window. */
 const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
 
+/**
+ * The preset that the capture measures, which the address fixes, so no preset check runs. A check
+ * takes a time of its own, and the sketch's clock goes on: the capture would begin at another point
+ * of the car's route on each machine, and late enough on a fast one to meet the car's drive out. A
+ * software GPU draws Low, and Low still lights the floor with area lights.
+ */
+const PRESET = SOFTWARE_GPU ? 'low' : 'high';
+
 /** The share of the canvas to measure, of its width and height: the lit floor before the car. */
 const BOX = [0.3, 0.7, 0.6, 0.95] as const;
 /** A part of the frame that the car's slow turn moves, so the run knows the scene is alive. */
@@ -58,12 +66,11 @@ const SPAN_SECONDS = 3;
 /** How often the capture reads the engine's frame, in ms. */
 const POLL_MS = 500;
 /**
- * How long the page may take to start, and the capture after it. The start publishes the engine,
- * draws the first frame and ends the preset check, which measures the first frames of play. CI's
- * software GPU did not finish it within 180 s, and a Mac's did not within 360 s under other
- * helpers' load: on a Mac's software GPU the first frame came 31 s after the engine and the check
- * ended 80 s after that. The start takes ten minutes at most, and the capture takes a minute, where
- * a software frame can take seconds and the measure needs at least eight of them.
+ * How long the page may take to start, and the capture after it. The start publishes the engine and
+ * draws the first frame. On a Mac's software GPU the first frame came 31 s after the engine, and
+ * other work on the machine makes that longer. The start takes ten minutes at most, and the capture
+ * takes a minute, where a software frame can take seconds and the measure needs at least eight of
+ * them.
  */
 const READY_MS = 600_000;
 const CAPTURE_MS = SOFTWARE_GPU ? 120_000 : 60_000;
@@ -113,30 +120,24 @@ test('the showroom floor holds still on a still camera', async ({ page, context 
 	if (SOFTWARE_GPU) await page.setViewportSize({ width: 480, height: 320 });
 	test.setTimeout(READY_MS + CAPTURE_MS + 60_000);
 	const readyBy = Date.now() + READY_MS;
-	await page.goto('/examples/?demo=showroom&bench');
+	await page.goto(`/examples/?demo=showroom&bench&preset=${PRESET}`);
 	await page.waitForFunction(
 		() => (globalThis as { __null3dEngine?: unknown }).__null3dEngine !== undefined,
 		null,
 		{ timeout: READY_MS },
 	);
-	// The engine is published before its first frame, and the preset check then measures the first
-	// frames of play: a lowering changes the pixel ratio, the shadows and the smoothing of edges in
-	// front of the camera, which is a step of the floor's light, not the pulse this test looks for.
-	// The capture measures the preset that plays, so it starts once the check has ended.
+	// The engine is published before its first frame, so the capture waits for that frame.
 	await page.evaluate(
 		async (leftMs) => {
 			const engine = (
 				globalThis as {
-					__null3dEngine?: { firstFrame: Promise<unknown>; presetChecked: Promise<unknown> };
+					__null3dEngine?: { firstFrame: Promise<unknown> };
 				}
 			).__null3dEngine;
 			const late = new Promise((_, reject) =>
-				setTimeout(
-					() => reject(new Error('the showroom did not draw and end its preset check in time')),
-					leftMs,
-				),
+				setTimeout(() => reject(new Error('the showroom did not draw in time')), leftMs),
 			);
-			await Promise.race([Promise.all([engine?.firstFrame, engine?.presetChecked]), late]);
+			await Promise.race([engine?.firstFrame, late]);
 		},
 		Math.max(0, readyBy - Date.now()),
 	);

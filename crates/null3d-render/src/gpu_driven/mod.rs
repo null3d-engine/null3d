@@ -2396,6 +2396,7 @@ impl GpuDrivenRenderer {
             input.frame,
             created_pipelines,
             input.pipelines_built,
+            input.draws,
         )?;
         // The next frame destroys the old array, so no frame group may still bind it.
         let probes_now = self.settings.probes().array();

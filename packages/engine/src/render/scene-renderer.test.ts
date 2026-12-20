@@ -22,6 +22,7 @@ import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from
 function fakeBackend() {
 	return {
 		building: false,
+		pendingBuilds: 0,
 		replayed: 0,
 		prepared: [] as number[],
 		replayedFrom: [] as number[],
@@ -80,6 +81,20 @@ function setup() {
 }
 
 describe('FrameReplay', () => {
+	it('gives the sketch thread every joined shader that failed in one step, in a place of its own', () => {
+		const { slots, backend, replay } = setup();
+		const places = () => slots.subarray(Slot.JoinFailed0, Slot.JoinFailed7 + 1);
+		for (let template = 130; template < 140; template++) backend.joins.onFailed(template);
+		expect(Array.from(places())).toEqual([130, 131, 132, 133, 134, 135, 136, 137]);
+		// The sketch thread takes them, and the next frame brings those that found no free place.
+		places().fill(0);
+		replay.publishBuilds(0);
+		expect(Array.from(places())).toEqual([138, 139, 0, 0, 0, 0, 0, 0]);
+		places().fill(0);
+		replay.publishBuilds(0);
+		expect(Array.from(places())).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+	});
+
 	it("builds the last start's list at once, and gives the list of the first frame once it has drawn", () => {
 		const control = createControlBuffer(false);
 		const backend = fakeBackend();

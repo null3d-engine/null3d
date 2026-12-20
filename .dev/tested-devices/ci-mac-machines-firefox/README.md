@@ -6,6 +6,7 @@
 - GPU:
 - GPU paths: WebGPU; no WebGL2
 - Where: GitHub Actions, in the merge queue
+- Memory:
 
 ## Known issues
 

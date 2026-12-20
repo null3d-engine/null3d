@@ -246,7 +246,8 @@ A production build with the null3D Vite plugin adds a small script to the head o
 `createEngine` starts the rest of the start while the core downloads:
 
 - It starts the sketch worker and the render worker, and the sketch worker imports the sketch module with all its imports.
-- It tests the GPU, then asks for the WebGPU device and downloads the device's shader file and its renderer's code.
+- It tests the GPU, then asks for the WebGPU device and downloads the chosen GPU path's renderer files, their static dependencies and its device shader file together. The Vite plugin writes their list into the early core script. The list is grouped by GPU path, drawing role and device settings, so no extra request is needed to find them.
+- It downloads the files of the features that `createEngine`'s `preload` lists.
 - It downloads the job workers' script, so a job worker that starts later takes it from the cache.
 
 So when the core arrives, the setup starts almost at once.
@@ -374,7 +375,7 @@ A phone on the WebGL2 path pays more for each later stage. On a Galaxy S24 with 
 
 Chrome drew nothing on the page during that warm-up, so the screen froze for 2 to 4 seconds at a time. No loading animation can move through such a freeze.
 
-So on that path, leave the optional effects out at the lightest preset, such as bloom, depth of field and lit fog. Each one adds programs to every warm-up. Show the canvas at the first frame, and let the later stages arrive behind it ([3D scenes on content pages](content-pages.md#a-scene-that-builds-in-stages)).
+So on that path, leave the optional effects out at the lightest preset, such as bloom, depth of field and lit fog. Each one adds programs to every warm-up. On a content page, keep stills in the scene's place while the later stages build. Show the canvas once they have all built ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
 
 The engine's own passes add pipelines too, and the first frame builds only those that it draws with:
 

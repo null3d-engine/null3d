@@ -36,7 +36,13 @@ import {
 	type WaterShape,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
-import { type CameraBounds, createCinematic, routeStart, type Shot } from '../../lib/cinematic';
+import {
+	type CameraBounds,
+	createCinematic,
+	routeShots,
+	routeStart,
+	type Shot,
+} from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
 import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
@@ -168,6 +174,11 @@ const LATER = { group: 'detail', progressive: true } as const;
  * time each cascade's pass on one view.
  */
 const CASCADE_PROBE = params.has('cascade-probe');
+/**
+ * The light's rays at the start: `on` draws them across the valley, and `garden` draws them finely
+ * near the camera, for a low view among the trees.
+ */
+const SHAFTS = params.get('shafts');
 /**
  * True holds the route at its opening shot without the cascade probe's extra shadow work, so a
  * governed row can compare one view before and after the governor's steps.
@@ -460,8 +471,11 @@ export default defineSketch(async (ctx) => {
 	const groups = WITHOUT.has('plants') ? 1 : 2;
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
-	const failed = (error: unknown): void =>
+	/** Logs the error, and passes it on: a scene without a part must not choose the quality preset. */
+	const failed = (error: unknown): never => {
 		log('error', 'creek: a model file did not load, so its part of the garden stays bare', error);
+		throw error;
+	};
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
@@ -572,6 +586,7 @@ export default defineSketch(async (ctx) => {
 		maps?.[0] ?? sky,
 		maps?.[1] ?? (() => assets.builtinEnvironment('room')),
 		Number(params.get('background-fog')) || 0,
+		SHAFTS === 'garden',
 	);
 	/**
 	 * The look the scene shows: two moods and the share of the second. An hour's look blends between
@@ -620,7 +635,7 @@ export default defineSketch(async (ctx) => {
 			// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
 			// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
 			fog: params.get('fog') === 'on',
-			shafts: params.get('shafts') === 'on',
+			shafts: SHAFTS === 'on' || SHAFTS === 'garden',
 			fireflies: false,
 			shadows: tierCastShadows,
 			ao: true,
@@ -694,7 +709,7 @@ export default defineSketch(async (ctx) => {
 	lightFalls();
 
 	const film = createCinematic(ctx, camera, {
-		shots: WATER_CLOSE ? [CLOSE_SHOT] : SHOTS,
+		shots: WATER_CLOSE ? [CLOSE_SHOT] : routeShots(params, SHOTS),
 		start: routeStart(params),
 		holdRoute: CASCADE_PROBE || STILL_ROUTE,
 		target,

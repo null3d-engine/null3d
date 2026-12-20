@@ -2,9 +2,10 @@
 //! each of a kind, which a page chooses in place of the clouds of the sky's five flat keys.
 //!
 //! The camera marches them in kilometres, from its own place and height, so it can stand under a
-//! layer, inside it or over it. The layers drift with the wind, and their shapes boil apart from
-//! the drift. Towers rise from the layers that hold them: each cell of a grid over the ground may
-//! hold one, which grows, stands and decays in a cycle of its own.
+//! layer, inside it or over it. The layers drift with the wind, and their fine detail churns apart
+//! from the drift. Towers rise from the layers that hold them: each cell of a grid over the ground
+//! may hold one, a tower whose surface breaks into lobes as it grows, stands, frays and is
+//! replaced on its own clock.
 //!
 //! The renderer works out each layer's values for the frame here, in double precision: the noise
 //! field's place under the camera wraps at the field's period, and the grid's cell under the camera
@@ -50,8 +51,10 @@ const SEEDS: u32 = 4096;
 /// cumulus updraft's speed.
 const UPDRAFT: f64 = 0.003;
 
-/// How much faster the detail rises than the shape.
-const DETAIL_RISE: f64 = 2.5;
+/// How much faster the detail rises than the shape. The shape itself does not rise: the towers'
+/// thermals give it its life, while the detail churns through the cloud at this multiple of the
+/// updraft, so fine texture turns over in about a second without the whole body climbing.
+const DETAIL_RISE: f64 = 1.0;
 
 /// The kinds of layer, in the order of the page's names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,9 +148,18 @@ pub struct CloudLayers {
     /// degrees: 0 toward -Z and 90 toward +X.
     pub wind: f32,
     pub wind_direction: f32,
+    /// How far along the wind's direction the pattern has already moved, in metres. A scene that
+    /// scrubs or changes the wind integrates this itself, so the pattern never jumps when the speed
+    /// changes. The wind's speed carries it on from there.
+    pub wind_offset: f32,
     /// How fast the shapes change apart from the drift, and the factor on the towers' clock.
     pub boil: f32,
     pub growth: f32,
+    /// How far the grid's towers differ from each other, from 0 for alike to 1 for the widest
+    /// spread, and how often neighbouring towers grow together into one mass.
+    pub variety: f32,
+    /// How solid the clouds look, from 0 for a soft, spraying edge to 1 for a crisp one.
+    pub definition: f32,
     /// Places the pattern and the towers.
     pub seed: u32,
     pub layers: [CloudLayer; MOST_LAYERS],
@@ -162,15 +174,19 @@ impl CloudLayers {
 
     /// True when `other` draws the same layers, with each value within `drift` of ours relative
     /// to the larger, and its pattern within `cells` features of ours over the `seconds` of
-    /// `time` between the two: the wind carries it, and the towers change over a tenth of their
-    /// life about as much as a drift of a feature.
+    /// `time` between the two: the wind carries it and the boil raises it, and the towers change
+    /// over a tenth of their life about as much as a drift of a feature.
     pub(crate) fn near(&self, other: &Self, drift: f32, seconds: f32, cells: f32) -> bool {
         let within = |a: f32, b: f32| (a - b).abs() <= drift * a.abs().max(b.abs());
         let (ours, theirs) = (self.drawn(), other.drawn());
+        let carried = (self.wind_offset - other.wind_offset).abs();
         let moved = |layer: &CloudLayer| {
+            let size = layer.size.max(1.0);
             seconds.abs()
-                * (self.wind * 2.0 / layer.size.max(1.0)
+                * (self.wind * 2.0 / size
+                    + self.boil * UPDRAFT as f32 * 1e3 / size
                     + self.growth * 10.0 / layer.lifetime.max(1.0))
+                + carried * 2.0 / size
         };
         self.seed == other.seed
             && ours.len() == theirs.len()
@@ -178,6 +194,8 @@ impl CloudLayers {
             && within(self.wind_direction, other.wind_direction)
             && within(self.boil, other.boil)
             && within(self.growth, other.growth)
+            && within(self.variety, other.variety)
+            && within(self.definition, other.definition)
             && ours.iter().zip(theirs).all(|(a, b)| {
                 a.kind == b.kind
                     && a.numbers()
@@ -275,7 +293,7 @@ pub(crate) struct LayersUniform {
     /// kilometres, and the seed's pattern, a whole number.
     layered: [f32; 4],
     /// The wind's unit direction across the ground, on x and z, the factor of the air between the
-    /// camera and the clouds, and a spare.
+    /// camera and the clouds, and the towers' variety.
     motion: [f32; 4],
     layers: [LayerUniform; MOST_LAYERS],
 }
@@ -303,7 +321,7 @@ impl LayersUniform {
                 camera[1] as f32,
                 (layers.seed % SEEDS) as f32,
             ],
-            motion: [wind[0] as f32, wind[1] as f32, haze, 0.0],
+            motion: [wind[0] as f32, wind[1] as f32, haze, layers.variety],
             layers: [LayerUniform::default(); MOST_LAYERS],
         };
         for (layer, values) in drawn.iter().zip(out.layers.iter_mut()) {
@@ -327,14 +345,19 @@ impl LayerUniform {
         let size = f64::from(layer.size.max(1.0)) * 1e-3;
         // The wind blows faster with height, up to twice as fast at 10 km.
         let middle = f64::from(base + body) * 0.5;
-        let speed = f64::from(layers.wind) * 1e-3 * (1.0 + middle.clamp(0.0, 10.0) / 10.0);
-        let drift = [wind[0] * speed * time, wind[1] * speed * time];
+        let faster = 1.0 + middle.clamp(0.0, 10.0) / 10.0;
+        let travel = f64::from(layers.wind) * time + f64::from(layers.wind_offset);
+        let drift = [
+            wind[0] * travel * 1e-3 * faster,
+            wind[1] * travel * 1e-3 * faster,
+        ];
         // The pattern stands still in the moving air, so the camera's place in it is its place on
         // the ground less the drift. The seed moves the pattern by whole periods of each field.
         let seed = f64::from(layers.seed % SEEDS);
         let at = [camera[0] - drift[0], camera[2] - drift[1]];
         let texels = TEXELS_PER_SIZE / size;
         let weather = texels * WEATHER_SCALE;
+        // The boil raises the detail through the cloud; the shape itself holds still.
         let rise = f64::from(layers.boil) * UPDRAFT * time;
         let cell = f64::from(CELL_SIZES) * size;
         let cells = [at[0] / cell + seed * 17.0, at[1] / cell + seed * 29.0];
@@ -349,7 +372,7 @@ impl LayerUniform {
             place: [
                 wrap(at[0] * texels + seed * 13.0),
                 wrap(at[1] * texels + seed * 7.0),
-                wrap(-rise * texels),
+                0.0,
                 layer.opacity,
             ],
             cells: [
@@ -379,8 +402,11 @@ mod tests {
             count: 1,
             wind: 10.0,
             wind_direction: 90.0,
+            wind_offset: 0.0,
             boil: 1.0,
             growth: 1.0,
+            variety: 0.6,
+            definition: 0.5,
             seed: 0,
             layers: [CloudLayer::default(); MOST_LAYERS],
         }
@@ -454,9 +480,26 @@ mod tests {
         // A 10 m/s wind carries a 2.5 km feature a tenth of its width in a few seconds.
         assert!(!ours.near(&ours, 0.02, 60.0, 0.1));
         assert!(ours.near(&ours, 0.0, 60.0, f32::INFINITY));
+        // A sky whose winds and towers hold still still boils, so its map must redraw.
+        let mut boiling = ours;
+        boiling.wind = 0.0;
+        boiling.growth = 0.0;
+        assert!(boiling.near(&boiling, 0.0, 1.0, 0.1));
+        assert!(!boiling.near(&boiling, 0.0, 300.0, 0.1));
         let mut off = ours;
         off.on = false;
         assert!(!ours.near(&off, 0.02, 0.0, 0.1));
+    }
+
+    #[test]
+    fn a_sky_with_every_clock_stopped_draws_the_same_with_time() {
+        let mut still = layers();
+        still.wind = 0.0;
+        still.boil = 0.0;
+        still.growth = 0.0;
+        let a = LayersUniform::of(&still, 0.0, 1.0, [1.0, 2.0, 3.0]);
+        let b = LayersUniform::of(&still, 1000.0, 1.0, [1.0, 2.0, 3.0]);
+        assert_eq!(a, b);
     }
 
     #[test]

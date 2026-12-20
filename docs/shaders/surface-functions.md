@@ -253,7 +253,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
 
 - The function reads the same input as a surface function: the uniforms, the textures, the row values and the scene's depth. A `vertexOffset` and a `coverage` function work beside it.
 - The material's alpha mode applies to the opacity it returns, as to a surface's `alpha`. A masked shadow caster tests the same opacity, unless the WGSL declares `coverage`.
-- `discard` in the function drops the pixel, which saves its blend.
+- `discard` in the function drops the pixel, which saves its blend. Write it once, after a test that holds all the reasons, as the guide to [full shaders](../guides/custom-shaders.md) explains. The material's mask and a fade between levels of detail are tests of their own beside yours. With a mask, return an opacity of 0 in place of `discard`, and the mask's own test drops the pixel.
 - `surface` and `lobe` light a surface, so the build refuses WGSL that declares either beside `unlit`.
 
 ## A normal for the diffuse light

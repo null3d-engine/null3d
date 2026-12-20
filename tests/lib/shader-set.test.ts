@@ -8,7 +8,12 @@
 import { describe, expect, it } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { everyShader, type ShaderVariants } from '../../packages/engine/src/generated/shaders.ts';
+import {
+	everyShader,
+	glslFirstUseFiles,
+	type ShaderVariants,
+	wgslFirstUseFiles,
+} from '../../packages/engine/src/generated/shaders.ts';
 import {
 	glslProgramsOf,
 	inShaderSet,
@@ -57,6 +62,16 @@ const moduleFiles = () =>
 	readdirSync(MODULE_DIR)
 		.filter((name) => MODULE.test(name) && name !== MAIN_MODULE)
 		.sort();
+
+/** The keys that a target's tables of builds that need several features hold, in name order. */
+async function keysOfCombinedTables(target: 'wgsl' | 'glsl'): Promise<string[]> {
+	const keys = new Set<string>();
+	for (const name of moduleFiles().filter((name) => name.startsWith(`shaders-${target}-combos`))) {
+		const { FILES } = (await import(join(MODULE_DIR, name))) as { FILES: object };
+		for (const key of Object.keys(FILES)) keys.add(key);
+	}
+	return [...keys].sort();
+}
 
 /** The builds of one set that the modules' text holds, each with at least one program. */
 const buildsOfSet = (set: ShaderSet) =>
@@ -118,6 +133,23 @@ describe('the generated shader set', () => {
 				// The parts together load every build that the modules hold: a module that no part
 				// loads is a set of pages that the browser test never compiles.
 				expect([set, [...loaded].sort()]).toEqual([set, buildsOfSet(set)]);
+			}
+		},
+		LOADING_MS,
+	);
+
+	// The main module keeps each target's keys as a short list, and the tables name the same modules
+	// in full, so a list that the module reads another way than the build wrote it fails here.
+	it(
+		'names the module of each combination of features that the tables hold, for each target',
+		async () => {
+			for (const [target, files] of [
+				['wgsl', wgslFirstUseFiles()],
+				['glsl', glslFirstUseFiles()],
+			] as const) {
+				const held = await keysOfCombinedTables(target);
+				expect([target, held.length > 0]).toEqual([target, true]);
+				expect([target, files.filter((key) => key.includes('+'))]).toEqual([target, held]);
 			}
 		},
 		LOADING_MS,

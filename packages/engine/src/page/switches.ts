@@ -299,8 +299,9 @@ export interface Switches {
 	 */
 	targetFps: TargetFps | undefined;
 	/**
-	 * When the preset check measures, from ?preset-check=: `during-play` or `before-play`, which
-	 * wins over the page's `presetCheck` option, or undefined without the switch or with another
+	 * When the preset check measures, from ?preset-check=: `during-play`, `before-play` or
+	 * `first-run`, which wins over the page's `presetCheck` option, or undefined without the switch
+	 * or with another
 	 * value.
 	 */
 	presetCheck: PresetCheckTiming | undefined;

@@ -262,7 +262,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		source = textures.fromPass(pass);
 	}
 	// The heights arrive in the transform's own units, a spread of one. This pass scales each band to
-	// its own height and adds the slopes that the heights beside it give.
+	// its own height and adds the slopes that the heights beside it give. Its last row and column
+	// repeat the tile's first ones, so a filtered read blends across the edge where two tiles meet.
 	const bandPass = render.addPass({
 		kind: 'compute',
 		description: defineFeature({
@@ -274,7 +275,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		wgsl: bandsShader,
 		fallback: { wgsl: bandsFallbackShader },
 		format: 'rgba16float',
-		size: [GRID, GRID],
+		size: [GRID + 1, GRID + 1],
 		layers: layerCount,
 		values: [
 			(bands[0]?.height as number) / 4,

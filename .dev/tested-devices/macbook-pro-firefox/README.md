@@ -1,11 +1,12 @@
 # MacBook Pro in Firefox
 
-- Device: MacBook Pro, Apple M5 Max
+- Device: MacBook Pro (M5 Max)
 - OS: macOS 26.6.2
 - Browser: Firefox 158.0
 - GPU: Hidden: "Apple M1, or similar", and empty WebGPU adapter details
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: A Mac
+- Memory: 128 GB
 
 ## Known issues
 

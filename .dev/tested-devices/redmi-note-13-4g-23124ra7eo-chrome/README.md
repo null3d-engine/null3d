@@ -6,6 +6,7 @@
 - GPU: Qualcomm Adreno 610 (WebGPU adapter: qualcomm adreno-6xx)
 - GPU paths: Compatibility mode, WebGL2; the WebGPU adapter lacks the core features
 - Where: TestingBot's device cloud
+- Memory: 6 or 8 GB
 
 ## Known issues
 

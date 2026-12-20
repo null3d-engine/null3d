@@ -1,7 +1,7 @@
 // The renderers of the WebGPU path. A thread downloads this file only when it draws with WebGPU, so
 // a page that draws with WebGL2 never downloads the WebGPU backend.
 
-import { SKINNING_FULL, SKINNING_SKIP_ONLY, SKINNING_VERTEX } from '../generated/core';
+import { SKINNING_FULL, SKINNING_SKIP_ONLY } from '../generated/core';
 import { PASS_ROLE_BACKGROUND } from '../generated/gpu';
 import { clearWebGPUCanvas } from '../gpu/canvas-release';
 import { QueueCompletion } from '../gpu/completion';
@@ -239,12 +239,11 @@ class WebGPUSceneRenderer implements Renderer {
 			control,
 		);
 		this.backend.moreShaders = shaders;
-		this.backend.refused = (pipeline, reason) =>
-			this.errors.hear('pipeline', refusalText(pipeline, reason));
+		this.backend.refused = (message, shader) =>
+			this.errors.hear(shader ? 'shader' : 'pipeline', message);
 		// The skinning pass writes 32-bit float directions in the modes that measure 8-bit ones.
 		if (skinning === SKINNING_FULL || skinning === SKINNING_SKIP_ONLY)
 			this.backend.skinWithFloatDirections();
-		this.backend.skinsInVertexShaders = skinning === SKINNING_VERTEX;
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
 		this.backend.timer = this.backend.createTimer(metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);

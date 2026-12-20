@@ -1,11 +1,12 @@
 # MacBook Pro in Safari
 
-- Device: MacBook Pro, Apple M5 Max
+- Device: MacBook Pro (M5 Max)
 - OS: macOS 26.6.2
 - Browser: Safari 26.6.2
 - GPU: Apple GPU
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: A Mac
+- Memory: 128 GB
 
 ## Known issues
 

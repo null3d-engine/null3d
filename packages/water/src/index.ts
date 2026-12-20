@@ -3,7 +3,7 @@
 // bed, a reflection whose cadence follows the quality preset, the view from under the surface, and
 // waterfalls that fall from a river's lip. Built on the engine's public API, and on the particles
 // add-on for a fall's spray and mist.
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { VERSION } from './version';
 
 checkAddonVersion('@null3d/water', VERSION);

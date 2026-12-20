@@ -17,7 +17,7 @@ The owner decides the engine's public description. The text must match the repos
 | Claim | What supports it |
 | --- | --- |
 | Faster than three.js | The README's performance table: null3D takes less time in S2, S4, S5, S1 and the desert, and more in S1-static (0.20 ms against 0.07 ms). |
-| Wide device compatibility | The README's table of browsers and GPU paths, and the [tested devices](../tested-devices.md): iPhone 13 to iPhone 18 Pro, Pixel 6 to Pixel 11, Galaxy S24 and S25, Galaxy M32, Redmi Note 13, iPads, Galaxy Tab tablets, Macs and Windows PCs. |
+| Wide device compatibility | The README's table of browsers and GPU paths, and the [tested devices](../tested-devices.md): iPhone 14 to iPhone 18 Pro, Pixel 7 to Pixel 11, Galaxy S24 and S25, Redmi Note 13, iPads, Galaxy Tab tablets, Macs and Windows PCs. Devices first sold more than 5 years ago are not part of the claim ([GPU tiers and backends](../../docs/concepts/backends.md#the-age-of-devices)). |
 
 How the data was produced: the figures are those of the README's performance table, and the devices are the folders in `tested-devices/`. No new run was made.
 
@@ -30,6 +30,8 @@ The options look the same. The change is text only.
 The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents.
 
 The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every major browser on every current device. Its first point is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
+
+The public text states the owner's aim for device reach: to support 90% of the phones, tablets and computers first sold in the last five years. It is an aim, so no sentence says that the share was measured or reached. The [tested devices page](../../docs/concepts/tested-devices.md) lists the devices that pass, and the [record of tested devices](../tested-devices.md#the-public-list) gives its rule.
 
 Options rejected:
 

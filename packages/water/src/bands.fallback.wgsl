@@ -44,19 +44,20 @@ fn band_value(x: i32, y: i32, n: i32, layer: i32, tile: f32, scale: f32) -> vec4
 // </band-field>
 
 fn effect(input: EffectInput) -> vec4f {
-    let size = i32(round(input.size.x));
+    // The last row and column repeat the tile's first ones, as in the compute form.
+    let tile = i32(round(input.size.x)) - 1;
     // The pass texture keeps the image's bottom row first, and `input.uv` counts down from the image's
     // top row, so the texel's row turns around.
     let cell = vec2i(floor(vec2f(input.uv.x, 1.0 - input.uv.y) * input.size));
     let value = band_value(
         cell.x,
         cell.y,
-        size,
+        tile,
         i32(input.layer),
         band_pick(uniforms.u1, input.layer),
         band_pick(uniforms.u0, input.layer),
     );
     // The alpha holds the sketch time that the heights belong to, which the transform wrote.
-    let stamp = textureLoad(source, cell, i32(input.layer), 0).a;
+    let stamp = textureLoad(source, cell % tile, i32(input.layer), 0).a;
     return vec4f(value.x, value.y, value.z, stamp);
 }

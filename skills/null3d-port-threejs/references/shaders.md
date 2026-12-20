@@ -62,7 +62,7 @@ Surface functions keep instancing, shadows, fog and both backends working, and s
 | `mix`, `step`, `fract`, `pow`, `exp`, `log`, `sqrt`, `length`, `dot`, `cross`, `normalize`, `reflect`, `refract` | Same names |
 | `c ? a : b` | `select(b, a, c)`: false value first, condition last |
 | `v.xy = w;` (swizzle assignment) | `v = vec3f(w, v.z);`: only Chrome supports swizzle assignment |
-| `discard;` | `discard;` |
+| `discard;` | `discard;`, written once, after a test that holds all the reasons |
 | `gl_FrontFacing` | `input.frontFacing` |
 | `gl_FragCoord` | `input.fragCoord`, from the top left: `gl_FragCoord.y` becomes `frame.resolution.y - input.fragCoord.y` (section 4) |
 | `gl_InstanceID` | `input.instance`: the row in its batch, in `vertexOffset` and surface functions |

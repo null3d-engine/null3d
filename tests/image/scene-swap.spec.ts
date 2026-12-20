@@ -89,6 +89,7 @@ const START_MARKS = [
 	'data-null3d-upload-done',
 	'data-null3d-first-frame',
 	'data-null3d-textures-resident',
+	'data-null3d-scene-built',
 	'data-null3d-settled',
 ];
 

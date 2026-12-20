@@ -351,21 +351,24 @@ describe('keepOnlyArtifacts', () => {
 });
 
 describe('buildCodeHash', () => {
-	it('changes with this script or with the module that rewrites the glue', () => {
-		// Both decide what an entry holds: the script sets the flags and the staging, and the glue
-		// module rewrites every built module. Neither is a Rust source, so neither reaches the
-		// sources' stamp, and without this an edit here would keep serving an entry an earlier version
-		// wrote.
+	it('changes with each module of the build that decides what an entry holds', () => {
+		// The script sets the flags and the staging, the glue module rewrites every built module, and
+		// the remap module gives the options that hide the machine's folders. None is a Rust source, so
+		// none reaches the sources' stamp, and without this an edit here would keep serving an entry
+		// an earlier version wrote.
+		const files = ['tools/build-wasm.ts', 'tools/lib/core-sources.ts', 'tools/lib/rust-remap.ts'];
 		const root = mkdtempSync(join(tmpdir(), 'null3d-code-'));
 		try {
-			for (const file of ['tools/build-wasm.ts', 'tools/lib/core-sources.ts']) {
+			for (const file of files) {
 				mkdirSync(dirname(join(root, file)), { recursive: true });
 				cpSync(join(process.cwd(), file), join(root, file));
 			}
-			const before = buildCodeHash(root);
-			expect(buildCodeHash(root)).toBe(before);
-			writeFileSync(join(root, 'tools/lib/core-sources.ts'), '// another glue\n', { flag: 'a' });
-			expect(buildCodeHash(root)).not.toBe(before);
+			for (const file of files) {
+				const before = buildCodeHash(root);
+				expect(buildCodeHash(root)).toBe(before);
+				writeFileSync(join(root, file), '// another line\n', { flag: 'a' });
+				expect(buildCodeHash(root)).not.toBe(before);
+			}
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

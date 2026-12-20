@@ -67,7 +67,7 @@ The plugin takes WGSL as a full shader when its `@vertex` entry point takes an `
 - For color that the engine already exposed, such as the sum of the frame's lights, write it through `finish_exposed` instead.
 - `fill_builtins(origin)` from `null3d::builtins` fills `frame`, `camera` and `object` in a stage. Pass the object's origin relative to the camera, or zero when the shader does not read `object`.
 - The options for faces and depth apply, such as `doubleSided` and `depthBias`.
-- The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. The build stops at a texture that a full shader declares.
+- The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. Gather every reason to drop a pixel in one variable and write one `discard`: with two tests, the engine's own line shader left black gaps in the surface behind it on a Pixel 7. The build stops at a texture that a full shader declares.
 
 | Location | Attribute | WGSL type |
 | --- | --- | --- |

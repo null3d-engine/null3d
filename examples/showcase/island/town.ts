@@ -3591,10 +3591,18 @@ function createLamps(ctx: SketchContext, night: Nightwork): void {
 export interface Town {
 	/**
 	 * Downloads the landmark, house and prop models and stands them in the kit's place, and resolves
-	 * with the town's night once they stand. A file that fails leaves its kit standing. The first
-	 * call starts the downloads, and every call answers the same promise.
+	 * with the town's night once they stand. A file that fails leaves its kit standing, and the
+	 * answer carries the first such failure. The first call starts the downloads, and every call
+	 * answers the same promise.
 	 */
-	settle(): Promise<TownNight>;
+	settle(): Promise<SettledTown>;
+}
+
+/** The town once its model files have ended their loads. */
+export interface SettledTown {
+	readonly night: TownNight;
+	/** The first error that left a part of the town in its code-built form, if any did. */
+	readonly failure: unknown;
 }
 
 /** The town's model files, which a page that waits for the town downloads ahead of their loads. */
@@ -3675,9 +3683,13 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			coast,
 		},
 	};
-	let settled: Promise<TownNight> | undefined;
+	let settled: Promise<SettledTown> | undefined;
 	return {
-		settle: () => (settled ??= settleLandmarks(ctx, kit, night, options.load).then(() => night)),
+		settle: () =>
+			(settled ??= settleLandmarks(ctx, kit, night, options.load).then((failure) => ({
+				night,
+				failure,
+			}))),
 	};
 }
 
@@ -3701,36 +3713,32 @@ interface KitLandmarks {
 
 /**
  * Replaces the code-built landmarks with the model file's parts once it lands. A page without the
- * sample file keeps the kit, so the demo runs before the asset is published.
+ * sample file keeps the kit, so the demo runs before the asset is published. Resolves with the first
+ * error that kept a code-built form in place, or with undefined.
  */
 async function settleLandmarks(
 	ctx: SketchContext,
 	kit: KitLandmarks,
 	night: Nightwork,
 	load?: LoadGltfOptions,
-): Promise<void> {
-	// The two model files load together. Either may fail without losing the other's models.
+): Promise<unknown> {
+	let failure: unknown;
+	/** Says which form stays code-built, and keeps the first error for the caller. */
+	const missed = (what: string, error: unknown): undefined => {
+		log('warn', `island: ${what}`, error);
+		failure ??= error;
+	};
+	// The model files load together. Each may fail without losing the others' models.
 	const [models, houseModels, props] = await Promise.all([
-		loadLandmarks(ctx, load).catch((error) => {
-			log(
-				'warn',
-				'island: the landmark models are unavailable, so the code-built landmarks stand',
-				error,
-			);
-			return undefined;
-		}),
-		loadHouses(ctx, load).catch((error) => {
-			log(
-				'warn',
-				'island: the house models are unavailable, so the code-built houses stand',
-				error,
-			);
-			return undefined;
-		}),
-		loadProps(ctx, load).catch((error) => {
-			log('warn', 'island: the prop models are unavailable, so the code-built props stand', error);
-			return undefined;
-		}),
+		loadLandmarks(ctx, load).catch((error: unknown) =>
+			missed('the landmark models are unavailable, so the code-built landmarks stand', error),
+		),
+		loadHouses(ctx, load).catch((error: unknown) =>
+			missed('the house models are unavailable, so the code-built houses stand', error),
+		),
+		loadProps(ctx, load).catch((error: unknown) =>
+			missed('the prop models are unavailable, so the code-built props stand', error),
+		),
 	]);
 	const placed: InstanceBatch[] = [];
 	const stand = (part: Part, x: number, y: number, z: number, yaw = 0): void => {
@@ -3756,7 +3764,7 @@ async function settleLandmarks(
 			return true;
 		} catch (error) {
 			for (const batch of placed.splice(before)) batch.destroy();
-			log('warn', `island: the ${what} model could not stand, so its code-built form stays`, error);
+			missed(`the ${what} model could not stand, so its code-built form stays`, error);
 			return false;
 		}
 	};
@@ -3819,9 +3827,8 @@ async function settleLandmarks(
 				}
 				for (const batch of kit.houses.byKind[kind] ?? []) batch.destroy();
 			} catch (error) {
-				log(
-					'warn',
-					`island: the ${model.form} house model could not stand, so its code-built form stays`,
+				missed(
+					`the ${model.form} house model could not stand, so its code-built form stays`,
 					error,
 				);
 			}
@@ -3834,7 +3841,7 @@ async function settleLandmarks(
 			try {
 				replaceBatch(ctx, kitBatch, standings);
 			} catch (error) {
-				log('warn', 'island: a prop model could not stand, so its code-built form stays', error);
+				missed('a prop model could not stand, so its code-built form stays', error);
 			}
 		};
 		// A stone's origin is its base; the code-built boulder's origin lay 0.9 m above it.
@@ -3848,7 +3855,7 @@ async function settleLandmarks(
 			replaceWithForms(ctx, props.rocks, kit.props.stones, { ...stone, castShadows: false });
 			replaceWithForms(ctx, props.rocks, kit.props.coast, { ...stone, castShadows: true });
 		} catch (error) {
-			log('warn', 'island: a stone model could not stand, so its code-built stones stay', error);
+			missed('a stone model could not stand, so its code-built stones stay', error);
 		}
 		const yachts: ModelStanding[] = props.yacht
 			? [{ model: props.yacht, options: { castShadows: false } }]
@@ -3874,4 +3881,5 @@ async function settleLandmarks(
 			: [];
 		swap(kit.props.benches, benches);
 	}
+	return failure;
 }

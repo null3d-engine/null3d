@@ -106,12 +106,6 @@ export const JobsStopAddress = 29;
  */
 export const JobsServing = 30;
 /**
- * The template of the last joined shader of custom effects, a group's or a fold's, whose pipeline
- * failed to build, as the thread that draws reports it, or 0. The sketch thread takes it, and from
- * then on those effects draw one pass each.
- */
-export const JoinFailed = 31;
-/**
  * The milliseconds that the thread that draws waits before it replays each frame's list, from the
  * ?replay-delay= test switch, or 0. The sketch thread then steps the next frame before the replay
  * reads the engine memory that the list points at.
@@ -163,6 +157,12 @@ export const PipelinesBuilding = 69;
  * reports to a tool that waits for the page's pipelines to settle.
  */
 export const PipelinesStarted = 70;
+/**
+ * The pipelines that the thread that draws is building now, parked ones whose shader file has not
+ * arrived included. With the count of those that started, the page reports how many of the
+ * pipelines that started are built.
+ */
+export const PipelinesPending = 31;
 /**
  * Nonzero where the page turns the still-camera accumulation off, such as in hold mode, a replay
  * and the image tests: a still view then draws every frame as it moves.
@@ -259,3 +259,17 @@ export const PassRead0 = 52;
 export const PassRead1 = 53;
 export const PassRead2 = 54;
 export const PassRead3 = 55;
+/**
+ * The templates of joined shaders of custom effects, groups' and folds', whose pipelines failed to
+ * build, as the thread that draws reports them, or 0 for a free place. Shaders of one file fail in
+ * the same step, so each has a place of its own. The sketch thread takes every template in the step
+ * that sees the frame's pipelines as built, and from then on those effects draw one pass each.
+ */
+export const JoinFailed0 = 72;
+export const JoinFailed1 = 73;
+export const JoinFailed2 = 74;
+export const JoinFailed3 = 75;
+export const JoinFailed4 = 76;
+export const JoinFailed5 = 77;
+export const JoinFailed6 = 78;
+export const JoinFailed7 = 79;

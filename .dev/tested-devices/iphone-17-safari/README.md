@@ -1,13 +1,17 @@
 # iPhone 17 in Safari
 
 - Device: iPhone 17 (BrowserStack's device list), 402 x 874 at 3x, 4 cores
-- OS:
+- OS: iOS 26 (BrowserStack's device list)
 - Browser: Safari 26.6
 - GPU: Apple GPU; WebGPU adapter: apple
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory: 8 GB
 
 ## Known issues
+
+On WebGPU and in compatibility mode, edges and fine patterns differ from the reference, so five image tests fail so far ([run](20261220-095414-devices.md), [run](20261220-101440-devices.md)).
+The iPhone 15 shows the same figures. The engine smooths edges with FXAA on these phones, because Safari keeps multisampled targets in memory ([D-450](../../decisions/D-450-mobile-fxaa-without-transient-attachments.md)), and the reference pictures use MSAA.
 
 Under BrowserStack Automate, Safari keeps the memory of engines in frames that a live page removed.
 The cloud iPhone 16 and iPhone 18 Pro do the same.

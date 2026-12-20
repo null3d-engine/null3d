@@ -20,7 +20,12 @@ import {
 	redactor,
 	USER_FILE,
 } from './browserstack.ts';
-import { CLOUD_DEVICES, type CloudDevice, cloudDevice } from './browserstack-devices.ts';
+import {
+	CLOUD_DEVICES,
+	type CloudDevice,
+	cloudDevice,
+	cloudSystem,
+} from './browserstack-devices.ts';
 import { browserNamedBy } from './device-record.ts';
 
 const device = (runner: string) => cloudDevice(runner) as CloudDevice;
@@ -146,9 +151,16 @@ describe('the device cloud list', () => {
 		}
 	});
 
+	it('names the system as the record of tested devices does', () => {
+		const system = (runner: string) => cloudSystem(cloudDevice(runner) as CloudDevice);
+		expect(
+			['bsiphone17-safari', 'bsipad10-safari', 'bspixel9-chrome', 'bsmactahoe-safari'].map(system),
+		).toEqual(['iOS 26', 'iPadOS 27', 'Android 17', 'macOS Tahoe']);
+	});
+
 	it("holds tiers A and B, without the guide's Firefox on Windows", () => {
 		expect(CLOUD_DEVICES.filter((d) => d.tier === 'A')).toHaveLength(10);
-		expect(CLOUD_DEVICES.filter((d) => d.tier === 'B')).toHaveLength(13);
+		expect(CLOUD_DEVICES.filter((d) => d.tier === 'B')).toHaveLength(14);
 	});
 });
 

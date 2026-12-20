@@ -28,9 +28,11 @@ fn band_tile(band: u32) -> f32 {
     return material.tiles.z;
 }
 
-/// The place of a world point on a band's tile, from 0 at its near corner and wrapping around it.
+/// Where a world point reads a band's texture, wrapping around the tile. The texture repeats the
+/// tile's first row and column past its last ones, so the filter blends across the tile's edge.
 fn band_uv(p: vec2f, band: u32) -> vec2f {
-    return fract(p / band_tile(band));
+    let size = vec2f(textureDimensions(bands));
+    return (fract(p / band_tile(band)) * (size - 1.0) + 0.5) / size;
 }
 
 /// A band's height at a world point, in meters.

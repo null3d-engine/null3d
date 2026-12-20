@@ -1,4 +1,4 @@
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { VERSION } from './version';
 
 checkAddonVersion('@null3d/splats', VERSION);

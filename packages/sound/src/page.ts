@@ -8,7 +8,8 @@
 // The page pays for nothing until the user starts the sound: no file loads and no audio runs. When
 // the engine pauses, the mixer fades every voice out and this half suspends the audio, and it
 // resumes it when the sketch's frames move again. The engine's stop closes it for good.
-import { checkAddonVersion, type Engine } from '@null3d/engine';
+import type { Engine } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { gaplessBounds, mp3Gapless, soundBounds } from './bounds';
 import {
 	CONNECT_MESSAGE,

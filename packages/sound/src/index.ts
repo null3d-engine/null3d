@@ -2,7 +2,7 @@
 // and writes their places, levels, rates and tones into a table; the page's half, in
 // `@null3d/sound/page`, plays them with the browser's audio, driven from that table on the audio
 // thread. Built on the engine's public API only.
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { VERSION } from './version';
 
 checkAddonVersion('@null3d/sound', VERSION);

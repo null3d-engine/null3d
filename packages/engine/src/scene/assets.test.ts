@@ -348,6 +348,24 @@ describe('assets', () => {
 		expect(fetched).toEqual([]);
 	});
 
+	test("a model's anisotropy that is not a whole number from 1 to 16 throws E1208 before it downloads", async () => {
+		const model = new Assets(fakeTextures().textures, PAGE, {} as unknown as ModelMakers);
+		fetched.length = 0;
+		for (const [anisotropy, shown] of [
+			[0, '0'],
+			[17, '17'],
+			[2.5, '2.5'],
+			[Number.NaN, 'NaN'],
+			['8', "'8'"],
+		] as const)
+			expect(
+				await codeOf(model.loadGltf('/model.gltf', { anisotropy: anisotropy as number })),
+			).toStartWith(
+				`E1208: assets.loadGltf() got the anisotropy ${shown}: give a whole number from 1 to 16.`,
+			);
+		expect(fetched).toEqual([]);
+	});
+
 	test('the environment, cube, LUT, light probe and light map loads check the priority too', async () => {
 		const assets = new Assets(fakeTextures().textures, PAGE);
 		fetched.length = 0;

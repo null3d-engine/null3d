@@ -114,6 +114,10 @@ export class Drawing<R extends Recoverable> {
 		}
 		this.live = this.renderer;
 		if (this.stopped) return false;
+		// The new device has built no pipeline, so its first frame counts as a first frame again: it
+		// waits for its pipelines, and it draws at the asked render scale with every pass. The sketch
+		// thread reads the epoch first, so this comes before it.
+		Atomics.store(this.slots, Slot.PipelinesBuilt, 0);
 		Atomics.add(this.slots, Slot.GpuEpoch, 1);
 		this.loop = this.run(this.renderer);
 		this.watch();

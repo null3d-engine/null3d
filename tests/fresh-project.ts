@@ -411,7 +411,8 @@ async function startsUnderStrictPolicy(dist: string): Promise<void> {
  * The features whose shader files the project's service worker caches, as the page uses them: the
  * sprite shaders that the page preloads, the ambient occlusion and color copy shaders that the
  * preset's screen-space bounce light reads from the first frame, the preset's GPU occlusion
- * culling's, and those that draw the project's own effect with the engine's. The project's worker holds the same list, `tests/fixtures/fresh-project/public/sw.js`.
+ * culling's, and those that draw the project's own effect with the engine's. The project's worker
+ * holds the same list, `tests/fixtures/fresh-project/public/sw.js`.
  */
 const CACHED_FEATURES = ['sprites', 'ao', 'color_copy', 'occlusion', 'effect_groups'];
 

@@ -46,6 +46,7 @@ tools/fixtures/*/Cargo.lock
 .dev/tested-device-tables.md
 docs/api/reference/
 docs/concepts/quality-preset-tables.md
+docs/concepts/tested-devices.md
 docs/errors/
 docs/guides/first-use-shaders.md
 docs/nav.json

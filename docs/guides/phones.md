@@ -22,7 +22,7 @@ export default defineSketch(({ quality }) => {
 });
 ```
 
-Do not force a heavier preset on phones. When a player picks one in a menu, switch to it with `quality.setPreset` in the sketch ([Quality API](../api/quality.md#switching-presets)). The GPU path still caps it, and `quality.highest` names the cap. To start at a choice that the page remembers, pass it to `createEngine` with the `preset` option. The [instancing demo](https://github.com/null3d-engine/null3d/tree/main/examples/instances) draws a 101 x 101 grid of columns on Low, and 317 x 317 above it.
+Do not force a heavier preset on phones. When a player picks one in a menu, switch to it with `quality.setPreset` in the sketch ([Quality API](../api/quality.md#switching-presets)). The GPU path still caps it, and `quality.highest` names the cap. The engine keeps that choice for the next start, so do not pass the `preset` option as well, which wins over it. [A quality menu for the player](../cookbook/index.md#a-quality-menu-for-the-player) holds the whole code. The [instancing demo](https://github.com/null3d-engine/null3d/tree/main/examples/instances) draws a 101 x 101 grid of columns on Low, and 317 x 317 above it.
 
 Low, the phone's preset, leaves out the costliest work:
 
@@ -178,7 +178,7 @@ Every browser on iPhone and iPad runs Safari's WebKit engine. null3D needs Safar
 
 Check every rendering mode and the whole camera path, with repeats, as [Testing your sketch](testing.md#check-every-rendering-mode) describes.
 
-Desktop browsers that emulate a phone show neither its GPU nor its heat, so test on the phones and tablets that your audience uses.
+Desktop browsers that emulate a phone show neither its GPU nor its heat, so test on the phones and tablets that your audience uses. [Choose the devices that your game supports](choose-devices.md) says which ones to pick, where to rent them, and what to do with the results.
 
 - Serve the page over HTTPS, or reach it as `localhost` over USB. A secure origin is what makes WebGPU, and so the High and Ultra presets, available. On a network address over plain HTTP, the engine silently falls back to WebGL2, which caps the preset at Medium. [Hosting and cross-origin isolation](../getting-started/hosting.md#during-development) shows both.
 - Install the root of the page's certificate on the device. Chrome keeps no file in its cache from a site whose certificate it accepted after a warning. Every load is then as slow as a first visit.
@@ -190,6 +190,7 @@ Desktop browsers that emulate a phone show neither its GPU nor its heat, so test
 
 ## Related pages
 
+- [Choose the devices that your game supports](choose-devices.md): from your test runs to the store's rules.
 - [Quality presets](../concepts/quality-presets.md): how the engine chooses a preset, and each preset's settings.
 - [Quality API](../api/quality.md): the preset and settings in the sketch.
 - [Performance guide](performance.md): measuring the frame and fixing slow frames.

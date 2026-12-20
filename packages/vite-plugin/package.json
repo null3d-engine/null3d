@@ -1,6 +1,6 @@
 {
 	"name": "@null3d/vite-plugin",
-	"version": "0.2.15",
+	"version": "0.3.3",
 	"description": "Vite plugin for null3D projects: cross-origin isolation headers, HTTPS for testing on phones and tablets, WGSL compiled for WebGPU and WebGL2, glTF models optimized on import, and production builds that compile the sketch module and ship the engine core.",
 	"license": "MIT OR Apache-2.0",
 	"author": "Ramesh Nair (https://hiddentao.com)",
@@ -66,7 +66,7 @@
 	},
 	"devDependencies": {
 		"@null3d/cli": "workspace:*",
-		"vite": "8.3.3"
+		"vite": "8.3.8"
 	},
 	"dependencies": {
 		"magic-string": "^1.4.2"

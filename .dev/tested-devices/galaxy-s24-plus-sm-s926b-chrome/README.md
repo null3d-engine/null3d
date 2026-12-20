@@ -6,6 +6,7 @@
 - GPU: Samsung Xclipse 940 (ANGLE on Vulkan 1.3.304)
 - GPU paths: WebGL2; no WebGPU adapter
 - Where: The owner's phone, over USB
+- Memory: 12 GB
 
 ## Known issues
 

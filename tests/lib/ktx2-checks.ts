@@ -30,13 +30,19 @@ export interface TextureProgressReport {
 	etaSeconds?: number;
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
-	current?: { address: string; seconds: number; stalled: boolean };
+	fraction?: number;
+	group?: string;
+	current?: { address: string; reason: string; seconds: number; stalled: boolean };
 }
+
+/** The reasons that a texture stage gives for a wait. */
+const WAIT_REASONS = new Set(['turn', 'load', 'decode', 'upload', 'first-frame', 'full-chain']);
 
 /**
  * What the texture reports show that the progress figures are wrong: no report, a count that is
- * not a whole number, a bad figure, or no upload report with the texel bytes that the stage
- * decoded. A rate and a stalled wait are optional, because a fast start reports neither.
+ * not a whole number, a bad figure, a wait with no known reason, a total or a share of done work
+ * that falls within its group, or no upload report with the texel bytes that the stage decoded. A
+ * rate and a stalled wait are optional, because a fast start reports neither.
  */
 export function textureProgressProblems(
 	reports: readonly TextureProgressReport[] | undefined,
@@ -44,7 +50,25 @@ export function textureProgressProblems(
 	if (reports === undefined || reports.length === 0) return ['no texture progress report'];
 	const problems: string[] = [];
 	let uploadWithBytes = 0;
+	/** The last total of each group's stage, and the last share of each group. */
+	const totals = new Map<string, number>();
+	const shares = new Map<string, number>();
 	for (const report of reports) {
+		const group = report.group ?? 'first-view';
+		const key = `${group} ${report.stage}`;
+		if (report.total < (totals.get(key) ?? 0))
+			problems.push(`the ${key} total fell from ${totals.get(key)} to ${report.total}`);
+		totals.set(key, report.total);
+		if (report.done > report.total)
+			problems.push(`a count passes its total: ${report.done} of ${report.total}`);
+		const fraction = report.fraction;
+		if (fraction === undefined || !(fraction >= 0 && fraction <= 1))
+			problems.push(`a share of done work is ${String(fraction)}`);
+		else {
+			if (fraction < (shares.get(group) ?? 0))
+				problems.push(`the ${group} share fell from ${shares.get(group)} to ${fraction}`);
+			shares.set(group, fraction);
+		}
 		if (report.stage !== 'texture-decode' && report.stage !== 'texture-upload')
 			problems.push(`a report names the stage ${String(report.stage)}`);
 		if (!Number.isInteger(report.done) || !Number.isInteger(report.total))
@@ -60,9 +84,10 @@ export function textureProgressProblems(
 		)
 			problems.push(`an estimate is ${String(report.etaSeconds)}`);
 		if (report.current !== undefined) {
-			const { address, seconds, stalled } = report.current;
+			const { address, reason, seconds, stalled } = report.current;
 			if (typeof address !== 'string' || address.length === 0)
 				problems.push('a waiting texture has no name');
+			if (!WAIT_REASONS.has(reason)) problems.push(`a wait gives the reason ${String(reason)}`);
 			if (!(seconds >= 0)) problems.push(`a wait is ${String(seconds)} seconds`);
 			if (typeof stalled !== 'boolean') problems.push('a wait has no stall flag');
 		}

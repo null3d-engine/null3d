@@ -96,8 +96,37 @@ export interface DeviceReport {
 	};
 }
 
-/** What the engine core and the thread that draws need to know about the device and the canvas. */
-export interface CoreDevice {
+/** How the scene's color reaches the canvas in one anti-aliasing mode. */
+export interface SceneOutput {
+	/**
+	 * The format code of the target that scene passes draw into: a float format for HDR color, which
+	 * the final pass tone maps, or the canvas's format on the 8-bit path.
+	 */
+	sceneColor: number;
+	/**
+	 * True when `sceneColor` is the packed small float format and the device writes it by rounding
+	 * toward zero, as the start-up probe measured: the scene shaders then dither their writes.
+	 */
+	sceneColorTruncates: boolean;
+	/** The anti-aliasing mode's code in the core. */
+	antialias: number;
+	/**
+	 * The scene color's format and the anti-aliasing mode's code once a sketch turns on an effect
+	 * that needs HDR color, such as bloom. On the HDR path they are `sceneColor` and `antialias`.
+	 * Where the 8-bit path serves only MSAA, they are HDR color with FXAA. Where the device has no
+	 * HDR target, the format stays the canvas's, and such effects stay off.
+	 */
+	effectsSceneColor: number;
+	effectsAntialias: number;
+	/** True when `effectsSceneColor` is the packed small float format and the device truncates it. */
+	effectsSceneColorTruncates: boolean;
+}
+
+/**
+ * What the engine core and the thread that draws need to know about the device and the canvas. Its
+ * own output is the one that the engine starts with.
+ */
+export interface CoreDevice extends SceneOutput {
 	/** The shared memory's declared maximum in MiB, in a build whose memory has one. */
 	memoryMaximumMiB?: number;
 	/** True on the WebGL2 path, false on WebGPU. */
@@ -131,16 +160,6 @@ export interface CoreDevice {
 	/** True when every shader's text gets a comment of its own, so the browser compiles it again. */
 	freshShaders: boolean;
 	/**
-	 * The format code of the target that scene passes draw into: a float format for HDR color, which
-	 * the final pass tone maps, or the canvas's format on the 8-bit path.
-	 */
-	sceneColor: number;
-	/**
-	 * True when `sceneColor` is the packed small float format and the device writes it by rounding
-	 * toward zero, as the start-up probe measured: the scene shaders then dither their writes.
-	 */
-	sceneColorTruncates: boolean;
-	/**
 	 * True when the core culls on the CPU and draws each WebGPU bucket directly: where the start-up
 	 * probe measured an Apple GPU in WebKit to draw that way clearly faster, or where `?direct=on`
 	 * forces it.
@@ -151,18 +170,8 @@ export interface CoreDevice {
 	 * whole render scale once a step below it failed (D-237).
 	 */
 	softwareRenderer: boolean;
-	/** The anti-aliasing mode's code in the core. */
-	antialias: number;
-	/**
-	 * The scene color's format and the anti-aliasing mode's code once a sketch turns on an effect
-	 * that needs HDR color, such as bloom. On the HDR path they are `sceneColor` and `antialias`.
-	 * Where the 8-bit path serves only MSAA, they are HDR color with FXAA. Where the device has no
-	 * HDR target, the format stays the canvas's, and such effects stay off.
-	 */
-	effectsSceneColor: number;
-	effectsAntialias: number;
-	/** True when `effectsSceneColor` is the packed small float format and the device truncates it. */
-	effectsSceneColorTruncates: boolean;
+	/** The output for each anti-aliasing mode, which a change of preset moves the canvas between. */
+	outputs: Readonly<Record<AntialiasMode, SceneOutput>>;
 	/**
 	 * True when the device draws into the float targets of ambient occlusion's steps: always on
 	 * WebGPU, and on WebGL2 where the 32-bit and the 16-bit float targets pass the device check.
@@ -472,6 +481,33 @@ export function effectsOutput(
 }
 
 /**
+ * How the scene's color reaches the canvas in the anti-aliasing mode of `options`. A phone or tablet
+ * without transient attachments keeps its multisampled targets in memory, and Safari's GPU process
+ * has a small budget, so FXAA takes MSAA's place there and smooths at one sample. Chrome and Android
+ * Chrome keep MSAA, since their targets can stay in tile memory.
+ */
+function sceneOutput(tier: Tier, report: DeviceReport, options: DeviceOptions): SceneOutput {
+	const antialias =
+		options.antialias === 'msaa' &&
+		options.mobile === true &&
+		tier !== 'webgl2' &&
+		!report.webgpu.transientAttachments
+			? 'fxaa'
+			: options.antialias;
+	const modes = { ...options, antialias };
+	const sceneColor = sceneColorFormat(tier, report, modes);
+	const effects = effectsOutput(tier, report, modes);
+	return {
+		sceneColor,
+		sceneColorTruncates: sceneColorTruncates(tier, report, sceneColor),
+		antialias: ANTIALIAS_CODES[antialias],
+		effectsSceneColor: effects.sceneColor,
+		effectsSceneColorTruncates: sceneColorTruncates(tier, report, effects.sceneColor),
+		effectsAntialias: ANTIALIAS_CODES[effects.antialias],
+	};
+}
+
+/**
  * The half precision bit of the device's shaders: set where the scene shaders do their color math
  * at half precision. `wanted` comes from the ?half= switch, and without it each GPU path keeps full
  * precision. WebGPU needs the device feature `shader-f16` for it, and WebGL2 runs that math at
@@ -507,32 +543,21 @@ export function drawPath(tier: Tier, report: DeviceReport, direct: DirectSwitch)
  * `derivedCache` off makes every load make its data again, to time the cache against it.
  */
 export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOptions): CoreDevice {
-	// A phone or tablet without transient attachments keeps its multisampled targets in memory, and
-	// Safari's GPU process has a small budget: FXAA smooths at one sample. Chrome and Android Chrome
-	// keep MSAA, since their targets can stay in tile memory.
-	const antialias =
-		options.antialias === 'msaa' &&
-		options.mobile === true &&
-		tier !== 'webgl2' &&
-		!report.webgpu.transientAttachments
-			? 'fxaa'
-			: options.antialias;
-	const modes = { ...options, antialias };
-	const sceneColor = sceneColorFormat(tier, report, modes);
-	const effects = effectsOutput(tier, report, modes);
-	const toneMap = sceneColor === FORMAT_CANVAS ? PERMUTATION_TONE_MAP : 0;
+	const outputs = {
+		none: sceneOutput(tier, report, { ...options, antialias: 'none' }),
+		fxaa: sceneOutput(tier, report, { ...options, antialias: 'fxaa' }),
+		msaa: sceneOutput(tier, report, { ...options, antialias: 'msaa' }),
+	};
+	const output = outputs[options.antialias];
+	const toneMap = output.sceneColor === FORMAT_CANVAS ? PERMUTATION_TONE_MAP : 0;
 	const half = halfPrecision(tier, report, options.half);
 	const common = {
 		parallelCompile: options.parallelCompile,
 		freshShaders: options.freshShaders,
-		sceneColor,
-		sceneColorTruncates: sceneColorTruncates(tier, report, sceneColor),
+		...output,
+		outputs,
 		directDraws: drawPath(tier, report, options.direct).directDraws,
 		softwareRenderer: softwareRenderer(report),
-		antialias: ANTIALIAS_CODES[antialias],
-		effectsSceneColor: effects.sceneColor,
-		effectsSceneColorTruncates: sceneColorTruncates(tier, report, effects.sceneColor),
-		effectsAntialias: ANTIALIAS_CODES[effects.antialias],
 		occlusionTargets: tier !== 'webgl2' || webgl2DrawsOcclusion(report.webgl2),
 		motionTargets: motionTargets(tier, report),
 		transparent: options.transparent,

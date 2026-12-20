@@ -119,6 +119,9 @@ describe('the start stage checks of the engine page', () => {
 		expect(
 			stageProblems(['core-download', 'memory-wait', 'core', 'sketch', 'first-frame']),
 		).toEqual([]);
+		expect(
+			stageProblems(['core-download', 'core', 'pipelines', 'sketch', 'first-frame', 'pipelines']),
+		).toEqual([]);
 	});
 
 	it('rejects a start stage that is missing, out of order or unknown', () => {
@@ -136,6 +139,9 @@ describe('the start stage checks of the engine page', () => {
 		).toBe(1);
 		expect(
 			stageProblems(['core-download', 'core', 'sketch', 'first-frame', 'memory-wait']).length,
+		).toBe(1);
+		expect(
+			stageProblems(['core-download', 'pipelines', 'core', 'sketch', 'first-frame']).length,
 		).toBe(1);
 	});
 });

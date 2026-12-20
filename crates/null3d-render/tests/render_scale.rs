@@ -208,6 +208,39 @@ fn a_lower_render_scale_draws_into_a_corner_of_the_same_targets() {
     }
 }
 
+/// Loses the device after a frame below the whole canvas, and returns the areas of the frame before
+/// the loss and of the first frame on the new device. `pipelines_built` is what that frame hears
+/// from the thread that draws.
+fn areas_over_a_loss<B: FrameBuilder>(
+    mut world: World<B>,
+    pipelines_built: u32,
+) -> [Vec<Option<[u32; 4]>>; 2] {
+    let mut lost = device();
+    frame_at(&mut world, &mut lost, 500);
+    let before = render_areas(&frame_at(&mut world, &mut lost, 500));
+    world.renderer.reset_gpu();
+    world.pipelines_built = pipelines_built;
+    let after = render_areas(&frame_at(&mut world, &mut device(), 500));
+    [before, after]
+}
+
+#[test]
+fn the_first_frame_of_a_new_device_keeps_the_render_scale() {
+    for scene_color in [format::RGBA16_FLOAT, format::CANVAS] {
+        let (webgpu, webgl2) = worlds(scene_color);
+        let [before, after] = areas_over_a_loss(webgpu, 0);
+        assert_eq!(before[0], Some([0, 0, 320, 180]));
+        assert_eq!(after, before);
+        let [before, after] = areas_over_a_loss(webgl2, 0);
+        assert_eq!(after, before);
+        // A count that a lost device left makes the new device's pipelines look as if they still
+        // build, so the frame would draw the whole canvas.
+        let (webgpu, _) = worlds(scene_color);
+        let [before, after] = areas_over_a_loss(webgpu, 2);
+        assert_ne!(after, before);
+    }
+}
+
 /// The worlds of `worlds`, with `antialias` in place of MSAA, and the state of the frame that hold
 /// mode records: the thread that draws has built none of its pipelines yet.
 fn held_worlds(antialias: Antialias) -> (World<GpuDrivenRenderer>, World<CpuCulledRenderer>) {
