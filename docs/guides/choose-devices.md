@@ -144,7 +144,7 @@ Use the memory rule for a game that closes on small phones. Google advises the s
 3. Take one of the limits between Google's own memory classes, not the exact figure of your test phone. [Google's table](https://developer.android.com/google/play/vitals) puts a "4 GB" phone between 3,200 and 4,800 MB, and a "6 GB" phone between 4,800 and 6,800 MB. Another phone of the same class can report a little less than yours.
 4. Look at the list of devices that the rule shuts out before you save it.
 
-For example, the system closes your app for low memory on phones with 4 GB, and the app works on phones with 6 GB. Both ran at the same level and with the same versions. The rule is then "below 4,800 MB". When a phone with less memory works and one with more does not, memory is not the cause. Do not write a memory rule then.
+For example, the system closes your app for low memory on phones with 4 GB, and the app works on phones with 6 GB. Both ran at the same level and with the same versions. Write such a rule only when the small phone also closes at the Low level. The rule is then "below 4,800 MB". When a phone with less memory works and one with more does not, memory is not the cause. Do not write a memory rule then.
 
 Some more facts for your decision:
 
