@@ -88,7 +88,6 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASSET_FORMATS_URL } from '../packages/cli/src/assets/formats.js';
@@ -120,6 +119,7 @@ import {
 } from './lib/build-cache';
 import { coreSourcesStamp, stampGlue } from './lib/core-sources';
 import { refuseInQuietWindow } from './lib/quiet-window';
+import { checkNoMachineFolders, type RustMachine, rustMachine } from './lib/rust-remap';
 import { compilerInputStamp, ensureShaderModules, inputHash } from './lib/shader-modules';
 import {
 	type BaseChoice,
@@ -354,79 +354,13 @@ export function checkHeapStart(linked: Uint8Array, bound: Uint8Array): void {
 }
 
 /**
- * The compiler option that names the Rust library's source folder by the fixed path that the
- * toolchain's own build gives it, `/rustc/<commit>`, from `rustc -vV`'s output. With the library's
- * source installed, the compiler writes that folder's place on the machine into the panic
- * locations of the library code that it compiles. Each machine then built other bytes, and so the
- * hashed name of every file that names a module differed too, and with it that file's size.
- */
-export function librarySourceRemap(sysroot: string, rustcVersion: string): string {
-	const commit = /^commit-hash: ([0-9a-f]+)$/m.exec(rustcVersion)?.[1];
-	if (!commit)
-		throw new Error(
-			'rustc -vV names no commit hash, so the build cannot give the Rust library source a fixed path',
-		);
-	return `--remap-path-prefix=${sysroot}/lib/rustlib/src/rust=/rustc/${commit}`;
-}
-
-/**
- * The compiler option that names cargo's home folder, where it keeps the sources of the crates that
- * the build downloads, by the fixed path `/cargo`. Those crates write their source paths into
- * their panic locations as the Rust library does, from a folder in each machine's home.
- */
-export function cargoHomeRemap(cargoHome: string): string {
-	return `--remap-path-prefix=${cargoHome}=/cargo`;
-}
-
-/**
- * Refuses a built module that holds one of `folders`, the folders of the machine that built it. A
- * folder in the bytes makes each machine build other bytes, and every page that loads the module
- * would download the folder's name.
- */
-export function checkNoMachineFolders(
-	bytes: Uint8Array,
-	folders: readonly string[],
-	module: string,
-): void {
-	const held = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const found = folders.filter((folder) => held.includes(folder));
-	if (found.length > 0)
-		throw new Error(
-			`${module} holds the build machine's folder ${found.join(' and ')}: give the folder a fixed path with --remap-path-prefix in the build's compiler options`,
-		);
-}
-
-/** A folder's path without its trailing slashes. */
-const trimmed = (folder: string) => folder.replace(/\/+$/, '');
-
-/**
- * Each folder with one trailing slash, as a path inside it starts. The root folder is left out,
- * since every absolute path starts with it.
- */
-export function machineFolders(folders: readonly string[]): string[] {
-	return folders
-		.map(trimmed)
-		.filter((folder) => folder !== '')
-		.map((folder) => `${folder}/`);
-}
-
-/**
  * The compiler options that every WebAssembly build adds to its own, and the folders that no built
  * module may hold: the Rust toolchain's, cargo's home, the checkout's and the home folder. Read
- * once, on the first build that misses the cache. The compiler applies the last option whose
- * folder matches, so the library source's option comes last, in case cargo's home holds it.
+ * once, on the first build that misses the cache.
  */
-let machine: { options: string[]; folders: string[] } | undefined;
-function buildMachine() {
-	if (!machine) {
-		const rustc = (args: string[]) => execFileSync('rustc', args, { cwd: root, encoding: 'utf8' });
-		const sysroot = trimmed(rustc(['--print', 'sysroot']).trim());
-		const cargoHome = trimmed(process.env.CARGO_HOME || join(homedir(), '.cargo'));
-		machine = {
-			options: [cargoHomeRemap(cargoHome), librarySourceRemap(sysroot, rustc(['-vV']))],
-			folders: machineFolders([sysroot, cargoHome, root, homedir()]),
-		};
-	}
+let machine: RustMachine | undefined;
+function buildMachine(): RustMachine {
+	machine ??= rustMachine(root);
 	return machine;
 }
 
@@ -825,14 +759,19 @@ function toolVersions(cargoLock: string): ToolVersions {
 const digest = hashOf;
 
 /**
- * A hash of the build's own code: this script and the module that rewrites a built module's glue.
- * A build writes the glue itself (see stampGlue and addReleaseInstance), and this script decides the
- * flags, the module names and the staging, so both decide what an entry holds. Neither is a Rust
- * source, so neither shows up in the sources' stamp: without this an edit to the glue kept serving
- * the entry that the earlier version wrote.
+ * A hash of the build's own code: this script, the module that rewrites a built module's glue and
+ * the module that hides the machine's folders. A build writes the glue itself (see stampGlue and
+ * addReleaseInstance). This script decides the flags, the module names and the staging, and
+ * rust-remap.ts gives the compiler's folder options, so all three decide what an entry holds. None
+ * is a Rust source, so none shows up in the sources' stamp: without this an edit to the glue kept
+ * serving the entry that the earlier version wrote.
  */
 export function buildCodeHash(checkout: string): string {
-	return hashFiles(checkout, ['tools/build-wasm.ts', 'tools/lib/core-sources.ts']);
+	return hashFiles(checkout, [
+		'tools/build-wasm.ts',
+		'tools/lib/core-sources.ts',
+		'tools/lib/rust-remap.ts',
+	]);
 }
 
 /**
@@ -1724,6 +1663,13 @@ async function main(): Promise<void> {
 	}
 	if (problems.length + growth.length > 0) process.exit(1);
 }
+
+export {
+	cargoHomeRemap,
+	checkNoMachineFolders,
+	librarySourceRemap,
+	machineFolders,
+} from './lib/rust-remap';
 
 if (import.meta.main) {
 	main().catch((e) => {
