@@ -329,6 +329,17 @@ bun run build:native --android
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
   [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
   checks the Vulkan version when it starts, and stops with a clear message when the device lacks it.
+- The library's manifest asks for Vulkan 1.1 as a required feature, so Google Play offers a game only
+  to devices that have it. Each game inherits the line. The manifest also says that a touch screen
+  is optional, because the host reads a mouse, keys and gamepads too.
+  [By default, all apps require](https://developer.android.com/guide/topics/manifest/uses-feature-element#touchscreen-hw-features)
+  a touch screen. A game that cannot do without touch sets `android.hardware.touchscreen` to
+  required in its own manifest, and that wins over the library's line.
+- The manifest names no OpenGL ES version. Google Play then takes the app to need version 1.0, which
+  every Android device has. Nor does it fix an orientation: an activity that sets
+  `android:screenOrientation` to portrait or landscape asks for a screen that can turn that way, and
+  a permission such as `CAMERA` asks for its hardware. `build-android-lib.ts` reads the manifest of
+  each built app, and stops when the app asks for more or for less.
 - The web build does not change, and a web project downloads none of the native files.
 
 ### The JavaScript engine build
