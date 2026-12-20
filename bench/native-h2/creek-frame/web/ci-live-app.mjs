@@ -22,6 +22,7 @@ import {
 	markSession,
 	uploadApp,
 } from '../../runner/lib/api.mjs';
+import { failureIn } from '../../runner/lib/app-log.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { parseOptions } from '../../runner/lib/cli.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
@@ -45,7 +46,6 @@ import {
 	CI_WIDTH,
 	checkNativeHeld,
 	ciMarkersFromLog,
-	firstFailure,
 	missingStart,
 	readApk,
 	verifyCaptureFile,
@@ -339,7 +339,7 @@ try {
 			const raw = await client.getLog(sessionId, 'logcat');
 			const chunk = typeof raw === 'string' ? raw : logText(raw);
 			if (chunk) liveText += `${chunk}\n`;
-			const failure = firstFailure(liveText);
+			const failure = failureIn(liveText);
 			if (failure) throw new Error(`the app reported a failure: ${failure}`);
 			markers = ciMarkersFromLog(liveText);
 			if (finished()) break;
@@ -523,7 +523,7 @@ if (sessionId) {
 }
 if (liveText) writeText(logPath, redact(liveText));
 if (!captureError) {
-	const failure = firstFailure(liveText);
+	const failure = failureIn(liveText);
 	if (failure) captureError = new Error(`the device log reports a failure: ${failure}`);
 }
 if (details?.hashed_id && outcome) {

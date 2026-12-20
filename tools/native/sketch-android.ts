@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
+import { appLogcat, lateLog, refuseFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -18,17 +19,6 @@ const PACKAGE = 'dev.null3d.nativehost.live';
 const ACTIVITY = `${PACKAGE}/.CiActivity`;
 const EXPECTED_WIDTH = 320;
 const EXPECTED_HEIGHT = 180;
-const FAILURE_MARKERS = [
-	'NULL3D_CI_FAIL',
-	'NULL3D_CI_BOOT_FAIL',
-	'NULL3D_CI_SKETCH_ERROR',
-	'NULL3D_CI_WARN_FAIL',
-	'NULL3D_CI_WORKER_RETRY',
-	'asks for the permutation word',
-	'needs a shader file that did not load',
-	'did not load its script',
-	'FATAL EXCEPTION',
-];
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -91,12 +81,13 @@ const start = device.shell(
 );
 if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
 
+const readLog = () => device.adb(appLogcat('Null3DCi'));
 if (lifecycleProbe) {
 	const probeDeadline = Date.now() + timeoutMs;
 	let probeLogs = '';
 	for (;;) {
 		await Bun.sleep(500);
-		probeLogs = device.adb(['logcat', '-d', '-s', 'Null3DCi:V', 'null3d:V', 'AndroidRuntime:E']);
+		probeLogs = readLog();
 		if (probeLogs.includes('NULL3D_CI_LIFECYCLE_FAIL')) {
 			console.error(probeLogs);
 			throw new Error('the Android no-surface lifecycle probe failed');
@@ -128,15 +119,15 @@ let firstFrameLine: string | undefined;
 let frameLine: string | undefined;
 for (;;) {
 	await Bun.sleep(500);
-	logs = device.adb(['logcat', '-d', '-s', 'Null3DCi:V', 'null3d:V', 'AndroidRuntime:E']);
-	const failure = FAILURE_MARKERS.find((marker) => logs.includes(marker));
-	if (failure !== undefined) {
-		console.error(logs);
-		throw new Error(`the Android CI sketch failed: ${failure}`);
-	}
+	logs = readLog();
+	refuseFailure('the Android CI sketch', logs);
 	firstFrameLine = logs.split('\n').find((line) => line.includes('NULL3D_CI_FIRST_FRAME'));
 	frameLine = logs.split('\n').find((line) => line.includes('NULL3D_CI_FRAME_OK'));
-	if (firstFrameLine !== undefined && frameLine !== undefined) break;
+	if (firstFrameLine !== undefined && frameLine !== undefined) {
+		logs = await lateLog(readLog);
+		refuseFailure('the Android CI sketch', logs);
+		break;
+	}
 	if (!announcedRun && logs.includes('NULL3D_CI_RUN_START')) {
 		announcedRun = true;
 		waitedFrom = Date.now();

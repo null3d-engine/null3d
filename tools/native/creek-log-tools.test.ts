@@ -1,4 +1,4 @@
-// Each tool that runs the Creek app must refuse a run whose log holds an error of the sketch or of
+// Each tool that runs the app must refuse a run whose log holds an error of the sketch or of
 // the GPU, or a crash of the app. The app draws on after such an error and logs the result that the
 // tool waits for. So each test starts the real tool against a stand-in phone, whose log holds the
 // good result with and without the fault. The clean log must take the tool past its check, or the
@@ -8,6 +8,8 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EngineError } from '../../packages/engine/src/errors/engine-error.ts';
+import { errorText } from '../../packages/engine/src/host/error-text.ts';
 import { scaledBudget } from '../../tests/lib/run-budget.ts';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -30,7 +32,10 @@ const SKETCH_ERROR = line(
 	"[warn] NULL3D_CREEK_SKETCH_ERROR null is not an object (evaluating 'build[target]')",
 );
 /** The engine's line after the GPU rejected a command, which leaves out what the command draws. */
-const GPU_ERROR = line('null3d', '[error] NULL3D_CREEK_CONSOLE the GPU rejected a command');
+const GPU_ERROR = line(
+	'null3d',
+	`[error] ${errorText(new EngineError('E1305', "the render worker's GPU rejected a command: too large."))}`,
+);
 /** The system's line when native code of the app's process crashes. */
 const NATIVE_CRASH = '12-19 11:16:43.100 F/libc    (14624): Fatal signal 11 (SIGSEGV), code 1';
 /** The system's line when another app crashes. */
@@ -51,9 +56,13 @@ async function run(command: string[], env: Record<string, string>) {
 	return { code: await tool.exited, text: out + err };
 }
 
-/** An adb whose phone answers each question of the tools and gives `log` as its log. */
-function standInAdb(name: string, log: string): string {
+/**
+ * An adb whose phone answers each question of the tools and gives `log` as its log. `late` joins the
+ * log after the tool's first look at it.
+ */
+function standInAdb(name: string, log: string, late = ''): string {
 	const logPath = inFolder(`${name}.log`, log);
+	const latePath = inFolder(`${name}-late.log`, late);
 	const path = inFolder(
 		`${name}-adb`,
 		`#!/bin/sh
@@ -61,7 +70,7 @@ case "$*" in
 	*ro.build.version.sdk*) echo 36 ;;
 	*PAGESIZE*) echo 16384 ;;
 	*'am start'*) echo 'Status: ok' ;;
-	*'logcat -d'*) cat '${logPath}' ;;
+	*'logcat -d'*) cat '${logPath}'; cat '${latePath}' >> '${logPath}' ;;
 	*) echo stand-in ;;
 esac
 `,
@@ -70,7 +79,7 @@ esac
 	return path;
 }
 
-describe('a Creek tool that reads the log with adb', () => {
+describe('a tool that reads the log with adb', () => {
 	// The tools read the app as a zip archive: this one is empty, with only the archive's end record.
 	const apk = inFolder('app.apk', `PK\u0005\u0006${'\0'.repeat(18)}`);
 	const tools = [
@@ -87,6 +96,15 @@ describe('a Creek tool that reads the log with adb', () => {
 			clean: { code: 0, text: 'NULL3D_CREEK_INTERACTION_OK' },
 		},
 		{
+			tool: 'sketch-android.ts',
+			args: [],
+			result: [
+				line('Null3DCi', 'NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu'),
+				line('Null3DCi', 'NULL3D_CI_FRAME_OK ms=900'),
+			].join('\n'),
+			clean: { code: 0, text: 'first frame drew in 900 ms' },
+		},
+		{
 			tool: 'creek-frame-time.ts',
 			args: ['--pairs', '1', '--seconds', '1'],
 			result: line('Null3DCreek', 'NULL3D_CREEK_STEADY_PROBE_OK'),
@@ -97,7 +115,7 @@ describe('a Creek tool that reads the log with adb', () => {
 	];
 	const faults = [
 		['an error of the sketch', SKETCH_ERROR, 'NULL3D_CREEK_SKETCH_ERROR'],
-		['an error of the GPU', GPU_ERROR, 'the GPU rejected a command'],
+		['an error of the GPU', GPU_ERROR, 'E1305'],
 		['a native crash', NATIVE_CRASH, 'Fatal signal 11'],
 	] as const;
 	for (const { tool, args, result, clean } of tools) {
@@ -105,15 +123,19 @@ describe('a Creek tool that reads the log with adb', () => {
 			run(['bun', join(ROOT, 'tools/native', tool), '--apk', apk, ...args], { ADB: adb });
 
 		for (const [at, [fault, text, named]] of faults.entries())
-			test.concurrent(
-				`${tool} refuses a run with ${fault}`,
-				async () => {
-					const broken = await start(standInAdb(`${tool}-${at}`, `${text}\n${result}\n`));
-					expect(broken.code).toBe(1);
-					expect(broken.text).toMatch(new RegExp(`error: .*failed.*${named}`));
-				},
-				TOOL_MS,
-			);
+			for (const [when, log, late] of [
+				['before', `${text}\n${result}\n`, ''],
+				['after', `${result}\n`, `${text}\n`],
+			] as const)
+				test.concurrent(
+					`${tool} refuses a run with ${fault} ${when} its result`,
+					async () => {
+						const broken = await start(standInAdb(`${tool}-${at}-${when}`, log, late));
+						expect(broken.code).toBe(1);
+						expect(broken.text).toMatch(new RegExp(`error: .*failed.*${named}`));
+					},
+					TOOL_MS,
+				);
 
 		test.concurrent(
 			`${tool} takes the same run when only another app crashes`,
@@ -202,7 +224,7 @@ globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
 	const pid = /null3d\s*\(\s*(\d+)\)/.exec(accepted)?.[1] as string;
 	for (const [fault, text, named] of [
 		['sketch failed', SKETCH_ERROR, 'NULL3D_CREEK_SKETCH_ERROR'],
-		['GPU rejected a command', GPU_ERROR, 'the GPU rejected a command'],
+		['GPU rejected a command', GPU_ERROR, 'E1305'],
 		['app crashed', NATIVE_CRASH.replace('14624', pid), 'Fatal signal 11'],
 	] as const)
 		test.concurrent(

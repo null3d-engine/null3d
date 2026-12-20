@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
-import { CREEK_LOG_TAGS, creekFailure } from '../lib/creek-log.ts';
+import { appLogcat, lateLog, refuseFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -57,18 +57,16 @@ device.adb(['logcat', '-c']);
 const start = device.shell(`am start -W -n ${ACTIVITY}`);
 if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
 
+const readLog = () => device.adb(appLogcat('Null3DCreek'));
 const deadline = Date.now() + timeoutMs;
-let logs = '';
 for (;;) {
 	await Bun.sleep(500);
-	logs = device.adb(['logcat', '-d', '-s', ...CREEK_LOG_TAGS]);
-	const failure = creekFailure(logs);
-	if (failure !== undefined) {
-		console.error(logs);
-		throw new Error(`the Android Creek frame failed: ${failure}`);
-	}
+	let logs = readLog();
+	refuseFailure('the Android Creek frame', logs);
 	const ok = logs.split('\n').find((line) => line.includes('NULL3D_CREEK_FRAME_OK'));
 	if (ok !== undefined) {
+		logs = await lateLog(readLog);
+		refuseFailure('the Android Creek frame', logs);
 		const result = ok.trim();
 		console.log(result);
 		writeAndroidEvidence(ROOT, evidenceOption, {

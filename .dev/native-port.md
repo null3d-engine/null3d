@@ -466,7 +466,9 @@ limit. The 16 KB emulator records are
 `bun tools/native/creek-android.ts --serial <device>` starts `CreekActivity` and waits for
 `NULL3D_CREEK_FRAME_OK`; `--evidence <path>` writes the same record, stored in
 `bench/native-h2/android/results/native-host-creek-frame.json`. The app draws on after an error in the
-sketch, so a tool must ask `creekFailure` in `tools/lib/creek-log.ts` before it accepts a Creek result.
+sketch or on the GPU, so a tool must ask `failureIn` in `bench/native-h2/runner/lib/app-log.mjs`
+before it accepts a result. It refuses every line at error level and every engine error code. The GPU
+reports its errors late, so a tool that reads the log with adb looks once more after the result.
 
 On a Galaxy S20 (`SM-G981B`, Android 10, Mali-G77), `CiActivity` starts and draws the CI sketch on
 the WebGPU tier in 3851 ms. Its picture passes against the Pixel 9's under limits written before the

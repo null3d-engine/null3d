@@ -26,20 +26,11 @@ import { tmpdir } from 'node:os';
 import { dirname, relative, resolve } from 'node:path';
 import { ciMarkersFromLog, readApk, verifyCaptureFile } from '../creek-frame/web/ci-shared.mjs';
 import { loadPng, repo } from '../creek-frame/web/page.mjs';
+import { appLines, failureIn, hasAppLines } from '../runner/lib/app-log.mjs';
 import { listOption, parseOptions } from '../runner/lib/cli.mjs';
 import { parseMarkerFromLog } from '../runner/lib/marker.mjs';
 import { buildStamp, readJson, sha256, writeJson, writeText } from '../runner/lib/util.mjs';
-import {
-	appLines,
-	closedBy,
-	failureIn,
-	hasAppLines,
-	judgeRun,
-	lateFailure,
-	RUNS,
-	reachesEnd,
-	wrongPhone,
-} from './rules.mjs';
+import { closedBy, judgeRun, RUNS, reachesEnd, wrongPhone } from './rules.mjs';
 import { appOf, takeRun } from './runs.mjs';
 import { SERVICES } from './services.mjs';
 
@@ -136,7 +127,7 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	const good = !silent && Object.values(lines).every((line) => line.passed);
 	const other = facts ? wrongPhone(phone, facts, { model, gpu }) : [];
 	problems.push(...other);
-	const late = lateFailure(run, whole);
+	const late = failureIn(whole);
 	const cut = ended && !reachesEnd(run, whole);
 	const none = !hasAppLines(whole);
 	const logged = !none && !cut;
@@ -157,7 +148,7 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	// of the app can end a session too, so a log that shows one always counts.
 	const excused =
 		!failureIn(given.log) &&
-		!failureIn(whole) &&
+		!late &&
 		(broke !== undefined || other.length > 0 || (!logged && good));
 	const fault = excused ? problems.join('; ') : undefined;
 	return { given, whole, lines, facts, fault, notClosed };

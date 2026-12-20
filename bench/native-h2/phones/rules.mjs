@@ -4,8 +4,9 @@
 // hand each one a broken run.
 
 import { problemsOf, readingsOf } from '../../../tests/native/sound-rules.ts';
-import { checkNativeHeld, ciMarkersFromLog, firstFailure } from '../creek-frame/web/ci-shared.mjs';
+import { checkNativeHeld, ciMarkersFromLog } from '../creek-frame/web/ci-shared.mjs';
 import { compare, judge } from '../creek-frame/web/compare.mjs';
+import { appLines, failureIn } from '../runner/lib/app-log.mjs';
 import { parseMarkerFromLog, parseMarkersFromLog } from '../runner/lib/marker.mjs';
 
 const MIB = 1024;
@@ -98,93 +99,6 @@ export const RUNS = ['picture', 'scene', 'play', 'sound', 'long', 'long-again'];
 /** The kind of a run: both long runs are judged by the same lines. */
 export const kindOf = (run) => (run === 'long-again' ? 'long' : run);
 
-const PACKAGE = 'dev.null3d.nativehost.live';
-/** The tags of the app, and those of its crashes. */
-const APP_TAGS = /[\sVDIWEF/](null3d|Null3D\w*)\s*[(:]/;
-const TAGS = /\s[VDIWEF][/ ]\s*(null3d|Null3D\w*|AndroidRuntime|DEBUG|libc)\b/;
-
-/** The process that wrote a log line, in the form of Appium's log or of the phone's own log. */
-const pidOf = (line) =>
-	(/^\S+ \S+ [VDIWEF]\/[^(]*\(\s*(\d+)\)/.exec(line) ?? /^\S+ \S+\s+(\d+)\s+\d+\s/.exec(line))?.[1];
-
-const CRASH = /FATAL EXCEPTION|Fatal signal/;
-/** The system ends the app for a reason of its own. A stop that the runner or the service asks for is none. */
-const KILLED = /Killing \d+:dev\.null3d\.nativehost\.live\S* \([^)]*\): (?!stop |remove task)/;
-/** Whether a line of the system says that the app hung, crashed or was killed for its memory. */
-const namesDeath = (line) =>
-	KILLED.test(line) ||
-	line.includes(`Process: ${PACKAGE}, PID: `) ||
-	line.includes(`Process ${PACKAGE} (pid `) ||
-	line.includes(`ANR in ${PACKAGE}`) ||
-	line.includes(`>>> ${PACKAGE} <<<`) ||
-	(line.includes('lowmemorykiller') && line.includes(PACKAGE) && /kill|reclaim/i.test(line));
-
-/**
- * The first line of a log that says that the app crashed, hung or was killed, or undefined. A crash
- * counts when a process of the app wrote it, so another app's crash does not. The end of a session
- * stops the app in the normal way, and the line of that stop is no death.
- */
-export function deathIn(log) {
-	const lines = String(log).split('\n');
-	const own = new Set(lines.filter((line) => APP_TAGS.test(line)).map(pidOf));
-	return lines
-		.find((line) => (CRASH.test(line) && own.has(pidOf(line))) || namesDeath(line))
-		?.trim()
-		.slice(0, 300);
-}
-
-/** Whether a log holds any line that the app wrote. */
-export const hasAppLines = (log) =>
-	String(log)
-		.split('\n')
-		.some((line) => APP_TAGS.test(line));
-
-/** What the app and the engine write when the GPU or a part of the page fails. */
-const FAULTS = [
-	'NULL3D_CREEK_FAIL',
-	'NULL3D_CREEK_BOOT_FAIL',
-	'NULL3D_CREEK_STEADY_FAIL',
-	'NULL3D_CREEK_INTERACTION_FAIL',
-	'NULL3D_CREEK_SKETCH_ERROR',
-	'took the GPU away',
-	'the GPU rejected a command',
-	'the GPU ran out of memory',
-	"the GPU's driver could not build a pipeline",
-];
-
-/** The lines of a device log that the app or a crash of it wrote. */
-export function appLines(log) {
-	return String(log)
-		.split('\n')
-		.filter((line) => TAGS.test(line) || namesDeath(line))
-		.join('\n');
-}
-
-const trouble = (log, marks) =>
-	String(log)
-		.split('\n')
-		.find((line) => marks.some((mark) => line.includes(mark)))
-		?.trim()
-		.slice(0, 300);
-
-/** The first line of a log that shows a failure of the app itself, or undefined. */
-export const failureIn = (log) => deathIn(log) ?? trouble(log, FAULTS) ?? firstFailure(log);
-
-/**
- * The first line of a run's whole log that shows a crash or a fault, however late it came, or
- * undefined. The small sketch makes one wrong GPU call on purpose, which the GPU must reject.
- */
-export function lateFailure(run, log) {
-	const meant = run === 'picture' ? ['the GPU rejected a command'] : [];
-	return (
-		deathIn(log) ??
-		trouble(
-			log,
-			FAULTS.filter((mark) => !meant.includes(mark)),
-		)
-	);
-}
-
 /** What each kind of run writes last when it reaches its end. */
 const ENDS = {
 	picture: (log) => Boolean(ciMarkersFromLog(log).controlOk),
@@ -206,10 +120,10 @@ const verdict = (problems, figures, text) => ({
 });
 const missing = (what) => verdict([what], {}, '');
 
-function judgeStart({ log }, phone) {
+function judgeStart({ log, invalidLog = '' }, phone) {
 	const markers = ciMarkersFromLog(log);
 	const problems = [];
-	const failure = firstFailure(log) ?? deathIn(log);
+	const failure = failureIn(log) ?? failureIn(invalidLog);
 	if (failure) problems.push(`the app failed: ${failure}`);
 	if (!markers.device) problems.push('the app named no phone');
 	else if (String(markers.device.release).split('.')[0] !== phone.osVersion.split('.')[0])
@@ -331,7 +245,7 @@ function judgeScene({ log, holds = [], ...given }, phone) {
 	const { problems, text } = problem
 		? { problems: [problem], text: '' }
 		: pictureProblems({ picture: pictures[0], ...held });
-	const failure = deathIn(log) ?? trouble(log, FAULTS);
+	const failure = failureIn(log);
 	if (failure) problems.push(failure);
 	for (const [i, time] of times.entries()) {
 		const frame = parseMarkerFromLog(holds[i]?.log ?? '', 'NULL3D_CREEK_HOLD');
@@ -401,10 +315,13 @@ function judgeInteraction(line, { log }) {
 	);
 	const absent = CHECKS[line].filter((name) => !done.has(name));
 	const problems = absent.length > 0 ? [`not passed: ${absent.join(', ')}`] : [];
-	const failure =
-		trouble(log, ['NULL3D_CREEK_INTERACTION_FAIL']) ?? trouble(log, FAULTS) ?? deathIn(log);
-	if (failure && (absent.length > 0 || !failure.includes('NULL3D_CREEK_INTERACTION_FAIL')))
-		problems.push(failure);
+	// A check of another line can fail. Every other failure counts against this line too.
+	const lines = String(log).split('\n');
+	const isFailedCheck = (text) => text.includes('NULL3D_CREEK_INTERACTION_FAIL');
+	const failedCheck = lines.find(isFailedCheck)?.trim();
+	if (failedCheck && absent.length > 0) problems.push(failedCheck);
+	const failure = failureIn(lines.filter((text) => !isFailedCheck(text)).join('\n'));
+	if (failure) problems.push(failure);
 	return verdict(
 		problems,
 		{ checks: CHECKS[line].filter((name) => done.has(name)) },
@@ -416,8 +333,8 @@ function judgeSound({ log }) {
 	const readings = readingsOf(log);
 	const { silence, rest } = problemsOf(readings, log);
 	const problems = [...rest, ...silence];
-	const death = deathIn(log);
-	if (death) problems.push(death);
+	const failure = failureIn(log);
+	if (failure) problems.push(failure);
 	const underruns = (readings.at(-1)?.underruns ?? 0) - (readings[0]?.underruns ?? 0);
 	return verdict(
 		problems,
@@ -446,7 +363,7 @@ function judgeLongRun({ log, screens }) {
 	const steady = parseMarkerFromLog(log, 'NULL3D_CREEK_STEADY');
 	const memory = parseMarkerFromLog(log, 'NULL3D_CREEK_PROBE_MEMORY');
 	const problems = screenProblems(screens);
-	const failure = deathIn(log) ?? trouble(log, FAULTS);
+	const failure = failureIn(log);
 	if (failure) problems.push(failure);
 	if (!log.includes('NULL3D_CREEK_STEADY_PROBE_OK') || !steady || !memory)
 		problems.push('the run did not reach its end');

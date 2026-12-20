@@ -13,6 +13,7 @@ import {
 	markSession,
 	uploadApp,
 } from '../runner/lib/api.mjs';
+import { appLines } from '../runner/lib/app-log.mjs';
 import { appiumClient } from '../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../runner/lib/credentials.mjs';
 import { appCapabilities, appDeviceProblems } from '../runner/lib/devices.mjs';
@@ -26,7 +27,6 @@ import {
 	testMuCapabilities,
 } from '../runner/lib/testmu.mjs';
 import { sleep as realSleep, shortHash } from '../runner/lib/util.mjs';
-import { appLines } from './rules.mjs';
 
 const HOME_KEY = 3;
 /** The Android flag that brings a running screen to the front and keeps its state. */

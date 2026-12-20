@@ -6,9 +6,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { deathIn, failureIn } from '../runner/lib/app-log.mjs';
 import { readTestMuCredentials, testMuCapabilities, testMuPhone } from '../runner/lib/testmu.mjs';
 import { takePhone } from './phone.mjs';
-import { deathIn, lateFailure, wrongPhone } from './rules.mjs';
+import { wrongPhone } from './rules.mjs';
 import { takeRun } from './runs.mjs';
 import { openSessions, testMu } from './services.mjs';
 
@@ -299,7 +300,7 @@ describe('the log of a session that ended', () => {
 		});
 		const session = await service.open('lt://APP1', PHONE, NAMES);
 		const { log } = await service.close(session, PHONE, atEnd);
-		expect(lateFailure('picture', log)).toContain('Fatal signal 11');
+		expect(failureIn(log)).toContain('Fatal signal 11');
 	});
 });
 

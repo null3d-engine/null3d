@@ -20,7 +20,6 @@
 
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
-import { creekFailure } from '../../../../tools/lib/creek-log.ts';
 import {
 	fetchDeviceLog,
 	fetchDevices,
@@ -31,6 +30,7 @@ import {
 	markSession,
 	uploadApp,
 } from '../../runner/lib/api.mjs';
+import { failureIn } from '../../runner/lib/app-log.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { parseOptions } from '../../runner/lib/cli.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
@@ -128,7 +128,7 @@ function isGone(error) {
 
 /** Stops the run when the app logged a failure. */
 function refuseFailure(text) {
-	const failure = creekFailure(text, { wrongCall: invalidCall });
+	const failure = failureIn(text);
 	if (failure) fail(`the app reported a failure: ${failure}`);
 }
 

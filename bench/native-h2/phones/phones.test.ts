@@ -5,17 +5,18 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { EngineError } from '../../../packages/engine/src/errors/engine-error.ts';
+import { errorText } from '../../../packages/engine/src/host/error-text.ts';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { loadPng } from '../creek-frame/web/page.mjs';
+import { deathIn } from '../runner/lib/app-log.mjs';
 import { lockPhone, phonesOf, picturesIn, takePhone } from './phone.mjs';
 import {
 	brokenCopies,
-	deathIn,
 	judgeRun,
 	kindOf,
 	LIMITS,
 	LINES,
-	lateFailure,
 	noPicture,
 	playMemoryLimitKb,
 	RUNS,
@@ -466,6 +467,23 @@ describe('every line refuses a broken run', () => {
 			log: longLog({ more: line('null3d', '[warn] NULL3D_CREEK_SKETCH_ERROR TypeError: null') }),
 		});
 	});
+	test('an error of the engine fails every kind of run, also in the run with the planned GPU call', () => {
+		const error = new EngineError(
+			'E1305',
+			"the render worker's GPU rejected a command: too large.",
+		);
+		const fault = line('null3d', `[error] ${errorText(error)}`);
+		const picture = pictureRun();
+		refused('picture', 'start', { ...picture, log: `${picture.log}\n${fault}` });
+		refused('picture', 'start', { ...picture, invalidLog: `${picture.invalidLog}\n${fault}` });
+		const scene = sceneRun();
+		refused('scene', 'scene', { ...scene, log: `${scene.log}\n${fault}` });
+		const play = passes('play', { log: `${playLog()}\n${fault}` });
+		expect(play).toEqual({ touch: false, rotation: false, pause: false });
+		refused('sound', 'sound', { log: `${soundLog()}\n${fault}` });
+		for (const run of ['long', 'long-again'])
+			refused(run, 'long-run', { screens: SCREENS, log: longLog({ more: fault }) });
+	});
 	test('the long run takes the camera through the whole route more than once', () => {
 		const shots = resolve(import.meta.dir, '../../../examples/showcase/creek/route.ts');
 		const route = [...readFileSync(shots, 'utf8').matchAll(/\bseconds: ([\d.]+)/g)].reduce(
@@ -738,11 +756,15 @@ describe('the runs on a phone', () => {
 		expect(sound.lines.sound.passed).toBe(false);
 		expect(sound.lines.sound.text).toContain('SKETCH_ERROR');
 	});
-	test('only the small sketch may have a rejected GPU call, which it makes on purpose', () => {
-		const rejected = line('null3d', 'null3D: the GPU rejected a command');
-		expect(lateFailure('picture', rejected)).toBeUndefined();
-		for (const run of RUNS.filter((one) => one !== 'picture'))
-			expect(lateFailure(run, rejected)).toContain('rejected');
+	test('an error of the engine after the last mark fails the run', async () => {
+		const error = line(
+			'null3d',
+			"[error] EngineError: E1305: the page's GPU rejected a command: x.",
+		);
+		const { sound } = (await taker({ whole: `${soundLog()}\n${error}\n${SOUND_END}` }).take()).runs;
+		expect(sound.lines.sound.passed).toBe(false);
+		expect(sound.lines.sound.text).toContain('E1305');
+		expect(sound.fault).toBeUndefined();
 	});
 	test('a run with no whole log passes nothing, and counts as a fault of the service', async () => {
 		const { sound } = (await taker({ whole: '' }).take()).runs;

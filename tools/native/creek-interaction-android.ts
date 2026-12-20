@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { androidAdb, readAndroidApp, writeAndroidEvidence } from '../lib/android-device.ts';
-import { CREEK_LOG_TAGS, creekFailure } from '../lib/creek-log.ts';
+import { appLogcat, lateLog, refuseFailure } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -59,26 +59,16 @@ device.adb(['logcat', '-c']);
 const start = device.shell(`am start -W -n ${ACTIVITY} --ez interaction_probe true`);
 if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
 
+const readLog = () =>
+	device.adb(appLogcat('Null3DCreek', 'Null3DCreekProbe', 'Null3DCreekControls'));
 const deadline = Date.now() + timeoutMs;
-let logs = '';
 let homeSent = false;
 let homePaused = false;
 let homeResumed = false;
 for (;;) {
 	await Bun.sleep(300);
-	logs = device.adb([
-		'logcat',
-		'-d',
-		'-s',
-		'Null3DCreekProbe:V',
-		'Null3DCreekControls:V',
-		...CREEK_LOG_TAGS,
-	]);
-	const failure = creekFailure(logs);
-	if (failure !== undefined) {
-		console.error(logs);
-		throw new Error(`the Android Creek interaction probe failed: ${failure}`);
-	}
+	let logs = readLog();
+	refuseFailure('the Android Creek interaction probe', logs);
 	if (!homeSent && logs.includes('NULL3D_CREEK_PROBE_STAGE home-ready')) {
 		console.log('sending Home for the pause and resume check');
 		device.shell('input keyevent KEYCODE_HOME');
@@ -95,6 +85,8 @@ for (;;) {
 	}
 	const ok = logs.split('\n').find((line) => line.includes('NULL3D_CREEK_INTERACTION_OK'));
 	if (ok !== undefined) {
+		logs = await lateLog(readLog);
+		refuseFailure('the Android Creek interaction probe', logs);
 		const result = ok.trim();
 		console.log(result);
 		if (evidenceOption !== undefined) {
