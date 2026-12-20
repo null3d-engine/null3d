@@ -6,6 +6,7 @@
 - GPU: Hidden: Brave reports its WebGL2 renderer as "Brave"
 - GPU paths: WebGL2; no WebGPU adapter
 - Where: The owner's phone, over USB
+- Memory: 12 GB
 
 ## Known issues
 

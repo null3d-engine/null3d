@@ -6,6 +6,7 @@
 - GPU: PowerVR D-Series DXT-48-1536; WebGPU adapter: img-tec d-series
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory: 12 GB
 
 ## Known issues
 

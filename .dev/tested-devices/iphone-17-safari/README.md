@@ -1,11 +1,12 @@
 # iPhone 17 in Safari
 
 - Device: iPhone 17 (BrowserStack's device list), 402 x 874 at 3x, 4 cores
-- OS:
+- OS: iOS 26 (BrowserStack's device list)
 - Browser: Safari 26.6
 - GPU: Apple GPU; WebGPU adapter: apple
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory: 8 GB
 
 ## Known issues
 

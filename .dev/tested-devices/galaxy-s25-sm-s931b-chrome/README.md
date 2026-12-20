@@ -6,6 +6,7 @@
 - GPU: Qualcomm Adreno 830, through Qualcomm's GL driver with no ANGLE in the WebGL2 renderer (WebGPU adapter: qualcomm adreno-8xx)
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Live; BrowserStack Automate
+- Memory: 12 GB
 
 ## Known issues
 

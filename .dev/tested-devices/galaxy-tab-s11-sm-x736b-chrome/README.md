@@ -6,6 +6,7 @@
 - GPU: Mali-G925-Immortalis MC12; WebGPU adapter: arm gen-5
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory: 12 GB
 
 ## Known issues
 

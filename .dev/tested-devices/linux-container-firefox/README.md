@@ -6,6 +6,7 @@
 - GPU: llvmpipe, a software renderer: no GPU
 - GPU paths: WebGL2; no WebGPU
 - Where: a Mac, through the runner page in listen mode ([the image tests guide](../../image-tests.md))
+- Memory:
 
 ## Known issues
 
