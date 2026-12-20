@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
+import { LATE_ERROR_MS } from '../../runner/lib/app-log.mjs';
 import { sleep } from '../../runner/lib/util.mjs';
 import { engineBuild, repo } from './page.mjs';
 
@@ -552,6 +553,11 @@ export function makePhonePage({ client, execute, log }) {
 						const cameraBefore = cameraPose();
 						const metrics = await engine.measure(${seconds}, { slowMs: 50 });
 						const cameraAfter = cameraPose();
+						// The GPU reports an error after it has worked on the frame, so the failures are read
+						// after a wait. The count of lost GPUs comes only with a measurement, so a short one
+						// follows, and none of its other figures is used.
+						await new Promise((go) => setTimeout(go, ${LATE_ERROR_MS}));
+						const { gpuLosses } = await engine.measure(0.1);
 						globalThis.__steadyRun = {
 							status: 'done',
 							result: {
@@ -572,7 +578,7 @@ export function makePhonePage({ client, execute, log }) {
 								slowFrames: metrics.slow ? metrics.slow.length : null,
 								updateErrors: metrics.updateErrors,
 								sketchError: globalThis.__steadyWatch?.sketchError ?? null,
-								gpuLosses: metrics.gpuLosses,
+								gpuLosses,
 								engineFailure: globalThis.__steadyWatch?.failure ?? null,
 								perSecond: metrics.perSecond,
 								camera: {

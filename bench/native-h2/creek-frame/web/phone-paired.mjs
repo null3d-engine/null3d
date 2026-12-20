@@ -48,13 +48,12 @@ import {
 	HUB_URL,
 	uploadApp,
 } from '../../runner/lib/api.mjs';
-import { failureIn } from '../../runner/lib/app-log.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { parseOptions } from '../../runner/lib/cli.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
-import { logText, parseMarkerFromLog } from '../../runner/lib/marker.mjs';
 import { buildStamp, formatBytes, sha256, shortHash, sleep } from '../../runner/lib/util.mjs';
 import { repo } from './page.mjs';
+import { watchSteadyLog } from './phone-log.mjs';
 import {
 	CAMERA_TOLERANCE,
 	chromeVersion,
@@ -85,8 +84,6 @@ const APK_ASSETS = [
 	['assets/worker.js', 'worker.js'],
 	['assets/native/libnull3d_native.so', 'native/libnull3d_native.so'],
 ];
-/** The log tags of the app, with the tag that Android gives an uncaught exception. */
-const APP_TAGS = /\b(?:null3d|Null3DCreek|AndroidRuntime)\s*(?:\(\s*\d+\))?:/;
 /** The largest difference between a window's measured length and the length asked for. */
 const WINDOW_TOLERANCE = 0.02;
 /** The largest share of the native frames that may be drawn and not handed to the display. */
@@ -505,17 +502,6 @@ async function endSession(sessionId) {
 	}
 }
 
-/**
- * The lines that the app itself logged. The app splits a long result over several lines, and a line
- * of another process between two pieces would break the result apart.
- */
-function appLines(text) {
-	return String(text)
-		.split('\n')
-		.filter((line) => APP_TAGS.test(line))
-		.join('\n');
-}
-
 /** The problem of a window whose measured length is not the length asked for, if it has one. */
 function windowProblem(kind, measuredSeconds) {
 	if (Math.abs(measuredSeconds - seconds) <= seconds * WINDOW_TOLERANCE) return [];
@@ -685,41 +671,16 @@ async function runNativeAttempt({ pair, run, slot, attempt }) {
 	log(`session native (pair ${pair} run ${run}): ${sessionId}`);
 	let deviceText = '';
 	try {
-		let liveText = '';
-		let lastLogError;
-		let marks = { steady: undefined, memory: undefined, profile: undefined, probeOk: false };
-		const deadline = Date.now() + waitSeconds * 1000;
-		const startDeadline = Date.now() + startWaitSeconds * 1000;
-		for (;;) {
-			try {
-				const raw = await client.getLog(sessionId, 'logcat');
-				const chunk = typeof raw === 'string' ? raw : logText(raw);
-				if (chunk) deviceText += `${chunk}\n`;
-				const lines = appLines(chunk);
-				if (lines) liveText += `${lines}\n`;
-				lastLogError = undefined;
-			} catch (error) {
-				if (isGone(error)) throw error;
-				const message = redact(error.message);
-				if (message !== lastLogError) {
-					lastLogError = message;
-					log(`native log read retry: ${message}`);
-				}
-			}
-			const failure = failureIn(deviceText);
-			if (failure) throw new Error(`the app reported a failure: ${failure}`);
-			const steady = parseMarkerFromLog(liveText, 'NULL3D_CREEK_STEADY');
-			const memory = parseMarkerFromLog(liveText, 'NULL3D_CREEK_PROBE_MEMORY');
-			const probeOk = /NULL3D_CREEK_STEADY_PROBE_OK/.test(liveText);
-			const profile = parseMarkerFromLog(liveText, 'NULL3D_CREEK_REPLAY_PROFILE');
-			marks = { steady, memory, profile, probeOk };
-			if (probeOk) break;
-			if (liveText === '' && Date.now() >= startDeadline)
-				throw new Error(`the app logged nothing within ${startWaitSeconds} s of its start`);
-			if (Date.now() >= deadline)
-				throw new Error(`the native steady probe did not finish within ${waitSeconds} s`);
-			await sleep(2000);
-		}
+		const marks = await watchSteadyLog({
+			readLog: () => client.getLog(sessionId, 'logcat'),
+			onText: (text) => {
+				deviceText += text;
+			},
+			isGone,
+			log: (line) => log(redact(line)),
+			waitSeconds,
+			startWaitSeconds,
+		});
 		if (marks.steady) refuseSketchErrors(run, marks.steady);
 		const problems = nativeConditionProblems(marks);
 		if (problems.length > 0) {
