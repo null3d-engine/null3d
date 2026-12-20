@@ -13,7 +13,7 @@
 On WebGPU at High, the clouds of the sky background have hard edges, as on the Pixel 7 ([run](20261220-085007-smoke.md)).
 The cause is not known yet. The same page passes in compatibility mode.
 
-On WebGPU at High, some pages take long to start: up to 150 seconds, against 34 on a Pixel 7.
+On WebGPU at High, seven of the 19 picture pages take long to start: up to 150 seconds, against 34 on a Pixel 7. The others take as long as there.
 The first benchmark scene drew nothing before its time was up ([run](20261220-090928-devices.md)).
 The cause is not known yet.
 
