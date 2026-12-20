@@ -10,12 +10,14 @@ import {
 	MATERIAL_FEATURE_ALPHA_MASK,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
+	MATERIAL_PARAM_COLOR,
 	MATERIAL_PARAM_UV_U,
 	MATERIAL_PARAM_UV_V,
 	SHADING_SPRITE,
 	SPRITE_MAX_ATLAS_SIDE,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
+import { BRIGHTEST } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
 import { Geometry, Materials, type MeshGeometry } from './resources';
@@ -36,12 +38,17 @@ beforeEach(() => setErrorFixes(ERROR_FIXES));
 const fieldAddress = (field: number) => 4096 * (field + 2);
 
 /**
- * A core that records the sprite materials it creates, with their features and texture coordinate
- * transforms, the quads it makes and the sprite batches it creates, and that gives each batch
- * array a block of its memory.
+ * A core that records the sprite materials it creates, with their features, first colors and
+ * values, the quads it makes and the sprite batches it creates, and that gives each batch array a
+ * block of its memory.
  */
 function fakeCore() {
-	const materials: { shading: number; features: number; values: Map<number, number[]> }[] = [];
+	const materials: {
+		shading: number;
+		features: number;
+		color: number[];
+		values: Map<number, number[]>;
+	}[] = [];
 	const quads: number[][] = [];
 	const batches: unknown[][] = [];
 	const destroyedMaterials: number[] = [];
@@ -50,8 +57,8 @@ function fakeCore() {
 		destroyMaterial: (material: number) => destroyedMaterials.push(material) && 0,
 		createSpriteBatch: (...args: unknown[]) => batches.push(args),
 		setBatchLayers: () => 0,
-		createMaterial: (shading: number, features: number) =>
-			materials.push({ shading, features, values: new Map() }),
+		createMaterial: (shading: number, features: number, r: number, g: number, b: number) =>
+			materials.push({ shading, features, color: [r, g, b], values: new Map() }),
 		setMaterialValue: (material: number, param: number, x: number, y: number, z: number) => {
 			materials[material - 1]?.values.set(param, [x, y, z]);
 			return 0;
@@ -292,6 +299,44 @@ describe('scene.createPoints', () => {
 		];
 		for (const [options, message] of cases)
 			expect((await rejected(() => scene.createPoints(options))).message).toMatch(message);
+		expect(batches).toEqual([]);
+	});
+});
+
+describe('colors of sprites and points', () => {
+	/** A color past 1, with the largest component that a color of light takes. */
+	const BRIGHT = [1.7, 0.6, BRIGHTEST] as const;
+	/** A color with a component past that. */
+	const PAST = [0, BRIGHTEST + 1, 0] as const;
+	const RANGE = `Its linear components run from 0 to ${BRIGHTEST}.`;
+
+	test('runs to the largest half float when the batch is made, in set and in setUniform', async () => {
+		const { scene, materials } = fakeCore();
+		const sprites = await scene.createSprites({ count: 1, color: BRIGHT });
+		const points = await scene.createPoints({ positions: [0, 0, 0], color: BRIGHT });
+		expect(materials.map((material) => material.color)).toEqual([[...BRIGHT], [...BRIGHT]]);
+		const colorOf = (k: number) => materials[k]?.values.get(MATERIAL_PARAM_COLOR);
+		for (const [k, material] of [sprites.material, points.material].entries()) {
+			material.set({ color: [0.5, 2, 3] });
+			expect(colorOf(k)).toEqual([0.5, 2, 3]);
+			material.setUniform('color', BRIGHT);
+			expect(colorOf(k)).toEqual([...BRIGHT]);
+			expect(() => material.set({ color: PAST })).toThrow(RANGE);
+			expect(() => material.setUniform('color', PAST)).toThrow(RANGE);
+			expect(colorOf(k)).toEqual([...BRIGHT]);
+		}
+	});
+
+	test('a color past the largest half float rejects with E1204, and makes no batch', async () => {
+		const { scene, batches } = fakeCore();
+		for (const make of [
+			() => scene.createSprites({ count: 1, color: PAST }),
+			() => scene.createPoints({ positions: [0, 0, 0], color: PAST }),
+		]) {
+			const error = await rejected(make);
+			expect(error.code).toBe('E1204');
+			expect(error.message).toContain(RANGE);
+		}
 		expect(batches).toEqual([]);
 	});
 });

@@ -132,7 +132,9 @@ import {
 	SHADING_CUSTOM_ROW_VALUES,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_CUSTOM_TRANSMISSION,
+	SHADING_LINE,
 	SHADING_LIT,
+	SHADING_SPRITE,
 	SHADING_TEXCOORDS,
 	SHADING_UNLIT,
 	SHADING_UNLIT_MAP,
@@ -3999,13 +4001,18 @@ const SHEEN = new Float64Array(3);
 const UNIFORM_COLOR = new Float64Array(3);
 
 /**
- * The most that a linear component of the color value `name` takes on a material of `shading`: a
- * color that is light goes past 1, as the emissive color and an unlit material's color are.
+ * The most that a linear component of the color value `name` takes on a material of `shading`. A
+ * color that is light goes past 1: the emissive color, and the color of a material that the lights
+ * do not reach, which an unlit surface, a sprite, a point and an unlit line are.
  *
  * @internal
  */
 export function mostOf(name: string, shading: number): number {
-	const unlit = shading === SHADING_UNLIT || shading === SHADING_UNLIT_MAP;
+	const unlit =
+		shading === SHADING_UNLIT ||
+		shading === SHADING_UNLIT_MAP ||
+		shading === SHADING_SPRITE ||
+		shading === SHADING_LINE;
 	return name === 'emissive' || (unlit && name === 'color') ? BRIGHTEST : 1;
 }
 

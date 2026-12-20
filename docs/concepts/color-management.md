@@ -53,7 +53,7 @@ Each of the three numbers has a range, which depends on what the color is for:
 | --- | --- | --- |
 | What a surface reflects, such as a lit material's `color` or `sheenColor` | 0 to 1 | Light the surface more |
 | A light's color | 0 to 1 | Raise the light's `intensity` |
-| Light itself: the fog, the background, an unlit material's `color`, a material's `emissive`, a pass's `clearColor`, and a `vec3f` uniform | 0 to 65504 | Give numbers above 1 |
+| Light itself: the fog, the background, the `color` of an unlit material, of sprites, of points and of lines that are not `lit`, a material's `emissive`, a pass's `clearColor`, and a `vec3f` uniform | 0 to 65504 | Give numbers above 1 |
 
 ```ts
 scene.setFog({ color: [0.5, 1, 1.6], density: 0.02 }); // blue light, brighter than white has in blue

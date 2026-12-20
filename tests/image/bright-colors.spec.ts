@@ -4,8 +4,9 @@
 // color under an exposure of one half. The two frames of one run must match, which needs no
 // reference image, and the bright one throws E1204 where a call still stops at 1. Each GPU path
 // takes a turn, and WebGPU and WebGL2 take another on the 8-bit path, whose scene shaders tone map
-// each color. The brightest background, past the largest 16-bit float after the exposure, must
-// draw white: a target that stores it as infinity draws it black.
+// each color. The brightest background that the call takes, past the largest 16-bit float after
+// the exposure, must draw white. The final pass limits each texel that it reads, so this test
+// passes with or without the core's limit of that clear, which a unit test in output.rs checks.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 

@@ -69,8 +69,10 @@ export default defineSketch(async ({ scene, materials, geometry, textures, rende
 			color: '#000000',
 			uniforms: { glow: light(1.5, 0.3, 1.2) },
 		}),
-		// The pass's texture holds the light after the exposure, as the camera's own image does.
-		materials.unlit({ map: textures.fromPass(cleared) }),
+		// The pass's texture holds the light after the exposure, as the camera's own image does, and
+		// the panel that shows it takes the exposure a second time. Its color rises as the exposure
+		// falls, so the panel shows the texture as it is in both scenes.
+		materials.unlit({ map: textures.fromPass(cleared), color: light(2, 2, 2) }),
 	];
 	panels.forEach((material, k) => {
 		scene.createMesh({ mesh: panel, material, position: [-3.4 + k * 1.7, 1.2, 0] });

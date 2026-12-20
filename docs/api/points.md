@@ -71,7 +71,7 @@ export default defineSketch(async ({ scene }) => {
 | `size` | 1 | The width and height of every point: world units, or CSS pixels without size attenuation |
 | `sizeAttenuation` | `true` | `true` gives the size in world units. `false` gives it in CSS pixels, so each point keeps its size on screen |
 | `map` | None | A color map in sRGB. Each point shows the whole picture, upright, and its color multiplies the point's |
-| `color` | White | A color that multiplies every point's color |
+| `color` | White | A color that multiplies every point's color. Its linear components run from 0 to 65504, so points can be [brighter than white](../concepts/color-management.md#the-range-of-a-color) |
 | `opacity` | 1 | An opacity that multiplies every point's alpha |
 | `alphaMode` | `'opaque'` | `'opaque'` ignores the alpha. `'mask'` cuts each point where its alpha falls below `alphaCutoff`. `'blend'` blends each point over what lies behind it |
 | `alphaCutoff` | 0.5 | With the `mask` mode, the alpha below which a point draws nothing |

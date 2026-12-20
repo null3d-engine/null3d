@@ -15,8 +15,9 @@ import { hexValue, invalidColor } from '../math/hex';
  * components.
  *
  * Components run from 0 to 1, and a color that is light takes them from 0 to 65504: the color of
- * the fog, of the background and of an unlit material, a material's `emissive`, a scene pass's
- * `clearColor`, and a `vec3f` uniform. A call throws E1204 for a component outside its range.
+ * the fog and of the background, the color of an unlit material, of sprites, of points and of lines
+ * that are not `lit`, a material's `emissive`, a scene pass's `clearColor`, and a `vec3f` uniform.
+ * A call throws E1204 for a component outside its range.
  *
  * @category api/materials
  */

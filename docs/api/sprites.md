@@ -77,7 +77,7 @@ The [demo's sketch](https://github.com/null3d-engine/null3d/blob/main/examples/s
 | `atlas` | One frame | `{ columns, rows }`: splits `map` into a grid of frames, from 1 to 2,048 on each side |
 | `sizeAttenuation` | `true` | `true` gives sizes in world units. `false` gives sizes in CSS pixels, so each sprite keeps its size on screen |
 | `center` | `[0.5, 0.5]` | The point of each sprite that sits at its position, as a fraction of its width and height from its bottom left corner. The sprite turns about it |
-| `color` | White | A color that multiplies every sprite's color |
+| `color` | White | A color that multiplies every sprite's color. Its linear components run from 0 to 65504, so sprites can be [brighter than white](../concepts/color-management.md#the-range-of-a-color) |
 | `opacity` | 1 | An opacity that multiplies every sprite's alpha |
 | `alphaMode` | `'blend'` | `'blend'` blends each sprite over what lies behind it. `'mask'` cuts it where its alpha falls below `alphaCutoff`. `'opaque'` ignores the alpha |
 | `alphaCutoff` | 0.5 | With the `mask` mode, the alpha below which a sprite draws nothing |

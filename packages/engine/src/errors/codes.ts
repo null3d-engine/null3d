@@ -141,7 +141,7 @@ const DOCS = {
 	E1204: {
 		title: 'Invalid color',
 		cause:
-			'A call received a color that is not a hex string, a number from 0 to 0xffffff, or three linear components in the range that the call takes. Most colors take components from 0 to 1: the color of a lit material, a light, an outline or a particle, and the other colors of a material. A color that is light takes components from 0 to 65504: the fog, the background, an unlit material, an emissive color and the `clearColor` of a scene pass. Where the call takes components, the message gives the range.',
+			'A call received a color that is not a hex string, a number from 0 to 0xffffff, or three linear components in the range that the call takes. Most colors take components from 0 to 1: the color of a lit material, a light, an outline or a particle, and the other colors of a material. A color that is light takes components from 0 to 65504: the fog, the background, the color of an unlit material, sprites, points and unlit lines, an emissive color, the `clearColor` of a scene pass and a `vec3f` uniform. Where the call takes components, the message gives the range.',
 		example:
 			'E1204: setBackground() got the color "blue-ish". Its linear components run from 0 to 65504.',
 	},
