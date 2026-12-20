@@ -191,18 +191,19 @@ The engine's shader text compresses well with Brotli, which finds text that repe
 
 | The host sends | The engine's JavaScript | The engine core | Together |
 | --- | --- | --- | --- |
-| Brotli | 217 KB | 627 KB | 844 KB |
-| gzip at level 9 | 404 KB | 818 KB | 1.2 MB |
-| gzip at level 6, a common setting for compression on the fly | 429 KB | 829 KB | 1.2 MB |
-| Files as they are | 2.0 MB | 2.0 MB | 4.0 MB |
+| Brotli at level 11, its best | 243 KB | 650 KB | 893 KB |
+| Brotli at level 4, a common setting for compression on the fly | 303 KB | 836 KB | 1.1 MB |
+| gzip at level 9 | 332 KB | 849 KB | 1.2 MB |
+| gzip at level 6, a common setting for compression on the fly | 340 KB | 850 KB | 1.2 MB |
+| Files as they are | 2.2 MB | 2.1 MB | 4.3 MB |
 
 The figures are for a pipelined page on WebGL2, the largest start. They come from the repository's size report of a production build.
 
 <details>
 <summary>Technical details: what the start figures count</summary>
 
-- The JavaScript counts the engine's code for the page and its workers, the WebGL2 renderer, and the largest shader file that a start can load. A WebGPU start downloads about 14 KB less after Brotli, because its shader file is smaller.
-- The core counts the core's WebAssembly file, 602 KB after Brotli, and its JavaScript glue, 25 KB.
+- The JavaScript counts the engine's code for the page and its workers, the WebGL2 renderer, and the largest shader file that a start can load. A WebGPU start downloads about 15 KB less after Brotli. Its shader file is about 19 KB smaller, and its renderer is a little larger.
+- The core counts the core's WebAssembly file, 624 KB after Brotli, and its JavaScript glue, 26 KB.
 - Neither counts the page's own code or the scene's files.
 - A kilobyte here is 1,024 bytes. The browser's network panel counts 1,000 bytes to the kB, so it shows figures about 2% larger.
 
