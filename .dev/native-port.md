@@ -327,8 +327,23 @@ bun run build:native --android
   `libc++_shared.so`, and `libnative_host.so`, the shared host with its JNI layer and the linked
   decoder archive. The NDK shared C++ runtime serves both the host and Dawn.
 - The oldest system is Android 10 (API 29). From that version, every 64-bit device
-  [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). The app still
-  checks the Vulkan version when it starts, and stops with a clear message when the device lacks it.
+  [supports Vulkan 1.1](https://developer.android.com/games/develop/vulkan/overview). An app can still
+  reach a device without it, for example when somebody installs it from a file. So `Null3dSceneView`
+  asks Android for the feature `android.hardware.vulkan.version` before each start, the same one that
+  the store filters by. Below 1.1 it starts nothing and shows the player a text that names Vulkan.
+  It does not ask the driver, because from Android 12 on the system can answer Dawn in place of a
+  driver with Vulkan 1.0, and such a driver can then end the app. Every other start that fails shows
+  a text that does not speak of Vulkan, with the engine's code. The log holds `NULL3D_START_FAILED`
+  with the device's model and the error, and the start callback gets the error. The texts are the
+  string resources `null3d_no_vulkan` and `null3d_start_failed`: a game translates them, or leaves
+  them empty to show its own. A game that calls `NativeHost.startSketch` itself, without the view,
+  gets neither the question nor the text.
+- The feature is a line in a file of the device's maker and comes from no question to the driver.
+  Android's compatibility test suite compares it with the version that the driver itself gives
+  ([`testVulkanHardwareFeatures`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/graphics/src/android/graphics/cts/VulkanFeaturesTest.java),
+  the same since Android 10). A device with Google Play has passed that suite. A device without it,
+  or with a system that its owner built, can declare too little and still draw. It then gets the
+  text, and the log names its model, so a run on such a device shows the mistake.
 - The library's manifest asks for Vulkan 1.1 as a required feature, so Google Play offers a game only
   to devices that have it. Each game inherits the line. The manifest also says that a touch screen
   is optional, because the host reads a mouse, keys and gamepads too.
@@ -338,8 +353,10 @@ bun run build:native --android
 - The manifest names no OpenGL ES version. Google Play then takes the app to need version 1.0, which
   every Android device has. Nor does it fix an orientation: an activity that sets
   `android:screenOrientation` to portrait or landscape asks for a screen that can turn that way, and
-  a permission such as `CAMERA` asks for its hardware. `build-android-lib.ts` reads the manifest of
-  each built app, and stops when the app asks for more or for less.
+  a permission such as `CAMERA` asks for its hardware. A required system library, a named texture
+  format and a list of screen sizes hide an app too. `build-android-lib.ts` reads the manifests of
+  our two test apps, the smoke app and the live app, and stops when one of them asks for more or for
+  less. Nothing checks a game's own build yet.
 - The web build does not change, and a web project downloads none of the native files.
 
 ### The JavaScript engine build
