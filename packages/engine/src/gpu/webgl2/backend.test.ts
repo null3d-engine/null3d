@@ -4,6 +4,7 @@ import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../
 import { FrameReplay } from '../../render/scene-renderer';
 import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
+import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import type { FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
@@ -832,6 +833,20 @@ function pipelineList(template: number, permutation: number): Uint32Array {
 	return new Uint32Array(words);
 }
 
+/** A table of shaders that holds one group of joined effects, and the group's template. */
+function joinedImages(): { images: ImageTable; group: number } {
+	const images = new ImageTable();
+	const group = G.TEMPLATE_CUSTOM_FIRST + 1;
+	images.shaders.set(group, {
+		kind: 'effectGroup',
+		variants: {},
+		locations: [],
+		textures: 0,
+		members: [],
+	});
+	return { images, group };
+}
+
 describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 	afterEach(() => {
 		receiveMissingVariants();
@@ -883,6 +898,32 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+
+	it('hands joined effects back to passes of their own when their shader file fails', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const { images, group } = joinedImages();
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		backend.moreShaders = {
+			shaders: {},
+			ready: () => {
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: string[] = [];
+		receiveUnavailableShaders((pipeline) => reports.push(pipeline));
+		const apart: number[] = [];
+		backend.joins.onFailed = (template) => apart.push(template);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const list = pipelineList(group, 0);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(apart).toEqual([group]);
+		// The general report says that the engine draws without the shader, which is wrong here.
+		expect(reports).toEqual([]);
+		warn.mockRestore();
 	});
 
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {

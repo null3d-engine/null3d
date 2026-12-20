@@ -1135,15 +1135,16 @@ export class WebGL2Backend {
 
 	/**
 	 * A stand-in for a pipeline whose shader file did not load. Its draws draw nothing, as a
-	 * pipeline that the driver refused twice does, and the engine warns once.
+	 * pipeline that the driver refused twice does, and the engine warns once. A joined shader's
+	 * effects fall back to a pass each, which its own warning says.
 	 */
 	private unavailableProgram(
 		template: number,
 		permutation: number,
 		error: ShaderLoadError,
 	): Program {
-		reportUnavailableShader(pipelineName(template, permutation), error.message);
 		if (this.joins.joined(template)) this.joins.failed(template, error);
+		else reportUnavailableShader(pipelineName(template, permutation), error.message);
 		return refusedProgram(this.gl, template, permutation);
 	}
 

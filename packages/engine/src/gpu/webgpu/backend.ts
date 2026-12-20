@@ -1526,7 +1526,8 @@ export class WebGPUBackend {
 	/**
 	 * Marks the pipeline of a create command as unavailable when its shader is absent or did not
 	 * load: its draws or dispatches do nothing, and the engine reports the cause once. A joined
-	 * shader's effects fall back to a pass each. Returns false for any other error.
+	 * shader's effects fall back to a pass each, and its own warning says so when its file did not
+	 * load. Returns false for any other error.
 	 */
 	private unavailable(error: unknown, op: number, operands: Uint32Array): boolean {
 		const compute = op === G.OP_CREATE_COMPUTE_PIPELINE;
@@ -1536,12 +1537,12 @@ export class WebGPUBackend {
 		const name = compute
 			? `compute pass ${template}`
 			: this.pipelines.describe(template, permutation);
-		if (!this.reportUnavailable(error, name)) return false;
+		const joined = !compute && this.joins.joined(template);
+		if (!(joined && error instanceof ShaderLoadError) && !this.reportUnavailable(error, name))
+			return false;
 		if (compute) this.computePipelines[id] = null;
-		else {
-			this.renderPipelines[id] = null;
-			if (this.joins.joined(template)) this.joins.failed(template, error);
-		}
+		else this.renderPipelines[id] = null;
+		if (joined) this.joins.failed(template, error);
 		return true;
 	}
 

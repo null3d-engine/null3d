@@ -12,7 +12,7 @@
 import type { GlslTexture, GlslUniformBlock } from '../generated/shaders';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
-import type { DeviceShaderSet } from './device-shaders';
+import { type DeviceShaderSet, ShaderLoadError } from './device-shaders';
 
 /** The broadcast channel on which the thread that draws answers requests for joined builds' times. */
 export const JOIN_TIMING_CHANNEL = 'null3d-join-timing';
@@ -42,6 +42,8 @@ const timing: {
 let answering = false;
 /** True once a development build has said that a device keeps effects apart. */
 let toldKeptApart = false;
+/** Why shaders of joined effects did not load, for each cause that a warning has named. */
+const toldUnloaded = new Set<string>();
 
 /** Answers requests for the joined builds' times on the broadcast channel, from the first on. */
 function answer(): void {
@@ -79,15 +81,28 @@ export class JoinedBuilds {
 		answer();
 	}
 
-	/** Notes that the pipeline of joined template `template` failed to build, for `reason`. */
+	/**
+	 * Notes that the pipeline of joined template `template` failed to build, for `reason`. A shader
+	 * file that did not load is a fault of the page's host or its offline cache, so a release warns
+	 * about it too, once for each cause.
+	 */
 	failed(template: number, reason: unknown): void {
+		const message = reason instanceof Error ? reason.message : String(reason);
 		if (DEV) {
 			timing.failed.push(template);
 			answer();
-			console.warn(
-				`null3D: a shader of joined custom effects failed to build, so those effects draw one pass each: ${reason instanceof Error ? reason.message : String(reason)}`,
-			);
 		}
+		if (reason instanceof ShaderLoadError) {
+			if (!toldUnloaded.has(message)) {
+				toldUnloaded.add(message);
+				console.warn(
+					`null3D: the shaders that join custom effects did not load, so those effects draw one pass each: ${message}`,
+				);
+			}
+		} else if (DEV)
+			console.warn(
+				`null3D: a shader of joined custom effects failed to build, so those effects draw one pass each: ${message}`,
+			);
 		this.onFailed(template);
 	}
 
