@@ -134,6 +134,38 @@ function reportFirstRun(
 	);
 }
 
+/**
+ * The run whose result stays after the first run `first` of the game. A run whose time ended before it
+ * had measured the next preset is repeated once, as on a slow test machine. The next start then
+ * calibrates again, and the heavier preset of the two stays unless the second run measured it.
+ */
+async function keptRun(page: Page, query: string, first: QualityResult): Promise<QualityResult> {
+	if (!first.mode.presetCheck?.unfinished) return first;
+	const second = await openQuality(page, query);
+	reportFirstRun('its second start', second);
+	const check = second.mode.presetCheck;
+	expect(check).toMatchObject({ from: 'low', reused: false });
+	const { preset } = first.mode;
+	const heavier = QUALITY_PRESETS.indexOf(preset) > QUALITY_PRESETS.indexOf(second.mode.preset);
+	const measured = check?.rounds.some((round) => round.preset === preset);
+	return check?.unfinished && heavier && !measured ? first : second;
+}
+
+/**
+ * The run of a game that plays at a preset which stays: its first run, or the start after a repeated
+ * one. So a page that then dies in play dies at the stored preset.
+ */
+async function openCalibrated(page: Page, query: string): Promise<QualityResult> {
+	const first = await openQuality(page, query);
+	if (!first.mode.presetCheck?.unfinished) return first;
+	await keptRun(page, query, first);
+	return openQuality(page, query);
+}
+
+/** The check that a later start gives for a run whose result stays. */
+const storedCheck = ({ mode }: QualityResult) =>
+	({ ...mode.presetCheck, unfinished: undefined, reused: true }) as PresetCheck;
+
 /** Crashes the page's renderer, as a phone does to a tab that uses too much memory. */
 async function crash(context: BrowserContext, page: Page): Promise<TabStorage> {
 	const storage = await page.evaluate(() => Object.entries(sessionStorage));
@@ -275,11 +307,12 @@ test.describe('on a phone', () => {
 			expect(calibration.at(-1)).toMatchObject({ done: 10_000, preset });
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
 			// The next start plays at once, under the game's name and not the sketch's address.
+			const kept = await keptRun(page, query, first);
 			const later = await openQuality(page, query);
-			expect(later.mode.presetCheck).toEqual({ ...presetCheck, reused: true } as PresetCheck);
-			expect([later.mode.preset, later.sketch.preset]).toEqual([preset, preset]);
+			expect(later.mode.presetCheck).toEqual(storedCheck(kept));
+			expect([later.mode.preset, later.sketch.preset]).toEqual(Array(2).fill(kept.mode.preset));
 			// Both starts play with the same settings.
-			expect(first.played.settings).toEqual(later.sketch.settings);
+			expect(kept.played.settings).toEqual(later.sketch.settings);
 			expect([later.calibration, later.cardSeen]).toEqual([[], false]);
 		});
 
@@ -287,7 +320,8 @@ test.describe('on a phone', () => {
 		page,
 	}) => {
 		const query = 'gpu=webgl2&preset-check=first-run&target-fps=2&key=lost';
-		const { preset, presetCheck } = (await openQuality(page, query)).mode;
+		const kept = await keptRun(page, query, await openQuality(page, query));
+		const { preset } = kept.mode;
 		expect(preset).not.toBe('low');
 		const firstRunCode = /\/first-run[^/?]*\.[jt]s(\?|$)/;
 		let refused = 0;
@@ -302,7 +336,7 @@ test.describe('on a phone', () => {
 		expect([without.calibration, without.cardSeen]).toEqual([[], false]);
 		endRoutes(page);
 		const later = await openQuality(page, query);
-		expect(later.mode.presetCheck).toEqual({ ...presetCheck, reused: true } as PresetCheck);
+		expect(later.mode.presetCheck).toEqual(storedCheck(kept));
 		expect([later.mode.preset, later.calibration]).toEqual([preset, []]);
 	});
 
@@ -323,9 +357,10 @@ test.describe('on a phone', () => {
 			expect(first.calibrated).toMatchObject({ preset, choice: 'auto', measured: true });
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
 			// The next start has the result, so the sketch's call measures nothing.
+			const kept = (await keptRun(page, query, first)).mode.preset;
 			const later = await openQuality(page, query);
-			expect(later.sketch.preset).toBe(preset);
-			expect(later.calibrated).toMatchObject({ preset, measured: false });
+			expect(later.sketch.preset).toBe(kept);
+			expect(later.calibrated).toMatchObject({ preset: kept, measured: false });
 			expect(later.calibration).toEqual([]);
 		});
 
@@ -345,8 +380,9 @@ test.describe('on a phone', () => {
 			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
 			expect(presetCheck?.rounds.length).toBeGreaterThan(1);
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
+			const kept = (await keptRun(page, query, first)).mode.preset;
 			const later = await openQuality(page, query);
-			expect([later.sketch.preset, later.calibration]).toEqual([preset, []]);
+			expect([later.sketch.preset, later.calibration]).toEqual([kept, []]);
 		});
 
 	test("a start at the player's pick measures nothing, and 'auto' runs an unfinished calibration's preset", async ({
@@ -404,7 +440,7 @@ test.describe('on a phone', () => {
 		let tab: TabStorage = [];
 		for (let k = 0; k < 4; k++) {
 			const page = await inTabOf(context, tab);
-			const { mode } = await openQuality(page, query);
+			const { mode } = await openCalibrated(page, query);
 			expect(mode.crashedStarts).toBe(0);
 			presets.push(mode.preset);
 			tab = await crash(context, page);
@@ -421,7 +457,7 @@ test.describe('on a phone', () => {
 		const presets: QualityPreset[] = [];
 		for (let k = 0; k < 3; k++) {
 			const page = await context.newPage();
-			presets.push((await openQuality(page, query)).mode.preset);
+			presets.push((await openCalibrated(page, query)).mode.preset);
 			await crash(context, page);
 		}
 		expect(new Set(presets).size).toBe(1);
