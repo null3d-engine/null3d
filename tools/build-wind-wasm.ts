@@ -17,7 +17,7 @@ const TARGET = 'wasm32-unknown-unknown';
 const BUILT = join(root, 'target', TARGET, 'release', 'null3d_wind_wasm.wasm');
 const OUT = join(root, 'packages', 'wind', 'dist', 'wind.wasm');
 
-// The module names no folder of the machine that builds it, so each machine builds the same bytes.
+// The module names no folder of the machine that builds it, so no page downloads such a name.
 const machine = rustMachine(root);
 execFileSync('cargo', ['build', '--package', CRATE, '--release', '--target', TARGET], {
 	cwd: root,

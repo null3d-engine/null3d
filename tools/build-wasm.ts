@@ -119,14 +119,7 @@ import {
 } from './lib/build-cache';
 import { coreSourcesStamp, stampGlue } from './lib/core-sources';
 import { refuseInQuietWindow } from './lib/quiet-window';
-import {
-	cargoHomeRemap,
-	checkNoMachineFolders,
-	librarySourceRemap,
-	machineFolders,
-	type RustMachine,
-	rustMachine,
-} from './lib/rust-remap';
+import { checkNoMachineFolders, type RustMachine, rustMachine } from './lib/rust-remap';
 import { compilerInputStamp, ensureShaderModules, inputHash } from './lib/shader-modules';
 import {
 	type BaseChoice,
@@ -765,14 +758,19 @@ function toolVersions(cargoLock: string): ToolVersions {
 const digest = hashOf;
 
 /**
- * A hash of the build's own code: this script and the module that rewrites a built module's glue.
- * A build writes the glue itself (see stampGlue and addReleaseInstance), and this script decides the
- * flags, the module names and the staging, so both decide what an entry holds. Neither is a Rust
- * source, so neither shows up in the sources' stamp: without this an edit to the glue kept serving
- * the entry that the earlier version wrote.
+ * A hash of the build's own code: this script, the module that rewrites a built module's glue and
+ * the module that hides the machine's folders. A build writes the glue itself (see stampGlue and
+ * addReleaseInstance). This script decides the flags, the module names and the staging, and
+ * rust-remap.ts gives the compiler's folder options, so all three decide what an entry holds. None
+ * is a Rust source, so none shows up in the sources' stamp: without this an edit to the glue kept
+ * serving the entry that the earlier version wrote.
  */
 export function buildCodeHash(checkout: string): string {
-	return hashFiles(checkout, ['tools/build-wasm.ts', 'tools/lib/core-sources.ts']);
+	return hashFiles(checkout, [
+		'tools/build-wasm.ts',
+		'tools/lib/core-sources.ts',
+		'tools/lib/rust-remap.ts',
+	]);
 }
 
 /**
