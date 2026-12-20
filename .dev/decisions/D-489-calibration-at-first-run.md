@@ -155,7 +155,7 @@ An app can throw its own web view away with no word, while the game is on screen
 ## Consequences
 
 - `sketch/calibration.ts`, `quality/check.ts` (times) and `quality/chooser.ts` (`calibrationCeiling`).
-- `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates.
+- `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates. `page/first-run.ts` holds the store and the progress report together, and the page loads it only in a game that asks for a calibration. Without that file, a start reads no result, calibrates nothing and runs the device's preset, which can be heavier than the stored one. It stores nothing, so the next start finds the result again.
 - `page/play-note.ts`: the note of play in front of the player. Its code loads once the first seconds of play are over, or at a start that finds a note.
 - `quality/presets.ts`: settings that change with the preset. `page/limits.ts`: the outputs of every anti-aliasing mode. `lights.rs`: a new default reaches the lights that follow it.
 - `probes.rs`: a frame that draws nothing leaves a probe's capture waiting.

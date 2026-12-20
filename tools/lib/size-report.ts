@@ -361,11 +361,12 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * in the thread that runs the sketch with the first call that makes one.
  * The preset check loads after the first frame, in the thread that runs the sketch, so no download
  * before the first frame counts it. The calibration of a first run loads in that thread too, and its
- * card on the page, where the page asks for one and the browser holds no result. The note of a game
- * that plays at the calibration's result loads on the page after the first seconds of play. The
- * stats overlay loads on the page when the sketch first asks for it, and the frame figures that it
- * and `debug.frameStats` read load with it, or in the thread that runs the sketch at the first call
- * of `debug.frameStats`. No download counts them either.
+ * card on the page, where the page asks for one and the browser holds no result. The store of the
+ * calibration's result and the report of its progress load on the page at each start that asks for
+ * a calibration. The note of a game that plays at the calibration's result loads on the page after
+ * the first seconds of play. The stats overlay loads on the page when the sketch first asks for it,
+ * and the frame figures that it and `debug.frameStats` read load with it, or in the thread that runs
+ * the sketch at the first call of `debug.frameStats`. No download counts them either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
  * the errors' messages load in each thread at its first error, so a page that measures and throws
  * nothing downloads neither.
@@ -474,6 +475,7 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
+	{ name: 'page-presets.js', module: 'quality/presets.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
 	{
 		name: 'sketch-worker-core.js',
@@ -557,10 +559,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'sketch/calibration.ts',
 		loadedBy: 'page-sketch-runner.js',
 	},
+	{ name: 'page-first-run.js', module: 'page/calibration-store.ts', loadedBy: 'page.js' },
 	{
 		name: 'page-calibration-screen.js',
 		module: 'page/calibration-screen.ts',
-		loadedBy: 'page.js',
+		loadedBy: 'page-first-run.js',
 	},
 	{ name: 'page-play-note.js', module: 'page/play-note.ts', loadedBy: 'page.js' },
 	{ name: 'page-stats-overlay.js', module: 'debug/overlay.ts', loadedBy: 'page.js' },
@@ -972,6 +975,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-message.js',
 			'page-gpu.js',
 			'page-check.js',
+			'page-presets.js',
 			'page-core.js',
 			'page-shader-features.js',
 			'page-control.js',

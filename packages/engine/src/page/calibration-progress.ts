@@ -26,6 +26,8 @@ export class CalibrationProgress {
 	/** The card's module, from the first report on. */
 	private card: Promise<typeof import('./calibration-screen')> | undefined;
 	private share = 0;
+	/** The preset of the last report, which the last one names where the caller has none. */
+	private preset: QualityPreset = 'low';
 	/** The calibration's longest time in ms, or 0 while none runs. */
 	private total = 0;
 	/** True from the calibration's first test on, after its wait for the scene. */
@@ -57,6 +59,7 @@ export class CalibrationProgress {
 	report(done: number, total: number, preset: QualityPreset, waits = false): void {
 		const opens = this.total === 0;
 		this.total = total;
+		this.preset = preset;
 		if (!waits) {
 			if (!this.tests) {
 				this.tests = true;
@@ -72,10 +75,10 @@ export class CalibrationProgress {
 	}
 
 	/**
-	 * Ends the reports with a full one, and takes the screen away. It does nothing while no
-	 * calibration runs. Returns true when it ended one.
+	 * Ends the reports with a full one, which names `preset` or the one tested last, and takes the
+	 * screen away. It does nothing while no calibration runs. Returns true when it ended one.
 	 */
-	end(preset: QualityPreset): boolean {
+	end(preset = this.preset): boolean {
 		const { total } = this;
 		if (total === 0) return false;
 		this.total = 0;

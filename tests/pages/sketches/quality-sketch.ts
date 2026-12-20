@@ -1,7 +1,8 @@
 // A sketch that reports its quality preset and settings during setup, with the texture settings
 // that the core holds. When the page sends 'budget', it sets its own upload budget. When the page
 // sends 'set', it changes its settings, and it reports each change it hears of, with the core's
-// texture settings, or the error that refused one. With ?calibrate=call in its own address, it
+// texture settings, or the error that refused one. It answers 'now' with the preset and the settings
+// of that moment. With ?calibrate=call in its own address, it
 // leaves the calibration of a first run to the page's 'calibrate' message, and reports its end. With
 // ?calibrate=grown, the setup names work that loads large textured boxes after the first frame, and
 // with ?calibrate=never, work that never ends.
@@ -44,17 +45,17 @@ export default defineSketch(
 			settings: { ...quality.settings },
 			core: { uploadBudget: textures.uploadBudget, maxAnisotropy: textures.maxAnisotropy },
 		});
-		const { preset, choice } = quality;
-		page.post('quality', { preset, choice, ...report() });
+		const state = () => ({ preset: quality.preset, choice: quality.choice, ...report() });
+		page.post('quality', state());
 		quality.onChange(() => page.post('changed', report()));
 		const measure = async () => {
 			const measured = await quality.calibrate();
-			const { preset, choice } = quality;
-			page.post('calibrated', { preset, choice, measured, ...report() });
+			page.post('calibrated', { measured, ...state() });
 		};
 		page.onMessage((name, data) => {
 			if (name === 'budget') textures.setUploadBudget(data as number);
 			if (name === 'calibrate') void measure();
+			if (name === 'now') page.post('now', state());
 			if (name !== 'set') return;
 			try {
 				quality.set(data as Parameters<typeof quality.set>[0]);

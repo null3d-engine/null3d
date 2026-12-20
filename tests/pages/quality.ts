@@ -8,7 +8,8 @@
 // waits that long after the first frame and reports the notes again. The page waits for the
 // preset check to end, and reports what the check had measured when createEngine resolved. It also
 // reports a first run's calibration: each report of it, and whether the engine's card showed and is
-// gone. ?key= passes createEngine's storage key, and ?card=off turns the card off. With
+// gone. It reports the sketch's preset and settings twice: from the setup, and once the check has
+// ended. ?key= passes createEngine's storage key, and ?card=off turns the card off. With
 // ?calibrate=call, the sketch calibrates during play, once the check at the start has ended. With
 // ?calibrate=grown, the setup names work that loads textures after the first frame, and the page
 // reports what had happened when that work ended and when the scene settled. With ?calibrate=never,
@@ -93,6 +94,11 @@ run('quality', async () => {
 	// The page reports the preset that the check chose.
 	if (calibrate !== 'never') await engine.presetChecked;
 	const sketch = spheres === null ? await message('quality') : undefined;
+	let played: unknown;
+	if (spheres === null) {
+		engine.postToSketch('now', null);
+		played = await message('now');
+	}
 	const calibrationAtStart = calibration.length;
 	let calibrated: unknown;
 	if (calibrate === 'call') {
@@ -117,6 +123,7 @@ run('quality', async () => {
 		tier: engine.capabilities.tier,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
 		sketch,
+		played,
 		changed,
 		refused,
 		calibration,

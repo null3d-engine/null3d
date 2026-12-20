@@ -122,8 +122,8 @@ import type {
 } from '../workers/protocol';
 import { abortable } from './abortable';
 import { checkBrowser } from './browser-check';
-import { CalibrationProgress } from './calibration-progress';
-import { CalibrationStore, endsTell } from './calibration-store';
+import type { CalibrationProgress } from './calibration-progress';
+import type { CalibrationStore } from './calibration-store';
 import { type CanvasWatch, watchCanvas } from './canvas-watch';
 import {
 	type CapabilityReport,
@@ -2730,14 +2730,20 @@ async function startEngine(
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const optionCheck = presetCheckOption(options.presetCheck);
 	const checkTiming = switches.presetCheck ?? optionCheck ?? 'during-play';
+	/** True where the engine or the visitor chooses the preset, and not the page, a switch or a hold. */
+	const choiceAllowed =
+		optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
+	// The calibration's code downloads beside the core. A game whose copy does not arrive starts
+	// without a calibration.
+	const firstRun =
+		choiceAllowed && checkTiming === 'first-run'
+			? import('./first-run').catch((error) => console.warn(error))
+			: undefined;
 	/** The name of what the browser keeps for the game and its player. */
 	// A new build can change the sketch's address, and a calibration holds for every build.
 	const gameKey =
 		options.storageKey ??
 		(checkTiming === 'first-run' ? (pageUrl ?? sketchUrl).replace(/[?#].*/, '') : sketchUrl);
-	const hints = readDeviceHints();
-	/** True where a note that stays means that the game died, so an end counts against the result. */
-	const tellsEnds = endsTell(deviceKind(hints));
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
@@ -2759,7 +2765,7 @@ async function startEngine(
 	checkSettings('createEngine()', pageSettings);
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
-		hints,
+		hints: readDeviceHints(),
 		crashedStarts: history.crashed,
 	};
 	/**
@@ -2970,6 +2976,8 @@ async function startEngine(
 	let calibrationStore: CalibrationStore | undefined;
 	/** True while the engine runs the calibration's result, and not the player's pick. */
 	let runsCalibrated = false;
+	/** True where a note that stays means that the game died, so an end counts against the result. */
+	let tellsEnds = false;
 	/** The note that covers play at the calibration's result, once the first seconds are over. */
 	let playNote: PlayNote | undefined;
 	/** True once the crash note covers play no more, so the play note does. */
@@ -2991,21 +2999,8 @@ async function startEngine(
 		if (runsCalibrated && history.crashed === 0) calibrationStore?.startLived();
 		notePlay();
 	};
-	const calibration = new CalibrationProgress(
-		(progress) => onProgress('calibration', progress),
-		options.calibrationScreen === false ? undefined : options.canvas,
-		{
-			began: () => {
-				calibrationStore?.begin();
-				coversPlay = false;
-				notePlay();
-				marker?.begin(NO_HISTORY, tier);
-			},
-			froze: () => calibrationStore?.keepHeld(),
-			shows: (visible) => calibrationStore?.shows(visible),
-			ended: () => calibrationStore?.drop(),
-		},
-	);
+	/** The calibration's progress, on a page that calibrates a game's first run. */
+	let calibration: CalibrationProgress | undefined;
 	/** The stored list of the first frame's pipelines, on a start that keeps one. */
 	let pipelineStore: PipelineStore | undefined;
 	/**
@@ -3135,7 +3130,7 @@ async function startEngine(
 			sceneBuilt.reached();
 		},
 		calibrating: (done, total, preset, waits) => {
-			if (Atomics.load(slots, Slot.Running) !== 0) calibration.report(done, total, preset, waits);
+			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
 			marks.mark('settled', performance.now());
@@ -3185,7 +3180,7 @@ async function startEngine(
 			}
 			if (update.checked) {
 				// The crash note covers the first seconds of play at the preset that the calibration chose.
-				if (calibration.end(update.preset)) marker?.endAfter(Promise.resolve(), undefined, lived);
+				if (calibration?.end(update.preset)) marker?.endAfter(Promise.resolve(), undefined, lived);
 				endCheck();
 			}
 		},
@@ -3558,7 +3553,7 @@ async function startEngine(
 			globalThis.removeEventListener?.('pageshow', pageCached);
 			globalThis.removeEventListener?.(WGSL_UPDATE_EVENT, updateShaders);
 			statsSwitch.show(false);
-			calibration.end(mode.preset);
+			calibration?.end();
 			for (const slot of [
 				Slot.Running,
 				Slot.FramesTaken,
@@ -3723,8 +3718,6 @@ async function startEngine(
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
 		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
 		// crashed start, and the check never measures it: the visitor's choice stands.
-		const choiceAllowed =
-			optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
 		const visitorChoice =
 			choiceAllowed && !switches.freshCheck ? readPresetChoice(gameKey) : undefined;
 		const chosenByVisitor = visitorPreset(visitorChoice, tier, history.crashed);
@@ -3735,7 +3728,6 @@ async function startEngine(
 		// of an earlier check that never ended give the preset that they lowered to, and this start's
 		// check goes on from them.
 		const choosesItself = choiceAllowed && chosenByVisitor === undefined;
-		const firstRun = checkTiming === 'first-run';
 		const checkable = choiceAllowed && !firstRun && chosen !== 'low';
 		const checks = checkable && choosesItself;
 		/** The result of an earlier check, which the engine runs without a pick, or goes back to. */
@@ -3753,12 +3745,31 @@ async function startEngine(
 		// what is stored, a preset lower as any other choice, and leaves the calibration to a start
 		// after a clean one. A start at the player's pick leaves the result alone: its crash is not
 		// the result's.
-		if (choiceAllowed && firstRun)
-			calibrationStore = new CalibrationStore(gameKey, {
+		const firstRunParts = firstRun && (await abortable(firstRun, signal));
+		if (firstRunParts) {
+			tellsEnds = firstRunParts.endsTell(deviceKind(presetRequest.hints));
+			const store = new firstRunParts.CalibrationStore(gameKey, {
 				highest: withinTier('ultra', tier),
 				tellsEnds,
 			});
-		if (history.crashed === 0) calibrationStore?.forgetLeft();
+			calibrationStore = store;
+			calibration = new firstRunParts.CalibrationProgress(
+				(progress) => onProgress('calibration', progress),
+				options.calibrationScreen === false ? undefined : options.canvas,
+				{
+					began: () => {
+						store.begin();
+						coversPlay = false;
+						notePlay();
+						marker?.begin(NO_HISTORY, tier);
+					},
+					froze: () => store.keepHeld(),
+					shows: (visible) => store.shows(visible),
+					ended: () => store.drop(),
+				},
+			);
+			if (history.crashed === 0) store.forgetLeft();
+		}
 		// The end of a game that died during play. Its code downloads only where a note stands.
 		const playEnd =
 			tellsEnds && calibrationStore?.playNoteStands

@@ -13,8 +13,8 @@
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
 import type { DeviceKind } from '../quality/chooser';
-import { isPreset, lowered, presetIndex, type QualityPreset } from '../quality/presets';
-import { isRound } from './check-store';
+import { presetIndex, type QualityPreset } from '../quality/presets';
+import { isCheck, loweredCheck } from './check-store';
 import { type CrashedStart, pageStorage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.calibration:';
@@ -88,18 +88,8 @@ const isCount = (value: unknown): value is number =>
 	Number.isInteger(value) && (value as number) >= 0;
 
 /** True for a check with rounds that names the preset to run. */
-function isResult(value: unknown): value is CheckWithPreset {
-	const check = value as Partial<PresetCheck> | null;
-	return (
-		!!check &&
-		isPreset(check.from) &&
-		isPreset(check.endedAt) &&
-		typeof check.targetFps === 'number' &&
-		Array.isArray(check.rounds) &&
-		check.rounds.length > 0 &&
-		check.rounds.every(isRound)
-	);
-}
+const isResult = (value: unknown): value is CheckWithPreset =>
+	isCheck(value) && value.endedAt !== undefined;
 
 const isEnd = (value: unknown): value is CountedEnd => {
 	const end = value as Partial<CountedEnd> | null | undefined;
@@ -252,7 +242,7 @@ export class CalibrationStore {
 			this.write({
 				...stored,
 				...pages,
-				check: { ...check, endedAt: lowered(runs, 1) },
+				check: loweredCheck({ ...check, endedAt: runs }),
 				loweredFor: end.page,
 			});
 	}

@@ -30,6 +30,13 @@ test('passes each report to the page, and ends with a full one', () => {
 	expect(events).toEqual(['began', 'ended']);
 });
 
+test('ends with the preset tested last, where the caller names none', () => {
+	const { progress, heard } = calibration();
+	progress.report(3000, 10_000, 'medium');
+	expect(progress.end()).toBe(true);
+	expect(heard.at(-1)).toEqual({ done: 10_000, total: 10_000, unit: 'ms', preset: 'medium' });
+});
+
 test('a start that does not calibrate yet reports nothing, and a later calibration still does', () => {
 	const { progress, heard, events } = calibration();
 	expect(progress.end('high')).toBe(false);
