@@ -88,6 +88,22 @@ describe('native log service', () => {
 		expect(logs).toEqual([['error', 'Error: boom\nfoo@src/a.ts:2:1']]);
 	});
 
+	it('logs a typed array by its kind and length, not by its elements', () => {
+		const logs: string[] = [];
+		const hooks = {
+			log: (_level: HostLogLevel, message: string) => logs.push(message),
+			readAsset() {
+				throw new Error('missing');
+			},
+		} as unknown as NativeHostHooks;
+		(globalThis as { __null3dHost?: unknown }).__null3dHost = hooks;
+		const bytes = new Uint8Array(4096);
+		log('info', bytes, { name: 'rock', bytes }, new DataView(bytes.buffer), [1, 2]);
+		expect(logs).toEqual([
+			'Uint8Array(4096) {"name":"rock","bytes":"Uint8Array(4096)"} DataView(4096) [1,2]',
+		]);
+	});
+
 	it('shares one remapper between service logs and direct hook logs', () => {
 		let reads = 0;
 		const logs: [HostLogLevel, string][] = [];
