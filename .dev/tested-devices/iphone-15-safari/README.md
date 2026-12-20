@@ -10,7 +10,8 @@
 
 ## Known issues
 
-On WebGPU and in compatibility mode, edges and fine patterns differ from the reference: along them, every second pixel is mixed with its neighbour ([run](20261220-081928-smoke.md)).
-WebGL2 draws the same pages cleanly, and the cause is not known yet.
+On WebGPU and in compatibility mode, edges and fine patterns differ from the reference, so 14 image tests fail ([run](20261220-081928-smoke.md)).
+The engine smooths edges with FXAA on this phone, because Safari keeps multisampled targets in memory ([D-450](../../decisions/D-450-mobile-fxaa-without-transient-attachments.md)), and the reference pictures use MSAA.
+On the KTX2 page, FXAA applied to the reference accounts for nearly the whole difference. The other pages need a reference drawn with FXAA before their result can be judged.
 
 Safari refuses the engine's shared memory of 1,024 MiB (E1109) on `frame-destroyed-restarts-pipelined`, as on the other cloud iPhones ([Device sessions](../../devices.md)).

@@ -16,10 +16,10 @@ The Where fact names the place of each run: the owner's phone, tablet or Mac, Te
 
 The owner wants a public list of every device on which null3D works. The docs generator writes the page, and `bun tools/tested-devices.ts --readme` writes the README's part. `bun run docs:check` fails when the README differs from the record. The code is in `tools/lib/device-page.ts`.
 
-A device and browser is on the list when its newest check passed. A check is all the runs of one build that say so with a `Check:` line. The line gives the commit, the engine's version, how much of the plan ran, and the counts. The `On:` line gives the system, the browser and the GPU paths that the run found, because the folder's README describes the device today:
+A device and browser is on the list when its newest whole check passed, and no later run takes that back. A whole check is a `complete` run, or a run that `stopped early` with the run of `the rest` on the same build. Each run says what it checked in a `Check:` line. The line gives the commit, the engine's version, how much of the plan ran, and the counts. The `On:` line gives the system, the browser and the GPU paths that the run found, because the folder's README describes the device today:
 
 ```
-Check: 775c15e68, null3D 0.3.2, complete, 60 passed, 0 skipped, 2 failed
+Check: 775c15e68, null3D after 0.3.2, complete, 60 passed, 0 skipped, 2 failed
 On: Android 16; Chrome 152.0.7977.54; WebGPU, compatibility mode, WebGL2
 Failed: `stats-webgpu`, `frame-destroyed-restarts-pipelined`
 ```
@@ -27,17 +27,20 @@ Failed: `stats-webgpu`, `frame-destroyed-restarts-pipelined`
 | The run's extent | When to write it |
 | --- | --- |
 | `complete` | Every page of the `devices` plan ran, or of the `smoke` or `checks` plan, which hold its pages |
-| `stopped early` | The run ended before its last page. The check needs a run of the rest |
+| `short` | The run held a chosen set of at least 25 pages from every kind of test, with fewer image tests. It does not put a device on the list |
+| `stopped early` | The run ended before its last page. The check needs a run of the rest. Write "counts not recorded" when nobody kept the counts |
 | `the rest` | The run holds the pages that an earlier run of the same build did not reach |
 | `again` | The run repeats pages that failed in an earlier run of the same build |
-| `part` | The run holds chosen pages for one change. The list ignores it |
+| `part` | The run holds chosen pages for one change. It does not put a device on the list |
 
+- The version is the release that the build equals. When the engine's source has changed since the release, write "after" and that release, such as "after 0.3.2".
+- A later run of any extent takes a device off the list when a page fails in it, or when it stopped early. A new whole check that passes puts the device back.
 - `Failed:` names each failed page. Leave the line out when no page failed. The docs check compares the counts with the names and with the result's text. A failed page counts as passed when a later run of the same build names it under `Passed again:`.
 - A failure keeps a device off the list, except for the pages in `KNOWN_FAILURES`, whose faults do not touch a game. The page then shows a note. Add a page there only when the fault lies in how the test works, and say why in its note.
 - The device runner prints these lines for the `devices`, `smoke` and `checks` plans. Change `part` to `the rest` when a run goes on with an earlier one.
-- A run file of the `smoke` or `devices` plan needs a `Check:` line, so a run that failed cannot hide behind an older one that passed. Older files without the line do not count.
+- A run file of the `checks`, `smoke` or `devices` plan needs a `Check:` line when an older run of the device has one. A device without a line needs one too, from the day that `CHECK_NEEDED_FROM` in `tools/lib/tested-devices.ts` gives. So a run that failed cannot hide behind an older one that passed. Older files without the line do not count.
 
-`tools/lib/device-models.ts` gives each model's kind, and the month of its first sale in any country with its source. CI's machines, containers and cloud computers without a GPU are test machines, and the list leaves them out. Models that are more than 5 years old stand in a part of their own, and the README does not name them.
+`tools/lib/device-models.ts` gives each model's kind, and the month of its first sale in any country with its source. CI's machines, containers and cloud computers without a GPU are test machines, and the list leaves them out. Models that are more than 5 years old stand in a part of their own, and the README does not name them. The README names each device with the browsers in which it passed.
 
 The Memory fact in a folder's README is the size of the device that ran. When nobody knows it, give the sizes that the model is sold with. A model that fails with one size and passes with another needs a folder for each size.
 

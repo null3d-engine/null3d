@@ -10,6 +10,9 @@
 
 ## Known issues
 
+On WebGPU at High, the clouds of the sky background have hard edges, as on the Pixel 7 ([run](20261220-085007-smoke.md)).
+The cause is not known yet. The same page passes in compatibility mode.
+
 The phone grows hot in long benchmark runs.
 In the S1 background runs, runs 2 to 5 drew 33 to 42 fps ([run](20261004-earlier-runs.md)).
 They took 14.1 to 17.4 ms of GPU time on every page.

@@ -182,7 +182,7 @@
 // devices, from what the runner page found about its browser, device and GPU: the run's file and
 // the folder where it goes. A runner whose name
 // names one browser warns when its page ran in another.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
 	copyFileSync,
 	existsSync,
@@ -587,7 +587,10 @@ export function checkExtent(
 	return options.only || options.shard ? 'part' : 'complete';
 }
 
-/** The commit and the engine version of this checkout, whose pages a run serves. */
+/**
+ * The commit of this checkout, whose pages a run serves, and its engine's version. A build whose
+ * engine differs from the release of that version comes after it.
+ */
 function checkedBuild(): Pick<DeviceCheck, 'commit' | 'version'> {
 	const commit = execFileSync('git', ['rev-parse', '--short=9', 'HEAD'], {
 		cwd: REPO_ROOT,
@@ -595,7 +598,14 @@ function checkedBuild(): Pick<DeviceCheck, 'commit' | 'version'> {
 	}).trim();
 	const manifest = join(REPO_ROOT, 'packages/engine/package.json');
 	const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version: string };
-	return { commit, version };
+	const released = spawnSync(
+		'git',
+		['diff', '--quiet', version, 'HEAD', '--', 'crates', 'packages'],
+		{
+			cwd: REPO_ROOT,
+		},
+	);
+	return { commit, version: released.status === 0 ? version : `after ${version}` };
 }
 
 /**

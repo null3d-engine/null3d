@@ -11,4 +11,4 @@
 ## Known issues
 
 On WebGPU at High, square blocks of see-through lines and sprites are missing from the picture, and the clouds of the sky background have hard edges ([run](20261220-075217-smoke.md)).
-The cause is not known yet. The same pages pass on WebGL2.
+The three faults came back in a new session ([run](20261220-084600-smoke.md)). The cause is not known yet. The same pages pass on WebGL2.

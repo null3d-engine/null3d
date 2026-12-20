@@ -63,10 +63,10 @@ export const KNOWN_FAILURES: Readonly<Record<string, string>> = {
 		'One test page starts the engine many times in frames that it then removes from the page. Safari, and every other browser on iPhones and iPads, can keep the memory of the removed frames, and a later start then fails with [E1109](../errors/E1109.md). A game that starts the engine once in its page does not meet this.',
 };
 
-/** The newest check of a device and browser, when it passed. */
+/** The newest whole check of a device and browser, when it passed. */
 export interface DevicePass {
 	row: DeviceRow;
-	/** The day of the check's last run, as `YYYY-MM-DD`. */
+	/** The day when the check got to its end, as `YYYY-MM-DD`. */
 	date: string;
 	version: string;
 	commit: string;
@@ -83,36 +83,60 @@ const runDate = (run: Run) => {
 	return digits ? digits.slice(1).join('-') : '';
 };
 
+/** The browsers that a check ran in, such as "Safari 26.5 and 26.6". */
+const browsersText = (checks: readonly Check[]) => {
+	const browsers = [...new Set(checks.flatMap(({ on }) => on?.browser ?? []))];
+	const name = browserName(browsers[0] ?? '');
+	return browsers
+		.map((browser, i) =>
+			i && browserName(browser) === name ? browser.slice(name.length + 1) : browser,
+		)
+		.join(' and ');
+};
+
 /**
- * The newest check of a device and browser, when it passed. A check is every run of one build: a
- * run that stopped early goes on in a later one, and a page that failed may pass again in a later
- * one. It passes when it got to its end and the only pages still failing are known failures. Runs
- * of a part of the pages check one change, not the device, so they do not count.
+ * The newest whole check of a device and browser, when it passed and no later run takes it back. A
+ * whole check is a complete run, or a run that stopped early and the run of the rest on the same
+ * build. Only a run of the same build clears a failed page. A later run takes the pass back when it
+ * stopped early, or when a page fails in it that is no known failure, whatever part it ran.
  */
 export function newestPass(row: DeviceRow): DevicePass | undefined {
-	const checks = row.runs.flatMap((run) =>
-		run.check && run.check.extent !== 'part' ? [{ run, check: run.check }] : [],
-	);
-	const newest = checks.at(-1);
-	if (!newest) return undefined;
-	const { commit, version } = newest.check;
-	const round = checks.filter(({ check }) => check.commit === commit);
-	const last = round.findLast(
-		({ check: { extent } }) => extent === 'complete' || extent === 'the rest',
-	);
-	if (!last?.check.on) return undefined;
-	const failing = new Set<string>();
-	let pages = 0;
-	for (const { check } of round) {
-		for (const page of check.passedAgain) failing.delete(page);
-		for (const page of check.failed) failing.add(page);
-		if (check.extent !== 'again') pages += check.passed + check.failed.length;
+	const checks = row.runs.flatMap((run) => (run.check ? [{ ...run.check, run }] : []));
+	const end = checks.findLastIndex(({ extent }) => extent === 'complete' || extent === 'the rest');
+	const last = checks[end];
+	if (!last) return undefined;
+	const { commit, version, on } = last;
+	const start =
+		last.extent === 'complete'
+			? end
+			: checks.findLastIndex((check, i) => {
+					const { extent, notCounted } = check;
+					return i < end && extent === 'stopped early' && check.commit === commit && !notCounted;
+				});
+	const first = checks[start];
+	if (!first || !on) return undefined;
+	const later = checks.slice(end + 1);
+	if (later.some(({ extent }) => extent === 'stopped early')) return undefined;
+	const failing = new Map<string, string>();
+	for (const check of checks.slice(start)) {
+		for (const page of check.passedAgain)
+			if (failing.get(page) === check.commit) failing.delete(page);
+		for (const page of check.failed) failing.set(page, check.commit);
 	}
-	const known = [...failing];
+	const known = [...failing.keys()];
 	if (known.some((page) => !(page in KNOWN_FAILURES))) return undefined;
-	const { on } = last.check;
-	const date = runDate(newest.run);
-	return { row, date, version, commit, passed: pages - known.length, pages, known, on };
+	const whole = first === last ? [last] : [first, last];
+	const pages = whole.reduce((sum, { passed, failed }) => sum + passed + failed.length, 0);
+	return {
+		row,
+		date: runDate(last.run),
+		version,
+		commit,
+		passed: pages - known.length,
+		pages,
+		known,
+		on: { ...on, browser: browsersText(whole) },
+	};
 }
 
 /** Whether a row's runs are runs of the native app, not of a browser. */
@@ -167,7 +191,7 @@ function passCells({ row, date, version, commit, passed, pages, known, on }: Dev
 		on.paths,
 		`${passed} of ${pages}${known.length ? ' ([note](#a-known-failure))' : ''}`,
 		dayText(date),
-		`${version === '0.0.0' ? 'Before 0.1' : version} (\`${commit}\`)`,
+		`${version === '0.0.0' ? 'Before 0.1' : version.replace(/^a/, 'A')} (\`${commit}\`)`,
 		placeText(row),
 	];
 }
@@ -223,16 +247,16 @@ ${SUPPORT_TEXT} The age counts from the model's first sale in any country, and t
 We choose the next device to test by its share of the market: its brand, its GPU family and its system version. A device that is not in these lists is not tested. That does not mean that it fails.`,
 		`## What the list says
 
-A row is here when the newest check of that device and browser passed. The device had to pass these test pages on each [GPU path](backends.md) that the browser offers there:
+A row is here when the newest full check of that device and browser passed. The device had to pass these test pages on each [GPU path](backends.md) that the browser offers there:
 
 - Start the engine, stop it and start it again, with threads and without.
 - Read what the browser and the GPU can do.
 - Upload textures, with compressed formats and smaller versions of each image.
-- Compile the engine's shaders, and compare the results of the shader library with known values.
+- Compare the results of the engine's shader library with known values.
 - Change the quality preset while the scene draws.
 - Draw test scenes, and compare each picture with its reference. The scenes cover textures, models, animation, shadows, lights, transparency, post effects and custom shaders.
 
-Each row gives the number of test pages and the version of null3D that ran. A device leaves the list when its newest check fails. Most of the devices stand in the data centre of a service that rents out real phones, tablets and computers.
+Each row gives the number of test pages and the version of null3D that ran. "After 0.3.2" means a build of the engine between that release and the next one. A device leaves the list when a later run fails or stops before its end, also when that run holds only a part of the pages. It comes back when a new full check passes. A shorter check alone does not put a device on the list. Most of the devices stand in the data centre of a service that rents out real phones, tablets and computers.
 
 The list says nothing about speed, because the test scenes are small. [Phones](../guides/phones.md) shows how to build a scene that runs well on a phone.
 
@@ -256,26 +280,30 @@ const README_START =
 	'<!-- tested devices: bun tools/tested-devices.ts --readme writes this part -->';
 const README_END = '<!-- end of tested devices -->';
 
-/** The README's part about tested devices: the aim, and the names of the supported devices. */
+/**
+ * The README's part about tested devices: the aim, and the names of the supported devices, each
+ * with the browsers in which it passed.
+ */
 export function readmePart(rows: readonly DeviceRow[]): string {
 	// A machine whose model and date nobody knows proves nothing about a model, so it stays out.
 	const supported = splitPasses(rows).supported.filter(({ row }) => modelOf(row)?.firstSold);
-	const names = (values: readonly string[]) =>
-		[...new Set(values)].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).join(', ');
+	const sorted = (values: Iterable<string>) =>
+		[...new Set(values)].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 	const lists = KINDS.flatMap(([kind, heading]) => {
 		const own = supported.filter(({ row }) => modelOf(row)?.kind === kind);
-		return own.length
-			? [`- **${heading}:** ${names(own.map(({ row }) => modelName(row.facts)))}.`]
-			: [];
+		const devices = sorted(own.map(({ row }) => modelName(row.facts))).map((name) => {
+			const passes = own.filter(({ row }) => modelName(row.facts) === name);
+			return `${name} (${sorted(passes.map(({ on }) => browserName(on.browser))).join(', ')})`;
+		});
+		return devices.length ? [`- **${heading}:** ${devices.join(', ')}.`] : [];
 	});
 	return `${README_START}
 
 ${aimText()} ${SUPPORT_TEXT} ${OUTSIDE_DATE_NOTE}
 
-The engine's device tests pass on these real devices:
+The engine's device tests pass on these real devices, in the browser beside each name:
 
 ${lists.join('\n')}
-- **Browsers:** ${names(supported.map(({ on }) => browserName(on.browser)))}.
 
 [Tested devices](${DEVICE_PAGE_URL}) gives the memory, the system, the browser version, the GPU path and the date for each one.
 

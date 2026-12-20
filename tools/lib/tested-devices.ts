@@ -27,14 +27,16 @@ const FOLDER_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RUN_NAME = /^\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 
 /**
- * How much of its plan a run covers: the whole plan, its start only, the rest after such a start,
- * pages that failed before, or a part that checks one change and not the device.
+ * How much of its plan a run covers: the whole plan, a short selection that still checks the whole
+ * device, the plan's start only, the rest after such a start, pages that failed before, or a part
+ * that checks one change and not the device.
  */
-const EXTENTS = ['complete', 'stopped early', 'the rest', 'again', 'part'] as const;
+const EXTENTS = ['complete', 'short', 'stopped early', 'the rest', 'again', 'part'] as const;
 
 /** What a run checked: the build, the pages with their results, and what it ran on. */
 export interface Check {
 	commit: string;
+	/** The release that the build equals, or "after" and the release that it follows. */
 	version: string;
 	extent: (typeof EXTENTS)[number];
 	/** The number of pages that passed, and of pages that the device's GPU paths left out. */
@@ -43,6 +45,8 @@ export interface Check {
 	failed: string[];
 	/** The pages that failed in an earlier run of the same build and passed in this one. */
 	passedAgain: string[];
+	/** True for a run that stopped and left no counts, whose numbers here are then 0. */
+	notCounted?: boolean;
 	/** The system, the browser with its version, and the GPU paths that the run found. */
 	on?: { system: string; browser: string; paths: string };
 }
@@ -250,7 +254,9 @@ export function checkText(check: Check): string {
 	const { commit, version, extent, passed, skipped, failed, passedAgain, on } = check;
 	const list = (label: string, pages: readonly string[]) =>
 		pages.length ? [`${label}: ${pages.map((page) => `\`${page}\``).join(', ')}`] : [];
-	const counts = `${passed} passed, ${skipped} skipped, ${failed.length} failed`;
+	const counts = check.notCounted
+		? NOT_COUNTED
+		: `${passed} passed, ${skipped} skipped, ${failed.length} failed`;
 	return [
 		`Check: ${commit}, null3D ${version}, ${extent}, ${counts}`,
 		...(on ? [`On: ${on.system}; ${on.browser}; ${on.paths}`] : []),
@@ -259,27 +265,41 @@ export function checkText(check: Check): string {
 	].join('\n');
 }
 
+/** Stands for the counts of a run that stopped and left none. */
+const NOT_COUNTED = 'counts not recorded';
+
 /** The plans that check a whole device, by the end of the run file's name. */
-const CHECKS_DEVICE = /-(?:smoke|devices)\.md$/;
-/** The first day whose runs of those plans must say what they checked, as the file names give it. */
+const CHECKS_DEVICE = /-(?:smoke|devices|checks)\.md$/;
+/** The first day whose runs must say what they checked, as the file names give it. */
 const CHECK_NEEDED_FROM = '20261201';
 
-/** The fewest pages that a whole check holds. A run of fewer pages checks a part. */
+/** The fewest pages that a complete or a short check holds. A run of fewer pages checks a part. */
 const FEWEST_PAGES = 25;
 
 /**
  * What a run says about the whole device. It needs a "Check:" line when its plan checks a device,
- * so a run that failed cannot hide behind an older one that passed. The counts must be those of
- * the result's text and of the named pages.
+ * so a run that failed cannot hide behind an older one that passed. `checkedBefore` tells that an
+ * older run of the device has the line. The counts must be those of the result's text and of the
+ * named pages.
  */
 function readCheck(
 	path: string,
 	text: string,
 	result: string,
+	checkedBefore: boolean,
 ): { check?: Check; problem?: string } {
 	const line = text.match(/^Check: (.*)$/m)?.[1];
+	const stopped = line?.match(
+		/^([0-9a-f]{7,40}), null3D ((?:after )?\d+\.\d+\.\d+), stopped early, counts not recorded$/,
+	);
+	if (stopped) {
+		const [, commit = '', version = ''] = stopped;
+		const counts = { passed: 0, skipped: 0, failed: [], passedAgain: [], notCounted: true };
+		return { check: { commit, version, extent: 'stopped early', ...counts } };
+	}
 	if (line === undefined) {
-		const needed = CHECKS_DEVICE.test(path) && posix.basename(path) >= CHECK_NEEDED_FROM;
+		const needed =
+			CHECKS_DEVICE.test(path) && (checkedBefore || posix.basename(path) >= CHECK_NEEDED_FROM);
 		return needed
 			? {
 					problem:
@@ -289,12 +309,12 @@ function readCheck(
 	}
 	const [, commit = '', version = '', said, ...counts] =
 		line.match(
-			/^([0-9a-f]{7,40}), null3D (\d+\.\d+\.\d+), ([a-z ]+), (\d+) passed, (\d+) skipped, (\d+) failed$/,
+			/^([0-9a-f]{7,40}), null3D ((?:after )?\d+\.\d+\.\d+), ([a-z ]+), (\d+) passed, (\d+) skipped, (\d+) failed$/,
 		) ?? [];
 	const extent = EXTENTS.find((name) => name === said);
 	if (!extent)
 		return {
-			problem: `write its Check line as "Check: <commit>, null3D <version>, <${EXTENTS.join(' | ')}>, N passed, N skipped, N failed"`,
+			problem: `write its Check line as "Check: <commit>, null3D <version, or "after" and the release before it>, <${EXTENTS.join(' | ')}>, N passed, N skipped, N failed"`,
 		};
 	const [passed = 0, skipped = 0, failedCount = 0] = counts.map(Number);
 	const failed = pageNames(text, 'Failed');
@@ -308,11 +328,12 @@ function readCheck(
 		[passed, skipped, failedCount].some((count, i) => count !== Number(inText[i + 1] ?? 0))
 	)
 		return { problem: `its Check line differs from its result, "${inText[0]}"` };
-	if (extent === 'complete' && passed + failedCount < FEWEST_PAGES)
-		return { problem: `a check of ${passed + failedCount} pages is a part, not complete` };
+	const whole = extent === 'complete' || extent === 'short';
+	if (whole && passed + failedCount < FEWEST_PAGES)
+		return { problem: `a check of ${passed + failedCount} pages is a part, not ${extent}` };
 	const [, system, browser, paths] = text.match(/^On: ([^;\n]+); ([^;\n]+); ([^;\n]+)$/m) ?? [];
 	const on = system && browser && paths ? { system, browser, paths } : undefined;
-	if (!on && (extent === 'complete' || extent === 'the rest'))
+	if (!on && (whole || extent === 'the rest'))
 		return { problem: 'add the line "On: <system>; <browser and version>; <GPU paths>"' };
 	return {
 		check: {
@@ -383,7 +404,12 @@ export function readRecord(files: ReadonlyMap<string, string>): {
 			if (!plans)
 				problems.push(`${path}: add a "Plans:" paragraph: the plans that ran, with their dates`);
 			if (!result) problems.push(`${path}: add a "Result:" paragraph under the plans`);
-			const { check, problem } = readCheck(path, text, result);
+			const { check, problem } = readCheck(
+				path,
+				text,
+				result,
+				row.runs.some((run) => run.check),
+			);
 			if (problem) problems.push(`${path}: ${problem}`);
 			row.runs.push({ path, plans, result, ...(check ? { check } : {}) });
 		}

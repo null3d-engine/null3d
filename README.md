@@ -226,12 +226,10 @@ On a high-end Android phone in Chrome without WebGPU, the engine picks WebGL2 an
 
 null3D aims to support 90% of the phones, tablets and computers first sold in the last five years (as of December 2026). We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work. <!-- outside date -->
 
-The engine's device tests pass on these real devices:
+The engine's device tests pass on these real devices, in the browser beside each name:
 
-- **Phones:** Galaxy S24, Galaxy S24+, Galaxy S25, iPhone 14, iPhone 16, iPhone 17, Pixel 9.
-- **Tablets:** Galaxy Tab S11.
-- **Computers:** MacBook Pro (M3 Max).
-- **Browsers:** Chrome, Firefox, Safari.
+- **Phones:** iPhone 14 (Safari), iPhone 17 (Safari).
+- **Tablets:** Galaxy Tab S11 (Chrome).
 
 [Tested devices](https://null3d.dev/docs/concepts/tested-devices/) gives the memory, the system, the browser version, the GPU path and the date for each one.
 

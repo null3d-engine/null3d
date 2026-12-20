@@ -103,26 +103,79 @@ describe('the newest check of a device', () => {
 	it('needs the rest of a run that stopped early', () => {
 		const stopped = check({ extent: 'stopped early' });
 		expect(passOf({ '20261201-smoke': stopped })).toBeUndefined();
-		const rest = check({ extent: 'the rest' });
-		expect(passOf({ '20261201-smoke': stopped, '20261202-smoke': rest })).toMatchObject({
-			pages: 80,
+		const rest = check({
+			extent: 'the rest',
+			on: { system: 'Android 16', browser: 'Chrome 153.0', paths: 'WebGPU, WebGL2' },
 		});
+		const pass = passOf({ '20261201-smoke': stopped, '20261202-smoke': rest });
+		expect(pass).toMatchObject({ pages: 80, on: { browser: 'Chrome 152.0 and 153.0' } });
+		expect(passOf({ '20261202-smoke': rest })).toBeUndefined();
+		const lost = check({ extent: 'stopped early', passed: 0, notCounted: true });
+		expect(passOf({ '20261201-smoke': lost, '20261202-smoke': rest })).toBeUndefined();
+	});
+
+	it('counts the pages of one whole check, however many the build had', () => {
+		const stopped = check({ extent: 'stopped early' });
+		const whole = check({ passed: 60 });
+		expect(
+			passOf({ '20261201-smoke': stopped, '20261202-smoke': whole, '20261203-smoke': whole }),
+		).toMatchObject({ passed: 60, pages: 60, date: '2026-12-03' });
+	});
+
+	it('needs more than a short check', () => {
+		const short = check({ extent: 'short' });
+		expect(passOf({ '20261201-smoke': short })).toBeUndefined();
+		expect(
+			passOf({ '20261201-smoke': check(), '20261202-smoke': { ...short, commit: 'def5678' } }),
+		).toMatchObject({ date: '2026-12-01', commit: 'abc1234' });
 	});
 
 	it('keeps a known failure in the list and names it', () => {
 		expect(passOf({ '20261201-smoke': check({ failed: [RESTARTS] }) })?.known).toEqual([RESTARTS]);
 	});
 
-	it('ignores runs of a part of the pages, and runs without a check', () => {
-		const part = check({ commit: 'def5678', extent: 'part', failed: ['uploads'] });
+	it('ends with a later run that failed or stopped early, whatever it ran', () => {
+		const later = (more: Partial<Check>) =>
+			passOf({
+				'20261201-smoke': check(),
+				'20261202-smoke': check({ commit: 'def5678', ...more }),
+			});
+		for (const extent of ['part', 'short', 'again', 'complete'] as const)
+			expect(later({ extent, failed: ['uploads'] })).toBeUndefined();
+		expect(later({ extent: 'stopped early' })).toBeUndefined();
+		expect(later({ extent: 'stopped early', passed: 0, notCounted: true })).toBeUndefined();
+		expect(later({ extent: 'part', failed: [RESTARTS] })?.known).toEqual([RESTARTS]);
+	});
+
+	it('outlives a later part that passed, and runs without a check', () => {
+		const part = check({ commit: 'def5678', extent: 'part' });
 		expect(
 			passOf({ '20261201-smoke': check(), '20261202-smoke': part, '20261203-bench': undefined }),
-		).toMatchObject({ date: '2026-12-01' });
+		).toMatchObject({ date: '2026-12-01', pages: 40 });
 		expect(passOf({ '20261203-bench': undefined })).toBeUndefined();
 	});
 });
 
 describe('the record of checks', () => {
+	it('needs a check from every plan that checks a device, once the device has one', () => {
+		const missing = 'the commit, the version, how much of the plan ran, and the counts';
+		for (const plan of ['checks', 'smoke', 'devices'])
+			expect(
+				oneFolder({ '20261001-smoke': check(), [`20261002-${plan}`]: undefined }).problems,
+			).toEqual([`${DIR}/pixel-9-chrome/20261002-${plan}.md: add a "Check:" line: ${missing}`]);
+		expect(oneFolder({ '20261001-checks': undefined }).problems).toEqual([]);
+	});
+
+	it('reads a build after a release, and a stopped run without counts', () => {
+		const said = { extent: 'stopped early', passed: 0, notCounted: true } as const;
+		const { rows, problems } = oneFolder({
+			'20261201-smoke': check({ version: 'after 0.3.2' }),
+			'20261202-smoke': check(said),
+		});
+		expect(problems).toEqual([]);
+		expect(rows[0]?.runs.map((run) => run.check)).toMatchObject([{ version: 'after 0.3.2' }, said]);
+	});
+
 	it('reports a missing check, a malformed one, and counts that differ from the named pages', () => {
 		expect(oneFolder({ '20261201-devices': undefined }).problems).toEqual([
 			`${DIR}/pixel-9-chrome/20261201-devices.md: add a "Check:" line: the commit, the version, how much of the plan ran, and the counts`,
@@ -227,7 +280,7 @@ describe('the public list', () => {
 		expect(page).toContain(aimText());
 		expect(readme).toContain(SUPPORT_TEXT);
 		expect(page).toContain(SUPPORT_TEXT);
-		expect(readme).toContain('- **Phones:** Galaxy S24.\n- **Browsers:** Chrome.');
+		expect(readme).toContain('- **Phones:** Galaxy S24 (Chrome).');
 		expect(readme).toStartWith('before\n\n');
 		expect(readme).toEndWith('\n\nafter\n');
 		expect(readmePartProblems(readme.replace('S24', 'S26'), rows)).toHaveLength(1);
