@@ -24,16 +24,6 @@ interface StartNote {
 	tier: Tier;
 	/** The page load that wrote the note: its `performance.timeOrigin`. */
 	page: number;
-	/** The time when the page wrote the note, by the clock. */
-	at?: number;
-}
-
-/** A page load that died in front of the visitor. */
-export interface CrashedStart {
-	/** The page load, by its `performance.timeOrigin`: the same end has the same one for every start. */
-	page: number;
-	/** When it wrote its note, by the clock, if the note says so. */
-	at?: number;
 }
 
 /** What the note says about the starts before this one. */
@@ -42,8 +32,8 @@ export interface StartHistory {
 	crashed: number;
 	/** The GPU path of the last start that crashed, or null. */
 	lastTier: Tier | null;
-	/** The last start that crashed, which a later start can find again. */
-	end?: CrashedStart;
+	/** The page load of the last start that crashed, which is the same for every start that finds it. */
+	page?: number;
 }
 
 /** The history of a start without a note. */
@@ -58,8 +48,7 @@ function parseNote(text: string | null): StartNote | undefined {
 			Number.isInteger(note.crashed) &&
 			(note.crashed as number) >= 0 &&
 			TIERS.includes(note.tier as string) &&
-			typeof note.page === 'number' &&
-			(note.at === undefined || Number.isFinite(note.at))
+			typeof note.page === 'number'
 			? (note as StartNote)
 			: undefined;
 	} catch {
@@ -76,10 +65,11 @@ export function historyOf(text: string | null, page: number): StartHistory {
 	const note = parseNote(text);
 	if (!note) return NO_HISTORY;
 	if (note.page === page) return { crashed: note.crashed, lastTier: null };
-	const { at } = note;
-	const end = { page: note.page, ...(at !== undefined && { at }) };
-	return { crashed: note.crashed + 1, lastTier: note.tier, end };
+	return { crashed: note.crashed + 1, lastTier: note.tier, page: note.page };
 }
+
+/** The name of this page load, which each note holds. */
+export const thisPage = (): number => globalThis.performance?.timeOrigin ?? 0;
 
 /** True while the visitor sees another page or app. */
 export const pageHidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
@@ -110,7 +100,7 @@ export class StartMarker {
 	 */
 	constructor(
 		sketchUrl: string,
-		private readonly page: number = globalThis.performance?.timeOrigin ?? 0,
+		private readonly page: number = thisPage(),
 		private readonly storage: Storage | undefined = pageStorage(),
 	) {
 		this.key = KEY_PREFIX + sketchUrl;
@@ -171,7 +161,7 @@ export class StartMarker {
 
 	private write(): void {
 		try {
-			this.storage?.setItem(this.key, JSON.stringify({ ...this.note, at: Date.now() }));
+			this.storage?.setItem(this.key, JSON.stringify(this.note));
 		} catch {
 			// A start without its note still runs; only a crash during it goes unnoticed.
 		}

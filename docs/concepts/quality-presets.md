@@ -264,21 +264,22 @@ A preset that the player picks in the game's settings, through `quality.setPrese
 
 The pick and the result hold through every release of the game. Without `storageKey`, the page's address is the name. Give the option when a page runs several games, when a site shows the game at several addresses, or when a host puts each release in its own folder. The game would otherwise calibrate at each address.
 
-A stored preset gives way to the one below it for good when the game ends twice at it in front of the player, within seven days. The engine counts a start that crashed the tab, and a tab that died later during play, as a phone that runs out of memory ends it. One end never counts twice. A later start sets the count back when it plays at the preset for twice as long as the one that died, and for ten minutes at least.
+Nothing but the player's own pick changes the stored preset for good. A phone that runs out of memory can end a game that plays at it. The game then starts one preset lower once, and tries the stored preset again after that. A page that vanished during the calibration or in its first seconds also costs one lighter start. The second such page in a row costs two, and each further one four.
 
-A tab that the player closes during play never counts. A computer's browser, Firefox for Android and the web view of an app give no sure sign of such a close. There the engine counts only starts that crash within their first seconds, and one good start at the preset sets that count back.
+Some normal closes look like such a death to the next start, and cost the same lighter starts. One is a browser window inside another app that closes while the game loads. In Safari, a visit to another site and back can lower the preset for the next start.
 
-The engine cannot tell why a tab died. A phone that was switched off hard, or a browser that crashed as a whole, counts too. The stored pick of a player is never lowered: the one start right after a crash runs a level below it, and the next good start runs the pick again. So a player who finds the game at a lighter preset can pick the heavier one again. Test the heaviest preset on a phone with little memory all the same.
+The engine cannot tell why a page died, so a page that hung counts too. The stored pick of a player is never lowered: the one start right after a crash runs a level below it, and the next good start runs the pick again. So a player who finds the game at a lighter preset can pick the heavier one again.
 
-Some starts give no result. The next start then calibrates again, but for the last two cases:
+A game that dies late in play each time at the stored preset never settles at a lighter one. So test the heaviest preset that the calibration can pick, which is High on WebGPU, and Medium on WebGL2 and in compatibility mode. Use a phone with little memory, for as long as a long play session. If the game dies there, let that preset use less memory, or name a preset with the page's `preset` option, which turns the calibration off.
 
-- The player leaves during the calibration. A page that is hidden when it ends, as after a visit to the app switcher, never counts as a crash. A computer's browser, Firefox for Android and the web view of an app give no sure sign of a closed tab, so there it can look like one: see the last case.
+Some starts give no result. The next start then calibrates again, but for the last case:
+
+- The player leaves during the calibration. A page that is hidden when it ends, as after a visit to the app switcher, never counts as a crash.
 - The display refreshes at half the target or less, as a phone that saves power at 30 Hz does. Every preset holds that rate, so the engine keeps the device's preset for this start and stores nothing.
 - The scene does not settle within 10 seconds after the setup, as one that loads parts of its world without end. It plays at the device's preset. After two such starts, a start waits 2 seconds and calibrates only when the scene has settled by then. Name loads that take longer with `engine.settleAfter`, and the calibration waits for them.
 - Work that the setup named with `engine.settleAfter` failed, such as the load of a model file. A scene without that part would give a preset that is too heavy for the whole one. So the engine keeps the device's preset for this start. A sketch that catches the error to log it must throw it again, or the engine takes the work as done.
 - The small file with the calibration's code does not arrive. The engine then reads no stored result either, so this start plays at the device's preset, which can be heavier than the calibrated one. No other check measures it. A stored result stays. The next start with the file runs that result, or calibrates when there is none.
-- Three calibrations vanished without an end while the page showed, and left no note of a trial. The game then plays at the device's preset and calibrates no more.
-- The start before crashed the tab. When it crashed while a heavier preset was on trial, the last preset that held is the result, and the heavier one is never tried again. On a computer, in Firefox for Android and in the web view of an app, that holds after the second such trial. After the first one, a start runs the last preset that held, and the start after it calibrates once more. A picture that freezes on trial, and a GPU that does not come back, count the same.
+- The start before crashed the tab. When that happened while a heavier preset was on trial, the next start runs the last preset that held, and a later one calibrates again. A picture that freezes on trial, and a GPU that does not come back, make the last preset that held the result.
 
 A device that reports less than 4 GB of memory never goes above the preset that its hints give. A preset that the page names and the `?preset=` switch skip the calibration. `?check=fresh` runs it again.
 

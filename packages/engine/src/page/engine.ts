@@ -2942,7 +2942,7 @@ async function startEngine(
 		if (drawingEnded) return;
 		drawingEnded = true;
 		if (failure) calibrationStore?.keepHeld();
-		notePlay();
+		playNote?.end();
 		swapWaiter?.error(
 			failure ?? new EngineError('E1420', 'a call reached the engine after it stopped.'),
 		);
@@ -2976,28 +2976,13 @@ async function startEngine(
 	let calibrationStore: CalibrationStore | undefined;
 	/** True while the engine runs the calibration's result, and not the player's pick. */
 	let runsCalibrated = false;
-	/** True where a note that stays means that the game died, so an end counts against the result. */
-	let tellsEnds = false;
-	/** The note that covers play at the calibration's result, once the first seconds are over. */
-	let playNote: PlayNote | undefined;
-	/** True once the crash note covers play no more, so the play note does. */
-	let coversPlay = false;
-	/** Starts the play note while the engine runs the calibration's result, and ends it otherwise. */
-	const notePlay = () => {
-		if (!tellsEnds) return;
-		if (!coversPlay || !runsCalibrated || drawingEnded) playNote?.end();
-		else if (playNote) playNote.begin(mode.preset);
-		else
-			import('./play-note').then(({ PlayNote }) => {
-				playNote ??= new PlayNote(gameKey, (preset, ms) => calibrationStore?.lived(preset, ms));
-				notePlay();
-			}, console.warn);
-	};
 	/** Hears that the first seconds of play went by, which the crash note covers. */
-	const lived = () => {
-		coversPlay = true;
-		if (runsCalibrated && history.crashed === 0) calibrationStore?.startLived();
-		notePlay();
+	const lived = () => calibrationStore?.startLived();
+	/** The note in the tab's storage that the game runs the calibration's result. */
+	let playNote: PlayNote | undefined;
+	/** Writes the play note while the engine runs the calibration's result, and else takes it away. */
+	const notePlay = () => {
+		if (!drawingEnded) playNote?.begin(runsCalibrated ? mode.preset : undefined);
 	};
 	/** The calibration's progress, on a page that calibrates a game's first run. */
 	let calibration: CalibrationProgress | undefined;
@@ -3177,6 +3162,7 @@ async function startEngine(
 				checkStore?.save(update.check, maxTarget);
 				calibrationStore?.save(update.check, update.checked === true, maxTarget);
 				runsCalibrated = calibrationStore?.result !== undefined;
+				if (update.checked) notePlay();
 			}
 			if (update.checked) {
 				// The crash note covers the first seconds of play at the preset that the calibration chose.
@@ -3581,6 +3567,7 @@ async function startEngine(
 			live?.stop();
 			// A start that fails or stops has not crashed the tab.
 			if (markerSet) marker?.end();
+			playNote?.end();
 			const waitFor = jobsWithCore.map((job) => job.stopped());
 			// The sketch worker runs the sketch's onDestroy, and the worker that draws destroys its GPU
 			// objects and its device, before each answers. The worker that keeps the canvas answers
@@ -3746,11 +3733,11 @@ async function startEngine(
 		// after a clean one. A start at the player's pick leaves the result alone: its crash is not
 		// the result's.
 		const firstRunParts = firstRun && (await abortable(firstRun, signal));
+		// The preset at which the game seems to have died in this tab, which takes its note out.
+		const died = firstRunParts?.takePlayEnd(gameKey, deviceKind(presetRequest.hints) !== 'desktop');
 		if (firstRunParts) {
-			tellsEnds = firstRunParts.endsTell(deviceKind(presetRequest.hints));
 			const store = new firstRunParts.CalibrationStore(gameKey, {
 				highest: withinTier('ultra', tier),
-				tellsEnds,
 			});
 			calibrationStore = store;
 			calibration = new firstRunParts.CalibrationProgress(
@@ -3759,29 +3746,18 @@ async function startEngine(
 				{
 					began: () => {
 						store.begin();
-						coversPlay = false;
+						runsCalibrated = false;
 						notePlay();
 						marker?.begin(NO_HISTORY, tier);
 					},
 					froze: () => store.keepHeld(),
-					shows: (visible) => store.shows(visible),
 					ended: () => store.drop(),
 				},
 			);
-			if (history.crashed === 0) store.forgetLeft();
+			playNote = new firstRunParts.PlayNote(gameKey);
 		}
-		// The end of a game that died during play. Its code downloads only where a note stands.
-		const playEnd =
-			tellsEnds && calibrationStore?.playNoteStands
-				? await import('./play-note').then(
-						({ takePlayEnd }) => takePlayEnd(gameKey),
-						() => undefined,
-					)
-				: undefined;
 		const calibrated =
-			choosesItself && !switches.freshCheck
-				? calibrationStore?.read(history.crashed, history.end ?? playEnd)
-				: undefined;
+			choosesItself && !switches.freshCheck ? calibrationStore?.read(history, died) : undefined;
 		runsCalibrated = calibrated !== undefined;
 		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
 		const calibrates =
@@ -3789,7 +3765,7 @@ async function startEngine(
 			replay === undefined &&
 			(chosen !== 'low' || calibrateTo !== 'low') &&
 			choosesItself &&
-			!calibrationStore?.gaveUp &&
+			!calibrationStore.waits &&
 			!calibrated &&
 			history.crashed === 0;
 		const kept = calibrated?.check ?? (switches.freshCheck ? undefined : calibrationStore?.result);
@@ -3875,6 +3851,7 @@ async function startEngine(
 			renderFallback,
 			keepTextureCopies,
 		};
+		notePlay();
 		if (quality.check === undefined) endCheck();
 		/**
 		 * The preset that the first frame draws at: the one the engine starts with, because its own

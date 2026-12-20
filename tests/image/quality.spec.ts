@@ -95,9 +95,6 @@ function settingsOf(report: SketchReport): QualitySettings {
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
 
-const CHROME_ON_ANDROID =
-	'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
-
 /** The longest that the quality page may go without reporting a new step. */
 const STALL_MS = 30_000;
 
@@ -116,13 +113,34 @@ async function openQuality(page: Page, query: string): Promise<QualityResult> {
 }
 
 /** Crashes the page's renderer, as a phone does to a tab that uses too much memory. */
-async function crash(context: BrowserContext, page: Page): Promise<void> {
+async function crash(context: BrowserContext, page: Page): Promise<TabStorage> {
+	const storage = await page.evaluate(() => Object.entries(sessionStorage));
 	const cdp = await context.newCDPSession(page);
 	const crashed = page.waitForEvent('crash');
 	// The renderer dies before it can answer the command.
 	void cdp.send('Page.crash').catch(() => {});
 	await crashed;
 	await page.close();
+	return storage;
+}
+
+/** What a tab keeps in its own storage, which outlives a page that dies in it. */
+type TabStorage = [string, string][];
+
+/**
+ * A page that the player reloads in the tab that kept `storage` after its page died. Playwright
+ * cannot load a crashed page again, so a new page gets that tab's storage, and the kind of that load,
+ * before its own code runs. Without a storage, it is a page in a new tab.
+ */
+async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Page> {
+	const page = await context.newPage();
+	if (storage.length > 0)
+		await page.addInitScript((items) => {
+			for (const [key, value] of items) sessionStorage.setItem(key, value);
+			const { prototype } = Reflect.get(globalThis, 'PerformanceNavigationTiming');
+			Object.defineProperty(prototype, 'type', { value: 'reload' });
+		}, storage);
+	return page;
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
@@ -316,73 +334,57 @@ test.describe('on a phone', () => {
 		expect([result.mode.presetCheck, result.calibration]).toEqual([null, []]);
 	});
 
-	test.describe('in a browser that hides a page before it ends', () => {
-		test.use({ userAgent: CHROME_ON_ANDROID });
-		const playNotes = (page: Page) =>
-			page.evaluate(() =>
-				Object.keys(localStorage).filter((key) => key.startsWith('null3d.play:')),
-			);
-
-		test('a game that ends twice during play at its calibrated preset starts a preset lower', async ({
-			context,
-		}) => {
-			// Each page plays past the first seconds, which the crash note covers, before its tab dies.
-			const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=ends&wait=7000';
-			const presets: QualityPreset[] = [];
-			for (let k = 0; k < 3; k++) {
-				const page = await context.newPage();
-				const { mode } = await openQuality(page, query);
-				expect(mode.crashedStarts).toBe(0);
-				presets.push(mode.preset);
-				await crash(context, page);
-			}
-			const [first = 'low'] = presets;
-			expect(first).not.toBe('low');
-			// One end can have another cause, so the game starts at the same preset after it.
-			expect(presets).toEqual([first, first, lowered(first, 1)]);
-		});
-
-		test('a tab that the player closes during play counts nothing', async ({ context }) => {
-			const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=closes&wait=7000';
-			const presets: QualityPreset[] = [];
-			for (let k = 0; k < 3; k++) {
-				const page = await context.newPage();
-				presets.push((await openQuality(page, query)).mode.preset);
-				// The game plays, so its note stands. A page beside it sees what stays after the close.
-				await expect.poll(() => playNotes(page)).toHaveLength(1);
-				const beside = await context.newPage();
-				await beside.goto(page.url().replace(/\/[^/]*$/, '/favicon.ico'));
-				await page.close();
-				await expect.poll(() => playNotes(beside)).toEqual([]);
-				await beside.close();
-			}
-			expect(new Set(presets).size).toBe(1);
-		});
+	test('a game that dies in its tab at its calibrated preset starts lighter once, never for good', async ({
+		context,
+	}) => {
+		// Each page plays past the first seconds, which the crash note covers, before it dies.
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=ends&wait=7000';
+		const presets: QualityPreset[] = [];
+		const notes: string[][] = [];
+		let tab: TabStorage = [];
+		for (let k = 0; k < 4; k++) {
+			const page = await inTabOf(context, tab);
+			const { mode } = await openQuality(page, query);
+			expect(mode.crashedStarts).toBe(0);
+			presets.push(mode.preset);
+			tab = await crash(context, page);
+			notes.push(tab.map(([key]) => key.split(':')[0] ?? ''));
+		}
+		const [first = 'low'] = presets;
+		expect(first).not.toBe('low');
+		expect(notes).toEqual(Array(4).fill(['null3d.play']));
+		expect(presets).toEqual([first, lowered(first, 1), first, lowered(first, 1)]);
 	});
 
-	test.describe('a tab that vanishes while the calibration tries a heavier preset', () => {
-		/**
-		 * Opens the game, and lets its tab crash once a preset held and the next one is on trial.
-		 * `again` waits for the second calibration, which a browser without a sure sign gets.
-		 */
-		const vanish = async (context: BrowserContext, again = false) => {
+	test('a page that vanishes with its tab during play changes nothing', async ({ context }) => {
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=closes&wait=7000';
+		const presets: QualityPreset[] = [];
+		for (let k = 0; k < 3; k++) {
+			const page = await context.newPage();
+			presets.push((await openQuality(page, query)).mode.preset);
+			await crash(context, page);
+		}
+		expect(new Set(presets).size).toBe(1);
+	});
+
+	test.describe('a page that vanishes while the calibration tries a heavier preset', () => {
+		const TRIAL = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=trial';
+		/** Opens the game, and lets its page crash once a preset held and the next one is on trial. */
+		const vanish = async (context: BrowserContext) => {
 			const page = await context.newPage();
 			await page.goto(`quality.html?${TRIAL}`);
 			await page.waitForFunction(
-				(again) =>
+				() =>
 					Object.entries(localStorage).some(
 						([key, value]) =>
 							key.startsWith('null3d.calibration:') &&
-							value.includes('"endedAt"') &&
-							value.includes('"ended":false') &&
-							(value.includes('"vanished"') && !value.includes('"resting"')) === again,
+							['"endedAt"', '"ended":false', '"running"'].every((part) => value.includes(part)),
 					),
-				again,
+				undefined,
 				{ timeout: STALL_MS, polling: 20 },
 			);
 			await crash(context, page);
 		};
-		const TRIAL = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=trial';
 		/** Whether the next start runs a stored preset. The player then closes its tab. */
 		const reused = async (context: BrowserContext) => {
 			const page = await context.newPage();
@@ -391,26 +393,12 @@ test.describe('on a phone', () => {
 			return mode.presetCheck?.reused;
 		};
 
-		test.describe('in Firefox, which gives no sure sign', () => {
-			test.use({
-				userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:152.0) Gecko/152.0 Firefox/152.0',
-			});
-			test('one start rests at the preset that held, and the next calibrates again, once', async ({
-				context,
-			}) => {
-				await vanish(context);
-				expect(await reused(context)).toBe(true);
-				await vanish(context, true);
-				expect([await reused(context), await reused(context)]).toEqual([true, true]);
-			});
-		});
-
-		test.describe('in a browser with a sure sign', () => {
-			test.use({ userAgent: CHROME_ON_ANDROID });
-			test('the next start keeps the preset that held', async ({ context }) => {
-				await vanish(context);
-				expect([await reused(context), await reused(context)]).toEqual([true, true]);
-			});
+		test('rests once, then twice, and calibrates again each time', async ({ context }) => {
+			await vanish(context);
+			expect(await reused(context)).toBe(true);
+			await vanish(context);
+			expect([await reused(context), await reused(context)]).toEqual([true, true]);
+			await vanish(context);
 		});
 	});
 

@@ -362,11 +362,11 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * The preset check loads after the first frame, in the thread that runs the sketch, so no download
  * before the first frame counts it. The calibration of a first run loads in that thread too, and its
  * card on the page, where the page asks for one and the browser holds no result. The store of the
- * calibration's result and the report of its progress load on the page at each start that asks for
- * a calibration. The note of a game that plays at the calibration's result loads on the page after
- * the first seconds of play. The stats overlay loads on the page when the sketch first asks for it,
- * and the frame figures that it and `debug.frameStats` read load with it, or in the thread that runs
- * the sketch at the first call of `debug.frameStats`. No download counts them either.
+ * calibration's result, the report of its progress and the note of a running game load on the page
+ * at each start that asks for a calibration. The stats overlay loads on the page when the sketch
+ * first asks for it, and the frame figures that it and `debug.frameStats` read load with it, or in
+ * the thread that runs the sketch at the first call of `debug.frameStats`. No download counts them
+ * either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
  * the errors' messages load in each thread at its first error, so a page that measures and throws
  * nothing downloads neither.
@@ -565,7 +565,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'page/calibration-screen.ts',
 		loadedBy: 'page-first-run.js',
 	},
-	{ name: 'page-play-note.js', module: 'page/play-note.ts', loadedBy: 'page.js' },
 	{ name: 'page-stats-overlay.js', module: 'debug/overlay.ts', loadedBy: 'page.js' },
 	{ name: 'page-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'page-stats-overlay.js' },
 	{
