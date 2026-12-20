@@ -26,7 +26,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
-import { JoinedBuilds, joinedReady } from '../effect-join';
+import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -973,8 +973,7 @@ export class WebGL2Backend {
 		let defined = this.templates[template];
 		if (!defined) {
 			const shader = this.images.shaders.get(template);
-			if (!shader || !joinedReady(shader, this.images.shaders, this.moreShaders, 'glsl'))
-				return false;
+			if (!shader || !this.joins.ready(shader, this.moreShaders, 'glsl')) return false;
 			defined = customTemplate(shader);
 			this.templates[template] = defined;
 		}
@@ -1135,15 +1134,16 @@ export class WebGL2Backend {
 
 	/**
 	 * A stand-in for a pipeline whose shader file did not load. Its draws draw nothing, as a
-	 * pipeline that the driver refused twice does, and the engine warns once.
+	 * pipeline that the driver refused twice does, and the engine warns once. A joined shader's
+	 * effects fall back to a pass each, which its own warning says.
 	 */
 	private unavailableProgram(
 		template: number,
 		permutation: number,
 		error: ShaderLoadError,
 	): Program {
-		reportUnavailableShader(pipelineName(template, permutation), error.message);
 		if (this.joins.joined(template)) this.joins.failed(template, error);
+		else reportUnavailableShader(pipelineName(template, permutation), error.message);
 		return refusedProgram(this.gl, template, permutation);
 	}
 
@@ -1595,8 +1595,12 @@ export class WebGL2Backend {
 				// refused twice does. A joined shader's effects fall back to a pass each.
 				if (!(error instanceof MissingVariantError)) throw error;
 				program = refusedProgram(this.gl, template, permutation);
-				reportMissingVariant(pipelineName(template, permutation), error.word);
-				if (this.joins.joined(template)) this.joins.failed(template, error);
+				const joined = this.joins.joined(template);
+				reportMissingVariant(
+					joined ? JOINED_SHADER : pipelineName(template, permutation),
+					error.word,
+				);
+				if (joined) this.joins.failed(template, error);
 				this.programs.set(key, program);
 				return program;
 			}

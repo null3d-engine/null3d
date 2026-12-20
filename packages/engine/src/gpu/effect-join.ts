@@ -5,14 +5,27 @@
 // build (`final.wgsl` with EFFECT_CHAIN), which arrive in a shader file that loads on first use.
 // The joiner itself, `effect-joiner.ts`, loads on first use too.
 //
-// The backends ask `joinedReady` before they define a group's or a fold's template, and keep their
-// builds of joined shaders in a `JoinedBuilds`, which times them and turns a failure into separate
-// passes instead of a stopped engine.
+// The backends keep their builds of joined shaders in a `JoinedBuilds`. They ask it to join a group's
+// or a fold's shader before they define its template. It times the builds, and turns a failure into
+// separate passes instead of a stopped engine.
 
 import type { GlslTexture, GlslUniformBlock } from '../generated/shaders';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
-import type { DeviceShaderSet } from './device-shaders';
+import { type DeviceShaderSet, loadError, ShaderLoadError } from './device-shaders';
+
+/** The module that joins shaders. */
+type Joiner = typeof import('./effect-joiner');
+
+/** The wait after each failed try to load the joiner, in milliseconds. The last try has none. */
+const JOINER_RETRY_WAITS: readonly (number | undefined)[] = [250, 500, undefined];
+
+/**
+ * What a report of a missing shader calls a joined shader, so that the report says what becomes of
+ * the effects.
+ */
+export const JOINED_SHADER =
+	'the shader that joins custom effects, which draw one pass each instead,';
 
 /** The broadcast channel on which the thread that draws answers requests for joined builds' times. */
 export const JOIN_TIMING_CHANNEL = 'null3d-join-timing';
@@ -42,6 +55,8 @@ const timing: {
 let answering = false;
 /** True once a development build has said that a device keeps effects apart. */
 let toldKeptApart = false;
+/** Why shaders of joined effects did not load, for each cause that a warning has named. */
+const toldUnloaded = new Set<string>();
 
 /** Answers requests for the joined builds' times on the broadcast channel, from the first on. */
 function answer(): void {
@@ -64,12 +79,82 @@ export class JoinedBuilds {
 	/** Hears each joined template whose build failed or that stays unbuilt. */
 	onFailed: (template: number) => void = () => {};
 
-	constructor(private readonly shaders: ReadonlyMap<number, CustomShader>) {}
+	/** The joiner, once it has loaded. */
+	private joiner: Joiner | undefined;
+	/** True once the joiner has started to load. */
+	private loading = false;
+	/** Why the joiner did not load, once its load failed. */
+	private joinerFailure: ShaderLoadError | undefined;
+
+	constructor(
+		private readonly shaders: ReadonlyMap<number, CustomShader>,
+		private readonly load: () => Promise<Joiner> = () => import('./effect-joiner'),
+		private readonly retryWaits: readonly (number | undefined)[] = JOINER_RETRY_WAITS,
+	) {}
 
 	/** True when `template` is a group's or a fold's joined shader. */
 	joined(template: number): boolean {
 		const kind = this.shaders.get(template)?.kind;
 		return kind === 'effectGroup' || kind === 'effectFold';
+	}
+
+	/**
+	 * Makes the builds of a group's or a fold's `shader` for `target` once, from the host in `set`
+	 * and the pieces of its effects, and returns true once it has them. The hosts and the joiner
+	 * arrive in files that load on first use: until they have, this returns false, and the pipeline
+	 * waits as for any shader that loads on first use. It throws when either file failed to load,
+	 * with the reason. Other shaders have their builds already.
+	 */
+	ready(shader: CustomShader, set: DeviceShaderSet | undefined, target: 'wgsl' | 'glsl'): boolean {
+		const { kind, members } = shader;
+		if ((kind !== 'effectGroup' && kind !== 'effectFold') || !members) return true;
+		for (const _ in shader.variants) return true;
+		if (!set) throw new Error('the engine has no device shaders to join effects with');
+		const fold = kind === 'effectFold';
+		const host = fold ? set.shaders.final_effects : set.shaders.effect_group;
+		if (!set.ready(host, 0, target)) return false;
+		const joiner = this.loadedJoiner();
+		if (!joiner) return false;
+		const piecesOf = (template: number): PieceBuilds => {
+			const pieces = this.shaders.get(template)?.pieces;
+			if (!pieces) throw new Error(`the effect of template ${template} has no pieces to join`);
+			return fold ? pieces.fold : pieces.group;
+		};
+		const joined = joiner.joinShaders(
+			host,
+			members.map(({ template, slot }) => ({ pieces: piecesOf(template), slot })),
+			shader.curve === undefined ? undefined : piecesOf(shader.curve),
+			target,
+		);
+		Object.assign(shader.variants, joined);
+		return true;
+	}
+
+	/**
+	 * The joiner once it has loaded. The first call starts to load it, and the backends ask again
+	 * while they build. Throws from then on when no try loaded it.
+	 */
+	private loadedJoiner(): Joiner | undefined {
+		if (this.joinerFailure) throw this.joinerFailure;
+		if (!this.loading) {
+			this.loading = true;
+			void this.loadJoiner();
+		}
+		return this.joiner;
+	}
+
+	/** Loads the joiner, with a longer wait before each further try. */
+	private async loadJoiner(): Promise<void> {
+		for (const wait of this.retryWaits) {
+			try {
+				this.joiner = await this.load();
+				return;
+			} catch (reason) {
+				if (wait === undefined)
+					this.joinerFailure = loadError('the code that joins custom effects', reason);
+				else await new Promise((resolve) => setTimeout(resolve, wait));
+			}
+		}
 	}
 
 	/** Notes that the pipeline of joined template `template` built in `ms` milliseconds. */
@@ -79,15 +164,28 @@ export class JoinedBuilds {
 		answer();
 	}
 
-	/** Notes that the pipeline of joined template `template` failed to build, for `reason`. */
+	/**
+	 * Notes that the pipeline of joined template `template` failed to build, for `reason`. A shader
+	 * file that did not load is a fault of the page's host or its offline cache, so a release warns
+	 * about it too, once for each cause.
+	 */
 	failed(template: number, reason: unknown): void {
+		const message = reason instanceof Error ? reason.message : String(reason);
 		if (DEV) {
 			timing.failed.push(template);
 			answer();
-			console.warn(
-				`null3D: a shader of joined custom effects failed to build, so those effects draw one pass each: ${reason instanceof Error ? reason.message : String(reason)}`,
-			);
 		}
+		if (reason instanceof ShaderLoadError) {
+			if (!toldUnloaded.has(message)) {
+				toldUnloaded.add(message);
+				console.warn(
+					`null3D: the shaders that join custom effects did not load, so those effects draw one pass each: ${message}`,
+				);
+			}
+		} else if (DEV)
+			console.warn(
+				`null3D: a shader of joined custom effects failed to build, so those effects draw one pass each: ${message}`,
+			);
 		this.onFailed(template);
 	}
 
@@ -143,64 +241,4 @@ export interface EffectPieces {
 export interface JoinMember {
 	readonly pieces: PieceBuilds;
 	readonly slot: number;
-}
-
-/**
- * Makes the builds of a group's or a fold's shader for `target` once, from the host in `set` and
- * the pieces of its effects in `shaders`, and returns true once it has them. The hosts arrive in a
- * file that loads on first use: until it has, this returns false, and the pipeline waits as for
- * any shader that loads on first use. Other shaders have their builds already.
- */
-export function joinedReady(
-	shader: CustomShader,
-	shaders: ReadonlyMap<number, CustomShader>,
-	set: DeviceShaderSet | undefined,
-	target: 'wgsl' | 'glsl',
-): boolean {
-	const { kind, members } = shader;
-	if ((kind !== 'effectGroup' && kind !== 'effectFold') || !members) return true;
-	for (const _ in shader.variants) return true;
-	if (!set) throw new Error('the engine has no device shaders to join effects with');
-	const fold = kind === 'effectFold';
-	const host = fold ? set.shaders.final_effects : set.shaders.effect_group;
-	if (!set.ready(host, 0, target)) return false;
-	const joiner = loadedJoiner();
-	if (!joiner) return false;
-	const piecesOf = (template: number): PieceBuilds => {
-		const pieces = shaders.get(template)?.pieces;
-		if (!pieces) throw new Error(`the effect of template ${template} has no pieces to join`);
-		return fold ? pieces.fold : pieces.group;
-	};
-	const joined = joiner.joinShaders(
-		host,
-		members.map(({ template, slot }) => ({ pieces: piecesOf(template), slot })),
-		shader.curve === undefined ? undefined : piecesOf(shader.curve),
-		target,
-	);
-	Object.assign(shader.variants, joined);
-	return true;
-}
-
-/** The joiner, which loads on first use, once it has loaded. */
-let joiner: typeof import('./effect-joiner') | undefined;
-/** True while the joiner loads. */
-let loading = false;
-
-/**
- * The joiner once it has loaded. The first call starts to load it, and a pipeline that needs it
- * waits as for any file that loads on first use: the backends ask again while they build. A failed
- * load is tried again at the next call.
- */
-function loadedJoiner(): typeof import('./effect-joiner') | undefined {
-	if (joiner || loading) return joiner;
-	loading = true;
-	import('./effect-joiner').then(
-		(module) => {
-			joiner = module;
-		},
-		() => {
-			loading = false;
-		},
-	);
-	return undefined;
 }

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
@@ -6,6 +6,7 @@ import { GpuLostError } from '../../render/loss';
 import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGPUBackend } from './backend';
@@ -1107,6 +1108,35 @@ const loadFailure = () =>
 		'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 	);
 
+/** A table of shaders that holds one group of joined effects, and the group's template. */
+function joinedImages(): { images: ImageTable; group: number } {
+	const images = new ImageTable();
+	const group = G.TEMPLATE_CUSTOM_FIRST + 1;
+	images.shaders.set(group, {
+		kind: 'effectGroup',
+		variants: {},
+		locations: [],
+		textures: 0,
+		members: [],
+	});
+	return { images, group };
+}
+
+/** Replays a list that builds the pipeline of joined template `group` and draws with it once. */
+function replayGroup(backend: WebGPUBackend, group: number): void {
+	const words = drawList(
+		[
+			G.OP_CREATE_RENDER_PIPELINE,
+			...[1, group, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0],
+		],
+		[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+		[G.OP_SET_PIPELINE, 1],
+		[G.OP_DRAW, 3, 1, 0, 0],
+		[G.OP_END_RENDER_PASS],
+	);
+	replayFrom(backend, words, backend.prepare(words, 0, words.length));
+}
+
 describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 	afterEach(() => {
 		receiveMissingVariants();
@@ -1187,6 +1217,54 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+
+	it('hands joined effects back to passes of their own when their shader file fails', async () => {
+		const { device } = fakeDevice();
+		const { images, group } = joinedImages();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		backend.moreShaders = {
+			shaders: {},
+			ready: () => {
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: string[] = [];
+		receiveUnavailableShaders((pipeline) => reports.push(pipeline));
+		const apart: number[] = [];
+		backend.joins.onFailed = (template) => apart.push(template);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		replayGroup(backend, group);
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(apart).toEqual([group]);
+		// The general report says that the engine draws without the shader, which is wrong here.
+		expect(reports).toEqual([]);
+		warn.mockRestore();
+	});
+
+	it('says that joined effects draw one pass each when the loaded set lacks their word', async () => {
+		const { device } = fakeDevice();
+		const { images, group } = joinedImages();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		// A build for another word, so that the joined shader holds builds but not the one it needs.
+		const shader = images.shaders.get(group);
+		Object.assign(shader?.variants ?? {}, {
+			other: { ...Object.values(SHADER)[0], permutation: 1 << 20 },
+		});
+		const reports: string[] = [];
+		receiveMissingVariants((pipeline) => reports.push(pipeline));
+		const apart: number[] = [];
+		backend.joins.onFailed = (template) => apart.push(template);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		replayGroup(backend, group);
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(apart).toEqual([group]);
+		expect(reports).toEqual([JOINED_SHADER]);
+		warn.mockRestore();
 	});
 
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {

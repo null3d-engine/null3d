@@ -3472,8 +3472,10 @@ export class SketchRunner {
 		this.checkSettled();
 		const loadsOnly = this.loadsOnlyFrame(play);
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
-		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);
-		if (joinFailed !== 0) this.post.dropJoin(joinFailed);
+		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
+			const joinFailed = Atomics.exchange(slots, place, 0);
+			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
+		}
 		const scale = this.renderScale();
 		const times = this.frameTimes;
 		if (times) while (times.step()) glue.gpuFrameTime(times.frame, times.busyUs);

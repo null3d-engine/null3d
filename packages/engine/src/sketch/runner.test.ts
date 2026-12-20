@@ -18,6 +18,7 @@ import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
 import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
 import type { CoreMemory } from '../scene/memory';
+import { Post } from '../scene/post';
 import { boundsOf, Prefab } from '../scene/prefab';
 import { Material, type MeshGeometry } from '../scene/resources';
 import {
@@ -2451,6 +2452,17 @@ describe('SketchRunner', () => {
 		expect(context.quality.settings.bloom).toBe(MEDIUM.settings.bloom);
 		expect(context.quality.settings.minRenderScale).toBe(MEDIUM.settings.minRenderScale);
 		expect(context.quality.settings.depthPrepass).toBe(true);
+	});
+
+	it('draws the effects of every joined shader that failed alone, from the next step on', async () => {
+		const control = controlViews(createControlBuffer(false));
+		const { runner } = await start(() => ({}), undefined, { control });
+		const dropped = spyOn(Post.prototype, 'dropJoin').mockImplementation(() => {});
+		control.slots.set([130, 129], Slot.JoinFailed0);
+		runner.step(0);
+		runner.step(0);
+		expect(dropped.mock.calls).toEqual([[130], [129]]);
+		dropped.mockRestore();
 	});
 
 	it("keeps the sun's shadows and cuts bloom in the lowest tier", async () => {

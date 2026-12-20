@@ -4,9 +4,11 @@ import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../
 import { FrameReplay } from '../../render/scene-renderer';
 import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
+import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import type { FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
@@ -832,6 +834,20 @@ function pipelineList(template: number, permutation: number): Uint32Array {
 	return new Uint32Array(words);
 }
 
+/** A table of shaders that holds one group of joined effects, and the group's template. */
+function joinedImages(): { images: ImageTable; group: number } {
+	const images = new ImageTable();
+	const group = G.TEMPLATE_CUSTOM_FIRST + 1;
+	images.shaders.set(group, {
+		kind: 'effectGroup',
+		variants: {},
+		locations: [],
+		textures: 0,
+		members: [],
+	});
+	return { images, group };
+}
+
 describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 	afterEach(() => {
 		receiveMissingVariants();
@@ -883,6 +899,89 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+
+	it('hands joined effects back to passes of their own when their shader file fails', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const { images, group } = joinedImages();
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		backend.moreShaders = {
+			shaders: {},
+			ready: () => {
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: string[] = [];
+		receiveUnavailableShaders((pipeline) => reports.push(pipeline));
+		const apart: number[] = [];
+		backend.joins.onFailed = (template) => apart.push(template);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const list = pipelineList(group, 0);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(apart).toEqual([group]);
+		// The general report says that the engine draws without the shader, which is wrong here.
+		expect(reports).toEqual([]);
+		warn.mockRestore();
+	});
+
+	it('gives notice of a group and a fold that one frame keeps apart without background compiles', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const { images, group } = joinedImages();
+		const shaders = await loadGlslShaders(0);
+		const fold = group + 1;
+		const build = Object.values(shaders.final)[0];
+		const joined = {
+			variants: { build: { ...build, permutation: 0 } },
+			locations: [],
+			textures: 0,
+		};
+		images.shaders.set(group, { kind: 'effectGroup', ...joined } as CustomShader);
+		images.shaders.set(fold, { kind: 'effectFold', ...joined } as CustomShader);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		const control = createControlBuffer(false);
+		new FrameReplay(backend, { buffer: new ArrayBuffer(64) } as WebAssembly.Memory, control);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const none = new Uint32Array(0);
+		backend.replay(none, new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		const words: number[] = [];
+		for (const [id, template] of [group, fold].entries())
+			words.push(
+				G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+				...[id + 1, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0],
+			);
+		const list = new Uint32Array(words);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		const places = controlViews(control).slots.subarray(Slot.JoinFailed0, Slot.JoinFailed7 + 1);
+		expect(Array.from(places)).toEqual([group, fold, 0, 0, 0, 0, 0, 0]);
+		warn.mockRestore();
+	});
+
+	it('says that joined effects draw one pass each when the loaded set lacks their word', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const { images, group } = joinedImages();
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		// A build for another word, so that the joined shader holds builds but not the one it needs.
+		const shader = images.shaders.get(group);
+		Object.assign(shader?.variants ?? {}, {
+			other: { ...Object.values(shaders.final)[0], permutation: 1 << 20 },
+		});
+		const reports: string[] = [];
+		receiveMissingVariants((pipeline) => reports.push(pipeline));
+		const apart: number[] = [];
+		backend.joins.onFailed = (template) => apart.push(template);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const list = pipelineList(group, 0);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(apart).toEqual([group]);
+		expect(reports).toEqual([JOINED_SHADER]);
+		warn.mockRestore();
 	});
 
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {

@@ -173,7 +173,7 @@ A page that asks for a word that the list lacks draws without it. A pipeline who
 
 Your own custom materials, effects and tone curves work the same way. A build has no variant of theirs for a word outside the list. So a page that draws one of them with an unlisted word gets the engine's message for that word, as for the engine's own shaders. The message names the custom material, such as `custom material 137`.
 
-A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
+A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it. When the file holds the shaders that join custom effects, each effect draws a pass of its own instead, and the warning says so.
 
 A table of shared shader paragraphs can also fail to load, and that fault is not a missing word. The browser reports that the module "does not provide an export named ...". This happens to a page that an older version of the plugin built: its modules name a fixed table file. A mixed deploy can then pair that page with a table from another build.
 

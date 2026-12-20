@@ -18,7 +18,7 @@ import {
 	type ListedPipelines,
 	PipelineListing,
 } from '../early-builds';
-import { JoinedBuilds, joinedReady } from '../effect-join';
+import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -1197,8 +1197,7 @@ export class WebGPUBackend {
 	private templateReady(template: number, permutation: number): boolean {
 		if (!this.pipelines.has(template)) {
 			const shader = this.images.shaders.get(template);
-			if (!shader || !joinedReady(shader, this.images.shaders, this.moreShaders, 'wgsl'))
-				return false;
+			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
 			this.pipelines.defineCustom(template, shader);
 		}
 		if (!this.images.buildsReady(template, permutation, 'wgsl')) return false;
@@ -1500,8 +1499,12 @@ export class WebGPUBackend {
 		} catch (error) {
 			if (!(error instanceof MissingVariantError)) throw error;
 			this.renderPipelines[words[a] as number] = null;
-			reportMissingVariant(this.pipelines.describe(template, words[a + 2] as number), error.word);
-			if (this.joins.joined(template)) this.joins.failed(template, error);
+			const joined = this.joins.joined(template);
+			const name = joined
+				? JOINED_SHADER
+				: this.pipelines.describe(template, words[a + 2] as number);
+			reportMissingVariant(name, error.word);
+			if (joined) this.joins.failed(template, error);
 			return null;
 		}
 	}
@@ -1526,7 +1529,8 @@ export class WebGPUBackend {
 	/**
 	 * Marks the pipeline of a create command as unavailable when its shader is absent or did not
 	 * load: its draws or dispatches do nothing, and the engine reports the cause once. A joined
-	 * shader's effects fall back to a pass each. Returns false for any other error.
+	 * shader's effects fall back to a pass each, and its own warning says so when its file did not
+	 * load. Returns false for any other error.
 	 */
 	private unavailable(error: unknown, op: number, operands: Uint32Array): boolean {
 		const compute = op === G.OP_CREATE_COMPUTE_PIPELINE;
@@ -1536,12 +1540,12 @@ export class WebGPUBackend {
 		const name = compute
 			? `compute pass ${template}`
 			: this.pipelines.describe(template, permutation);
-		if (!this.reportUnavailable(error, name)) return false;
+		const joined = !compute && this.joins.joined(template);
+		if (!(joined && error instanceof ShaderLoadError) && !this.reportUnavailable(error, name))
+			return false;
 		if (compute) this.computePipelines[id] = null;
-		else {
-			this.renderPipelines[id] = null;
-			if (this.joins.joined(template)) this.joins.failed(template, error);
-		}
+		else this.renderPipelines[id] = null;
+		if (joined) this.joins.failed(template, error);
 		return true;
 	}
 

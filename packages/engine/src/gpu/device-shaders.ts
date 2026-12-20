@@ -64,6 +64,14 @@ export class ShaderLoadError extends Error {
 	}
 }
 
+/** The error for `what`, a file of shaders or of the code that joins them, whose load failed. */
+export function loadError(what: string, reason: unknown): ShaderLoadError {
+	return new ShaderLoadError(
+		reason,
+		`the engine could not download ${what}: ${reason instanceof Error ? reason.message : String(reason)}. Check the network, and that the page's build is deployed whole`,
+	);
+}
+
 /** The device shaders that a backend reads, which grow by another module when a pipeline needs it. */
 export class DeviceShaderSet {
 	/**
@@ -115,13 +123,8 @@ export class DeviceShaderSet {
 		const name = this.names.get(variants);
 		const file = name === undefined ? undefined : firstUseFile(name, permutation);
 		const key = this.loadModule(file, bits);
-		if (this.failures.has(key)) {
-			const reason = this.failures.get(key);
-			throw new ShaderLoadError(
-				reason,
-				`the engine could not download the shaders that a pipeline needs: ${reason instanceof Error ? reason.message : String(reason)}. Check the network, and that the page's build is deployed whole`,
-			);
-		}
+		if (this.failures.has(key))
+			throw loadError('the shaders that a pipeline needs', this.failures.get(key));
 		return this.settled.has(key);
 	}
 
