@@ -53,8 +53,8 @@
 					"osVersion": "11.0",
 					"brand": "Samsung",
 					"service": "browserstack",
-					"gpu": "Mali-G52 MC2",
-					"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=20641",
+					"gpu": "Mali-G57 MC3",
+					"gpuSource": "https://mediatek-marketing.files.svdcdn.com/production/documents/MediaTek-Dimensity-720-Product-Brief-PDFMD720PB-0720.pdf",
 					"listed": "api"
 				},
 				{

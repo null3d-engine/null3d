@@ -100,7 +100,7 @@ import {
 	type WorkerFile,
 	workerFilesPlugin,
 } from './offline.ts';
-import { narrowShaderPack, ShaderPack, templateLiteral, UNPACK } from './pack.ts';
+import { narrowShaderPack, ShaderPack, TOO_MANY_PLACES, templateLiteral, UNPACK } from './pack.ts';
 import { null3dPackages } from './package-files.ts';
 import {
 	emitParagraphTables,
@@ -613,9 +613,6 @@ function showError(environment: DevEnvironment, error: WgslError): void {
 	});
 }
 
-/** What the compiler says of a shader with more values between its stages than some phones offer. */
-const TOO_MANY_PLACES = /needs \d+ places for the values between the vertex stage/;
-
 /**
  * Gives a build the warnings of WGSL that it compiled. An app build fails for a shader that some of
  * its phones cannot draw, because such a phone gives no error of its own.
@@ -630,6 +627,22 @@ function reportWarnings(
 			build.error(`${warning} An app must run on these phones too, so its build stops here.`);
 		build.warn(warning);
 	}
+}
+
+/**
+ * Stops an app's build for an installed module with a compiled shader that some of the app's phones
+ * cannot draw. The package that ships the shader wrote the compiler's finding into the module.
+ */
+function refuseCrowdedPackage(
+	build: { error(message: string): never },
+	code: string,
+	file: string,
+): void {
+	const found = TOO_MANY_PLACES.exec(code);
+	if (found)
+		build.error(
+			`null3D: a compiled shader in ${file} ${found[0]} and the fragment stage, and some Android phones offer fewer. An app must run on these phones too, so its build stops here. Use a version of the package whose shader needs fewer.`,
+		);
 }
 
 /** Prints the warnings of WGSL that a hot update compiled, in the dev server's log. */
@@ -1188,6 +1201,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					}
 				}
 				const pack = new ShaderPack();
+				pack.carry(compiled.warnings);
 				const builds = new ModuleBuilds(!building || shipped.glsl);
 				const value = builds.value(pack, compiled.shader, key);
 				return {
@@ -1206,6 +1220,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			},
 			async handler(code, id) {
 				const file = id.split('?')[0] ?? id;
+				if (nativeEnabled && PACKAGE_MODULE.test(id)) refuseCrowdedPackage(this, code, file);
 				const rewritten = mayCallAssetUrl(code) ? rewriteAssetUrlCalls(code, file) : undefined;
 				const source = rewritten ?? code;
 				let out: MagicString | undefined;
@@ -1221,6 +1236,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if ('error' in tagged) return this.error(tagged.error);
 					reportWarnings(this, tagged.warnings, nativeEnabled);
 					const pack = new ShaderPack();
+					pack.carry(tagged.warnings);
 					const builds = new ModuleBuilds(!building || shipped.glsl);
 					for (const [literal, { start, end, shader }] of tagged.shaders.entries()) {
 						const key = keyOf(file, path, literal);

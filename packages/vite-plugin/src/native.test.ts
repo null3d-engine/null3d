@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { build } from 'vite';
 import { fixture } from '../../../tools/lib/fixture';
 import { normalizeNativeSourceMap } from '../../../tools/lib/native-source-map.ts';
+import { compileShaders } from '../../../tools/lib/packages';
 import { sourceResolve } from '../../../tools/lib/source-condition';
 import { log as nativeLog } from '../../engine/src/host/services/log.native.ts';
 import { SourceMapRemapper } from '../../engine/src/host/source-map.ts';
@@ -307,6 +308,27 @@ self.onmessage = () => fromB();
 			/plain-demo uses OffscreenCanvas, which the native platform does not provide/,
 		);
 	});
+
+	it('stops for a shader that a package ships compiled and some phones have no room for', async () => {
+		const project = async (count: number) => {
+			const root = fixture({
+				'package.json': '{"name":"demo","private":true}',
+				'node_modules/glow/package.json': JSON.stringify({
+					name: 'glow',
+					type: 'module',
+					main: 'lib/pass.wgsl.js',
+				}),
+				'node_modules/glow/src/pass.wgsl': passing(count),
+				'src/sketch.ts': "import pass from 'glow';\nexport default pass;\n",
+			});
+			await compileShaders(root, join(root, 'node_modules/glow'));
+			return root;
+		};
+		await buildNative(await project(13));
+		await expect(buildNative(await project(14))).rejects.toThrow(
+			/glow\/lib\/pass\.wgsl\.js needs 15 places.*its build stops here/s,
+		);
+	}, 60_000);
 
 	it('ships WebGPU shaders alone even when the project asks for both paths', async () => {
 		const root = fixture({

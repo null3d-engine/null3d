@@ -100,6 +100,11 @@ Where a model was sold with two GPUs, the table names both, and the run shows wh
 A script has opened the Redmi Note 13 Pro on TestMu AI, and it named an Adreno 710. The same model name
 also exists with another GPU, so the runner reads the GPU of each phone.
 
+BrowserStack's Galaxy M32 is the Galaxy M32 5G: each session named the model SM-M326B and the chip
+MT6853, MediaTek's Dimensity 720, with a Mali-G57 MC3. This table first named the Mali-G52 MC2 of the Galaxy
+M32 without 5G, so the first trial run of the phone failed. The market counts go by brand, so they
+do not change. The Vivo Y22 is now the one phone of the first round with a Mali-G52.
+
 The realme P3 5G with Android 15 stands in for the one with Android 16, and is no phone of its own.
 
 B is BrowserStack and T is TestMu AI, the two services of the first round. G is Google's labs, later. A
@@ -107,7 +112,7 @@ star marks a phone that the service's page promises and its list for automatic t
 
 | Class | Target | Memory | Phones |
 | --- | ---: | --- | --- |
-| Cheap Mali: G52 and G57 | 30 | 2 to 6 GB | Samsung Galaxy M32 (Android 11, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=20641), B); Vivo Y22 (Android 14, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53567), T*); Infinix SMART 8 (Android 13, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=30881), G, later); TECNO SPARK 10C (Android 12, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=22150), G, later); Galaxy A06 (Android 15, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=44528), G, later) |
+| Cheap Mali: G52 and G57 | 30 | 2 to 6 GB | Samsung Galaxy M32 (Android 11, [Mali-G57 MC3](https://mediatek-marketing.files.svdcdn.com/production/documents/MediaTek-Dimensity-720-Product-Brief-PDFMD720PB-0720.pdf), B); Vivo Y22 (Android 14, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=53567), T*); Infinix SMART 8 (Android 13, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=30881), G, later); TECNO SPARK 10C (Android 12, [Mali-G57](https://vulkan.gpuinfo.org/displayreport.php?id=22150), G, later); Galaxy A06 (Android 15, [Mali-G52 MC2](https://vulkan.gpuinfo.org/displayreport.php?id=44528), G, later) |
 | Cheap Adreno: 610, 618 and 619 | 30 | 4 to 8 GB | Huawei Nova 11 SE (Android 12, [Adreno 610](https://gadgets.beebom.com/mobile/huawei-nova-11-se), B); Samsung Galaxy Tab A9 Plus (Android 14, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=45634), B); vivo V20 (Android 11, [Adreno 618](https://vulkan.gpuinfo.org/displayreport.php?id=24234), T); Oppo A96 (Android 13, [Adreno 610](https://vulkan.gpuinfo.org/displayreport.php?id=18754), T); HONOR X9a 5G (Android 13, [Adreno 619](https://vulkan.gpuinfo.org/displayreport.php?id=27178), T) |
 | Old cheap PowerVR: GE8320 | 30 | 2 to 4 GB | Galaxy Tab A7 Lite (Android 11, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=27941), T); Moto G22 (Android 12, [PowerVR GE8320](https://vulkan.gpuinfo.org/displayreport.php?id=19627), T) |
 | Cheap PowerVR with narrow stages: BXM-8-256 | 30 | 4 to 12 GB | Moto G54 5G (Android 15, [PowerVR BXM-8-256](https://vulkan.gpuinfo.org/displayreport.php?id=46943), T) |
@@ -138,8 +143,8 @@ If TestMu AI never allows the files, no phone of BrowserStack can take the place
 has the same maker, a GPU of the same generation and a close Android version. BrowserStack has a phone of two more
 makers, the Moto G71 5G and the OnePlus 12R. With them the brands would hold 36.08%. Xiaomi, vivo, Oppo,
 Honor and realme, which hold 46.00%, would have no full run of a game. No phone with a cheap PowerVR GPU
-would have one either. Four of the 12 have the GPU model of a BrowserStack phone from another maker:
-the vivo Y22, the Oppo A96, the HONOR X9a 5G and the Oppo Reno8.
+would have one either, and no phone with a Mali-G52. Three of the 12 have the GPU model of a BrowserStack
+phone from another maker: the Oppo A96, the HONOR X9a 5G and the Oppo Reno8.
 
 **Every phone of the list stays in the count.** Three results stand beside pass and fail: the service never
 had the phone free, the service refused the app, or the app does not install or start. The last one is a
@@ -153,7 +158,7 @@ These classes stay thin in the first round:
   AI gives its other cheap ones, such as the Redmi 9A and Note 8, for use by hand only. Google has only
   the Xiaomi 14.
 - **Infinix and Tecno**, which hold 8.93%, have no phone.
-- **GPUs with no phone**: Mali-G57, also on Unisoc phones, Mali-G68 and Xclipse 530.
+- **GPUs with no phone**: Mali-G57 on Unisoc phones, Mali-G68 and Xclipse 530.
 - **GPUs of the years between**: Mali-G710, G610 and G615, and Adreno 730 when the Galaxy S22 is the
   model with Xclipse.
 
