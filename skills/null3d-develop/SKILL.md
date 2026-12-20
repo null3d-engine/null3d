@@ -109,7 +109,7 @@ Each rule gives its reason, which covers cases the rule does not name.
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
 9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long on a phone or tablet, the governor lowers the quality. Desktops need `quality.set({ governor: true })` for it.
 
-   Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`)
+   Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`) Give each game a menu with the level, and then pass no `preset` option. (`cookbook/index`)
 10. Ship optimized assets: GPU-compressed KTX2 textures and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `.glb?optimized` import through the Vite plugin. It compresses with meshopt, stores raycast trees, bakes normal detail into roughness mips and pads UV islands (`assets pad` pads alone, keeping geometry). Then `assets audit` checks images against a budget file. It records each model's shader features, so the engine builds only those pipelines. Decoders load themselves: set no path or worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)
 11. Keep custom WGSL portable: only the three language features every browser shares, and flat interpolation as `@interpolate(flat, either)`. The build rejects other features, `enable` lines and `f16`, but cannot check the portable limits or `textureSample` in branches. Test those on each GPU path. (`shaders/wgsl-rules`)
 12. Never branch on GPU names or user agents; read `engine.capabilities`. A name does not say what is enabled; `capabilities.drawPath` says why the direct path is on or off.
@@ -268,4 +268,4 @@ Read these when needed:
 ## 10. Before you finish
 
 - An app's browser suite passes on the dev server and on the production build. It waits for a hook, never a fixed sleep, and asserts state, not screenshots (`references/e2e-testing.md`).
-- Before a release, also work through "Before you ship" in `references/testing-and-debugging.md`.
+- Before a release, also work through "Before you ship" in `references/testing-and-debugging.md`. Name a game's devices from real runs (`guides/choose-devices`).
