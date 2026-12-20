@@ -360,7 +360,8 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * line batch. The code of a feature draw, and of the instance draw that a compute pass fills, loads
  * in the thread that runs the sketch with the first call that makes one.
  * The preset check loads after the first frame, in the thread that runs the sketch, so no download
- * before the first frame counts it. The stats overlay loads on the page when the sketch first asks
+ * before the first frame counts it. The calibration of a first run loads in that thread too, and its
+ * card on the page, where the page asks for one and the browser holds no result. The stats overlay loads on the page when the sketch first asks
  * for it, and the frame figures that it and `debug.frameStats` read load with it, or in the thread
  * that runs the sketch at the first call of `debug.frameStats`. No download counts them either.
  * The measurement's own frame figures load on the page at the first `measure()`, and the fixes of
@@ -549,6 +550,16 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page-sketch-runner.js',
 		afterFirstFrame: true,
 	},
+	{
+		name: 'page-calibration.js',
+		module: 'sketch/calibration.ts',
+		loadedBy: 'page-sketch-runner.js',
+	},
+	{
+		name: 'page-calibration-screen.js',
+		module: 'page/calibration-screen.ts',
+		loadedBy: 'page.js',
+	},
 	{ name: 'page-stats-overlay.js', module: 'debug/overlay.ts', loadedBy: 'page.js' },
 	{ name: 'page-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'page-stats-overlay.js' },
 	{
@@ -719,6 +730,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		module: 'sketch/preset-check.ts',
 		loadedBy: 'sketch-worker.js',
 		afterFirstFrame: true,
+	},
+	{
+		name: 'sketch-worker-calibration.js',
+		module: 'sketch/calibration.ts',
+		loadedBy: 'sketch-worker.js',
 	},
 	{ name: 'sketch-worker-frame-stats.js', module: 'debug/stats.ts', loadedBy: 'sketch-worker.js' },
 	{ name: 'render-worker.js', module: 'workers/render-worker.ts' },
