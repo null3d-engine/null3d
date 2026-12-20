@@ -270,6 +270,38 @@ Android. One small patch adds a file that its build leaves out; the patch is not
   library. The verified Linux x86_64 builder hash is
   `9d20ffc0d9dde5e880adb3d5cd4d9221f14f2c38484d30548f5b975901937fe0` (37,869,696 bytes).
 
+## A library that can end a script: rule before the first measurement
+
+A close of the game waits for a script that calculates without a call into the host. The library
+above gives no way to end such a script. A second library adds two functions to the C API. One
+prepares an engine instance, and the other asks it to end its script, as WebKit does for a browser
+worker. No time limit is set, and nothing asks for an end during play.
+
+The second library stays beside the first one until this rule is applied. This record names the one
+that ships: today `f62746b7`, the arm64 library of the section above.
+
+The second library ships only when all of these hold. No limit changes after a result.
+
+1. **It is needed.** A close of the Creek scene, 7 seconds after its start on a Pixel 9, still takes
+   more than 2 seconds from leaving the game, in one of three runs, with commit `ebfad92c1`. If all
+   three close in time, the patch stays as prepared work.
+2. **Play costs nothing.** Pixel 9, the Creek scene with a fixed preset, `cpuMs` of the steady
+   measurement (the script's time for a frame). Twelve pairs of the old and the new library, with
+   the order changed from pair to pair. The median of the differences is at most +1%, and so is the
+   upper end of its 95% interval. An interval that crosses +1% is undecided, and counts as a no.
+3. **It ends every loop, on phones.** The Pixel 9 and the oldest Android version of a supported
+   phone. Loops that have run for 3 seconds: silent, catch and try again, `await`, and typed arrays
+   with `Math` calls, each in the main script and in a worker, and `Atomics.wait` in a worker. Each
+   is ended 20 times, each time within 100 ms of the request. Without a request, the same loops
+   still run after 5 seconds. The log says that the polling option is off.
+4. **It leaves nothing broken.** No crash report. The game opens again in the same process after
+   each end, with the same picture. A real crash after an end still writes its report. A thousand
+   ends of busy loops and two thousand ends during the destruction of an engine instance give no
+   hang and no crash. After three warm-up rounds, 30 forced ends leave the same threads and open
+   files as 30 normal closes, and no more memory than those closes plus their spread.
+5. **It can be built again.** Two builds by the same steps give the same SHA-256, and a reviewer who
+   did not write the patch accepts it before it goes into an app that is measured.
+
 ## Consequences
 
 - **CI must build the library once and publish it.** Apps then take it by its SHA-256. The hashes of
