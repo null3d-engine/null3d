@@ -355,11 +355,13 @@ const NAMING_FILE = /\.(?:html|json)$/;
 const HTML_FILE = /\.html$/;
 
 /**
- * Names a chunk by the hash of its final code, in each place where the project's naming pattern
- * puts a hash and at that hash's length. A chunk that the build changes after the bundler named it
- * then keeps the rule that a name identifies its bytes, so a host may keep the file for good. Its
- * source map takes the matching name, and each page and manifest of the bundle names the new file.
- * A pattern without a hash keeps the name.
+ * Names a chunk by the hash of its code as the build left it, in each place where the project's
+ * naming pattern puts a hash and at that hash's length. The chunk's source map comment and inline
+ * map then take the new name, so without a source map the name holds the hash of the file's bytes.
+ * With one, the final bytes follow from the hashed code and the name. A chunk that the build
+ * changes after the bundler named it then keeps the rule that a name identifies its bytes, so a
+ * host may keep the file for good. Its source map takes the matching name, and each page and
+ * manifest of the bundle names the new file. A pattern without a hash keeps the name.
  */
 function nameByFinalCode(chunk: Rollup.OutputChunk, bundle: Rollup.OutputBundle): void {
 	const to = chunk.preliminaryFileName.replace(HASH_STAND_IN, (standIn) =>
@@ -1500,7 +1502,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
 						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
 						// The list changes the script after the bundler named it, so the script takes the
-						// name of its final bytes before the list of files for offline play names it.
+						// name of its code with the list before the list of files for offline play names it.
 						const named = listed.find((file) => file.fileName === early.fileName);
 						nameByFinalCode(early, bundle);
 						if (named) {

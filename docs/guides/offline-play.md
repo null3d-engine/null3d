@@ -24,7 +24,7 @@ A game can play with no network after its first visit. Its own service worker ca
 - The start holds the renderers of both GPU paths. A page downloads only its own path's renderers. But a cached game also starts offline on the other path, as on a device whose GPU or browser changed since its first visit. A page that switches paths, such as a benchmark page, downloads each path's renderers the first time it draws with that path. Later loads take them from the browser's cache.
 - `features` holds the files that each feature downloads on its first use, by the feature's name. A page that does not use a feature never downloads its files, so a game caches only the features that it uses.
 - `head` holds the files for the head of a page that Vite does not build, by entry script. A page that Vite builds gets its tags from Vite, so this build's `head` is empty. A service worker needs no list of its own for them, because `start` holds each of them too. [Add null3D to an existing website](existing-websites.md#start-the-downloads-from-the-pages-head) shows the tags that they become.
-- `version` changes whenever a file of the build changes. Each address is relative to the list.
+- `version` changes whenever a file of the list changes. Each address is relative to the list.
 
 | Feature | Files | The game uses it when it calls |
 | --- | --- | --- |
