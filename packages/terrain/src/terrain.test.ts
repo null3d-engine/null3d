@@ -482,7 +482,7 @@ describe('the rock on steep faces', () => {
 		const branch = steepBranch();
 		expect(branch).toContain('input.worldPosition.zy');
 		expect(branch).toContain('input.worldPosition.xy');
-		expect(branch).toContain('smoothstep(0.75, 0.45, facing.y)');
+		expect(branch).toContain('1.0 - smoothstep(0.45, 0.75, facing.y)');
 		expect(branch).toContain('c2 = mix(c2, sideways, steep)');
 	});
 

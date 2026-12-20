@@ -234,7 +234,7 @@ fn surface(input: SurfaceInput) -> Surface {
     color = mix(color, vec3f(0.7, 0.7, 0.68) * worn, white);
 
     // The water's depth: the puddle map, the cracks, and a band along each curb.
-    let curb = max(smoothstep(16.4, 15.0, a.x) * select(0.0, 1.0, on_z_street), smoothstep(16.4, 15.0, a.y) * select(0.0, 1.0, on_x_street));
+    let curb = max((1.0 - smoothstep(15.0, 16.4, a.x)) * select(0.0, 1.0, on_z_street), (1.0 - smoothstep(15.0, 16.4, a.y)) * select(0.0, 1.0, on_x_street));
     let depth = water.r + 0.25 * curb + 0.15 * texel.a;
     // The street's own tone and normal: the same water threshold the block uses, so dry asphalt
     // stays dark and a puddle takes its share of the color away.

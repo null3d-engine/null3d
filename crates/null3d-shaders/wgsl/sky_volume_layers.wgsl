@@ -326,7 +326,8 @@ fn tower_at(i: u32, across: vec2f, h: f32) -> vec3f {
         let up_off = abs(h - centre_h) / (tall * 0.45);
         let blob = 1.0 - sqrt(across_off * across_off + up_off * up_off);
         bumps += smoothstep(0.0, 0.5, blob) * 0.35 * swell;
-        crown = max(crown, (base + lift + 0.35 * max(blob, 0.0)) * smoothstep(1.0, 0.7, across_off));
+        let near = 1.0 - smoothstep(0.7, 1.0, across_off);
+        crown = max(crown, (base + lift + 0.35 * max(blob, 0.0)) * near);
     }
     let strength = clamp(trunk + bumps, 0.0, 1.0);
     let top = select(clamp(crown, 0.0, 1.0), 1.0, spread > 1.01 && off < 1.0);
@@ -453,8 +454,9 @@ fn layer_density(
         light_add = LIGHT_ISLAND_SCALE * ISLAND_GAIN * ISLAND_MEAN * shape.x * in_tower;
         excess += ISLAND_GAIN * shell * (island - 0.15) * in_tower;
         // The base frays where the deck meets the dry air beneath it.
-        excess -= profile.z * 0.25 * smoothstep(0.3, 0.0, up);
-        smooth_excess -= profile.z * 0.25 * smoothstep(0.3, 0.0, up);
+        let fray = profile.z * 0.25 * (1.0 - smoothstep(0.0, 0.3, up));
+        excess -= fray;
+        smooth_excess -= fray;
         lost += erosion * erosion * cloud_lost_variance(detail_level);
     }
     let ramp = cloud_body(excess, lost);
