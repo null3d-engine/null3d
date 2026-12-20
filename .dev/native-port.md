@@ -817,9 +817,18 @@ Each service is one part of the host interface:
   the sum. `audio_mixer.cpp` joins those parts for the voices of one app. The JavaScript thread
   leaves its changes under one lock, which the audio thread only tries, so a callback never waits.
   `audio_decode.cpp` reads WAV files and brings every file to the output's rate, as Chrome's decoder
-  does. The phone's own decoders read every other format, on a thread of the host. On the sample
-  sounds, all MP3, they give the same length as Chrome and differ by 54 dB or more under the sound;
-  `bun --conditions=null3d-source tests/native/sound-android.ts --serial <device>` compares them.
+  does. The phone's own decoders read every other format, on a thread of the host.
+
+  An MP3 decoder gives its first samples 529 samples late. The header that most encoders write lets a
+  browser cut that delay. A file without the header keeps it in Chrome, but a phone's decoder cuts it
+  from every file. So the host gives the phone's decoder one silent frame before such a file. The cut
+  then takes silence alone, and each sample stays where Chrome has it.
+
+  `bun --conditions=null3d-source tests/native/sound-android.ts --serial <device>` compares a device's
+  decode of the sample sounds, all MP3, with Chrome's, with their headers and without. The difference may
+  hold at most -90 dB of full scale, and the lengths may differ by one sample. Samples of 16 bits alone
+  give about -101 dB. A decode that is one sample late, 0.1 dB too loud, kept to 12 bits or with its
+  channels swapped must fail.
 
   `packages/sound/src/native-player.ts` takes the place of the add-on's page file. It loads each
   file once and drives the mixer through `__null3dHost.audio` (`sound_hooks.cpp`). `app_sound.cpp`
@@ -1693,11 +1702,11 @@ Sound has no picture, so it has three checks of its own:
   levels. The same command holds the panner to Chrome's from 299 places, with one channel and with
   two. They go around the listener, straight above and below, a hair beside both, and through the top.
   Chrome plays a sound almost straight above or below in the middle, so a rounding error in its place
-  must not send it to one ear.
-  These two checks also run on the library that a phone gets. `tests/native/sound-android.ts` records
-  every call of both scenes on the computer, and a program on the device replays them. Both pass on
-  an Android 16 emulator, with the same 0.02 dB. The same command compares the device's decode of the
-  sample sounds with Chrome's.
+  must not send it to one ear. On the Mac, the native panner must give Chrome's values bit for bit.
+  The scripted scene and the mixed scene also run on the library that a phone gets.
+  `tests/native/sound-android.ts` records every call of both on the computer, and a program on the
+  device replays them. Both pass on an Android 16 emulator, with the same 0.02 dB. The panner's 299
+  places run on the computer alone.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
   `SoundActivity` of the live app plays the mixed sound's scene again and again, over rain from an MP3

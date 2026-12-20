@@ -36,6 +36,21 @@ bool IsWavAudio(const uint8_t* bytes, size_t length);
 bool DecodeWavAudio(
 	const uint8_t* bytes, size_t length, DecodedAudio* output, std::string* error);
 
+/** True when an MP3 file's first frame is the header with which an encoder records its delay. */
+bool HasMp3Header(const uint8_t* bytes, size_t length);
+
+/**
+ * A silent MP3 frame like the one that `frame` starts with, or nothing for bytes of another format.
+ *
+ * An MP3 decoder gives its first samples late. A phone's decoder cuts that delay from every file, and
+ * a browser cuts it only from a file with a header. So a file without one goes to the phone's decoder
+ * after this frame, which takes the cut, and then holds each sample that it holds in a browser.
+ */
+std::vector<uint8_t> SilentMp3Frame(const std::vector<uint8_t>& frame);
+
+/** Takes what is left of the silent frame from a decode, and keeps the samples of `frames` frames. */
+void CutSilentMp3Frame(const std::vector<uint8_t>& silent, size_t frames, DecodedAudio* audio);
+
 /**
  * Makes a clip at `sample_rate` from decoded samples. Another rate is resampled with the window,
  * the length and the cutoff of Chromium's `media/base/sinc_resampler.cc`, which decodes a page's

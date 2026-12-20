@@ -73,9 +73,7 @@ export async function chromePanner(): Promise<number[]> {
 					const made = await context.startRendering();
 					for (let i = 0; i < places.length; i++)
 						for (const ear of [0, 1])
-							heard.push(
-								Number((made.getChannelData(ear)[i * block + block / 2] as number).toFixed(7)),
-							);
+							heard.push(made.getChannelData(ear)[i * block + block / 2] as number);
 				}
 				return heard;
 			},
@@ -91,8 +89,11 @@ export function nativePanner(mixer: NativeMixer): number[] {
 	return SOUNDS.flatMap((levels) => PANNER_PLACES.flatMap((place) => mixer.pan(place, levels)));
 }
 
-/** The most that an ear's share of a sound may differ from Chrome's. */
-const MOST_OFF = 1e-6;
+/**
+ * The most that an ear's share of a sound may differ from Chrome's. The reference comes from Chrome on
+ * a Mac, so a Mac must give equal bits. Another system's sine and cosine may round another way.
+ */
+const MOST_OFF = process.platform === 'darwin' ? 0 : 1e-6;
 
 /** The places where the two differ, as lines to print. */
 export function pannerFaults(chrome: readonly number[], native: readonly number[]): string[] {

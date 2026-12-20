@@ -18,6 +18,11 @@ constexpr double kMostRate = 1024;
 
 /** The low-pass filter's Q with no peak at its cutoff, in decibels. */
 constexpr float kFlatQ = -3.0103f;
+/**
+ * The same as a plain factor. The library works it out as it loads, because a value worked out at its
+ * first use would take a lock on the audio thread.
+ */
+const double kResonance = std::pow(10.0, static_cast<double>(kFlatQ) / 20);
 
 constexpr double kHalfPi = std::numbers::pi / 2;
 constexpr float kHalfPiFloat = static_cast<float>(kHalfPi);
@@ -183,9 +188,8 @@ void LowPass::SetCutoff(double normalized) {
 	}
 	// A cutoff of zero, or one that is not a number, lets nothing through.
 	if (!(normalized > 0)) return;
-	static const double resonance = std::pow(10.0, static_cast<double>(kFlatQ) / 20);
 	const double theta = std::numbers::pi * normalized;
-	const double alpha = std::sin(theta) / (2 * resonance);
+	const double alpha = std::sin(theta) / (2 * kResonance);
 	const double cosine = std::cos(theta);
 	const double scale = 1 / (1 + alpha);
 	b0_ = (1 - cosine) / 2 * scale;
@@ -243,11 +247,12 @@ bool Normalize(float* x, float* y, float* z) {
 double AzimuthOf(const AudioPlace& place) {
 	auto [x, y, z] = place;
 	if (!Normalize(&x, &y, &z) || !std::isfinite(x + y + z)) return 0;
-	// The browser turns the direction into the listener's level plane in floats. A direction almost
-	// straight up or down keeps no length there, so it sounds in the middle and not at a side.
+	// The browser turns the direction into the listener's level plane, and the angle into degrees, in
+	// floats. A direction almost straight up or down keeps no length there, so it sounds in the middle
+	// and not at a side.
 	float level = 0;
 	Normalize(&x, &level, &z);
-	double azimuth = std::acos(std::clamp(x, -1.0f, 1.0f)) * (180 / std::numbers::pi);
+	double azimuth = std::acos(std::clamp(x, -1.0f, 1.0f)) * (180 / std::numbers::pi_v<float>);
 	if (z > 0) azimuth = 360 - azimuth;
 	return azimuth <= 270 ? 90 - azimuth : 450 - azimuth;
 }

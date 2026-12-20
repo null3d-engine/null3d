@@ -16,6 +16,11 @@ namespace {
 constexpr float kPaddingLevel = 1e-4f;
 constexpr size_t kPaddingMost = 2048;
 
+/** The delay of an MP3 decoder, in samples. */
+constexpr size_t kMp3Delay = 529;
+/** How far into an MP3 file, past its tags, its first frame may start, in bytes. */
+constexpr size_t kMp3Search = 4096;
+
 constexpr uint16_t kPcm = 1;
 constexpr uint16_t kFloat = 3;
 constexpr uint16_t kExtensible = 0xfffe;
@@ -64,6 +69,11 @@ float ReadSample(const uint8_t* at, const WavFormat& format) {
 	default:
 		return static_cast<float>(static_cast<int32_t>(Read32(at)) / 2147483648.0);
 	}
+}
+
+/** True when the second byte of an MP3 frame names MPEG 1, whose frames are twice as long. */
+bool IsFirstMpeg(uint8_t byte) {
+	return ((byte >> 3) & 3) == 3;
 }
 
 bool Fail(std::string* error, const char* message) {
@@ -164,6 +174,49 @@ bool DecodeWavAudio(
 		for (size_t c = 0; c < format.channels; ++c)
 			*out++ = ReadSample(data + f * format.frame_bytes + c * sample_bytes, format);
 	return true;
+}
+
+bool HasMp3Header(const uint8_t* bytes, size_t length) {
+	const auto at = [&](size_t i) { return i < length ? bytes[i] : uint8_t{0}; };
+	size_t frame = 0;
+	// An ID3v2 tag comes first, with a size of four 7-bit bytes, and a footer when its flag says so.
+	if (at(0) == 'I' && at(1) == 'D' && at(2) == '3') {
+		const size_t size = (at(6) << 21) | (at(7) << 14) | (at(8) << 7) | at(9);
+		frame = 10 + size + ((at(5) & 0x10) != 0 ? 10 : 0);
+	}
+	// A frame starts with eleven set bits.
+	const size_t stop = frame + kMp3Search;
+	while (frame < stop && !(at(frame) == 0xff && (at(frame + 1) & 0xe0) == 0xe0)) ++frame;
+	if (frame == stop) return false;
+	// The header's name follows the frame's side data, whose size the version and the channels set.
+	const bool first_version = IsFirstMpeg(at(frame + 1));
+	const bool mono = (at(frame + 3) >> 6) == 3;
+	const size_t side = first_version ? (mono ? 17 : 32) : (mono ? 9 : 17);
+	const size_t name = frame + 4 + side;
+	return name + 4 <= length && (std::memcmp(bytes + name, "Xing", 4) == 0 ||
+								  std::memcmp(bytes + name, "Info", 4) == 0);
+}
+
+std::vector<uint8_t> SilentMp3Frame(const std::vector<uint8_t>& frame) {
+	constexpr size_t kHeader = 4;
+	constexpr uint8_t kLayerThree = 1;
+	if (frame.size() <= kHeader || frame[0] != 0xff || (frame[1] & 0xe0) != 0xe0 ||
+		((frame[1] >> 1) & 3) != kLayerThree)
+		return {};
+	// Side data of zeros names no bytes of sound. The last bit says that no checksum follows.
+	std::vector<uint8_t> silent(frame.size());
+	std::copy_n(frame.begin(), kHeader, silent.begin());
+	silent[1] |= 1;
+	return silent;
+}
+
+void CutSilentMp3Frame(const std::vector<uint8_t>& silent, size_t frames, DecodedAudio* audio) {
+	const size_t length = IsFirstMpeg(silent[1]) ? 1152 : 576;
+	std::vector<float>& samples = audio->samples;
+	const size_t lead = std::min(samples.size(), (length - kMp3Delay) * audio->channels);
+	samples.erase(samples.begin(), samples.begin() + static_cast<ptrdiff_t>(lead));
+	// A decoder may end with as much silence as it cut from the start.
+	samples.resize(std::min(samples.size(), frames * length * audio->channels));
 }
 
 bool MakeAudioClip(
