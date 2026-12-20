@@ -648,6 +648,15 @@ console.log(core, new Worker(new URL('./worker.js', import.meta.url), { type: 'm
 		expect(existsSync(join(folder, transcoder as string))).toBe(true);
 		expect(list.start.filter((file) => file.includes('basis_transcoder'))).toEqual([]);
 	});
+
+	it('lists a file that the bundle lost when an earlier build left it in a folder that the build keeps', async () => {
+		const { root, lost } = lostWorkerFile('table.bin');
+		const config = { build: { emptyOutDir: false, rollupOptions: { input: 'main.js' } } };
+		const first = await built(root, config, [lost]);
+		const second = await built(root, config, [lost]);
+		expect(first.list.start.filter((file) => file.endsWith('.bin'))).toHaveLength(1);
+		expect(second.list).toEqual(first.list);
+	});
 });
 
 /** A project that depends on the given null3D packages, each installed with the given notices. */

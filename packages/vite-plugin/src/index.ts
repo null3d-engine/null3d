@@ -1543,12 +1543,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
 					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
 				}
-				// A worker build names each source from the project's root.
+				// A worker build names each source from the project's root. A file that an earlier
+				// build left in a folder that this build did not empty is written again and listed too.
 				const recovered = missingWorkerAssets(bundle, workerFiles)
 					.map(({ fileName, source }) => ({ fileName, source: resolve(root, source) }))
-					.filter(
-						({ fileName, source }) => !existsSync(join(outDir, fileName)) && existsSync(source),
-					);
+					.filter(({ source }) => existsSync(source));
 				if (recovered.length === 0) return;
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
