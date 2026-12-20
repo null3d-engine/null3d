@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.3.3 - 2026-12-20
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Stop making a shader module for every build of a preloaded file ([#866](https://github.com/null3d-engine/null3d/pull/866), [245bddc35](https://github.com/null3d-engine/null3d/commit/245bddc3540b3dad5ca52ef40162e3537e5895f7))
+- Draw custom effects alone when a file that joins them is missing ([#869](https://github.com/null3d-engine/null3d/pull/869), [d298705fc](https://github.com/null3d-engine/null3d/commit/d298705fcc79b0f01544ff2ff1c7c3d39dd6a1e5))
+- Give falling ramps one result on every GPU ([#863](https://github.com/null3d-engine/null3d/pull/863), [9555e30ee](https://github.com/null3d-engine/null3d/commit/9555e30ee953d1250bf1113fd93d7fe209623a82))
+- Fix add-on loading and porting guidance ([#860](https://github.com/null3d-engine/null3d/pull/860), [6c7d4f5b1](https://github.com/null3d-engine/null3d/commit/6c7d4f5b1eb57ed954e6fca530ea987ed900d978))
+
+#### @null3d/vite-plugin
+
+- Build every form of a sketch's address, and keep its settings ([#865](https://github.com/null3d-engine/null3d/pull/865), [2286b1635](https://github.com/null3d-engine/null3d/commit/2286b1635f459138615c578d649e1b8f26946488))
+
+#### @null3d/wind
+
+- Keep the build machine's folders out of the wind module ([#868](https://github.com/null3d-engine/null3d/pull/868), [0db0399f8](https://github.com/null3d-engine/null3d/commit/0db0399f854645778f8efe262e0f8e2b8297bcdf))
+
+#### Examples
+
+- Keep tree shadows and far cypress leaves at every zoom ([#872](https://github.com/null3d-engine/null3d/pull/872), [5ad7228ac](https://github.com/null3d-engine/null3d/commit/5ad7228ac51a01ffa764a28357151a5ac854de2e))
+
+#### Repository and tooling
+
+- Count every engine file that a start downloads ([#870](https://github.com/null3d-engine/null3d/pull/870), [1fa8bdc3a](https://github.com/null3d-engine/null3d/commit/1fa8bdc3a04db420f0225464cd7e3201fba1d062))
+
+#### Across the project
+
+- Custom effects in WebGPU-only builds, wind in older browsers, shader types ([#862](https://github.com/null3d-engine/null3d/pull/862), [28945b1c5](https://github.com/null3d-engine/null3d/commit/28945b1c5e61aa69c2b10883850669390bbba21b))
+
+### Documentation
+
+#### Docs and skills
+
+- Show how to choose a game's devices, and a quality menu ([#875](https://github.com/null3d-engine/null3d/pull/875), [aa8129026](https://github.com/null3d-engine/null3d/commit/aa8129026c20424743c6bdc653f22d871d41b755))
+
+#### Repository and tooling
+
+- Record the Pixel 9 and the iPhone 17 at 775c15e68 ([#877](https://github.com/null3d-engine/null3d/pull/877), [d0b06a2be](https://github.com/null3d-engine/null3d/commit/d0b06a2bea7791548cc2801e53580ac880c50337))
+
+#### Across the project
+
+- List the devices that pass, and support the last five years ([#874](https://github.com/null3d-engine/null3d/pull/874), [04e0103c9](https://github.com/null3d-engine/null3d/commit/04e0103c9c5abccd292d1bc03fb69ee9d8b96b5b))
+
+### Tests
+
+#### Other parts
+
+- **island:** Show the plants' layer to the planned oak's camera ([#873](https://github.com/null3d-engine/null3d/pull/873), [fe5a6f80a](https://github.com/null3d-engine/null3d/commit/fe5a6f80addd4962974b1df1d908daddb31b2f71))
+- **stats:** Wait until the overlay's heading names the current preset ([#867](https://github.com/null3d-engine/null3d/pull/867), [775c15e68](https://github.com/null3d-engine/null3d/commit/775c15e68519a24b3c5f8a5918951b8249e9a1e8))
+
+#### Repository and tooling
+
+- Let the ocean's transform test take the time its page needs ([#871](https://github.com/null3d-engine/null3d/pull/871), [a7d9a0ae1](https://github.com/null3d-engine/null3d/commit/a7d9a0ae160bcf3a77c6288186aad468e71017e7))
+
+### Build and tooling
+
+- Update Vite to 8.3.8 for a critical dev server hole ([#864](https://github.com/null3d-engine/null3d/pull/864), [92e580adc](https://github.com/null3d-engine/null3d/commit/92e580adc45255a5e03cc76b1d597bc3706615c6))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.3.2...0.3.3
+
 ## 0.3.2 - 2026-12-19
 
 ### Features

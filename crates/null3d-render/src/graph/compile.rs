@@ -99,6 +99,11 @@ pub struct PlannedTexture {
     pub size: Size,
     /// Its usage flags, from [`null3d_gpu::drawlist::texture_usage`].
     pub usage: u32,
+    /// True for a texture that passes resolve into while they keep their samples. It takes nothing
+    /// else, in this plan or a later one, as it equals no texture without the mark. Some GPU
+    /// drivers compare each tile that a later pass writes into such a texture with what stood there
+    /// before that resolve, and leave out a tile that equals it, so the resolve's tile stays.
+    pub resolved_from_kept: bool,
 }
 
 /// Where a resource's texture is, for the passes that draw into it and for those that sample it.
@@ -106,6 +111,9 @@ pub struct PlannedTexture {
 struct Placement {
     texture: Option<Surface>,
     sampled: Option<Surface>,
+    /// Where a multisampled color target resolves before its last draw, for the passes that
+    /// sample it as it is until then.
+    so_far: Option<Surface>,
 }
 
 /// A compiled render graph: the order of the running passes, the steps the GPU runs, and the
@@ -173,6 +181,16 @@ impl Plan {
     /// the target itself otherwise.
     pub fn sampled_texture_of(&self, resource: ResourceId) -> Option<Surface> {
         self.placements.get(resource.index())?.sampled
+    }
+
+    /// Where the passes that come before a target's last draw sample it: a texture apart from
+    /// [`Plan::sampled_texture_of`] for a multisampled color target, which then resolves more than
+    /// once, and the same texture otherwise. It knows nothing of the pass that asks: a pass after
+    /// the last draw, or one before the first draw of a target that outlives its frame, must ask
+    /// [`Plan::sampled_texture_of`] instead.
+    pub fn sampled_so_far_texture_of(&self, resource: ResourceId) -> Option<Surface> {
+        let placement = self.placements.get(resource.index())?;
+        placement.so_far.or(placement.sampled)
     }
 }
 
@@ -299,13 +317,23 @@ struct OpenStep {
     stores: Vec<u16>,
 }
 
+/// What a resource does with a texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SurfaceRole {
+    /// Passes draw into it, or write it as storage.
+    Drawn,
+    /// A multisampled color target resolves into it after its last draw.
+    Resolved,
+    /// A multisampled color target resolves into it before its last draw.
+    ResolvedSoFar,
+}
+
 /// One texture's use by one resource, for placing it in a shared texture.
 #[derive(Clone, Copy, Debug)]
 struct SurfaceUse {
     span: Span,
     resource: u16,
-    /// True for the texture that a multisampled color target resolves into.
-    resolved: bool,
+    role: SurfaceRole,
     texture: PlannedTexture,
 }
 
@@ -937,6 +965,7 @@ impl Compiler {
     /// differs.
     fn place_textures(&mut self, graph: Decls<'_>, transient_attachments: bool) {
         for (index, state) in self.resources.iter().enumerate() {
+            let so_far = self.sampled_so_far(graph, index as u16, state);
             match (state.life, state.kind) {
                 (Life::Kept, Kind::Texture) => {
                     let (usage, sampled) = kept_usage(graph, index as u16, state.target);
@@ -948,6 +977,7 @@ impl Compiler {
                         target: state.target,
                         size: state.size,
                         usage,
+                        resolved_from_kept: false,
                     });
                     self.busy_until.push(NONE);
                     let placement = &mut self.plan.placements[index];
@@ -955,14 +985,22 @@ impl Compiler {
                     placement.sampled = placement.texture;
                     if state.target.resolves() && sampled {
                         placement.sampled = Some(Surface::Texture(own + 1));
-                        self.textures.push(resolved(state.target, state.size));
+                        let keeps = state.target.copy_source;
+                        self.textures
+                            .push(resolved(state.target, state.size, keeps));
                         self.busy_until.push(NONE);
+                        if !so_far.is_empty() {
+                            placement.so_far = Some(Surface::Texture(own + 2));
+                            self.textures.push(resolved(state.target, state.size, true));
+                            self.busy_until.push(NONE);
+                        }
                     }
                 }
                 (Life::Outside, Kind::Texture) => {
                     self.plan.placements[index] = Placement {
                         texture: Some(Surface::Canvas),
                         sampled: Some(Surface::Canvas),
+                        so_far: None,
                     };
                 }
                 (Life::Frame, Kind::Texture) if !state.uses.is_empty() => {
@@ -971,37 +1009,40 @@ impl Compiler {
                     self.surfaces.push(SurfaceUse {
                         span: if resolves { state.attached } else { state.uses },
                         resource: index as u16,
-                        resolved: false,
+                        role: SurfaceRole::Drawn,
                         texture,
                     });
-                    if resolves && !state.sampled.is_empty() {
-                        // Each layer resolves after the last render pass that draws it. With one
-                        // layer that is the last to draw the target, or an earlier one that a pass
-                        // samples it after; for an array, the first render pass that draws any
-                        // layer is a safe start.
-                        let first_resolve = if state.target.layers == 1 {
-                            self.last_attached_before(index as u16, state.sampled.first)
-                                .unwrap_or(state.attached.last)
-                        } else {
-                            state.attached.first
-                        };
+                    if !so_far.is_empty() {
+                        self.surfaces.push(SurfaceUse {
+                            span: so_far,
+                            resource: index as u16,
+                            role: SurfaceRole::ResolvedSoFar,
+                            texture: resolved(state.target, state.size, true),
+                        });
+                    }
+                    // Each layer resolves after the last render pass that draws it. For an array,
+                    // the first render pass that draws any layer is a safe start.
+                    let first = if state.target.layers == 1 {
+                        state.attached.last
+                    } else {
+                        state.attached.first
+                    };
+                    if resolves && !state.sampled.is_empty() && state.sampled.last > first {
                         self.surfaces.push(SurfaceUse {
                             span: Span {
-                                first: first_resolve,
+                                first,
                                 last: state.sampled.last,
                             },
                             resource: index as u16,
-                            resolved: true,
-                            texture: resolved(state.target, state.size),
+                            role: SurfaceRole::Resolved,
+                            texture: resolved(state.target, state.size, state.target.copy_source),
                         });
                     }
                 }
                 _ => {}
             }
         }
-        sort_short(&mut self.surfaces, |u| {
-            (u.span.first, u.resource, u.resolved)
-        });
+        sort_short(&mut self.surfaces, |u| (u.span.first, u.resource, u.role));
         let kept = self.textures.len();
         for surface in &self.surfaces {
             let shared = (kept..self.textures.len()).find(|&slot| {
@@ -1021,13 +1062,15 @@ impl Compiler {
             let placed = Some(Surface::Texture(slot as u16));
             let resolves = self.resources[surface.resource as usize].target.resolves();
             let placement = &mut self.plan.placements[surface.resource as usize];
-            if surface.resolved {
-                placement.sampled = placed;
-            } else {
-                placement.texture = placed;
-                if !resolves {
-                    placement.sampled = placed;
+            match surface.role {
+                SurfaceRole::Drawn => {
+                    placement.texture = placed;
+                    if !resolves {
+                        placement.sampled = placed;
+                    }
                 }
+                SurfaceRole::Resolved => placement.sampled = placed,
+                SurfaceRole::ResolvedSoFar => placement.so_far = placed,
             }
         }
         if self.textures != self.plan.textures {
@@ -1062,7 +1105,8 @@ impl Compiler {
                 // A multisampled color target is only drawn into; passes sample its resolved
                 // texture. Each layer resolves at the end of the last render pass that draws it,
                 // and a target of one layer also at the end of each earlier render pass that a
-                // pass samples it after, before the next render pass draws it again.
+                // pass samples it after, before the next render pass draws it again. Those earlier
+                // passes keep their samples, so they resolve into a texture of their own.
                 let steps = self.plan.steps.len();
                 let next_draw = (index + 1..steps)
                     .find(|&later| self.attached_in(resource, attachment.layer, later..later + 1));
@@ -1078,7 +1122,7 @@ impl Compiler {
                     None
                 } else if drawn_later {
                     if sampled_between {
-                        placement.sampled
+                        placement.so_far
                     } else {
                         None
                     }
@@ -1132,6 +1176,35 @@ impl Compiler {
             .rev()
             .find(|&at| self.attached_in(resource, 0, at..at + 1))
             .map(|at| at as u16)
+    }
+
+    /// The steps from the first resolve of a multisampled color target that comes before its last
+    /// draw to the last step that samples such a resolve, or an empty span for a target that
+    /// resolves only after its last draw.
+    fn sampled_so_far(&self, graph: Decls<'_>, resource: u16, state: &ResourceState) -> Span {
+        if !state.target.resolves()
+            || state.target.layers != 1
+            || state.attached.is_empty()
+            || state.sampled.is_empty()
+            || state.sampled.first > state.attached.last
+        {
+            return Span::EMPTY;
+        }
+        let last_draw = state.attached.last as usize;
+        let last = (state.attached.first as usize..last_draw)
+            .rev()
+            .find(|&step| self.sampled_in(graph, resource, step..step + 1));
+        let Some(last) = last else {
+            return Span::EMPTY;
+        };
+        // The first step that samples it after a draw follows the resolve of that draw.
+        let first = (state.attached.first as usize..=last)
+            .find(|&step| self.sampled_in(graph, resource, step..step + 1))
+            .and_then(|step| self.last_attached_before(resource, step as u16));
+        Span {
+            first: first.unwrap_or(state.attached.first),
+            last: last as u16,
+        }
     }
 
     /// True when a pass of a step in `steps` samples the target.
@@ -1319,14 +1392,17 @@ fn frame_texture(state: &ResourceState, transient_attachments: bool) -> PlannedT
         target,
         size: state.size,
         usage,
+        resolved_from_kept: false,
     }
 }
 
-/// The texture a multisampled color target resolves into, for the passes that sample it.
-fn resolved(target: Target, size: Size) -> PlannedTexture {
+/// The texture a multisampled color target resolves into, for the passes that sample it. `kept` says
+/// whether the passes that resolve into it keep their samples.
+fn resolved(target: Target, size: Size, kept: bool) -> PlannedTexture {
     PlannedTexture {
         target: target.samples(1),
         size,
         usage: texture_usage::RENDER_ATTACHMENT | texture_usage::TEXTURE_BINDING,
+        resolved_from_kept: kept,
     }
 }

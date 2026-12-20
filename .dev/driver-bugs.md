@@ -202,6 +202,47 @@ Workaround in the engine: the frame graph makes its multisampled targets again w
 
 To report: as above, after a standalone page confirms the three steps.
 
+## Mali-G710: a resolve that keeps its samples leaves wrong tiles for a later write to the same texture
+
+Status: not reported yet.
+
+- Device, driver and browser: Pixel 7 (Mali-G710, driver r36p0, Android 13) in Chrome 152, WebGPU.
+- Seen in: null3D's scenes with MSAA whose frame draws in two parts with a read of the color between them, such as bounce light, reflections or glass with see-through things in front. Squares of 16 by 16 pixels lack the see-through things.
+
+What happens: a render pass resolves its multisampled color into a texture and keeps the samples, with `storeOp: 'store'`. A later pass draws more over the same samples, discards them, and resolves into the same texture. From the second frame on, some or all of the 16 by 16 tiles of the second resolve are missing. The texture keeps what the first resolve wrote.
+
+The pattern fits Arm's transaction elimination, which keeps a checksum for each tile of a texture and leaves out a write whose checksum has not changed. It fits a first resolve that writes the tiles and not the checksums. The second resolve is then compared with the second resolve of the frame before. Where the two are equal, the tile stays unwritten. This is a conclusion from the cases below, not something that the driver says.
+
+A page without the engine shows it in 20 of 20 rounds. It draws at 640 x 360 with 4 samples, and compares each result with the same scene in one pass. Changed pixels of 230,400:
+
+| Passes of a frame, and the texture that each resolves into | 1 frame | 2 or 5 frames | 5 frames, the picture moves |
+| --- | --- | --- | --- |
+| One pass into A | 0 | 0 | 0 |
+| First part into A, whole picture into A | 0 | 218,425 | 85,137 |
+| The same with `rgba16float` in place of `rg11b10ufloat` | 0 | 218,425 | 84,627 |
+| The same with `rgba8unorm` | 0 | 0 | 0 |
+| First part into A, whole picture into A, and the second pass keeps its samples too | 0 | 0 | 0 |
+| First part into A, whole picture into B | 0 | 0 | 0 |
+| As the row above, then another multisampled picture into A | 0 | 218,425 | 85,137 |
+| As two rows above, then a pass with one sample into A | 0 | 216,353 | 130,974 |
+
+The last two rows judge the later picture in A. They show that the first texture must take no other write.
+
+Smallest known case:
+
+1. Create a 4-sample `rg11b10ufloat` texture M and a texture A of one sample, with `RENDER_ATTACHMENT | TEXTURE_BINDING`.
+2. In each frame, draw a background into M with `loadOp: 'clear'`, `storeOp: 'store'` and `resolveTarget` A. Sample A in a pass that draws into any other texture.
+3. In the same frame, draw more into M with `loadOp: 'load'`, `storeOp: 'discard'` and `resolveTarget` A.
+4. After two frames, read A. It shows the background alone.
+
+With one triangle over a cleared background of 256 x 256 pixels, the whole triangle is missing from the second frame on, in 5 of 5 rounds.
+
+Other devices: a Pixel 6 (Mali-G78, Android 12), a Pixel 8 (Mali-G715, Android 14) and a Pixel 9 (Mali-G715, Android 17) in the same Chrome draw the smallest case right in 5 of 5 rounds each.
+
+Workaround in the engine: the render graph gives the resolves that keep their samples a texture of their own, on every device. Nothing else shares that texture, in the same plan or a later one ([`PlannedTexture::resolved_from_kept`](../crates/null3d-render/src/graph/compile.rs)). It costs 4 bytes for each pixel of the render size in `rg11b10ufloat`, and only in a frame that draws in two parts. It adds no pass and no write. On the Pixel 7, the test scenes of wide lines, sprites and transparency at High had lost pixels in 25, 16 and 6 tiles before, and have them in none with it. Two other ways also gave the right picture on that page and were not taken. Keeping the samples on the last resolve writes 16 bytes more for each pixel to memory in every frame. A copy between the passes needs the same memory as the second texture, and the copy on top.
+
+To report: the four steps above, to Chromium with the driver's version.
+
 ## Adreno 619: the first pass on a device that draws gets nothing from indirect draws
 
 Status: not reported yet.

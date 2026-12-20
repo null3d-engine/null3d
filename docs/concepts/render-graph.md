@@ -233,6 +233,7 @@ Phone GPUs draw in tiles, and copying tiles between the chip and memory takes mu
 
 - Neighboring passes that draw into the same targets share one render pass, so the targets stay on the chip between them. The opaque pass and the resolve pass share one render pass this way.
 - A render pass stores a target only when a later pass or frame needs it. With MSAA, the engine's render pass resolves the multisampled scene color into a texture for the final pass. On the 8-bit path, it resolves the color straight into the canvas instead. It then discards the multisampled color and the depth, so neither goes to memory.
+- A pass that reads the scene color so far, such as the copy for glass, reflections or bounce light, splits the scene's render pass in two. With MSAA, the first part then resolves into a texture of its own, and the last part into the texture that the final pass samples. The first texture takes 4 bytes per pixel of the render size, or 8 with `rgba16float`. Some GPU drivers lose parts of the picture when both resolves go into one texture.
 - A target that lives within one render pass takes the transient attachment usage where the browser offers it. The multisampled color and the depth are such targets. The GPU can then keep it in tile memory and never give it memory of its own.
 
 </details>
