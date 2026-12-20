@@ -41,6 +41,13 @@ const NATIVE_CRASH = '12-19 11:16:43.100 F/libc    (14624): Fatal signal 11 (SIG
 /** The system's line when another app crashes. */
 const OTHER_CRASH = '12-19 11:16:43.100 E/AndroidRuntime( 2201): FATAL EXCEPTION: main';
 
+/** Each fault that refuses a run, with the words of its line that the refusal must quote. */
+const FAULTS = [
+	['an error of the sketch', SKETCH_ERROR, 'NULL3D_CREEK_SKETCH_ERROR'],
+	['an error of the GPU', GPU_ERROR, 'E1305'],
+	['a native crash', NATIVE_CRASH, 'Fatal signal 11'],
+] as const;
+
 /** Runs a tool to its end and returns its exit code with all that it printed. */
 async function run(command: string[], env: Record<string, string>) {
 	const tool = Bun.spawn(command, {
@@ -113,16 +120,11 @@ describe('a tool that reads the log with adb', () => {
 			clean: { code: 1, text: 'logged no steady result' },
 		},
 	];
-	const faults = [
-		['an error of the sketch', SKETCH_ERROR, 'NULL3D_CREEK_SKETCH_ERROR'],
-		['an error of the GPU', GPU_ERROR, 'E1305'],
-		['a native crash', NATIVE_CRASH, 'Fatal signal 11'],
-	] as const;
 	for (const { tool, args, result, clean } of tools) {
 		const start = (adb: string) =>
 			run(['bun', join(ROOT, 'tools/native', tool), '--apk', apk, ...args], { ADB: adb });
 
-		for (const [at, [fault, text, named]] of faults.entries())
+		for (const [at, [fault, text, named]] of FAULTS.entries())
 			for (const [when, log, late] of [
 				['before', `${text}\n${result}\n`, ''],
 				['after', `${result}\n`, `${text}\n`],
@@ -148,6 +150,53 @@ describe('a tool that reads the log with adb', () => {
 			TOOL_MS,
 		);
 	}
+});
+
+describe('the tools that measure the live app', () => {
+	const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
+	const PLANNED = 'NULL3D_BLEND_PLANNED_ERROR';
+	const result = line('Null3DCreek', DONE);
+	const plannedLine = line('null3d', `[info] ${PLANNED}`);
+
+	/** Runs the app on a stand-in phone that gives the next of `reads` at each look, then the last one. */
+	async function measure(reads: readonly (readonly string[])[], planned?: string): Promise<string> {
+		// The tool is plain JavaScript without types.
+		const module = '../../bench/native-h2/creek-frame/web/live-app.mjs';
+		const { runApp } = await import(module);
+		const text = reads.map((lines) => `${lines.join('\n')}\n`);
+		const phone = {
+			start: async () => {},
+			read: async () => ({ whole: text.length > 1 ? text.shift() : text[0] }),
+		};
+		return runApp(phone, [], { done: DONE, limitMs: TOOL_MS, pollMs: 1, planned });
+	}
+	const measured = (name: string, check: () => Promise<void>) =>
+		test.concurrent(name, check, TOOL_MS);
+
+	measured('take a run whose only failure is the answer to the planned wrong call', async () => {
+		const log = [OTHER_CRASH, plannedLine, GPU_ERROR, result];
+		expect(await measure([log], PLANNED)).toContain(DONE);
+	});
+	measured('refuse the same failure when no wrong call is planned', async () => {
+		await expect(measure([[plannedLine, GPU_ERROR, result]])).rejects.toThrow('E1305');
+	});
+	measured('refuse a failure before the planned call', async () => {
+		const log = [GPU_ERROR, plannedLine, GPU_ERROR, result];
+		await expect(measure([log], PLANNED)).rejects.toThrow('E1305');
+	});
+	measured('refuse a second failure after the planned call', async () => {
+		const log = [plannedLine, GPU_ERROR, GPU_ERROR, result];
+		await expect(measure([log], PLANNED)).rejects.toThrow('E1305');
+	});
+	for (const [fault, text, named] of FAULTS) {
+		measured(`refuse ${fault} that comes after the result`, async () => {
+			await expect(measure([[result], [result, text]])).rejects.toThrow(named);
+		});
+	}
+	measured('refuse a native crash after the planned call', async () => {
+		const log = [plannedLine, GPU_ERROR, NATIVE_CRASH, result];
+		await expect(measure([log], PLANNED)).rejects.toThrow('Fatal signal 11');
+	});
 });
 
 describe('the tool that takes a Creek picture on a cloud phone', () => {

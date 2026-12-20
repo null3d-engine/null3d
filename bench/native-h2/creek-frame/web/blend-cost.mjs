@@ -269,6 +269,7 @@ const runOnce = (phone, form, preset, logFile) =>
 			done: DONE,
 			limitMs: RUN_LIMIT_MS,
 			logFile,
+			planned: PLANNED,
 			refuse: (text) => {
 				const [, width, height] = text.match(STARTED) ?? [];
 				if (width && sizeOf({ width, height }) !== sizeOf(CANVAS))

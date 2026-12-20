@@ -145,7 +145,12 @@ else {
 				['i', 'steady_seconds', '1'],
 				['s', 'preset', 'low'],
 			];
-			const text = await runApp(phone, extras, { done: DONE, limitMs: RUN_LIMIT_MS, logFile });
+			const text = await runApp(phone, extras, {
+				done: DONE,
+				limitMs: RUN_LIMIT_MS,
+				logFile,
+				planned: PLANNED,
+			});
 			const [before, after = ''] = text.split(PLANNED);
 			const [report] = linesOf(text, REPORT);
 			if (!report) throw new Error(`start ${n} gave no report`);
