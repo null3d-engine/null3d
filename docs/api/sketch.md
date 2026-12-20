@@ -176,7 +176,7 @@ engine.settleAfter(
 );
 ```
 
-Work that fails leaves the scene without a part, so let its promise reject. `engine.settled` resolves all the same, but the [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again. A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
+Work that fails leaves the scene without a part, so let its promise reject. `engine.settled` resolves all the same, but the [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again. A development build warns of this once, with the error. A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
 
 ## Options
 

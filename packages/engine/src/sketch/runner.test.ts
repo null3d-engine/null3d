@@ -4327,6 +4327,7 @@ describe('SketchRunner and quality presets', () => {
 					fail = reject;
 				});
 				const events: string[] = [];
+				const warn = spyOn(console, 'warn').mockImplementation(() => {});
 				const asks = when === 'after the call';
 				const { runner, control, context, updates, metrics, stopDrawing } = await start(
 					async ({ engine }) => {
@@ -4358,7 +4359,12 @@ describe('SketchRunner and quality presets', () => {
 					expect(updates.some((update) => update.checked)).toBe(true);
 					if (measured) expect(await measured).toBe(false);
 					expect(await context.quality.calibrate()).toBe(false);
+					const said = warn.mock.calls.map(([text]) => String(text));
+					expect(said.filter((text) => text.includes('does not calibrate'))).toEqual([
+						expect.stringContaining('a model file did not load'),
+					]);
 				} finally {
+					warn.mockRestore();
 					stopDrawing();
 				}
 			},

@@ -529,10 +529,11 @@ export default defineSketch(
 			...(grownFirst ? {} : { load: LATER }),
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.
-		const settleTown = (): Promise<void> =>
-			town.settle().then((made) => {
-				night = made;
-			});
+		const settleTown = async (): Promise<unknown> => {
+			const made = await town.settle();
+			night = made.night;
+			return made.failure;
+		};
 		// A first frame that waits for the town starts its models' loads now, beside the trees' build.
 		const townSettled = grownFirst ? settleTown() : undefined;
 		// `?poolwater=off` is a documented cost switch, like `?walkers`: the pools within reach of the
@@ -608,13 +609,10 @@ export default defineSketch(
 			end = (failure) => (failure === undefined ? resolve() : reject(failure));
 		});
 		let failure: unknown;
-		const landed = (): void => {
+		const landed = (error?: unknown): void => {
+			failure ??= error;
 			page.post('growing', { done: ++stood, total: batches });
 			if (stood === batches) end(failure);
-		};
-		const failed = (error: unknown): void => {
-			failure ??= error;
-			landed();
 		};
 		if (!grownFirst) {
 			page.post('growing', { done: 0, total: batches });
@@ -627,12 +625,15 @@ export default defineSketch(
 					trees = grown;
 					sound.setWind(grown.wind);
 				})
-				.then(landed, (error: unknown) => {
-					console.error(error);
-					failed(error);
-				});
-			void settleTown().then(landed, failed);
-			void settleTraffic().then(landed, failed);
+				.then(
+					() => landed(),
+					(error: unknown) => {
+						console.error(error);
+						landed(error);
+					},
+				);
+			void settleTown().then(landed, landed);
+			void settleTraffic().then(() => landed(), landed);
 		};
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
 		if (grownFirst) {

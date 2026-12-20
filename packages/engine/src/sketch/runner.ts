@@ -725,8 +725,8 @@ export class SketchRunner {
 	private allFullResident = false;
 	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
 	private settleHolds = 0;
-	/** True once work that the current scene named failed, so the scene may lack a part. */
-	private namedWorkFailed = false;
+	/** The first failure of work that the current scene named, which may leave it without a part. */
+	private namedWorkFailure: { readonly error: unknown; told: boolean } | undefined;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
 	/** True once the host heard that the scene settled, which it hears once per engine. */
@@ -1493,7 +1493,7 @@ export class SketchRunner {
 				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
 				// check to wait for.
 				if (this.calibration) await this.calibration;
-				else if (options.calibrateOnCall || this.quality.picked || this.namedWorkFailed)
+				else if (options.calibrateOnCall || this.quality.picked || this.lacksPart())
 					this.quality.report(undefined);
 				// The work that the sketch named stands only later in play, so the calibration measures
 				// the scene then.
@@ -1714,7 +1714,7 @@ export class SketchRunner {
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
 		this.settleHolds = 0;
-		this.namedWorkFailed = false;
+		this.namedWorkFailure = undefined;
 		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
@@ -1773,8 +1773,8 @@ export class SketchRunner {
 			this.holdsFrames ||
 			this.calibrated ||
 			quality.picked ||
-			this.namedWorkFailed ||
-			this.sketch.quality.check !== 'first-run'
+			this.sketch.quality.check !== 'first-run' ||
+			this.lacksPart()
 		)
 			return Promise.resolve(false);
 		this.calibrating = true;
@@ -1826,7 +1826,7 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		const { quality } = this;
 		const { preset: from, presetRequests: requests } = quality;
-		const lacksPart = () => this.calibrating && this.namedWorkFailed && quality.preset === from;
+		const dropped = () => this.calibrating && quality.preset === from && this.lacksPart();
 		this.checking = true;
 		try {
 			return await this.checkPreset(async () => {
@@ -1836,7 +1836,7 @@ export class SketchRunner {
 				return (
 					Atomics.load(slots, Slot.Running) !== 0 &&
 					quality.presetRequests === requests &&
-					!lacksPart()
+					!dropped()
 				);
 			});
 		} finally {
@@ -2013,10 +2013,27 @@ export class SketchRunner {
 		const release = () => {
 			if (scene === this.settleScene) this.settleHolds--;
 		};
-		Promise.resolve(work).then(release, () => {
-			if (scene === this.settleScene) this.namedWorkFailed = true;
+		Promise.resolve(work).then(release, (error: unknown) => {
+			if (scene === this.settleScene) this.namedWorkFailure ??= { error, told: false };
 			release();
 		});
+	}
+
+	/**
+	 * True when named work of the scene failed, so a calibration would measure a scene without a
+	 * part. Callers ask only where a calibration would run. A development build then says once why
+	 * this start has none.
+	 */
+	private lacksPart(): boolean {
+		const failure = this.namedWorkFailure;
+		if (!failure) return false;
+		if (DEV && !failure.told) {
+			failure.told = true;
+			console.warn(
+				`null3D does not calibrate at this start, because work that the sketch named with engine.settleAfter failed: ${messageOf(failure.error)}`,
+			);
+		}
+		return true;
 	}
 
 	/**
@@ -2077,7 +2094,7 @@ export class SketchRunner {
 		// for the settled signal, which the calibration holds until it ends.
 		if (this.calibratesSettled) {
 			this.calibratesSettled = false;
-			if (this.quality.picked || this.namedWorkFailed) this.quality.report(undefined);
+			if (this.quality.picked || this.lacksPart()) this.quality.report(undefined);
 			else void this.calibrate();
 			return;
 		}
