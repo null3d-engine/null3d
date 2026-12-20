@@ -62,7 +62,10 @@ interface QualityResult {
 	presetCheckAtStart: PresetCheck | null;
 	tier: Tier;
 	hints: { coarsePointer: boolean; screenMinEdge: number; deviceMemoryGB: number | null };
+	/** The sketch's preset and settings during its setup. */
 	sketch: SketchReport & { preset: string };
+	/** The same once the preset check or the calibration has ended. */
+	played: SketchReport & { preset: string };
 	changed?: SketchReport;
 	refused?: string;
 	/** The reports of a first run's calibration. */
@@ -219,8 +222,8 @@ test.describe('on a phone', () => {
 			expect(presetCheck?.rounds[0]?.preset).toBe('low');
 			expect(presetCheck?.rounds.length).toBeGreaterThan(1);
 			expect(QUALITY_PRESETS.indexOf(preset)).toBeLessThanOrEqual(QUALITY_PRESETS.indexOf(highest));
-			// The sketch plays at the preset's own settings, as after a start at that preset.
-			expect(first.sketch.preset).toBe(preset);
+			// The setup ran at the device's preset, and the sketch plays at the calibrated one.
+			expect([first.sketch.preset, first.played.preset]).toEqual(['low', preset]);
 			const { calibration } = first;
 			expect(calibration.map(({ done, total }) => done <= total && total === 10_000)).not.toContain(
 				false,
@@ -231,8 +234,33 @@ test.describe('on a phone', () => {
 			const later = await openQuality(page, query);
 			expect(later.mode.presetCheck).toEqual({ ...presetCheck, reused: true } as PresetCheck);
 			expect([later.mode.preset, later.sketch.preset]).toEqual([preset, preset]);
+			// Both starts play with the same settings.
+			expect(first.played.settings).toEqual(later.sketch.settings);
 			expect([later.calibration, later.cardSeen]).toEqual([[], false]);
 		});
+
+	test('a game whose calibration code does not arrive plays, and keeps its stored result', async ({
+		page,
+	}) => {
+		const query = 'gpu=webgl2&preset-check=first-run&target-fps=2&key=lost';
+		const { preset, presetCheck } = (await openQuality(page, query)).mode;
+		expect(preset).not.toBe('low');
+		const firstRunCode = (url: URL) => /\/first-run[^/]*\.[jt]s$/.test(url.pathname);
+		let refused = 0;
+		await page.route(firstRunCode, (route) => {
+			refused++;
+			return route.abort();
+		});
+		// The start plays at the device's preset, and no check of either kind measures it.
+		const without = await openQuality(page, query);
+		expect(refused).toBeGreaterThan(0);
+		expect([without.mode.preset, without.mode.presetCheck]).toEqual(['low', null]);
+		expect([without.calibration, without.cardSeen]).toEqual([[], false]);
+		await page.unroute(firstRunCode);
+		const later = await openQuality(page, query);
+		expect(later.mode.presetCheck).toEqual({ ...presetCheck, reused: true } as PresetCheck);
+		expect([later.mode.preset, later.calibration]).toEqual([preset, []]);
+	});
 
 	for (const gpu of ['webgpu', 'webgl2'] as const)
 		test(`a sketch calibrates its first run during play on ${gpu}`, async ({ page }) => {
@@ -508,7 +536,7 @@ test("the page's antialias option replaces the preset's mode, which a sketch can
 	expect([result.mode.preset, result.sketch.settings.antialias]).toEqual(['low', 'msaa']);
 	expect(result.changed).toBeUndefined();
 	expect(result.refused).toContain(
-		'E1213: quality.set() got antialias, which is fixed when the engine starts. Set it with the antialias option of createEngine().',
+		'E1213: quality.set() got antialias, which changes only with the preset. Set it with the antialias option of createEngine().',
 	);
 });
 
