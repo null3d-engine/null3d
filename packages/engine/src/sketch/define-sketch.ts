@@ -163,8 +163,9 @@ export interface SketchEngine {
 	 * after a swap replaced its scene, reports nothing. A setup that fails, such as one that awaits
 	 * the work, reports only its own error.
 	 *
-	 * A failure also gives the calibration of a first run no result, and the next start tries again.
-	 * A calibration that runs holds `engine.settled`, so the signals fail when it ends.
+	 * A failure also gives the calibration of a first run no result, and the next start tries again,
+	 * unless that calibration has already switched the preset. A calibration that runs holds
+	 * `engine.settled`, so the signals fail when it ends.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
 }
