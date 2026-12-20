@@ -116,6 +116,8 @@ import {
 	shiftedInlineMap,
 	shiftedMappings,
 	shiftedMapText,
+	sourceText,
+	stableFileReferences,
 } from './source-map-edits.ts';
 import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
 import {
@@ -278,11 +280,6 @@ const SHADER_URL_MARK = '__null3d_shader__';
  */
 function copiedFileUrl(name: string): string {
 	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + name)})`;
-}
-
-/** An asset's text in the bundle, as UTF-8. */
-function sourceText(source: string | Uint8Array): string {
-	return typeof source === 'string' ? source : new TextDecoder().decode(source);
 }
 
 /** Text just before a script address that a worker constructor takes; Vite builds those itself. */
@@ -951,6 +948,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						workerFilesPlugin(workerFiles),
 						workerPreloadPlugin(),
 						{
+							// Each worker build gives out references of its own.
+							name: 'null3d:stable-file-references',
+							generateBundle: {
+								order: 'post',
+								handler(_options, bundle) {
+									stableFileReferences(bundle, (reference) => this.getFileName(reference));
+								},
+							},
+						},
+						{
 							// A worker build keeps these plugins alone, so the engine's generated
 							// modules resolve here as they do on the page.
 							name: 'null3d:engine-generated',
@@ -1350,6 +1357,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		generateBundle: {
 			order: 'post',
 			handler(_options, bundle) {
+				// First, so that each script's name and hash below follow its final map.
+				stableFileReferences(bundle, (reference) => this.getFileName(reference));
 				// The scripts that a worker imports run there, where the page's preload helper has no
 				// document to read.
 				if (workerChunks.size > 0)

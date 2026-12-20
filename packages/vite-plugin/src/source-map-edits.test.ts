@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import type { Rollup } from 'vite';
 import { decodeMappings } from '../../cli/src/source-names.js';
 import {
 	type LineEdit,
@@ -6,6 +7,7 @@ import {
 	shiftedInlineMap,
 	shiftedMappings,
 	shiftedMapText,
+	stableFileReferences,
 } from './source-map-edits';
 
 describe('replaceOnLines', () => {
@@ -91,5 +93,52 @@ describe('shiftedMapText', () => {
 		const moved = JSON.parse(shiftedMapText(json, edits));
 		expect(moved).toEqual({ ...JSON.parse(json), mappings: shiftedMappings('AAAA,UACA', edits) });
 		expect(decodeMappings(moved.mappings)[0]?.[1]?.[0]).toBe(9);
+	});
+});
+
+describe('stableFileReferences', () => {
+	const known = 'P4DPfwIRieI8P6q8r4JZRw';
+	const unknown = '8HSUfh7cJHNFxCkInNzNXw';
+	const map = (names: string[]) =>
+		JSON.stringify({ version: 3, names, sources: ['a.ts'], sourcesContent: [names.join(';')] });
+
+	it('gives each known reference in a map file and an inline map a stand-in of its length', () => {
+		const names = [
+			`import.meta.ROLLDOWN_FILE_URL_${known}`,
+			`import.meta.ROLLDOWN_FILE_URL_${known}_930ea2be1a65dd92e9dfb2e2`,
+			`import.meta.ROLLUP_FILE_URL_${unknown}`,
+		];
+		const inline = `x;\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map(names)).toString('base64')}`;
+		const bundle = {
+			'a.js': {
+				type: 'chunk',
+				fileName: 'a.js',
+				code: 'x;',
+				sourcemapFileName: 'a.js.map',
+				map: null,
+			},
+			'a.js.map': { type: 'asset', fileName: 'a.js.map', source: map(names) },
+			'b.js': { type: 'chunk', fileName: 'b.js', code: inline, sourcemapFileName: null, map: null },
+		} as unknown as Rollup.OutputBundle;
+		const fileNameOf = (reference: string) => {
+			if (reference !== known) throw new Error('unknown reference');
+			return 'assets/a-1234.bin';
+		};
+		stableFileReferences(bundle, fileNameOf);
+		const fromFile = JSON.parse((bundle['a.js.map'] as Rollup.OutputAsset).source as string);
+		const code = (bundle['b.js'] as Rollup.OutputChunk).code;
+		const fromInline = JSON.parse(
+			Buffer.from(/base64,(\S+)/.exec(code)?.[1] ?? '', 'base64').toString('utf8'),
+		);
+		for (const edited of [fromFile, fromInline]) {
+			expect(edited.names.map((name: string) => name.length)).toEqual(
+				names.map((name) => name.length),
+			);
+			expect(edited.names[0]).toMatch(/^import\.meta\.ROLLDOWN_FILE_URL_[0-9a-f]{22}$/);
+			expect(edited.names[1]).toMatch(/^import\.meta\.ROLLDOWN_FILE_URL_[0-9a-f]{47}$/);
+			expect(edited.names[2]).toBe(names[2]);
+			expect(edited.sourcesContent).toEqual([edited.names.join(';')]);
+		}
+		expect(fromInline.names).toEqual(fromFile.names);
 	});
 });

@@ -841,6 +841,73 @@ describe('the list of files for offline play', () => {
 		expect(after.start).toEqual(before.start);
 		expect(after.version).not.toBe(before.version);
 	});
+
+	it.each([false, true, 'hidden', 'inline'] as const)(
+		'writes the same files from the same input, in whatever order the build emits them, with sourcemap %p',
+		async (sourcemap) => {
+			// The renderer gives the early script a list of start files, so the plugin names it again.
+			const root = earlyProject({
+				'node_modules/@null3d/engine/lib/render/webgpu-renderers.js':
+					'export const renderer = 1;\n',
+				'node_modules/@null3d/engine/lib/index.js':
+					"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+				'main.js': `import { core, path } from '@null3d/engine';
+import { a } from './a.js';
+import { b } from './b.js';
+console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
+`,
+				'worker.js':
+					"import { a } from './a.js';\nimport { b } from './b.js';\nconsole.log(a, b);\n",
+				// An address with a query, and a file that a module imports, as Vite names them too.
+				'a.js':
+					"export const a = [new URL('./a.bin', import.meta.url), new URL('./a.bin?v=1', import.meta.url)];\n",
+				'b.js':
+					"import picture from './b.png';\nexport const b = [new URL('./b.bin', import.meta.url), picture];\n",
+				'a.bin': 'a'.repeat(8192),
+				'b.bin': 'b'.repeat(8192),
+				'b.png': 'p'.repeat(8192),
+			});
+			// A plugin that holds back the modules that name files, so that the build emits the
+			// files in another order, as the order of a real build changes from run to run.
+			const holdBack = (modules: readonly string[]): Plugin => ({
+				name: 'hold-back',
+				enforce: 'pre',
+				async transform(_code, id) {
+					if (modules.some((module) => id.endsWith(`/${module}`))) await Bun.sleep(200);
+					return null;
+				},
+			});
+			// A relative base makes each address an expression, which a source map names.
+			const built = async (modules: readonly string[]) => {
+				await build({
+					root,
+					logLevel: 'silent',
+					configFile: false,
+					base: './',
+					plugins: [holdBack(modules), null3d()],
+					worker: { plugins: () => [holdBack(modules)] },
+					build: { sourcemap },
+				});
+				const out = join(root, 'dist');
+				return new Map(
+					filesIn(out).map((path) => [
+						relative(out, path).split(sep).join('/'),
+						readFileSync(path, 'utf8'),
+					]),
+				);
+			};
+			const first = await built(['index.js', 'early-core.ts', 'b.js']);
+			const second = await built(['a.js']);
+			expect([...second.keys()].sort()).toEqual([...first.keys()].sort());
+			expect(
+				[...first].filter(([name, text]) => second.get(name) !== text).map(([name]) => name),
+			).toEqual([]);
+			expect(first.has(FILES_LIST)).toBe(true);
+			expect(
+				[...first.keys()].filter((name) => /^assets\/early-core-[0-9a-f]{8}\.js$/.test(name)),
+			).toHaveLength(1);
+		},
+	);
 });
 
 describe('the worker format', () => {
