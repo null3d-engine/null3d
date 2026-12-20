@@ -253,6 +253,8 @@ run('stats', async (): Promise<StatsResult> => {
 		// The overlay refreshes a few times a second, so it can show the GPU row as still measuring
 		// for a moment after the figures hold a GPU time.
 		(!gpuTimer || /^\d/.test(readOverlay(canvas)?.figures.gpu ?? '')) &&
+		// The same wait covers the heading, after the preset check has changed the preset.
+		(readOverlay(canvas)?.figures.heading ?? '').includes(`  ${engine.mode.preset}  `) &&
 		(!import.meta.env.DEV || 'area:scene' in (readOverlay(canvas)?.figures ?? {})) &&
 		/^[1-9]/.test(readOverlay(canvas)?.figures.triangles ?? '');
 	const until = performance.now() + WAIT_MS;
