@@ -30,7 +30,8 @@ async function startOn(canvas: HTMLCanvasElement): Promise<string> {
 
 if (params.get('case') === 'starter') {
 	await import('../../packages/cli/templates/game/src/page');
-	Object.assign(globalThis, { starterDrew: true });
+	// When the scene first stood on the screen, in milliseconds of the page.
+	Object.assign(globalThis, { starterDrew: performance.now() });
 } else
 	run('start-again', async () => {
 		const canvas = document.querySelector('canvas');

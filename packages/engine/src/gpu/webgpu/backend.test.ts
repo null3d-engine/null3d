@@ -1251,8 +1251,9 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 	});
 
 	/** A backend whose builds after the start stay open until the test ends each, with its reports. */
-	async function heldBuilds() {
+	async function heldBuilds(lost?: Promise<{ reason: string; message: string }>) {
 		const { device } = fakeDevice();
+		if (lost) Object.assign(device, { lost });
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
 		await settle();
@@ -1298,6 +1299,8 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 					...[way, ends, false, started],
 					[],
 				]);
+				// No failure stops the next frame, which draws without the pipeline.
+				list([G.OP_DESTROY_PIPELINE, 1]);
 				// A pipeline that stayed gone stops a list that draws with it.
 				expect(() =>
 					list(
@@ -1309,6 +1312,22 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 					),
 				).toThrow();
 			}
+	});
+
+	it('reports no refused shader of an object where the GPU was lost', async () => {
+		const loss = Promise.withResolvers<{ reason: string; message: string }>();
+		const { backend, builds, reports, list } = await heldBuilds(loss.promise);
+		list(create(1, G.TEMPLATE_INSTANCED_LIT));
+		builds[0]?.reject(refusal('internal'));
+		await settle();
+		expect(backend.building).toBe(true);
+		builds[1]?.reject(refusal('internal'));
+		// The browser can tell of the loss a little after the build that it ended.
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		loss.resolve({ reason: 'unknown', message: 'GPU crash' });
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(builds).toHaveLength(2);
+		expect(reports).toEqual([]);
 	});
 
 	it('keeps the newer build of a compute pipeline that the core makes again under its id', async () => {
@@ -1333,6 +1352,25 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 		backend.refused = (message, shader) => reports.push([message, shader]);
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		expect(reports[0]).toEqual(["the textures' smaller copies: not valid", true]);
+	});
+
+	it("reports a refused shader that makes the sky's light", async () => {
+		const { device } = fakeDevice();
+		const images = new ImageTable();
+		let warm: ((code: unknown) => Promise<unknown>) | undefined;
+		images.warmGeneratorsWith = (prepare) => {
+			warm = prepare;
+		};
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		const reports: [string, boolean][] = [];
+		backend.refused = (message, shader) => reports.push([message, shader]);
+		const generators = {
+			environment: { prepare: () => Promise.reject(refusal('validation', 'not valid')) },
+			probes: { prepare: () => Promise.resolve() },
+		};
+		await warm?.(generators);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(reports).toEqual([["the sky's light: not valid", true]]);
 	});
 });
 

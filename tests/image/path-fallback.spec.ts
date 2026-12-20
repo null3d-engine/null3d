@@ -324,7 +324,7 @@ test('the starter project draws with WebGL2 on a new canvas, in the same visit',
 	await page.goto(`${STARTER}&refuse=invalid`);
 	await fallen;
 	await page.waitForFunction(
-		() => (globalThis as unknown as { starterDrew?: boolean }).starterDrew,
+		() => (globalThis as unknown as { starterDrew?: number }).starterDrew,
 		undefined,
 		{ timeout: WAIT },
 	);

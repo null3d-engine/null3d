@@ -57,10 +57,21 @@ describe('startWithFallback', () => {
 		}
 	});
 
+	it('fails at once for another failure in a page whose GPU refused a shader before', async () => {
+		new PathStore('sketch.js', '', null).fail(refused().message, true);
+		const shown = page();
+		const other = new EngineError('E1404', 'the render worker failed.');
+		const log: string[] = [];
+		await expect(startWithFallback(shown.canvas, async () => engine(log, other))).rejects.toBe(
+			other,
+		);
+		expect(log).toEqual(['destroyed']);
+	});
+
 	it('starts once more on a copy of the canvas after a refused shader, and not a third time', async () => {
 		// The engine that failed leaves this in the page's memory.
 		new PathStore('sketch.js', '', null).fail(refused().message, true);
-		for (const second of [undefined, refused()])
+		for (const second of [undefined, 'a program did not link'])
 			for (const early of [true, false]) {
 				const shown = page();
 				const log: string[] = [];
@@ -71,11 +82,18 @@ describe('startWithFallback', () => {
 						return engine(log, refused());
 					}
 					expect(shown.canvas).toBe(canvas);
-					return engine(log, second);
+					return engine(log, second ? new EngineError('E1404', second) : undefined);
 				};
 				const started = startWithFallback(shown.canvas, start);
-				if (second) await expect(started).rejects.toBe(second);
-				else await started;
+				if (second) {
+					const error = await started.catch((reason: EngineError) => reason);
+					expect(error).toMatchObject({ code: 'E1404' });
+					// The message names both failures, each with its fix.
+					const { message } = error as EngineError;
+					expect(message).toStartWith(`E1404: ${second}`);
+					expect(message).toContain('E1309: the GPU refused a shader of the engine.');
+					expect(message.match(/ See http/g)).toHaveLength(2);
+				} else await started;
 				const once = early ? ['first'] : ['first', 'destroyed'];
 				expect(log).toEqual([...once, 'first copy', ...(second ? ['destroyed'] : [])]);
 			}
