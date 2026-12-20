@@ -36,6 +36,7 @@ interface PageGlobals {
 }
 interface Device {
 	createRenderPipelineAsync(descriptor: { label?: string }): Promise<unknown>;
+	destroy(): void;
 }
 
 /**
@@ -87,8 +88,12 @@ function refuseBuilds({ reason, always }: { reason: string; always?: string }): 
 				return refusal('CreateGraphicsPipelines: VK_ERROR_OUT_OF_DEVICE_MEMORY', 'internal');
 			case 'lost':
 				lost = true;
-				setTimeout(() => lossOf(this).resolve({ reason: 'unknown', message: 'GPU crash' }), 50);
-				return refusal('The pipeline is invalid.');
+				// The refusal comes once the other builds have ended, and the browser tells of the loss a
+				// little later, so the engine has to wait for it.
+				return new Promise((resolve) => setTimeout(resolve, 1000)).then(() => {
+					setTimeout(() => lossOf(this).resolve({ reason: 'unknown', message: 'GPU crash' }), 100);
+					return refusal('The pipeline is invalid.');
+				});
 			default:
 				return new Promise(() => {});
 		}
@@ -258,6 +263,67 @@ test('a page that closes during its start leaves the next start alone', async ({
 	expect(await kept(page)).toBe('nothing');
 });
 
+/** What the page counts while it holds the engine's reports back. */
+interface HeldReports {
+	heldReports?: { held: number; given: number };
+}
+
+/**
+ * Holds back each report of a pipeline that did not build until the engine has destroyed its device,
+ * so every report comes after the stop. The engine says in the console that a pipeline did not build,
+ * and starts the wait for its report in the same task.
+ */
+function holdReports(): void {
+	const globals = globalThis as unknown as PageGlobals & HeldReports;
+	const { GPUDevice, setTimeout: wait } = globals as typeof globals & typeof globalThis;
+	if (!GPUDevice) return;
+	const counts = { held: 0, given: 0 };
+	globals.heldReports = counts;
+	const reports: (() => void)[] = [];
+	let failing = false;
+	const { warn } = console;
+	console.warn = (...words: unknown[]) => {
+		warn(...words);
+		if (!String(words[0]).includes('did not build')) return;
+		failing = true;
+		wait(() => {
+			failing = false;
+		}, 0);
+	};
+	globalThis.setTimeout = ((then: () => void, ms?: number) => {
+		if (!failing || !ms) return wait(then, ms);
+		counts.held++;
+		return reports.push(then);
+	}) as typeof setTimeout;
+	const { destroy } = GPUDevice.prototype;
+	GPUDevice.prototype.destroy = function (this: Device) {
+		destroy.call(this);
+		for (const report of reports.splice(0))
+			wait(() => {
+				counts.given++;
+				report();
+			}, 0);
+	};
+}
+
+test('an engine that stops before the report of a refusal leaves the next start alone', async ({
+	page,
+}) => {
+	await refusePipelines(page);
+	await page.addInitScript(holdReports);
+	await page.goto(`${START}&nomeasure&refuse=internal`);
+	expect((await pageResult<StartResult>(page, WAIT)).error).toBeUndefined();
+	await page.waitForFunction(
+		() => {
+			const { held, given } = (globalThis as HeldReports).heldReports ?? { held: 0, given: 0 };
+			return held > 0 && given === held;
+		},
+		undefined,
+		{ timeout: WAIT },
+	);
+	expect(await kept(page)).toBe('nothing');
+});
+
 /**
  * Opens the page that starts twice on one canvas and then on a new one, and gives back the path or
  * the failure's code of each start.
@@ -311,6 +377,11 @@ test('a shader that is refused in a worker moves the next start too', async ({ p
 	expect(changed).toBeGreaterThan(0);
 });
 
+/** The page's document, as far as the test of its canvas reads it. */
+interface PageDocument {
+	document: { querySelector(tag: 'canvas'): { getContext(kind: 'webgl2'): object | null } | null };
+}
+
 /** The starter project's page, whose pipelines the browser refuses where `refuse` names a way. */
 const STARTER = 'start-again.html?case=starter&threads=off&render=main';
 
@@ -332,6 +403,13 @@ test('the starter project draws with WebGL2 on a new canvas, in the same visit',
 	// The new canvas keeps the size that the page's styles give the first.
 	await expect(page.locator('canvas')).toHaveCount(1);
 	await expect(page.locator('canvas')).toBeVisible();
+	// The canvas on the page is the one that draws: the first gave a WebGPU context, and no other.
+	expect(
+		await page.evaluate(() => {
+			const { document } = globalThis as unknown as PageDocument;
+			return document.querySelector('canvas')?.getContext('webgl2') != null;
+		}),
+	).toBe(true);
 	await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
