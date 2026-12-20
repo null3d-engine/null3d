@@ -91,24 +91,16 @@ function errorEvent(message: string): HostErrorEventLike {
 	};
 }
 
-function isPortDescriptor(value: unknown): value is Record<string, string> {
-	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+/**
+ * The id in an object whose one field is the given marker. Reads the marker before it lists the keys,
+ * because the keys of a byte array are one string for each byte.
+ */
+function descriptorId(value: unknown, marker: string): string | undefined {
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+	const id = (value as Record<string, unknown>)[marker];
+	if (typeof id !== 'string') return undefined;
 	const keys = Object.keys(value);
-	return (
-		keys.length === 1 &&
-		keys[0] === PORT_DESCRIPTOR &&
-		typeof (value as Record<string, unknown>)[PORT_DESCRIPTOR] === 'string'
-	);
-}
-
-function isBitmapDescriptor(value: unknown): value is Record<string, string> {
-	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-	const keys = Object.keys(value);
-	return (
-		keys.length === 1 &&
-		keys[0] === BITMAP_DESCRIPTOR &&
-		typeof (value as Record<string, unknown>)[BITMAP_DESCRIPTOR] === 'string'
-	);
+	return keys.length === 1 && keys[0] === marker ? id : undefined;
 }
 
 function isTunnelEnvelope(value: unknown): value is {
@@ -207,16 +199,16 @@ function replaceIncomingPorts(
 	bitmaps: ReadonlyMap<string, HostImageBitmap>,
 	seen: Map<object, unknown>,
 ): unknown {
-	if (isPortDescriptor(value)) {
-		const id = value[PORT_DESCRIPTOR] as string;
-		const port = ports.get(id);
+	const portId = descriptorId(value, PORT_DESCRIPTOR);
+	if (portId !== undefined) {
+		const port = ports.get(portId);
 		if (port === undefined)
 			throw new Error('A transferred MessagePort is missing from its message.');
 		return port;
 	}
-	if (isBitmapDescriptor(value)) {
-		const id = value[BITMAP_DESCRIPTOR] as string;
-		const bitmap = bitmaps.get(id);
+	const bitmapId = descriptorId(value, BITMAP_DESCRIPTOR);
+	if (bitmapId !== undefined) {
+		const bitmap = bitmaps.get(bitmapId);
 		if (bitmap === undefined)
 			throw new Error('A transferred ImageBitmap is missing from its message.');
 		return bitmap;
