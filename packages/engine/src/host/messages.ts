@@ -3,7 +3,16 @@
 // implementations, and the tunnel that moves virtual MessagePorts through postToWorker and
 // postToMain. A port that a message transfers leaves this context and is rebuilt at the receiver.
 
-import { cloneValue, HostImageBitmap } from './helpers.ts';
+import {
+	cloneValue,
+	copyError,
+	HostBlob,
+	HostImageBitmap,
+	HostMoveOnly,
+	isBoxed,
+	neverCopied,
+	setField,
+} from './helpers.ts';
 import type {
 	HostBroadcastChannelLike,
 	HostErrorEventLike,
@@ -43,6 +52,8 @@ interface TunnelBitmapMeta {
 export interface TunnelConnection {
 	post(data: unknown, transfer: HostTransferable[]): void;
 	register(port: LocalMessagePort): void;
+	/** Drops a port that was registered for a message that could not be sent. */
+	forget(port: LocalMessagePort): void;
 }
 
 /** A message that came in through the tunnel, either for the worker global or for a port. */
@@ -142,27 +153,27 @@ function replaceTransferReferences(
 	}
 	if (value instanceof HostImageBitmap) {
 		const id = bitmapIdsFor(value);
-		if (id === undefined || !bitmapIds.has(id))
-			throw new Error('An ImageBitmap in a message must be listed in its transfer list.');
-		return { [BITMAP_DESCRIPTOR]: id };
+		// The copy of the message also copies a picture that is not transferred.
+		return id !== undefined && bitmapIds.has(id) ? { [BITMAP_DESCRIPTOR]: id } : value;
 	}
 	if (value === null || typeof value !== 'object') return value;
 	if (
 		ArrayBuffer.isView(value) ||
 		value instanceof ArrayBuffer ||
 		value instanceof Date ||
-		value instanceof RegExp
+		value instanceof RegExp ||
+		value instanceof HostBlob ||
+		isBoxed(value) ||
+		neverCopied(value)
 	)
 		return value;
 	if (seen.has(value)) return seen.get(value);
 	if (Array.isArray(value)) {
 		const out = new Array(value.length);
 		seen.set(value, out);
-		const outRecord = out as unknown as Record<string, unknown>;
 		const source = value as unknown as Record<string, unknown>;
-		for (const key of Object.keys(value)) {
-			outRecord[key] = replaceTransferReferences(source[key], portIds, bitmapIds, seen);
-		}
+		for (const key of Object.keys(value))
+			setField(out, key, replaceTransferReferences(source[key], portIds, bitmapIds, seen));
 		return out;
 	}
 	if (value instanceof Map) {
@@ -181,15 +192,28 @@ function replaceTransferReferences(
 		for (const entry of value) out.add(replaceTransferReferences(entry, portIds, bitmapIds, seen));
 		return out;
 	}
-	const proto = Object.getPrototypeOf(value);
-	if (proto === Object.prototype || proto === null) {
-		const out = proto === null ? Object.create(null) : {};
+	if (value instanceof Error) {
+		if (!Object.hasOwn(value, 'cause')) return value;
+		const out = copyError(value);
 		seen.set(value, out);
-		const source = value as Record<string, unknown>;
-		for (const key of Object.keys(source))
-			out[key] = replaceTransferReferences(source[key], portIds, bitmapIds, seen);
+		out.cause = replaceTransferReferences(value.cause, portIds, bitmapIds, seen);
 		return out;
 	}
+	const out = {};
+	seen.set(value, out);
+	const source = value as Record<string, unknown>;
+	let changed = false;
+	for (const key of Object.keys(source)) {
+		const held = source[key];
+		const item = replaceTransferReferences(held, portIds, bitmapIds, seen);
+		if (item !== held) changed = true;
+		setField(out, key, item);
+	}
+	const proto = Object.getPrototypeOf(value);
+	if (changed || proto === Object.prototype || proto === null) return out;
+	// The copy knows more kinds of objects than this walk, so it gets each one that holds no port and
+	// no picture.
+	seen.set(value, value);
 	return value;
 }
 
@@ -225,9 +249,8 @@ function replaceIncomingPorts(
 	if (Array.isArray(value)) {
 		seen.set(value, value);
 		const record = value as unknown as Record<string, unknown>;
-		for (const key of Object.keys(value)) {
-			record[key] = replaceIncomingPorts(record[key], ports, bitmaps, seen);
-		}
+		for (const key of Object.keys(value))
+			setField(value, key, replaceIncomingPorts(record[key], ports, bitmaps, seen));
 		return value;
 	}
 	if (value instanceof Map) {
@@ -246,12 +269,18 @@ function replaceIncomingPorts(
 		for (const entry of value) out.add(replaceIncomingPorts(entry, ports, bitmaps, seen));
 		return out;
 	}
+	if (value instanceof Error) {
+		seen.set(value, value);
+		if (Object.hasOwn(value, 'cause'))
+			value.cause = replaceIncomingPorts(value.cause, ports, bitmaps, seen);
+		return value;
+	}
 	const proto = Object.getPrototypeOf(value);
 	if (proto === Object.prototype || proto === null) {
 		seen.set(value, value);
 		const record = value as Record<string, unknown>;
 		for (const key of Object.keys(record))
-			record[key] = replaceIncomingPorts(record[key], ports, bitmaps, seen);
+			setField(record, key, replaceIncomingPorts(record[key], ports, bitmaps, seen));
 		return value;
 	}
 	return value;
@@ -262,13 +291,13 @@ interface EncodedPayload {
 	readonly transfer: HostTransferable[];
 	readonly ports: TunnelPortMeta[];
 	readonly bitmaps: TunnelBitmapMeta[];
+	/** The ports and pictures of the transfer list, which move once the message is sent. */
+	readonly localPorts: LocalMessagePort[];
+	readonly localBitmaps: HostImageBitmap[];
 }
 
-function encodePayload(
-	message: unknown,
-	transfer: HostTransferable[],
-	connection: TunnelConnection,
-): EncodedPayload {
+/** Makes the form of a message that crosses the tunnel. It changes no port and no picture. */
+function encodePayload(message: unknown, transfer: HostTransferable[]): EncodedPayload {
 	const localPorts: LocalMessagePort[] = [];
 	const localBitmaps: HostImageBitmap[] = [];
 	const hookTransfer: HostTransferable[] = [];
@@ -278,25 +307,24 @@ function encodePayload(
 		else hookTransfer.push(item);
 	}
 	if (localPorts.length === 0 && localBitmaps.length === 0)
-		return { data: message, transfer, ports: [], bitmaps: [] };
+		return { data: message, transfer, ports: [], bitmaps: [], localPorts, localBitmaps };
 	if (new Set(localPorts).size !== localPorts.length)
 		throw new Error('A MessagePort may be transferred only once.');
 	if (new Set(localBitmaps).size !== localBitmaps.length)
 		throw new Error('An ImageBitmap may be transferred only once.');
-	const ports: TunnelPortMeta[] = [];
-	const portIds = new Set<string>();
-	for (const port of localPorts) {
-		const meta = port.prepareTransfer(connection);
-		ports.push(meta);
-		portIds.add(meta.id);
-	}
+	if (localBitmaps.some((bitmap) => bitmap.isClosed))
+		throw new Error('A closed ImageBitmap cannot be transferred.');
+	const ports = localPorts.map((port) => port.transferMeta());
+	const portIds = new Set(ports.map((port) => port.id));
+	if (ports.some((port) => portIds.has(port.peerId)))
+		throw new Error('A message cannot transfer both ports of a channel.');
+	const bitmapIds = new Set(localBitmaps.map(bitmapIdOf));
+	const data = replaceTransferReferences(message, portIds, bitmapIds, new Map());
 	const bitmaps: TunnelBitmapMeta[] = [];
-	const bitmapIds = new Set<string>();
 	const addedBuffers = new Set<ArrayBuffer>(
 		hookTransfer.filter((item): item is ArrayBuffer => item instanceof ArrayBuffer),
 	);
 	for (const bitmap of localBitmaps) {
-		if (bitmap.isClosed) throw new Error('A closed ImageBitmap cannot be transferred.');
 		const view = bitmap.data;
 		if (view === undefined) throw new Error('The ImageBitmap has no pixels.');
 		let buffer: ArrayBuffer;
@@ -314,10 +342,8 @@ function encodePayload(
 			hookTransfer.push(buffer);
 			addedBuffers.add(buffer);
 		}
-		const id = bitmapIdOf(bitmap);
-		bitmapIds.add(id);
 		bitmaps.push({
-			id,
+			id: bitmapIdOf(bitmap),
 			width: bitmap.width,
 			height: bitmap.height,
 			format: bitmap.format,
@@ -325,10 +351,8 @@ function encodePayload(
 			byteLength,
 			buffer,
 		});
-		bitmap.close();
 	}
-	const data = replaceTransferReferences(message, portIds, bitmapIds, new Map());
-	return { data, transfer: hookTransfer, ports, bitmaps };
+	return { data, transfer: hookTransfer, ports, bitmaps, localPorts, localBitmaps };
 }
 
 function envelope(
@@ -346,30 +370,44 @@ function envelope(
 	};
 }
 
+/** Sends a message, and then moves the ports and pictures of its transfer list. */
+function send(
+	message: unknown,
+	transferOrOptions: HostTransferOptions | undefined,
+	connection: TunnelConnection,
+	target?: string,
+): void {
+	const payload = encodePayload(message, normalizeTransfer(transferOrOptions));
+	const { localPorts, localBitmaps } = payload;
+	const kind = target === undefined ? 'message' : 'port';
+	const plain = kind === 'message' && localPorts.length === 0 && localBitmaps.length === 0;
+	const data = plain ? payload.data : envelope(kind, payload, target);
+	// The copy can still refuse the message, which must leave the sender's ports and pictures usable.
+	// The peers are known before the message goes, because an answer can come at once.
+	const peers = localPorts.map((port) => port.peer);
+	for (const peer of peers) connection.register(peer);
+	try {
+		connection.post(data, payload.transfer);
+	} catch (error) {
+		for (const peer of peers) connection.forget(peer);
+		throw error;
+	}
+	for (const port of localPorts) port.moveTo(connection);
+	for (const bitmap of localBitmaps) bitmap.close();
+}
+
 /** Sends a message from the worker global or main thread, tunneling any transferred ports. */
 export function postTunnelMessage(
 	message: unknown,
 	transferOrOptions: HostTransferOptions | undefined,
 	connection: TunnelConnection,
 ): void {
-	const transfer = normalizeTransfer(transferOrOptions);
-	const payload = encodePayload(message, transfer, connection);
-	if (payload.ports.length === 0 && payload.bitmaps.length === 0) {
-		connection.post(payload.data, payload.transfer);
-		return;
-	}
-	connection.post(envelope('message', payload), payload.transfer);
+	send(message, transferOrOptions, connection);
 }
 
-function postPortMessage(
-	target: string,
-	message: unknown,
-	transferOrOptions: HostTransferOptions | undefined,
-	connection: TunnelConnection,
-): void {
-	const transfer = normalizeTransfer(transferOrOptions);
-	const payload = encodePayload(message, transfer, connection);
-	connection.post(envelope('port', payload, target), payload.transfer);
+/** Tells the native copy code which classes a message keeps, and which objects it never copies. */
+export function nameMessageClasses(hooks: Pick<NativeHostHooks, 'setMessageClasses'>): void {
+	hooks.setMessageClasses?.([HostImageBitmap], HostMoveOnly);
 }
 
 /** Decodes a message from the tunnel, rebuilding any transferred ports and their references. */
@@ -467,7 +505,11 @@ export class NativeWorker implements HostWorkerLike {
 			register: (port) => {
 				this.ports.set(port.id, port);
 			},
+			forget: (port) => {
+				this.ports.delete(port.id);
+			},
 		};
+		nameMessageClasses(hooks);
 		this.id = hooks.startWorker(
 			key,
 			(data) => this.receive(data),
@@ -619,7 +661,7 @@ function cloneLocalMessage(
 }
 
 /** One end of an in-thread or tunneled message channel. */
-export class LocalMessagePort implements HostMessagePortLike {
+export class LocalMessagePort extends HostMoveOnly implements HostMessagePortLike {
 	readonly id: string;
 	private readonly listeners = new Set<(event: HostMessageEventLike) => void>();
 	private readonly queue: unknown[] = [];
@@ -635,6 +677,7 @@ export class LocalMessagePort implements HostMessagePortLike {
 		private readonly runtime: MessageRuntime,
 		id = makePortId(),
 	) {
+		super();
 		this.id = id;
 	}
 
@@ -654,17 +697,25 @@ export class LocalMessagePort implements HostMessagePortLike {
 		return port;
 	}
 
-	/** Detaches this port for a transfer and binds its local peer to the tunnel. */
-	prepareTransfer(connection: TunnelConnection): TunnelPortMeta {
+	/** The other port of the channel, which stays in this context when this one moves. */
+	get peer(): LocalMessagePort {
 		if (this.transferred) throw new Error('The MessagePort has already been transferred.');
-		const peer = this.other;
-		if (peer === undefined || peer.connection !== undefined)
+		if (this.other === undefined || this.other.connection !== undefined)
 			throw new Error('The MessagePort cannot be transferred.');
-		const meta: TunnelPortMeta = { id: this.id, peerId: peer.id };
+		return this.other;
+	}
+
+	/** What the receiver needs to rebuild this port. Refuses a port that cannot move. */
+	transferMeta(): TunnelPortMeta {
+		return { id: this.id, peerId: this.peer.id };
+	}
+
+	/** Detaches this port after its transfer and binds its peer to the tunnel. */
+	moveTo(connection: TunnelConnection): void {
+		const { peer } = this;
 		peer.other = undefined;
 		peer.connection = connection;
 		peer.targetId = this.id;
-		connection.register(peer);
 		this.other = undefined;
 		this.connection = undefined;
 		this.targetId = undefined;
@@ -673,7 +724,6 @@ export class LocalMessagePort implements HostMessagePortLike {
 		this.queue.length = 0;
 		this.listeners.clear();
 		this.handler = null;
-		return meta;
 	}
 
 	get onmessage(): ((event: HostMessageEventLike) => void) | null {
@@ -702,7 +752,7 @@ export class LocalMessagePort implements HostMessagePortLike {
 	postMessage(message: unknown, transferOrOptions?: HostTransferOptions): void {
 		if (!this.open || this.transferred) return;
 		if (this.connection !== undefined && this.targetId !== undefined) {
-			postPortMessage(this.targetId, message, transferOrOptions, this.connection);
+			send(message, transferOrOptions, this.connection, this.targetId);
 			return;
 		}
 		if (this.other === undefined) return;

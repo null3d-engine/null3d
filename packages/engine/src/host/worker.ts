@@ -8,6 +8,7 @@ import {
 	decodeTunnelMessage,
 	type LocalMessagePort,
 	type MessageRuntime,
+	nameMessageClasses,
 	postTunnelMessage,
 	type TunnelConnection,
 } from './messages.ts';
@@ -50,7 +51,11 @@ export class NativeWorkerScope {
 			register: (port) => {
 				this.ports.set(port.id, port);
 			},
+			forget: (port) => {
+				this.ports.delete(port.id);
+			},
 		};
+		nameMessageClasses(this.hooks);
 		this.hooks.setWorkerMessageHandler?.((data) => this.receive(data));
 	}
 

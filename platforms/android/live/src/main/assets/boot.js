@@ -37,16 +37,22 @@
 					createImageBitmap: typeof createImageBitmap,
 				}),
 		);
+		// A typed array is named by its kind and length, as its elements would make a very long text.
+		const shortenView = (_key, value) =>
+			ArrayBuffer.isView(value)
+				? `${Object.prototype.toString.call(value).slice(8, -1)}(${value.length ?? value.byteLength})`
+				: value;
 		const formatValue = (value) => {
 			if (value && typeof value === 'object' && typeof value.message === 'string') {
 				const code = value.code ? value.code + ': ' : '';
 				return code + value.message + (value.stack ? '\n' + value.stack : '');
 			}
 			if (typeof value === 'string') return value;
+			if (ArrayBuffer.isView(value)) return shortenView('', value);
 			try {
-				return JSON.stringify(value);
+				return JSON.stringify(value, shortenView);
 			} catch {
-				return String(value);
+				return Array.isArray(value) ? `Array(${value.length})` : String(value);
 			}
 		};
 		console.error = (...args) =>

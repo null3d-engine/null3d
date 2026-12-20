@@ -292,6 +292,14 @@ export interface NativeHostHooks {
 		onError: (message: string) => void,
 	): number;
 	postToWorker?(id: number, data: unknown, transfer?: HostTransferable[]): void;
+	/**
+	 * Names the classes whose objects keep their class in a message, in the same order in each context,
+	 * and the class of the objects that a message refuses to copy.
+	 */
+	setMessageClasses?(
+		kept: readonly (abstract new (...args: never[]) => object)[],
+		moveOnly: abstract new (...args: never[]) => object,
+	): void;
 	gpuReplay?: NativeGpuReplayHooks;
 	terminateWorker?(id: number): void;
 	postToMain?(data: unknown, transfer?: HostTransferable[]): void;

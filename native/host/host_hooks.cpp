@@ -46,6 +46,15 @@ constexpr const char* kHelperScript = R"JS((function () {
   var WeakMapCtor = typeof WeakMap === 'function' ? WeakMap : null;
   var WeakSetCtor = typeof WeakSet === 'function' ? WeakSet : null;
   var mappedRangeBuffers = WeakSetCtor ? new WeakSetCtor() : null;
+  var keptPrototypes = [];
+  var MoveOnlyCtor = null;
+  var setPrototypeOf = ObjectCtor.setPrototypeOf;
+  function keptIndexOf(value) {
+    var prototype = getPrototypeOf(value);
+    for (var i = 0; i < keptPrototypes.length; i++)
+      if (keptPrototypes[i] === prototype) return i;
+    return -1;
+  }
   function assertTransferable(buffer) {
     if (mappedRangeBuffers && mappedRangeBuffers.has(buffer)) {
       throw new TypeError('A mapped GPUBuffer range cannot be transferred');
@@ -152,7 +161,27 @@ constexpr const char* kHelperScript = R"JS((function () {
     },
     arrayHas: function (array, index) { return hasOwn.call(array, index); },
     isSharedBuffer: function (value) { return objectToString.call(value) === '[object SharedArrayBuffer]'; },
+    setMessageClasses: function (kept, moveOnly) {
+      var prototypes = [];
+      for (var i = 0; i < kept.length; i++) prototypes[i] = kept[i].prototype;
+      keptPrototypes = prototypes;
+      MoveOnlyCtor = moveOnly;
+    },
+    keptIndex: function (value) { return keptIndexOf(value); },
+    keptFields: function (value) {
+      return typeof value.messageFields === 'function' ? value.messageFields() : value;
+    },
+    adoptKept: function (fields, index) {
+      if (index < keptPrototypes.length) setPrototypeOf(fields, keptPrototypes[index]);
+    },
+    defineField: function (target, key, value) {
+      defineProperty(target, key, {
+        value: value, writable: true, configurable: true, enumerable: true
+      });
+    },
     classify: function (value) {
+      if (keptIndexOf(value) >= 0) return 'kept';
+      if (MoveOnlyCtor && value instanceof MoveOnlyCtor) return 'move-only';
       if (value instanceof DataViewCtor) return 'dataview';
       if (value instanceof RegExpCtor) return 'regexp';
       if (value instanceof MapCtor) return 'map';
@@ -440,6 +469,19 @@ JSValueRef HostQueueMicrotask(
 	if (callback == nullptr) return JSValueMakeUndefined(context);
 	JSValueRef argument = callback;
 	loop->CallHelper("queueMicrotask", 1, &argument, exception);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef HostSetMessageClasses(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	JSValueRef types[2] = {Arg(context, argc, argv, 0), Arg(context, argc, argv, 1)};
+	if (ToCallable(context, types[1], exception) == nullptr) return JSValueMakeUndefined(context);
+	loop->CallHelper("setMessageClasses", 2, types, exception);
 	return JSValueMakeUndefined(context);
 }
 
@@ -1182,6 +1224,7 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"setInterval", &HostSetInterval},
 		{"clearInterval", &HostClearTimer},
 		{"queueMicrotask", &HostQueueMicrotask},
+		{"setMessageClasses", &HostSetMessageClasses},
 		{"log", &HostLog},
 		{"readAsset", &HostReadAsset},
 		{"readAssetRange", &HostReadAssetRange},
