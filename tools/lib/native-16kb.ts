@@ -143,8 +143,8 @@ export function readZipEntryBytes(archive: Buffer, entry: ZipEntry): Buffer {
 	throw new Error(`unsupported zip method ${entry.method} for ${entry.name}`);
 }
 
-/** The Android SDK's build-tools folder with the newest zipalign, or null when it is not there. */
-export function findZipalign(): string | null {
+/** A program of the newest build-tools folder in the Android SDK, or null when it is not there. */
+export function findBuildTool(name: 'zipalign' | 'aapt2'): string | null {
 	const sdk =
 		process.env.ANDROID_HOME ??
 		`${process.env.HOME ?? ''}/${process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk'}`;
@@ -154,6 +154,6 @@ export function findZipalign(): string | null {
 		: [];
 	const newest = versions.sort(Bun.semver.order).at(-1);
 	if (!newest) return null;
-	const zipalign = join(buildTools, newest, 'zipalign');
-	return existsSync(zipalign) ? zipalign : null;
+	const program = join(buildTools, newest, name);
+	return existsSync(program) ? program : null;
 }

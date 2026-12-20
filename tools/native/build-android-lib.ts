@@ -11,10 +11,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ANDROID_TARGETS, buildNative, ndkTools, parseAndroidAbi, run } from '../build-native';
+import { storeFilterProblems } from '../lib/android-store';
 import { checkJscExports, verifyJscBuild } from '../lib/jsc-build';
 import {
 	checkLibraryPageSize,
-	findZipalign,
+	findBuildTool,
 	readZipEntries,
 	readZipEntryBytes,
 } from '../lib/native-16kb';
@@ -224,14 +225,18 @@ for (const [name, path] of noticeChecks) {
 	checkZipEntry('the AAR', aarEntries, aarBytes, name, path);
 }
 
-const zipalign = findZipalign();
-if (zipalign === null) {
-	throw new Error('zipalign was not found under the Android SDK build-tools');
+function buildTool(name: 'zipalign' | 'aapt2'): string {
+	const path = findBuildTool(name);
+	if (path === null) throw new Error(`${name} was not found under the Android SDK build-tools`);
+	return path;
 }
+const zipalign = buildTool('zipalign');
+const aapt2 = buildTool('aapt2');
 
 /**
- * Checks one APK's libraries, notices and stored library alignment, and that it packs each file of
- * the scene in `assetFolder` unchanged. Returns its libraries.
+ * Checks one APK's libraries, notices, stored library alignment and the features that its manifest
+ * asks for, and that it packs each file of the scene in `assetFolder` unchanged. Returns its
+ * libraries.
  */
 function checkApk(
 	label: string,
@@ -265,12 +270,17 @@ function checkApk(
 	if (assetFolder !== undefined)
 		for (const asset of [...sceneFiles(assetFolder), SCENE_RECORD])
 			checkZipEntry(label, entries, bytes, `assets/${asset}`, join(assetFolder, asset));
-	const aligned = Bun.spawnSync([zipalign as string, '-c', '-P', '16', '4', path]);
+	const aligned = Bun.spawnSync([zipalign, '-c', '-P', '16', '4', path]);
 	if (aligned.exitCode !== 0) {
 		throw new Error(
 			`${label} libraries are not stored at 16 KB offsets: ${aligned.stderr.toString().trim()}`,
 		);
 	}
+	const badging = Bun.spawnSync([aapt2, 'dump', 'badging', path]);
+	if (badging.exitCode !== 0)
+		throw new Error(`aapt2 cannot read ${label}: ${badging.stderr.toString().trim()}`);
+	const filters = storeFilterProblems(badging.stdout.toString());
+	if (filters.length) throw new Error(`${label}'s manifest: ${filters.join('; ')}`);
 	return libraries;
 }
 
@@ -280,5 +290,5 @@ if (WITH_LIVE) checkApk('the live APK', LIVE_APK, [], sceneFolder);
 console.log(
 	`AAR: ${AAR} (${(Bun.file(AAR).size / (1024 * 1024)).toFixed(1)} MB)\n` +
 		`APK: ${APK} (${(Bun.file(APK).size / (1024 * 1024)).toFixed(1)} MB)\n` +
-		`android libraries: ${aarLibraries.size} checked; 16 KB page rule, hashes and APK alignment hold`,
+		`android libraries: ${aarLibraries.size} checked; 16 KB page rule, hashes, APK alignment and store filters hold`,
 );
