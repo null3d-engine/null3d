@@ -2,6 +2,7 @@
 // ?oak= names the place of the oak among those the preset stands, from 0 to 1, and the test reads
 // whether the tree draws where the plan puts it, with the culling and levels that the scene runs.
 import { defineSketch } from '@null3d/engine';
+import { CAMERA_LAYERS } from '../../../examples/lib/layers';
 import { OAK, standing, treeSpots } from '../../../examples/showcase/island/plan';
 import { createTrees, TREE_SHARE } from '../../../examples/showcase/island/trees';
 
@@ -22,6 +23,7 @@ export default defineSketch(async (ctx) => {
 		far: 400,
 		position: [oak.x + DISTANCE, oak.y + 6, oak.z],
 		target: [oak.x, oak.y + 5, oak.z],
+		layers: CAMERA_LAYERS,
 	});
 	scene.setActiveCamera(camera);
 	await createTrees(ctx, camera);
