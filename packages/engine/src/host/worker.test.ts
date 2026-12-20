@@ -326,6 +326,32 @@ describe('native MessagePort tunnel', () => {
 });
 
 describe('native ImageBitmap tunnel', () => {
+	it('receives byte arrays beside a picture without a list of their elements', () => {
+		const b = bridge();
+		const list = Object.keys;
+		const listed: object[] = [];
+		try {
+			const worker = createNativeHost().createWorker('worker.js?worker=model');
+			const heard: unknown[] = [];
+			worker.onmessage = (event) => heard.push(event.data);
+			const image = new HostImageBitmap(1, 1, new Uint8ClampedArray([1, 2, 3, 4]), 'rgba8');
+			const mesh = { heights: new Uint16Array([1, 2, 3]), bytes: new Uint8Array(4) };
+			Object.keys = (value: object) => {
+				if (ArrayBuffer.isView(value)) listed.push(value);
+				return list(value);
+			};
+			b.target.postMessage({ image, mesh }, [image]);
+			expect(heard).toHaveLength(1);
+			const got = heard[0] as { image: HostImageBitmap; mesh: typeof mesh };
+			expect(got.image).toBeInstanceOf(HostImageBitmap);
+			expect(got.mesh).toEqual(mesh);
+			expect(listed).toEqual([]);
+		} finally {
+			Object.keys = list;
+			b.restore();
+		}
+	});
+
 	it('transfers ImageBitmap pixels through a MessagePort tunnel', () => {
 		const b = bridge();
 		try {
