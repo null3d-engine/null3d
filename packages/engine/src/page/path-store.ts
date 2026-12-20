@@ -9,6 +9,8 @@
 // them and tries WebGPU again, as a new browser or engine may hold the repair. Storage that cannot be
 // read or written counts as empty.
 
+import { userAgent as hostUserAgent } from '../host/services/device';
+import { timeOrigin as hostTimeOrigin } from '../host/services/timers';
 import { VERSION } from '../shared/version';
 import type { CapabilityReport } from './capabilities';
 import { pageStorage } from './start-marker';
@@ -66,7 +68,7 @@ export const refusedInPage = (): boolean => PAGE.refusal !== undefined;
  */
 export function pathConditions(
 	{ webgpu }: Pick<CapabilityReport, 'webgpu'>,
-	browser: string = globalThis.navigator?.userAgent ?? '',
+	browser: string = hostUserAgent(),
 ): string {
 	return JSON.stringify([VERSION, browser, webgpu.adapterInfo, webgpu.coreFeaturesAndLimits]);
 }
@@ -88,7 +90,7 @@ export class PathStore {
 		private readonly conditions: string,
 		private readonly storage: Storage | null | undefined = pageStorage(),
 		private readonly page: PageMemory = PAGE,
-		private readonly load: number = performance.timeOrigin,
+		private readonly load: number = hostTimeOrigin(),
 	) {}
 
 	/**

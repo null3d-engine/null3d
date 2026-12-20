@@ -52,6 +52,7 @@ The texture stages count each residency group against the textures that its load
 The pipeline count cannot load on first use. Every page that passes `onProgress` reads it from the core's start, the engine test page among them. A browser test refuses a first-call part on that page. Under the owner's standing ruling, the figure rises to 460 KB (471,040), which leaves about 2.8 KB for another machine's build. No trim pays it back yet; the trims of [D-14](D-14-js-budget.md#trims-still-owed) are the place for one.
 
 How the data was produced: `bun tools/build-wasm.ts --check-size --base origin/main` on this branch, reading the start table and the growth table of both builds.
+
 ## The stage 2 host input services: 460 KB
 
 The stage 2 native page input migration moves browser event normalization, pointer lock and gamepad
@@ -65,7 +66,6 @@ baseline start measured 467,875 bytes gzip. The figure rises to 460 KB (471,040)
 without waiting for the owner. Trims beyond the new modules remain owed at
 [D-14](D-14-js-budget.md#trims-still-owed).
 
-
 ## The stage 4 host services: 463 KB
 
 The stage 4 migration moves network fetch and streaming, blob and object-URL use, shared URL
@@ -77,3 +77,24 @@ on the main thread measures 470,122 bytes after gzip, 7,062 under the 466 KB fig
 figure rises to 466 KB (477,184), which leaves 2,227 bytes for another machine's build under the
 owner's standing ruling that a start budget rises without waiting for the owner. No trim pays it
 back yet; the trims of [D-14](D-14-js-budget.md#trims-still-owed) remain owed.
+
+## Native code out of the web start: 466 KB stays
+
+The texture load's progress and the host services came together in one branch. The pipelined WebGL2
+start stayed under the 466 KB figure through the branch's changes. The start gave back code that
+no web page needs:
+
+- The native branches of the frame completion tracker, the core's loading and start, and the page's
+  control of the job workers. Each is now the native side of a host service, which only a native
+  build carries.
+- The addresses of the decoders, the mesh level builders and the area light tables. One module held
+  them with the core's addresses, so each of four start files repeated all of them. Each address now
+  loads with the code that uses it.
+
+At the tip with main merged, the pipelined WebGL2 start measures 350,116 bytes after gzip, which
+leaves 127,068 bytes, and 257,817 bytes after Brotli, which leaves 4,327. The start that draws on
+the main thread measures 342,925 bytes after gzip. The trims of
+[D-14](D-14-js-budget.md#trims-still-owed) remain owed.
+
+How the data was produced: `bun tools/build-wasm.ts --check-size` at that tip, with main f96250ab as
+its base.

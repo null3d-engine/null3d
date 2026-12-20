@@ -525,6 +525,12 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		loadedBy: 'page.js',
 		alsoInStart: true,
 	},
+	{
+		name: 'page-storage.js',
+		module: 'host/services/storage.ts',
+		loadedBy: 'page.js',
+		alsoInStart: true,
+	},
 	// Modules that both the page's start and the file loader carry, which the bundler puts in files
 	// of their own that every page loads: they are parts of the start, not first-use files.
 	{ name: 'page-shader-features.js', module: 'generated/shader-features.ts', loadedBy: 'page.js' },
@@ -1041,6 +1047,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-network.js',
 			'page-url.js',
 			'page-blob.js',
+			'page-storage.js',
 			'page-worker-start.js',
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
@@ -1306,8 +1313,8 @@ export function checkStartFiles(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 255,314 bytes of WebGL2's
- * pipelined start, the largest, it leaves 6,830 bytes of room. The figure is not a target, and the
+ * for a crossing while the trims run beside it. At the measured 257,817 bytes of WebGL2's
+ * pipelined start, the largest, it leaves 4,327 bytes of room. The figure is not a target, and the
  * first trim that wins bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
@@ -1317,14 +1324,11 @@ export function checkStartFiles(
  *   use keeps them out of pages that use neither.
  *
  * The gzip figure holds the probe grid's sampling, which every lit build carries, the scene
- * colour's dither, and the shadow lookups' move off a receiver's own face. The stage 2 host
- * input services raise the pipelined WebGL2 start to 468,907 bytes after gzip once the new input
- * modules are slimmed. The figure rises to 460 KB (471,040), which leaves about 2.1 KB of room
- * for another machine's build under the owner's standing ruling (D-460). The stage 4 host services
- * and later native host services raise the pipelined WebGL2 start to 474,957 bytes after gzip
- * and 255,677 bytes after Brotli, and the main-thread start to 470,122 bytes after gzip. The
- * gzip figure rises to 466 KB (477,184), which leaves 2,227 bytes for another machine's build;
- * the Brotli figure leaves 6,467 bytes under 256 KB. The D-14 trims remain owed.
+ * colour's dither, the shadow lookups' move off a receiver's own face, the texture load's progress
+ * by residency group with its pipeline count, and the web side of the host services, which browser
+ * and native builds share (D-460). The pipelined WebGL2 start measures 350,116 bytes after gzip,
+ * and the start that draws on the main thread 342,925. The figure of 466 KB (477,184) leaves
+ * 127,068 bytes for another machine's build. The D-14 trims remain owed.
  */
 export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 466 * 1024, brotli: 256 * 1024 };
 

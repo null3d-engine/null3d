@@ -38,6 +38,30 @@ A picture passes when all of these hold:
 The tile rule is needed. The frame one step later passes the first rule, with 0.079% of pixels past
 the threshold. The tile rule refuses it, with 39 tiles past their limits.
 
+## What the merge of main at 0.3.2 changed
+
+Main at `92e580adc` came into this branch. That is release 0.3.2 (`34582e56f`) and three commits after it,
+which change no Rust code and no Creek code. The results in this note stay true for the commits that they name. They do not all describe the code after the merge:
+
+- **vegetation-wind.** Main's `ea687e975` gives the ground under the grass a darker color, and main drew
+  its own reference pictures of this demo again. So each vegetation-wind record, app picture and
+  Chrome picture in this note shows the old ground. This covers the Pixel 9, the Galaxy S25, the Galaxy S24
+  and the emulator. A test of the merged code needs a new Chrome reference, a new record and new
+  app pictures.
+- **Creek at Low.** This is the preset of the Creek pictures and frame times in this note. Main
+  changed only what the page address can set for Creek. At Low the engine marches no clouds, and Creek draws its
+  own sea of cloud. So the old pictures should still hold. No Creek picture has been drawn from the
+  merged code yet to prove it.
+- **Creek at High and Ultra.** There the engine marches the sky's clouds, and main changed that march. A
+  still view now marches one block of pixels in sixteen in each frame, not one in four. Dense clouds hide
+  the sky behind them more, and old cloud values give way sooner. So a frame time or a picture at these
+  presets can differ. One such time is in `results/mip-blend-cost-galaxys24-capped-high.json`. The size of
+  the difference is not measured.
+- **The engine core.** Main changed its Rust code. A frame time belongs to the core that its run
+  names, so do not pair a time from before the merge with one from after it.
+
+The recorded frames still replay as before, because each record holds its own shaders and data.
+
 ## Results
 
 | Replay | Calls changed | Reference | Pixels past the threshold | Mean | Largest difference | Verdict |
@@ -1106,6 +1130,7 @@ these pictures. Each app is the same commit and change, with the scene files of 
 
 The percentages are the pixels past the threshold, and the differences are levels of 255. Each picture
 is one held frame at the Low preset. No moving scene and no other preset was compared.
+The vegetation-wind rows show the old ground of that demo. [What main changed since](#what-the-merge-of-main-at-032-changed) says more.
 
 The first pass rules also asked for an emulator picture under its unchanged limits. The team lead
 dropped that condition for this change, because the picture cannot test it. The host-GPU emulators
@@ -1610,6 +1635,9 @@ evidence files are `reference-chrome-galaxys25-creek.png`, `-second.png`, `.png.
 
 ### Phone native pictures and controls for the add-on demos
 
+The vegetation-wind pictures here show the old ground of that demo. [What main changed since](#what-the-merge-of-main-at-032-changed)
+says more.
+
 The section 8 test was stated before the runs, on 2026-12-18, at checkout commit
 `025a479bd743561cf9fc65c66e0ba88563d258d8` with engine core SHA-256
 `0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a`. Every Chrome reference, the
@@ -1754,6 +1782,9 @@ with mean 0.0014, max 32. The earlier `pixel9-live-app-low.png` from the older A
 results folder with its own run record, log and controls.
 
 ## Galaxy S24 add-on held frames under the no-browser-reference rule
+
+The vegetation-wind pictures here show the old ground of that demo. [What main changed since](#what-the-merge-of-main-at-032-changed)
+says more.
 
 This test was stated before any S24 run, on 2026-12-18 19:56 +08, in
 `target/ws3/test-statement.md`. The APKs and engine pages are from source commit

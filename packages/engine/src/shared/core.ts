@@ -6,8 +6,8 @@
 import { DEV } from '../errors/checks';
 import type { CoreErrors } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
-import { isNativeHost, nativeHostMemory } from '../host/native-hooks.ts';
 import { coreFiles } from '../host/services/assets';
+import { importCoreGlue, installedCoreMemory } from '../host/services/engine-core';
 import { CORE_SOURCES } from './core-sources';
 
 export type Build = 'threaded' | 'single';
@@ -1913,17 +1913,6 @@ export function glueMismatch(
 	return undefined;
 }
 
-/** The native core binding that the host installed on this context, when it exists. */
-function nativeCoreGlue(build: Build): CoreGlue {
-	const glue = (globalThis as { glue?: unknown }).glue;
-	if (glue === null || typeof glue !== 'object')
-		throw new EngineError(
-			'E1402',
-			`the native host has not installed the ${build} engine core binding in this context.`,
-		);
-	return glue as CoreGlue;
-}
-
 /**
  * Imports the generated module for a build. Development builds also check that it comes from the
  * Rust sources of the checkout that the dev server serves, and that it has every function the
@@ -1932,17 +1921,11 @@ function nativeCoreGlue(build: Build): CoreGlue {
  * check and its list of names.
  */
 export async function loadGlue(build: Build): Promise<CoreGlue> {
-	if (isNativeHost()) {
-		const glue = nativeCoreGlue(build);
-		if (DEV) {
-			const mismatch = glueMismatch(build, glue, undefined, true);
-			if (mismatch) throw mismatch;
-		}
-		return glue;
-	}
-	const glue = (await import(/* @vite-ignore */ coreUrls(build).glue.href)) as LoadedGlue;
+	const glue = (await importCoreGlue(build, coreUrls(build).glue)) as LoadedGlue;
 	if (DEV) {
-		const mismatch = glueMismatch(build, glue, CORE_SOURCES);
+		// A core that the host installed was built into the app, and it has started already.
+		const installed = installedCoreMemory(build) !== undefined;
+		const mismatch = glueMismatch(build, glue, installed ? undefined : CORE_SOURCES, installed);
 		if (mismatch) throw mismatch;
 	}
 	return glue as CoreGlue;
@@ -1966,23 +1949,17 @@ export async function startCore(
 ): Promise<StartedCore> {
 	const glue = await loadGlue(build);
 	step?.('glue loaded');
-	if (isNativeHost()) {
-		const nativeMemory = nativeHostMemory();
-		if (nativeMemory === undefined)
-			throw new EngineError(
-				'E1402',
-				`the native host has not installed the ${build} engine core memory in this context.`,
-			);
+	const installed = installedCoreMemory(build);
+	if (installed) {
 		step?.('core started');
-		return { glue, memory: nativeMemory };
+		return { glue, memory: installed };
 	}
-	const initSync = glue.initSync;
-	if (typeof initSync !== 'function')
-		throw new EngineError('E1402', `the ${build} engine core lacks initSync.`);
-	if (module === undefined)
-		throw new EngineError('E1402', `the ${build} engine core needs a WebAssembly module.`);
-	const exports = initSync(
-		build === 'threaded' ? { module, memory, thread_stack_size: THREAD_STACK_BYTES } : { module },
+	// Only a core that the host installed comes without a module.
+	const compiled = module as WebAssembly.Module;
+	const exports = glue.initSync(
+		build === 'threaded'
+			? { module: compiled, memory, thread_stack_size: THREAD_STACK_BYTES }
+			: { module: compiled },
 	);
 	step?.('core started');
 	return { glue, memory: memory ?? exports.memory };

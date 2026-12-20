@@ -293,8 +293,9 @@ The core owns its memory. JavaScript sees it through ArrayBuffers that copy noth
 The sketch and the replay run on one JavaScript thread first, as the single-threaded web build does.
 The core's job system uses native threads, which the host starts. Each runs `null3d_jobWorkerLoop`.
 
-The engine ends its job workers through words in shared memory and `Atomics.notify`
-(`packages/engine/src/page/stop-jobs.ts`), which wakes no native thread. The host must call
+In a browser the page ends the job workers through words in shared memory and `Atomics.notify`
+(`packages/engine/src/host/services/job-workers.ts`), which wakes no native thread. The native side
+of that service calls the host instead (`job-workers.native.ts`). The host must call
 `null3d_stop_job_workers` before it destroys the engine, and `null3d_wake_job_workers` after it
 changes the yield word. An engine that starts after a stop can have another number of workers.
 
@@ -916,6 +917,10 @@ The add-on demos' held frames at 960 x 540 on the host-GPU emulator, against Chr
 (`reference.mjs --demo <name>`), are in `bench/native-h2/creek-frame/results/addon-*`, with Creek's
 beside them. All four pass: terrain, vegetation-wind and splats differ in under 0.1% of their
 pixels, with means of 0.001 levels or less, and Creek in 0.86%, with a mean of 0.009.
+
+These pictures and the phones' below are from before main's 0.3.2 came in. The vegetation-wind ones show
+the demo's old ground. [The Creek frame note](../bench/native-h2/notes/h2-creek-frame.md#what-the-merge-of-main-at-032-changed)
+says what main changed.
 
 They first came out up to half a step darker, blue most, because the native host runs no probe
 worker and so never measured how the device writes the packed small float scene color. On a device

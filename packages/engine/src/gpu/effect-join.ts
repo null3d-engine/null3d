@@ -12,6 +12,7 @@
 import type { GlslTexture, GlslUniformBlock } from '../generated/shaders';
 import { logWarn } from '../host/services/log';
 import { openBroadcastChannel } from '../host/services/messaging';
+import { setTimeout } from '../host/services/timers';
 import { DEV } from '../shared/dev';
 import type { CustomShader } from '../shared/images';
 import { type DeviceShaderSet, loadError, ShaderLoadError } from './device-shaders';

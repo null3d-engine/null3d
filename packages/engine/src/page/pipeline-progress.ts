@@ -5,6 +5,8 @@
 // objects build the rest before it settles, so a loading screen can count this wait rather than
 // hold its bar still.
 
+import { logError } from '../host/services/log';
+import { requestFrame } from '../host/services/timers';
 import { Slot } from '../shared/control';
 
 /** Receives the built and the started pipelines whenever either changes. */
@@ -25,7 +27,7 @@ export class PipelineProgress {
 	constructor(
 		private readonly slots: Int32Array,
 		private readonly report: PipelineReporter,
-		private readonly frame: (tick: () => void) => void = (tick) => requestAnimationFrame(tick),
+		private readonly frame: (tick: () => void) => void = requestFrame,
 	) {}
 
 	/** Starts to follow the builds from now. */
@@ -77,7 +79,7 @@ export class PipelineProgress {
 		try {
 			this.report(done, total);
 		} catch (error) {
-			console.error(error);
+			logError(error);
 		}
 	}
 }

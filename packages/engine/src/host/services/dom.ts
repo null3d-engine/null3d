@@ -48,6 +48,11 @@ export function documentVisibilityHidden(): boolean {
 	return globals().document?.visibilityState === 'hidden';
 }
 
+/** The document's body element, or undefined where this context has no document. */
+export function documentBody(): HTMLElement | undefined {
+	return globals().document?.body ?? undefined;
+}
+
 /** Calls `listener` when the document's visibility changes, and returns the unsubscribe call. */
 export function observeDocumentVisibility(listener: () => void): () => void {
 	const doc = globals().document;

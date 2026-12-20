@@ -28,7 +28,7 @@ import {
 	CAPABILITY_TEXTURE_BC,
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
-import { basisTranscoderUrl } from '../host/services/assets';
+import { basisTranscoderUrl } from '../host/services/ktx2-assets';
 import { logWarn } from '../host/services/log';
 import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';

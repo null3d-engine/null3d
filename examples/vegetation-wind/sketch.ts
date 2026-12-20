@@ -8,6 +8,7 @@
 // bearing sweeps slowly and its strength rises and falls. The sliders set the strength and the
 // bearing, and Hold stills the air.
 import { defineSketch, timeOfDay } from '@null3d/engine';
+import { url as hostUrl, importMetaUrl } from '@null3d/engine/host/services/url';
 import { createGrass } from '@null3d/grass';
 import { createWind } from '@null3d/wind';
 import { interact } from '../lib/interact';
@@ -22,7 +23,7 @@ import { fernTexture, meadowTexture } from './plants';
 const GUST = 7;
 /** The distance from the camera out to which the plants sway, in meters. */
 const SWAY_DISTANCE = 90;
-const { flight, hour, exposure, tufts } = addressOptions(new URL(import.meta.url).searchParams);
+const { flight, hour, exposure, tufts } = addressOptions(hostUrl(importMetaUrl()).searchParams);
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, post, time, page } = ctx;

@@ -34,7 +34,7 @@ import {
 	MAP_SLOT_BASE_COLOR,
 	MAP_SLOT_EMISSIVE,
 } from '../generated/core';
-import { dracoDecoderUrl, meshoptDecoderUrl } from '../host/services/assets';
+import { dracoDecoderUrl, meshoptDecoderUrl } from '../host/services/gltf-assets';
 import { gltfWorker } from '../host/services/gltf-thread';
 import { logWarn } from '../host/services/log';
 import { createMessageChannel, workerPostMessage } from '../host/services/messaging';
