@@ -136,16 +136,33 @@ describe('the native part of the app', () => {
 		)
 		.join('\n');
 	test('fails a run with each fault that it writes', () => {
+		// The call that gives the line its level must hold the text, or take it from the line before.
 		for (const text of [
-			'the platform surface could not present the canvas texture',
-			'the canvas present could not wait for submitted work',
 			'the window surface was not destroyed',
 			'a graphics call still used the window when the window changed',
 			'ANativeWindow_fromSurface returned null',
 			'null3D host could not start its job workers',
-			'the audio output did not start again',
+			'null3D host job worker call failed',
+			'null3D sound: the audio output did not start again',
+			'worker message:',
+			'broadcast channel message:',
 		]) {
+			expect(native).toMatch(new RegExp(`(?:LogFault|ReportFault)\\(\\s*"${text}`));
+			refused(`[error] ${text}`);
+		}
+		for (const [text, call] of [
+			[
+				'the platform surface could not present the canvas texture',
+				/PresentSurface\(&error\)[^;]*LogFault\(error\)/,
+			],
+			[
+				'the canvas present could not wait for submitted work',
+				/could not wait for submitted work[^}]*LogFault\(text\)/,
+			],
+			['configureSurface:', /"configureSurface: "[^}]*LogFault\(text\)/],
+		] as const) {
 			expect(native).toContain(text);
+			expect(native).toMatch(call);
 			refused(`[error] ${text}`);
 		}
 	});
