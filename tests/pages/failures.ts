@@ -90,6 +90,15 @@ const ending = (promise: Promise<void>): Promise<{ code: string; message: string
 		(error: EngineError) => ({ code: error.code, message: error.message }),
 	);
 
+/** How long the page waits for the test to answer the held load after the stop began. */
+const HELD_ANSWER_MS = 5000;
+
+/** How the page and the test meet over the held load: the stop began, and the test answered. */
+interface HeldLoad {
+	destroying?: boolean;
+	heldAnswered?: () => void;
+}
+
 /**
  * Runs the sketch whose named work fails, at its file's refusal, or at the engine's stop with
  * `stopped`, and reports what the page heard of it.
@@ -118,7 +127,14 @@ async function namedWork(stopped: boolean): Promise<Record<string, unknown>> {
 	progress('first frame');
 	if (stopped) {
 		await loading.promise;
+		// The test answers the held load once the stop has begun, so the load ends after it.
+		const answered = new Promise<void>((resolve) => {
+			(globalThis as HeldLoad).heldAnswered = resolve;
+		});
+		(globalThis as HeldLoad).destroying = true;
 		await engine.destroy();
+		// A sketch worker that the stop ended may never have sent the request.
+		await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, HELD_ANSWER_MS))]);
 	} else engine.postToSketch('load');
 	const [built, settled] = await signals;
 	progress('the signals ended');

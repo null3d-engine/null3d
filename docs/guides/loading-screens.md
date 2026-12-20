@@ -422,16 +422,21 @@ engine.settleAfter(terrain.ready);
 
 ```ts
 // main.ts
+import { EngineError } from '@null3d/engine';
+
 try {
   await engine.settled;
   loader.hide();
 } catch (error) {
-  if (error.code === 'E1448') loader.hide();  // a part of the scene failed, and the rest draws
-  else loader.fail(error.message);            // the engine stopped, or its memory is full
+  const code = error instanceof EngineError ? error.code : undefined;
+  // A texture stall, or named work that failed: the engine draws the rest of the scene.
+  if (code === 'E1109' || code === 'E1448') loader.hide();
+  // E1420: the page destroyed the engine itself.
+  else if (code !== 'E1420') loader.fail(String(error));
 }
 ```
 
-Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. The engine keeps drawing, so the page can show the scene without that part, or show the error. `onSketchError` receives the work's own error once. For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
+Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. It rejects with [E1109](../errors/E1109.md) when a texture stalls for engine memory. In both cases the engine keeps drawing, so the page can show the scene without that part, or show the error. `onSketchError` receives the work's own error once. For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
 
 When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check, and rejects for the same failures. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
 
@@ -458,7 +463,7 @@ const engine = await createEngine({
 
 The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
 
-A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
+A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. When that work fails, no calibration runs, and `engine.settled` rejects with E1448. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
 
 <details>
 <summary>Technical details: what the check costs on each device</summary>

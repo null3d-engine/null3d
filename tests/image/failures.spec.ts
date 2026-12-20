@@ -343,8 +343,16 @@ for (const mode of ENGINE_MODES) {
 		page,
 	}) => {
 		const errors = consoleErrors(page, '');
-		// The load's answer never comes, so it still runs when the page destroys the engine.
-		await page.context().route('**/held.png', () => {});
+		// The load still runs when the page destroys the engine. Its answer comes once the stop has
+		// begun, with bytes that no decoder reads, so the load fails after the stop.
+		await page.context().route('**/held.png', async (route) => {
+			await page.waitForFunction(() => (globalThis as { destroying?: boolean }).destroying);
+			// A sketch thread that the stop ended takes no answer.
+			await route
+				.fulfill({ status: 200, contentType: 'image/png', body: 'not a png' })
+				.catch(() => {});
+			await page.evaluate(() => (globalThis as { heldAnswered?: () => void }).heldAnswered?.());
+		});
 		await page.goto(`failures.html?case=named-work&work=stopped&${mode.query}`);
 		const result = await pageResult<NamedWorkResult>(page, 45_000);
 		expect(result.error).toBeUndefined();

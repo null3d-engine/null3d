@@ -66,14 +66,17 @@ const engine = await createEngine(canvas, { sketch: './sketch.ts' });
 try {
   await engine.settled;
 } catch (error) {
-  showMessage(error.message); // the scene misses a part, or the engine stopped
+  // The scene misses a part, or the engine stopped
+  showMessage(error instanceof Error ? error.message : String(error));
 }
 loader.remove();
 ```
 
 It does not wait for a model's levels that load as the camera comes close, which may never load, or for a still camera's frames to blend. A held frame settles with the first frame, and a replay with its last frame. It resolves once per start: a load after it, or a scene that `swapScene` brings in, does not reopen it. It rejects as `engine.texturesResident` does.
 
-It also rejects with [E1448](../errors/E1448.md) when work that the sketch named with `ctx.engine.settleAfter` rejects, such as a model whose file does not load. The scene then misses a part, and the engine keeps drawing. Catch the rejection, because a page that awaits `engine.settled` with no catch keeps its loading screen for good. The canvas takes neither of the two readiness marks after such a failure. `onSketchError` receives the work's own error once.
+It also rejects with [E1448](../errors/E1448.md) when work that the sketch named with `ctx.engine.settleAfter` rejects, such as a model whose file does not load. The scene then misses a part, and the engine keeps drawing. Catch the rejection, because a page that awaits `engine.settled` with no catch keeps its loading screen for good. The canvas takes neither of the two readiness marks after such a failure.
+
+`onSketchError` receives the work's own error once. A [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) that runs holds the rejection until it ends.
 
 The quiet time counts the sketch's own clock, so a paused engine, or a page in a hidden tab, does not settle until it runs again. A promise given to `settleAfter` that never ends holds the signal for good. A page that must show its scene in the end can stop waiting after a limit of its own, and show what is drawn then.
 

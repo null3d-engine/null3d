@@ -1093,7 +1093,8 @@ export interface Engine {
 	 * and with the `presetCheck` option's `before-play`. When the engine stops drawing first, it
 	 * resolves then, and `mode.presetCheck` stays null. With `first-run`, a setup that names later
 	 * work with `engine.settleAfter` has its calibration after that work, so this promise waits for
-	 * it, as `settled` does. It never resolves for a scene that never settles.
+	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. It
+	 * never resolves for a scene that never settles.
 	 */
 	readonly presetChecked: Promise<void>;
 	/** The HTML elements that follow the labels the sketch tracks with `ui.trackLabel`. */
@@ -3183,6 +3184,8 @@ async function startEngine(
 		},
 		workFailed: (detail) => {
 			workFailed = true;
+			// The scene never settles now, so no last report ends the count of pipeline builds. A
+			// texture stall leaves the scene free to settle once memory frees, and that ends it.
 			pipelineProgress?.stop();
 			const error = new EngineError('E1448', detail);
 			sceneBuilt.failed(error);
@@ -3190,10 +3193,10 @@ async function startEngine(
 		},
 		textureStall: (error) => {
 			console.error(error);
-			texturesResident.stalled(error);
+			texturesResident.failed(error);
 			sceneBuilt.failed(error);
 			sceneSettled.failed(error);
-			residentGroups.stalled(error);
+			residentGroups.failed(error);
 		},
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);

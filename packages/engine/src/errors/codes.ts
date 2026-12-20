@@ -440,7 +440,7 @@ const DOCS = {
 	E1408: {
 		title: 'Hold failed',
 		cause:
-			'The sketch or the engine failed in hold mode, before the engine read the held frame back. A live engine logs an error in the sketch and carries on. Hold mode stops at the first one, so a test fails at once.',
+			'The sketch or the engine failed in hold mode, before the engine read the held frame back. Work that the sketch named with `ctx.engine.settleAfter` and that rejected stops it too. A live engine logs an error in the sketch and carries on. Hold mode stops at the first one, so a test fails at once.',
 		example:
 			'E1408: hold mode stopped at 0.75 seconds, in frame 46: TypeError: player is undefined.',
 	},
@@ -664,7 +664,7 @@ const DOCS = {
 	E1448: {
 		title: 'Named work failed',
 		cause:
-			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The message holds the work's own message. The engine keeps drawing, and `onSketchError` receives the work's own error once.",
+			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The message holds the work's own message. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then measures nothing.",
 		example:
 			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
 		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],

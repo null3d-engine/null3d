@@ -180,11 +180,11 @@ When `work` rejects, the scene misses a part:
 
 - `engine.sceneBuilt` and `engine.settled` reject with [E1448](../errors/E1448.md), whose message holds the work's own message. A signal that has resolved stays resolved.
 - [`onSketchError`](engine.md#failures-and-sketch-errors) receives the failure once, and so does the console. This is all that happens for work that the sketch named after the scene settled.
-- The [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again.
+- The [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) measures nothing, and the next start tries again. A calibration that runs holds `engine.settled`, so the signals reject when it ends.
 - The engine keeps drawing.
 - Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part.
 
-Work that rejects because the engine stopped, or because `engine.swapScene` replaced its scene, reports nothing. Where the scene can do without the work, catch its rejection in the sketch. The scene then settles without it:
+Work that rejects after `destroy()` began, or after `engine.swapScene` replaced its scene, reports nothing. A setup that fails, for example because it awaits the work, reports only its own error: `createEngine` or `engine.swapScene` rejects. Where the scene can do without the work, catch its rejection in the sketch. The scene then settles without it, and the engine takes the work as done:
 
 ```ts
 // sketch.ts: the scene is whole without its birds
@@ -193,7 +193,7 @@ engine.settleAfter(
 );
 ```
 
-A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
+A sketch that catches the error only to log it must throw it again, or the engine takes the work as done.
 
 ## Options
 

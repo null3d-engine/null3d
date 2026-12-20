@@ -1,8 +1,8 @@
 # D-494: A failure of work that the sketch named reaches the page
 
-Status: decided by the owner, who approved the API, and built. It changes what [D-449](D-449-loading-card-waits-for-settled-scene.md) does with a promise that rejects.
+Status: decided by the owner, who approved the API, and built. It changes what [D-449](D-449-loading-card-waits-for-settled-scene.md) does with a promise that rejects, and what [D-489](D-489-calibration-at-first-run.md) says of `engine.settled` after such a failure.
 
-Summary: When work that a sketch gave `ctx.engine.settleAfter` rejects, `engine.sceneBuilt` and `engine.settled` reject with E1448, and `onSketchError` receives the work's own error once. Work that a stop or a scene swap ended stays silent. The engine's own state decides that, not a list of error codes.
+Summary: When work that a sketch gave `ctx.engine.settleAfter` rejects, `engine.sceneBuilt` and `engine.settled` reject with E1448, and `onSketchError` receives the work's own error once. Work that rejects after `destroy()` began, or after a swap replaced its scene, stays silent. The engine's own state decides that, not a list of error codes.
 
 ## Question
 
@@ -14,7 +14,7 @@ A page that waits for the whole scene must never hear that a half-built scene is
 
 ## Data
 
-No measurement decides this: the fault is in what the API says. The unit tests of the sketch runner (`packages/engine/src/sketch/runner.test.ts`) cover each case below, and `tests/image/failures.spec.ts` covers them through the page's API in every thread mode.
+No measurement decides this: the fault is in what the API says. The unit tests of the sketch runner (`packages/engine/src/sketch/runner.test.ts`) cover each case below. `tests/image/failures.spec.ts` covers two of them through the page's API, in every thread mode. They are work that fails before the scene is built, and a `destroy()` while named work runs.
 
 | Case | `sceneBuilt` and `settled` | `onSketchError` and the console |
 | --- | --- | --- |
@@ -23,7 +23,10 @@ No measurement decides this: the fault is in what the API says. The unit tests o
 | Work fails after the scene settled | Both stay resolved | The work's error, once |
 | Two pieces of work fail | Both reject with the first failure | Both errors |
 | The work catches its own rejection | Both resolve | Nothing |
-| The engine stopped | Both reject with E1420, as for every stop | Nothing |
+| Work fails during the setup, which then ends without an error | Both reject when the setup ends | The work's error, once |
+| The setup fails, for example because it awaits the work | The start's or the swap's own failure | Only the setup's failure, through `createEngine` or `swapScene` |
+| Work fails while a calibration of a first run runs | Both reject when the calibration ends | The work's error, once, at the failure |
+| `destroy()` began | Signals that still wait reject with the stop's error | Nothing |
 | A swap replaced the scene | The new scene's work decides | Nothing |
 
 ## Look
@@ -32,9 +35,14 @@ The options look the same.
 
 ## Decision
 
-- The sketch thread tells the page that named work failed, with the work's message. The page makes the E1448 error and rejects the signals that still wait.
+- The sketch thread tells the page that named work failed, with the work's message. An engine error is quoted by its code and detail, without its fix and docs link, so E1448's message holds one link. The page makes the E1448 error and rejects the signals that still wait.
 - The failure ends the settling: neither signal resolves later, and the canvas takes neither `data-null3d-scene-built` nor `data-null3d-settled`. The hold is released, so the preset check during play can measure.
-- The thread's running flag tells a stop. `destroy()` clears it before anything else, so a load that the stop cuts off finds it cleared. The scene's number tells a swap. The number moves as the old scene is freed, so work of a swapped scene whose own setup failed is silent too.
+- Work named after the scene settled holds nothing, as before. Its failure reaches `onSketchError` alone.
+- A failure during a setup waits until the setup ends. A setup that ends without an error reports it then. A setup that awaits the work fails with it, and `createEngine` or `swapScene` reports that failure alone, so the developer sees the error once. The failure is dropped with the scene.
+- The calibration of a first run ([D-489](D-489-calibration-at-first-run.md)) measures no scene that misses a part. One record of the first failure per scene serves the calibration, hold mode and the report, and the scene's freeing clears it. A calibration that waits for the scene ends without a result at the failure, so `engine.presetChecked` resolves.
+- A calibration that runs holds `engine.settled`, so the rejection waits until it ends, and no preset changes in front of the player. Such a calibration ends at its next frame while it has not switched the preset, and goes on to its end once it has. `onSketchError` hears of the failure at once.
+- The thread's running flag tells a stop. The stop clears it at its start, so a load that the stop cuts off finds it cleared. A failure that ends the frames, such as E1404, does not clear it before `destroy()`. Named work that fails in that time still reaches `onSketchError`.
+- The scene's number tells a swap. The number moves as the old scene is freed, so work of a swapped scene whose setup failed for another reason is silent too.
 - Hold mode stops with E1408 and the work's message, before the next step of the hold, or after its last frame. It does not wait for work that still runs after the last held frame.
 - A replay goes on, as it does when a frame's code throws, because a recording can hold a session with that fault. Its signals still reject. A recording is a live session, so it behaves as one.
 - The demos' loading card shows the drawn scene after E1448, as after a texture stall, and the stage does not take `data-scene-ready`.
@@ -42,6 +50,8 @@ The options look the same.
 Rejected:
 
 - Only a report to `onSketchError`, with signals that still resolve. A page then reveals a scene that misses a part, and a tool that waits for the marks records it as whole.
+- A development warning that a first run does not calibrate, beside the error. The console and `onSketchError` already show the error, and E1448's page says that no calibration runs.
+- A calibration that the failure ends at once, back at the preset it started from. A trial preset can be on screen then, and the way back needs its own switch. The calibration that has not switched yet ends, as before.
 - Signals that wait for good after a failure. A loading screen then never ends, and the page cannot say why.
 - A list of error codes for a stop, such as E1420. A download that a stop cuts off rejects with the browser's own error, and a sketch's own work with any error.
 - An option on `settleAfter` for work that may fail. A `.catch()` on the promise says the same with no new API.

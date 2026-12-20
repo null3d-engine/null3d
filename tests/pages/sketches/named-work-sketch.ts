@@ -1,8 +1,8 @@
 // A box that turns, in a scene that names its later work with `ctx.engine.settleAfter`. On the
 // page's 'load' message, the named work loads a texture whose file the test refuses. With
 // ?work=stopped in the sketch's address, the sketch names two pieces of work that still run when
-// the page destroys the engine: a load whose answer the test holds, and one that the sketch's own
-// onDestroy rejects. The sketch posts each rejection that its thread leaves unhandled as
+// the page destroys the engine: a load whose answer the test holds until the stop began, and one
+// that the sketch's own onDestroy rejects. The sketch posts each rejection that its thread leaves unhandled as
 // 'unhandled'.
 import { defineSketch } from '@null3d/engine';
 

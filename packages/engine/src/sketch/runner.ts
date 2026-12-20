@@ -25,8 +25,8 @@ import { type DebugHost, SketchDebug } from '../debug/sketch-debug';
 import type { StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failure';
-import { EngineError } from '../errors/engine-error';
-import { messageOf, reasonOf } from '../errors/message';
+import { EngineError, quotedError } from '../errors/engine-error';
+import { messageOf } from '../errors/message';
 import {
 	ANTIALIAS_MSAA,
 	CORE_NOT_COUNTED,
@@ -482,6 +482,14 @@ const WARM_QUIET_FRAMES = 16;
  * between them.
  */
 const SETTLE_QUIET_MS = 300;
+
+/** The detail of the error that the page's signals fail with when named work fails with `error`. */
+function failedWork(error: unknown): string {
+	const reason = quotedError(error);
+	const named = 'work that the sketch named with ctx.engine.settleAfter()';
+	return reason === '' ? `${named} failed with no message.` : `${named} failed: ${reason}.`;
+}
+
 /** How often a wait for a control slot checks it, where the control block is not shared memory. */
 const SLOT_POLL_MS = 4;
 /** Each meter of automatic exposure, by its code in the core. */
@@ -732,8 +740,12 @@ export class SketchRunner {
 	private allFullResident = false;
 	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
 	private settleHolds = 0;
-	/** What failed in the first named work of the current scene that failed, which leaves it without a part. */
-	private namedWorkFailure: string | undefined;
+	/**
+	 * The first failure of work that the current scene named, which leaves the scene without a part:
+	 * the report that the page's signals fail with, and the failures that the page has not heard of
+	 * yet.
+	 */
+	private namedWorkFailure: { readonly detail: string; readonly untold: unknown[] } | undefined;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
 	/**
@@ -1521,6 +1533,7 @@ export class SketchRunner {
 				this.input.recorder = this.recorder;
 			}
 			this.setUp = true;
+			this.reportWorkFailure();
 			if (check === 'during-play') void this.checkDuringPlay();
 			if (this.holdSeconds !== undefined) await this.hold(this.holdSeconds);
 			else if (this.replayProgram !== undefined) await this.replay(this.replayProgram);
@@ -1764,6 +1777,7 @@ export class SketchRunner {
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
 			this.setUp = true;
+			this.reportWorkFailure();
 		} finally {
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
@@ -1800,6 +1814,7 @@ export class SketchRunner {
 			})
 			.finally(() => {
 				this.calibrating = false;
+				this.reportWorkFailure();
 			});
 		return this.calibration;
 	}
@@ -2017,43 +2032,49 @@ export class SketchRunner {
 
 	/**
 	 * Holds the settled signal until `work` ends, or until a swap replaces the scene that named it.
-	 * Work that rejects also fails the signal, and leaves the scene without a part, so a calibration
-	 * of it would keep a preset that is too heavy for the whole one. Work named after the scene
-	 * settled does not reopen the signal, and its failure still reaches the page as a sketch error.
+	 * Work named after the scene settled does not reopen the signal. Work that rejects leaves the
+	 * scene without a part: it fails the signal while that waits, reaches the page as a sketch error,
+	 * and gives a first run's calibration no result, since a scene without a part would keep a
+	 * preset too heavy for the whole one.
 	 */
 	private settleAfter(work: PromiseLike<unknown>): void {
-		this.settleHolds++;
+		const holds = !this.settledReported;
+		if (holds) this.settleHolds++;
 		const scene = this.settleScene;
 		Promise.resolve(work).then(
 			() => {
-				if (scene === this.settleScene) this.settleHolds--;
+				if (holds && scene === this.settleScene) this.settleHolds--;
 			},
 			(error: unknown) => {
 				if (scene !== this.settleScene) return;
-				this.settleHolds--;
-				// A stop fails the loads that still run, which is no fault of the sketch.
-				if (!this.engineStopped) this.failWork(error);
+				if (holds) this.settleHolds--;
+				this.namedWorkFailure ??= { detail: failedWork(error), untold: [] };
+				this.namedWorkFailure.untold.push(error);
+				this.reportWorkFailure();
 			},
 		);
 	}
 
 	/**
-	 * Reports the failure of work that the sketch named: to the page's signals while the scene has
-	 * not settled, and as a sketch error. A calibration that waits for the scene to settle ends
-	 * without a result, and a hold in progress stops at its next frame.
+	 * Tells the page of the scene's failed named work once the setup has ended without an error of
+	 * its own: a setup that awaits the work fails with it, and the start or the swap reports that.
+	 * The page's signals fail first, unless the scene's settling has ended. A calibration that runs
+	 * holds the settled signal, so their failure waits for its end, and a calibration that waits for
+	 * the scene to settle ends without a result. A stop fails the loads that still run, which is no
+	 * fault of the sketch, so nothing reports once the engine stops.
 	 */
-	private failWork(error: unknown): void {
-		const detail = `work that the sketch named with ctx.engine.settleAfter() failed: ${reasonOf(error)}.`;
-		this.namedWorkFailure ??= detail;
-		if (!this.settledReported) {
+	private reportWorkFailure(): void {
+		const failure = this.namedWorkFailure;
+		if (!failure || !this.setUp || this.engineStopped) return;
+		if (!this.settledReported && !this.calibrating) {
 			this.settledReported = true;
 			if (this.calibratesSettled) {
 				this.calibratesSettled = false;
 				this.quality.report(undefined);
 			}
-			this.sketch.workFailed?.(detail);
+			this.sketch.workFailed?.(failure.detail);
 		}
-		this.tellFailure(error);
+		for (const error of failure.untold.splice(0)) this.tellFailure(error);
 	}
 
 	/** True when named work of the scene failed, so a calibration would measure a scene without a part. */
@@ -2063,7 +2084,7 @@ export class SketchRunner {
 
 	/** Throws when work that the sketch named has failed: a held frame would miss its part. */
 	private checkNamedWork(): void {
-		if (this.namedWorkFailure !== undefined) throw new Error(this.namedWorkFailure);
+		if (this.namedWorkFailure) throw new Error(this.namedWorkFailure.detail);
 	}
 
 	/**
@@ -2124,7 +2145,7 @@ export class SketchRunner {
 		// for the settled signal, which the calibration holds until it ends.
 		if (this.calibratesSettled) {
 			this.calibratesSettled = false;
-			if (this.quality.picked || this.lacksPart()) this.quality.report(undefined);
+			if (this.quality.picked) this.quality.report(undefined);
 			else void this.calibrate();
 			return;
 		}

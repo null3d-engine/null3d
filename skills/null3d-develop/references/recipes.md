@@ -336,12 +336,14 @@ A loader that should stay until nothing on the screen changes any more, such as 
 // sketch.ts, in the setup
 engine.settleAfter(engine.firstFrame.then(() => loadProps(assets)));
 // main.ts: always catch, or the loader stays up for good
+// import { EngineError } from '@null3d/engine';
 try {
   await engine.settled;
   loader.hide();
 } catch (error) {
-  if (error.code === 'E1448') loader.hide();  // named work failed; the engine draws the rest
-  else loader.fail(error.message);
+  const code = error instanceof EngineError ? error.code : undefined;
+  if (code === 'E1109' || code === 'E1448') loader.hide(); // the engine draws the rest
+  else if (code !== 'E1420') loader.fail(String(error)); // E1420: the page destroyed it
 }
 ```
 

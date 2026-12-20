@@ -69,10 +69,10 @@ export class TexturesResident extends StartSignal {
 	}
 
 	/**
-	 * A texture stayed waiting to upload while the engine memory was full, so the scene may never
-	 * show its textures. The promise rejects with `error`, and a later `reached` changes nothing.
+	 * The scene may never show its textures: a texture stayed waiting to upload while the engine
+	 * memory was full. The promise rejects with `error`, and a later `reached` changes nothing.
 	 */
-	stalled(error: EngineError): void {
+	failed(error: EngineError): void {
 		this.fail(error);
 	}
 
@@ -192,10 +192,10 @@ export class ResidentGroups {
 	}
 
 	/** A texture stayed waiting to upload while the engine memory was full: every waiting signal fails. */
-	stalled(error: EngineError): void {
+	failed(error: EngineError): void {
 		for (const { first, full } of this.signals.values()) {
-			first.stalled(error);
-			full.stalled(error);
+			first.failed(error);
+			full.failed(error);
 		}
 	}
 

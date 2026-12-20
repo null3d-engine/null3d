@@ -56,7 +56,7 @@ describe('TexturesResident', () => {
 	it('rejects with the stall error, and a later reached changes nothing', async () => {
 		const resident = new TexturesResident();
 		const failure = new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.');
-		resident.stalled(failure);
+		resident.failed(failure);
 		resident.reached();
 		await expect(resident.promise).rejects.toBe(failure);
 	});
@@ -64,9 +64,7 @@ describe('TexturesResident', () => {
 	it('keeps its resolution when the textures reached the GPU before a later stall', async () => {
 		const resident = new TexturesResident();
 		resident.reached();
-		resident.stalled(
-			new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'),
-		);
+		resident.failed(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
 		await expect(resident.promise).resolves.toBeUndefined();
 	});
 

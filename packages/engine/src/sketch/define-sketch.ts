@@ -159,11 +159,12 @@ export interface SketchEngine {
 	 * that show later. Call it in the setup, or before the work's own first wait, so the scene
 	 * never settles in the gap before it. Work named after the scene has settled does not reopen
 	 * it, and its failure reaches `onSketchError` alone. A swap ends the holds of the scene that it
-	 * replaces, so the new scene names its own work. Work that rejects because the engine stopped or
-	 * the scene was replaced reports nothing.
+	 * replaces, so the new scene names its own work. Work that rejects after `destroy()` began, or
+	 * after a swap replaced its scene, reports nothing. A setup that fails, such as one that awaits
+	 * the work, reports only its own error.
 	 *
-	 * Work that rejects tells the engine that the scene lacks a part, so the calibration of a first
-	 * run then measures nothing, and the next start tries again.
+	 * A failure also gives the calibration of a first run no result, and the next start tries again.
+	 * A calibration that runs holds `engine.settled`, so the signals fail when it ends.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
 }
