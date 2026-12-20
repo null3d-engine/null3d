@@ -382,7 +382,8 @@ full 16 KB memory page rule, no local build-machine path in the bytes, the packa
 `libwebgpu_dawn.so` hashes, that the AAR and APK hold the same libraries, and that both packages
 carry the generated Dawn notice and manifest. Dawn's prebuilt library keeps upstream builder paths
 in its strings; the manifest records that they come from the upstream release. It also checks the
-APK's 16 KB library offsets. The Android core build remaps the Rust toolchain paths out of the
+APK's 16 KB library offsets. Last, it searches the AAR and each APK for private data of the computer
+that built them, as "Private data in an app" tells. The Android core build remaps the Rust toolchain paths out of the
 library and fails when a machine folder remains. It needs the JavaScriptCore library from
 `bench/native-h2/jsc-choice/scripts/build-webkit.sh`. The Gradle properties `null3dNativeLib`,
 `null3dJscDir`, `null3dDecodersLib`, `null3dDawnLib`, `null3dDawnInclude`, `null3dDawnNoticesDir`
@@ -751,6 +752,40 @@ These parts are stubs or open in this slice:
   sketch on a SwiftShader emulator. The `native-jsc` job builds and caches the x86_64
   JavaScriptCore library, keyed by its pinned inputs. Both ABIs build; no phone has run the x86_64
   library.
+
+### Private data in an app
+
+Everybody who gets an app can unpack it, so an app must not tell whose computer built it.
+`tools/lib/private-data.ts` searches an app for the path of the home folder, the user name, the
+computer's name and each mail address in the git settings. It takes these values from the computer
+at run time. From git it reads only `user.email`, because other settings can hold a token.
+
+`build-android-lib.ts` searches the AAR and each APK, and the test tools search each app that they
+pack. Every upload to BrowserStack or TestMu searches the app again.
+
+The build stops for the path of a home folder, and only warns of a name or a mail address, because a
+game can name its maker on purpose. Our own test tools and the uploads stop for all of them. Each
+message names the file inside the app and the kind of value, and never the value.
+
+The search opens zip archives inside the app, `.gz` and `.br` files, and gzip and zlib streams
+anywhere in a file. It reads 8-bit and 16-bit text, the spellings of a path in URLs and JSON, and a
+home folder as the name of one folder, such as `-home-name-project`.
+
+A name must not stop a build by chance. The path of the home folder always counts, and so does the
+user name right after `/Users/` or `/home/`.
+
+On its own, a name counts only as a whole word, with at least 8 characters, and when it is not one
+that many computers share, such as `developer` or `MacBook-Pro`. A shorter computer name counts in
+an address, such as `user@name` or `name.local`. The log tells which names the search left out.
+
+The search cannot see everything. The head of the file lists what it misses, such as Zstandard data,
+Brotli data without the `.br` ending, text that the program joins from pieces, and the private data
+of other people or computers.
+
+The build does not search the Dawn library, which must match its pinned hash, because that file
+names the folders of its own build. The log says so. An upload does search it. On a computer whose
+home folder is `/home/runner`, as on GitHub's build service, an upload of an app with Dawn therefore
+stops. Upload from another computer, and do not weaken the search.
 
 ### The decoders
 
@@ -1573,11 +1608,13 @@ The web firewall in front of TestMu refuses the upload of most of our apps, the 
 answers before TestMu does, and the size is not the cause, because TestMu takes files of up to 1 GB. So
 TestMu fetches each new app itself from a link, which its upload service offers for this:
 
-1. Search the app before the link opens for home folders, user names, mail addresses and keys. Unpack it first
-   and look into each file, also the `.wasm` and `.so` files: an add-on's `.wasm` once held a path of the
-   computer that built it. Read the names in the signing certificate too. These hits are known and harmless:
-   the authors in the notices of other projects, a user name inside a longer word of JavaScriptCore such as
-   `CallFrameShuffler`, and Dawn's names of Vulkan's checks that hold `sk-`. Every other hit stops the upload.
+1. The script searches the app for private data of this computer before it opens the link, and stops when it
+   finds any ("Private data in an app"). Search the app yourself for other mail addresses, keys, and the folders and
+   names of other computers. Unpack it first and look into each file, also the `.wasm` and `.so` files: an
+   add-on's `.wasm` once held a path of the computer that built it. Read the names in the signing certificate
+   too. These hits are known and harmless: the authors in the notices of other projects, a user name inside a
+   longer word of JavaScriptCore such as `CallFrameShuffler`, and Dawn's names of Vulkan's checks that hold
+   `sk-`. Every other hit stops the upload.
 2. Run `node bench/native-h2/runner/testmu-link.mjs <app> <name> <custom id> <log file>`. It serves this one
    file from a server on this computer alone, at a long random address through a quick tunnel of Cloudflare
    (`cloudflared`). Every other address gives nothing. Cloudflare can read the file on its way, so send only

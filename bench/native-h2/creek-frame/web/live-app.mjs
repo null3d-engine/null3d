@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { refusePrivateData } from '../../../../tools/lib/private-data.ts';
 import { HUB_URL, uploadApp } from '../../runner/lib/api.mjs';
 import { deathIn, failureIn, LATE_ERROR_MS } from '../../runner/lib/app-log.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
@@ -25,7 +26,8 @@ const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
 
 /**
  * Writes a copy of the live app `from` to `to`. Its boot script runs `prelude` first, and each pair of
- * `changes` replaces one text of the script.
+ * `changes` replaces one text of the script. An app that holds private data of this computer is not
+ * written.
  */
 export function packApp(from, to, prelude, changes) {
 	const sdk = process.env.ANDROID_HOME ?? resolve(homedir(), 'Library/Android/sdk');
@@ -33,6 +35,7 @@ export function packApp(from, to, prelude, changes) {
 	const work = mkdtempSync(join(tmpdir(), 'live-app-'));
 	try {
 		const draft = join(work, 'draft.apk');
+		const app = join(work, 'app.apk');
 		copyFileSync(from, draft);
 		// An app without the record of its scene can hold an old scene, so it is refused.
 		const scene = execFileSync('unzip', ['-p', from, SCENE], { encoding: 'utf8' });
@@ -46,14 +49,16 @@ export function packApp(from, to, prelude, changes) {
 		mkdirSync(join(work, 'assets'));
 		writeFileSync(join(work, BOOT), prelude + boot);
 		execFileSync('zip', ['-q', '-0', draft, BOOT], { cwd: work });
-		execFileSync(resolve(tools, 'zipalign'), ['-f', '-P', '16', '4', draft, to]);
+		execFileSync(resolve(tools, 'zipalign'), ['-f', '-P', '16', '4', draft, app]);
 		const key = [
 			'--ks',
 			resolve(homedir(), '.android/debug.keystore'),
 			'--ks-pass',
 			'pass:android',
 		];
-		execFileSync(resolve(tools, 'apksigner'), ['sign', ...key, to]);
+		execFileSync(resolve(tools, 'apksigner'), ['sign', ...key, app]);
+		console.log(refusePrivateData(basename(to), readFileSync(app)));
+		copyFileSync(app, to);
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
