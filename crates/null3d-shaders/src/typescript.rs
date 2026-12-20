@@ -39,6 +39,7 @@
 //! such as the room's generator, has a module of its own for each target, which the feature's code
 //! imports, so no page downloads it before it uses the feature.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use null3d_gpu::drawlist::permutation;
@@ -261,13 +262,43 @@ export function firstUseFile(shader: string, permutation: number): string | unde
 	return features.size === 0 ? undefined : [...features].sort().join(FEATURE_JOIN);
 }
 
+/** The keys of a target's device modules of builds that need several features, as short text. */
+interface CombinedKeys {
+	/** The features that the entries name by letter, in name order. */
+	readonly features: readonly string[];
+	/** The entries, in name order: the number of features that each shares with the start of the
+	 * entry before it, and the letters of its further features. */
+	readonly entries: string;
+}
+
+/** The letter of each feature in `CombinedKeys.entries`, by its place in `CombinedKeys.features`. */
+const FEATURE_LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/** The keys that `combinedKeys` read, so that it reads each list once. */
+const readKeys = new Map<CombinedKeys, readonly string[]>();
+
+/** The keys that `list` holds, in name order. */
+function combinedKeys(list: CombinedKeys): readonly string[] {
+	const held = readKeys.get(list);
+	if (held) return held;
+	const keys: string[] = [];
+	let letters: string[] = [];
+	for (const [, kept, further] of list.entries.matchAll(/(\d)([a-zA-Z]*)/g)) {
+		letters = [...letters.slice(0, Number(kept)), ...(further ?? '')];
+		const features = letters.map((letter) => list.features[FEATURE_LETTERS.indexOf(letter)]);
+		keys.push(features.join(FEATURE_JOIN));
+	}
+	readKeys.set(list, keys);
+	return keys;
+}
+
 /** A target's device modules of features that load on first use, and the keys that pages asked for. */
 interface FirstUseTarget {
 	readonly name: string;
 	/** The modules of each feature, by its name. */
 	readonly files: Readonly<Record<string, FirstUseFiles>>;
 	/** The keys of the modules of builds that need several features. */
-	readonly combined: readonly string[];
+	readonly combined: CombinedKeys;
 	/** Loads the table of one family of builds that need several features, for a device whose fixed
 	 * bits are `bits`: the half-precision builds sit in a table of their own. */
 	readonly loadCombined: (
@@ -305,7 +336,7 @@ function loadFirstUse(target: FirstUseTarget, file: string, bits: number) {
 	if (!combined && !target.asked.has(file)) {
 		target.asked.add(file);
 		const needs = (key: string) => key.split(FEATURE_JOIN).every((one) => target.asked.has(one));
-		for (const key of target.combined)
+		for (const key of combinedKeys(target.combined))
 			if (needs(key)) target.loadCombined(bits, key).catch(() => undefined);
 	}
 	const table = combined ? target.loadCombined(bits, file) : Promise.resolve(target.files);
@@ -341,7 +372,7 @@ export function loadGlslFeature(file: string, bits: number): Promise<FirstUseSha
  * features names the module of the builds that need each of them.
  */
 export function wgslFirstUseFiles(): string[] {
-	return [...Object.keys(WGSL_FIRST_USE), ...WGSL_COMBINED];
+	return [...Object.keys(WGSL_FIRST_USE), ...combinedKeys(WGSL_COMBINED)];
 }
 
 /**
@@ -349,7 +380,7 @@ export function wgslFirstUseFiles(): string[] {
  * features names the module of the builds that need each of them.
  */
 export function glslFirstUseFiles(): string[] {
-	return [...Object.keys(GLSL_FIRST_USE), ...GLSL_COMBINED];
+	return [...Object.keys(GLSL_FIRST_USE), ...combinedKeys(GLSL_COMBINED)];
 }
 
 /**
@@ -375,11 +406,11 @@ export async function everyShader(part = 1, parts = 1): Promise<Record<string, S
 		WGSL_FIRST_USE,
 		GLSL_FIRST_USE,
 		...(await Promise.all([
-			...[...new Set(WGSL_COMBINED.map(WgslCombinedFamily))].flatMap((family) => [
+			...[...new Set(combinedKeys(WGSL_COMBINED).map(WgslCombinedFamily))].flatMap((family) => [
 				loadWgslCombined(0, family),
 				loadWgslCombined(HALF, family),
 			]),
-			...[...new Set(GLSL_COMBINED.map(GlslCombinedFamily))].flatMap((family) => [
+			...[...new Set(combinedKeys(GLSL_COMBINED).map(GlslCombinedFamily))].flatMap((family) => [
 				loadGlslCombined(0, family),
 				loadGlslCombined(HALF, family),
 			]),
@@ -1365,6 +1396,59 @@ fn loader_entry(module: &DeviceModule) -> String {
     )
 }
 
+/// The letters of the features in a list of combined keys, in the order that the module's reader
+/// holds them.
+const FEATURE_LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/// The most features that an entry of the list takes from the entry before it: one digit's worth.
+const MOST_KEPT: usize = 9;
+
+/// Writes `keys`, the keys of a target's modules of builds that need several features, in their
+/// order. Every page of the target downloads them at its start, and most keys repeat the key before
+/// them but for a feature or two, so each entry holds only what differs: the number of features
+/// that it keeps and a letter for each further one. Each target has a list of its own. A build that
+/// ships one target alone still keeps both lists.
+fn combined_keys<'a>(ts: &mut Writer, name: &str, keys: impl Iterator<Item = &'a str> + Clone) {
+    let features: BTreeSet<&str> = keys
+        .clone()
+        .flat_map(|key| key.split(FEATURE_JOIN))
+        .collect();
+    assert!(
+        features.len() <= FEATURE_LETTERS.len(),
+        "{} features load on first use, and the list of their combinations has {} letters",
+        features.len(),
+        FEATURE_LETTERS.len()
+    );
+    let letters: HashMap<&str, char> = features
+        .iter()
+        .zip(FEATURE_LETTERS)
+        .map(|(feature, letter)| (*feature, char::from(*letter)))
+        .collect();
+    let mut entries = String::new();
+    let mut before: Vec<&str> = Vec::new();
+    for key in keys {
+        let names: Vec<&str> = key.split(FEATURE_JOIN).collect();
+        let kept = names
+            .iter()
+            .zip(&before)
+            .take(MOST_KEPT)
+            .take_while(|(name, held)| name == held)
+            .count();
+        entries.push_str(&kept.to_string());
+        entries.extend(names[kept..].iter().map(|name| letters[name]));
+        before = names;
+    }
+    let names: Vec<String> = features.iter().map(|feature| quote(feature)).collect();
+    ts.line("");
+    ts.line(&format!(
+        "/** The keys of the {name} device modules of builds that need several features. */"
+    ));
+    ts.line(&format!("const {name}_COMBINED: CombinedKeys = {{"));
+    ts.line(&format!("\tfeatures: [{}],", names.join(", ")));
+    ts.line(&format!("\tentries: {},", quote(&entries)));
+    ts.line("};");
+}
+
 /// The tables of the features that load on first use: each target's modules of each feature, the
 /// keys of its modules of builds that need several features and the loader of their table, the
 /// feature of each shader whose builds all need one, and the feature of each permutation bit.
@@ -1391,15 +1475,7 @@ fn first_use_tables(
             &first_use_files(devices, target, false),
         );
         let combined = first_use_files(devices, target, true);
-        let keys: Vec<String> = combined.keys().map(|key| quote(key)).collect();
-        ts.line("");
-        ts.line(&format!(
-            "/** The keys of the {name} device modules of builds that need several features. */"
-        ));
-        ts.line(&format!(
-            "const {name}_COMBINED: readonly string[] = [{}];",
-            keys.join(", ")
-        ));
+        combined_keys(ts, &name, combined.keys().copied());
         ts.line("");
         ts.line(&format!(
             "/** The loader of the table of each family of the {name} builds that need several features. */"
@@ -1453,7 +1529,7 @@ fn first_use_tables(
                 "\tconst load = {name}_COMBINED_TABLES[{}CombinedFamily(file)];",
                 target_word(target)
             ));
-            ts.line("\tif (!load) return Promise.reject(new Error(`no shader module holds the ${{file}} builds that need several features`));");
+            ts.line("\tif (!load) return Promise.reject(new Error(`no shader module holds the ${file} builds that need several features`));");
             ts.line("\treturn load(bits);");
             ts.line("};");
         }
@@ -1616,6 +1692,42 @@ fn first_use_counts<'a>(items: impl Iterator<Item = &'a str>) -> Vec<(&'a str, u
     counts
 }
 
+/// The paragraphs with those of one name beside each other, the longest first. The names stay in
+/// the order in which the paragraphs first hold them, and paragraphs of one name and length keep
+/// their order, so the order depends on the paragraphs alone.
+///
+/// One function has many versions, which differ by the features of the builds that hold them, and
+/// two versions share most of their text. gzip finds a repeat only a short way back, so versions
+/// that sit far apart compress as if each were new.
+fn beside_their_kin(mut paragraphs: Vec<&str>) -> Vec<&str> {
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for (at, paragraph) in paragraphs.iter().enumerate() {
+        first.entry(name_of(paragraph)).or_insert(at);
+    }
+    paragraphs.sort_by_key(|paragraph| (first[name_of(paragraph)], Reverse(paragraph.len())));
+    paragraphs
+}
+
+/// The name that a paragraph declares, without the number that the shader writer adds to keep the
+/// names of one source apart: the function's name, or the whole first line of a paragraph without
+/// one. Lines that set a precision or hold an attribute come before the declaration.
+fn name_of(paragraph: &str) -> &str {
+    let line = paragraph
+        .lines()
+        .find(|line| !line.starts_with("precision") && !line.starts_with('@'))
+        .unwrap_or_default();
+    let name = line.split_once('(').map_or(line, |(head, _)| {
+        head.trim_end()
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(line)
+    });
+    let name = name.strip_suffix('_').unwrap_or(name);
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    name.strip_suffix('_').unwrap_or(name)
+}
+
 /// Writes `text` as the inside of a template literal.
 fn escape_into(out: &mut String, text: &str) {
     let mut chars = text.chars().peekable();
@@ -1665,9 +1777,10 @@ impl Writer {
     }
 
     /// Writes each paragraph that more than one source of `builds` holds, when `share_paragraphs`
-    /// is true, and then each source that more than one of `builds` uses, as a constant, in the
-    /// order the builds first use them. A source's literal then names the constant of each shared
-    /// paragraph, and `template` names that of a shared source in its place.
+    /// is true, as a constant, with the paragraphs of one name beside each other. Then it writes
+    /// each source that more than one of `builds` uses as a constant, in the order the builds first
+    /// use them. A source's literal names the constant of each shared paragraph, and `template`
+    /// names that of a shared source in its place.
     ///
     /// `table` is the shared table of the module's kind, when a feature's module has one. A
     /// paragraph the table holds is written there rather than here, and the module imports the
@@ -1686,7 +1799,7 @@ impl Writer {
                 .filter(|_| share_paragraphs)
                 .flat_map(|&(source, _)| source.split(PARAGRAPH_BREAK)),
         );
-        let mut paragraphs = Vec::new();
+        let mut own = Vec::new();
         let mut imported: Vec<(&str, &str, String)> = Vec::new();
         for (paragraph, count) in held {
             let shared = tables.iter().find_map(|table| {
@@ -1701,13 +1814,16 @@ impl Writer {
                 // paragraph once, and a table names each of them once, so the list needs no repeat
                 // check.
                 Some((stem, name)) => imported.push((paragraph, stem, name)),
-                None => {
-                    let name = format!("PART_{}", paragraphs.len());
-                    // A paragraph no longer than its name and the `${}` around it would not shrink.
-                    if count > 1 && paragraph.len() > name.len() + 3 {
-                        paragraphs.push((paragraph, name));
-                    }
-                }
+                None if count > 1 => own.push(paragraph),
+                None => {}
+            }
+        }
+        let mut paragraphs = Vec::new();
+        for paragraph in beside_their_kin(own) {
+            let name = format!("PART_{}", paragraphs.len());
+            // A paragraph no longer than its name and the `${}` around it would not shrink.
+            if paragraph.len() > name.len() + 3 {
+                paragraphs.push((paragraph, name));
             }
         }
         if !imported.is_empty() {
@@ -2168,10 +2284,26 @@ mod tests {
         assert_eq!(names(module("hash+sprites", 0), "sprite"), ["webgpu_hash"]);
         let modules = self::modules(&output);
         let main = &modules["shaders.ts"];
-        assert!(main.contains(
-            "const WGSL_COMBINED: readonly string[] = ['bloom+hash', 'bloom+hash+skinning', 'hash+sprites'];"
-        ));
-        assert!(main.contains("const GLSL_COMBINED: readonly string[] = [];"));
+        assert!(
+            main.contains(
+                "const WGSL_COMBINED: CombinedKeys = {\n\tfeatures: ['bloom', 'hash', 'skinning', 'sprites'],\n\tentries: '0ab2c0bd',\n};"
+            ),
+            "each entry holds what differs from the key before it"
+        );
+        assert!(
+            main.contains(
+                "const GLSL_COMBINED: CombinedKeys = {\n\tfeatures: [],\n\tentries: '',\n};"
+            ),
+            "each target has a list of its own"
+        );
+        assert!(
+            main.contains("holds the ${file} builds that need several features"),
+            "the error for an unknown family names it"
+        );
+        assert!(
+            !modules.values().any(|module| module.contains("${{")),
+            "no text puts an object in place of a name"
+        );
         assert!(
             !main.contains("shaders-bloom-and-hash"),
             "the start's main module names no module of several features"
@@ -2456,6 +2588,292 @@ mod tests {
             !glsl.contains("PART_1"),
             "a paragraph shorter than its name stays"
         );
+    }
+
+    #[test]
+    fn versions_of_one_function_sit_beside_each_other() {
+        let lit = "vec3 lit_color(vec3 color) { return color; }";
+        let lit_twin = "vec3 lit_color_1(vec3 color) { return color * 2.0; }";
+        let fog = "precision mediump float;\nfloat fog(float depth) { return depth; }";
+        let fog_twin = "float fog_12(float depth) { return depth; }";
+        let uniform = "uniform vec4 shared_uniform;";
+        assert_eq!(
+            beside_their_kin(vec![lit, fog, uniform, fog_twin, lit_twin]),
+            [lit_twin, lit, fog, fog_twin, uniform],
+            "names in the order of their first paragraph, and the longest version first"
+        );
+        assert_eq!(
+            beside_their_kin(vec!["float a(int b)", "float a_1(int)", "float a(int c)"]),
+            ["float a(int b)", "float a_1(int)", "float a(int c)"],
+            "paragraphs of one name and length keep their order"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_is_named_by_what_it_declares() {
+        for (paragraph, name) in [
+            ("vec4 triangle(highp uint vertex_1) {\n}", "triangle"),
+            ("vec3 exposed_1(vec3 c_12) {\n}", "exposed"),
+            ("vec3 x2_(vec3 c) {\n}", "x"),
+            (
+                "precision mediump float;\nvec3 tone_input(vec3 c) {\n}",
+                "tone_input",
+            ),
+            ("@fragment\nfn fs(in: VertexOut) -> vec4<f32> {\n}", "fs"),
+            ("layout(location = 0) out vec4 color;", "layout"),
+            ("float eye_factor = 1.0;", "float eye_factor = 1.0;"),
+            ("((1.0));", "((1.0));"),
+            ("", ""),
+        ] {
+            assert_eq!(name_of(paragraph), name, "{paragraph}");
+        }
+    }
+
+    /// Reads the template literal at the start of `text`, after its first backtick, and returns the
+    /// value that JavaScript gives it and the text after it. `constants` holds the value of each
+    /// name that the literal may use.
+    fn evaluate<'t>(text: &'t str, constants: &HashMap<String, String>) -> (String, &'t str) {
+        let mut value = String::new();
+        let mut rest = text;
+        loop {
+            let at = rest.find(['\\', '`', '$']).expect("the literal ends");
+            value.push_str(&rest[..at]);
+            rest = &rest[at..];
+            if let Some(after) = rest.strip_prefix('`') {
+                return (value, after);
+            }
+            if let Some(escaped) = rest.strip_prefix('\\') {
+                let c = escaped.chars().next().expect("an escape has a character");
+                value.push(c);
+                rest = &escaped[c.len_utf8()..];
+            } else if let Some(named) = rest.strip_prefix("${") {
+                let (name, after) = named.split_once('}').expect("a name ends");
+                value.push_str(
+                    constants
+                        .get(name)
+                        .unwrap_or_else(|| panic!("{name} is used before it has a value")),
+                );
+                rest = after;
+            } else {
+                value.push('$');
+                rest = &rest[1..];
+            }
+        }
+    }
+
+    /// Reads a generated module's text from its start to its end, as an engine would: adds the value
+    /// of each constant to `constants`, and returns each build's sources in the module's order.
+    fn read_module(text: &str, constants: &mut HashMap<String, String>) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let line = rest.split_inclusive('\n').next().unwrap_or_default();
+            let start = line.trim_start();
+            let start = start.strip_prefix("export ").unwrap_or(start);
+            if let Some((name, _)) = start
+                .strip_prefix("const ")
+                .and_then(|line| line.split_once(" = `"))
+            {
+                let literal = &rest[line.find('`').expect("a literal") + 1..];
+                let (value, after) = evaluate(literal, constants);
+                let before = constants.insert(name.to_owned(), value);
+                assert_eq!(before, None, "{name} has one value");
+                rest = after.strip_prefix(";\n").expect("the statement ends");
+            } else if start.starts_with("source: `") {
+                let literal = &rest[line.find('`').expect("a literal") + 1..];
+                let (value, after) = evaluate(literal, constants);
+                found.push(value);
+                rest = after.strip_prefix(",\n").expect("the field ends");
+            } else {
+                if let Some(name) = start.strip_prefix("source: ") {
+                    found.push(constants[name.trim_end_matches(",\n")].clone());
+                }
+                rest = &rest[line.len()..];
+            }
+        }
+        found
+    }
+
+    /// Checks that each device module of `output`, read with the tables that it imports, holds the
+    /// sources of its builds to the byte and in their order. Returns the modules' texts.
+    fn assert_sources_survive(output: &Output) -> BTreeMap<String, String> {
+        let modules = modules(output);
+        for (module, builds) in device_builds(output) {
+            let name = format!("{}.{DEVICE_MODULE_EXTENSION}", module.stem());
+            let text = &modules[&name];
+            let mut constants = HashMap::new();
+            for import in text.lines().filter(|line| line.starts_with("import ")) {
+                let (names, file) = import
+                    .strip_prefix("import { ")
+                    .and_then(|line| line.strip_suffix("';"))
+                    .and_then(|line| line.split_once(" } from './"))
+                    .expect("an import of a table");
+                let mut table = HashMap::new();
+                read_module(&modules[file], &mut table);
+                for name in names.split(", ") {
+                    constants.insert(name.to_owned(), table[name].clone());
+                }
+            }
+            let held: Vec<&str> = builds
+                .values()
+                .flat_map(BTreeMap::values)
+                .flat_map(|variant| sources(variant))
+                .collect();
+            assert_eq!(read_module(text, &mut constants), held, "{name}");
+        }
+        modules
+    }
+
+    /// An output whose sources hold each kind of paragraph: versions of one function that lie far
+    /// apart, text that a template literal escapes, a version directive, a uniform, an empty first
+    /// line and a source that two builds share. Enough features hold some of them to fill a table.
+    fn output_with_each_kind_of_paragraph() -> Output {
+        let version = |n: usize| {
+            format!(
+                "vec3 lit_color{}(vec3 color) {{\n    return color * {n}.0; // `a\\b` ${{c}} $ {}\n}}",
+                if n == 0 {
+                    String::new()
+                } else {
+                    format!("_{n}")
+                },
+                "x".repeat(n % 3)
+            )
+        };
+        let head = "#version 300 es\nprecision highp float;";
+        let uniform = "uniform vec4 shared_uniform_value;";
+        let odd = "\nfloat after_an_empty_line(float a) { return a; }";
+        let fog = "float fog_amount(float depth) { return depth; } // \\` ${PART_0}";
+        let mut output = Output::default();
+        let mut add = |shader: String, wgsl_module: &[&str], stages: [&[&str]; 2]| {
+            let mut gl = build(Target::Glsl, 0);
+            gl.glsl = Some(BTreeMap::from([(
+                "main".to_owned(),
+                glsl_program(
+                    &stages[0].join(PARAGRAPH_BREAK),
+                    &stages[1].join(PARAGRAPH_BREAK),
+                ),
+            )]));
+            output.shaders.insert(
+                shader.clone(),
+                BTreeMap::from([
+                    (
+                        "webgpu".to_owned(),
+                        build_from(Target::Wgsl, 0, &wgsl_module.join(PARAGRAPH_BREAK)),
+                    ),
+                    ("webgl2".to_owned(), gl),
+                ]),
+            );
+            output.by_device.insert(shader);
+        };
+        for n in 0..12 {
+            let (one, other) = (version(n / 2), version((n / 2 + 1) % 6));
+            let vertex = [head, uniform, "void main() {}"];
+            let fragment = [head, &one, odd, uniform, &other, fog];
+            add(format!("start{n}"), &fragment[1..], [&vertex, &fragment]);
+        }
+        for n in 0..SHARED_PARAGRAPH_MIN_USES {
+            let (own, shared) = (version(n + 10), version(n % 2));
+            let fragment = [head, &own, &shared, odd, &own, fog];
+            add(
+                format!("feature{n}"),
+                &fragment[1..],
+                [&fragment, &[head, &own]],
+            );
+        }
+        for n in 0..SHARED_PARAGRAPH_MIN_USES {
+            let name = format!("feature{n}");
+            output.first_use.shaders.insert(name.clone(), name);
+        }
+        output
+    }
+
+    #[test]
+    fn each_module_gives_back_the_sources_it_was_written_from() {
+        let modules = assert_sources_survive(&output_with_each_kind_of_paragraph());
+        for target in ["wgsl", "glsl"] {
+            let start = &modules[&format!("shaders-{target}.js")];
+            let feature = &modules[&format!("shaders-feature0-{target}.js")];
+            assert!(start.contains("const PART_5 = "), "{start}");
+            assert!(
+                feature.contains(&format!(" }} from './shader-paragraphs-{target}.js';")),
+                "{feature}"
+            );
+            assert!(feature.contains("const PART_0 = "), "{feature}");
+        }
+        let start = &modules["shaders-glsl.js"];
+        let versions: Vec<usize> = start
+            .match_indices("= `vec3 lit_color")
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(versions.len(), 6, "{start}");
+        assert_eq!(
+            start[versions[0]..versions[5]].matches("\nconst ").count(),
+            5,
+            "no other paragraph lies between the versions of one function"
+        );
+    }
+
+    /// The keys that the entries of a list give, read as the main module's reader reads them.
+    fn keys_of(features: &[String], entries: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        let mut names: Vec<&str> = Vec::new();
+        let mut rest = entries;
+        while let Some(kept) = rest.chars().next() {
+            names.truncate(kept.to_digit(10).expect("an entry starts with a digit") as usize);
+            let letters = rest[1..].split(|c: char| c.is_ascii_digit()).next();
+            let letters = letters.unwrap_or_default();
+            names.extend(letters.bytes().map(|letter| {
+                let at = FEATURE_LETTERS.iter().position(|one| *one == letter);
+                &*features[at.expect("a letter of the list")]
+            }));
+            keys.push(names.join(&FEATURE_JOIN.to_string()));
+            rest = &rest[1 + letters.len()..];
+        }
+        keys
+    }
+
+    #[test]
+    fn a_list_of_combined_keys_holds_many_features_and_long_keys() {
+        let features: Vec<String> = (0..FEATURE_LETTERS.len())
+            .map(|n| format!("feature{n:02}"))
+            .collect();
+        let key = |at: &[usize]| {
+            at.iter()
+                .map(|&n| &*features[n])
+                .collect::<Vec<_>>()
+                .join(&FEATURE_JOIN.to_string())
+        };
+        let twelve: Vec<usize> = (0..12).collect();
+        let mut keys = vec![
+            key(&twelve),
+            key(&[&twelve[..11], &[13]].concat()),
+            key(&[&twelve[..11], &[13, 14]].concat()),
+            key(&twelve[..2]),
+        ];
+        keys.extend((1..features.len()).map(|n| key(&[n - 1, n])));
+        keys.sort();
+        keys.dedup();
+        for keys in [&keys[..], &keys[..1], &[]] {
+            let mut ts = Writer::default();
+            combined_keys(&mut ts, "GLSL", keys.iter().map(String::as_str));
+            let entries = ts
+                .out
+                .split_once("entries: '")
+                .and_then(|(_, rest)| rest.split_once('\''))
+                .map(|(entries, _)| entries.to_owned())
+                .expect("the list's entries");
+            assert_eq!(keys_of(&features, &entries), keys, "{entries}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "53 features load on first use")]
+    fn a_list_of_combined_keys_refuses_more_features_than_letters() {
+        let features: Vec<String> = (0..=FEATURE_LETTERS.len())
+            .map(|n| format!("feature{n:02}"))
+            .collect();
+        let key = features.join(&FEATURE_JOIN.to_string());
+        combined_keys(&mut Writer::default(), "GLSL", [&*key].into_iter());
     }
 
     /// The paragraph that every feature module of [`output_shared_by_features`] holds, long enough
