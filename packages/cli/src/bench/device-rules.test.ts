@@ -108,7 +108,8 @@ describe('the result file of a run', () => {
 				const copy = structuredClone(GOOD) as unknown as Record<string, unknown>;
 				const parent = at ? (copy[at] as Record<string, unknown>) : copy;
 				delete parent[name];
-				expect(problemsOfRun(copy)).toEqual([`${path} is missing`]);
+				const [problem, ...others] = problemsOfRun(copy);
+				expect([problem?.split(':')[0], others]).toEqual([`${path} is missing`, []]);
 				const part = !at && typeof held === 'object' && !Array.isArray(held);
 				return part && !['first', 'last'].includes(name) ? without(held, name) : [];
 			});
@@ -124,13 +125,17 @@ describe('the result file of a run', () => {
 		const device = (changes: Partial<DeviceRun['device']>) =>
 			problemsOfRun(run({ device: changes }));
 		const models = ['SM-S931B', 'SM-G991B/DS', 'Pixel 9 Pro XL', 'moto g(60)', 'Nokia 3.4'];
-		for (const model of [...models, 'CPH2363', 'M2012K11AG', '23078PND5G', '22101316UCP'])
+		const codes = ['CPH2363', 'M2012K11AG', '23078PND5G', '22101316UCP', 'ASUSAI2501A'];
+		for (const model of [...models, 'Nokia 5.1 Plus', 'Nokia 8.3 5G', ...codes])
 			expect([model, device({ model })]).toEqual([model, []]);
 		for (const gpu of [
 			'Mali-G68 MC4',
 			'Adreno (TM) 830',
 			'Apple GPU',
 			'PowerVR B-Series BXM-8-256',
+			'IMG BXM-8-256',
+			'Samsung Xclipse 940',
+			'adreno-7xx',
 		])
 			expect([gpu, device({ gpu })]).toEqual([gpu, []]);
 		for (const browser of ['Chrome 152.0.7977.54', 'Samsung Internet 30.0', 'Safari 26.6'])
@@ -139,7 +144,17 @@ describe('the result file of a run', () => {
 			expect([maker, device({ maker })]).toEqual([maker, []]);
 	});
 
-	it('keeps no address, account, folder or serial number, whatever the tool collected', () => {
+	it('takes the forms that versions have, and no network address', () => {
+		const problems = (version: string) => problemsOfRun(run({ game: { version } }));
+		const plain = ['7', '1.4', '0.3.2', '1.0.0-rc1', '1.0.0-rc.1', '1.0.0-beta.1.2'];
+		const built = ['0.0.0-20261220', '1.4.2+5', '1.4.2-pr-879', '1.4.2-rc.1+1fa8bdc'];
+		for (const version of [...plain, ...built])
+			expect([version, problems(version)]).toEqual([version, []]);
+		for (const version of ['192.168.1.7', '10.0.0.1-5', '1.4.2-R5CT20ABCDE', '1.4 of Jane', '1.4+'])
+			expect(problems(version)[0]).toStartWith('game.version must be a version such as');
+	});
+
+	it('keeps no address, account or folder, and no usual form of a serial number', () => {
 		const single = ['R5CT20ABCDE', '351234567890123', '1A2B3C4D5E6F7G', 'a1b2c3d4'];
 		const private_ = [
 			...single,
@@ -168,7 +183,7 @@ describe('the result file of a run', () => {
 	it('changes nothing in a run that fits, and names what the rules need', () => {
 		expect(runForFile(GOOD)).toEqual(GOOD);
 		expect(problemsOfRun(runForFile({ ...GOOD, seconds: undefined }))).toEqual([
-			'seconds is missing',
+			'seconds is missing: it must be a number of 0 or more',
 		]);
 		expect(problemsOfRun(runForFile(null)).length).toBeGreaterThan(5);
 	});
@@ -491,6 +506,47 @@ describe('the memory rule for Google Play', () => {
 		const between = 'Maker D (3.9 GB) stayed open, and Google has no limit between';
 		for (const changes of [{}, WEBGL2, SLOW, { level: 'high' }] as Changes[])
 			expect(reason(...SMALL, LARGE, opens('D', 4000, changes))).toStartWith(between);
+	});
+
+	it('is stopped by a full run that tells too little for an answer', () => {
+		const quiet: Changes[] = [
+			{ memory: NOT_TOLD },
+			{ leftFront: 1 },
+			{ first: NOT_TOLD, last: NOT_TOLD },
+			{ end: { how: 'exit', reason: 'USER_REQUESTED', inFront: true } },
+		];
+		for (const changes of quiet) {
+			expect(kind(changes)).toBe('not-known');
+			expect(reason(...SMALL, LARGE, opens('D', 3400, changes))).toStartWith(
+				'no memory limit separates the phones',
+			);
+			expect(reason(...SMALL, LARGE, opens('D', 4000, changes))).toStartWith('Maker D (3.9 GB)');
+			expect(reason(...SMALL, LARGE, opens('A', 3600, changes))).toStartWith(
+				'Maker A (3.5 GB) closed in some runs only',
+			);
+		}
+		const tellsNothing: Changes[] = [
+			{ memory: NOT_TOLD, seconds: 599 },
+			{ end: { how: 'silent' } },
+			{ end: { how: 'exit', reason: 'LOW_MEMORY', inFront: false } },
+		];
+		for (const changes of tellsNothing)
+			expect(rule(...SMALL, LARGE, opens('D', 3400, changes))?.belowMb).toBe(4800);
+	});
+
+	it('reads nothing of an emulator', () => {
+		const emulator = { device: { emulator: true } };
+		const found = rule(...SMALL, LARGE, opens('D', 3400, emulator), ...closes('E', 3400, emulator));
+		expect(found?.belowMb).toBe(4800);
+		expect(found?.shutOut).toHaveLength(2);
+	});
+
+	it('takes one phone as one model, however it writes its maker and its model', () => {
+		const other = closes('a', 3600, { device: { maker: 'MAKER' } });
+		const untold = closes('A', 3600, { device: { maker: NOT_TOLD } });
+		expect(reason(...closes('A', 3600), ...other, ...untold, LARGE)).toStartWith(
+			'Maker A (3.5 GB) closed: try a second model',
+		);
 	});
 
 	it('says so when a phone closed in some runs only', () => {

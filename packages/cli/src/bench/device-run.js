@@ -72,12 +72,14 @@ const GPU_FAMILIES = [
 	'Adreno',
 	'Apple',
 	'GeForce',
+	'IMG',
 	'Immortalis',
 	'Intel',
 	'Maleoon',
 	'Mali',
 	'PowerVR',
 	'Radeon',
+	'Samsung Xclipse',
 	'Tegra',
 	'Xclipse',
 ];
@@ -163,10 +165,13 @@ const isPair = (value) => Array.isArray(value) && value.length === 2 && value.ev
 
 const amount = field('a number of 0 or more', isAmount);
 const yesOrNo = field('true or false', (value) => typeof value === 'boolean');
+/** A word of a version after its numbers, such as rc1, a date, or the start of a commit. */
+const VERSION_WORD = '(?:[a-z]{1,12}\\d{0,6}|\\d{1,8}|[0-9a-f]{7})';
+const VERSION_WORDS = `${VERSION_WORD}(?:[.-]${VERSION_WORD}){0,3}`;
 // At most three numbers, so that a network address has another form.
 const version = formed(
-	'a version such as 1.4.2',
-	/^\d{1,9}(\.\d{1,9}){0,2}(-[a-z]{1,12}(\.?\d{1,6})?)?$/i,
+	'a version such as 1.4.2 or 1.4.2-beta.1',
+	new RegExp(`^\\d{1,9}(\\.\\d{1,9}){0,2}(-${VERSION_WORDS})?(\\+${VERSION_WORDS})?$`, 'i'),
 );
 const pair = field('two numbers', isPair);
 const date = field(
@@ -194,11 +199,11 @@ const readings = field(
 
 /**
  * A word that looks like the number of one single phone: long and of letters and digits, digits
- * alone, or a long number in base 16. One maker's model codes have the first form too, and they
- * begin with the year and the month in digits.
+ * alone, or a long number in base 16. Some model codes have the first form too: those of one maker
+ * begin with the year and the month in digits, and those of another with the maker's name.
  */
 const SINGLE_PHONE =
-	/^(?!2\d{7}[A-Z]{3}$)(?=\D*\d)(?=[^A-Z]*[A-Z])[A-Z0-9]{11,}$|^\d{10,}$|^(?=\D*\d)(?=\d*[a-f])[0-9a-f]{8,}$/;
+	/^(?!2\d{7}[A-Z]{3}$|ASUS)(?=\D*\d)(?=[^A-Z]*[A-Z])[A-Z0-9]{11,}$|^\d{10,}$|^(?=\D*\d)(?=\d*[a-f])[0-9a-f]{8,}$/;
 /** @type {(is: string, form: RegExp) => Field} */
 const named = (is, form) =>
 	field(
@@ -222,7 +227,7 @@ const RUN = {
 		model: orNotTold(
 			named(
 				"the maker's name for the model",
-				/^[A-Za-z0-9][A-Za-z0-9 ()+_-]{0,39}(\.\d{1,2})?(\/[A-Z]{1,3})?$/,
+				/^[A-Za-z0-9][A-Za-z0-9 ()+_-]{0,39}(\.\d{1,2}[A-Za-z0-9 ()+_-]{0,20})?(\/[A-Z]{1,3})?$/,
 			),
 		),
 		emulator: orNotTold(yesOrNo),
@@ -239,7 +244,7 @@ const RUN = {
 		gpu: orNotTold(
 			named(
 				'the name of a graphics chip, such as Mali-G715',
-				new RegExp(`^(${GPU_FAMILIES.join('|')})[A-Za-z0-9 ()-]{0,30}$`),
+				new RegExp(`^(${GPU_FAMILIES.join('|')})[A-Za-z0-9 ()-]{0,30}$`, 'i'),
 			),
 		),
 		memoryMb: orNotTold(amount),
@@ -285,10 +290,12 @@ function problemsIn(value, shape, at) {
 	const unknown = Object.keys(held).filter((name) => !Object.hasOwn(shape, name));
 	return [
 		...Object.entries(shape).flatMap(([name, wanted]) => {
-			if (!Object.hasOwn(held, name)) return [`${path(name)} is missing`];
-			if (!isField(wanted)) return problemsIn(held[name], wanted, path(name));
+			const missing = !Object.hasOwn(held, name);
+			if (!isField(wanted))
+				return missing ? [`${path(name)} is missing`] : problemsIn(held[name], wanted, path(name));
 			if (wanted.fits(held[name]) || (wanted.optional && held[name] === NOT_TOLD)) return [];
-			return [`${path(name)} must be ${wanted.is}${wanted.optional ? `, or "${NOT_TOLD}"` : ''}`];
+			const must = `must be ${wanted.is}${wanted.optional ? `, or "${NOT_TOLD}"` : ''}`;
+			return [missing ? `${path(name)} is missing: it ${must}` : `${path(name)} ${must}`];
 		}),
 		...unknown.map((name) => `${path(name)} is no field of a run`),
 	];

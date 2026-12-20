@@ -380,6 +380,18 @@ export function answerOfDevice(runs, versions, least = RUN_LIMITS.fps) {
  * @property {{ run: DeviceRun, answer: Answer }[]} runs
  */
 
+/**
+ * Whether a run shows that the game can stay open on its phone. A run that tells too little for an
+ * answer, such as one without memory readings, shows it too when it lasted as long as a full run and
+ * the player or the tool ended it.
+ *
+ * @type {(one: { run: DeviceRun, answer: Answer }) => boolean}
+ */
+const stayedOpen = ({ run: { end, seconds }, answer: { kind } }) =>
+	OPEN.has(kind) ||
+	(seconds >= RUN_LIMITS.seconds &&
+		(end.how === 'finished' || (end.how === 'exit' && OUTSIDE_REASONS.has(end.reason))));
+
 /** Play's lowest memory limit above an amount. @type {(memoryMb: number) => number | undefined} */
 const limitAbove = (memoryMb) => PLAY_MEMORY.find(({ fromMb }) => fromMb > memoryMb)?.fromMb;
 
@@ -394,7 +406,9 @@ const namedDevice = ({ name, memoryMb, runs }) => ({
 
 /**
  * The Android apps' runs that a memory rule may read, by device: those of the production build in
- * the given versions, on phones that tell their memory.
+ * the given versions, on real phones that tell their memory. One phone may write its maker, or the
+ * case of its model's name, in two ways, so the model in small letters and the class of its memory
+ * tell one device from another.
  *
  * @type {(runs: readonly DeviceRun[], versions: Versions, least: number) => Device[]}
  */
@@ -402,13 +416,13 @@ function devicesOf(runs, versions, least) {
 	/** @type {Map<string, Device>} */
 	const devices = new Map();
 	for (const run of runs) {
-		const { maker, model, memoryMb, system } = run.device;
+		const { maker, model, memoryMb, system, emulator } = run.device;
 		const counts = run.kind === 'app' && system === 'Android' && run.build === 'production';
-		if (!counts || memoryMb === NOT_TOLD || !isOf(run, versions)) continue;
+		if (!counts || emulator === true || memoryMb === NOT_TOLD || !isOf(run, versions)) continue;
 		const limit = limitAbove(memoryMb);
 		const told = model !== NOT_TOLD;
 		const who = told ? (maker === NOT_TOLD ? model : `${maker} ${model}`) : 'a phone of no name';
-		const key = `${who} ${limit}`;
+		const key = `${model.toLowerCase()} ${limit}`;
 		const held = devices.get(key) ?? {
 			name: `${who} (${(memoryMb / 1024).toFixed(1)} GB)`,
 			memoryMb,
@@ -447,18 +461,16 @@ export function memoryRules(runs, versions, least = RUN_LIMITS.fps) {
 
 /** @type {(path: GpuPath, devices: readonly Device[]) => MemoryRule} */
 function memoryRuleOn(path, devices) {
-	/** The answers of a device on this path, at one level or at all. @type {(device: Device, level?: string) => Answer[]} */
-	const here = (device, level) =>
-		device.runs
-			.filter(({ run }) => run.gpu.path === path && (!level || run.level === level))
-			.map((one) => one.answer);
+	/** The runs of a device on this path, at one level or at all. @type {(device: Device, level?: string) => Device['runs']} */
+	const runsHere = (device, level) =>
+		device.runs.filter(({ run }) => run.gpu.path === path && (!level || run.level === level));
+	/** @type {(device: Device, level?: string) => Answer[]} */
+	const here = (device, level) => runsHere(device, level).map((one) => one.answer);
 	/** @type {(device: Device, level?: string) => boolean} */
 	const closedHere = (device, level) =>
 		here(device, level).some(({ kind }) => MEMORY_CLOSES.has(kind));
-	const openAnswers = (/** @type {readonly Answer[]} */ answers) =>
-		answers.filter(({ kind }) => OPEN.has(kind)).length;
-	const stayedOpen = (/** @type {Device} */ device) =>
-		openAnswers(device.runs.map((one) => one.answer)) > 0;
+	const openAtLow = (/** @type {Device} */ device) => runsHere(device, 'low').some(stayedOpen);
+	const everOpen = (/** @type {Device} */ device) => device.runs.some(stayedOpen);
 
 	const failed = devices.filter((device) => closedHere(device, 'low'));
 	/** @type {(text: string) => MemoryRule} */
@@ -473,14 +485,14 @@ function memoryRuleOn(path, devices) {
 
 	if (failed.length === 0) {
 		const closed = devices.filter((device) => closedHere(device));
-		const untried = closed.filter((device) => openAnswers(here(device, 'low')) === 0);
+		const untried = closed.filter((device) => !openAtLow(device));
 		return none(
 			untried.length > 0
 				? `start ${namesOf(untried)} at the Low level and run again`
 				: `${namesOf(closed)} stayed open at the Low level: let the game start there at Low`,
 		);
 	}
-	const unstable = failed.filter((device) => openAnswers(here(device, 'low')) > 0);
+	const unstable = failed.filter(openAtLow);
 	if (unstable.length > 0)
 		return none(
 			`${namesOf(unstable)} closed in some runs only, so a memory limit does not separate good from bad: find out what differs between its runs`,
@@ -498,7 +510,7 @@ function memoryRuleOn(path, devices) {
 		return none('a phone that closed does not tell its model, so nobody can count the models');
 
 	const most = Math.max(...failed.map((device) => device.memoryMb));
-	const against = devices.filter((device) => device.memoryMb <= most && stayedOpen(device));
+	const against = devices.filter((device) => device.memoryMb <= most && everOpen(device));
 	if (against.length > 0)
 		return none(
 			`no memory limit separates the phones: ${namesOf(failed)} closed, and ${namesOf(against)} stayed open with as much memory or less. Test more phones`,
@@ -515,7 +527,7 @@ function memoryRuleOn(path, devices) {
 	const sameClass = failed.filter((device) => device.limit === belowMb);
 	if (sameClass.length < RUN_LIMITS.models)
 		return none(`${namesOf(sameClass)} closed: try a second model with the same memory first`);
-	const between = devices.filter((device) => device.memoryMb < belowMb && stayedOpen(device));
+	const between = devices.filter((device) => device.memoryMb < belowMb && everOpen(device));
 	if (between.length > 0)
 		return none(
 			`${namesOf(between)} stayed open, and Google has no limit between it and the phones that closed`,
