@@ -46,7 +46,7 @@ export default defineConfig({
 });
 ```
 
-The entry exports `createEngine` and `SKETCH`. The sketch is an address that the plugin compiles for its worker. `base: './'` makes every file in the folder load from where the folder sits.
+The entry exports `createEngine` and `SKETCH`. The sketch is an address that the plugin compiles for its worker. `base: './'` makes every file in the folder load from where the folder sits. The fixed name `entry.js` gives the page one address to import, and it is the entry's key in `null3d-files.json` too.
 
 Run `bunx vite build` in the folder. Build the folder before the site builds, so its static folder holds the files at publish time. `outDir` is relative to the folder's root. Gatsby serves `static/scene`, and Next.js serves `public/scene`. A webpack or other site copies the folder into its output, or into the folder that its server serves. A site with no bundler copies the folder to its web server.
 
@@ -76,7 +76,7 @@ Call `createEngine` as soon as the page has its canvas, not after hydration. It 
 
 A page that Vite builds gets a small script in its head, the early core script. The script starts the engine core's download as soon as the HTML arrives. It also holds the list of the renderer and shader files that each GPU path needs. Here your site makes the page, so your site adds the script.
 
-Without it, the browser asks for the core only after your page's scripts, the entry and the entry's imports have arrived. With the tags of this section, the first frame of a one-box scene came 0.6 seconds sooner. The test simulated a phone link of 150 ms and 10 Mbit/s.
+Without it, the browser asks for the core only after your page's scripts, the entry and the entry's imports have arrived. With the tags of this section, the browser asks for the core as soon as the page's HTML arrives, while those scripts download.
 
 The build names the files for the head in `null3d-files.json`. Its `head` field has a list for each entry, by the entry's file:
 
@@ -100,7 +100,9 @@ import { readFileSync } from 'node:fs';
 /** The tags for a page that loads the folder's entry from `address`, such as '/scene/'. */
 export function sceneHead(folder, address) {
   const { head } = JSON.parse(readFileSync(`${folder}/null3d-files.json`, 'utf8'));
-  const [early, ...modules] = head['entry.js'];
+  const list = head['entry.js'];
+  if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
+  const [early, ...modules] = list;
   return [
     `<script type="module" async src="${address}${early}"></script>`,
     ...modules.map((file) => `<link rel="modulepreload" href="${address}${file}">`),
@@ -117,7 +119,9 @@ const { head } = require('./static/scene/null3d-files.json');
 
 exports.onRenderBody = ({ pathname, setHeadComponents }) => {
   if (pathname !== '/product/') return;
-  const [early, ...modules] = head['entry.js'];
+  const list = head['entry.js'];
+  if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
+  const [early, ...modules] = list;
   setHeadComponents([
     <script key={early} type="module" async src={`/scene/${early}`} />,
     ...modules.map((file) => <link key={file} rel="modulepreload" href={`/scene/${file}`} />),
@@ -133,18 +137,20 @@ import { preinitModule, preloadModule } from 'react-dom';
 import files from '../../public/scene/null3d-files.json';
 
 export function SceneHead() {
-  const [early, ...modules] = files.head['entry.js'];
+  const list = files.head['entry.js'];
+  if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
+  const [early, ...modules] = list;
   preinitModule(`/scene/${early}`, { as: 'script' });
   for (const file of modules) preloadModule(`/scene/${file}`);
   return null;
 }
 ```
 
-Use the calls, not `<script>` and `<link>` elements. React also moves such elements into the head, but it writes each `modulepreload` link there twice.
+Use the calls, not `<script>` and `<link>` elements. React also moves such elements into the head, but in Next.js each `modulepreload` link then appears there twice.
 
 - Add the tags only to pages that start the engine as they load. On a page that starts it on a click, the early core script downloads the core for visitors who never click.
-- The folder can sit at another address than the page, such as `/app/scene/` or `https://cdn.example.com/scene/`. The early core script finds the core and the start's files from its own address. Files on another origin need the CORS header that [Files from other sites](../getting-started/hosting.md#files-from-other-sites) describes.
-- `head` has no list for an entry that loads the engine later, with `import()`, or never.
+- The folder can sit at another address than the page, such as `/app/scene/` or `https://cdn.example.com/scene/`. The early core script finds the core and the start's files from its own address, which `base: './'` makes relative. Files on another origin need the CORS header that [Files from other sites](../getting-started/hosting.md#files-from-other-sites) describes.
+- `head` has no list for an entry that loads the engine later, with `import()`, or never. The examples then stop with an error that says so.
 
 ## Pass the page's state
 

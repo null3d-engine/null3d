@@ -71,6 +71,7 @@ import {
 import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
 import {
 	engineModule,
+	engineModulesOf,
 	FILES_LIST,
 	featuresOf,
 	fileDigest,
@@ -352,6 +353,9 @@ const HASH_STAND_IN = /!~\{[\w$]+\}~/g;
 
 /** The files that can name a page's script, besides its source map: pages and manifests. */
 const NAMING_FILE = /\.(?:html|json)$/;
+
+/** The module of an HTML page, which Vite builds with its tags. */
+const HTML_FILE = /\.html$/;
 
 /**
  * Names a chunk by the hash of its final code, in each place where the project's naming pattern
@@ -671,8 +675,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
 	let earlyCoreSought = false;
-	/** The entry chunk of each built HTML page, by the page's path in the build. */
-	const pageEntries = new Map<string, Rollup.OutputChunk>();
 	/** The early script's chunk in a build's bundle, when the build has one. */
 	const earlyCoreChunk = (bundle: Rollup.OutputBundle): Rollup.OutputChunk | undefined =>
 		earlyCoreId === undefined
@@ -706,31 +708,26 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
 	/**
-	 * The files for the head of a page that Vite does not build, by entry: each HTML page and each
-	 * entry script that loads the core. The plugin's own chunks are entries to the bundler too, but
-	 * no page loads them: the early script, and the scripts that a worker imports with the modules
-	 * that they share. Vite puts an entry that only imports other files into the page itself and
-	 * takes its file out of the bundle, so a list names only the files that the bundle still holds.
+	 * The files for the head of a page that Vite does not build, by entry script: each entry chunk
+	 * that loads the core. A page that Vite builds gets its tags from Vite, so its entry has no list.
+	 * The plugin's own chunks are entries to the bundler too, but no page names them as its entry:
+	 * the early script, and the scripts that a worker imports with the modules that they share.
 	 */
 	const headLists = (
 		early: Rollup.OutputChunk,
 		bundle: Rollup.OutputBundle,
 	): OfflineFiles['head'] => {
-		const entries = new Map(pageEntries);
-		const listed = new Set([early, ...pageEntries.values()].map((chunk) => chunk.fileName));
-		for (const file of Object.values(bundle)) {
-			if (file.type !== 'chunk' || !file.isEntry || listed.has(file.fileName)) continue;
-			const module = file.facadeModuleId;
-			if (module !== null && (workerModules.has(module) || sharedModules.separates(module)))
-				continue;
-			entries.set(file.fileName, file);
-		}
-		// The bundle keeps a renamed file under its old key until the hook ends, so the names decide.
-		const held = new Set(Object.values(bundle).map((file) => file.fileName));
 		const head: OfflineFiles['head'] = {};
-		for (const [name, entry] of entries) {
-			const files = headFiles(early, entry, bundle)?.filter((file) => held.has(file));
-			if (files !== undefined) head[name] = files;
+		for (const file of Object.values(bundle)) {
+			if (file.type !== 'chunk' || !file.isEntry || file.fileName === early.fileName) continue;
+			const module = file.facadeModuleId;
+			if (
+				module !== null &&
+				(HTML_FILE.test(module) || workerModules.has(module) || sharedModules.separates(module))
+			)
+				continue;
+			const files = headFiles(early, file, bundle);
+			if (files !== undefined) head[file.fileName] = files;
 		}
 		return head;
 	};
@@ -1015,7 +1012,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			shaderList = undefined;
 			earlyCoreId = undefined;
 			earlyCoreSought = false;
-			pageEntries.clear();
 			if (!building) return;
 			const list = options.shaders?.list;
 			if (list !== undefined) {
@@ -1087,10 +1083,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						},
 					];
 				if (!bundle || !chunk) return;
-				const page = path.replace(/^\//, '');
-				pageEntries.set(page, chunk);
 				const early = earlyCoreChunk(bundle);
-				const tag = early && earlyCoreTag(early, chunk, bundle, page, base);
+				const tag = early && earlyCoreTag(early, chunk, bundle, path.replace(/^\//, ''), base);
 				return tag ? { html, tags: [tag] } : html;
 			},
 		},
@@ -1567,10 +1561,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
-					const feature = modules.flatMap((id) => {
-						const module = engineModule(id, packageOf);
-						return module === undefined ? [] : featuresOf(module);
-					})[0];
+					const feature = engineModulesOf(modules, root, packageOf).flatMap(featuresOf)[0];
 					if (feature === undefined) {
 						if (!list.start.includes(fileName)) list.start.push(fileName);
 						continue;

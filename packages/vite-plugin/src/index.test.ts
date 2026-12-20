@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename as posixBasename } from 'node:path/posix';
 import { pathToFileURL } from 'node:url';
 import type { Plugin, ResolvedConfig, Rollup, UserConfig } from 'vite';
 import { build, createLogger, createServer } from 'vite';
@@ -329,7 +330,6 @@ describe('the early core script', () => {
 				expect(text('index.html')).toContain(`src="/${early}"`);
 				const list = JSON.parse(text(FILES_LIST)) as OfflineFiles;
 				expect(list.start).toContain(early);
-				expect(list.head['index.html']?.[0]).toBe(early);
 				const manifest = JSON.parse(text('.vite/manifest.json')) as Record<
 					string,
 					{ file: string }
@@ -545,34 +545,35 @@ export const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm
 		},
 	);
 
-	it('lists an HTML page by its own path, with the files that the page loads', async () => {
+	it('gives a page that Vite builds no list, as Vite writes its tags', async () => {
 		const script = '<script type="module" src="/main.js"></script>';
 		const root = earlyProject({
 			...SPLIT_ENGINE,
 			'main.js': "import { createEngine } from '@null3d/engine';\ncreateEngine();\n",
 			'index.html': script,
-			'play/index.html': script,
 			'own.html': `<script type="module">import '/main.js'; console.log('own');</script>`,
-			'plain.html': '<script type="module">console.log(1)</script>',
+			'embed.js': "import { createEngine } from '@null3d/engine';\nexport { createEngine };\n",
 		});
-		const pages = ['index.html', 'own.html', 'plain.html', 'play/index.html'];
 		const { folder, list } = await built(root, {
 			base: './',
-			build: { rollupOptions: { input: pages.map((page) => join(root, page)) } },
+			build: {
+				rollupOptions: {
+					input: {
+						index: join(root, 'index.html'),
+						own: join(root, 'own.html'),
+						embed: join(root, 'embed.js'),
+					},
+					preserveEntrySignatures: 'exports-only',
+					output: { entryFileNames: 'js/[name].js' },
+				},
+			},
 		});
-		// Vite puts a page's entry into the page when the entry only imports other files, so the list
-		// must hold the files that the page itself names.
-		expect(Object.keys(list.head).sort()).toEqual(pages.filter((page) => page !== 'plain.html'));
-		for (const page of Object.keys(list.head)) {
-			const files = list.head[page] as string[];
-			const html = readFileSync(join(folder, page), 'utf8');
-			const named = [...html.matchAll(/(?:src|href)="([^"]+\.js)"/g)].map((match) =>
-				join(dirname(page), match[1] as string),
-			);
-			expect(files[0]).toMatch(EARLY);
-			expect(files.toSorted()).toEqual(named.sort());
-			for (const file of files) expect(existsSync(join(folder, file))).toBe(true);
-		}
+		expect(Object.keys(list.head)).toEqual(['js/embed.js']);
+		expectHead(folder, list, 'js/embed.js', 'js/embed.js');
+		// Each page already names the early script, so a site that copies the page copies its tags.
+		const early = posixBasename(list.head['js/embed.js']?.[0] ?? '');
+		for (const page of ['index.html', 'own.html'])
+			expect(readFileSync(join(folder, page), 'utf8')).toContain(early);
 	});
 
 	it('lists no files when the build has no early script', async () => {
@@ -586,24 +587,36 @@ export const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm
 		expect(list.head).toEqual({});
 	});
 
-	it('keeps the lists when a file that the bundle lost joins the build', async () => {
+	/**
+	 * A project whose page starts a worker that names `file`, and a plugin that takes the worker's
+	 * copy of the file out of the page's bundle, as Vite can leave a worker's file behind.
+	 */
+	function lostWorkerFile(file: string, files: Readonly<Record<string, string>> = {}) {
 		const root = earlyProject({
 			'main.js': `import { core } from '@null3d/engine';
 console.log(core, new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
 `,
-			'worker.js': "console.log(new URL('./table.bin', import.meta.url));\n",
-			'table.bin': 'x'.repeat(8192),
+			'worker.js': `console.log(new URL('./${file}', import.meta.url));\n`,
+			[file]: 'x'.repeat(8192),
+			...files,
 		});
+		const stem = posixBasename(file).replace(/\.[^.]+$/, '');
 		const lost: Plugin = {
 			name: 'lost-worker-file',
 			enforce: 'pre',
 			generateBundle: {
 				order: 'post',
 				handler(_options, bundle) {
-					for (const name of Object.keys(bundle)) if (name.endsWith('.bin')) delete bundle[name];
+					for (const name of Object.keys(bundle))
+						if (posixBasename(name).startsWith(`${stem}-`)) delete bundle[name];
 				},
 			},
 		};
+		return { root, lost };
+	}
+
+	it('keeps the lists when a file that the bundle lost joins the build', async () => {
+		const { root, lost } = lostWorkerFile('table.bin');
 		const { folder, list } = await built(root, { build: { rollupOptions: { input: 'main.js' } } }, [
 			lost,
 		]);
@@ -611,6 +624,21 @@ console.log(core, new Worker(new URL('./worker.js', import.meta.url), { type: 'm
 		expect(existsSync(join(folder, table))).toBe(true);
 		const [entry] = Object.keys(list.head) as [string];
 		expectHead(folder, list, entry, entry);
+	});
+
+	it("puts an engine file that the bundle lost into its feature's group", async () => {
+		// A copy of the engine's package that only the project holds, so no folder above the one
+		// that runs the build finds the package for the file.
+		const { root, lost } = lostWorkerFile('engine-copy/vendor/basis/basis_transcoder.wasm', {
+			'engine-copy/package.json': '{"name":"@null3d/engine"}',
+		});
+		const { folder, list } = await built(root, { build: { rollupOptions: { input: 'main.js' } } }, [
+			lost,
+		]);
+		const [transcoder] = list.features.ktx2 ?? [];
+		expect(transcoder).toMatch(/basis_transcoder-[\w-]+\.wasm$/);
+		expect(existsSync(join(folder, transcoder as string))).toBe(true);
+		expect(list.start.filter((file) => file.includes('basis_transcoder'))).toEqual([]);
 	});
 });
 

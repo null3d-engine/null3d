@@ -33,8 +33,8 @@ export interface OfflineFiles {
 	/** The files that each feature downloads on its first use, by the feature's name. */
 	features: Record<string, string[]>;
 	/**
-	 * The modules for the head of a page that loads an entry, by the entry's file: an entry script,
-	 * or an HTML page of the build. The first is the early core script, which the page adds as
+	 * The modules for the head of a page that Vite does not build, by the file of the entry script
+	 * that the page loads. The first is the early core script, which the page adds as
 	 * `<script type="module" async src>`. The entry and the files that it imports statically follow,
 	 * each for a `<link rel="modulepreload" href>`. An entry that does not load the engine core with
 	 * its static imports has no list.
@@ -153,6 +153,20 @@ export function engineModule(
 		.join('/')
 		.replace(/^(?:src|lib)\//, '')
 		.replace(/\.[cm]?[jt]s$/, '');
+}
+
+/**
+ * The engine modules that a file holds, from the ids that a build gives the file's modules. A build
+ * names a module's file from the project's root, which need not be the folder that runs the build.
+ */
+export function engineModulesOf(
+	ids: readonly string[],
+	root: string,
+	packageOf: (file: string) => Null3dPackage | undefined,
+): string[] {
+	return ids.flatMap(
+		(id) => engineModule(id.startsWith('\0') ? id : resolve(root, id), packageOf) ?? [],
+	);
 }
 
 /** One file of a build, as the list reads it. */
@@ -434,10 +448,7 @@ export function listedFiles(
 	root: string,
 	tables: ReadonlyMap<string, readonly string[]> = new Map(),
 ): ListedFile[] {
-	const modulesOf = (ids: readonly string[]) =>
-		ids.flatMap(
-			(id) => engineModule(id.startsWith('\0') ? id : resolve(root, id), packageOf) ?? [],
-		);
+	const modulesOf = (ids: readonly string[]) => engineModulesOf(ids, root, packageOf);
 	return Object.values(bundle).map((file): ListedFile => {
 		// No list names a source map, so its bytes go unread.
 		const digest = UNLISTED.test(file.fileName)
