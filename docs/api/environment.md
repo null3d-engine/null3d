@@ -37,7 +37,7 @@ The color set before a texture shows until the texture's texels are on the GPU, 
 
 `setBackground` also takes four backgrounds that surround the scene:
 
-- An environment from [`assets.loadEnvironment`, `assets.environmentFromData` or `assets.builtinEnvironment`](assets.md#environments). It can blur.
+- An environment from [`assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). It can blur.
 - A cube map of six images from [`assets.loadCubemap`](assets.md#cube-maps), a sky box.
 - The analytic sky: `{ sky: { sunPosition } }`, the Preetham daylight model with a sun disc and drifting clouds.
 - The physical sky: `{ atmosphere: { sunPosition } }`, the earth's air lit by the sun and the moon. The same air hazes distant objects ([The physical sky](#the-physical-sky)).
@@ -650,7 +650,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 - [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
 - [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.
 - [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays in a pine wood at golden hour.
-- [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file and the built-in room.
+- [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file, the generated sky and a computed dusk sky.
 
 ## API reference
 

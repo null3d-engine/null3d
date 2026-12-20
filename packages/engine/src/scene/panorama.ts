@@ -113,7 +113,7 @@ class Reader {
 		this.port = port;
 		port.onmessage = (event: MessageEvent<PanoramaAnswer>) => this.answer(event.data);
 		port.onmessageerror = () => this.fail('a panorama answer could not be read');
-		for (const { request, transfer } of this.queued.splice(0)) port.postMessage(request, transfer);
+		for (const { request, transfer } of this.queued.splice(0)) this.send(port, request, transfer);
 	}
 
 	/** Reads a file or an image's pixels, whose bytes move to the worker, into a panorama. */
@@ -127,9 +127,26 @@ class Reader {
 		const transfer = [source instanceof ArrayBuffer ? source : (source.data.buffer as ArrayBuffer)];
 		return new Promise((resolve, reject) => {
 			this.waiting.set(id, { resolve, reject, refused, call });
-			if (this.port) this.port.postMessage(request, transfer);
+			if (this.port) this.send(this.port, request, transfer);
 			else this.queued.push({ request, transfer });
 		});
+	}
+
+	/**
+	 * Sends a request through `port`. A request that the browser cannot copy to the worker fails
+	 * alone, so the requests after it still go.
+	 */
+	private send(port: MessagePort, request: PanoramaRequest, transfer: Transferable[]): void {
+		try {
+			port.postMessage(request, transfer);
+		} catch (thrown) {
+			const waiting = this.waiting.get(request.id);
+			if (!waiting) return;
+			this.waiting.delete(request.id);
+			const what = request.source instanceof ArrayBuffer ? 'its bytes' : 'pixels';
+			const reason = String(thrown).replace(/\.$/, '');
+			waiting.reject(waiting.refused(`${what} that the panorama worker cannot receive: ${reason}`));
+		}
 	}
 
 	private answer(answer: PanoramaAnswer): void {
@@ -215,21 +232,16 @@ export function readPanoramaFile(
 }
 
 /**
- * Builds a panorama and its diffuse light from an image's pixels in the panorama worker. One copy
- * of the numbers moves to the worker, so the caller's array stays as it is. Throws E1208 for
- * pixels that make no panorama, and E1406 and E1420 as `readPanoramaFile` does.
+ * Builds a panorama and its diffuse light from an image's pixels in the panorama worker. The
+ * image's array moves to the worker, so the caller gives a copy that it does not use again. Throws
+ * E1208 for pixels that make no panorama, and E1406 and E1420 as `readPanoramaFile` does.
  */
-export async function readPanoramaPixels(
-	{ width, height, data }: EnvironmentData,
+export function readPanoramaPixels(
+	image: EnvironmentData,
 	call: string,
 	error: PanoramaError,
 ): Promise<PanoramaFile> {
-	const refused = (reason: string) => error('E1208', `${call}() got ${reason}.`);
-	// An empty array has nothing to copy, and the browser refuses to copy one whose buffer moved to
-	// another thread, which reads as empty too.
-	if (!(data instanceof Float32Array && data.length > 0))
-		throw refused(
-			`${data instanceof Float32Array ? 'an empty' : 'no'} Float32Array for data; give the linear light of each pixel, three or four numbers per pixel`,
-		);
-	return readerOfThisThread(error).read({ width, height, data: data.slice() }, call, refused);
+	return readerOfThisThread(error).read(image, call, (reason) =>
+		error('E1208', `${call}() got ${reason}.`),
+	);
 }

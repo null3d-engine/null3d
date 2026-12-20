@@ -467,7 +467,7 @@ const PANORAMA_HOST = Symbol.for('null3d.panoramaWorkerHost');
  * the port through it.
  */
 function panoramaHost(): PanoramaWorkerHost | undefined {
-	// As for the glTF loader: the panorama loader loads on the first HDR file.
+	// As for the glTF loader: the panorama loader loads on the first HDR file or image of pixels.
 	return (globalThis as { [PANORAMA_HOST]?: PanoramaWorkerHost })[PANORAMA_HOST];
 }
 

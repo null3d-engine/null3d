@@ -6153,19 +6153,19 @@ export class Scene implements ViewHolder {
 	/**
 	 * What the camera shows behind every object: a color, a texture, an environment from
 	 * `assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or
-	 * `assets.skyEnvironment`, a cube map from `assets.loadCubemap`,
-	 * the analytic sky with `{ sky: { sunPosition } }`, or the physical sky with
-	 * `{ atmosphere: { sunPosition } }`, whose air also hazes distant objects. A texture fills the
-	 * view and stretches to its shape. An environment or a cube map surrounds the scene, and
-	 * `options` give its intensity, rotation and, for an environment, its blur. The color set before
-	 * shows until a texture's texels are on the GPU, and again if the texture is destroyed. A color
-	 * takes the place of any other background. Exposure and tone mapping change the background with
-	 * the rest of the scene. Without a background, the canvas shows black, or the page behind it on
-	 * a transparent canvas. Settings are values, not shader builds, and the call allocates nothing,
-	 * so a sketch can move the sky's sun or turn a cube map every frame. Throws E1204 for a color
-	 * it cannot read, E1203 for a number that is not finite, E1108 for a number out of its range,
-	 * E1213 for an option that the background does not take, and E1101 for a texture, an
-	 * environment or a cube map that was destroyed.
+	 * `assets.skyEnvironment`, a cube map from `assets.loadCubemap`, the analytic sky with
+	 * `{ sky: { sunPosition } }`, or the physical sky with `{ atmosphere: { sunPosition } }`, whose
+	 * air also hazes distant objects. A texture fills the view and stretches to its shape. An
+	 * environment or a cube map surrounds the scene, and `options` give its intensity, rotation
+	 * and, for an environment, its blur. The color set before shows until a texture's texels are on
+	 * the GPU, and again if the texture is destroyed. A color takes the place of any other
+	 * background. Exposure and tone mapping change the background with the rest of the scene.
+	 * Without a background, the canvas shows black, or the page behind it on a transparent canvas.
+	 * Settings are values, not shader builds, and the call allocates nothing, so a sketch can move
+	 * the sky's sun or turn a cube map every frame. Throws E1204 for a color it cannot read, E1203
+	 * for a number that is not finite, E1108 for a number out of its range, E1213 for an option that
+	 * the background does not take, and E1101 for a texture, an environment or a cube map that was
+	 * destroyed.
 	 */
 	setBackground(background: ColorInput | BackgroundSource, options?: BackgroundOptions): void {
 		// No closure here: one that reads `this` would make every call allocate a context.
@@ -6276,13 +6276,13 @@ export class Scene implements ViewHolder {
 	/**
 	 * Lights the scene with an environment from `assets.loadEnvironment`,
 	 * `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`, or with
-	 * none for null. Standard materials reflect it, sharply
-	 * when smooth and blurred when rough, and take its diffuse light, each times its `envIntensity`.
-	 * The scene draws without a file's environment until its map is on the GPU. The built-in room's
-	 * map is whole in the first frame that uses it. It allocates nothing, so a sketch can turn the
-	 * environment every frame. Throws E1203 for a number that is not finite, E1108 for a negative
-	 * intensity, E1213 for a value that is not an environment, and E1101 for an environment that
-	 * was destroyed.
+	 * none for null. Standard materials reflect it, sharply when smooth and blurred when rough, and
+	 * take its diffuse light, each times its `envIntensity`. The scene draws without a KTX2 file's
+	 * environment until its map is on the GPU. Every other map is whole in the first frame that uses
+	 * it: an HDR file's, one from pixels, the built-in room's and the sky's. It allocates nothing, so
+	 * a sketch can turn the environment every frame. Throws E1203 for a number that is not finite,
+	 * E1108 for a negative intensity, E1213 for a value that is not an environment, and E1101 for an
+	 * environment that was destroyed.
 	 */
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void {
 		this.sceneEnvironment ??= new SceneEnvironment(this.core);

@@ -203,7 +203,7 @@ describe('pixels', () => {
 
 	test('refuse a size and a count that make no image', () => {
 		const data = new Float32Array(24);
-		const sides = 'give whole numbers from 1 to 16384 for its width and height';
+		const sides = 'give whole numbers from 1 to 16,384 for its width and height';
 		for (const [w, h] of [
 			[0, 2],
 			[2.5, 2],

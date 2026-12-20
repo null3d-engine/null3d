@@ -727,11 +727,12 @@ export class Assets {
 	 */
 	async environmentFromData(image: EnvironmentData): Promise<Environment> {
 		const call = 'assets.environmentFromData';
+		const pixels = pixelsToSend(image, call);
 		const load = this.groups.begin(undefined, call, undefined, call);
 		this.preparePanorama();
 		const environment = await countedEnvironment(load, call, () =>
 			this.panorama(`${call}()`, call, (loader) =>
-				loader.readPanoramaPixels(image, call, engineError),
+				loader.readPanoramaPixels(pixels, call, engineError),
 			),
 		);
 		if (DEV) this.downloads.noteMade(`${call}()`);
@@ -745,8 +746,9 @@ export class Assets {
 	 * make the map are ready. The next frame then makes the whole map before it draws, so the first
 	 * frame with the environment already has its light. That frame takes longer, by the map's GPU
 	 * time: call it while the scene loads, since a call during play makes one long frame. The first
-	 * one loads the code that makes it, about 12 KB after Brotli. Throws E1213 for a name that no
-	 * built-in environment has, and E1406 when its code does not download.
+	 * one loads the code and the shaders that make it, 18 to 19 KB after Brotli. On WebGPU at High
+	 * and Ultra, the shaders of the sky's clouds come too, for about 28 KB. Throws E1213 for a name
+	 * that no built-in environment has, and E1406 when its code does not download.
 	 */
 	async builtinEnvironment(name: BuiltinEnvironmentName): Promise<Environment> {
 		const call = 'assets.builtinEnvironment';
@@ -772,8 +774,9 @@ export class Assets {
 	 * sun's disc: the scene's directional light gives the sun's own light. The GPU draws the sky into
 	 * the map and filters it for each roughness, and the CPU works out its diffuse light. It
 	 * resolves once the code and the shaders that make the map are ready, and the next frame makes
-	 * the whole map before it draws. The first call loads the code that makes environments, about
-	 * 12 KB after Brotli. Throws E1406 when that code does not download.
+	 * the whole map before it draws. The first call loads the code and the shaders that make
+	 * environments, 18 to 19 KB after Brotli. On WebGPU at High and Ultra, the shaders of the sky's
+	 * clouds come too, for about 28 KB. Throws E1406 when that code does not download.
 	 */
 	async skyEnvironment(): Promise<Environment> {
 		const call = 'assets.skyEnvironment';
@@ -1399,6 +1402,39 @@ function panoramaLoader(): Promise<typeof import('./panorama')> {
 		throw error;
 	});
 	return panoramaImport;
+}
+
+/**
+ * Checks an image for `environmentFromData` and copies its numbers, which move to the panorama
+ * worker, before any code loads. Throws E1208 for a side that is not a number, which the browser
+ * may not copy to a worker, and for numbers that are not in a `Float32Array`. The worker checks the
+ * value of each side and the count of the numbers.
+ */
+function pixelsToSend({ width, height, data }: EnvironmentData, call: string): EnvironmentData {
+	for (const [name, side] of [
+		['width', width],
+		['height', height],
+	] as const)
+		if (typeof side !== 'number')
+			throw new EngineError(
+				'E1208',
+				`${call}() got ${notANumber(side)} for the ${name}; give a whole number of pixels from 1 to ${FILE_LIMITS.imageSide.toLocaleString('en-US')}.`,
+			);
+	// An empty array has nothing to copy, and the browser refuses to copy one whose buffer moved to
+	// another thread, which reads as empty too.
+	if (!(data instanceof Float32Array && data.length > 0))
+		throw new EngineError(
+			'E1208',
+			`${call}() got ${data instanceof Float32Array ? 'an empty' : 'no'} Float32Array for data; give the linear light of each pixel, three or four numbers per pixel.`,
+		);
+	return { width, height, data: data.slice() };
+}
+
+/** Names a value that is not a number for an error: a string with its text, else its type. */
+function notANumber(value: unknown): string {
+	if (typeof value === 'string') return `the string ${JSON.stringify(value)}`;
+	if (value === undefined) return 'nothing';
+	return `${typeof value === 'object' ? 'an' : 'a'} ${typeof value}`;
 }
 
 /**

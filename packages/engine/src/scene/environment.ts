@@ -57,9 +57,9 @@ export interface EnvironmentData {
 
 /**
  * An environment map, which `assets.loadEnvironment`, `assets.environmentFromData`,
- * `assets.builtinEnvironment` and `assets.skyEnvironment` make. It holds the light around a scene from every direction, filtered for each roughness, and the
- * diffuse light that it gives. Give it to `scene.setEnvironment`, which lights standard materials
- * with it.
+ * `assets.builtinEnvironment` and `assets.skyEnvironment` make. It holds the light around a scene
+ * from every direction, filtered for each roughness, and the diffuse light that it gives. Give it
+ * to `scene.setEnvironment`, which lights standard materials with it.
  *
  * @category api/assets
  */

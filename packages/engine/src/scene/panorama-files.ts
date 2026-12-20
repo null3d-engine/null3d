@@ -66,7 +66,7 @@ export function panoramaFromPixels(
 ): PanoramaFile {
 	if (!(Number.isInteger(width) && Number.isInteger(height) && sizeFits(width, height)))
 		throw new Error(
-			`an image of ${width} x ${height} pixels; give whole numbers from 1 to ${FILE_LIMITS.imageSide} for its width and height`,
+			`an image of ${width} x ${height} pixels; give whole numbers from 1 to ${MOST_SIDE} for its width and height`,
 		);
 	const pixels = width * height;
 	const stride = data.length / pixels;
@@ -90,6 +90,9 @@ export function panoramaFromPixels(
 	return builder.finish();
 }
 
+/** The largest image side that the engine reads, as an error gives it. */
+const MOST_SIDE = FILE_LIMITS.imageSide.toLocaleString('en-US');
+
 /** True when both sides are from 1 to the largest image side that the engine reads. */
 function sizeFits(width: number, height: number): boolean {
 	const most = FILE_LIMITS.imageSide;
@@ -100,7 +103,7 @@ function sizeFits(width: number, height: number): boolean {
 function checkSize(width: number, height: number): void {
 	if (!sizeFits(width, height))
 		throw new Error(
-			`it is ${width} x ${height} texels; give an image from 1 to ${FILE_LIMITS.imageSide} a side`,
+			`it is ${width} x ${height} texels; give an image from 1 to ${MOST_SIDE} a side`,
 		);
 }
 

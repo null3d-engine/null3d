@@ -214,8 +214,9 @@ export type WorkerReply =
 	 */
 	| { type: 'gltf-worker' }
 	/**
-	 * The sketch thread asks the page for a port to the panorama worker that reads its HDR files.
-	 * The page starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 * The sketch thread asks the page for a port to the panorama worker that reads its HDR files
+	 * and images of pixels. The page starts that worker and ends it, so it belongs to a thread that
+	 * outlives the engine.
 	 */
 	| { type: 'panorama-worker' }
 	/**
@@ -406,10 +407,10 @@ export type SketchWorkerMessage =
 	/** The page's glTF worker did not start, so the loads that wait for a parse fail. */
 	| { type: 'gltf-failed'; message: string }
 	/**
-	 * The page starts the panorama worker that reads HDR files off the sketch's frames, and hands
-	 * this thread a port to it through `panorama-port`. That worker belongs to the page, which
-	 * outlives the engine: a worker that a worker starts can leave its parent attached when both
-	 * stop together.
+	 * The page starts the panorama worker that reads HDR files and images of pixels off the
+	 * sketch's frames, and hands this thread a port to it through `panorama-port`. That worker
+	 * belongs to the page, which outlives the engine: a worker that a worker starts can leave its
+	 * parent attached when both stop together.
 	 */
 	| { type: 'panorama-port'; port: MessagePort }
 	/** The page's panorama worker did not start, so the loads that wait for a read fail. */
