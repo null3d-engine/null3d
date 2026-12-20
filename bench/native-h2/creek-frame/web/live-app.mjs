@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { HUB_URL, uploadApp } from '../../runner/lib/api.mjs';
+import { deathIn, failureIn, LATE_ERROR_MS } from '../../runner/lib/app-log.mjs';
 import { appiumClient } from '../../runner/lib/appium.mjs';
 import { authHeaders, makeRedactor, readCredentials } from '../../runner/lib/credentials.mjs';
 import { logText } from '../../runner/lib/marker.mjs';
@@ -15,7 +16,6 @@ import { option } from './page.mjs';
 const BOOT = 'assets/boot.js';
 const SCENE = 'assets/null3d-scene.json';
 const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
-const FAILED = /CREEK_FAIL|BOOT_FAIL|STEADY_FAIL|FATAL EXCEPTION|Fatal signal/;
 
 /**
  * Writes a copy of the live app `from` to `to`. Its boot script runs `prelude` first, and each pair of
@@ -160,23 +160,48 @@ export async function withPhone(app, buildName, use) {
 }
 
 /**
- * Starts the app with `extras` and gives its log once that holds `done`. `refuse` may answer why a log so
- * far cannot count.
+ * The first line of a log that refuses its run, or undefined. After the line `planned` the app makes one
+ * wrong GPU call on purpose, so one failure after that line is the answer to the call. A failure before
+ * the line, a second one after it and a crash refuse the run.
  */
-export async function runApp(phone, extras, { done, limitMs, logFile, refuse, pollMs = 2000 }) {
+function refusalIn(text, planned) {
+	const at = planned === undefined ? -1 : text.indexOf(planned);
+	if (at < 0) return failureIn(text);
+	const early = deathIn(text) ?? failureIn(text.slice(0, at));
+	if (early) return early;
+	const after = text.slice(at);
+	const answer = failureIn(after);
+	return answer && failureIn(after.replace(answer, ''));
+}
+
+/**
+ * Starts the app with `extras` and gives its log once that holds `done`. The shared rule refuses a log
+ * with a failure, also one that comes a little after `done`. `refuse` may answer another reason why a
+ * log so far cannot count, and `planned` names the app's line before a wrong call that it makes on
+ * purpose.
+ */
+export async function runApp(
+	phone,
+	extras,
+	{ done, limitMs, logFile, refuse, planned, pollMs = 2000 },
+) {
 	await phone.start(extras);
 	const deadline = Date.now() + limitMs;
 	let text = '';
-	while (!text.includes(done)) {
-		const reason = FAILED.test(text)
-			? 'the app reported a failure'
-			: (refuse?.(text) ?? (Date.now() > deadline ? 'the app did not finish' : undefined));
-		if (reason) throw new Error(reason);
-		await sleep(pollMs);
+	const readAfter = async (ms) => {
+		await sleep(ms);
 		const { whole, more } = await phone.read();
 		text = whole ?? `${text}${more}\n`;
 		if (logFile) writeFileSync(logFile, text);
+		const fault = refusalIn(text, planned);
+		const reason = fault ? `the app reported a failure: ${fault}` : refuse?.(text);
+		if (reason) throw new Error(reason);
+	};
+	while (!text.includes(done)) {
+		if (Date.now() > deadline) throw new Error('the app did not finish');
+		await readAfter(pollMs);
 	}
+	await readAfter(LATE_ERROR_MS);
 	return text;
 }
 
