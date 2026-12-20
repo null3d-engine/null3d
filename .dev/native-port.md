@@ -1450,6 +1450,9 @@ These rules keep a row honest:
   free phone, or whose app file the service refused, is in the list too, but it does not count to the
   two. Every other start that failed counts.
 - A log that the service cut short gives "not judged", and never a pass.
+- Each run keeps one hash over the files with the rules, the references and the limits. The table refuses a
+  pass that another version of them gave. So take the whole round from one commit, and change no rule before
+  its last phone.
 - A look belongs to the pictures that it saw, and it names each one. When a picture changes, the look is
   open again. The first command above lists the pictures with the Pixel 9's beside them. Chrome and the
   app share the phone's driver, so only this look finds a fault that both show.

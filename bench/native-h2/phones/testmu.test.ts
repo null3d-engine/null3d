@@ -378,6 +378,7 @@ describe('two runs in one round', () => {
 			apps,
 			runs: list,
 			row: {},
+			rules: 'r',
 			evidenceOf: (_run: string, given: unknown) => given,
 			log: (line: string) => void lines.push(line),
 			clock: { sleep, now: () => now },

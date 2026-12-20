@@ -2,9 +2,9 @@
 // the table must count no phone that failed. No test here reaches a phone or a service.
 
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { EngineError } from '../../../packages/engine/src/errors/engine-error.ts';
 import { errorText } from '../../../packages/engine/src/host/error-text.ts';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
@@ -13,14 +13,17 @@ import { deathIn } from '../runner/lib/app-log.mjs';
 import { lockPhone, phonesOf, picturesIn, takePhone } from './phone.mjs';
 import {
 	brokenCopies,
+	HELD_FILES,
 	judgeRun,
 	kindOf,
 	LIMITS,
 	LINES,
 	noPicture,
 	playMemoryLimitKb,
+	RULE_FILES,
 	RUNS,
 	reachesEnd,
+	rulesHash,
 	sceneReference,
 	wrongPhone,
 } from './rules.mjs';
@@ -719,6 +722,7 @@ describe('the runs on a phone', () => {
 				apps: { picture: app, creek: app, sound: app },
 				runs: [run],
 				row,
+				rules: 'r',
 				evidenceOf: (_run: string, given: object) => given,
 				log: () => {},
 				clock: clock(),
@@ -732,6 +736,7 @@ describe('the runs on a phone', () => {
 		const row = await take(await take());
 		expect(row.runs.sound.lines.sound.passed).toBe(true);
 		expect(row.runs.sound.facts.model).toBe('SM-G981B');
+		expect(row.runs.sound.rules).toBe('r');
 		expect(row.runs.sound.earlier).toHaveLength(1);
 		expect(marked).toEqual([true, true]);
 		expect(uploads).toHaveLength(1);
@@ -867,6 +872,7 @@ describe('the runs on a phone', () => {
 describe('the table', () => {
 	interface Run {
 		commit: string;
+		rules?: string;
 		session?: string | null;
 		pictures?: Record<string, string>;
 		fault?: string;
@@ -881,8 +887,10 @@ describe('the table', () => {
 		scene: ['', '-later'],
 		long: ['-screen-1', '-screen-2'],
 	};
+	const RULES = rulesHash();
 	const goodRun = (run: string): Run => ({
 		commit: 'c',
+		rules: RULES,
 		session: 's',
 		pictures: Object.fromEntries(
 			(SHOWN[kindOf(run)] ?? []).map((name) => [run + name, `${run}-1`]),
@@ -922,6 +930,36 @@ describe('the table', () => {
 		expect(rowState(rowWith('long', (old) => ({ ...old, commit: 'd' })))).toBe(
 			'apps of two commits',
 		);
+	});
+	test('a pass of other rules is no pass, and a failure of other rules stays one', () => {
+		for (const rules of ['older', undefined])
+			for (const run of RUNS) {
+				const other = (old: Run) => ({ ...old, rules });
+				const row = rowWith(run, other);
+				expect(rowState(row)).toBe('judged with other rules');
+				expect(tableOf(table, { 'galaxy-m32': row })).toContain('| other rules |');
+				expect(rowState(rowWith(run, (old) => other(failed(old))))).toBe('fail');
+			}
+		const earlier = [{ ...goodRun('long'), rules: 'older' }];
+		expect(rowState(rowWith('long', (old) => ({ ...old, earlier })))).toBe('pass');
+	});
+	test('the hash of the rules changes with each file that decides a verdict', () => {
+		const copy = resolve(mkdtempSync(resolve(tmpdir(), 'null3d-rules-')), 'rule');
+		for (const [i, path] of RULE_FILES.entries()) {
+			writeFileSync(copy, `${readFileSync(path, 'utf8')}\n`);
+			expect(rulesHash(undefined, RULE_FILES.with(i, copy))).not.toBe(RULES);
+		}
+		writeFileSync(copy, '{}');
+		for (const name of Object.keys(HELD_FILES))
+			expect(rulesHash({ ...HELD_FILES, [name]: copy })).not.toBe(RULES);
+	});
+	test('the hash covers each file of ours that the rules take a check from', () => {
+		const rules = RULE_FILES[0] as string;
+		const imports = [...readFileSync(rules, 'utf8').matchAll(/from '(\.[^']+)'/g)]
+			.map(([, path]) => resolve(dirname(rules), path as string))
+			.filter((path) => !path.endsWith('util.mjs'));
+		expect(imports.length).toBeGreaterThan(0);
+		expect(imports.filter((path) => !RULE_FILES.includes(path))).toEqual([]);
 	});
 	test('the frame rate needs both long runs', () => {
 		expect(rowState(rowWith('long-again', () => undefined))).toBe('not complete');

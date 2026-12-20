@@ -3,11 +3,41 @@
 // line passes. A line with missing evidence fails. No function here reaches a phone, so a test can
 // hand each one a broken run.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { problemsOf, readingsOf } from '../../../tests/native/sound-rules.ts';
 import { checkNativeHeld, ciMarkersFromLog } from '../creek-frame/web/ci-shared.mjs';
 import { compare, judge } from '../creek-frame/web/compare.mjs';
 import { appLines, failureIn } from '../runner/lib/app-log.mjs';
 import { parseMarkerFromLog, parseMarkersFromLog } from '../runner/lib/marker.mjs';
+import { sha256 } from '../runner/lib/util.mjs';
+
+/** The files that decide a verdict: this one, and each file of ours that it takes a check from. */
+export const RULE_FILES = [
+	'rules.mjs',
+	'../../../tests/native/sound-rules.ts',
+	'../creek-frame/web/ci-shared.mjs',
+	'../creek-frame/web/compare.mjs',
+	'../../../packages/cli/src/compare.js',
+	'../runner/lib/app-log.mjs',
+	'../runner/lib/marker.mjs',
+].map((path) => resolve(import.meta.dirname, path));
+
+const heldFile = (name) => resolve(import.meta.dirname, '../creek-frame/results', name);
+/** The records of the two reference pictures, and the limits that each is compared under. */
+export const HELD_FILES = {
+	reference: heldFile('pixel9-ci-run.json'),
+	limits: heldFile('limits-galaxy-s20-ci.json'),
+	sceneReference: heldFile('pixel9-native-creek-run.json'),
+	sceneLimits: heldFile('limits-release-creek.json'),
+};
+
+/**
+ * One hash over the rules that judge a run. A row keeps it for each run, so that the table can refuse
+ * a verdict of other rules. `held` names the references and the limits that the run is judged with.
+ */
+export const rulesHash = (held = HELD_FILES, files = RULE_FILES) =>
+	sha256([...files, ...Object.values(held)].map((path) => sha256(readFileSync(path))).join('\n'));
 
 const MIB = 1024;
 const GIB = 1024 * MIB;
