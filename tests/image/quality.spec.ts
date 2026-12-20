@@ -35,6 +35,7 @@ import {
 	presetChangeProblems,
 	presetChangeSwitches,
 } from '../lib/preset-checks.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 /** The texture settings that the core holds. */
 interface CoreSettings {
@@ -110,6 +111,25 @@ async function openQuality(page: Page, query: string): Promise<QualityResult> {
 	const result = await pageResultWhileProgressing<QualityResult>(page, STALL_MS);
 	expect(result.error).toBeUndefined();
 	return result;
+}
+
+/**
+ * Prints when a first run's calibration came to each preset, in ms of its limit, and what each trial
+ * measured. A calibration that ends without a trial of the next preset then shows where its time went.
+ */
+function reportFirstRun(
+	gpu: string,
+	{ calibration, mode: { preset, presetCheck } }: QualityResult,
+) {
+	const steps = calibration
+		.filter((step, i) => i === 0 || step.preset !== calibration[i - 1]?.preset)
+		.map((step) => `${step.preset} at ${Math.round(step.done)} ms`);
+	const rounds = presetCheck?.rounds.map(
+		(round) => `${round.preset} ${round.presentedFps}/${round.completedFps}`,
+	);
+	console.log(
+		`a first run on ${gpu} ends at ${preset}: ${steps.join(', ')}; frames per second shown and finished: ${rounds?.join(', ')}, target ${presetCheck?.targetFps}`,
+	);
 }
 
 /** Crashes the page's renderer, as a phone does to a tab that uses too much memory. */
@@ -217,6 +237,7 @@ test.describe('on a phone', () => {
 			// A low target holds on a slow test machine too, so the calibration goes up from Low.
 			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=calibrated`;
 			const first = await openQuality(page, query);
+			reportFirstRun(gpu, first);
 			const { preset, presetCheck } = first.mode;
 			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
 			expect(presetCheck?.rounds[0]?.preset).toBe('low');
@@ -245,9 +266,9 @@ test.describe('on a phone', () => {
 		const query = 'gpu=webgl2&preset-check=first-run&target-fps=2&key=lost';
 		const { preset, presetCheck } = (await openQuality(page, query)).mode;
 		expect(preset).not.toBe('low');
-		const firstRunCode = (url: URL) => /\/first-run[^/]*\.[jt]s$/.test(url.pathname);
+		const firstRunCode = /\/first-run[^/?]*\.[jt]s(\?|$)/;
 		let refused = 0;
-		await page.route(firstRunCode, (route) => {
+		await routeUntilEnded(page, firstRunCode, (route) => {
 			refused++;
 			return route.abort();
 		});
@@ -256,7 +277,7 @@ test.describe('on a phone', () => {
 		expect(refused).toBeGreaterThan(0);
 		expect([without.mode.preset, without.mode.presetCheck]).toEqual(['low', null]);
 		expect([without.calibration, without.cardSeen]).toEqual([[], false]);
-		await page.unroute(firstRunCode);
+		endRoutes(page);
 		const later = await openQuality(page, query);
 		expect(later.mode.presetCheck).toEqual({ ...presetCheck, reused: true } as PresetCheck);
 		expect([later.mode.preset, later.calibration]).toEqual([preset, []]);
@@ -266,6 +287,7 @@ test.describe('on a phone', () => {
 		test(`a sketch calibrates its first run during play on ${gpu}`, async ({ page }) => {
 			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=menu&calibrate=call`;
 			const first = await openQuality(page, query);
+			reportFirstRun(gpu, first);
 			// The start plays at Low and measures nothing until the sketch asks.
 			expect([first.sketch.preset, first.presetCheckAtStart, first.calibrationAtStart]).toEqual([
 				'low',
@@ -290,6 +312,7 @@ test.describe('on a phone', () => {
 		}) => {
 			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=grown&calibrate=grown`;
 			const first = await openQuality(page, query);
+			reportFirstRun(gpu, first);
 			const { preset, presetCheck } = first.mode;
 			// The start resolves and plays without a measurement, and the scene then settles during
 			// play with its full textures. The settled signal comes after the calibration.
