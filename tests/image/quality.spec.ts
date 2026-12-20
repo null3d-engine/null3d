@@ -296,7 +296,6 @@ test.describe('on a phone', () => {
 			const { preset, presetCheck } = first.mode;
 			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
 			expect(presetCheck?.rounds[0]?.preset).toBe('low');
-			expect(presetCheck?.rounds.length).toBeGreaterThan(1);
 			expect(QUALITY_PRESETS.indexOf(preset)).toBeLessThanOrEqual(QUALITY_PRESETS.indexOf(highest));
 			// The setup ran at the device's preset, and the sketch plays at the calibrated one.
 			expect([first.sketch.preset, first.played.preset]).toEqual(['low', preset]);
@@ -308,6 +307,8 @@ test.describe('on a phone', () => {
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
 			// The next start plays at once, under the game's name and not the sketch's address.
 			const kept = await keptRun(page, query, first);
+			// The calibration went up from Low, in the first run or in the second after a short time.
+			expect(kept.mode.presetCheck?.rounds.length).toBeGreaterThan(1);
 			const later = await openQuality(page, query);
 			expect(later.mode.presetCheck).toEqual(storedCheck(kept));
 			expect([later.mode.preset, later.sketch.preset]).toEqual(Array(2).fill(kept.mode.preset));
@@ -353,11 +354,13 @@ test.describe('on a phone', () => {
 			]);
 			const { preset, presetCheck } = first.mode;
 			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
-			expect(presetCheck?.rounds.length).toBeGreaterThan(1);
 			expect(first.calibrated).toMatchObject({ preset, choice: 'auto', measured: true });
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
 			// The next start has the result, so the sketch's call measures nothing.
-			const kept = (await keptRun(page, query, first)).mode.preset;
+			const stayed = await keptRun(page, query, first);
+			// The calibration went up from Low, in the first run or in the second after a short time.
+			expect(stayed.mode.presetCheck?.rounds.length).toBeGreaterThan(1);
+			const kept = stayed.mode.preset;
 			const later = await openQuality(page, query);
 			expect(later.sketch.preset).toBe(kept);
 			expect(later.calibrated).toMatchObject({ preset: kept, measured: false });
@@ -378,9 +381,11 @@ test.describe('on a phone', () => {
 			expect(first.grown?.reports).toBeGreaterThan(1);
 			expect(first.grown?.checkAtSettled).toEqual(presetCheck);
 			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
-			expect(presetCheck?.rounds.length).toBeGreaterThan(1);
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
-			const kept = (await keptRun(page, query, first)).mode.preset;
+			const stayed = await keptRun(page, query, first);
+			// The calibration went up from Low, in the first run or in the second after a short time.
+			expect(stayed.mode.presetCheck?.rounds.length).toBeGreaterThan(1);
+			const kept = stayed.mode.preset;
 			const later = await openQuality(page, query);
 			expect([later.sketch.preset, later.calibration]).toEqual([kept, []]);
 		});

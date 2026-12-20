@@ -195,9 +195,9 @@ export interface PresetCheck {
 	endedAt?: QualityPreset;
 	/**
 	 * True when the time of this start's calibration ended before it had measured the next preset to
-	 * try, for example after slow shader builds. One such run is no result yet, so the next start
-	 * calibrates again. After the second one a result stays, which later starts give without this
-	 * mark.
+	 * try, for example when the first frames of the heavier preset take seconds. One such run is no
+	 * result yet, so the next start calibrates again. After the second one a result stays, which later
+	 * starts give without this mark.
 	 */
 	unfinished?: true;
 }

@@ -22,7 +22,7 @@ The design:
 5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down one step, under D-472's rule of a 10% gain.
 6. A preset holds at 90% of the target, from the lower of the presented and the completed rates ([D-415](D-415-preset-check-thresholds.md)). A screen that caps the frame rate caps the target too, so reaching the cap holds. Nothing depends on the GPU's own time, which not every device reports.
 7. The 10 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
-    - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. Slow first shader builds, for example, can cause that. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.
+    - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. That can happen, for example, when the first frames of the heavier preset take seconds. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.
     - The store keeps that first preset until a later run ends. It stays also when the player leaves the second run, or when its page vanishes. After the second unfinished run the heavier preset of the two is the result, unless the second run measured it and left it.
     - A preset that was measured and missed, a lost GPU and a frozen picture are results at once. A page that vanishes during a trial is no result: rule 14 says what follows.
 8. The result has no end date and needs no second start, unlike the check's lowering ([D-471](D-471-confirm-a-lowered-preset-check.md)). Only an unfinished run is repeated, once. The 4 GB rule still caps the calibration, and a start right after a crash still runs a preset lower. Rules 14 and 15 say when a start runs a lighter preset than the stored one. A player's pick always stays stored. The one start right after a crash runs a level below it, and the next good start runs the pick again. The crash note covers the start and the first 5 s of play.
@@ -86,7 +86,7 @@ A preset can give the reflection probes another size, and each probe then captur
 | Frames after a switch, before its window | 0.3 s | A new pixel ratio and shadow map need a few frames |
 | Window of each preset | 1 s | 60 frames at the target, against the check's 1.5 s |
 
-From these parts follows how long a settled scene calibrates, with the time of a switch and its shader builds on top:
+From these parts follows how long a settled scene calibrates, with the time of a switch and its first frames on top:
 
 | Phone | Trials | Time |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ From these parts follows how long a settled scene calibrates, with the time of a
 
 These times come from the 10 seconds, not from a measurement. The test on phones with the final app confirms or replaces them.
 
-For a settled scene, the measurements take the largest part, 2.6 to 3.9 s, and the warm-up 1 s. The shader builds of a heavier preset are the part that no record measures yet, and they can be the longest on a slow phone. The warm-up is shorter than the check's 3 s, which covers the busy first seconds of play. Before play the scene has already settled.
+For a settled scene, the measurements take the largest part, 2.6 to 3.9 s, and the warm-up 1 s. The first frames of a heavier preset are the part that no record measures yet, and they can be the longest on a slow phone. The warm-up is shorter than the check's 3 s, which covers the busy first seconds of play. Before play the scene has already settled.
 
 ## In an app
 
