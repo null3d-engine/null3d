@@ -11,8 +11,15 @@ namespace null3d::host::webgpu {
 
 // A Dawn device that stays alive as long as the reference.
 using DeviceReference = std::shared_ptr<WGPUDeviceImpl>;
-// Turns true once the GPU has ended the work that a device submitted before the mark.
-using WorkMark = std::shared_ptr<bool>;
+
+// What is known about a mark behind the work that a device submitted.
+struct WorkEnd {
+	// The GPU has ended the work before the mark.
+	bool reached = false;
+	// The device had also destroyed what was released before the mark when it reported the end.
+	bool cleaned = false;
+};
+using WorkMark = std::shared_ptr<WorkEnd>;
 
 // What the window surface needs from the platform and from Dawn.
 class WindowSurfaceSystem {
@@ -23,14 +30,14 @@ public:
 	virtual uint64_t WindowGeneration() const = 0;
 	// Makes a surface for the current window, or returns null when there is none.
 	virtual WGPUSurface CreateSurface() = 0;
-	// Gives up a surface and starts its destruction, which ends later when the device used it.
-	virtual void ReleaseSurface(WGPUSurface surface, const DeviceReference& device) = 0;
-	// True once every released surface is destroyed, waiting for that at most this long.
-	virtual bool WaitForReleasedSurfaces(std::chrono::milliseconds limit) = 0;
+	// Gives up a surface. A device that used it destroys it later, behind work that follows.
+	virtual void ReleaseSurface(WGPUSurface surface) = 0;
 	// True when the system frees a window's replaced images while the GPU can still draw to them.
 	virtual bool FreesImagesInUse() const = 0;
 	// Marks the end of the work that the device has submitted so far.
 	virtual WorkMark MarkWork(const DeviceReference& device) = 0;
+	// Submits empty work and marks its end, so that the device can destroy what was released.
+	virtual WorkMark SubmitMark(const DeviceReference& device) = 0;
 	// True once the GPU has reached the device's mark, waiting at most this long.
 	virtual bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) = 0;
@@ -61,7 +68,7 @@ public:
 	// The window generation of the current surface.
 	uint64_t generation() const { return generation_; }
 	// True while a released surface still holds its window.
-	bool releasing() const { return releasing_; }
+	bool releasing() const { return released_end_ != nullptr; }
 	// Records the device that draws to the surface, whose GPU work its destruction waits for.
 	void UseDevice(DeviceReference device) {
 		device_ = std::move(device);
@@ -78,29 +85,41 @@ public:
 	bool IsStale() const;
 	// Gives up the surface, so that the next Ensure makes a new one.
 	void Release();
-	// Gives up the surface and waits until it is destroyed. Returns false when the wait ran out.
+	// Looks, without a wait, whether the released surface is destroyed.
+	void Poll();
+	// Gives up the surface for good and waits until it is destroyed. Returns false when the wait ran
+	// out.
 	bool Destroy();
 
-	// Counts a frame that the window refused. The first frame of a run starts its clock.
+	// Counts a try that the window refused. The first one of a run starts its clock, and a new window
+	// starts it again. A frame can try more than once.
 	void NoteRefusal(Clock::time_point now);
-	// Ends a run of refusals and returns its frames.
+	// Ends a run of refusals and returns its length. The window's images get a new frame, so the next
+	// configuration waits for that one too.
 	uint32_t NoteAccepted();
-	// True when the window has refused every frame for longer than a system transition takes.
+	// Ends a run of refusals for an app that pauses, because no frame tries the window meanwhile.
+	void NotePause() { refusals_ = 0; }
+	// True when the window has refused every try for longer than a system transition takes.
 	bool RefusalIsLasting(Clock::time_point now) const;
-	uint32_t refused_frames() const { return refused_frames_; }
+	uint32_t refusals() const { return refusals_; }
 
 private:
-	bool WaitUntilDestroyed();
+	bool WaitUntilDestroyed(std::chrono::milliseconds limit);
+	void ForgetReleased();
 
 	WindowSurfaceSystem& system_;
 	WGPUSurface surface_ = nullptr;
 	DeviceReference device_;
 	// The end of the frames that drew to the surface, while a new configuration waits for them.
 	WorkMark frames_end_;
+	// The device of the released surface, and the work behind which it destroys that surface.
+	DeviceReference released_device_;
+	WorkMark released_end_;
 	uint64_t generation_ = 0;
-	bool releasing_ = false;
-	uint32_t refused_frames_ = 0;
+	uint32_t refusals_ = 0;
 	Clock::time_point refused_since_{};
+	// The window that refused last.
+	uint64_t refused_generation_ = 0;
 };
 
 } // namespace null3d::host::webgpu

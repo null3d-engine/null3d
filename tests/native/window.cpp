@@ -21,6 +21,7 @@ using null3d::host::WindowGate;
 using null3d::host::webgpu::DeviceReference;
 using null3d::host::webgpu::WindowSurface;
 using null3d::host::webgpu::WindowSurfaceSystem;
+using null3d::host::webgpu::WorkEnd;
 using null3d::host::webgpu::WorkMark;
 using std::chrono::milliseconds;
 
@@ -32,20 +33,18 @@ void Check(bool ok, const std::string& what) {
 	++g_failures;
 }
 
-// A window system with one connection for each window, and a GPU whose work ends on request.
+// A window system with one connection for each window, and a GPU that ends one submission during
+// each wait.
 class FakeSystem final : public WindowSurfaceSystem {
 public:
 	uint64_t generation = 1;
 	int window = 1;
-	// The waits that end before the GPU's work does.
-	int waits_before_done = 0;
 	int surfaces = 0;
-	int waits = 0;
 	bool refused = false;
 	int work_waits = 0;
 	// True on a system that frees replaced images at once.
 	bool frees_in_use = true;
-	// The frames that were submitted, and those that the GPU has ended.
+	// The submissions so far, and those that the GPU has ended.
 	int frames = 0;
 	int frames_done = 0;
 	// The last frame that drew to the images of the current configuration.
@@ -75,40 +74,48 @@ public:
 		return true;
 	}
 
-	void ReleaseSurface(WGPUSurface surface, const DeviceReference& device) override {
-		if (device) {
-			dying_[surface] = true;
-		} else {
-			Destroy(surface);
-		}
-	}
-
-	bool WaitForReleasedSurfaces(milliseconds) override {
-		++waits;
-		if (waits_before_done > 0) {
-			--waits_before_done;
-			return false;
-		}
-		for (const auto& [surface, dying] : dying_) Destroy(surface);
-		dying_.clear();
-		return true;
-	}
+	void ReleaseSurface(WGPUSurface surface) override { dying_[surface] = frames + 1; }
 
 	bool FreesImagesInUse() const override { return frees_in_use; }
 
 	WorkMark MarkWork(const DeviceReference&) override {
-		marks.push_back({frames, std::make_shared<bool>(frames <= frames_done)});
-		return marks.back().mark;
+		marks_.push_back({frames, std::make_shared<WorkEnd>()});
+		marks_.back().mark->reached = frames <= frames_done;
+		return marks_.back().mark;
+	}
+
+	WorkMark SubmitMark(const DeviceReference& device) override {
+		++frames;
+		return MarkWork(device);
 	}
 
 	bool WaitForWork(const DeviceReference&, const WorkMark& mark, milliseconds limit) override {
 		++work_waits;
 		// A GPU that hangs must not hold the script for long.
-		Check(limit > milliseconds(0) && limit <= milliseconds(2000), "a wait has no short limit");
-		// The GPU ends one frame during a wait.
-		frames_done = std::min(frames_done + 1, frames);
-		for (const Mark& one : marks) *one.mark = one.frame <= frames_done;
-		return *mark;
+		Check(limit >= milliseconds(0) && limit <= milliseconds(2000), "a wait has no short limit");
+		if (mark->reached) return true;
+		End(1, true);
+		return mark->reached;
+	}
+
+	// The GPU ends submissions. The call that sees it destroys what they used, or leaves that to the
+	// end of a later submission.
+	void End(int count, bool cleans) {
+		frames_done = std::min(frames_done + count, frames);
+		for (const Mark& one : marks_) {
+			if (one.mark->reached || one.frame > frames_done) continue;
+			one.mark->reached = true;
+			one.mark->cleaned = cleans;
+		}
+		if (!cleans) return;
+		for (auto one = dying_.begin(); one != dying_.end();) {
+			if (one->second > frames_done) {
+				++one;
+				continue;
+			}
+			Destroy(one->first);
+			one = dying_.erase(one);
+		}
 	}
 
 	void Configure() {
@@ -127,10 +134,11 @@ private:
 		WorkMark mark;
 	};
 
-	std::vector<Mark> marks;
+	std::vector<Mark> marks_;
 	std::map<WGPUSurface, int> windows_;
 	std::map<int, WGPUSurface> connected_;
-	std::map<WGPUSurface, bool> dying_;
+	// The released surfaces, each with the submission whose end destroys it.
+	std::map<WGPUSurface, int> dying_;
 };
 
 DeviceReference FakeDevice(int which = 0) {
@@ -166,15 +174,43 @@ void CheckSlowRelease() {
 	FakeSystem system;
 	WindowSurface window(system);
 	Draw(system, window, "at the start");
+	// Two frames for the old surface are on their way, and the release adds its own submission.
+	system.frames = 2;
 	++system.generation;
-	system.waits_before_done = 2;
 	for (int frame = 0; frame < 2; ++frame) {
 		Check(window.Ensure() == nullptr, "a surface was made while the old one held the window");
 		Check(window.releasing(), "the window does not say that a surface is still in use");
+		// The frames that go off screen meanwhile need no wait, or a slow GPU would never end it.
+		++system.frames;
 	}
 	Check(system.surfaces == 1, "a surface was made before the old one was destroyed");
 	Draw(system, window, "after the slow release");
-	Check(!window.releasing() && system.waits == 3, "the release did not end with its wait");
+	Check(!window.releasing() && system.work_waits == 3, "the release waited for later frames");
+}
+
+void CheckReleaseSeenElsewhere() {
+	FakeSystem system;
+	WindowSurface window(system);
+	Draw(system, window, "at the start");
+	++system.generation;
+	window.Release();
+	// Another call sees the work end, which leaves the old surface connected.
+	system.End(1, false);
+	Draw(system, window, "after another call saw the work end");
+	Check(!system.refused, "the end of the work passed for the end of the surface");
+	// The submission of a frame off screen sees the end, and destroys the old surface.
+	++system.generation;
+	window.Release();
+	++system.frames;
+	system.End(2, true);
+	const int submitted = system.frames;
+	Draw(system, window, "after a frame saw the work end");
+	Check(system.frames == submitted && !system.refused, "a destroyed surface got a new mark");
+	// The event loop looks for the end between two frames.
+	++system.generation;
+	window.Release();
+	window.Poll();
+	Check(!window.releasing(), "the event loop did not see the end of the release");
 }
 
 void CheckNewSize() {
@@ -195,6 +231,11 @@ void CheckNewSize() {
 	Draw(system, window, "at the new size");
 	system.frames = system.window_frame = 6;
 	Check(!window.FinishFrames(), "a second new size did not wait for the frames before it");
+	while (!window.FinishFrames()) {}
+	// The setup fails after its wait, so the old images get another frame.
+	window.NoteAccepted();
+	system.frames = system.window_frame = 8;
+	Check(!window.FinishFrames(), "a new size relied on the wait of a setup that failed");
 
 	// A system that keeps the replaced images needs no wait.
 	system.frees_in_use = false;
@@ -241,7 +282,7 @@ void CheckMissingWindow() {
 	++system.generation;
 	system.window = 0;
 	Check(window.Ensure() == nullptr && !window.releasing(), "a missing window gave a surface");
-	Check(system.waits == 0, "an unused surface was waited for");
+	Check(system.work_waits == 0, "an unused surface was waited for");
 	++system.generation;
 	system.window = 2;
 	Draw(system, window, "for the next window");
@@ -255,9 +296,17 @@ void CheckRefusals() {
 	for (int second = 0; second <= 4; ++second) window.NoteRefusal(start + std::chrono::seconds(second));
 	Check(!window.RefusalIsLasting(start + std::chrono::seconds(4)), "a short refusal is a fault");
 	Check(window.RefusalIsLasting(start + std::chrono::seconds(6)), "a lasting refusal is no fault");
-	Check(window.NoteAccepted() == 5 && window.NoteAccepted() == 0, "the refused frames are wrong");
+	Check(window.NoteAccepted() == 5 && window.NoteAccepted() == 0, "the refused tries are wrong");
 	window.NoteRefusal(start + std::chrono::seconds(60));
 	Check(!window.RefusalIsLasting(start + std::chrono::seconds(61)), "a new refusal kept the old clock");
+	// The player leaves during the refusals and comes back much later, to a new window or to this one.
+	++system.generation;
+	window.NoteRefusal(start + std::chrono::seconds(120));
+	Check(!window.RefusalIsLasting(start + std::chrono::seconds(121)), "a new window kept the old clock");
+	window.NotePause();
+	window.NoteRefusal(start + std::chrono::seconds(180));
+	Check(!window.RefusalIsLasting(start + std::chrono::seconds(181)), "a pause counted as a refusal");
+	Check(window.RefusalIsLasting(start + std::chrono::seconds(186)), "a lasting refusal is no fault");
 }
 
 void CheckGate() {
@@ -296,6 +345,7 @@ void CheckGate() {
 int main() {
 	CheckSameWindow();
 	CheckSlowRelease();
+	CheckReleaseSeenElsewhere();
 	CheckNewSize();
 	CheckNewDevice();
 	CheckStaleSurface();
