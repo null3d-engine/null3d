@@ -6,9 +6,10 @@
 // pushes and the gust, and a time. It imports nothing, holds its buffers once, and never grows its
 // memory after it starts.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkNoMachineFolders, rustMachine } from './lib/rust-remap.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CRATE = 'null3d-wind-wasm';
@@ -16,9 +17,12 @@ const TARGET = 'wasm32-unknown-unknown';
 const BUILT = join(root, 'target', TARGET, 'release', 'null3d_wind_wasm.wasm');
 const OUT = join(root, 'packages', 'wind', 'dist', 'wind.wasm');
 
+// The module names no folder of the machine that builds it, so each machine builds the same bytes.
+const machine = rustMachine(root);
 execFileSync('cargo', ['build', '--package', CRATE, '--release', '--target', TARGET], {
 	cwd: root,
 	stdio: 'inherit',
+	env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: machine.options.join('\x1f') },
 });
 
 // The same optimizer that the engine's own WebAssembly takes, which carries the module well under
@@ -26,6 +30,7 @@ execFileSync('cargo', ['build', '--package', CRATE, '--release', '--target', TAR
 execFileSync(join(root, 'node_modules/.bin/wasm-opt'), ['-Oz', BUILT, '-o', BUILT], {
 	stdio: 'inherit',
 });
+checkNoMachineFolders(readFileSync(BUILT), machine.folders, 'wind.wasm');
 
 // The file goes in place whole, so a dev server or a page of the same checkout never reads half of
 // it while a build writes it.
