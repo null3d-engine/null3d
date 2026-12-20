@@ -606,14 +606,17 @@ describe('hold script property paths', () => {
 		};
 		track(paint, PROPERTY_MATERIAL, 'emissive');
 		track(paint, PROPERTY_MATERIAL, 'color');
+		track(paint, PROPERTY_MATERIAL, 'specularColor');
 		track(glow, PROPERTY_MATERIAL, 'color');
 		track(lamp as unknown as Object3D, PROPERTY_LIGHT_COLOR, 'color');
 		const start = materialValues.length;
 		system.step(0);
 		expect(lit).toEqual([[0.5, 1, 1]]);
+		// A specular color has no upper limit, as in creation, set and setUniform.
 		expect(materialValues.slice(start)).toEqual([
 			[1, C.MATERIAL_PARAM_EMISSIVE, 0.5, 1, 1.5],
 			[1, C.MATERIAL_PARAM_COLOR, 0.5, 1, 1],
+			[1, C.MATERIAL_PARAM_SPECULAR_COLOR, 0.5, 1, 1.5],
 			[2, C.MATERIAL_PARAM_COLOR, 0.5, 1, 1.5],
 		]);
 	});

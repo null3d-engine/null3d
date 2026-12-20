@@ -30,7 +30,7 @@ import {
 import type { ShaderVariants } from '../generated/shaders';
 import type { EffectPieces, PieceBuilds } from '../gpu/effect-join';
 import { hexValue, invalidColor } from '../math/hex';
-import { BRIGHTEST, type ColorInput, writeLinearColor } from './color';
+import { writeHexColor } from './color';
 import type { CoreMemory } from './memory';
 import { type CompiledWgsl, textureSlots } from './resources';
 import type { BuildsLoader, ShaderTemplates } from './shader-templates';
@@ -268,7 +268,7 @@ function checkUniform(uniform: EffectUniform, value: UniformValue, call: string)
 		return;
 	}
 	if (uniform.type === 'vec3f' && !Array.isArray(value)) {
-		if (hexValue(value as string | number) < 0) throw invalidColor(value, call, BRIGHTEST);
+		if (hexValue(value as string | number) < 0) throw invalidColor(value, call);
 		return;
 	}
 	if (!Array.isArray(value) || value.length !== count) throw wrongValue(uniform, value, call);
@@ -297,7 +297,7 @@ export function writeUniform(
 		out.set(value, at);
 		return;
 	}
-	writeLinearColor(out, value as ColorInput, call, at, BRIGHTEST);
+	writeHexColor(out, value as string, call, at);
 }
 
 /**

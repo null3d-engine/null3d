@@ -107,6 +107,12 @@
 		"date": "2026-10-31",
 		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
+	"chromium-swiftshader/compat/demo-sprites-lines.png": {
+		"test": "demo-sprites-lines",
+		"tier": "compat",
+		"date": "2026-12-20",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the branch is not pushed, so no CI run could draw it; CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/compat/feature-instances-shadow.png": {
 		"test": "feature-instances-shadow",
 		"tier": "compat",
@@ -316,6 +322,12 @@
 		"tier": "webgl2",
 		"date": "2026-10-31",
 		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+	},
+	"chromium-swiftshader/webgl2/demo-sprites-lines.png": {
+		"test": "demo-sprites-lines",
+		"tier": "webgl2",
+		"date": "2026-12-20",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the branch is not pushed, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/demo-terrain.png": {
 		"test": "demo-terrain",
@@ -556,6 +568,12 @@
 		"tier": "webgpu",
 		"date": "2026-10-31",
 		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+	},
+	"chromium-swiftshader/webgpu/demo-sprites-lines.png": {
+		"test": "demo-sprites-lines",
+		"tier": "webgpu",
+		"date": "2026-12-20",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the branch is not pushed, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",

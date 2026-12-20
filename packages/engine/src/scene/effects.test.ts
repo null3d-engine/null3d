@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import type { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import type { CustomShader } from '../shared/images';
-import { BRIGHTEST } from './color';
 import type { Effect } from './effects';
 import type { CoreMemory } from './memory';
 import { Post } from './post';
@@ -136,19 +135,28 @@ describe('post.addEffect', () => {
 		expect(effects[0]?.values.slice(0, 7)).toEqual([0.5, 4, 0, 0, 0.25, 0.5, 0.75]);
 	});
 
-	it('takes a vec3f uniform that is light up to the largest half float', () => {
+	it('takes any three finite numbers for a vec3f uniform, and names no range for a bad color', () => {
 		const { post: output, effects } = post();
 		const wgsl = effectWgsl([{ name: 'tint', type: 'vec3f', offset: 4 }]);
 		const tint = () => effects[0]?.values.slice(4, 7);
 		const effect = output.addEffect({ wgsl, uniforms: { tint: [0.5, 1, 1.5] } });
 		expect(tint()).toEqual([0.5, 1, 1.5]);
-		output.setEffectUniform(effect, 'tint', [0, 0, BRIGHTEST]);
-		expect(tint()).toEqual([0, 0, BRIGHTEST]);
+		output.setEffectUniform(effect, 'tint', [70_000, -1, 0.5]);
+		expect(tint()).toEqual([70_000, -1, 0.5]);
 		for (const call of [
 			() => output.addEffect({ wgsl, uniforms: { tint: 'glow' } }),
 			() => output.setEffectUniform(effect, 'tint', 'glow'),
-		])
-			expect(call).toThrow(`Its linear components run from 0 to ${BRIGHTEST}.`);
+		]) {
+			let message = '';
+			try {
+				call();
+			} catch (error) {
+				message = (error as EngineError).message;
+			}
+			expect(message).toContain('E1204: post.');
+			expect(message).toContain('got the color "glow".');
+			expect(message).not.toContain('Its linear components');
+		}
 	});
 
 	it('refuses WGSL that is not an effect, a wrong uniform, and a ninth effect', () => {

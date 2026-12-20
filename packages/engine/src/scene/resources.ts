@@ -162,7 +162,14 @@ import { linearToSrgb } from '../math/color';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
 import type { WgslUpdate } from '../shared/wgsl-updates';
-import { BRIGHTEST, type ColorInput, linearColor, writeLinearColor } from './color';
+import {
+	BRIGHTEST,
+	type ColorInput,
+	linearColor,
+	UNBOUNDED,
+	writeHexColor,
+	writeLinearColor,
+} from './color';
 import type { SceneInput } from './features';
 import type { PiecesData } from './gltf-parse';
 import type { LevelsTaskOutput, TaskLevel } from './levels-task';
@@ -3951,6 +3958,8 @@ interface BakeScaled {
  * 23).
  */
 const HALF_SMALLEST = 2 ** -14;
+/** The largest value that half precision keeps. */
+const HALF_LARGEST = 65504;
 
 /** The materials whose light map strength a development build warned of, by id. */
 const strengthWarned = new Set<number>();
@@ -3960,7 +3969,7 @@ const strengthWarned = new Set<number>();
  * cannot keep: the intensity times the bake's scale, above 0 and outside half precision's range.
  */
 function warnLightMapStrength(strength: number, id: number, call: string): void {
-	if (strength === 0 || (strength >= HALF_SMALLEST && strength <= BRIGHTEST)) return;
+	if (strength === 0 || (strength >= HALF_SMALLEST && strength <= HALF_LARGEST)) return;
 	if (strengthWarned.has(id)) return;
 	strengthWarned.add(id);
 	const fault =
@@ -4003,17 +4012,21 @@ const UNIFORM_COLOR = new Float64Array(3);
 /**
  * The most that a linear component of the color value `name` takes on a material of `shading`. A
  * color that is light goes past 1: the emissive color, and the color of a material that the lights
- * do not reach, which an unlit surface, a sprite, a point and an unlit line are.
+ * do not reach, which an unlit surface, a sprite, a point and an unlit line are. The specular color
+ * has no upper limit, as glTF's specular color factor has none. The shaders limit its product with
+ * the reflectance of the index of refraction to 1.
  *
  * @internal
  */
 export function mostOf(name: string, shading: number): number {
+	if (name === 'emissive') return BRIGHTEST;
+	if (name === 'specularColor') return UNBOUNDED;
 	const unlit =
 		shading === SHADING_UNLIT ||
 		shading === SHADING_UNLIT_MAP ||
 		shading === SHADING_SPRITE ||
 		shading === SHADING_LINE;
-	return name === 'emissive' || (unlit && name === 'color') ? BRIGHTEST : 1;
+	return unlit && name === 'color' ? BRIGHTEST : 1;
 }
 
 /**
@@ -4055,25 +4068,6 @@ const INSPECTOR_NUMBERS = [
 
 /** The value of each of those numbers where a material's options leave it out. */
 const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1, 0, 0, 0] as const;
-
-/**
- * The linear value of a specular color option in `out`, or none when it is not set. Its three
- * linear components may exceed 1, as glTF's specular color factor may.
- */
-function specularOrNone(color: ColorInput | undefined, call: string): Float64Array | undefined {
-	if (Array.isArray(color) && color.length === 3) {
-		const r = color[0];
-		const g = color[1];
-		const b = color[2];
-		if (r >= 0 && r < Infinity && g >= 0 && g < Infinity && b >= 0 && b < Infinity) {
-			SPECULAR[0] = r;
-			SPECULAR[1] = g;
-			SPECULAR[2] = b;
-			return SPECULAR;
-		}
-	}
-	return linearOrNone(color, call, SPECULAR);
-}
 
 /**
  * The dielectric reflectance at normal incidence of a surface with index of refraction `ior`, by
@@ -4420,7 +4414,7 @@ function numberFits(type: CompiledUniform['type'], value: number): boolean {
 function checkUniform(uniform: CompiledUniform, value: UniformValue, call: string): void {
 	const { type } = uniform;
 	if (type === 'vec3f' && !Array.isArray(value)) {
-		writeLinearColor(UNIFORM_COLOR, value as ColorInput, call, 0, BRIGHTEST);
+		writeHexColor(UNIFORM_COLOR, value as string | number, call);
 		return;
 	}
 	const count = UNIFORM_FLOATS[type];
@@ -4508,7 +4502,7 @@ function readUniform(
 	const { type } = uniform;
 	if (!Array.isArray(value)) {
 		if (type !== 'vec3f') return false;
-		writeLinearColor(numbers, value as ColorInput, call, 0, BRIGHTEST);
+		writeHexColor(numbers, value as string | number, call);
 		return true;
 	}
 	const count = UNIFORM_FLOATS[type];
@@ -4544,8 +4538,7 @@ function writeUniforms(
 		if (value === undefined) continue;
 		const uniform = uniforms.get(name) as CompiledUniform;
 		if (Array.isArray(value)) numbers.set(value);
-		else if (uniform.type === 'vec3f')
-			writeLinearColor(numbers, value as ColorInput, call, 0, BRIGHTEST);
+		else if (uniform.type === 'vec3f') writeHexColor(numbers, value as string | number, call);
 		else numbers[0] = value as number;
 		sendUniform(core, id, uniform, call);
 	}
@@ -5009,9 +5002,15 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const values = options as AnyValues;
 		const id = this.id;
 		if (DEV) checkValues(values, call);
-		const color = linearOrNone(values.color, call, COLOR, mostOf('color', this.shading));
-		const emissive = linearOrNone(values.emissive, call, EMISSIVE, BRIGHTEST);
-		const specular = specularOrNone(values.specularColor, call);
+		const { shading } = this;
+		const color = linearOrNone(values.color, call, COLOR, mostOf('color', shading));
+		const emissive = linearOrNone(values.emissive, call, EMISSIVE, mostOf('emissive', shading));
+		const specular = linearOrNone(
+			values.specularColor,
+			call,
+			SPECULAR,
+			mostOf('specularColor', shading),
+		);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
@@ -5425,8 +5424,7 @@ class ShaderMaterial extends Material<ShaderValues> {
 		}
 		const { core, oneCall } = this;
 		const numbers = core.callValues();
-		if (uniform.type === 'vec3f')
-			writeLinearColor(numbers, numbers[0] as number, oneCall, 0, BRIGHTEST);
+		if (uniform.type === 'vec3f') writeHexColor(numbers, numbers[0] as number, oneCall);
 		else if (!(UNIFORM_FLOATS[uniform.type] === 1 && numbersFit(uniform.type, numbers, 1)))
 			checkUniform(uniform, numbers[0] as number, oneCall);
 		sendUniform(core, this.id, uniform, oneCall);
@@ -5552,8 +5550,13 @@ export class Materials {
 		lightMapMinRadiance: number;
 	} {
 		const [r, g, b] = linearColor(options.color ?? '#ffffff', call, mostOf('color', shading));
-		const emissive = linearOrNone(options.emissive, call, EMISSIVE, BRIGHTEST);
-		const specular = specularOrNone(options.specularColor, call);
+		const emissive = linearOrNone(options.emissive, call, EMISSIVE, mostOf('emissive', shading));
+		const specular = linearOrNone(
+			options.specularColor,
+			call,
+			SPECULAR,
+			mostOf('specularColor', shading),
+		);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);
 		const scatter = linearOrNone(options.subsurfaceColor, call, SCATTER);

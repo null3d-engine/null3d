@@ -6163,9 +6163,9 @@ export class Scene implements ViewHolder {
 	 * the rest of the scene. Without a background, the canvas shows black, or the page behind it on
 	 * a transparent canvas. A color's linear components run from 0 to 65504. Settings are values,
 	 * not shader builds, and the call allocates nothing, so a sketch can move the sky's sun or turn
-	 * a cube map every frame. Throws E1204 for a color it cannot read, E1203 for a number that is not finite, E1108 for a number out of its range,
-	 * E1213 for an option that the background does not take, and E1101 for a texture, an
-	 * environment or a cube map that was destroyed.
+	 * a cube map every frame. Throws E1204 for a color it cannot read, E1203 for a number that is
+	 * not finite, E1108 for a number out of its range, E1213 for an option that the background does
+	 * not take, and E1101 for a texture, an environment or a cube map that was destroyed.
 	 */
 	setBackground(background: ColorInput | BackgroundSource, options?: BackgroundOptions): void {
 		// No closure here: one that reads `this` would make every call allocate a context.

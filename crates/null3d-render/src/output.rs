@@ -43,6 +43,13 @@ use crate::frame::linear_to_srgb;
 /// the tone mapping curves turn into black.
 const HDR_LIMIT: f32 = 65_472.0;
 
+/// Linear color in the scene's units, such as the fog's or the background's color, times
+/// `exposure`: the exposed color that the scene color holds. Each channel is no brighter than
+/// `HDR_LIMIT`, as the scene shaders limit theirs, and one below it keeps its value.
+pub(crate) fn exposed(c: [f32; 3], exposure: f32) -> [f32; 3] {
+    c.map(|v| (v * exposure).min(HDR_LIMIT))
+}
+
 /// How the output maps HDR color to the display, named after three.js's operators.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
@@ -125,9 +132,9 @@ impl Default for Output {
 
 impl Output {
     /// Linear color in the scene's units, such as a background color, times the exposure: the
-    /// exposed color that the scene color holds.
+    /// exposed color that the scene color holds, no brighter than its limit.
     pub fn expose(self, c: [f32; 3]) -> [f32; 3] {
-        c.map(|v| v * self.exposure)
+        exposed(c, self.exposure)
     }
 
     /// The block that the scene shaders read, with no flags and no render size.
@@ -313,7 +320,7 @@ impl SceneColor {
 
     /// The color that clears the scene color: the exposed linear background for HDR color, and
     /// the background after the output transform, encoded as sRGB, on the 8-bit path. Both take the
-    /// exposed background no brighter than `HDR_LIMIT`, as the scene shaders take theirs. `None` for
+    /// exposed background no brighter than `HDR_LIMIT`, as `expose` gives it. `None` for
     /// no background clears to transparent black on a transparent canvas, and to opaque black
     /// elsewhere.
     pub fn clear_color(
@@ -325,7 +332,7 @@ impl SceneColor {
         let Some(background) = background else {
             return [0.0, 0.0, 0.0, if transparent { 0.0 } else { 1.0 }];
         };
-        let exposed = output.expose(background).map(|v| v.min(HDR_LIMIT));
+        let exposed = output.expose(background);
         let [r, g, b] = if self.is_hdr() {
             exposed
         } else {

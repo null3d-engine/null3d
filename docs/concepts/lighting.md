@@ -122,7 +122,17 @@ export default defineSketch(({ scene, post }) => {
 });
 ```
 
-Colors that you set in the scene's units take the exposure too: a background color, an unlit material's color and an emissive color. At EV100 15 a background color of white draws black. Give emissive light in nits instead, through `emissiveIntensity`, such as 40,000 for about white at EV100 15. [Post-processing API](../api/post.md#lights-in-real-units) gives the settings.
+Colors that you set in the scene's units take the exposure too. These are the background and fog colors, the `color` of unlit materials, sprites, points and unlit lines, and an emissive color. At EV100 15 a background color of white draws black. Give these colors in nits instead, such as `[40000, 40000, 40000]` for about white at EV100 15.
+
+A color of light takes components up to 65504 ([The range of a color](color-management.md#the-range-of-a-color)). For an emissive surface, give the hue in `emissive` and the nits in `emissiveIntensity`. [Post-processing API](../api/post.md#lights-in-real-units) gives the settings.
+
+The largest component, 65504, reaches white up to about EV100 15.7. White needs as many nits as 1 over the exposure: 1.2 × 2^EV100. That equals 65504 at an EV100 of log2(65504 / 1.2), which is 15.74. At EV100 16, white needs about 78,600 nits, so 65504 draws as 0.83 of white.
+
+Above EV100 15.7 these limits apply:
+
+- An emissive surface still reaches white, because `emissiveIntensity` has no upper limit.
+- A background from a texture or a sky reaches white through its own `intensity`.
+- The fog, a background color, and the `color` of unlit materials, sprites, points and lines cannot reach white. Show such a light on a lit material with `emissive` and `emissiveIntensity`, or give the camera an EV100 of 15.7 or less.
 
 ## Clustered forward shading
 

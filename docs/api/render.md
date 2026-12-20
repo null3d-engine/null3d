@@ -71,7 +71,9 @@ A scene pass's texture on a material.
 <details>
 <summary>Technical details: the pass texture's color and row order</summary>
 
-The texture holds linear color, after the exposure and before the tone curve. On most devices it holds high dynamic range color. A material that shows it, such as an unlit material, gives the camera the same light that the pass saw. The final pass then maps it as it maps the rest of the scene.
+The texture holds linear color, after the exposure and before the tone curve. On most devices it holds high dynamic range color. A material that shows it, such as an unlit material, multiplies it by the exposure again.
+
+So at an exposure of 1 the camera gets the light that the pass saw. At another exposure, give an unlit material a `color` of 1 divided by the exposure, which may go past 1. The final pass then maps the light as it maps the rest of the scene.
 
 Devices that draw 8-bit color tone map in each material's shader: compatibility mode with MSAA, and WebGL2 devices without float targets ([Color management](../concepts/color-management.md)). In compatibility mode the engine turns the pass's colors back to linear as it fills the texture. But they stay tone mapped, so the material that shows the texture applies the tone curve a second time.
 

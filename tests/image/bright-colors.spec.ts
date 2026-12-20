@@ -1,12 +1,13 @@
 // Colors that are light go past 1: the fog, the background, an unlit surface, sprite or line, an
-// emissive color, a custom material's uniform and a scene pass's clear color. The scene has no
-// lights, so a color at half its value under an exposure of 1 gives the same light as the whole
-// color under an exposure of one half. The two frames of one run must match, which needs no
-// reference image, and the bright one throws E1204 where a call still stops at 1. Each GPU path
-// takes a turn, and WebGPU and WebGL2 take another on the 8-bit path, whose scene shaders tone map
-// each color. The brightest background that the call takes, past the largest 16-bit float after
-// the exposure, must draw white. The final pass limits each texel that it reads, so this test
-// passes with or without the core's limit of that clear, which a unit test in output.rs checks.
+// emissive color and a scene pass's clear color. A custom material's uniform, which takes any
+// numbers, draws beside them. The scene has no lights, so a color at half its value under an
+// exposure of 1 gives the same light as the whole color under an exposure of one half. The two
+// frames of one run must match, which needs no reference image, and the bright one throws E1204
+// where a call still stops at 1. Each GPU path takes a turn, and WebGPU and WebGL2 take another on
+// the 8-bit path, whose scene shaders tone map each color. The brightest background that the call
+// takes, past the largest 16-bit float after the exposure, must draw white. The final pass limits
+// each texel that it reads, so this test passes with or without the core's limit of that clear,
+// which a unit test in output.rs checks.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -69,6 +70,7 @@ for (const path of PATHS) {
 		let most = 0;
 		for (let i = 0; i < bright.length; i++)
 			most = Math.max(most, Math.abs((bright[i] ?? 0) - (dim[i] ?? 0)));
+		console.log(`BRIGHT ${path.name}: the two frames differ by at most ${most} of 255`);
 		expect(most).toBeLessThanOrEqual(ROUNDING);
 		// Every surface drew, each in a color of its own.
 		expect(flatColors(bright)).toBeGreaterThanOrEqual(COLORS);

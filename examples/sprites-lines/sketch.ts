@@ -1,11 +1,11 @@
 // Sprites and lines: a fountain of 2,000 sparks at night, each a sprite that faces the camera, in
 // one batch that blends by adding light. Each spark rises, falls and fades from yellow to red, from
-// a formula of the time, so the sketch writes the batch's arrays with no call per spark. The sparks'
-// colors run above white, so bloom spreads them. A neon helix of wide lines in world units winds
-// around the fountain, and dashes in screen pixels run around the pool's rim. The dark pool below
-// reflects it all through a reflection pass, and its ripples bend the reflection. The sprites' soft
-// dot is a texture made from data. The pointer moves the fountain, and each spark keeps the place
-// it was born at.
+// a formula of the time, so the sketch writes the batch's arrays with no call per spark. A neon
+// helix of wide lines in world units winds around the fountain, and gold dashes in screen pixels
+// run around the pool's rim. The sparks' and the lines' colors run above white, so bloom spreads
+// them. The dark pool below reflects it all through a reflection pass, and its ripples bend the
+// reflection. The sprites' soft dot is a texture made from data. The pointer moves the fountain,
+// and each spark keeps the place it was born at.
 import { color, defineSketch, math, timeOfDay, vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
 
@@ -94,7 +94,8 @@ export default defineSketch(async (ctx) => {
 	}
 
 	// Neon: a helix of wide lines in world units, from teal at the bottom to violet at the top, and a
-	// dashed loop on the rim, 3 CSS pixels wide. Colors above 1 glow through bloom.
+	// dashed loop on the rim, 3 CSS pixels wide. Each point's color stops at 1, so the lines'
+	// material color, which multiplies it, goes above 1 for bloom to spread.
 	const helix = new Float32Array(HELIX * 3);
 	const shades = new Float32Array(HELIX * 3);
 	const [low, high] = [color.fromHex([0, 0, 0], '#2ec4b6'), color.fromHex([0, 0, 0], '#9b5de5')];
@@ -102,17 +103,17 @@ export default defineSketch(async (ctx) => {
 		const t = i / (HELIX - 1);
 		const angle = t * TURNS * Math.PI * 2;
 		helix.set([Math.cos(angle) * 1.9, 0.3 + t * 3.2, Math.sin(angle) * 1.9], i * 3);
-		for (let c = 0; c < 3; c++) shades[i * 3 + c] = 2 * math.lerp(low[c], high[c], t);
+		for (let c = 0; c < 3; c++) shades[i * 3 + c] = math.lerp(low[c], high[c], t);
 	}
-	await scene.createLines({ positions: helix, colors: shades, width: 0.05, worldUnits: true });
+	const neon = { color: [2, 2, 2], width: 0.05, worldUnits: true } as const;
+	await scene.createLines({ positions: helix, colors: shades, ...neon });
 	const ring = new Float32Array(RING * 3);
 	for (let i = 0; i < RING; i++) {
 		const angle = (i / RING) * Math.PI * 2;
 		ring.set([Math.cos(angle) * POOL, 0.22, Math.sin(angle) * POOL], i * 3);
 	}
-	const gold = new Float32Array(RING * 3).map((_, i) => [2.4, 1.3, 0.3][i % 3]);
 	const dash = { mode: 'loop', width: 3, dashed: true, dashSize: 0.3, gapSize: 0.2 } as const;
-	const dashes = await scene.createLines({ positions: ring, colors: gold, ...dash });
+	const dashes = await scene.createLines({ positions: ring, color: [2.4, 1.3, 0.3], ...dash });
 	const dashValues = { dashOffset: 0 };
 
 	const heat = [0, 0, 0];

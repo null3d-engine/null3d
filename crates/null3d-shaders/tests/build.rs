@@ -2081,3 +2081,29 @@ fn hdr_color_stops_one_step_below_the_largest_16_bit_float() {
     let finish = function_text(&tonemap, "finish");
     assert!(finish.contains("limit_hdr(c)"), "{finish}");
 }
+
+#[test]
+fn the_temporal_resolve_limits_each_scene_color_that_it_reads() {
+    // A sum in the scene color can pass the largest 16-bit float, which some GPUs store as
+    // infinity. The neighborhood's spread turns infinity into NaN, which the history then keeps.
+    let path = format!("{}/wgsl/taa.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let taa = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let read = function_text(&taa, "color_at");
+    assert!(
+        read.contains("return vec4f(limit_hdr(color.rgb), color.a);"),
+        "{read}"
+    );
+    let reads = |texture: &str| -> Vec<&str> {
+        taa.lines()
+            .filter(|line| line.contains(&format!("textureLoad({texture},")))
+            .map(str::trim)
+            .collect()
+    };
+    let scene = reads("scene_color");
+    assert!(scene.len() == 1 && read.contains(scene[0]), "{scene:?}");
+    let opaque = reads("opaque_color");
+    assert!(
+        opaque.len() == 1 && opaque[0].contains("limit_hdr(textureLoad(opaque_color"),
+        "{opaque:?}"
+    );
+}

@@ -208,6 +208,8 @@ describe('post.set', () => {
 		expect(bad({ outline: { width: Number.NaN } })).toThrow('E1203');
 		expect(bad({ outline: { color: 'red' } })).toThrow('E1204');
 		expect(bad({ outline: { hiddenColor: [2, 0, 0] } })).toThrow('E1204');
+		expect(bad({ outline: { color: [null, 0, 0] } })).toThrow('E1204');
+		expect(bad({ outline: { color: ['0.5', 0, 0] } })).toThrow('E1204');
 		expect(bad({ outline: 3 })).toThrow('E1213');
 	});
 

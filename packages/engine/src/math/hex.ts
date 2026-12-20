@@ -6,10 +6,15 @@ import { EngineError } from '../errors/engine-error';
 
 /**
  * The error E1204 for a color that `call` cannot read. `most` is the most that each linear component
- * may be, where the call takes components.
+ * may be, where the call holds components to a range. The largest finite number sets no upper limit.
  */
 export function invalidColor(color: unknown, call: string, most?: number): EngineError {
-	const range = most === undefined ? '' : ` Its linear components run from 0 to ${most}.`;
+	const range =
+		most === undefined
+			? ''
+			: most === Number.MAX_VALUE
+				? ' Its linear components are finite numbers of 0 or more.'
+				: ` Its linear components run from 0 to ${most}.`;
 	return new EngineError('E1204', `${call}() got the color ${JSON.stringify(color)}.${range}`);
 }
 

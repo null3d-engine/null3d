@@ -21,7 +21,7 @@ flowchart LR
 
 </details>
 
-Each point is a row in the batch's typed arrays, with its own position and color. Sketch code writes the points straight into engine memory, with no call per point, as it does for [instance batches](../concepts/instances.md). A batch is one draw for the GPU, whatever its size. The engine culls each segment and sorts blended segments back to front, as it does for instance rows. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) draws a lit helix in world units and a ring of moving dashes.
+Each point is a row in the batch's typed arrays, with its own position and color. Sketch code writes the points straight into engine memory, with no call per point, as it does for [instance batches](../concepts/instances.md). A batch is one draw for the GPU, whatever its size. The engine culls each segment and sorts blended segments back to front, as it does for instance rows. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) draws a helix in world units and a ring of moving dashes. Their material colors above 1 glow through bloom.
 
 The line calls are in [lines.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lines.ts).
 

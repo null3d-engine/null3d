@@ -4800,6 +4800,38 @@ mod tests {
     use crate::sky_maps::LIGHT_RING;
     use crate::view::{MAX_VIEW_IDS, ViewId};
 
+    /// On the 8-bit path with the vignette on, the scene shaders shade the background color, so
+    /// that color takes the exposure and the scene color's limit, as the clear does.
+    #[test]
+    fn the_shaded_background_color_takes_the_scene_colors_limit() {
+        use crate::frame::CanvasOutput;
+        use crate::grading::Vignette;
+        use crate::output::{Output, SceneColor, ToneMapping};
+        let mut settings = super::scene_settings(&super::RendererConfig {
+            max_materials: 4,
+            canvas: CanvasOutput {
+                scene_color: SceneColor::EIGHT_BIT,
+                ..CanvasOutput::default()
+            },
+            ..super::RendererConfig::default()
+        });
+        settings.set_vignette(Some(Vignette {
+            intensity: 0.5,
+            size: 1.0,
+            falloff: 2.0,
+            roundness: 0.0,
+        }));
+        settings.set_output(Output {
+            tone_mapping: ToneMapping::Aces,
+            exposure: 4.0,
+        });
+        settings.set_background([1.6, 65_504.0, 0.25]);
+        assert_eq!(
+            settings.shaded_background_color(),
+            Some([6.4, 65_472.0, 1.0])
+        );
+    }
+
     #[test]
     fn the_material_table_holds_as_many_materials_on_every_webgpu_device() {
         // The rows sit in a storage buffer and the custom values in a texture, and both fit

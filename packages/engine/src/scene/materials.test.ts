@@ -452,11 +452,11 @@ describe('colors of light', () => {
 		}
 	});
 
-	test("a custom material's vec3f uniform takes a color of light through every call", () => {
+	test("a custom material's vec3f uniform takes any three finite numbers through every call", () => {
 		const { custom, materials } = fakeCore();
 		const wgsl = compiledMaterial(UNIFORMS);
 		const tint = () => last(custom, 4);
-		for (const color of [BRIGHT, [0, 0, BRIGHTEST]] as const) {
+		for (const color of [BRIGHT, [0, 0, BRIGHTEST], [70_000, -1, 0.5]] as const) {
 			materials.shader({ wgsl, uniforms: { tint: color } });
 			expect(tint()).toEqual([...color]);
 			materials.shader({ wgsl }).set({ tint: color });
@@ -464,9 +464,43 @@ describe('colors of light', () => {
 			materials.shader({ wgsl }).setUniform('tint', color);
 			expect(tint()).toEqual([...color]);
 		}
-		expect(thrown(() => materials.shader({ wgsl, uniforms: { tint: 'glow' } })).message).toContain(
-			`Its linear components run from 0 to ${BRIGHTEST}.`,
-		);
+		// Three numbers take no range, so the error for a color that is no hex color names none.
+		const kept = materials.shader({ wgsl });
+		for (const call of [
+			() => materials.shader({ wgsl, uniforms: { tint: 'glow' } }),
+			() => kept.set({ tint: 'glow' }),
+			() => kept.setUniform('tint', 'glow'),
+		]) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1204');
+			expect(error.message).toContain('got the color "glow".');
+			expect(error.message).not.toContain('Its linear components');
+		}
+	});
+
+	test('a specular color takes any finite number of 0 or more, through every call', () => {
+		const { table, materials } = fakeCore();
+		const at = MATERIAL_PARAM_SPECULAR_COLOR;
+		const strong = [0.5, 1, 30] as const;
+		materials.standard({ specularColor: strong });
+		expect(last(table, at)).toEqual([...strong]);
+		const plain = materials.standard();
+		plain.set({ specularColor: strong });
+		expect(last(table, at)).toEqual([...strong]);
+		const one = materials.standard();
+		one.setUniform('specularColor', strong);
+		expect(last(table, at)).toEqual([...strong]);
+		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY])
+			for (const call of [
+				() => materials.standard({ specularColor: [0, bad, 0] }),
+				() => plain.set({ specularColor: [0, bad, 0] }),
+				() => one.setUniform('specularColor', [0, bad, 0]),
+			]) {
+				const error = thrown(call);
+				expect(error.code).toBe('E1204');
+				expect(error.message).toContain('Its linear components are finite numbers of 0 or more.');
+			}
+		expect(last(table, at)).toEqual([...strong]);
 	});
 });
 

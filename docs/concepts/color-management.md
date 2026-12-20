@@ -52,8 +52,16 @@ Each of the three numbers has a range, which depends on what the color is for:
 | The color | Range | To make it brighter |
 | --- | --- | --- |
 | What a surface reflects, such as a lit material's `color` or `sheenColor` | 0 to 1 | Light the surface more |
+| A material's `specularColor` | 0 or more | Give numbers above 1, as glTF allows |
 | A light's color | 0 to 1 | Raise the light's `intensity` |
-| Light itself: the fog, the background, the `color` of an unlit material, of sprites, of points and of lines that are not `lit`, a material's `emissive`, a pass's `clearColor`, and a `vec3f` uniform | 0 to 65504 | Give numbers above 1 |
+| Light itself, as the next list names | 0 to 65504 | Give numbers above 1 |
+
+These colors are light itself:
+
+- The fog's color and the background color.
+- The `color` of an unlit material, of sprites, of points and of lines that are not `lit`.
+- A material's `emissive` color.
+- The `clearColor` of a pass.
 
 ```ts
 scene.setFog({ color: [0.5, 1, 1.6], density: 0.02 }); // blue light, brighter than white has in blue
@@ -62,7 +70,11 @@ const sign = materials.unlit({ color: [4, 0.6, 0.2] });
 
 A hex color reaches 1 at most, so a brighter color takes three numbers. The exposure scales these colors and the tone curve maps them, as with every light in the scene. [Bloom](../api/post.md) glows around what is bright enough.
 
-A color outside its range, or in any other form, throws [E1204](../errors/E1204.md), whose message gives the range. The `specularColor` of a material may also go past 1, as [Materials](../api/materials.md#color) explains.
+A material that glows has two ways to be bright: an `emissive` color above 1, or an `emissiveIntensity` above 1. Both draw the same. Give the hue in `emissive`, from 0 to 1, and the strength in `emissiveIntensity`, as glTF files and three.js do. A color above 1 suits light that code works out as one value, such as a color that an unlit material or the fog shares.
+
+A color outside its range, or in any other form, throws [E1204](../errors/E1204.md), whose message gives the range.
+
+A `vec3f` [uniform](../shaders/surface-functions.md#uniforms) of a custom material or [effect](../guides/custom-passes.md) is not a color input. It takes a hex color, which converts to linear, or three numbers of any finite value. Its shader decides what they mean, so the exposure does not scale them.
 
 ## Texture color spaces
 

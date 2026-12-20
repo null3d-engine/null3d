@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { fromHex, fromHsl } from '../math/color';
 import { create } from '../math/vec3';
-import { BRIGHTEST, linearColor, writeLinearColor } from './color';
+import {
+	BRIGHTEST,
+	isComponent,
+	linearColor,
+	UNBOUNDED,
+	writeHexColor,
+	writeLinearColor,
+} from './color';
 
 describe('linearColor', () => {
 	it('reads hex strings, short hex strings and numbers alike, as sRGB', () => {
@@ -61,5 +68,46 @@ describe('linearColor', () => {
 		expect(() => linearColor([0, 1.6, 0], 'setColor')).toThrow(
 			'E1204: setColor() got the color [0,1.6,0]. Its linear components run from 0 to 1.',
 		);
+	});
+
+	it('takes any finite component of 0 or more with no upper limit, and says so', () => {
+		expect(linearColor([0.5, 1, 1e30], 'set', UNBOUNDED)).toEqual([0.5, 1, 1e30]);
+		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY])
+			expect(() => linearColor([0, bad, 0], 'set', UNBOUNDED)).toThrow(
+				'Its linear components are finite numbers of 0 or more.',
+			);
+	});
+
+	it('refuses a component that is not a number, which a comparison would convert', () => {
+		for (const most of [1, BRIGHTEST, UNBOUNDED])
+			for (const bad of [null, '0.5', true, [0.5]])
+				expect(() => linearColor([0, bad, 0] as never, 'setFog', most)).toThrow('E1204');
+	});
+});
+
+describe('isComponent', () => {
+	it('is true for a number from 0 to 1 alone', () => {
+		for (const c of [0, 0.5, 1]) expect(isComponent(c)).toBe(true);
+		for (const c of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY, null, '0.5', true, [0.5]])
+			expect(isComponent(c)).toBe(false);
+	});
+});
+
+describe('writeHexColor', () => {
+	it('reads a hex color as writeLinearColor does, and names no range for anything else', () => {
+		const out = new Float64Array(4);
+		expect([...writeHexColor(out, '#4a8cff', 'test', 1).subarray(1)]).toEqual([
+			...fromHex(create(), 0x4a8cff),
+		]);
+		for (const bad of ['glow', -1, [0.5, 1, 2], null] as const) {
+			let message = '';
+			try {
+				writeHexColor(out, bad as never, 'setUniform');
+			} catch (error) {
+				message = (error as Error).message;
+			}
+			expect(message).toStartWith(`E1204: setUniform() got the color ${JSON.stringify(bad)}.`);
+			expect(message).not.toContain('Its linear components');
+		}
 	});
 });
