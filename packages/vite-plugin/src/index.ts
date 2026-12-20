@@ -464,21 +464,29 @@ function isImportedModule(path: string): boolean {
  * so their lists go: an import still fetches its own file, as any worker's import does.
  */
 export function emptyWorkerPreloads(bundle: Rollup.OutputBundle, seeds: readonly string[]): void {
-	const seen = new Set<string>();
-	const stack = [...seeds];
-	while (stack.length > 0) {
-		const file = stack.pop() as string;
-		if (seen.has(file)) continue;
-		seen.add(file);
-		const chunk = bundle[file];
-		if (chunk?.type !== 'chunk') continue;
-		stack.push(...chunk.imports, ...chunk.dynamicImports);
-	}
-	for (const file of seen) {
+	for (const file of workerReach(seeds, bundle)) {
 		const chunk = bundle[file];
 		if (chunk?.type !== 'chunk' || !chunk.code.includes('__vite__mapDeps(')) continue;
 		chunk.code = chunk.code.replace(/__vite__mapDeps\(\s*\[[^\]]*\]\s*\)/g, '[]');
 	}
+}
+
+/**
+ * The chunks that a worker runs from the chunks that it imports by address: those chunks and every
+ * chunk that they import, at once or on demand. The names are the bundle's, or the ones that the
+ * bundler gives the chunks before it hashes them.
+ */
+function workerReach(
+	seeds: Iterable<string>,
+	chunks: Readonly<Record<string, Rollup.RenderedChunk | Rollup.OutputChunk | Rollup.OutputAsset>>,
+): Set<string> {
+	const seen = new Set(seeds);
+	for (const file of seen) {
+		const chunk = chunks[file];
+		if (chunk === undefined || !('imports' in chunk)) continue;
+		for (const next of [...chunk.imports, ...chunk.dynamicImports]) seen.add(next);
+	}
+	return seen;
 }
 
 /**
@@ -688,6 +696,10 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const workerChunks = new Set<string>();
 	/** The modules of the scripts that a worker imports, which those chunks are built from. */
 	const workerModules = new Set<string>();
+	/** The chunks as the bundler renders them, by the names that it gives them before it hashes them. */
+	let renderedChunks: Readonly<Record<string, Rollup.RenderedChunk>> | undefined;
+	/** The chunks that a worker runs, by those names, once a build has rendered its chunks. */
+	let workerRun: ReadonlySet<string> | undefined;
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
 	/**
@@ -1309,14 +1321,33 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// A worker that imports a script by its address asks for the script's imports only once the
 		// script has arrived, so the script names them all. This runs before the build names the
 		// files, so each file's name follows its code.
+		renderStart() {
+			renderedChunks = undefined;
+			workerRun = undefined;
+		},
 		renderChunk(code, chunk, _options, meta) {
+			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
+			renderedChunks = chunks;
 			const module = chunk.facadeModuleId;
 			if (!chunk.isEntry || module === null || !workerModules.has(module)) return null;
-			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
 			if (!chunks) return null;
 			const edited = new MagicString(code);
 			if (!directImports(edited, chunk.fileName, chunks)) return null;
 			return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
+		},
+		// The preload lists of the chunks that a worker runs go once the bundler has named the
+		// chunks, so a chunk's name follows whether a worker runs it.
+		augmentChunkHash(chunk) {
+			const chunks = renderedChunks;
+			if (workerModules.size === 0 || chunks === undefined) return;
+			workerRun ??= workerReach(
+				Object.keys(chunks).filter((name) => {
+					const module = chunks[name]?.facadeModuleId;
+					return chunks[name]?.isEntry === true && module != null && workerModules.has(module);
+				}),
+				chunks,
+			);
+			return workerRun.has(chunk.fileName) ? 'worker' : undefined;
 		},
 		// After Vite's own plugins, which add the worker builds' files and the pages to the bundle.
 		generateBundle: {

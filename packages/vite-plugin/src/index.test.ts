@@ -1610,6 +1610,63 @@ module.exports = { state, owner: () => state.owner };`;
 		};
 		expect(await run(files)).toEqual(whole);
 	});
+
+	it('gives a script a new name when a sketch starts to import it, which empties its preload lists', async () => {
+		/** The scripts of a build of two pages that share a script, which the sketch imports or not. */
+		const built = async (sketch: string) => {
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'other.html': '<script type="module" src="/other.js"></script>',
+				'main.js': `import { load } from './shared.js';
+console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.js'));`,
+				'other.js': "import { load } from './shared.js';\nconsole.log(load);",
+				'shared.js': "export const load = () => import('./lazy.js');",
+				'lazy.js': "import { dep } from './dep.js';\nexport const lazy = dep + 1;",
+				'more.js': "import { dep } from './dep.js';\nexport const more = dep;",
+				'dep.js': 'export const dep = globalThis.depth;',
+				'sketch.js': sketch,
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				plugins: [null3d()],
+				build: {
+					rolldownOptions: {
+						input: { main: join(root, 'index.html'), other: join(root, 'other.html') },
+						// Fixed groups put each module in the same script in both builds.
+						output: {
+							codeSplitting: {
+								groups: [
+									{ name: 'helper', test: /preload-helper/ },
+									{ name: 'shared', test: /shared\.js/ },
+									{ name: 'dep', test: /dep\.js/ },
+								],
+							},
+						},
+					},
+				},
+			});
+			const folder = join(root, 'dist/assets');
+			return new Map(
+				readdirSync(folder).map((name) => [name, readFileSync(join(folder, name), 'utf8')]),
+			);
+		};
+		const imported = await built(
+			"import { load } from './shared.js';\nexport default () => [load(), import('./more.js')];",
+		);
+		const alone = await built("export default () => [import('./more.js')];");
+		const shared = (files: Map<string, string>) =>
+			[...files].find(([name]) => name.startsWith('shared-'))?.[1];
+		// A worker runs the shared script in the first build only, which empties its lists there.
+		expect(shared(imported)).not.toContain('__vite__mapDeps(');
+		expect(shared(alone)).toContain('__vite__mapDeps(');
+		// A name that both builds write holds the same bytes in both.
+		const differ = [...imported]
+			.filter(([name, text]) => alone.has(name) && alone.get(name) !== text)
+			.map(([name]) => name);
+		expect(differ).toEqual([]);
+	});
 });
 
 describe('the query-extension middleware', () => {
