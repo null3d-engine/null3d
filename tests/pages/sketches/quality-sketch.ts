@@ -1,11 +1,12 @@
 // A sketch that reports its quality preset and settings during setup, with the texture settings
 // that the core holds. When the page sends 'budget', it sets its own upload budget. When the page
-// sends 'set', it changes its settings, and it reports each change it hears of, with the core's
-// texture settings, or the error that refused one. It answers 'now' with the preset and the settings
-// of that moment. With ?calibrate=call in its own address, it
-// leaves the calibration of a first run to the page's 'calibrate' message, and reports its end. With
-// ?calibrate=grown, the setup names work that loads large textured boxes after the first frame, and
-// with ?calibrate=never, work that never ends.
+// sends 'pick', it changes the preset and reports the one that then runs. When the page sends
+// 'set', it changes its settings, and it reports each change it hears of, with the core's texture
+// settings, or the error that refused one. It answers 'now' with the preset and the settings of
+// that moment. With ?calibrate=call in its own address, it leaves the calibration of a first run to
+// the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
+// that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
+// ends.
 import { defineSketch } from '@null3d/engine';
 
 const calibrate = new URL(import.meta.url).searchParams.get('calibrate');
@@ -56,6 +57,10 @@ export default defineSketch(
 			if (name === 'budget') textures.setUploadBudget(data as number);
 			if (name === 'calibrate') void measure();
 			if (name === 'now') page.post('now', state());
+			if (name === 'pick')
+				void quality
+					.setPreset(data as Parameters<typeof quality.setPreset>[0])
+					.then(() => page.post('picked', state()));
 			if (name !== 'set') return;
 			try {
 				quality.set(data as Parameters<typeof quality.set>[0]);

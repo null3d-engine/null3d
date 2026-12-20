@@ -69,6 +69,8 @@ interface QualityResult {
 	played: SketchReport & { preset: string };
 	changed?: SketchReport;
 	refused?: string;
+	/** What the sketch reported after it changed the preset. */
+	picked?: SketchReport & { preset: QualityPreset; choice: string };
 	/** The reports of a first run's calibration. */
 	calibration: { done: number; total: number; preset?: QualityPreset }[];
 	/** How many of them came before the sketch asked for the calibration. */
@@ -325,6 +327,41 @@ test.describe('on a phone', () => {
 			const later = await openQuality(page, query);
 			expect([later.sketch.preset, later.calibration]).toEqual([preset, []]);
 		});
+
+	test("a start at the player's pick measures nothing, and 'auto' runs an unfinished calibration's preset", async ({
+		page,
+	}) => {
+		// A first run whose time ended before it had measured High, and a pick that came after it.
+		await page.addInitScript(() => {
+			if (localStorage.length > 0) return;
+			const round = (preset: string) => ({ preset, presentedFps: 60, completedFps: 60 });
+			const unfinished = {
+				from: 'low',
+				targetFps: 60,
+				rounds: [round('low'), round('medium')],
+				reused: false,
+				endedAt: 'medium',
+				unfinished: true,
+			};
+			localStorage.setItem(
+				'null3d.calibration:unfinished',
+				JSON.stringify({ ended: false, attempts: 0, loads: 0, crashes: 0, unfinished }),
+			);
+			localStorage.setItem('null3d.preset:unfinished', 'high');
+		});
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=unfinished';
+		const first = await openQuality(page, `${query}&pick=auto`);
+		expect([first.sketch.preset, first.mode.presetCheck, first.calibration]).toEqual([
+			'high',
+			null,
+			[],
+		]);
+		expect(first.picked).toMatchObject({ preset: 'medium', choice: 'auto' });
+		// Without a pick the game calibrates once more, from the device's own preset.
+		const second = await openQuality(page, query);
+		expect(second.mode.presetCheck).toMatchObject({ from: 'low', reused: false });
+		expect(second.calibration.length).toBeGreaterThan(1);
+	});
 
 	test('a first run whose scene never settles keeps no crash note during play', async ({
 		page,

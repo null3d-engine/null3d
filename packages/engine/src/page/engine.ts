@@ -3754,7 +3754,11 @@ async function startEngine(
 			!calibrationStore?.gaveUp &&
 			!calibrated &&
 			history.crashed === 0;
-		const kept = calibrated?.check ?? (switches.freshCheck ? undefined : calibrationStore?.result);
+		const kept = choosesItself
+			? calibrated?.check
+			: switches.freshCheck
+				? undefined
+				: calibrationStore?.result;
 		const automatic = kept
 			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
 			: earlier

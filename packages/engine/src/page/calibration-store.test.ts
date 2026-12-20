@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { PresetCheck } from '../quality/check';
 import { afterCrashes } from '../quality/chooser';
+import type { QualityPreset } from '../quality/presets';
 import { CalibrationStore } from './calibration-store';
 
 const GAME = 'my-game';
@@ -20,8 +21,14 @@ const CHECK: PresetCheck = {
 	endedAt: 'medium',
 };
 
+/** A calibration of the same phone whose time ended before High got its measurement. */
+const UNFINISHED: PresetCheck = { ...CHECK, unfinished: true };
+
 /** A calibration whose scene loaded for the whole time. */
 const LOADED: PresetCheck = { ...CHECK, rounds: [], endedAt: 'low' };
+
+/** A calibration that held Low and is about to try Medium, or that ended there. */
+const LOW: PresetCheck = { ...CHECK, rounds: [round('low')], endedAt: 'low' };
 
 /** A localStorage stand-in that keeps its items in a map, or refuses every call when `blocked`. */
 function memoryStorage(blocked = false) {
@@ -41,6 +48,14 @@ function memoryStorage(blocked = false) {
 function runs(storage: Storage, crashed = 0) {
 	const result = new CalibrationStore(GAME, storage).read(crashed);
 	return result && afterCrashes(result.check.endedAt as 'high', result.crashes);
+}
+
+/** A calibration that ends with `check`, and the preset that the next start runs, if any. */
+function calibrate(store: CalibrationStore, check: PresetCheck) {
+	store.begin();
+	store.save(LOW, false, 60);
+	store.save(check, true, 60);
+	return store.read(0)?.check.endedAt;
 }
 
 describe('CalibrationStore', () => {
@@ -195,6 +210,102 @@ describe('CalibrationStore', () => {
 		}
 	});
 
+	it('calibrates once more after one that ran out of time, and keeps the second one', () => {
+		const { storage } = memoryStorage();
+		const store = new CalibrationStore(GAME, storage);
+		expect(calibrate(store, UNFINISHED)).toBeUndefined();
+		expect(calibrate(store, UNFINISHED)).toBe('medium');
+		// The result no longer says that it is none.
+		expect([store.read(0)?.check.unfinished, store.result?.unfinished]).toEqual([
+			undefined,
+			undefined,
+		]);
+	});
+
+	it('runs the preset of the one that ran out of time once the game gave up calibrating', () => {
+		const { storage } = memoryStorage();
+		const store = new CalibrationStore(GAME, storage);
+		calibrate(store, UNFINISHED);
+		for (let k = 0; k < 3; k++) store.begin();
+		// The start after a crash runs the device's preset. Each later one, with a pick or without
+		// one, gets the same preset, and it counts as any other result.
+		expect([runs(storage, 1), store.gaveUp, store.result?.endedAt]).toEqual([
+			undefined,
+			true,
+			'medium',
+		]);
+		expect([runs(storage), store.result?.endedAt]).toEqual(['medium', 'medium']);
+		expect([runs(storage, 1), runs(storage, 1), runs(storage)]).toEqual(['low', 'low', 'low']);
+	});
+
+	it('takes the result of a calibration that ended after one that ran out of time', () => {
+		for (const endedAt of ['low', 'high'] as const) {
+			const store = new CalibrationStore(GAME, memoryStorage().storage);
+			calibrate(store, UNFINISHED);
+			expect(calibrate(store, { ...CHECK, endedAt })).toBe(endedAt);
+		}
+	});
+
+	it('keeps the heavier preset of two that ran out of time, unless the second one measured it', () => {
+		const light: PresetCheck = { ...LOW, unfinished: true };
+		const cases: [first: PresetCheck, second: PresetCheck, kept: QualityPreset][] = [
+			[UNFINISHED, light, 'medium'],
+			[light, UNFINISHED, 'medium'],
+			[UNFINISHED, { ...light, rounds: [round('medium', 30)] }, 'low'],
+		];
+		for (const [first, second, kept] of cases) {
+			const store = new CalibrationStore(GAME, memoryStorage().storage);
+			calibrate(store, first);
+			expect(calibrate(store, second)).toBe(kept);
+		}
+	});
+
+	it('keeps the one that ran out of time while the next ones vanish or the player leaves', () => {
+		const { storage } = memoryStorage();
+		const store = new CalibrationStore(GAME, storage);
+		for (let k = 0; k < 2; k++) {
+			store.begin();
+			store.forgetLeft();
+		}
+		// One that ran out of time did end, so the two that vanished before it count no more.
+		calibrate(store, UNFINISHED);
+		for (const leaves of [
+			() => store.forgetLeft(),
+			() => store.drop(),
+			() => store.save(LOADED, true, 60),
+			() => store.save({ ...LOADED, targetFps: 30 }, true, 60),
+		]) {
+			store.begin();
+			store.save(LOW, false, 60);
+			store.shows(false);
+			leaves();
+			expect([store.gaveUp, store.read(0), store.result?.endedAt]).toEqual([
+				false,
+				undefined,
+				'medium',
+			]);
+		}
+		expect(calibrate(store, { ...LOW, unfinished: true })).toBe('medium');
+	});
+
+	it('lowers the preset that two runs out of time left after two crashes, as any result', () => {
+		const { storage } = memoryStorage();
+		const store = new CalibrationStore(GAME, storage);
+		calibrate(store, UNFINISHED);
+		calibrate(store, UNFINISHED);
+		expect([runs(storage, 1), runs(storage, 1), runs(storage)]).toEqual(['low', 'low', 'low']);
+	});
+
+	it("takes the preset below a trial that died in the second run, and gives a start at the player's pick the first run's", () => {
+		const { storage } = memoryStorage();
+		const store = new CalibrationStore(GAME, storage);
+		calibrate(store, UNFINISHED);
+		expect(store.result?.endedAt).toBe('medium');
+		store.begin();
+		store.save(LOW, false, 60);
+		expect([runs(storage, 1), store.result?.endedAt]).toEqual(['low', 'low']);
+	});
+
 	it('counts text that is no calibration, and storage that refuses, as none', () => {
 		const { items, storage } = memoryStorage();
 		const store = new CalibrationStore(GAME, storage);
@@ -210,6 +321,7 @@ describe('CalibrationStore', () => {
 			JSON.stringify({ ...counts, check: LOADED, ended: true }),
 			JSON.stringify({ ...counts, check: CHECK }),
 			JSON.stringify({ ...counts, attempts: -1, check: CHECK, ended: true }),
+			JSON.stringify({ ...counts, unfinished: LOADED, check: CHECK, ended: true }),
 		]) {
 			items.set('null3d.calibration:my-game', text);
 			expect([text, store.read(1)]).toEqual([text, undefined]);

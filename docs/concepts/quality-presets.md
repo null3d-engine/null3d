@@ -227,7 +227,7 @@ The card of the calibration shows only while it measures. Before that, the game'
 4. A preset that misses is measured once more while time is left, so one hitch does not decide. When it misses again, the calibration ends, and the last preset that held comes back. A preset that makes the browser take the GPU away misses at once.
 5. When the device's own preset misses, the calibration goes down one step, under the preset check's rule: a step that gains less than 10% is taken back.
 
-The 10 seconds start when the scene has settled: its downloads, texture uploads and shader builds have ended. So a slow download takes none of them. Your loading screen stays until then, and the calibration's own card and its progress come after it. The shader builds of a heavier preset and the switches count, and time in the background does not. A heavier preset starts only while there is time left for its measurement. When its shaders take longer than that, the calibration stops and keeps the last preset that held.
+The 10 seconds start when the scene has settled: its downloads, texture uploads and shader builds have ended. So a slow download takes none of them. Your loading screen stays until then, and the calibration's own card and its progress come after it. The shader builds of a heavier preset and the switches count, and time in the background does not. A heavier preset starts only while there is time left for its measurement. When its shaders take longer than that, the calibration stops, and the game plays at the last preset that held.
 
 On a screen that caps the frame rate, a preset that reaches the cap holds. The calibration reads no GPU time, because not every device reports it. It also leaves no margin for heat: when a phone or a tablet gets hot during play, the [frame-budget governor](#the-frame-budget-governor) lowers the quality, as it does after any start.
 
@@ -258,9 +258,9 @@ The sketch goes on updating during that call, and `quality.setPreset` ends it. A
 
 ### After the calibration
 
-The engine keeps the result in the page's `localStorage` for good, under the `storageKey` option's name ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). Later starts run that preset from the setup, and never calibrate again. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
+The engine keeps the result in the page's `localStorage` for good, under the `storageKey` option's name ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). Later starts run that preset from the setup, and never calibrate again. Only a run whose 10 seconds ended too soon is repeated once, as the list below says. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
 
-A preset that the player picks in the game's settings, through `quality.setPreset`, wins over the result for good. The engine overrules that pick only after a start that crashed the tab. So give every game that calibrates a quality setting. Put "Automatic" first in it, which `quality.setPreset('auto')` selects: the engine forgets the pick and runs the result. The calibration runs once, so a strong phone that was busy with a download then stays at a lighter preset until its player picks another.
+A preset that the player picks in the game's settings, through `quality.setPreset`, wins over the result for good. The engine overrules that pick only after a start that crashed the tab. So give every game that calibrates a quality setting. Put "Automatic" first in it, which `quality.setPreset('auto')` selects: the engine forgets the pick and runs the result. A preset that missed is not measured again. So a strong phone that was busy at that moment stays at a lighter preset until its player picks another.
 
 The pick and the result hold through every release of the game. Without `storageKey`, the page's address is the name. Give the option when a page runs several games, when a site shows the game at several addresses, or when a host puts each release in its own folder. The game would otherwise calibrate at each address.
 
@@ -268,12 +268,13 @@ A stored preset that crashes the tab twice, with no start at it that lived in be
 
 Some starts give no result. The next start then calibrates again, but for the last two cases:
 
+- The 10 seconds ended before the next preset to try was measured. That happens, for example, after slow shader builds, which count in the 10 seconds. Downloads do not. The game plays at the last preset that held, and the next start calibrates once more. After two such runs the result stays. `engine.mode.presetCheck.unfinished` is true in each of the two runs, and absent once a later start gives the stored result.
 - The player leaves during the calibration. A page that is hidden when it ends, as after a visit to the app switcher, never counts as a crash.
 - The display refreshes at half the target or less, as a phone that saves power at 30 Hz does. Every preset holds that rate, so the engine keeps the device's preset for this start and stores nothing.
 - The scene does not settle within 10 seconds after the setup, as one that loads parts of its world without end. It plays at the device's preset. After two such starts, a start waits 2 seconds and calibrates only when the scene has settled by then. Name loads that take longer with `engine.settleAfter`, and the calibration waits for them.
 - Work that the setup named with `engine.settleAfter` failed, such as the load of a model file. A scene without that part would give a preset that is too heavy for the whole one. So the engine keeps the device's preset for this start. A sketch that catches the error to log it must throw it again, or the engine takes the work as done.
 - The small file with the calibration's code does not arrive. The engine then reads no stored result either, so this start plays at the device's preset, which can be heavier than the calibrated one. No other check measures it. A stored result stays. The next start with the file runs that result, or calibrates when there is none.
-- Three calibrations vanished without an end while the page showed, and left no note of a trial. The game then plays at the device's preset and calibrates no more.
+- Three calibrations vanished without an end while the page showed, and left no note of a trial. The game then plays at the device's preset and calibrates no more. After an earlier run whose time ended too soon, it plays at that run's preset.
 - The start before crashed the tab. When it crashed while a heavier preset was on trial, the last preset that held is the result, and the heavier one is never tried again. A picture that freezes on trial, and a GPU that does not come back, count the same.
 
 A device that reports less than 4 GB of memory never goes above the preset that its hints give. A preset that the page names and the `?preset=` switch skip the calibration. `?check=fresh` runs it again.
