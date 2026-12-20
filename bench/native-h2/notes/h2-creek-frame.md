@@ -1915,7 +1915,9 @@ old shader's is session `3a3e317e4d7f83f5afe034ecda7e588612bdc14c`, and it repea
 `s24-native-creek.png`.
 
 **The web version.** Chrome on the S24 draws with WebGL2, and its `clamp` gives the middle value there
-too. So the web version of Creek had the fault on that phone, and the same line fixes it.
+too. The web version of Creek has the same shader, so it is open to the same fault there, and the same
+line repairs it. That is a conclusion from the small page with the `clamp`: Creek itself was not drawn in
+that browser.
 
 **Other open calls.** The same small WebGL2 page tried the other calls whose results a shader language
 leaves open. `sqrt` of a number just below 0 and `acos` of one just above 1 give no number on all three

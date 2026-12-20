@@ -1,5 +1,6 @@
-// Two calls whose limits come in the wrong order have no one answer. This makes any GPU give another
-// answer than its own for them, so a test on one computer can show that a picture holds under both.
+// Two calls whose limits come in the wrong order have no one answer. This makes any GPU give
+// another answer than its own for them, so a test on one computer can show that a picture holds
+// under both.
 //
 // - A float `clamp` whose low limit passes its high one: WGSL lets a GPU give either the high limit
 //   or the middle one of the three values, and GLSL leaves the case open. Most GPUs give the high
@@ -46,11 +47,15 @@ function giveOtherAnswer(name: Ordered): void {
 		}
 		throw new Error(`a ${name} in a shader has no closing bracket`);
 	};
-	/** The call with the middle value of a clamp, or with 0 for a step whose edges do not rise. */
+	/**
+	 * The call with the middle value of a clamp, or with 0 for a step whose edges do not rise. That
+	 * step first moves its high edge up, since the GPU's own answer at equal edges may not be a
+	 * number, and no factor turns that into 0. Edges that rise keep their values.
+	 */
 	const other = ([first, second, third]: string[]): string =>
 		name === 'clamp'
 			? `clamp(${first}, min(${second}, ${third}), max(${second}, ${third}))`
-			: `(smoothstep(${first}, ${second}, ${third}) * (1.0 - step(${second}, ${first})))`;
+			: `(smoothstep(${first}, (${second}) + step(${second}, ${first}) * ((${first}) - (${second}) + 1.0), ${third}) * (1.0 - step(${second}, ${first})))`;
 	const rewrite = (source: string): string => {
 		const call = new RegExp(`(?<![\\w.])${name}\\s*\\(`, 'g');
 		let text = '';
@@ -102,9 +107,9 @@ async function picture(page: Page, sketch: string, gpu: string, hold: number): P
 }
 
 /**
- * Draws `sketch` twice on a GPU path, held at `hold` seconds: as it is, and with the other answer from every call of `name`
- * whose limits come in the wrong order. The other answer is the middle value of a `clamp`, and 0 for
- * a `smoothstep`.
+ * Draws `sketch` twice on a GPU path, held at `hold` seconds: as it is, and with the other answer
+ * from every call of `name` whose limits come in the wrong order. The other answer is the middle
+ * value of a `clamp`, and 0 for a `smoothstep`.
  */
 export async function drawBothAnswers(
 	page: Page,
