@@ -709,6 +709,7 @@ export async function compileShaders(
 		for (const warning of compiled.warnings) console.warn(warning);
 		const builds = new ModuleBuilds();
 		const pack = new ShaderPack();
+		pack.carry(compiled.warnings);
 		const value = builds.value(pack, compiled.shader);
 		const sets = buildSets(builds.sources);
 		const name = path.slice('src/'.length);

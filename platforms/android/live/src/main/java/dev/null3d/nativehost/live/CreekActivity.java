@@ -139,7 +139,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 }
                             });
         }
-        if (captureMode || (steadyProbe && !engineChoice())) {
+        if (fixedSize()) {
             if (captureMode) clearCaptureFiles();
             setContentView(sceneView, new ViewGroup.LayoutParams(CAPTURE_WIDTH, CAPTURE_HEIGHT));
             Log.i(
@@ -405,7 +405,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             created =
                     new NativeHost(
                             getApplicationContext().getAssets(),
-                            CapturePixelRatio.hostOverride(captureMode || steadyProbe));
+                            CapturePixelRatio.hostOverride(fixedSize()));
             int width;
             int height;
             synchronized (hostLock) {
@@ -427,16 +427,16 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 }
             }
             bindSceneView(created);
-            if ((captureMode || steadyProbe)
+            if (fixedSize()
                     && (width != CAPTURE_WIDTH || height != CAPTURE_HEIGHT)) {
                 throw new IllegalStateException(
                         "the fixed surface is " + width + "x" + height + ", not 960x540");
             }
             String setup =
                     "globalThis.__null3dSurface = { width: "
-                            + (captureMode || steadyProbe ? CAPTURE_WIDTH : width)
+                            + width
                             + ", height: "
-                            + (captureMode || steadyProbe ? CAPTURE_HEIGHT : height)
+                            + height
                             + " };\n"
                             + "globalThis.__null3dCreekInput = "
                             + interactive
@@ -693,6 +693,11 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     /** Whether the measured run draws as a game does: the engine's preset on the whole screen. */
     private boolean engineChoice() {
         return steadyProbe && ENGINE_CHOICE.equals(steadyPreset);
+    }
+
+    /** Whether the scene draws in a surface of the test's own size, and not on the whole screen. */
+    private boolean fixedSize() {
+        return captureMode || (steadyProbe && !engineChoice());
     }
 
     /** Logs the memory of the process and of the phone at a steady pace for a time. */
