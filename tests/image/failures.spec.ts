@@ -339,6 +339,32 @@ for (const mode of ENGINE_MODES) {
 		expect(result.unhandled).toEqual([]);
 	});
 
+	test(`an onSketchError handler that throws fails neither the start nor the other handlers, ${mode.name}`, async ({
+		page,
+	}) => {
+		const thrown = consoleErrors(page, 'the page handler failed on purpose');
+		const pageErrors: string[] = [];
+		page.on('pageerror', (error) => pageErrors.push(error.message));
+		await page.context().route('**/missing.png', (route) => route.fulfill({ status: 404 }));
+		await page.goto(`failures.html?case=named-work&work=setup&${mode.query}`);
+		const result = await pageResult<NamedWorkResult>(page, 45_000);
+		// The setup's failure reached the option's handler, whose throw the start went past.
+		expect(result.error).toBeUndefined();
+		for (const signal of [result.built, result.settled]) {
+			expect(signal.code).toBe('E1448');
+			expect(signal.message).toContain('the setup named work that failed');
+		}
+		// The later failure reached both handlers, past the one that throws, which the console shows.
+		expect(result.option).toEqual([
+			'the setup named work that failed',
+			expect.stringContaining('missing.png'),
+		]);
+		expect(result.handler).toEqual([expect.stringContaining('missing.png')]);
+		expect(thrown).toHaveLength(2);
+		expect(pageErrors).toEqual([]);
+		expect(result.unhandled).toEqual([]);
+	});
+
 	test(`destroy() with named work in flight reports nothing of it, ${mode.name}`, async ({
 		page,
 	}) => {

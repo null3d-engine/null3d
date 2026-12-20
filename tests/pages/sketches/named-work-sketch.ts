@@ -2,11 +2,12 @@
 // page's 'load' message, the named work loads a texture whose file the test refuses. With
 // ?work=stopped in the sketch's address, the sketch names two pieces of work that still run when
 // the page destroys the engine: a load whose answer the test holds until the stop began, and one
-// that the sketch's own onDestroy rejects. The sketch posts each rejection that its thread leaves unhandled as
-// 'unhandled'.
+// that the sketch's own onDestroy rejects. With ?work=setup, the setup also names work that has
+// failed already. The sketch posts each rejection that its thread leaves unhandled as 'unhandled'.
 import { defineSketch } from '@null3d/engine';
 
-const STOPPED = new URL(import.meta.url).searchParams.get('work') === 'stopped';
+const WORK = new URL(import.meta.url).searchParams.get('work');
+const STOPPED = WORK === 'stopped';
 
 export default defineSketch(({ scene, materials, geometry, assets, engine, page }) => {
 	const camera = scene.createPerspectiveCamera({ position: [0, 0, 4], target: [0, 0, 0] });
@@ -21,6 +22,8 @@ export default defineSketch(({ scene, materials, geometry, assets, engine, page 
 		if (name === 'load') asked.resolve();
 	});
 	let endWork: (() => void) | undefined;
+	if (WORK === 'setup')
+		engine.settleAfter(Promise.reject(new Error('the setup named work that failed')));
 	if (STOPPED) {
 		engine.settleAfter(
 			new Promise<void>((_, reject) => {

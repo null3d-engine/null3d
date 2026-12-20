@@ -533,7 +533,8 @@ export interface EngineOptions {
 	 * frame's failure that comes back after 30 frames in a row recorded, such as E1109 after the
 	 * scene freed memory, arrives again. It also receives the failure of work that the sketch named
 	 * with `ctx.engine.settleAfter`. `engine.onSketchError` adds more handlers once the engine
-	 * has started. Without a handler, the error also reaches the console.
+	 * has started. Without a handler, the error also reaches the console. A handler that throws
+	 * reaches the console, and the other handlers, the start and the engine go on.
 	 */
 	onSketchError?: (error: Error) => void;
 	/**
@@ -1021,7 +1022,8 @@ export interface Engine {
 	 * follow. A start with no texture resolves with the first frame. It rejects when the engine
 	 * stops drawing first, with the failure that ended its frames. It also rejects with E1109 when
 	 * a texture waits to upload while every frame fails for engine memory for 10 seconds: the
-	 * engine keeps running, and the uploads finish when memory frees. Await it together with
+	 * engine keeps running, and the uploads finish when memory frees. While the preset check or a
+	 * calibration runs, that rejection waits until it ends. Await it together with
 	 * `firstFrame` before a page reports the scene fully detailed. It covers every texture load
 	 * that the setup calls, in every residency group, whether the setup awaits it or not, so it
 	 * waits for the later groups too. A load that starts after the setup counts if it starts
@@ -1044,7 +1046,8 @@ export interface Engine {
 	 * preset, pipelines or the render scale can change after it resolves, so a page that waits for
 	 * final picture waits for `settled`. It rejects as `settled` does: when the engine stops drawing
 	 * first, with E1448 when work that the sketch named fails, and with E1109 when a texture waits to
-	 * upload while every frame fails for engine memory.
+	 * upload while every frame fails for engine memory. While the preset check or a calibration
+	 * runs, those two failures reject it when that ends.
 	 */
 	readonly sceneBuilt: Promise<void>;
 	/**
@@ -1061,8 +1064,10 @@ export interface Engine {
 	 * scene that `swapScene` brings in, does not reopen it. It rejects as `texturesResident` does:
 	 * when the engine stops drawing first, and with E1109 when a texture waits to upload while
 	 * every frame fails for engine memory. It also rejects with E1448 when work that the sketch
-	 * named with `ctx.engine.settleAfter` fails, such as a file that does not load. The scene then
-	 * misses a part and the engine keeps drawing, so a page that awaits it catches the rejection.
+	 * named with `ctx.engine.settleAfter` before the scene settled fails, such as a file that does
+	 * not load. The scene then misses a part and the engine keeps drawing, so a page that awaits it
+	 * catches the rejection. While the preset check or a calibration runs, those two failures reject
+	 * it when that ends, so a loading screen that leaves then never shows the preset change.
 	 */
 	readonly settled: Promise<void>;
 	/**
@@ -1151,7 +1156,8 @@ export interface Engine {
 	 * `measure().updatedFps`. A frame's failure that comes back after 30 frames in a row recorded
 	 * arrives again. It also receives the failure of work that the sketch named with
 	 * `ctx.engine.settleAfter`. The handler receives the errors reported after it was added. Returns
-	 * a function that removes the handler. Without a handler, the error also reaches the console.
+	 * a function that removes the handler. Without a handler, the error also reaches the console. A
+	 * handler that throws reaches the console, and the other handlers and the engine go on.
 	 */
 	onSketchError(handler: (error: Error) => void): () => void;
 	/**
@@ -2965,10 +2971,13 @@ async function startEngine(
 	let nextSwap = 1;
 	/** The swaps that wait for the one before them, so two calls run in order. */
 	let swapChain: Promise<void> = Promise.resolve();
-	/** Runs a stop handler. One that throws is the page's error, which the console shows. */
-	const runStopHandler = (handler: () => void) => {
+	/**
+	 * Runs a handler of the page with `value`. One that throws is the page's error, which the
+	 * console shows, and the engine, its start and the other handlers go on.
+	 */
+	const runHandler = <T>(handler: (value: T) => void, value: T) => {
 		try {
-			handler();
+			handler(value);
 		} catch (error) {
 			console.error(error);
 		}
@@ -2996,7 +3005,7 @@ async function startEngine(
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
-		for (const handler of handlers) runStopHandler(handler);
+		for (const handler of handlers) runHandler(handler, undefined);
 	};
 	const sketchErrorHandlers = new Set<(error: Error) => void>();
 	/**
@@ -3006,7 +3015,7 @@ async function startEngine(
 	const earlyFailures: EngineError[] = [];
 	const reported = new Set<string>();
 	const onSketchError = (error: Error) => {
-		for (const handler of sketchErrorHandlers) handler(error);
+		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
 	if (options.onSketchError) sketchErrorHandlers.add(options.onSketchError);
 	/** Where a start that checks its preset keeps the check's result for later starts. */
@@ -4740,7 +4749,7 @@ async function startEngine(
 			},
 			onStop(handler) {
 				if (drawingEnded) {
-					runStopHandler(handler);
+					runHandler(handler, undefined);
 					return () => {};
 				}
 				stopHandlers.add(handler);

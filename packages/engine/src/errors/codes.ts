@@ -664,7 +664,7 @@ const DOCS = {
 	E1448: {
 		title: 'Named work failed',
 		cause:
-			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The message holds the work's own message. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset.",
+			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The message holds the work's own message. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. A preset check or a calibration that runs holds the rejection until it ends.",
 		example:
 			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
 		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],

@@ -50,7 +50,9 @@
 // - named-work: the sketch names work with `ctx.engine.settleAfter`, and the test refuses the file
 //   that it loads. `engine.sceneBuilt` and `engine.settled` must reject, `onSketchError` must hear
 //   the failure once, and the engine must draw on. With &work=stopped, the page destroys the engine
-//   while the named work runs, and must hear nothing of that work.
+//   while the named work runs, and must hear nothing of that work. With &work=setup, the setup also
+//   names work that has failed already, and the `onSketchError` option throws at each failure: the
+//   start must end, and the engine's own handler must hear the later failure.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 import { framesDrawn } from './lib/measure';
 import { liveWorkers, progress, progressTrail, run } from './lib/result';
@@ -100,28 +102,37 @@ interface HeldLoad {
 }
 
 /**
- * Runs the sketch whose named work fails, at its file's refusal, or at the engine's stop with
- * `stopped`, and reports what the page heard of it.
+ * Runs the sketch whose named work fails, at its file's refusal, at the engine's stop with
+ * `work` 'stopped', or in the setup too with `work` 'setup', and reports what the page heard of it.
  */
-async function namedWork(stopped: boolean): Promise<Record<string, unknown>> {
+async function namedWork(work: string | null): Promise<Record<string, unknown>> {
 	const unhandled: string[] = [];
 	addEventListener('unhandledrejection', (event) => unhandled.push(String(event.reason)));
 	const url = new URL('./sketches/named-work-sketch.ts', import.meta.url);
-	if (stopped) url.searchParams.set('work', 'stopped');
+	if (work) url.searchParams.set('work', work);
+	const stopped = work === 'stopped';
+	const throws = work === 'setup';
 	/** What the option's handler and the engine's handler heard. */
 	const option: string[] = [];
 	const handler: string[] = [];
 	const loading = Promise.withResolvers<void>();
+	const heard = Promise.withResolvers<void>();
 	const engine = await createEngine({
 		canvas,
 		sketch: url,
-		onSketchError: (error) => option.push(error.message),
+		onSketchError: (error) => {
+			option.push(error.message);
+			if (throws) throw new Error('the page handler failed on purpose');
+		},
 		onSketchMessage: (name, data) => {
 			if (name === 'unhandled') unhandled.push(String(data));
 			else if (name === 'loading') loading.resolve();
 		},
 	});
-	engine.onSketchError((error) => handler.push(error.message));
+	engine.onSketchError((error) => {
+		handler.push(error.message);
+		heard.resolve();
+	});
 	const signals = Promise.all([ending(engine.sceneBuilt), ending(engine.settled)]);
 	await engine.firstFrame;
 	progress('first frame');
@@ -138,6 +149,12 @@ async function namedWork(stopped: boolean): Promise<Record<string, unknown>> {
 	} else engine.postToSketch('load');
 	const [built, settled] = await signals;
 	progress('the signals ended');
+	// The setup's failure ended the signals, so the page waits for the later one.
+	if (throws)
+		await Promise.race([
+			heard.promise,
+			new Promise((resolve) => setTimeout(resolve, HELD_ANSWER_MS)),
+		]);
 	const frames = stopped ? 0 : await framesDrawn(engine);
 	// A second report of the failure, or an unhandled rejection, comes within this time.
 	await new Promise((resolve) => setTimeout(resolve, 500));
@@ -566,6 +583,6 @@ run('failures', async () => {
 		await second.destroy();
 		return { afterDestroy, whileAnotherRuns, destroyed: left.destroyed, frames };
 	}
-	if (which === 'named-work') return namedWork(params.get('work') === 'stopped');
+	if (which === 'named-work') return namedWork(params.get('work'));
 	throw new Error(`unknown case ${which}`);
 });

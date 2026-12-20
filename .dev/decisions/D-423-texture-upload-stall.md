@@ -17,6 +17,7 @@ How does the engine report a stall that no single frame can see?
 - A stall is at least one texture waiting to upload, and every frame failing for engine memory, for 10 seconds of the scene's time.
 - A frame that records, a change in the count of waiting textures, or no waiting texture ends the stall and restarts its clock. The next stall reports again.
 - The engine reports a stall once through the sketch core. The page logs the error and rejects `engine.texturesResident` with it. A later `reached` changes nothing.
+- While a preset check or a calibration runs, the report waits until it ends, as a failure of named work does ([D-494](D-494-named-work-failure-reaches-the-page.md)). A loading screen that leaves at the stall then never shows the preset change. The frames' own failure for memory reaches `onSketchError` at once.
 - The engine keeps running. Uploads resume when memory frees, and the frames draw again.
 - The supported maximum is 1024 MiB. The `memory` option accepts 256 to 4096 MiB, but a value above 1024 is a measurement on one device.
 

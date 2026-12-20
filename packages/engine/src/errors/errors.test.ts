@@ -4,7 +4,7 @@ import { failureError, startError } from '../page/engine';
 import { checkNumber, checkVector, DEV } from './checks';
 import { ERRORS } from './codes';
 import { type CoreErrors, coreFailure } from './core-failure';
-import { EngineError, isErrorCode, quotedError, setErrorFixes } from './engine-error';
+import { EngineError, isErrorCode, setErrorFixes } from './engine-error';
 import { ERROR_FIXES, type ErrorCode, type ErrorFixes } from './fixes';
 import { WARNINGS } from './warnings';
 
@@ -52,14 +52,6 @@ describe('EngineError', () => {
 		expect(error.message).toContain('/docs/errors/E1203.md');
 		expect(error.docs.endsWith('/docs/errors/E1203.md')).toBe(true);
 		expect(error).toBeInstanceOf(Error);
-	});
-
-	it('quotes an engine error by its code and detail, without its fix and link', () => {
-		expect(quotedError(new EngineError('E1108', 'setActiveCount() got 1200.'))).toBe(
-			'E1108: setActiveCount() got 1200',
-		);
-		expect(quotedError(new Error('the garden did not grow.'))).toBe('the garden did not grow');
-		expect(quotedError(404)).toBe('404');
 	});
 
 	it("ends each code's message with the code's fix and docs page, from a worker's copy too", () => {

@@ -15,6 +15,12 @@ export const DOCS_BASE = 'https://github.com/null3d-engine/null3d/blob/generated
 /** The mark that every engine error carries, which every copy of EngineError reads. */
 export const ENGINE_ERROR = Symbol.for('null3d.engineError');
 
+/**
+ * The key of the detail that an engine error was made with, which another error's message quotes
+ * without the fix and the docs link.
+ */
+export const ERROR_DETAIL = Symbol.for('null3d.errorDetail');
+
 /** Texts an error's message: its code and detail, the code's fix once loaded, and its docs page. */
 export function messageFor(code: ErrorCode, detail: string, fix: string | undefined): string {
 	// A message that came from another thread may hold its fix already.
@@ -38,6 +44,7 @@ export class EngineErrorWithFix extends Error {
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
+		Object.defineProperty(this, ERROR_DETAIL, { value: detail });
 	}
 
 	/** Marks the error as an engine error. */

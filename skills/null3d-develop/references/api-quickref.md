@@ -98,7 +98,7 @@ engine.stats(true);                               // the stats overlay on or off
 const frame = await engine.captureFrame();        // the next frame's { width, height, pixels, frame }: RGBA8 rows, top row first; frame is the sketch frame it drew
 engine.onFailure((error) => { /* error.code: E1302 GPU lost for good, E1404 engine thread failed, E1438 two engine builds met; E1304 GPU out of memory, E1305 GPU rejected work; E1307 GPU driver refused a pipeline twice, its objects are missing */ });
 engine.onStop(() => { /* once: destroy() began, or E1302, E1404, E1424 or E1438 ended the frames, after onFailure heard it; end the page's own loop */ });
-engine.onSketchError((error) => { /* the sketch's update threw, or its named work (ctx.engine.settleAfter) failed, which also rejects engine.settled with E1448; the engine keeps drawing, and measure().updateErrors counts the failed updates */ });
+engine.onSketchError((error) => { /* the sketch's update threw, or its named work (ctx.engine.settleAfter) failed, which before the scene settled also rejects engine.settled with E1448; the engine keeps drawing, and measure().updateErrors counts the failed updates; a handler that throws reaches the console */ });
 engine.simulateGpuLoss();                         // acts out a driver reset; the engine recovers
 await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas. Retry a failed start once, after E1404 or E1309 only, on a new canvas element: E1438 and E1424 stay until the caches are purged and the page reloads
 await engine.destroy({ release: true }); // also frees the memory that the page keeps about 30 s for the next engine

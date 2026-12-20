@@ -347,7 +347,7 @@ try {
 }
 ```
 
-Work that rejects makes `engine.settled` and `engine.sceneBuilt` reject with E1448, and `onSketchError` hears the work's own error once. Add `.catch()` in the sketch to work that the scene can do without, and the scene settles without it. Hold mode stops at a failure that no `.catch()` takes.
+Work that rejects before the scene settled makes `engine.settled` and `engine.sceneBuilt` reject with E1448, and `onSketchError` hears the work's own error once, at once. While the preset check or a calibration runs, the rejection waits until it ends, so the presets never change after the loader left. Add `.catch()` in the sketch to work that the scene can do without, and the scene settles without it. Hold mode stops at a failure that no `.catch()` takes.
 
 ### Sketch: name the phases
 

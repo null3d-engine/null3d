@@ -13,9 +13,8 @@
 // The docs address, the message's form and the mark live in engine-error-core.ts, which code that
 // may not load the fixes, such as a simulation's math, throws its errors from.
 
-import { DOCS_BASE, ENGINE_ERROR, messageFor } from './engine-error-core';
+import { DOCS_BASE, ENGINE_ERROR, ERROR_DETAIL, messageFor } from './engine-error-core';
 import type { ErrorCode, ErrorFixes } from './fixes';
-import { reasonOf } from './message';
 
 /** The key of the thread's table of fixes on its global object. */
 const FIXES = Symbol.for('null3d.errorFixes');
@@ -113,6 +112,7 @@ export class EngineError extends Error {
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
+		Object.defineProperty(this, ERROR_DETAIL, { value: detail });
 		// A message without the text of the fixes waits for the file, which loads now. A signal
 		// that a page never reports, such as a promise that a stop settles, passes false so that a
 		// page which throws nothing downloads no fixes.
@@ -152,18 +152,4 @@ export function errorOfMessage(message: string): EngineError | undefined {
 	if (!message.endsWith(docs)) return new EngineError(code, detail);
 	const body = message.slice(code.length + 2, -docs.length).trimEnd();
 	return new EngineError(code, body);
-}
-
-/**
- * The text of `error` to quote inside another error's message, without its closing period: an
- * engine error's code and detail, without its fix and docs link, or another value's message.
- */
-export function quotedError(error: unknown): string {
-	if (!(error instanceof EngineError)) return reasonOf(error);
-	let text = error.message;
-	const docs = ` See ${error.docs}`;
-	if (text.endsWith(docs)) text = text.slice(0, -docs.length);
-	const fix = thread[FIXES]?.[error.code];
-	if (fix !== undefined && text.endsWith(` ${fix}`)) text = text.slice(0, -fix.length - 1);
-	return text.replace(/\.$/, '');
 }
