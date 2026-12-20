@@ -293,11 +293,11 @@ null3d.dev compresses as it sends. On 20 December 2026, the day after release 0.
 
 Brotli 2 with a window of 256 or 512 KB comes nearest to that size. With it, the new order makes the file 25 to 27% smaller. That is an estimate for the site, not a measurement of it.
 
-Single files can grow. After Brotli 11, 3,544 of the files that load later do, by at most 362 bytes. After gzip 9, 1,145 do, by at most 1,305 bytes. All of them together shrink with both. The order of a module depends on its paragraphs alone, so every build of the same sources writes the same bytes.
+Single files can grow. The four WebGPU start files do, by 120 to 244 bytes after Brotli 11. After Brotli 11, 3,544 of the files that load later do, by at most 362 bytes. After gzip 9, 1,145 do, by at most 1,305 bytes. All of them together shrink with both. The order of a module depends on its paragraphs alone, so every build of the same sources writes the same bytes.
 
 ### Main module
 
-The main module names the modules of builds that need several features. It holds one list for each target, so a build for one target alone can drop the other's. Most names repeat the name before them but for a feature or two. So each entry is the number of features that it keeps and a letter for each further one.
+The main module names the modules of builds that need several features. It holds one list for each target, and a build that ships one target alone still keeps both. Most names repeat the name before them but for a feature or two. So each entry is the number of features that it keeps and a letter for each further one.
 
 A page reads the names from its target's list once, when it first needs them. The short form saves 2,898 bytes after gzip and 1,240 after Brotli in the drawing worker.
 

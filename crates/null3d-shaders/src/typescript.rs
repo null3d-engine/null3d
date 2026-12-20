@@ -1406,8 +1406,8 @@ const MOST_KEPT: usize = 9;
 /// Writes `keys`, the keys of a target's modules of builds that need several features, in their
 /// order. Every page of the target downloads them at its start, and most keys repeat the key before
 /// them but for a feature or two, so each entry holds only what differs: the number of features
-/// that it keeps and a letter for each further one. Each target has a list of its own, so a page
-/// built for one target holds nothing of the other.
+/// that it keeps and a letter for each further one. Each target has a list of its own. A build that
+/// ships one target alone still keeps both lists.
 fn combined_keys<'a>(ts: &mut Writer, name: &str, keys: impl Iterator<Item = &'a str> + Clone) {
     let features: BTreeSet<&str> = keys
         .clone()
@@ -1529,7 +1529,7 @@ fn first_use_tables(
                 "\tconst load = {name}_COMBINED_TABLES[{}CombinedFamily(file)];",
                 target_word(target)
             ));
-            ts.line("\tif (!load) return Promise.reject(new Error(`no shader module holds the ${{file}} builds that need several features`));");
+            ts.line("\tif (!load) return Promise.reject(new Error(`no shader module holds the ${file} builds that need several features`));");
             ts.line("\treturn load(bits);");
             ts.line("};");
         }
@@ -2295,6 +2295,14 @@ mod tests {
                 "const GLSL_COMBINED: CombinedKeys = {\n\tfeatures: [],\n\tentries: '',\n};"
             ),
             "each target has a list of its own"
+        );
+        assert!(
+            main.contains("holds the ${file} builds that need several features"),
+            "the error for an unknown family names it"
+        );
+        assert!(
+            !modules.values().any(|module| module.contains("${{")),
+            "no text puts an object in place of a name"
         );
         assert!(
             !main.contains("shaders-bloom-and-hash"),
