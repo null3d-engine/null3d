@@ -1289,7 +1289,8 @@ log. The production runner starts from it, and reads one result format from ever
 | Galaxy S24 | Xclipse 940 | Every milestone |
 | Pixel 9 | Mali | Every milestone |
 | Galaxy S25 | Adreno | Every milestone from A2 |
-| Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start, A5 for the full set, as the oldest supported system. Record which chip the phone has |
+| Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start only. It is too old for a release by the [age rule](decisions/D-482-native-release-devices.md#phones-that-are-too-old) |
+| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI, which does not take our app files yet. A5 stays open until it has run. Until then the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
@@ -1304,9 +1305,11 @@ browser run can go side by side. Run one session at a time on each, and keep eac
 ### Phones for a release
 
 A game that a developer puts in an app store must work on the phones that people have. So a release
-needs a pass on classes of phone that together hold over 90% of the Android devices in use
-([D-482](decisions/D-482-native-release-devices.md)). Xiaomi and Huawei phones are in that set, as
-long as they run Android. Huawei's phones with HarmonyOS 5 or later run no Android app, so they are out.
+needs a pass on classes of phone that together hold over 90% of the supported Android devices in use
+([D-482](decisions/D-482-native-release-devices.md)). A phone first sold more than 5 years before the
+release is not supported. The app does not refuse it, but nobody tests it. Xiaomi and
+Huawei phones are in that set, as long as they run Android. Huawei's phones with HarmonyOS 5 or later run
+no Android app, so they are out.
 
 No list of models reaches 90%, because thousands of models share the market. The set counts classes.
 A class is a GPU family with its driver age, an Android version, a memory size and a brand. Each
@@ -1319,12 +1322,18 @@ Motorola phones and one Huawei phone, and none from Xiaomi, Oppo or vivo. The wo
    `bench/native-h2/phones/classes.json` holds the same table for the tools.
 2. One runner takes a phone through the pass list, and one tool writes the table over all phones.
 3. The first wide round runs on BrowserStack and TestMu AI when the Android features are complete. Its
-   25 phones are of brands with 82.08% of Android devices, so it does not reach the goal alone.
+   22 phones are of brands with 82.08% of Android devices, so it does not reach the goal alone.
 4. Google's device labs come after it, for Infinix, Tecno and more cheap phones. With them the brands
    hold 91.01%. The table marks these phones as later, and names them as not run.
 
-A share of brands is not a count of phones that were proved to work. The decision record gives the
-conditions of both figures.
+The 90% counts only phones that we support. Two figures decide a release: the brands' share of all
+Android devices, and the versions' share of the devices with Android 10 or later. Each must be over 90%
+with phones that passed. The versions of the set hold 93.9% of those devices, and 82.7% without the Oppo
+A96 with Android 11. Both figures still count old phones, because no public source counts only supported
+ones. So it is not proved that the set reaches the goal.
+
+A share of brands is not a count of phones that were proved to work, and it also holds the old phones of
+a brand. The decision record gives the conditions of the figures.
 
 #### The pass list
 
@@ -1403,10 +1412,10 @@ microphone hears the sound, so a person listens on one phone.
 `bench/native-h2/phones/phone.mjs` takes one phone through the list:
 
 ```sh
-bun bench/native-h2/phones/phone.mjs --phone galaxy-m32 --apps <folder>/apps.json --dry-run
-bun bench/native-h2/phones/phone.mjs --phone galaxy-m32 --apps <folder>/apps.json --runs picture,play
-bun bench/native-h2/phones/table.mjs look --phone galaxy-m32
-bun bench/native-h2/phones/table.mjs look --phone galaxy-m32 --by "an agent" --verdict same \
+bun bench/native-h2/phones/phone.mjs --phone huawei-nova-11-se --apps <folder>/apps.json --dry-run
+bun bench/native-h2/phones/phone.mjs --phone huawei-nova-11-se --apps <folder>/apps.json --runs picture,play
+bun bench/native-h2/phones/table.mjs look --phone huawei-nova-11-se
+bun bench/native-h2/phones/table.mjs look --phone huawei-nova-11-se --by "an agent" --verdict same \
   --saw picture,scene,scene-later,long-screen-1,long-screen-2,long-again-screen-1,long-again-screen-2 \
   --text "<what they show>"
 bun bench/native-h2/phones/table.mjs

@@ -29,7 +29,15 @@ import {
 } from './rules.mjs';
 import { takeRun } from './runs.mjs';
 import { appiumPhone } from './services.mjs';
-import { coverage, picturesOf, rowState, tableOf, withLook, withSetAside } from './table.mjs';
+import {
+	coverage,
+	picturesOf,
+	rowState,
+	tableOf,
+	tooOld,
+	withLook,
+	withSetAside,
+} from './table.mjs';
 
 /** A phone of the class table. */
 interface Phone {
@@ -39,6 +47,8 @@ interface Phone {
 	readonly key: string;
 	readonly service: string;
 	readonly brand: string;
+	readonly firstSold: string;
+	readonly firstSoldSource: string;
 }
 
 const RESULTS = resolve(import.meta.dir, '../creek-frame/results');
@@ -937,7 +947,7 @@ describe('the table', () => {
 				const other = (old: Run) => ({ ...old, rules });
 				const row = rowWith(run, other);
 				expect(rowState(row)).toBe('judged with other rules');
-				expect(tableOf(table, { 'galaxy-m32': row })).toContain('| other rules |');
+				expect(tableOf(table, { 'vivo-y22': row })).toContain('| other rules |');
 				expect(rowState(rowWith(run, (old) => other(failed(old))))).toBe('fail');
 			}
 		const earlier = [{ ...goodRun('long'), rules: 'older' }];
@@ -975,7 +985,7 @@ describe('the table', () => {
 					pictures: { ...old.pictures, [name]: 'new' },
 				}));
 				expect(rowState(row)).toBe('look open');
-				expect(tableOf(table, { 'galaxy-m32': row })).toContain(`needs a look: ${name}`);
+				expect(tableOf(table, { 'vivo-y22': row })).toContain(`needs a look: ${name}`);
 			}
 		expect(rowState(looked(rowWith(), { verdict: 'different' }))).toBe('fail');
 	});
@@ -1001,7 +1011,7 @@ describe('the table', () => {
 		};
 		const row = (earlier: object[]) => rowWith('long', (old) => ({ ...old, earlier }));
 		expect(rowState(row([away, crash]))).toBe('pass');
-		const text = tableOf(table, { 'galaxy-m32': row([away, crash]) });
+		const text = tableOf(table, { 'vivo-y22': row([away, crash]) });
 		expect(text).toContain('| pass | 2 |');
 		expect(text).toContain('long, excused: the phone went away');
 		expect(text).toContain('a mistake of the runner. The try itself said: SIGSEGV');
@@ -1009,7 +1019,7 @@ describe('the table', () => {
 		// A phone that was not free says nothing about the app.
 		const closed = { ...away, session: null, closed: 'phone' };
 		expect(rowState(row([closed, closed, closed]))).toBe('pass');
-		const last = tableOf(table, { 'galaxy-m32': rowWith('long', () => away) });
+		const last = tableOf(table, { 'vivo-y22': rowWith('long', () => away) });
 		expect(last).toContain('not judged');
 	});
 	/** A row whose phone was never free, in some tries with some minutes between them. */
@@ -1052,31 +1062,31 @@ describe('the table', () => {
 			phone.service === 'testmu' ? stopped('upload', refusal) : undefined,
 		);
 		const all = coverage(table, rows);
-		expect([all.passing, all.phones]).toEqual([13, 25]);
+		expect([all.passing, all.phones]).toEqual([12, 22]);
 		expect(all.brandShare).toBeNull();
 		for (const id of ['cheap-powervr', 'narrow-powervr'])
 			expect(all.openClasses).toContain(
 				table.classes.find((group: { id: string }) => group.id === id).name,
 			);
 		const text = tableOf(table, rows);
-		expect(text).toContain('13 of 25 phones');
+		expect(text).toContain('12 of 22 phones');
 		expect(text).toContain('| app refused by the service |');
 		expect(text).not.toContain('%');
 	});
 	test('an app that does not install fails its phone, however often it is tried', () => {
 		const rows = round((phone) =>
-			phone.key === 'galaxy-tab-a7-lite' ? stopped('app') : undefined,
+			phone.key === 'galaxy-tab-a9-plus' ? stopped('app') : undefined,
 		);
 		const all = coverage(table, rows);
-		expect([all.passing, all.phones]).toEqual([24, 25]);
+		expect([all.passing, all.phones]).toEqual([21, 22]);
 		expect(all.brandShare).toBeNull();
 		expect(all.brands).not.toContain('Samsung');
 		expect(tableOf(table, rows)).toContain('| app does not install or start |');
 	});
 	test('a phone that never opened stays in the count and keeps the share away', () => {
-		const rows = round((phone) => (phone.key === 'galaxy-m32' ? noPhone(3) : undefined));
+		const rows = round((phone) => (phone.key === 'huawei-nova-11-se' ? noPhone(3) : undefined));
 		const all = coverage(table, rows);
-		expect([all.passing, all.phones]).toEqual([24, 25]);
+		expect([all.passing, all.phones]).toEqual([21, 22]);
 		expect(all.brandShare).toBeNull();
 		expect(tableOf(table, rows)).toContain('| not opened by the service |');
 	});
@@ -1168,7 +1178,41 @@ describe('the table', () => {
 		);
 		expect(all.later).toEqual([]);
 		expect(all.brandShare).toBeGreaterThan(90);
-		expect(all.versionShare).toBeGreaterThan(90);
+		expect(all.versions).not.toContain('10');
+		expect(all.versionShare).toBe(88.2);
+		expect(all.supportedVersionShare).toBe(93.9);
+		expect(
+			tableOf(
+				table,
+				every(() => rowWith()),
+			),
+		).toContain('are over 90%, as a release needs');
+	});
+	test('no phone is too old for the day of the count, and an older one is found', () => {
+		for (const phone of phonesOf(table)) {
+			expect(phone.firstSold).toMatch(/^\d{4}-\d{2}(-\d{2})?$/);
+			expect(phone.firstSoldSource).toMatch(/^https:\/\//);
+		}
+		expect(tooOld(table, table.age.countedOn)).toEqual([]);
+		const soldOn = (firstSold: string) => ({
+			...table,
+			classes: [{ ...table.classes[0], phones: [{ ...table.classes[0].phones[0], firstSold }] }],
+		});
+		const count = (firstSold: string, day: string) => tooOld(soldOn(firstSold), day).length;
+		expect(count('2021-12-20', '2026-12-20')).toBe(0);
+		expect(count('2021-12-19', '2026-12-20')).toBe(1);
+		expect(count('2021-12', '2026-12-20')).toBe(1);
+		expect(count('2021-12-20', '2026-12-21')).toBe(1);
+	});
+	test('a release does not pass with a phone that is too old, also when every phone passes', () => {
+		const older = structuredClone(table);
+		older.classes[0].phones[0].firstSold = '2020-01';
+		const text = tableOf(
+			older,
+			every(() => rowWith()),
+		);
+		expect(text).toContain(older.classes[0].phones[0].device);
+		expect(text).toContain('A phone of the list is too old, so a release does not pass.');
 	});
 	test('a phone of a later round that fails keeps every share away', () => {
 		const rows = every((key) => rowWith('sound', key === 'infinix-smart-8' ? failed : undefined));
@@ -1193,9 +1237,9 @@ describe('the table', () => {
 	test('a brand counts only when each of its phones passes', () => {
 		const one = coverage(
 			table,
-			every((key) => (key === 'galaxy-m32' ? undefined : rowWith())),
+			every((key) => (key === 'oppo-a96' ? undefined : rowWith())),
 		);
-		expect(one.brands).not.toContain('Samsung');
+		expect(one.brands).not.toContain('Oppo');
 		expect(one.brands).toContain('Xiaomi');
 		expect(one.versions).not.toContain('11');
 	});
