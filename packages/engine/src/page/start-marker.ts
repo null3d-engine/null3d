@@ -32,6 +32,8 @@ export interface StartHistory {
 	crashed: number;
 	/** The GPU path of the last start that crashed, or null. */
 	lastTier: Tier | null;
+	/** The page load of the last start that crashed, which is the same for every start that finds it. */
+	page?: number;
 }
 
 /** The history of a start without a note. */
@@ -63,8 +65,11 @@ export function historyOf(text: string | null, page: number): StartHistory {
 	const note = parseNote(text);
 	if (!note) return NO_HISTORY;
 	if (note.page === page) return { crashed: note.crashed, lastTier: null };
-	return { crashed: note.crashed + 1, lastTier: note.tier };
+	return { crashed: note.crashed + 1, lastTier: note.tier, page: note.page };
 }
+
+/** The name of this page load, which each note holds. */
+export const thisPage = (): number => globalThis.performance?.timeOrigin ?? 0;
 
 /** True while the visitor sees another page or app. */
 export const pageHidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
@@ -95,7 +100,7 @@ export class StartMarker {
 	 */
 	constructor(
 		sketchUrl: string,
-		private readonly page: number = globalThis.performance?.timeOrigin ?? 0,
+		private readonly page: number = thisPage(),
 		private readonly storage: Storage | undefined = pageStorage(),
 	) {
 		this.key = KEY_PREFIX + sketchUrl;

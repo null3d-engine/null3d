@@ -31,13 +31,7 @@ import {
 	type PresetCheck,
 	type PresetCheckRound,
 } from '../quality/check';
-import {
-	isPreset,
-	lowered,
-	presetAfterMiss,
-	presetIndex,
-	type QualityPreset,
-} from '../quality/presets';
+import { isPreset, presetAfterMiss, presetIndex, type QualityPreset } from '../quality/presets';
 import type { Tier } from '../shared/tier';
 import type { CapabilityReport } from './capabilities';
 import { pageStorage } from './start-marker';
@@ -108,11 +102,6 @@ export function checkedPreset(
 	if (!last) return check.from;
 	return checkEnded(check) ? last.preset : presetAfterMiss(last);
 }
-
-/** The check with its preset one step lower, down to Low at most. */
-export const loweredCheck = <Check extends PresetCheck>(
-	check: Check,
-): Check & { endedAt: QualityPreset } => ({ ...check, endedAt: lowered(checkedPreset(check), 1) });
 
 /** True when a stored round names a preset and holds its two rates. */
 const isRound = (round: Partial<PresetCheckRound> | null): boolean =>

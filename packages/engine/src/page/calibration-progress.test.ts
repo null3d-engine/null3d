@@ -10,7 +10,6 @@ function calibration() {
 	const progress = new CalibrationProgress((report) => heard.push(report), undefined, {
 		began: () => events.push('began'),
 		froze: () => events.push('froze'),
-		shows: (visible) => events.push(visible ? 'shows' : 'hides'),
 		ended: () => events.push('ended'),
 	});
 	return { progress, heard, events };
@@ -77,16 +76,16 @@ test('tells of a picture that froze, once no report comes for as long as a calib
 	expect(ended.events).toEqual(['began', 'ended']);
 });
 
-test('hears of a page that hides, and takes no hidden page for a frozen picture', async () => {
+test('takes no hidden page for a frozen picture', async () => {
 	await withVisibility(async (show) => {
 		const { progress, events } = calibration();
 		progress.report(0, 20, 'low');
 		show(false);
 		await Bun.sleep(60);
-		expect(events).toEqual(['began', 'hides']);
+		expect(events).toEqual(['began']);
 		show(true);
 		progress.end('low');
 		show(false);
-		expect(events).toEqual(['began', 'hides', 'shows', 'ended']);
+		expect(events).toEqual(['began', 'ended']);
 	});
 });

@@ -2,25 +2,29 @@
 // game in the same browser on the same device runs the preset that the calibration ended at, and
 // never calibrates again. A preset that the player picks in the game's settings wins over it. The
 // store also holds a calibration that has not ended: each switch to another preset writes the one
-// to keep first, so a start after a tab that died during a trial keeps that one, and never tries
-// the heavier one again. A stored preset that crashes twice gives way to the one below it. The
-// store counts the calibrations that began and never ended, and the starts whose scene never
-// settled. A calibration whose time ended before it had measured the next preset is no result yet:
-// the store keeps its preset apart, the next start calibrates again, and after the second such run
-// the heavier preset of the two stays. Storage that cannot be read or written counts as empty.
+// to keep first, so a start after a page that vanished during a trial knows that one.
+// A page can vanish because the game was too heavy, or because the player closed it in a way that the
+// page never heard of. Nothing tells the two apart in every browser, so such an end never changes a
+// preset for good. After a trial that vanished the game rests at the preset that held, and then
+// calibrates again. After a page that vanished in its first seconds at the stored preset it rests one
+// preset lower, and then runs the stored one again. It rests for one start, then for two, then for
+// four each time, until a calibration ends or a start lives through its first seconds at the stored
+// preset. After an end later in play it rests for one start (see play-note.ts).
+// A calibration whose time ended before it had measured the next preset is no result yet: the store
+// keeps its preset apart, the next start calibrates again, and after the second such run the heavier
+// preset of the two stays. Storage that cannot be read or written counts as empty.
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
-import { isCheck, loweredCheck } from './check-store';
-import { pageStorage } from './start-marker';
+import { isCheck } from './check-store';
+import { pageStorage, type StartHistory, thisPage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.calibration:';
-/** The crashes at the stored preset, with no start that lived in between, that lower it for good. */
-const CRASHES_TO_LOWER = 2;
-/** The calibrations that vanished without an end after which the game calibrates no more. */
-const ATTEMPTS = 3;
 /** The starts whose scene never settled after which a later one waits for a short load alone. */
 const LONG_LOADS = 2;
+
+/** The starts that rest after the first vanished one, after the second in a row, and after any later one. */
+const RESTS = [1, 2, 4] as const;
 
 /** A check that names the preset to run. */
 type CheckWithPreset = PresetCheck & { endedAt: QualityPreset };
@@ -29,10 +33,8 @@ type CheckWithPreset = PresetCheck & { endedAt: QualityPreset };
 interface StoredCalibration {
 	/** The calibration's rounds, and in `endedAt` the preset to run. Absent before one held. */
 	check?: CheckWithPreset;
-	/** False while the calibration still runs, or when the page left during it. */
+	/** False while the calibration still runs, or when it ended without a result. */
 	ended: boolean;
-	/** The calibrations that began and have not ended, nor been left by the player. */
-	attempts: number;
 	/** The starts whose scene never settled, so no calibration began. */
 	loads: number;
 	/**
@@ -40,16 +42,22 @@ interface StoredCalibration {
 	 * until a later calibration ends, whatever happens to the ones in between.
 	 */
 	unfinished?: CheckWithPreset;
-	/** The crashed starts at the stored preset since the last one that lived. */
-	crashes: number;
+	/**
+	 * The page load that calibrates, or that began to play at the stored preset, until that start
+	 * lives or a later one knows how it ended.
+	 */
+	running?: number;
+	/** How many such page loads vanished one after another. */
+	vanished?: number;
+	/** The starts that still rest before the next one tries again. */
+	rests?: number;
+	/** The page load that vanished on trial above the stored preset. Its crash note lowers no start. */
+	answersFor?: number;
+	/** True while the crashed starts in a row begin with that page load. */
+	spares?: boolean;
 }
 
-const NOTHING: StoredCalibration = {
-	ended: false,
-	attempts: 0,
-	loads: 0,
-	crashes: 0,
-};
+const NOTHING: StoredCalibration = { ended: false, loads: 0 };
 
 const isCount = (value: unknown): value is number =>
 	Number.isInteger(value) && (value as number) >= 0;
@@ -68,26 +76,40 @@ const heavier = (earlier: CheckWithPreset, later: CheckWithPreset): CheckWithPre
 		? earlier
 		: later;
 
+const finite = (value: unknown): number | undefined =>
+	Number.isFinite(value) ? (value as number) : undefined;
+
 /** The stored calibration in `text`, or an empty one for text that is not one. */
 function parseCalibration(text: string | null): StoredCalibration {
 	if (text === null) return NOTHING;
 	try {
 		const stored = JSON.parse(text) as Partial<StoredCalibration> | null;
-		if (
-			!stored ||
-			typeof stored.ended !== 'boolean' ||
-			![stored.attempts, stored.loads, stored.crashes].every(isCount)
-		)
-			return NOTHING;
-		const { check, ended, unfinished } = stored;
-		return (check === undefined ? !ended : isResult(check)) &&
-			(unfinished === undefined || isResult(unfinished))
-			? (stored as StoredCalibration)
-			: NOTHING;
+		if (!stored || typeof stored.ended !== 'boolean' || !isCount(stored.loads)) return NOTHING;
+		const { check, ended, loads } = stored as StoredCalibration;
+		if (check === undefined ? ended : !isResult(check)) return NOTHING;
+		// A damaged field costs only itself, never the calibration.
+		return {
+			check,
+			ended,
+			loads,
+			unfinished: isResult(stored.unfinished) ? stored.unfinished : undefined,
+			running: finite(stored.running),
+			vanished: isCount(stored.vanished) ? stored.vanished : undefined,
+			rests: isCount(stored.rests) ? Math.min(stored.rests, Math.max(...RESTS)) : undefined,
+			answersFor: finite(stored.answersFor),
+			spares: stored.spares === true,
+		};
 	} catch {
 		return NOTHING;
 	}
 }
+
+/** `check` as the result that stays, so it no longer says that its time ended too soon. */
+const resultOf = (check: CheckWithPreset): StoredCalibration => ({
+	...NOTHING,
+	check: { ...check, unfinished: undefined },
+	ended: true,
+});
 
 /** What a stored calibration gives a start. */
 export interface CalibrationResult {
@@ -97,65 +119,115 @@ export interface CalibrationResult {
 	crashes: number;
 }
 
+/** How a start reads the stored calibration. */
+interface StoreOptions {
+	/** Stands in for the page's localStorage in tests. */
+	storage?: Storage;
+	/** The heaviest preset that the GPU path runs, so a heavier one that is stored runs as that one. */
+	highest?: QualityPreset;
+	/** This page load, which stands in for the page's own in tests. */
+	page?: number;
+}
+
 /** The stored calibration of one game, which `key` names. */
 export class CalibrationStore {
 	private readonly key: string;
+	private readonly storage: Storage | undefined;
+	private readonly highest: QualityPreset;
+	private readonly page: number;
+	/** True in a start that rests, so it neither calibrates nor runs the stored preset. */
+	private rested = false;
 
-	/** `storage` stands in for the page's localStorage in tests. */
 	constructor(
-		key: string,
-		private readonly storage: Storage | undefined = pageStorage(),
+		game: string,
+		{ storage = pageStorage(), highest = 'ultra', page = thisPage() }: StoreOptions = {},
 	) {
-		this.key = KEY_PREFIX + key;
+		this.key = KEY_PREFIX + game;
+		this.storage = storage;
+		this.highest = highest;
+		this.page = page;
 	}
 
 	/**
-	 * The result that a start after `crashed` crashed starts runs, or undefined when the game has no
-	 * result. A calibration that never ended counts only after a crash: the preset that it was about
-	 * to leave is then the result, for good, and the crash counts against the trial alone. Where the
-	 * game gave up calibrating, the preset of one that ran out of time is the result. A start reads
-	 * it once, since each call after a crash counts that crash against the stored preset.
+	 * The result that a start runs, or undefined when the game has none. `crashed` and `page` are the
+	 * crash note's history, which a page that the player closed can leave too. `died` is the calibrated
+	 * preset at which the game seems to have ended during play. A trial that vanished leaves the preset
+	 * that it was about to leave, and the crash counts against the trial alone.
 	 */
-	read(crashed: number): CalibrationResult | undefined {
-		if (crashed === 0) {
-			this.forgetLeft();
-			const { unfinished } = this.stored();
-			if (unfinished && this.gaveUp) this.keep(unfinished);
+	read(
+		{ crashed, page }: Omit<StartHistory, 'lastTier'>,
+		died?: QualityPreset,
+	): CalibrationResult | undefined {
+		if (page !== undefined && this.stored().running === page) this.vanish();
+		// The same end found again, or a crash at rest, uses up no rest.
+		else if (crashed === 0) {
+			if (died) this.restAfter(died);
+			this.restOrForget();
 		}
 		const stored = this.stored();
-		const { check, ended } = stored;
+		const { check, ended, answersFor } = stored;
 		if (!check) return undefined;
-		const result = (kept: PresetCheck, crashes: number) => ({
-			check: { ...kept, reused: true },
-			crashes,
+		const spares =
+			(page !== undefined && page === answersFor) || (crashed > 1 && stored.spares === true);
+		const crashes = crashed > 0 ? crashed - (spares ? 1 : 0) : this.rested && ended ? 1 : 0;
+		const running = ended && crashes === 0 ? this.page : undefined;
+		this.write({ ...stored, spares, running });
+		return { check: { ...check, reused: true }, crashes };
+	}
+
+	/** Lets this start and perhaps later ones rest, after a page load that vanished. */
+	private vanish(): void {
+		const { vanished = 0, running, ...stored } = this.stored();
+		const rests = RESTS[Math.min(vanished, RESTS.length - 1)] as number;
+		this.write({
+			...stored,
+			vanished: vanished + 1,
+			rests: rests - 1,
+			// The preset that held before a trial answers for the trial's end.
+			answersFor: stored.ended ? stored.answersFor : running,
 		});
-		if (!ended) {
-			this.keepHeld();
-			return result(check, crashed - 1);
-		}
-		if (crashed === 0) return result(check, 0);
-		const crashes = stored.crashes + 1;
-		if (crashes < CRASHES_TO_LOWER) {
-			this.write({ ...stored, crashes });
-			return result(check, crashed);
-		}
-		const kept = loweredCheck(check);
-		this.write({ ...stored, check: kept, crashes: 0 });
-		return result(kept, crashed - 1);
+	}
+
+	/**
+	 * Lets this start rest, after an end during play at the preset `died`. Only the preset that the
+	 * stored result runs counts, and Low has no lighter one to rest at.
+	 */
+	private restAfter(died: QualityPreset): void {
+		const { rests = 0, ...stored } = this.stored();
+		if (died !== 'low' && stored.ended && stored.check && died === this.runs(stored.check))
+			this.write({ ...stored, rests: Math.max(rests, RESTS[0]) });
+	}
+
+	/** Uses up a rest, or else forgets a calibration that the player left or that rested enough. */
+	private restOrForget(): void {
+		const { rests = 0, ...stored } = this.stored();
+		this.rested = rests > 0;
+		if (this.rested) this.write({ ...stored, rests: rests - 1 });
+		else if (!stored.ended) this.write(this.blank());
+	}
+
+	/** The preset that a start runs with the result `check`, on this GPU path. */
+	private runs({ endedAt }: CheckWithPreset): QualityPreset {
+		return presetIndex(endedAt) > presetIndex(this.highest) ? this.highest : endedAt;
 	}
 
 	/**
 	 * The stored result for a start that runs the player's pick instead, or the preset of the
-	 * calibration that is still unfinished. It counts no crash.
+	 * calibration that is still unfinished.
 	 */
 	get result(): CheckWithPreset | undefined {
 		const { check, ended, unfinished } = this.stored();
 		return ended ? check : unfinished;
 	}
 
-	/** True when so many calibrations vanished without an end that the game tries no more. */
-	get gaveUp(): boolean {
-		return this.stored().attempts >= ATTEMPTS;
+	/** True when a calibration gave a result that stays. */
+	get settled(): boolean {
+		return this.stored().ended;
+	}
+
+	/** True in a start that rests, so it must not calibrate. */
+	get waits(): boolean {
+		return this.rested;
 	}
 
 	/** True when the scene never settled in earlier starts that waited to calibrate. */
@@ -163,34 +235,23 @@ export class CalibrationStore {
 		return this.stored().loads >= LONG_LOADS;
 	}
 
-	/** Starts a calibration, and counts it until it ends. */
+	/** Starts a calibration in this page load. */
 	begin(): void {
-		const { attempts } = this.stored();
-		this.write({ ...this.blank(), attempts: attempts + 1 });
+		this.write({ ...this.blank(), running: this.page });
 	}
 
 	/**
-	 * Forgets a calibration that the page left before it ended, whose rounds a later crash would
-	 * take for its own trial's. The calibration still counts as one that vanished.
+	 * Hears that this start lived through its first seconds. At the stored preset that ends a row of
+	 * page loads that vanished, and nothing else does but a calibration's result.
 	 */
-	forgetLeft(): void {
-		const { ended, check, attempts } = this.stored();
-		if (check && !ended) this.write({ ...this.blank(), attempts });
-	}
-
-	/**
-	 * Hears that the page was hidden or shows again during the calibration. The system often ends a
-	 * hidden page with no word, so a calibration counts as vanished only while the page shows.
-	 */
-	shows(visible: boolean): void {
-		const stored = this.stored();
-		if (stored.ended) return;
-		this.write({ ...stored, attempts: Math.max(0, stored.attempts + (visible ? 1 : -1)) });
+	startLived(): void {
+		if (this.stored().ended && this.runsHere())
+			this.write({ ...this.stored(), running: undefined, vanished: undefined });
 	}
 
 	/** Ends a calibration that gave no result, such as one that the player's pick ended. */
 	drop(): void {
-		if (!this.stored().ended) this.write(this.blank());
+		if (!this.stored().ended && this.runsHere()) this.write(this.blank());
 	}
 
 	/**
@@ -199,21 +260,20 @@ export class CalibrationStore {
 	 */
 	keepHeld(): void {
 		const { check, ended } = this.stored();
-		if (check && !ended) this.keep(check);
+		if (check && !ended && this.runsHere()) this.write(resultOf(check));
 	}
 
-	/** Hears that a start at the stored preset drew for its first seconds, so it does not crash. */
-	lived(): void {
-		const stored = this.stored();
-		if (stored.crashes > 0) this.write({ ...stored, crashes: 0 });
+	/** True while this page load calibrates, or plays its first seconds at the stored preset. */
+	private runsHere(): boolean {
+		return this.stored().running === this.page;
 	}
 
 	/**
 	 * Keeps the calibration's rounds so far with the preset to run, and its result once it `ended`.
 	 * A calibration without a measurement gives no result, and the next start calibrates again: the
 	 * store then counts a scene that never settled, and counts nothing for a display too slow for the
-	 * target `maxTargetFps`. It also calibrates once more
-	 * after the first one that ran out of time, whose preset the store keeps until then.
+	 * target `maxTargetFps`. It also calibrates once more after the first one that ran out of time,
+	 * whose preset the store keeps until then.
 	 */
 	save(check: PresetCheck, ended: boolean, maxTargetFps: number): void {
 		const stored = this.stored();
@@ -222,24 +282,23 @@ export class CalibrationStore {
 		else if (rounds.length === 0) {
 			if (ended) this.write({ ...this.blank(), loads: stored.loads + 1 });
 		} else if (endedAt !== undefined) {
-			const { attempts, unfinished } = stored;
+			const { unfinished } = stored;
 			const kept = { ...check, endedAt };
-			if (!ended) this.write({ ...NOTHING, check: kept, attempts, unfinished });
-			else if (!check.unfinished) this.keep(kept);
-			else if (!unfinished) this.write({ ...NOTHING, unfinished: kept });
-			else this.keep(heavier(unfinished, kept));
+			const next = !ended
+				? { ...this.blank(), loads: 0, check: kept }
+				: !check.unfinished
+					? resultOf(kept)
+					: unfinished
+						? resultOf(heavier(unfinished, kept))
+						: { ...NOTHING, unfinished: kept };
+			this.write({ ...next, running: this.page });
 		}
 	}
 
-	/** Makes `check` the result, for good, so it no longer says that its time ended too soon. */
-	private keep(check: CheckWithPreset): void {
-		this.write({ ...NOTHING, check: { ...check, unfinished: undefined }, ended: true });
-	}
-
-	/** No calibration, with what the store counts over several starts of the scene. */
+	/** No calibration, with what the store counts over several of them. */
 	private blank(): StoredCalibration {
-		const { loads, unfinished } = this.stored();
-		return { ...NOTHING, loads, unfinished };
+		const { loads, vanished, unfinished } = this.stored();
+		return { ended: false, loads, vanished, unfinished };
 	}
 
 	private stored(): StoredCalibration {

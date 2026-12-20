@@ -68,9 +68,9 @@ describe('the crash marker', () => {
 	it('counts each start that left its note as a crash, one after another', () => {
 		const storage = new MemoryStorage();
 		expect(start(storage, 1, false)).toEqual({ crashed: 0, lastTier: null });
-		expect(start(storage, 2, false)).toEqual({ crashed: 1, lastTier: 'webgpu' });
-		expect(start(storage, 3, false, 'webgl2')).toEqual({ crashed: 2, lastTier: 'webgpu' });
-		expect(start(storage, 4, true)).toEqual({ crashed: 3, lastTier: 'webgl2' });
+		expect(start(storage, 2, false)).toEqual({ crashed: 1, lastTier: 'webgpu', page: 1 });
+		expect(start(storage, 3, false, 'webgl2')).toEqual({ crashed: 2, lastTier: 'webgpu', page: 2 });
+		expect(start(storage, 4, true)).toEqual({ crashed: 3, lastTier: 'webgl2', page: 3 });
 		// A start that lived clears the count.
 		expect(start(storage, 5, true)).toEqual(NO_HISTORY);
 	});
@@ -78,7 +78,7 @@ describe('the crash marker', () => {
 	it("never counts another engine's start in the same page load as a crash", () => {
 		const storage = new MemoryStorage();
 		start(storage, 1, false);
-		expect(start(storage, 2, false)).toEqual({ crashed: 1, lastTier: 'webgpu' });
+		expect(start(storage, 2, false)).toEqual({ crashed: 1, lastTier: 'webgpu', page: 1 });
 		// A second engine in page load 2 sees the crash before it, but not the first engine's start.
 		expect(new StartMarker(SKETCH, 2, storage).read()).toEqual({ crashed: 1, lastTier: null });
 	});

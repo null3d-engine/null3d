@@ -750,7 +750,8 @@ engine.onSketchMessage((name, data) => {
   };
   const levels = LEVELS.map((value) => new Option(value, value, false, value === choice));
   for (const option of levels.slice(LEVELS.indexOf(highest) + 1)) option.disabled = true;
-  menu.replaceChildren(new Option(`automatic (${level})`, 'auto', false, choice === 'auto'), ...levels);
+  const automatic = choice === 'auto' ? `automatic (${level})` : 'automatic';
+  menu.replaceChildren(new Option(automatic, 'auto', false, choice === 'auto'), ...levels);
 });
 menu.addEventListener('change', () => engine.postToSketch('set-quality', menu.value));
 engine.postToSketch('show-quality');

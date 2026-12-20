@@ -151,18 +151,50 @@ async function keptRun(page: Page, query: string, first: QualityResult): Promise
 	return check?.unfinished && heavier && !measured ? first : second;
 }
 
+/**
+ * The run of a game that plays at a preset which stays: its first run, or the start after a repeated
+ * one. So a page that then dies in play dies at the stored preset.
+ */
+async function openCalibrated(page: Page, query: string): Promise<QualityResult> {
+	const first = await openQuality(page, query);
+	if (!first.mode.presetCheck?.unfinished) return first;
+	await keptRun(page, query, first);
+	return openQuality(page, query);
+}
+
 /** The check that a later start gives for a run whose result stays. */
 const storedCheck = ({ mode }: QualityResult) =>
 	({ ...mode.presetCheck, unfinished: undefined, reused: true }) as PresetCheck;
 
 /** Crashes the page's renderer, as a phone does to a tab that uses too much memory. */
-async function crash(context: BrowserContext, page: Page): Promise<void> {
+async function crash(context: BrowserContext, page: Page): Promise<TabStorage> {
+	const storage = await page.evaluate(() => Object.entries(sessionStorage));
 	const cdp = await context.newCDPSession(page);
 	const crashed = page.waitForEvent('crash');
 	// The renderer dies before it can answer the command.
 	void cdp.send('Page.crash').catch(() => {});
 	await crashed;
 	await page.close();
+	return storage;
+}
+
+/** What a tab keeps in its own storage, which outlives a page that dies in it. */
+type TabStorage = [string, string][];
+
+/**
+ * A page that the player reloads in the tab that kept `storage` after its page died. Playwright
+ * cannot load a crashed page again, so a new page gets that tab's storage, and the kind of that load,
+ * before its own code runs. Without a storage, it is a page in a new tab.
+ */
+async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Page> {
+	const page = await context.newPage();
+	if (storage.length > 0)
+		await page.addInitScript((items) => {
+			for (const [key, value] of items) sessionStorage.setItem(key, value);
+			const { prototype } = Reflect.get(globalThis, 'PerformanceNavigationTiming');
+			Object.defineProperty(prototype, 'type', { value: 'reload' });
+		}, storage);
+	return page;
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
@@ -370,7 +402,7 @@ test.describe('on a phone', () => {
 			};
 			localStorage.setItem(
 				'null3d.calibration:unfinished',
-				JSON.stringify({ ended: false, attempts: 0, loads: 0, crashes: 0, unfinished }),
+				JSON.stringify({ ended: false, loads: 0, unfinished }),
 			);
 			localStorage.setItem('null3d.preset:unfinished', 'high');
 		});
@@ -396,6 +428,74 @@ test.describe('on a phone', () => {
 		expect(result.notesAtFirstFrame).toHaveLength(1);
 		expect(result.notesAfterWait).toEqual([]);
 		expect([result.mode.presetCheck, result.calibration]).toEqual([null, []]);
+	});
+
+	test('a game that dies in its tab at its calibrated preset starts lighter once, never for good', async ({
+		context,
+	}) => {
+		// Each page plays past the first seconds, which the crash note covers, before it dies.
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=ends&wait=7000';
+		const presets: QualityPreset[] = [];
+		const notes: string[][] = [];
+		let tab: TabStorage = [];
+		for (let k = 0; k < 4; k++) {
+			const page = await inTabOf(context, tab);
+			const { mode } = await openCalibrated(page, query);
+			expect(mode.crashedStarts).toBe(0);
+			presets.push(mode.preset);
+			tab = await crash(context, page);
+			notes.push(tab.map(([key]) => key.split(':')[0] ?? ''));
+		}
+		const [first = 'low'] = presets;
+		expect(first).not.toBe('low');
+		expect(notes).toEqual(Array(4).fill(['null3d.play']));
+		expect(presets).toEqual([first, lowered(first, 1), first, lowered(first, 1)]);
+	});
+
+	test('a page that vanishes with its tab during play changes nothing', async ({ context }) => {
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=closes&wait=7000';
+		const presets: QualityPreset[] = [];
+		for (let k = 0; k < 3; k++) {
+			const page = await context.newPage();
+			presets.push((await openCalibrated(page, query)).mode.preset);
+			await crash(context, page);
+		}
+		expect(new Set(presets).size).toBe(1);
+	});
+
+	test.describe('a page that vanishes while the calibration tries a heavier preset', () => {
+		const TRIAL = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=trial';
+		/** Opens the game, and lets its page crash once a preset held and the next one is on trial. */
+		const vanish = async (context: BrowserContext) => {
+			const page = await context.newPage();
+			await page.goto(`quality.html?${TRIAL}`);
+			await page.waitForFunction(
+				() =>
+					Object.entries(localStorage).some(
+						([key, value]) =>
+							key.startsWith('null3d.calibration:') &&
+							['"endedAt"', '"ended":false', '"running"'].every((part) => value.includes(part)),
+					),
+				undefined,
+				{ timeout: STALL_MS, polling: 20 },
+			);
+			await crash(context, page);
+		};
+		/** Whether the next start runs a stored preset. The player then closes its tab. */
+		const reused = async (context: BrowserContext) => {
+			const page = await context.newPage();
+			const { mode } = await openQuality(page, TRIAL);
+			await page.close();
+			return mode.presetCheck?.reused;
+		};
+
+		test('rests once, then twice, and calibrates again each time', async ({ context }) => {
+			await vanish(context);
+			expect(await reused(context)).toBe(true);
+			await vanish(context);
+			expect([await reused(context), await reused(context)]).toEqual([true, true]);
+			await vanish(context);
+		});
 	});
 
 	test('a game with a screen of its own turns the calibration card off', async ({ page }) => {

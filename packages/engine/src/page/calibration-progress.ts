@@ -10,14 +10,10 @@ import type { CalibrationScreen } from './calibration-screen';
 import type { StartupProgress } from './engine';
 import { pageHidden } from './start-marker';
 
-/**
- * Hears of the calibration's first test and its end, of a page that hides or shows again, and of a
- * picture that froze, which can still go on.
- */
+/** Hears of the calibration's first test and its end, and of a picture that froze, which can still go on. */
 export interface CalibrationWatcher {
 	began(): void;
 	froze(): void;
-	shows(visible: boolean): void;
 	ended(): void;
 }
 
@@ -33,10 +29,6 @@ export class CalibrationProgress {
 	/** True from the calibration's first test on, after its wait for the scene. */
 	private tests = false;
 	private timer: ReturnType<typeof setTimeout> | undefined;
-	private readonly onVisibility = () => {
-		this.watcher.shows(!pageHidden());
-		this.watch();
-	};
 	private readonly watch = () => {
 		clearTimeout(this.timer);
 		if (!pageHidden()) this.timer = setTimeout(() => this.watcher.froze(), this.total);
@@ -64,7 +56,7 @@ export class CalibrationProgress {
 			if (!this.tests) {
 				this.tests = true;
 				this.watcher.began();
-				globalThis.document?.addEventListener('visibilitychange', this.onVisibility);
+				globalThis.document?.addEventListener('visibilitychange', this.watch);
 			}
 			this.watch();
 		}
@@ -84,7 +76,7 @@ export class CalibrationProgress {
 		this.total = 0;
 		this.tests = false;
 		clearTimeout(this.timer);
-		globalThis.document?.removeEventListener('visibilitychange', this.onVisibility);
+		globalThis.document?.removeEventListener('visibilitychange', this.watch);
 		this.screen?.remove();
 		this.screen = undefined;
 		this.watcher.ended();
