@@ -436,7 +436,9 @@ try {
 }
 ```
 
-Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. It rejects with [E1109](../errors/E1109.md) when a texture stalls for engine memory. In both cases the engine keeps drawing, so the page can show the scene without that part, or show the error. While the preset check or a calibration runs, the rejection waits until it ends, so the presets never change after the loader has left. `onSketchError` receives the work's own error once, at the failure. For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
+Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. It rejects with [E1109](../errors/E1109.md) when a texture stalls for engine memory. In both cases the engine keeps drawing, so the page can show the scene without that part, or show the error.
+
+The page's `onSketchError` receives the work's own error once, at the failure. While the preset check or a calibration runs, the rejection waits until it ends. The presets so never change after the loader has left. For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
 
 When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check, and rejects for the same failures. A failure while the check runs rejects it only when the check ends. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
 

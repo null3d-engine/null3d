@@ -183,7 +183,7 @@ When `work` rejects, the scene misses a part:
 - The [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) gives no result, and the next start tries again. Only a calibration that has already switched the preset goes on to its end.
 - A preset check or a calibration that runs holds `engine.settled`, so the signals reject when it ends. A loading screen that leaves at the rejection so never shows the preset change.
 - The engine keeps drawing.
-- Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part. It stops at the held frame: its steps run with no wait, so the engine hears of the rejection only there, or before the first step for work that failed in the setup.
+- Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part. Its steps run with no wait, so the engine hears of the rejection at the held frame. For work that failed in the setup, it hears before the first step.
 
 Work that rejects after `destroy()` began, or after `engine.swapScene` replaced its scene, reports nothing. A setup that fails, for example because it awaits the work, reports only its own error: `createEngine` or `engine.swapScene` rejects. Where the scene can do without the work, catch its rejection in the sketch. The scene then settles without it, and the engine takes the work as done:
 
