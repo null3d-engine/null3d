@@ -9,6 +9,7 @@ feature-group: label=''
   uses-feature-not-required: name='android.hardware.touchscreen'
   uses-feature: name='android.hardware.vulkan.version' version='4198400'
 main
+supports-screens: 'small' 'normal' 'large' 'xlarge'
 native-code: 'arm64-v8a'
 `;
 const without = (line: RegExp) => BADGING.replace(line, '');
@@ -25,6 +26,25 @@ describe("the store's filters of an Android app", () => {
 		expect(
 			storeFilterProblems(BADGING.replace('uses-feature: ', 'uses-feature-not-required: ')),
 		).toEqual(problem);
+	});
+
+	it('refuses a Vulkan version that hides the app from phones that can run it', () => {
+		expect(storeFilterProblems(BADGING.replace('4198400', '4206592'))).toEqual([
+			expect.stringContaining('a Vulkan version after 1.1, so a store hides it'),
+		]);
+	});
+
+	it('refuses a system library, a texture format and a list of screens', () => {
+		const badging = BADGING.replace(
+			'feature-group',
+			"uses-library:'com.example.needed'\nuses-library-not-required:'com.example.maybe'\nuses-native-library:'libfoo.so'\nsupports-gl-texture:'GL_KHR_texture_compression_astc_ldr'\ncompatible-screens:'300/240'\nfeature-group",
+		).replace(" 'large' 'xlarge'", '');
+		expect(storeFilterProblems(badging)).toEqual([
+			expect.stringContaining('the system library com.example.needed, libfoo.so,'),
+			expect.stringContaining('the texture format GL_KHR_texture_compression_astc_ldr,'),
+			expect.stringContaining('leaves out large, xlarge screens'),
+			expect.stringContaining('lists its compatible screens'),
+		]);
 	});
 
 	it('keeps a touch screen optional', () => {

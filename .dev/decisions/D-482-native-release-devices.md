@@ -381,6 +381,18 @@ So one paid month of TestMu AI is enough for a round, and for several repeats.
 
 ## Consequences
 
+The app asks Android for Vulkan 1.1 before it starts, by the feature that the store filters by, and shows a
+text on a device that does not declare it. Two questions stood behind this rule:
+
+- **Does the declared version follow the driver?** Yes. It is a line in a file of the maker. Android's
+  compatibility test suite compares it with the version that the driver gives, and fails the device when
+  they differ. The loader's own version is not part of it, so Android 12 changes nothing here. The suite
+  skips a device that has only a software renderer.
+- **Does a device declare less than 1.1 and still draw?** We know of none. A device with Google Play passed
+  the suite, and the store hides the app from it anyway. A Huawei phone or a system that its owner built can
+  be wrong. Such a device shows the text, and its log names the model after `NULL3D_START_FAILED`. Each
+  rented phone of a round gives this answer for its model.
+
 [Phones for a release](../native-port.md#phones-for-a-release) holds the pass list and the order of the
 work. Milestone A5 needs the whole set to pass, Google's phones among them. The wide run starts when the
 Android features are complete, and the iOS work starts after it.

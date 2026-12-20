@@ -1,16 +1,23 @@
 package dev.null3d.nativehost;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.graphics.Matrix;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Choreographer;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -24,6 +31,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The plain scene view on Android. It owns a scene SurfaceView below a label layer and a native
@@ -43,6 +52,11 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private static final int SKETCH_READY = 2;
     private static final int SKETCH_ERROR = 3;
     private static final int SKETCH_STOPPING = 4;
+
+    /** The engine's code at the start of one of its errors. */
+    private static final Pattern ERROR_CODE = Pattern.compile("\\bE\\d{4}(?=:)");
+    /** Vulkan 1.1, as Android writes versions. */
+    private static final int VULKAN_1_1 = 0x0040_1000;
 
     private static final AtomicInteger NEXT_START_TOKEN = new AtomicInteger(1);
     private static final AtomicLong NEXT_BINDING_HANDLE = new AtomicLong(1);
@@ -197,6 +211,8 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private final SceneSurfaceView sceneView;
     private final LabelLayer labelLayer;
     private final TouchableOverlayLayer overlayLayer;
+    /** The text that tells the player that the scene did not start, while it shows. */
+    private ScrollView failureView;
     private final PointerOwnership<View> touchOwners = new PointerOwnership<>();
     private boolean sceneInterception;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -453,11 +469,18 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             callback.onError("the scene view is not attached");
             return;
         }
+        hideFailure();
         final int token = nextStartToken();
         currentStartToken = token;
         currentStartCallback = callback;
         sketchState = SKETCH_STARTING;
         sketchStopped = false;
+        if (!reportsVulkan()) {
+            // Some drivers below Vulkan 1.1 end the app inside the first question that the host asks
+            // them, so the host asks none here.
+            onStartResult(token, false, "this device does not report Vulkan 1.1");
+            return;
+        }
         scriptContextFresh = false;
         final boolean posted;
         try {
@@ -830,6 +853,9 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             sketchStopped = true;
             final NativeHost current = host;
             if (current != null) clearUiState(current, false);
+            showFailure(
+                    reportsVulkan() ? R.string.null3d_start_failed : R.string.null3d_no_vulkan,
+                    error);
             if (callback != null) {
                 callback.onError(
                         error == null || error.isEmpty()
@@ -837,6 +863,62 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
                                 : error);
             }
         });
+    }
+
+    /** True when the device's maker declares a driver with Vulkan 1.1, as the store's filter asks. */
+    private boolean reportsVulkan() {
+        return getContext()
+                .getPackageManager()
+                .hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1);
+    }
+
+    /** The engine's code in an error, or an empty text when it has none. */
+    static String errorCode(String error) {
+        final Matcher code = ERROR_CODE.matcher(error == null ? "" : error);
+        return code.find() ? code.group() : "";
+    }
+
+    /**
+     * Tells the player why the scene stays black, below the app's own overlay, until the next start.
+     * The text ends with the engine's code, which a player can report. An app that shows its own
+     * message leaves the string resource empty.
+     */
+    private void showFailure(int message, String error) {
+        Log.e(TAG, "NULL3D_START_FAILED on " + Build.MODEL + ": " + error);
+        final CharSequence words = getContext().getText(message);
+        if (words.length() == 0) return;
+        final String code = errorCode(error);
+        final TextView text = new TextView(getContext());
+        final int space =
+                (int)
+                        TypedValue.applyDimension(
+                                TypedValue.COMPLEX_UNIT_DIP,
+                                24,
+                                getResources().getDisplayMetrics());
+        text.setText(code.isEmpty() ? words : words + " (" + code + ")");
+        text.setTextColor(Color.WHITE);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(space, space, space, space);
+        text.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        // A long translation or a large font can need more room than the view has.
+        final ScrollView view = new ScrollView(getContext());
+        view.setBackgroundColor(Color.BLACK);
+        view.setFillViewport(true);
+        view.addView(text);
+        addView(
+                view,
+                indexOfChild(overlayLayer),
+                new FrameLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        failureView = view;
+    }
+
+    private void hideFailure() {
+        if (failureView == null) return;
+        if (touchOwners.idBitsFor(failureView) != 0) cancelOwnedPointers();
+        removeView(failureView);
+        failureView = null;
     }
 
     @Override
@@ -893,8 +975,9 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             final float x = event.getX(actionIndex);
             final float y = event.getY(actionIndex);
-            final View[] candidates = new View[] {overlayLayer, labelLayer, sceneView};
+            final View[] candidates = new View[] {overlayLayer, failureView, labelLayer, sceneView};
             for (View candidate : candidates) {
+                if (candidate == null) continue;
                 if (candidate == overlayLayer && !overlayLayer.acceptsTouchAt(x, y)) continue;
                 if (candidate == labelLayer && !labelLayer.acceptsTouchAt(x, y)) continue;
                 if (candidate == sceneView && !pointInView(candidate, x, y)) continue;

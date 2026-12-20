@@ -3529,9 +3529,16 @@ JSValueRef GpuRequestAdapter(
 		}
 	}
 	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
+	std::weak_ptr<Bridge> weak_bridge = holder->bridge;
 	holder->bridge->RequestAdapter(
-		options, [weak_loop, promise](
+		options, [weak_loop, weak_bridge, promise](
 					 std::shared_ptr<Adapter> adapter, std::string error) {
+			// The script gets null whatever the reason, as on the web, so only the log holds it.
+			if (std::shared_ptr<Bridge> bridge = adapter ? nullptr : weak_bridge.lock()) {
+				const std::string line =
+					"WebGPU: no adapter: " + (error.empty() ? "no reason given" : error);
+				bridge->platform().Log(line.data(), line.size());
+			}
 			std::shared_ptr<EventLoop> target = weak_loop.lock();
 			if (!target) return;
 			target->Post([target, promise, adapter, error] {

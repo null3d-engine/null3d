@@ -496,6 +496,14 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 options.input = interactive;
                 options.startScript = "boot.js";
                 if (steadyProbe && !engineChoice()) options.urlOptions = steadyOptions;
+                // A game can start the scene before its view is on the screen. The view then starts
+                // it inside its first layout.
+                final boolean startOffScreen =
+                        getIntent().getBooleanExtra("start_off_screen", false);
+                if (startOffScreen) {
+                    ((ViewGroup) sceneView.getParent()).removeView(sceneView);
+                    sceneView.layout(0, 0, 0, 0);
+                }
                 sceneView.start(options, new Null3dSceneView.StartCallback() {
                     @Override
                     public void onReady() {
@@ -508,6 +516,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                         startDone.countDown();
                     }
                 });
+                if (startOffScreen) setContentView(sceneView);
             });
             check(startDone.await(FIRST_FRAME_TIMEOUT_MS, TimeUnit.MILLISECONDS),
                     "Creek did not start");

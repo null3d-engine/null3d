@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown over the scene when its start failed. A game translates both, or leaves them empty to
+         show its own message. The first is for a device whose maker declares no Vulkan 1.1. The
+         engine's error code follows the second. -->
+    <string name="null3d_no_vulkan">This device cannot show the 3D graphics of this app. It needs a graphics driver with Vulkan 1.1 or later.</string>
+    <string name="null3d_start_failed">This game could not start. Close it and open it again.</string>
+</resources>
