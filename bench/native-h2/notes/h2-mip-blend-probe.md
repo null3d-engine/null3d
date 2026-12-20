@@ -564,6 +564,9 @@ session above +5%.
 **Refusals.** A session is refused, reported and run again only for one of these reasons:
 
 1. The log holds any failure that the shared log rule names (`runner/lib/app-log.mjs`), or the planned error is missing.
+   The app waits three seconds after its last window before it makes the planned error. The engine reports
+   only the first rejected command. Without the wait, a late error of the last window could stand in for
+   the planned one. Any other error in its place also refuses the session.
 2. A window is missing, or the log ends before the app does.
 3. The start check did not answer `short`, or the tool did not catch the text of an edited shader.
 4. The canvas, the GPU path, the preset, the start options or the camera are not those of the conditions.
@@ -589,7 +592,8 @@ beside it. The target is 5 ms. It is no time-out: a slow answer still counts, so
 change from one start to the next. A median above 5 ms on any phone is reported to the lead before the
 final commit, with what the time consists of. The check then gets faster, or the lead accepts the time.
 Ten equal answers are needed on each phone. One that differs is a fault of the check, and stops the
-work.
+work. A start counts under the same refusal 1 as a cost session: its log holds the planned error and no
+other failure.
 
 **The edit of the texts.** The same ten starts log how long the edit of all shader texts takes, at the
 start at Low and in the change to High that follows. The figures are the medians of the ten. There is no

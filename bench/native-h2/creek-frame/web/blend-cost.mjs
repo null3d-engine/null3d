@@ -30,10 +30,12 @@ import { parseMarkerFromLog } from '../../runner/lib/marker.mjs';
 import { sha256, writeJson } from '../../runner/lib/util.mjs';
 import { RAMP, REWRITE } from './blended-reads.mjs';
 import {
+	BOOT_PLACES,
 	linesOf,
 	median,
 	ON_DEVICE,
 	packApp,
+	plannedErrorSource,
 	refusalIn,
 	runApp,
 	uploadLiveApp,
@@ -46,10 +48,6 @@ const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
 const WINDOW = 'NULL3D_BLEND_WINDOW ';
 /** The line before the one GPU error that the app makes on purpose. */
 const PLANNED = 'NULL3D_BLEND_PLANNED_ERROR';
-const ERROR_LINE = '[error]';
-/** The lines of the boot script that the packed app changes. */
-const MEASURE = 'const result = await engine.measure(seconds, { slowMs: 50 });';
-const HUD = "if (name === 'hud') {\n";
 /** The size of the canvas that the app draws to when it got the settings of a measurement. */
 const CANVAS = { width: 960, height: 540 };
 const STARTED = /NULL3D_CREEK_INFO .*?"canvas":\{"width":(\d+),"height":(\d+)/;
@@ -236,11 +234,7 @@ const PRELUDE = `(() => {
 		totals.drawnOutside = others.filter((name) => drawnOutside.has(name));
 		totals.neverDrawn = others.filter((name) => !drawnOutside.has(name));
 		log('info', 'NULL3D_BLEND_SHADERS ' + JSON.stringify(totals));
-		// The engine logs a GPU error. A buffer that can be mapped for reading and for writing is not allowed,
-		// so it shows that the log hears one.
-		log('info', '${PLANNED}');
-		gpu.createBuffer({ size: 16, usage: 1 | 2 });
-		await new Promise((resolve) => hooks.setTimeout(resolve, 500));
+		await (${plannedErrorSource(PLANNED)})(gpu, hooks, log);
 		return result;
 	};
 	(${ON_DEVICE})(wrapDevice);
@@ -249,9 +243,9 @@ const PRELUDE = `(() => {
 
 /** What the boot script runs in place of its own measurement. */
 const CHANGES = [
-	[MEASURE, 'const result = await globalThis.__blendWindows(engine, hooks, log);'],
+	[BOOT_PLACES.measure, 'const result = await globalThis.__blendWindows(engine, hooks, log);'],
 	// The page sends its controls several times a second, which would fill the log.
-	[HUD, `${HUD}return;\n`],
+	[BOOT_PLACES.hud, `${BOOT_PLACES.hud}return;\n`],
 ];
 
 const sizeOf = ({ width, height }) => `${width}x${height}`;
@@ -290,13 +284,12 @@ function overNeighbours(values, from, step, reach) {
 /** What the windows of one log say about a form. */
 function readWindows(text, form, preset) {
 	// The same rule as while the app runs, so a kept log of a refused session cannot count later.
-	const failure = refusalIn(text, PLANNED);
-	if (failure)
-		throw new Error(`the session does not count: the app reported a failure: ${failure}`);
+	const refusal = refusalIn(text, { planned: PLANNED, ended: true });
+	if (refusal) throw new Error(`the session does not count: ${refusal}`);
 	const result = parseMarkerFromLog(text, 'NULL3D_CREEK_STEADY');
+	if (!result) throw new Error('the session does not count: its log holds no measurement');
 	const [drawn] = linesOf(text, 'NULL3D_BLEND_SHADERS ');
 	const windows = linesOf(text, WINDOW);
-	const [, after = ''] = text.split(PLANNED);
 	const problems = [];
 	const expect = (name, actual, wanted) => {
 		if (actual !== wanted) problems.push(`${name} is ${String(actual)}, not ${String(wanted)}`);
@@ -313,7 +306,6 @@ function readWindows(text, form, preset) {
 	expect('the page hidden', result.view.hidden, false);
 	expect('the form', drawn?.form, form.name);
 	expect('the number of windows', windows.length, WINDOWS);
-	expect('the planned error in the log', after.includes(ERROR_LINE), true);
 	const plainDraws = windows.filter(({ second }) => !second).map(({ drawCalls }) => drawCalls);
 	const fewest = Math.min(...plainDraws.map(({ min }) => min));
 	const most = Math.max(...plainDraws.map(({ max }) => max));

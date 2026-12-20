@@ -20,10 +20,12 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sha256, writeJson } from '../../runner/lib/util.mjs';
 import {
+	BOOT_PLACES,
 	linesOf,
 	median,
 	ON_DEVICE,
 	packApp,
+	plannedErrorSource,
 	runApp,
 	uploadLiveApp,
 	WATCH_EDITS,
@@ -31,11 +33,8 @@ import {
 } from './live-app.mjs';
 import { option } from './page.mjs';
 
-/** The line of the boot script that measures frames, in place of which the app reports its start. */
-const MEASURE = 'const result = await engine.measure(seconds, { slowMs: 50 });';
 const REPORT = 'NULL3D_START_CHECK ';
 const PLANNED = 'NULL3D_START_PLANNED_ERROR';
-const ERROR_LINE = '[error]';
 const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
 const RUN_LIMIT_MS = 180_000;
 const starts = Number(option('--starts', '10'));
@@ -118,9 +117,7 @@ const PRELUDE = `(() => {
 			change = { ms, preset: engine.mode.preset, ...take() };
 		}
 		log('info', '${REPORT}' + JSON.stringify({ answer, checks, loadedMs, start, change }));
-		log('info', '${PLANNED}');
-		gpu.createBuffer({ size: 16, usage: 1 | 2 });
-		await wait(500);
+		await (${plannedErrorSource(PLANNED)})(gpu, hooks, log);
 		return engine.measure(1, { slowMs: 50 });
 	};
 	(${ON_DEVICE})(wrapDevice);
@@ -130,7 +127,7 @@ const PRELUDE = `(() => {
 const app = resolve(option('--app'));
 if (option('--pack')) {
 	const report = 'const result = await globalThis.__reportStart(engine, hooks, log);';
-	packApp(resolve(option('--pack')), app, PRELUDE, [[MEASURE, report]]);
+	packApp(resolve(option('--pack')), app, PRELUDE, [[BOOT_PLACES.measure, report]]);
 } else if (process.argv.includes('--upload')) await uploadLiveApp(app, 'start-check.apk');
 else {
 	const logs = option('--logs');
@@ -151,14 +148,9 @@ else {
 				logFile,
 				planned: PLANNED,
 			});
-			const [before, after = ''] = text.split(PLANNED);
 			const [report] = linesOf(text, REPORT);
 			if (!report) throw new Error(`start ${n} gave no report`);
-			report.errors = before.split('\n').filter((line) => line.includes(ERROR_LINE)).length;
-			report.hearsErrors = after.includes(ERROR_LINE);
-			report.warnings = before
-				.split('\n')
-				.filter((line) => line.includes('mip level blend')).length;
+			report.warnings = text.split('\n').filter((line) => line.includes('mip level blend')).length;
 			console.log(`start ${n}: ${JSON.stringify(report)}`);
 			found.push(report);
 			// Each start is saved at once, so a session that ends early keeps what it gave.

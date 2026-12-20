@@ -5,7 +5,15 @@
 // refusal would prove nothing. Another app's crash is no fault of the run.
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EngineError } from '../../packages/engine/src/errors/engine-error.ts';
@@ -36,6 +44,13 @@ const GPU_ERROR = line(
 	'null3d',
 	`[error] ${errorText(new EngineError('E1305', "the render worker's GPU rejected a command: too large."))}`,
 );
+/** The engine's line for the wrong GPU call that a measuring tool makes on purpose. */
+const ANSWER = line(
+	'null3d',
+	`[error] ${errorText(new EngineError('E1305', "the render worker's GPU rejected a command: Buffer usages (BufferUsage::(MapRead|MapWrite)) is invalid.")).split('\n')[0]}`,
+);
+/** The same line from an older app, which logged the stack alone. */
+const OLD_ANSWER = line('null3d', '[error] gpuFailure@sketch.js:69448:43');
 /** The system's line when native code of the app's process crashes. */
 const NATIVE_CRASH = '12-19 11:16:43.100 F/libc    (14624): Fatal signal 11 (SIGSEGV), code 1';
 /** The system's line when another app crashes. */
@@ -158,11 +173,12 @@ describe('the tools that measure the live app', () => {
 	const result = line('Null3DCreek', DONE);
 	const plannedLine = line('null3d', `[info] ${PLANNED}`);
 
+	/** The shared part of the tools, which is plain JavaScript without types. */
+	const liveApp = () => import('../../bench/native-h2/creek-frame/web/live-app.mjs' as string);
+
 	/** Runs the app on a stand-in phone that gives the next of `reads` at each look, then the last one. */
 	async function measure(reads: readonly (readonly string[])[], planned?: string): Promise<string> {
-		// The tool is plain JavaScript without types.
-		const module = '../../bench/native-h2/creek-frame/web/live-app.mjs';
-		const { runApp } = await import(module);
+		const { runApp } = await liveApp();
 		const text = reads.map((lines) => `${lines.join('\n')}\n`);
 		const phone = {
 			start: async () => {},
@@ -173,50 +189,120 @@ describe('the tools that measure the live app', () => {
 	const measured = (name: string, check: () => Promise<void>) =>
 		test.concurrent(name, check, TOOL_MS);
 
-	measured('take a run whose only failure is the answer to the planned wrong call', async () => {
-		const log = [OTHER_CRASH, plannedLine, GPU_ERROR, result];
-		expect(await measure([log], PLANNED)).toContain(DONE);
-	});
-	measured('refuse the same failure when no wrong call is planned', async () => {
-		await expect(measure([[plannedLine, GPU_ERROR, result]])).rejects.toThrow('E1305');
-	});
-	measured('refuse a failure before the planned call', async () => {
-		const log = [GPU_ERROR, plannedLine, GPU_ERROR, result];
-		await expect(measure([log], PLANNED)).rejects.toThrow('E1305');
-	});
-	measured('refuse a second failure after the planned call', async () => {
-		const log = [plannedLine, GPU_ERROR, GPU_ERROR, result];
-		await expect(measure([log], PLANNED)).rejects.toThrow('E1305');
+	measured('refuse a planned failure when no wrong call is planned', async () => {
+		await expect(measure([[plannedLine, ANSWER, result]])).rejects.toThrow('E1305');
 	});
 	for (const [fault, text, named] of FAULTS) {
 		measured(`refuse ${fault} that comes after the result`, async () => {
 			await expect(measure([[result], [result, text]])).rejects.toThrow(named);
 		});
 	}
-	const read = (name: string, log: readonly string[]) => {
-		const tool = join(ROOT, 'bench/native-h2/creek-frame/web/blend-cost.mjs');
-		const from = inFolder(name, `${log.join('\n')}\n`);
-		const out = join(folder, `${name}.json`);
-		const args = ['node', tool, '--read', from, '--form', 'repair', '--out', out];
-		const { exitCode, stderr } = Bun.spawnSync(args, { stdout: 'ignore', stderr: 'pipe' });
-		expect(exitCode).not.toBe(0);
-		expect(existsSync(out)).toBe(false);
-		return stderr.toString();
-	};
-	const REFUSED = 'the app reported a failure';
-	measured('read a kept log by the same rule as a running app', async () => {
-		// A log with the planned failure alone gets past the rule, and then lacks the app's result.
-		expect(read('planned', [plannedLine, GPU_ERROR, result])).not.toContain(REFUSED);
-		expect(read('second', [plannedLine, GPU_ERROR, GPU_ERROR, result])).toContain(REFUSED);
-		for (const [fault, text] of FAULTS)
-			expect(read(fault.replaceAll(/\W/g, '-'), [text, plannedLine, GPU_ERROR, result])).toContain(
-				REFUSED,
-			);
+	measured('refuse the app at once when it fails for good after the planned call', async () => {
+		const never = [plannedLine, ANSWER, SKETCH_ERROR];
+		await expect(measure([never], PLANNED)).rejects.toThrow('NULL3D_CREEK_SKETCH_ERROR');
 	});
-	measured('refuse a native crash after the planned call', async () => {
-		const log = [plannedLine, GPU_ERROR, NATIVE_CRASH, result];
-		await expect(measure([log], PLANNED)).rejects.toThrow('Fatal signal 11');
+	test('find each place of the boot script that they change once', async () => {
+		const { BOOT_PLACES } = await liveApp();
+		const boot = readFileSync(join(ROOT, 'platforms/android/live/src/main/assets/boot.js'), 'utf8');
+		const places = Object.entries<string>(BOOT_PLACES);
+		expect(places.length).toBeGreaterThan(0);
+		for (const [name, text] of places)
+			expect(`${name}: ${boot.split(text).length - 1}`).toBe(`${name}: 1`);
 	});
+
+	/**
+	 * The log of the planned wrong call on a stand-in GPU. An error of the last frames arrives after
+	 * `lateMs` and is the one that the engine reports, because it reports the first one alone.
+	 */
+	async function plannedLog(lateMs?: number): Promise<string[]> {
+		const { plannedErrorSource } = await liveApp();
+		const lines: string[] = [];
+		const timers: { at: number; run: () => void }[] = [];
+		let now = 0;
+		const later = (run: () => void, ms: number) => timers.push({ at: now + ms, run });
+		let reported = false;
+		const report = (text: string) => {
+			if (!reported) lines.push(text);
+			reported = true;
+		};
+		if (lateMs !== undefined) later(() => report(GPU_ERROR), lateMs);
+		const gpu = { createBuffer: () => later(() => report(ANSWER), 10) };
+		const log = (level: string, text: string) => lines.push(line('null3d', `[${level}] ${text}`));
+		const call = new Function(`return ${plannedErrorSource(PLANNED)}`)();
+		let done = false;
+		call(gpu, { setTimeout: later }, log).then(() => {
+			done = true;
+		});
+		while (!done) {
+			const next = timers.sort((a, b) => a.at - b.at).shift();
+			if (next) {
+				now = next.at;
+				next.run();
+			}
+			await Promise.resolve();
+		}
+		return lines;
+	}
+	test('see an error of the last frames before the line of the planned call', async () => {
+		expect(await plannedLog()).toEqual([plannedLine, ANSWER]);
+		for (const lateMs of [5, 800, 2900])
+			expect(await plannedLog(lateMs)).toEqual([GPU_ERROR, plannedLine]);
+	});
+
+	/** Each tool with its line before the planned call, and how it goes on after a log that counts. */
+	const COSTS = ['blend-cost.mjs', PLANNED, ['--form', 'repair']] as const;
+	const STARTS = ['start-check.mjs', 'NULL3D_START_PLANNED_ERROR', ['--starts', '1']] as const;
+	const FAILED = 'the app reported a failure';
+	const SILENT = 'the log lacks the GPU error that the app makes on purpose';
+	/** What a log holds around the line of the planned call, and the words of the refusal. */
+	const REFUSED = [
+		['a real error before the planned call', [GPU_ERROR], [ANSWER], FAILED],
+		['a real error after the planned one', [], [ANSWER, GPU_ERROR], FAILED],
+		['a planned call without an error', [], [], SILENT],
+		['a real GPU error in place of the planned one', [], [GPU_ERROR], FAILED],
+		['an error of the sketch in place of the planned one', [], [SKETCH_ERROR], FAILED],
+		['a native crash after the planned error', [], [ANSWER, NATIVE_CRASH], FAILED],
+	] as const;
+
+	for (const [tool, planned, args] of [COSTS, STARTS]) {
+		const report = line('null3d', '[info] NULL3D_START_CHECK {"checks":[],"start":{"edits":{}}}');
+		const logOf = (before: readonly string[], after: readonly string[]) =>
+			`${[OTHER_CRASH, report, ...before, line('null3d', `[info] ${planned}`), ...after, result].join('\n')}\n`;
+		/** Runs the tool on a stand-in phone, or on a kept log, and says whether it saved a result. */
+		const start = async (name: string, log: string, kept = false) => {
+			const out = join(folder, `${name}.json`);
+			const bin = mkdtempSync(join(folder, 'bin-'));
+			symlinkSync(standInAdb(name, log), join(bin, 'adb'));
+			const from = kept
+				? ['--read', inFolder(`${name}-kept.log`, log)]
+				: ['--app', inFolder(`${name}.apk`, ''), '--serial', 'stand-in'];
+			const command = ['node', join(ROOT, 'bench/native-h2/creek-frame/web', tool)];
+			const ended = await run([...command, ...from, ...args, '--out', out], {
+				PATH: `${bin}:${process.env.PATH}`,
+			});
+			return { ...ended, saved: existsSync(out) };
+		};
+		const reads = tool === 'blend-cost.mjs' ? [false, true] : [false];
+		for (const kept of reads) {
+			const of = kept ? 'a kept log' : 'a run';
+			for (const [at, [fault, before, after, named]] of REFUSED.entries())
+				measured(`${tool} refuses ${of} with ${fault}`, async () => {
+					const broken = await start(`${tool}-${kept}-${at}`, logOf(before, after), kept);
+					expect(broken.text).toContain(named);
+					expect(broken.code).not.toBe(0);
+					expect(broken.saved).toBe(false);
+				});
+			for (const [at, answer] of [ANSWER, OLD_ANSWER].entries())
+				measured(`${tool} takes ${of} with the planned error alone, form ${at}`, async () => {
+					const taken = await start(`${tool}-${kept}-good-${at}`, logOf([], [answer]), kept);
+					expect(taken.text).not.toContain(FAILED);
+					expect(taken.text).not.toContain(SILENT);
+					// The log holds no measured windows, so the cost tool stops at its next step.
+					if (tool === 'start-check.mjs') expect(taken).toMatchObject({ code: 0, saved: true });
+					else expect(taken.text).toContain('its log holds no measurement');
+				});
+		}
+	}
 });
 
 describe('the tool that takes a Creek picture on a cloud phone', () => {
