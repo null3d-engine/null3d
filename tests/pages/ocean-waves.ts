@@ -5,6 +5,12 @@
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
+/**
+ * The time that the sketch has to report its waves, in milliseconds: long enough for a slow software
+ * GPU, and shorter than the wait of the test that opens this page, so a failure names the sketch.
+ */
+const REPORT_LIMIT = 100_000;
+
 /** What the sketch reports once its reads have landed. */
 interface WavesReport {
 	/** The sketch time of the frame that asked for the heights. */
@@ -38,8 +44,8 @@ run('ocean-waves', async () => {
 	const mode = engine.mode;
 	const report = await new Promise<WavesReport>((resolve, reject) => {
 		const timer = setTimeout(
-			() => reject(new Error('the sketch reported no waves within 60 s')),
-			60_000,
+			() => reject(new Error(`the sketch reported no waves within ${REPORT_LIMIT / 1000} s`)),
+			REPORT_LIMIT,
 		);
 		const off = engine.onSketchMessage((name, data) => {
 			if (name !== 'waves') return;
