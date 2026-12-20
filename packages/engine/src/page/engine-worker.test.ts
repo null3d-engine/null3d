@@ -88,7 +88,10 @@ const SCRIPT = 'http://localhost/null3d/render-worker.ts';
 const page = globalThis as { document?: { visibilityState: string } };
 
 /** An engine worker whose failures the test collects, started with a ready reply. */
-async function started(role = 'job 3') {
+async function started(
+	role = 'job 3',
+	events: { shaderRefused?: (error: EngineError) => void } = {},
+) {
 	const fake = fakeWorker();
 	const failures: [EngineError, boolean | undefined][] = [];
 	const engineWorker = new EngineWorker(fake.worker, role, SCRIPT, {
@@ -99,6 +102,7 @@ async function started(role = 'job 3') {
 		stats: () => {},
 		labelSlot: () => {},
 		jobsWanted: () => {},
+		...events,
 	});
 	fake.reply({
 		type: 'ready',
@@ -236,6 +240,22 @@ test('an error reply after the start, with no request waiting, is reported too',
 	const { reply, failures } = await started('render');
 	reply({ type: 'error', role: 'render', message: 'out of memory' });
 	expect(failures.map(([error]) => error.code)).toEqual(['E1404']);
+});
+
+test('a refused shader of the engine reaches the page as a refusal and as a failure', async () => {
+	const refusals: EngineError[] = [];
+	const { reply, failures } = await started('render', {
+		shaderRefused: (error) => refusals.push(error),
+	});
+	const message = refusalText('engine template mesh lit', 'S0032');
+	reply({ type: 'gpu-error', role: 'render', kind: 'pipeline', message });
+	expect(refusals).toEqual([]);
+	reply({ type: 'gpu-error', role: 'render', kind: 'shader', message });
+	expect(refusals.map(({ code }) => code)).toEqual(['E1307']);
+	expect(failures.map(([error, ends]) => [error.code, ends])).toEqual([
+		['E1307', false],
+		['E1307', false],
+	]);
 });
 
 test('a GPU error is reported with its code, and does not end the start', async () => {

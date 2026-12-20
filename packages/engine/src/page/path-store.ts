@@ -1,98 +1,116 @@
-// The refused GPU path: a note in the page's localStorage, one per sketch, that the GPU refused a
-// shader of the engine on the WebGPU path that the engine chose by itself. A canvas that gave out a
-// WebGPU context gives no WebGL2 context, so that start cannot change its path. The next start of
-// the sketch finds the note and draws with WebGL2. Where the compiler's own text proves the refusal,
-// one failed start writes the note. A pipeline that the browser refused without that text leaves a
-// suspicion first, and only a second failed start in a row makes it a note. The store holds the
-// facts that both depend on: the engine's build, the browser's version and what WebGPU reports of
-// the GPU. A start with other facts forgets them and tries WebGPU again, as a new browser or engine
-// may hold the repair. Storage that cannot be read or written counts as empty.
+// What the page and the browser remember of a GPU that refused a shader of the engine on the WebGPU
+// path that the engine chose by itself. A canvas that gave out a WebGPU context gives no WebGL2
+// context, so that start cannot change its path. The next start in the page draws with WebGL2, from
+// the page's own memory, which ends with the page. A note in localStorage, one for the whole site,
+// does the same for later visits. A text of the compiler that is known to last writes the note at
+// once. Any other refusal leaves a suspicion first, and only a second one in another page load, some
+// minutes later, makes it a note. The store holds the facts that both depend on: the engine's
+// version, the browser's version and what WebGPU reports of the GPU. A start with other facts forgets
+// them and tries WebGPU again, as a new browser or engine may hold the repair. Storage that cannot be
+// read or written counts as empty.
 
-import type { EngineError } from '../errors/engine-error';
-import { PIPELINE_REFUSED, SHADER_REFUSED } from '../shared/tier';
 import { VERSION } from '../shared/version';
 import type { CapabilityReport } from './capabilities';
 import { pageStorage } from './start-marker';
 
-const KEY_PREFIX = 'null3d.path:';
+/** The one key of the site's note. */
+const KEY = 'null3d.path';
 
 /**
- * How long a note without the compiler's text lasts, in milliseconds. Such a failure can also come
- * from a site that mixes the files of two builds, where nothing on the device is wrong.
+ * The compiler's texts that are known to come again at each start. Arm's compiler gives this one for
+ * an array in the engine's shaders, on the phones that Chrome gives WebGPU's compatibility mode alone.
  */
+const LASTING = /\bS0032: no default precision defined for variable/;
+
+/**
+ * How long after a refusal the next one counts as a second, in milliseconds. A fault that passes, such
+ * as a site that is being deployed or a driver that just failed, has then had the time to pass.
+ */
+const APART_MS = 10 * 60 * 1000;
+
+/** How long a note without a lasting text holds, in milliseconds. */
 const UNPROVEN_LIFE_MS = 7 * 24 * 3600 * 1000;
 
-/** What the store keeps for a sketch. */
+/** What the browser keeps for the site: a suspicion, or a note once `noted` is true. */
 interface StoredRefusal {
 	/** The facts that the refusal depends on, as `pathConditions` gives them. */
 	conditions: string;
 	/** The failure's message, which quotes the compiler's or the browser's reason. */
 	reason: string;
-	/** When the note becomes a suspicion again, as `Date.now()` counts. A suspicion holds 0. */
+	/** When the refusal came, as `Date.now()` counts. */
+	at: number;
+	/** The page load that met it, by the time that the load began. */
+	load: number;
+	/** The address of the scene that met it. */
+	scene: string;
+	noted?: boolean;
+	/** When the note becomes a suspicion again. A note with a lasting text has none. */
 	until?: number;
 }
 
+/** What one page remembers until it goes away. */
+export interface PageMemory {
+	/** The message of the refusal that ended a start in this page. */
+	refusal?: string;
+}
+
+/** The memory of this page. */
+const PAGE: PageMemory = {};
+
+/** True once a start in this page ended because the GPU refused a shader of the engine. */
+export const refusedInPage = (): boolean => PAGE.refusal !== undefined;
+
 /**
- * The facts that a refused path depends on, as one text: the engine's version and the address of
- * its core, which a bundler names after its content, the browser's name and version, and what
- * WebGPU reports of the GPU.
+ * The facts that a refused path depends on, as one text: the engine's version, the browser's name
+ * and version, and what WebGPU reports of the GPU.
  */
 export function pathConditions(
 	{ webgpu }: Pick<CapabilityReport, 'webgpu'>,
-	core: string,
 	browser: string = globalThis.navigator?.userAgent ?? '',
 ): string {
-	return JSON.stringify([VERSION, core, browser, webgpu.adapterInfo, webgpu.coreFeaturesAndLimits]);
+	return JSON.stringify([VERSION, browser, webgpu.adapterInfo, webgpu.coreFeaturesAndLimits]);
 }
 
-/**
- * What a failure says of the GPU path: that the GPU's compiler `refused` a shader of the engine, or
- * that the browser refused a pipeline of the engine without the compiler's text, which makes the
- * path `suspect`. Either ends the drawing (E1404), or leaves objects out of the picture after a
- * second try (E1307). Nothing that can pass counts, such as a lost GPU or a full memory, and a
- * refused shader of the sketch is for its author.
- */
-export function pathVerdict({
-	code,
-	message,
-}: Pick<EngineError, 'code' | 'message'>): 'refused' | 'suspect' | undefined {
-	if (code !== 'E1404' && code !== 'E1307') return undefined;
-	if (message.includes(SHADER_REFUSED)) return 'refused';
-	return message.includes(PIPELINE_REFUSED) ? 'suspect' : undefined;
-}
-
-/** The refused WebGPU path of one sketch, for one start of it. */
+/** The refused WebGPU path, for one start of a scene. */
 export class PathStore {
-	private readonly key: string;
-	/** True when the last start of the sketch left a suspicion. */
-	private suspected = false;
-	/** What this start's failures left: nothing, a suspicion or a note. */
+	/** The suspicion that an earlier page load left. */
+	private before: StoredRefusal | undefined;
+	/** What this start's refusals left in the browser. */
 	private left: 'suspicion' | 'note' | undefined;
 
 	/**
-	 * `conditions` are the start's, as `pathConditions` gives them. `storage` stands in for the
-	 * page's localStorage in tests.
+	 * `conditions` are the start's, as `pathConditions` gives them. `storage` is the page's
+	 * localStorage, or null to keep nothing beyond the page. `page` and `load` stand in for the page's
+	 * memory and the time that its load began in tests.
 	 */
 	constructor(
-		sketchUrl: string,
+		private readonly scene: string,
 		private readonly conditions: string,
-		private readonly storage: Storage | undefined = pageStorage(),
-	) {
-		this.key = KEY_PREFIX + sketchUrl;
-	}
+		private readonly storage: Storage | null | undefined = pageStorage(),
+		private readonly page: PageMemory = PAGE,
+		private readonly load: number = performance.timeOrigin,
+	) {}
 
 	/**
-	 * Why earlier starts' WebGPU path failed, or undefined when no note applies. A note with other
-	 * facts than this start's is removed, and one whose time is over counts as a suspicion.
+	 * Why an earlier start's WebGPU path failed, or undefined when nothing speaks against the path. A
+	 * note with other facts than this start's is removed, and one whose time is over counts as a
+	 * suspicion.
 	 */
 	read(): string | undefined {
+		const note = this.readNote();
+		return this.page.refusal ?? note;
+	}
+
+	/** The reason of the site's note, if it holds for this start. Keeps a suspicion for `fail`. */
+	private readNote(): string | undefined {
 		try {
-			const text = this.storage?.getItem(this.key);
+			const text = this.storage?.getItem(KEY);
 			if (!text) return undefined;
-			const stored = JSON.parse(text) as Partial<StoredRefusal> | null;
-			if (stored?.conditions !== this.conditions) this.storage?.removeItem(this.key);
-			else if (stored.until !== undefined && !(stored.until > Date.now())) this.suspected = true;
-			else return String(stored.reason);
+			const stored = JSON.parse(text) as StoredRefusal | null;
+			if (stored?.conditions !== this.conditions) this.storage?.removeItem(KEY);
+			else if (stored.noted && !(stored.until !== undefined && stored.until <= Date.now()))
+				return String(stored.reason);
+			else this.before = stored;
 		} catch {
 			// Storage that fails, or a text that is no note, leaves the choice to the engine.
 		}
@@ -100,40 +118,48 @@ export class PathStore {
 	}
 
 	/**
-	 * Hears a failure of this start on the WebGPU path. True when the next start draws with WebGL2
-	 * for it.
+	 * Hears that the GPU refused a shader of the engine in this start, with the failure's message.
+	 * `ended` says that the start ended with it, rather than drew on without some objects. Gives back
+	 * which starts draw with WebGL2 for it: those of the whole `site`, those of this `page` alone, or
+	 * none.
 	 */
-	fail(error: Pick<EngineError, 'code' | 'message'>): boolean {
-		const verdict = pathVerdict(error);
-		// One start gives one suspicion, however many of its pipelines fail.
-		if (!verdict || this.left === 'note') return false;
-		const proven = verdict === 'refused';
-		const gives = proven || this.suspected;
-		if (gives || !this.left)
-			this.save({
-				conditions: this.conditions,
-				reason: error.message,
-				...(proven ? {} : { until: gives ? Date.now() + UNPROVEN_LIFE_MS : 0 }),
-			});
-		this.left = gives ? 'note' : 'suspicion';
-		return gives;
+	fail(reason: string, ended: boolean): 'site' | 'page' | undefined {
+		const { before } = this;
+		const lasting = LASTING.test(reason);
+		if (ended || lasting) this.page.refusal ??= reason;
+		const at = Date.now();
+		const second = before !== undefined && before.load !== this.load && at - before.at >= APART_MS;
+		if (this.left !== 'note' && (lasting || second)) {
+			const until = lasting ? undefined : at + UNPROVEN_LIFE_MS;
+			if (this.save(reason, at, { noted: true, until })) this.left = 'note';
+		} else if (!this.left && !before && this.save(reason, at)) this.left = 'suspicion';
+		if (this.left === 'note') return 'site';
+		return this.page.refusal === undefined ? undefined : 'page';
 	}
 
-	/** Hears that this start drew on the WebGPU path, which clears the last start's suspicion. */
+	/**
+	 * Hears that this start drew on the WebGPU path. It clears the suspicion that the same scene left.
+	 * Another scene may draw without the shader that failed, so it proves nothing.
+	 */
 	drew(): void {
-		if (!this.suspected || this.left) return;
+		if (this.left || this.before?.scene !== this.scene) return;
 		try {
-			this.storage?.removeItem(this.key);
+			this.storage?.removeItem(KEY);
 		} catch {
 			// The suspicion stays, and it alone changes nothing.
 		}
 	}
 
-	private save(stored: StoredRefusal): void {
+	/** Writes a suspicion or a note. False when the browser keeps none. */
+	private save(reason: string, at: number, note?: Pick<StoredRefusal, 'noted' | 'until'>): boolean {
+		const { conditions, load, scene, storage } = this;
+		if (!storage) return false;
+		const stored: StoredRefusal = { conditions, reason, at, load, scene, ...note };
 		try {
-			this.storage?.setItem(this.key, JSON.stringify(stored));
+			storage.setItem(KEY, JSON.stringify(stored));
+			return true;
 		} catch {
-			// The next start tries WebGPU again.
+			return false;
 		}
 	}
 }

@@ -1327,10 +1327,10 @@ The pick template (`pick.wgsl`) tests the scene's depth for equality. It has SKI
 ## Shaders that a Mali driver refuses in compatibility mode
 
 - In compatibility mode, Chrome translates the WGSL to GLSL for the phone's OpenGL ES driver. An array of floats that WGSL constructs in one step from changing values, such as `array<vec3f, 9>(a, b, ...)`, becomes `vec3[9](a, b, ...)`. Arm's Mali compiler refuses that form. [Browser faults](#browser-faults) describes the same refusal on WebGL2, where the shader build rewrites the array. The WGSL keeps it.
-- The sky's light builds its nine colors so (`environment_irradiance` in `lib/ibl.wgsl`). So each pipeline of a lit mesh fails with E1404 on such a phone, and the page is black. It is a fault of our WGSL's form for these drivers, and no fault of the browser.
+- The sky's light builds its nine colors so (`environment_irradiance` in `lib/ibl.wgsl`). So each pipeline of a lit mesh fails on such a phone, and the page is black in release 0.3.2. It is a fault of our WGSL's form for these drivers, and no fault of the browser.
 - It needs both an Arm GPU and a browser that offers compatibility mode alone. In Chrome 152, the Galaxy S20 (Android 10), the Galaxy S21 and the Galaxy M32 5G (Android 11) have both, and the Wet street demo of release 0.3.2 is black there. The Pixel 6 (Android 12), the Pixel 7 and the Oppo Reno8 (13), the Pixel 8 (14), the Galaxy Tab S10 Plus (15) and the Galaxy Tab S11 (16) have Arm GPUs too. Chrome gives them core WebGPU over Vulkan, and the demo draws. A Moto G71 5G (Android 11) has a Qualcomm GPU and compatibility mode alone, and the demo draws.
-- Mali takes an array that is filled one element at a time, and constructors of constants, of whole numbers and of structs. The branch `fix/mali-webgpu-arrays` rewrites the WGSL so. It is not on main, because no phone that null3D supports has shown the refusal.
-- The engine chose that path by itself, so it gives the path up. The next start of the sketch draws with WebGL2 ([D-488](decisions/D-488-webgl2-after-refused-shader.md)).
+- Mali takes an array that is filled one element at a time, and constructors of constants, of whole numbers and of structs. The branch `fix/mali-webgpu-arrays` rewrites the WGSL so. It is not on main, because no phone that null3D supports has shown the refusal, and the fall back covers the others.
+- The engine chose that path by itself, so it gives the path up with E1309. The next start in the page draws with WebGL2 on a new canvas, and so does each later visit ([D-488](decisions/D-488-webgl2-after-refused-shader.md)).
 
 ## Safari's frame path
 

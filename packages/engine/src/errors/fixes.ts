@@ -86,6 +86,8 @@ export const ERROR_FIXES = {
 		"Read the message: it names the pipeline and quotes the driver. If it names a custom material, shorten that material's WGSL, with fewer texture reads, loops and calls. On a device with little memory, use a lower quality preset, smaller textures and fewer objects. Update the browser and the device's system software, and report an engine template with the device.",
 	E1308:
 		"Add 'webgl2' to the Vite plugin's shaders.gpuPaths option and build the page again, for a deployment whose devices may lack WebGPU. A build that ships one GPU path must always offer it.",
+	E1309:
+		"Start through startWithFallback(), which draws with WebGL2 on a new canvas after this error. Or put a new canvas in the page and call createEngine() again. Then update the browser and the device's system software, and report the message with the device's name.",
 	E1401:
 		'End the sketch module with export default defineSketch(...), and pass that module to createEngine.',
 	E1402:

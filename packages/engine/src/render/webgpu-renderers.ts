@@ -235,8 +235,8 @@ class WebGPUSceneRenderer implements Renderer {
 			images,
 		);
 		this.backend.moreShaders = shaders;
-		this.backend.refused = (pipeline, reason) =>
-			this.errors.hear('pipeline', refusalText(pipeline, reason));
+		this.backend.refused = (message, shader) =>
+			this.errors.hear(shader ? 'shader' : 'pipeline', message);
 		// The skinning pass writes 32-bit float directions in the modes that measure 8-bit ones.
 		if (skinning === SKINNING_FULL || skinning === SKINNING_SKIP_ONLY)
 			this.backend.skinWithFloatDirections();

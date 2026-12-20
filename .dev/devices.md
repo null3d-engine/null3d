@@ -890,8 +890,8 @@ These facts come from BrowserStack's [list of browsers and platforms](https://ww
 The tables say which GPU paths each device should offer. These rules come from [GPU tiers and backends](../docs/concepts/backends.md#the-three-tiers) and the browsers' notes.
 
 - Core WebGPU: Chrome, Edge and Samsung Internet on Android 12 and later with Qualcomm Adreno or ARM Mali GPUs. Chrome also allows the Pixel 10's PowerVR GPU, with [known driver faults](https://github.com/playcanvas/engine/issues/8874). Safari 26 and later on iOS, iPadOS and macOS. Chrome and Edge on Windows and macOS with a GPU. Firefox on Windows, and on Apple silicon Macs.
-- Compatibility mode only: Chrome on older GPUs whose adapter lacks core WebGPU's features, such as the Adreno 610.
-- WebGL2 only: Android 10 and 11, Samsung's Xclipse GPUs, older PowerVR GPUs and Firefox on Android. Also iOS 18, and Safari 18 on macOS.
+- Compatibility mode only: Chrome on older GPUs whose adapter lacks core WebGPU's features, such as the Adreno 610. Also Chrome 146 and later on Android 10 and 11, where Arm's compiler refuses the engine's lit shaders, and the engine falls back to WebGL2 ([D-488](decisions/D-488-webgl2-after-refused-shader.md)).
+- WebGL2 only: Samsung's Xclipse GPUs, older PowerVR GPUs and Firefox on Android. Also iOS 18, and Safari 18 on macOS.
 - Not supported: Safari 17 and older ([D-64](decisions/D-64-minimum-browsers.md)). The engine refuses to start there with a clear start error.
 - A clear failure: Safari before 16.4, Chrome before 91 and Firefox before 89 lack WebAssembly SIMD, so the engine stops with E1303. A browser without any GPU path stops with E1301.
 

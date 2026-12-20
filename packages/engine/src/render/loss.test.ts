@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { PIPELINE_REFUSED, SHADER_REFUSED } from '../shared/tier';
 import { DeviceLossState, deviceLossText, GpuErrorWatch, GpuReports } from './loss';
 
 /** Stand-ins for the browser's error classes, which Bun lacks. */
@@ -92,9 +91,9 @@ describe('GpuReports', () => {
 	it('reports a refused shader of the engine after the failure of another pipeline', () => {
 		const reports: string[] = [];
 		const gpu = new GpuReports((_kind, message) => reports.push(message));
-		const refused = `mesh lit: ${SHADER_REFUSED}: S0032`;
+		const refused = 'mesh lit: S0032';
 		gpu.hear('pipeline', 'custom material 135: CreateGraphicsPipelines failed');
-		gpu.hear('pipeline', refused);
+		gpu.hear('shader', refused);
 		expect(reports).toEqual(['custom material 135: CreateGraphicsPipelines failed', refused]);
 	});
 });
@@ -144,12 +143,10 @@ describe('DeviceLossState', () => {
 	});
 
 	it('waits for a loss that explains a refused shader of the engine', async () => {
-		for (const words of [SHADER_REFUSED, PIPELINE_REFUSED]) {
-			const { state, settle } = device();
-			const waiting = state.confirm(new Error(`mesh lit: ${words}: invalid pipeline`));
-			settle({ reason: 'unknown', message: 'the GPU process died' });
-			expect(await waiting).toBe('the GPU process died');
-		}
+		const { state, settle } = device();
+		const waiting = state.confirm(new Error('E1309: the GPU refused a shader of the engine.'));
+		settle({ reason: 'unknown', message: 'the GPU process died' });
+		expect(await waiting).toBe('the GPU process died');
 	});
 
 	it('keeps a failure that no loss explains', async () => {

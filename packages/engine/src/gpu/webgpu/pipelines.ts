@@ -2449,9 +2449,9 @@ export class Pipelines {
 	/**
 	 * Starts to build the pipelines that make mip levels, in the background, for each format whose
 	 * levels the GPU makes. The first texture of each format then makes its levels without a
-	 * compile inside the frame. A build that fails is made again at first use, which reports it.
+	 * compile inside the frame. `failed` hears a build that fails, which is made again at first use.
 	 */
-	prebuildMipmaps(): void {
+	prebuildMipmaps(failed?: (error: unknown) => void): void {
 		if (!this.mipmap) return;
 		for (const format of MIP_FORMATS) {
 			for (const [entry, pipelines] of [
@@ -2464,7 +2464,10 @@ export class Pipelines {
 						if (!pipelines.has(format)) pipelines.set(format, pipeline);
 						this.release(descriptor);
 					},
-					() => this.release(descriptor),
+					(error: unknown) => {
+						this.release(descriptor);
+						failed?.(error);
+					},
 				);
 			}
 		}

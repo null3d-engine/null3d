@@ -34,6 +34,7 @@ export const PRODUCTION_PAGES_SWITCH = 'NULL3D_PRODUCTION_PAGES';
  */
 export const PRODUCTION_BUILD_PAGES = [
 	'engine',
+	'start-again',
 	'errors',
 	'sketch-shaders',
 	'ktx2-files',

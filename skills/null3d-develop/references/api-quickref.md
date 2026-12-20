@@ -98,7 +98,7 @@ engine.onFailure((error) => { /* error.code: E1302 GPU lost for good, E1404 engi
 engine.onStop(() => { /* once: destroy() began, or E1302, E1404, E1424 or E1438 ended the frames, after onFailure heard it; end the page's own loop */ });
 engine.onSketchError((error) => { /* the sketch's update threw; the engine keeps drawing, and measure().updateErrors counts the frames */ });
 engine.simulateGpuLoss();                         // acts out a driver reset; the engine recovers
-await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas. Retry a failed start once after E1404 only: E1438 and E1424 stay until the caches are purged and the page reloads
+await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas. Retry a failed start once, after E1404 or E1309 only, on a new canvas element: E1438 and E1424 stay until the caches are purged and the page reloads
 await engine.destroy({ release: true }); // also frees the memory that the page keeps about 30 s for the next engine
 
 const image = await engine.capture();             // PNG Blob of the next frame; E1414 after destroy()

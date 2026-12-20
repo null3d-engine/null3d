@@ -1,0 +1,43 @@
+// What a page does after a start that the GPU refused, in the ways that null3D's docs name.
+// ?case=starter runs the page module of the game's starter project, which starts once more on a new
+// canvas. Without it, the page starts on its canvas, again on the same canvas, and then on a new one,
+// and reports the code or the GPU path of each start. With ?missing, each WebGPU start first waits for
+// the report of the objects that it draws without.
+import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+import { run } from './lib/result';
+
+const params = new URLSearchParams(location.search);
+
+/** Starts an engine on the canvas, and gives back its GPU path once it drew, or its failure's code. */
+async function startOn(canvas: HTMLCanvasElement): Promise<string> {
+	let engine: Engine | undefined;
+	try {
+		engine = await createEngine({
+			canvas,
+			sketch: new URL('./sketches/lit-sketch.ts', import.meta.url),
+		});
+		const { tier } = engine.capabilities;
+		const failed = new Promise((resolve) => engine?.onFailure(resolve));
+		await engine.firstFrame;
+		if (params.has('missing') && tier !== 'webgl2') await failed;
+		return tier;
+	} catch (error) {
+		return (error as EngineError).code;
+	} finally {
+		await engine?.destroy();
+	}
+}
+
+if (params.get('case') === 'starter') {
+	await import('../../packages/cli/templates/game/src/page');
+	Object.assign(globalThis, { starterDrew: true });
+} else
+	run('start-again', async () => {
+		const canvas = document.querySelector('canvas');
+		if (!canvas) throw new Error('the page has no canvas');
+		const starts = [await startOn(canvas), await startOn(canvas)];
+		const fresh = document.createElement('canvas');
+		canvas.replaceWith(fresh);
+		starts.push(await startOn(fresh));
+		return { starts };
+	});

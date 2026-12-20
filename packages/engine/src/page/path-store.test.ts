@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
-import { TEMPLATE_CUSTOM_FIRST, TEMPLATE_INSTANCED_LIT } from '../generated/gpu';
-import { failureReason } from '../gpu/webgpu/backend';
-import { PIPELINE_REFUSED, SHADER_REFUSED } from '../shared/tier';
 import { VERSION } from '../shared/version';
 import type { CapabilityReport } from './capabilities';
-import { PathStore, pathConditions, pathVerdict } from './path-store';
+import { type PageMemory, PathStore, pathConditions } from './path-store';
 
-const SKETCH = 'https://example.com/sketch.js';
+const SCENE = 'https://example.com/sketch-AAAA.js';
 const CHROME = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/152.0.0.0 Mobile';
 
 /** A localStorage stand-in that keeps its items in a map, or refuses every call when `blocked`. */
@@ -28,189 +25,158 @@ const report = (vendor: string) =>
 		webgpu: { adapterInfo: { vendor }, coreFeaturesAndLimits: false },
 	}) as unknown as CapabilityReport;
 
-const CORE = 'https://example.com/assets/null3d_bg-B1x2.wasm';
-const CONDITIONS = pathConditions(report('arm'), CORE, CHROME);
+const CONDITIONS = pathConditions(report('arm'), CHROME);
 
-/** The page's error for a shader that the compiler refused, and for a pipeline without its text. */
-const REFUSED = { code: 'E1404' as const, message: `E1404: ${SHADER_REFUSED}: S0032.` };
-const SUSPECT = { code: 'E1404' as const, message: `E1404: ${PIPELINE_REFUSED}: invalid.` };
+/** The message of a shader that Arm's compiler refuses at each start, and of one that may pass. */
+const LASTS =
+	"E1309: the GPU refused a shader of the engine, engine template mesh lit: Program compilation failed: 0:921: S0032: no default precision defined for variable 'vec3[9]'.";
+const MAY_PASS =
+	'E1309: the GPU refused a shader of the engine, engine template mesh lit: Vertex module is not valid.';
 
-/** The store of one start of the sketch, which reads the notes as the engine does. */
-function start(storage: Storage | undefined, sketch = SKETCH, conditions = CONDITIONS) {
-	const store = new PathStore(sketch, conditions, storage);
-	return { store, refusal: store.read() };
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const wait = (ms: number) => setSystemTime(Date.now() + ms);
+
+/** The loads of pages, each with the time that it began. */
+let loads = 0;
+
+/** A new load of a page, which gives the store of one start of `scene` and what that start reads. */
+function pageLoad(storage: Storage | null, conditions = CONDITIONS) {
+	const page: PageMemory = {};
+	const load = ++loads;
+	return (scene = SCENE) => {
+		const store = new PathStore(scene, conditions, storage, page, load);
+		return { store, refusal: store.read() };
+	};
 }
 
-describe('the note of a refused GPU path', () => {
-	afterEach(() => {
-		setSystemTime();
+/** What a start in a page that loads now reads. */
+const visit = (storage: Storage | null, conditions?: string) =>
+	pageLoad(storage, conditions)().refusal;
+
+afterEach(() => {
+	setSystemTime();
+});
+
+describe('the memory of the page', () => {
+	it('gives WebGL2 to the next start in the page, for any refusal that ended a start', () => {
+		for (const storage of [memoryStorage().storage, memoryStorage(true).storage, null]) {
+			const start = pageLoad(storage);
+			expect(start().store.fail(MAY_PASS, true)).toBe('page');
+			expect(start().refusal).toBe(MAY_PASS);
+			expect(start('https://example.com/other.js').refusal).toBe(MAY_PASS);
+			// It ends with the page, and one failure that may pass changes no later visit.
+			expect(visit(storage)).toBeUndefined();
+		}
 	});
 
-	it("gives the compiler's reason to the next start of the same sketch", () => {
-		const { storage } = memoryStorage();
-		expect(start(storage).store.fail(REFUSED)).toBe(true);
-		expect(start(storage).refusal).toBe(REFUSED.message);
-		expect(start(storage, `${SKETCH}?2`).refusal).toBeUndefined();
+	it('keeps WebGPU after a refusal that only left objects out, unless it is known to last', () => {
+		const start = pageLoad(null);
+		expect(start().store.fail(MAY_PASS, false)).toBeUndefined();
+		expect(start().refusal).toBeUndefined();
+		expect(start().store.fail(LASTS, false)).toBe('page');
+		expect(start().refusal).toBe(LASTS);
 	});
+});
 
-	it('needs a second failed start in a row without the text of the compiler', () => {
-		const { storage } = memoryStorage();
-		const first = start(storage);
-		// More failures of one start count as one.
-		expect([first.store.fail(SUSPECT), first.store.fail(SUSPECT)]).toEqual([false, false]);
-		const second = start(storage);
-		expect(second.refusal).toBeUndefined();
-		// A failure after the first frame still belongs to a start that failed.
-		second.store.drew();
-		expect(second.store.fail(SUSPECT)).toBe(true);
-		expect(start(storage).refusal).toBe(SUSPECT.message);
-	});
-
-	it('forgets the suspicion after a start that drew', () => {
+describe('the note for the site', () => {
+	it('comes at once for a text of the compiler that is known to last, for each scene', () => {
 		const { items, storage } = memoryStorage();
-		const first = start(storage);
-		first.store.fail(SUSPECT);
-		// The start that failed does not clear its own suspicion.
-		first.store.drew();
+		expect(pageLoad(storage)().store.fail(LASTS, true)).toBe('site');
+		wait(300 * DAY);
+		expect(visit(storage)).toBe(LASTS);
+		// A new build of the game has another address, and finds the same note.
+		expect(pageLoad(storage)('https://example.com/sketch-BBBB.js').refusal).toBe(LASTS);
 		expect(items.size).toBe(1);
-		start(storage).store.drew();
-		expect(items.size).toBe(0);
-		expect(start(storage).store.fail(SUSPECT)).toBe(false);
 	});
 
-	it("turns into a suspicion again after a week, unless the compiler's text proves it", () => {
+	it('needs a second refusal in another page load, some minutes later, for any other reason', () => {
 		const { storage } = memoryStorage();
-		const later = () => setSystemTime(Date.now() + 8 * 24 * 3600 * 1000);
-		start(storage).store.fail(SUSPECT);
-		start(storage).store.fail(SUSPECT);
-		expect(start(storage).refusal).toBe(SUSPECT.message);
-		later();
-		const next = start(storage);
-		expect(next.refusal).toBeUndefined();
-		expect(next.store.fail(SUSPECT)).toBe(true);
-		const proven = memoryStorage().storage;
-		start(proven).store.fail(REFUSED);
-		later();
-		expect(start(proven).refusal).toBe(REFUSED.message);
+		const first = pageLoad(storage);
+		const { store } = first();
+		expect([store.fail(MAY_PASS, true), store.fail(MAY_PASS, true)]).toEqual(['page', 'page']);
+		// The same page, however much later.
+		wait(60 * MINUTE);
+		expect(first().store.fail(MAY_PASS, true)).toBe('page');
+		// Another page load counts by the time of the first refusal.
+		expect(visit(storage)).toBeUndefined();
+		expect(pageLoad(storage)().store.fail(MAY_PASS, true)).toBe('site');
+		expect(visit(storage)).toBe(MAY_PASS);
 	});
 
-	it('is forgotten with a new browser or another build of the engine, and on another GPU', () => {
+	it('does not come from page loads that follow each other at once', () => {
+		const { storage } = memoryStorage();
+		for (const after of [0, 1, 4, 4]) {
+			wait(after * MINUTE);
+			expect(pageLoad(storage)().store.fail(MAY_PASS, true)).toBe('page');
+		}
+		wait(MINUTE);
+		expect(pageLoad(storage)().store.fail(MAY_PASS, true)).toBe('site');
+	});
+
+	it('counts a second refusal that comes after the first frame', () => {
+		const { storage } = memoryStorage();
+		pageLoad(storage)().store.fail(MAY_PASS, false);
+		wait(DAY);
+		const { store } = pageLoad(storage)();
+		store.drew();
+		expect(store.fail(MAY_PASS, false)).toBe('site');
+	});
+
+	it('loses its suspicion when the scene that failed draws, and not when another does', () => {
+		const { items, storage } = memoryStorage();
+		const { store } = pageLoad(storage)();
+		store.fail(MAY_PASS, true);
+		// The start that failed does not clear its own suspicion.
+		store.drew();
+		pageLoad(storage)('https://example.com/menu.js').store.drew();
+		expect(items.size).toBe(1);
+		pageLoad(storage)().store.drew();
+		expect(items.size).toBe(0);
+		wait(DAY);
+		expect(pageLoad(storage)().store.fail(MAY_PASS, true)).toBe('page');
+	});
+
+	it('turns into a suspicion again after a week, unless its text is known to last', () => {
+		const { storage } = memoryStorage();
+		pageLoad(storage)().store.fail(MAY_PASS, true);
+		wait(DAY);
+		pageLoad(storage)().store.fail(MAY_PASS, true);
+		wait(6 * DAY);
+		expect(visit(storage)).toBe(MAY_PASS);
+		wait(2 * DAY);
+		const next = pageLoad(storage)();
+		expect(next.refusal).toBeUndefined();
+		expect(next.store.fail(MAY_PASS, true)).toBe('site');
+	});
+
+	it('is forgotten with a new browser or a new version of the engine, and on another GPU', () => {
 		expect(CONDITIONS).toContain(VERSION);
 		const others = [
-			pathConditions(report('arm'), CORE, CHROME.replace('152', '153')),
-			pathConditions(report('arm'), CORE.replace('B1x2', 'C3y4'), CHROME),
+			pathConditions(report('arm'), CHROME.replace('152', '153')),
 			CONDITIONS.replace(VERSION, '999.0.0'),
-			pathConditions(report('qualcomm'), CORE, CHROME),
+			pathConditions(report('qualcomm'), CHROME),
 		];
 		for (const other of others)
-			for (const error of [REFUSED, SUSPECT]) {
+			for (const reason of [LASTS, MAY_PASS]) {
 				const { items, storage } = memoryStorage();
-				start(storage).store.fail(error);
-				const next = start(storage, SKETCH, other);
+				pageLoad(storage)().store.fail(reason, true);
+				wait(DAY);
+				const next = pageLoad(storage, other)();
 				expect(next.refusal).toBeUndefined();
 				expect(items.size).toBe(0);
-				expect(next.store.fail(SUSPECT)).toBe(false);
+				expect(next.store.fail(MAY_PASS, true)).toBe('page');
 			}
 	});
 
 	it('counts as none when storage fails or holds another text', () => {
-		const blocked = start(memoryStorage(true).storage);
-		blocked.store.fail(REFUSED);
-		blocked.store.drew();
-		expect(blocked.refusal).toBeUndefined();
-		expect(start(undefined).refusal).toBeUndefined();
 		const { items, storage } = memoryStorage();
-		start(storage).store.fail(REFUSED);
+		pageLoad(storage)().store.fail(LASTS, true);
 		const [key] = items.keys();
 		for (const text of ['', 'null', '7', '{', '{"reason":"x"}']) {
 			items.set(key as string, text);
-			expect(start(storage).refusal).toBeUndefined();
+			expect(visit(storage)).toBeUndefined();
 		}
-	});
-});
-
-describe('the failures that refuse a GPU path', () => {
-	const S0032 = "0:11: S0032: no default precision defined for variable 'vec3[9]'";
-	/**
-	 * What Chrome says when the compiler of an OpenGL ES driver refused a shader with `log`, word for
-	 * word after the shader's own text. Newer versions add where in Chrome's code it arose.
-	 */
-	const compilerText = (log: string, newer = false) =>
-		`${'#version 310 es\nvoid main() {}\n'.repeat(3000)}\nProgram compilation failed:\n${log}\n - While initializing [RenderPipeline "mesh lit"]\n${newer ? '    at CreateGLShaderObject (../../third_party/dawn/src/dawn/native/opengl/ShaderModuleGL.cpp:590)\n' : ''}`;
-
-	/** The page's error for a pipeline of `template` that did not build with `reason`. */
-	const failure = (
-		reason: string | undefined,
-		text: string,
-		template = TEMPLATE_INSTANCED_LIT,
-		code: 'E1404' | 'E1307' = 'E1404',
-	) => ({
-		code,
-		message: `${code}: the render worker failed: ${failureReason(
-			Object.assign(new Error(text), { reason }),
-			template,
-		)}.`,
-	});
-
-	it("are the engine's shaders that the compiler refused with its own text", () => {
-		for (const error of [
-			// Chrome 152 on a Galaxy S21, then Chrome 159 on a Huawei P30.
-			failure('validation', compilerText(S0032)),
-			failure('internal', compilerText(S0032, true)),
-			failure('internal', compilerText(S0032, true), TEMPLATE_INSTANCED_LIT, 'E1307'),
-			failure('internal', 'Program link failed:\nL0005: too many varyings\n'),
-		])
-			expect([error.message, pathVerdict(error)]).toEqual([error.message, 'refused']);
-	});
-
-	it('only raise a suspicion where the browser gives no text of the compiler', () => {
-		for (const error of [
-			// Files of two builds on one site.
-			failure('validation', '[Invalid ShaderModule "mesh lit"] is invalid.'),
-			failure('validation', 'Binding type mismatch'),
-			// Safari, for a compiler that stopped and for a shader that it refused.
-			failure('validation', 'Compiler encountered an internal error'),
-			failure('validation', 'Vertex module is not valid'),
-			// Chrome 152, where the driver gives no text.
-			failure('validation', compilerText('')),
-			failure('validation', 'Binding type mismatch', TEMPLATE_INSTANCED_LIT, 'E1307'),
-		])
-			expect([error.message, pathVerdict(error)]).toEqual([error.message, 'suspect']);
-	});
-
-	it('are no lost GPU, no full memory, no shader of the sketch and no other failure', () => {
-		for (const error of [
-			failure('validation', 'The GPU device was lost'),
-			failure('internal', compilerText('')),
-			// Chrome 159, where the driver gives no text and Chrome names its own code.
-			failure(
-				'internal',
-				'Program link failed:\n\n    at CreateGLShaderObject (../../third_party/dawn/ShaderModuleGL.cpp:590)\n',
-			),
-			// The compiler's own text, which says that the memory is full.
-			failure('validation', compilerText('0:11: Out of memory')),
-			failure('internal', compilerText(`${S0032}\nout of memory`, true)),
-			failure('validation', compilerText('GL_OUT_OF_MEMORY')),
-			failure('internal', compilerText('error: not enough memory')),
-			failure('internal', compilerText('memory exhausted')),
-			failure('internal', compilerText('Memory allocation failure')),
-			failure('internal', 'CreateGraphicsPipelines failed with VK_ERROR_OUT_OF_DEVICE_MEMORY'),
-			failure('internal', 'CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN'),
-			failure(undefined, 'The operation was aborted'),
-			failure('validation', compilerText(S0032), TEMPLATE_CUSTOM_FIRST),
-			failure('internal', compilerText(S0032), TEMPLATE_CUSTOM_FIRST, 'E1307'),
-			{ code: 'E1302' as const, message: 'E1302: the GPU device was lost: the GPU process died' },
-			{ code: 'E1304' as const, message: 'E1304: out of memory.' },
-			{ code: 'E1404' as const, message: 'E1404: the render worker failed: out of memory.' },
-		])
-			expect([error.message, pathVerdict(error)]).toEqual([error.message, undefined]);
-	});
-
-	it("quote the compiler's reason in one short line, without the shader", () => {
-		const { message } = failure('internal', compilerText(S0032));
-		expect(message).toContain(`Program compilation failed: ${S0032}`);
-		expect(message).not.toContain('#version');
-		expect(message).not.toContain('\n');
-		expect(message.length).toBeLessThan(500);
+		expect(() => pageLoad(memoryStorage(true).storage)().store.drew()).not.toThrow();
 	});
 });

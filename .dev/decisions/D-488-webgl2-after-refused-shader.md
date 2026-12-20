@@ -1,8 +1,8 @@
 # D-488: WebGL2 for the next start after the GPU refused a shader of the engine
 
-Status: decided and built. The note and its rules are in `packages/engine/src/page/path-store.ts`.
+Status: decided and built. The rules are in `packages/engine/src/page/path-store.ts`, and the second start is in `packages/engine/src/page/start-fallback.ts`.
 
-Summary: The GPU may refuse a shader of the engine on a WebGPU path that the engine chose by itself. The engine then keeps a note in the page's storage. The next start of the sketch then draws with WebGL2. Where the browser quotes the driver's compiler, one failed start writes the note. Without that text it takes two failed starts in a row. The note ends with a new major version of the browser or a new build of the engine.
+Summary: The GPU may refuse a shader of the engine on a WebGPU path that the engine chose by itself. The start then ends with E1309, and the next start in the page draws with WebGL2 on a new canvas. `startWithFallback` does both starts for the page. For later visits the engine keeps one note for the site. A compiler's text that is known to last writes the note at once. Any other refusal needs a second one, in another page load and at least ten minutes later.
 
 ## Question
 
@@ -40,28 +40,42 @@ How the data was produced: the released demo page, opened twice on each phone at
 
 ## Look
 
-The first start still shows no picture, because a canvas that gave out a WebGPU context gives no WebGL2 context. The page gets E1404 with the compiler's reason, and it must show a message.
+The player sees the loading screen for the length of a second start, and then the scene. A page that does not use `startWithFallback`, or a new canvas of its own, stays black and gets E1309 with the compiler's reason.
 
 ## Decision
 
-The engine writes the note under these rules:
+A refusal counts under these rules:
 
 - The engine chose WebGPU by itself, and the device can draw with WebGL2.
-- The pipeline draws with a shader of the engine.
-- The browser quotes the text of the driver's compiler or linker. A text that names a full memory or a lost GPU does not count.
-- Where the browser gives the reason `validation` without that text, the failed start leaves a suspicion. The next start tries WebGPU again. When it fails so too, the engine writes the note, which lasts one week. When it draws its first frame without such a failure, the suspicion goes.
-- A refused shader of the engine replaces an earlier failure of another pipeline, so a failing material of the game does not hide it.
+- The pipeline draws with a shader of the engine. The shaders that prepare the sky's light and the smaller copies of textures count too.
+- The text names no full memory and no lost GPU. A compiler that ran out of registers, or that stopped by itself, counts.
 - The device is not lost. The engine waits a moment for a loss that comes late.
 - The engine was not stopping, and the caller had not given up the start.
-- The build is no development build, so an author who repairs a shader gets the next try on the same path.
+- A refused shader of the engine replaces an earlier failure of another pipeline, so a failing material of the game does not hide it.
 
-The note holds the engine's version, the address of its core file, the browser's version and what WebGPU reports of the GPU. Another value of any of them removes it. A bundler and the CDN give each build of the core its own address, so the note ends with the next build. A site that keeps one address for every build relies on the week's end. The browser's version is the major one in Chrome, whose user agent holds no more. The page cannot read the GPU driver's version, so a new driver alone does not end the note. `engine.mode.webgpuRefusal` gives the reason, and the console names it at each start that the note moves.
+A start that ends so has its own code, E1309. A pipeline that only leaves some objects out keeps E1307, and the frames go on.
+
+**In the page.** The page's own memory moves each later start to WebGL2, after one E1309 of any cause. It needs no storage, so it works where the browser blocks it. It ends with the page, so a cause that passes costs one visit at most. A canvas whose engine ended with E1309 gives E1419 at the next start, because it can draw with no path. A canvas that drew on after E1307 keeps WebGPU.
+
+**On the site.** One key, `null3d.path`, holds a suspicion or a note:
+
+- A text in a short list of known ones writes the note at once. The list holds the one refusal that was seen on real phones: "S0032: no default precision defined".
+- Any other refusal leaves a suspicion. A second refusal makes it a note when it comes in another page load, at least ten minutes after the first. The note lasts one week, and then counts as a suspicion again.
+- A start that draws removes the suspicion only when it runs the scene that failed. Another scene may never use the shader.
+- The note holds the engine's version, the browser's version and what WebGPU reports of the GPU. Another value of any of them removes it. The browser's version is the major one in Chrome, whose user agent holds no more. The page cannot read the GPU driver's version, so a new driver alone does not end the note.
+- A development build keeps no note, so an author who repairs a shader gets the next try on the same path.
+
+`engine.mode.webgpuRefusal` gives the reason, and the console names it at each start that draws with WebGL2 for it.
+
+**The second start.** `startWithFallback(canvas, start)` calls `start` and waits for the first frame. After E1309 it destroys the engine, puts a copy of the canvas in place, and calls `start` again. The starter projects and the demos use it, and a game adds one call. A page that does not import it downloads nothing for it. The sketch's setup runs twice then, so the docs say to keep what may happen only once out of `start`.
 
 Rejected:
 
-- **A note after every pipeline that the driver refused twice (E1307).** A driver that gives no compiler text may have run out of memory. The frames go on without those objects, and the next start tries WebGPU again.
-- **A note after one failure with the reason `validation`.** In Safari it would move healthy devices, and so would a site that mixes two builds for an hour. Newer versions of Chrome would never write it.
-- **No note without the compiler's text.** Safari never gives that text, so a real refusal there would end every visit in a black canvas.
+- **A test of one known shader at each start.** It finds the known form alone, and it costs each start in compatibility mode the time of one more build. The second start covers every cause.
+- **A change of canvas inside `createEngine`.** The page owns its canvas, with its styles and listeners. A script that keeps the old element would draw labels and read input on a canvas that is gone.
+- **A reload of the page.** It loses the rest of the page, such as a form. Without storage the page could reload without end.
+- **A note after one refusal of any cause.** In Safari it would move healthy devices, and so would a site that mixes two builds for an hour. Two failures within one visit prove no more than one, because they can share a cause that passes.
+- **No note without a known text.** Every visit would then start twice on such a phone.
+- **A note for each scene.** The same shaders draw each scene, and a new build of the game changes the scene's address, so old notes would stay behind.
 - **A note after a refused shader of the sketch.** The author must see that fault. The error names the pipeline. A lit material of the sketch holds the engine's lighting too, and the compiler's text gives a line of the translated shader only, so the engine cannot tell whose code failed. A scene with no lit material of the engine gets no note. The docs say how such a page changes the path itself.
-- **A change of path within the same start.** It needs a new canvas, and the engine does not own the page's canvas.
 - **A list of GPU models that get WebGL2.** The fault follows the driver and the browser's choice of its graphics library, so a list would age.

@@ -21,18 +21,3 @@ export type GpuPath = 'webgpu' | 'webgl2';
 export function pathOfTier(tier: Tier): GpuPath {
 	return tier === 'webgl2' ? 'webgl2' : 'webgpu';
 }
-
-/**
- * How the thread that draws names the refusal of one of the engine's own shaders, where the browser
- * quotes the text of the GPU's compiler. The page finds these words in the thread's failure, and
- * then gives up the GPU path that it chose. No other failure uses them: not a lost GPU, a full
- * memory or a shader of the sketch.
- */
-export const SHADER_REFUSED = "the GPU refused the engine's shader";
-
-/**
- * How that thread names a pipeline of the engine that the browser refused without the compiler's
- * text. Safari gives the same reason for a refused shader and for a compiler that stopped, so one
- * such failure proves nothing. The page gives the path up when the next start fails so too.
- */
-export const PIPELINE_REFUSED = "the browser refused the engine's pipeline";
