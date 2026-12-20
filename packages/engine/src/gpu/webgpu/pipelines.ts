@@ -606,16 +606,20 @@ const SCALE_ID = 1000;
 /** The id of the skinning pass's pipeline constant that writes normals and tangents in 8 bits. */
 const NARROW_DIRECTIONS_ID = 1100;
 
-/** True when a template's shader has a build that thins a mesh's leaf cards. */
-function buildsCards(shader: ShaderVariants): boolean {
-	return Object.keys(shader).some((name) => name.endsWith('_cards'));
+/**
+ * True when the bit that the leaf cards share with multisampled depth means leaf cards to a
+ * template. The template's own layouts say so, and not the builds its shader holds, because those
+ * arrive file by file and a pipeline can be asked for between two arrivals.
+ */
+function readsCards(t: RenderTemplate): boolean {
+	return t.multisampledLayouts === undefined;
 }
 
 /** The mesh locations that a template's variant reads, or undefined for a template without meshes. */
 function meshLocations(t: RenderTemplate, permutation: number): number[] | undefined {
 	if (!t.meshLocations) return undefined;
 	const masked = t.maskLocations && permutation & PERMUTATION_ALPHA_MASK ? t.maskLocations : [];
-	return variantLocations([...t.meshLocations, ...masked], permutation, buildsCards(t.shader));
+	return variantLocations([...t.meshLocations, ...masked], permutation, readsCards(t));
 }
 
 /**

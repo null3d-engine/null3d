@@ -1627,6 +1627,10 @@ the manifest from 63,156 GLSL and 24,226 WGSL builds to 68,030 and 27,465, addin
 3,239 WGSL builds. They load on the first use of a mesh whose cards thin, so no page without one
 downloads them.
 
+`CARDS` shares its value with `DEPTH_MULTISAMPLED`, and a template's own layouts say which of the two
+the bit means to it. A pipeline's layout must never ask which builds the shader holds: the files of a
+feature and of its combinations arrive in any order, and a pipeline can be made between two arrivals.
+
 The moment transparency layer adds its builds in two parts ([D-261](decisions/D-261-moment-transparency.md)).
 Its moment pass is a variant of the six mesh templates that a blended surface draws through, so
 those templates gain the permutations that the layer carries. Its colour pass is six shader entries
