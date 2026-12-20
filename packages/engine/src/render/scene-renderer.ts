@@ -158,6 +158,8 @@ export class FrameReplay {
 	private builtFirst = 0;
 	/** The pipelines that this replay saw start to build since it was made. */
 	private builds = 0;
+	/** The joined shaders that failed to build and that the sketch thread has not heard of yet. */
+	private readonly failedJoins: number[] = [];
 
 	/**
 	 * `lists` gives the pipeline list of the sketch's last start, whose pipelines the backend starts
@@ -172,7 +174,10 @@ export class FrameReplay {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
 		backend.readSink = new ReadSink(this.views, this.slots);
-		backend.joins.onFailed = (template) => Atomics.store(this.slots, Slot.JoinFailed, template);
+		backend.joins.onFailed = (template) => {
+			this.failedJoins.push(template);
+			this.reportFailedJoins();
+		};
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
 	}
@@ -183,6 +188,18 @@ export class FrameReplay {
 	 */
 	get firstFramePipelines(): number {
 		return this.builtFirst;
+	}
+
+	/**
+	 * Gives the sketch thread each joined shader that failed, in a free place of its own. Those that
+	 * find no free place wait for a later frame.
+	 */
+	private reportFailedJoins(): void {
+		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
+			const template = this.failedJoins[0];
+			if (template === undefined) return;
+			if (Atomics.compareExchange(this.slots, place, 0, template) === 0) this.failedJoins.shift();
+		}
 	}
 
 	/**
@@ -197,6 +214,7 @@ export class FrameReplay {
 		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
 		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, this.builds);
+		this.reportFailedJoins();
 	}
 
 	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */

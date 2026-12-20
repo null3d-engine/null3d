@@ -1,0 +1,61 @@
+// Custom effects whose joining cannot load a file it needs: the shaders that the effects join. The
+// effects must then draw one pass each, as with joining off. The group and the fold into the final
+// pass fail together, so a lost notice of one of them leaves the canvas blank.
+import { expect, type Page, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+interface JoinMissingResult {
+	error?: string;
+	tier: string;
+	skippedDraws: number;
+	picture: number;
+	litShare: number;
+	failures: string[];
+}
+
+const FILES = { shaders: /shaders-effect-groups/ } as const;
+
+async function drawn(page: Page, query: string): Promise<JoinMissingResult> {
+	await page.goto(`effect-join-missing.html?${query}`);
+	const result = await pageResult<JoinMissingResult>(page, 60_000);
+	console.log(`joined effects, ${query}: ${JSON.stringify(result)}`);
+	expect(result.error).toBeUndefined();
+	expect(result.failures).toEqual([]);
+	return result;
+}
+
+for (const tier of ['webgpu', 'webgl2'])
+	for (const [when, added] of [
+		['at the start', ''],
+		['during play', '&later'],
+	] as const)
+		test(`effects added ${when} draw alone on ${tier} when a file that joins them is missing`, async ({
+			page,
+		}) => {
+			test.setTimeout(200_000);
+			const warnings: string[] = [];
+			page.on('console', (message) => {
+				if (message.text().includes('draw one pass each')) warnings.push(message.text());
+			});
+			const query = `gpu=${tier}${added}`;
+			const apart = await drawn(page, `${query}&join=off`);
+			expect(apart.tier).toBe(tier);
+			expect(apart.litShare).toBeGreaterThan(0.5);
+			for (const [file, address] of Object.entries(FILES)) {
+				let asked = 0;
+				await page.context().route(address, (route) => {
+					asked++;
+					return route.abort();
+				});
+				warnings.length = 0;
+				const missing = await drawn(page, query);
+				await page.context().unroute(address);
+				expect(asked, `the requests for the ${file} file`).toBeGreaterThan(0);
+				expect(asked, `the requests for the ${file} file`).toBeLessThan(10);
+				expect(missing.picture, `the picture without the ${file} file`).toBe(apart.picture);
+				// The first frame waits for the files, and the sketch hears of a failure only after it.
+				// Effects that come during play draw alone until they are joined, so no frame loses them.
+				if (added) expect(missing.skippedDraws, `skipped draws without the ${file} file`).toBe(0);
+				expect(warnings, `the warning for the ${file} file`).toHaveLength(1);
+			}
+		});
