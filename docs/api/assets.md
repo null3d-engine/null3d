@@ -345,7 +345,7 @@ export default defineSketch(async ({ scene, assets }) => {
 - An `Environment` has its cube map's `size`, the width of the largest faces, its `levels`, its `format` and its GPU `bytes`.
 - The first room, sky, HDR or pixel call starts the download of the code and shaders that make the room, and each call resolves once they are ready.
 - A KTX2 file's cube map uploads in the frames after the load, and the scene draws without it until it is on the GPU. Load it while the scene loads.
-- The first HDR file loads the panorama reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files while the scene loads.
+- The first HDR file or image of pixels loads the panorama reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files and pixels while the scene loads.
 - `builtinEnvironment` resolves once the code and the shaders that make the room are ready. The GPU then makes the whole map in the next frame, before that frame draws. Ask for the room while the scene loads. During play, the call makes one long frame.
 - `skyEnvironment` loads the same code and shaders as the room, and resolves once they are ready. The next frame makes the whole map. Until the scene's first sky background, the map shows the sky's defaults.
 - The sky's map follows the sky: a small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage. The map then blends into the new one over as many frames as the refresh took. It leaves out the sun's disc, whose light the scene's directional light gives.
@@ -356,7 +356,7 @@ export default defineSketch(async ({ scene, assets }) => {
 <details>
 <summary>Technical details: sizes, limits and GPU times</summary>
 
-The first room, sky, HDR or pixel call downloads the code and shaders that make environment maps. That is 18 to 19 KB after Brotli on WebGL2, and on WebGPU at the Low and Medium presets. At High and Ultra, the shaders that draw the sky's clouds into the map come too, for about 28 KB.
+The first room, sky, HDR or pixel call downloads the code and shaders that make environment maps, 18 to 19 KB after Brotli. When the engine starts with volumetric clouds, the shaders that draw the clouds into the map come too. That is about 28 KB in all on WebGPU and 29 KB on WebGL2. The High and Ultra presets start with volumetric clouds, and the `cloudSteps` option turns them on at any preset.
 
 The first HDR file or image of pixels loads the panorama reader and its worker, about 7 KB after Brotli. The worker reads each one outside the sketch's frames. The sky refreshes in stages, one a frame.
 
@@ -410,7 +410,10 @@ export default defineSketch(async ({ scene, assets }) => {
 - The call takes no `group`. It counts as a load of the group `'first-view'`, so [`engine.settled`](engine.md) waits for it when the setup does not.
 - Each call makes a new environment. To replace one, give the new one to `scene.setEnvironment`, and to `scene.setBackground` where the old one shows. Then call `destroy()` on the old one.
 - For the sky that `scene.setBackground({ sky })` draws, use `skyEnvironment()`. It follows the sun with no pixels to compute.
-- The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) computes a dusk sky in [`dusk.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/environment/dusk.ts). It shows the sky sharp as its background.
+- Each texel of the map spans about a third of a degree. A small, bright sun disc then shows the texels' square shape, most of all in a background with no blur. Draw the sun as a soft glow a few degrees wide. Or leave its disc out, and give its light with a directional light.
+- Give the lower half of the image light too. Metal shows only what it reflects, so a ground or sea near black turns the lower half of every metal object black.
+- An environment that only a later view shows can wait for `engine.firstFrame`, and the first frame then does not wait for its pixels. It still counts in `'first-view'`, so `engine.settled` waits for it. When [`engine.held`](sketch.md#the-engine-field) is true, await it in the setup instead: a held frame then shows it.
+- The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) computes a dusk sky in [`dusk.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/environment/dusk.ts), with a soft sun and a sea that mirrors the sky. It makes the sky after the first frame, and shows it with no blur as its background.
 - Input that makes no image throws [E1208](../errors/E1208.md), and the message names the fault. That is a side that is not a whole number from 1 to 16,384, an array that is not a `Float32Array`, or a wrong count of numbers.
 
 ## Cube maps

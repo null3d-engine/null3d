@@ -48,13 +48,30 @@ The asset code holds the checks of decision 6 that run before the reader loads, 
 
 The options look the same where they hold the same light. Pixels as floats keep light that a Radiance file rounds.
 
+The demo's dusk shows two faults that any computed sky can have, and its choices avoid both. The sun:
+
+- Rejected: a hard disc of 300, about two texels of the 256-texel face. It draws as a white square with notched corners, and the floor mirrors it. In the background with no blur, each texel spans five to ten pixels at 1080p.
+- Rejected: a white glare of 6 around the sun, which washes out the sky for some 15 to 20 degrees.
+- Rejected: a larger map, since the call makes faces of 256 texels.
+- Rejected: no disc, as the sky's map does, since the sun then has no bright center.
+- Chosen, as the better look: a soft gold core with no edge, about 2 to 3 degrees wide, at a peak of 40. Its glare is gold and weaker. The core is round on WebGPU, compatibility mode and WebGL2. At 125 s and 1080p, the haze above the sun reads 251, 221, 187, against 246, 240, 236 with the white glare.
+
+The sea:
+
+- Rejected: a sea near black, which turns the lower half of every metal sphere black.
+- Rejected: a Fresnel mirror alone, which stays near black more than 30 degrees down.
+- Chosen, as the better look: a calm sea that mirrors 0.9 of the sky at the horizon and 0.55 straight down. A swell catches some of the horizon's amber, and a gold path of light lies under the sun. The metal spheres are then gold below, as in the demo's other steps.
+- The swell takes one color in every column, so the point straight down shows no star.
+
 ## Decision
 
 1. **One path.** `panoramaFromPixels` in `panorama-files.ts` hands the image's rows to `PanoramaBuilder`, as the Radiance and OpenEXR readers do. The panorama worker runs it. The GPU filters the panorama with the generator that HDR files use, into the same map of 256 texels and 6 levels.
 2. **The layout is a file's.** The top row comes first, the middle column faces +X, and the column three quarters of the way across faces +Z. A fourth number per pixel is skipped, so RGBA data passes as it is.
-3. **One copy, and the array stays the sketch's.** The asset code checks the image and copies the array with `slice` before it loads the panorama reader. The copy's buffer moves to the worker. A first call with bad input and no network gives E1208, not E1406.
+3. **One copy, and the array stays the sketch's.** The asset code checks the image and copies the array with `slice` before it loads the panorama reader. The copy's buffer moves to the worker. Bad input gives E1208 without waiting for the panorama reader's download.
 
-   The sketch's `assets` object runs each call once the asset code has arrived, and in hold mode after the call before it. So the copy can come after the call returns, but it never waits for the reader's download. `lutFromData` reads its numbers at the same point. The docs ask the sketch to leave the numbers as they are until the promise resolves.
+   The sketch's `assets` object runs each call once the asset code has arrived, and in hold mode after the call before it. With no network, that code never arrives, so a first asset call fails before any check runs.
+
+   The copy can thus come after the call returns, but it never waits for the reader's download. `lutFromData` reads its numbers at the same point. The docs ask the sketch to leave the numbers as they are until the promise resolves.
 4. **A number that is negative or not finite counts as no light.** The builder treats a file's values so, and so does the asset tool. Nothing scans the numbers on the sketch's thread.
 5. **Light past 65,408 keeps its share.** The panorama's power-of-two gain holds it for the rough levels, and the coefficients come from the sums before the panorama is packed, as for a file.
 6. **Input that makes no image throws E1208 in every build.** The asset code refuses a side that is not a number before anything goes to the worker. The browser cannot copy a function or a symbol to another thread. A string such as `'256'` would look like a good size in the message. The asset code also refuses a value that is not a `Float32Array`, and an empty array. An array whose buffer moved to another thread reads as empty too.
@@ -75,6 +92,9 @@ Rejected:
 ## Consequences
 
 - `EnvironmentData` is a public type. `docs/api/assets.md` holds the call's section, and the develop skill, the porting skill and the three.js mapping show it. A `DataTexture` that code fills for `PMREMGenerator.fromEquirectangular` ports to it. Its rows turn over where the texture's `flipY` is false.
-- The environment demo shows the call (hard rule 36). Its fourth step is a dusk sky that `examples/environment/dusk.ts` computes: a low sun, clouds lit from one side, and a dark sea. The background shows it sharp, so the clouds read.
+- The environment demo shows the call (hard rule 36). Its fourth step is a dusk sky that `examples/environment/dusk.ts` computes: a low sun, clouds lit from one side, and a calm sea that mirrors the sky. The background shows it with no blur. Each texel then spans five to ten pixels at 1080p, so the clouds show as soft streaks.
+- The demo makes the dusk after the first frame, as it loads the studio, since both show only at later steps (hard rule 43). The sky takes about 10 ms to compute in Bun on a MacBook Pro, the median of 9 calls. The worker's read and the GPU's filter follow.
+- In hold mode the setup waits for the dusk, so a held frame of its step shows it. The studio's held step shows the sunset.
+- The dusk shows from 12 s on. The demo's picture test holds 1 s, and the docs screenshot comes from that picture. The website's gallery clip shows the demo's first 4 seconds, and the site builds against a release without this call. So the dusk is in neither picture nor clip (hard rule 36).
 - The worker's messages carry a source, a file's bytes or an image's pixels. The errors that name the reader say "panorama reader" for both.
 - `tests/pages/lib/float-exr.ts` writes an OpenEXR file of 32-bit floats, which holds an image exactly. The unit tests and the browser test compare against it, so neither needs a reference picture.

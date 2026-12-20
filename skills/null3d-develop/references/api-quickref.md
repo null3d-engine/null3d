@@ -571,7 +571,7 @@ ship.materials;            // the file's materials; set() changes every copy
 ship.clips;                // clip names, which a copy's animator plays
 const env = await assets.loadEnvironment('/env/sunset.ktx2');  // from `bunx @null3d/cli assets env`
 const hdr = await assets.loadEnvironment('/hdri/sunset_2k.hdr');  // .hdr or .exr, filtered on the GPU at load
-const own = await assets.environmentFromData({ width: 256, height: 128, data });  // pixels that you compute: a Float32Array of linear light, 3 or 4 numbers per pixel, equirectangular, top row first, middle column toward +X; leave data unchanged until it resolves
+const own = await assets.environmentFromData({ width: 256, height: 128, data });  // pixels that you compute: a Float32Array of linear light, 3 or 4 numbers per pixel, equirectangular, top row first, middle column toward +X; leave data unchanged until it resolves. Faces are 256 texels: draw a sun as a soft glow a few degrees wide, since a small disc shows square texels, and give the lower half light, or metal turns black below
 const room = await assets.builtinEnvironment('room');          // a white room with boxes and glowing panels for soft, neutral light, made on the GPU; no file. Ask while loading: the next frame makes it whole (50-110 ms on phones)
 const skyLight = await assets.skyEnvironment();                 // the light of setBackground({ sky }); follows the sun, drawing again each half degree it turns, then once more when it stops
 const sky = await assets.loadCubemap([px, nx, py, ny, pz, nz]);  // square faces toward +X, -X, +Y, -Y, +Z, -Z, for scene.setBackground

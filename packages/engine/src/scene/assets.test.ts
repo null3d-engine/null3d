@@ -894,12 +894,14 @@ describe('environments', () => {
 					}),
 				);
 			const got = 'E1208: assets.environmentFromData() got';
-			const give = 'give a whole number of pixels from 1 to 16,384.';
+			const give = "give whole numbers from 1 to 16,384 for the image's width and height.";
 			// The browser cannot copy a function or a symbol to a worker.
 			expect(await refusal(() => 4, 2)).toBe(`${got} a function for the width; ${give}`);
 			expect(await refusal(4, Symbol('2'))).toBe(`${got} a symbol for the height; ${give}`);
 			expect(await refusal('4', 2)).toBe(`${got} the string "4" for the width; ${give}`);
 			expect(await refusal(undefined, 2)).toBe(`${got} nothing for the width; ${give}`);
+			expect(await refusal(null, 2)).toBe(`${got} null for the width; ${give}`);
+			expect(await refusal(4, [2])).toBe(`${got} an array for the height; ${give}`);
 		});
 
 		test('that the browser cannot copy to the worker fail alone, sent or queued', async () => {
@@ -908,7 +910,7 @@ describe('environments', () => {
 			const call = 'assets.environmentFromData';
 			const uncopied = { width: (() => 4) as unknown as number, height: 2, data: pixels() };
 			const read = (source: typeof uncopied) => readPanoramaPixels(source, call, error);
-			const refused = `E1208: ${call}() got pixels that the panorama worker cannot receive: DataCloneError`;
+			const refused = `E1208: ${call}() got pixels that the browser could not send to the panorama worker (DataCloneError`;
 			// The worker that this thread starts, whose port is there at the first request.
 			expect(await codeOf(read(uncopied))).toStartWith(refused);
 			const made = (await read({ ...image, data: pixels() })).sh;

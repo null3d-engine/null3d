@@ -143,9 +143,14 @@ class Reader {
 			const waiting = this.waiting.get(request.id);
 			if (!waiting) return;
 			this.waiting.delete(request.id);
-			const what = request.source instanceof ArrayBuffer ? 'its bytes' : 'pixels';
 			const reason = String(thrown).replace(/\.$/, '');
-			waiting.reject(waiting.refused(`${what} that the panorama worker cannot receive: ${reason}`));
+			waiting.reject(
+				waiting.refused(
+					request.source instanceof ArrayBuffer
+						? `the browser could not send its bytes to the panorama worker (${reason}); load the file again`
+						: `pixels that the browser could not send to the panorama worker (${reason}); give numbers for the sides and a Float32Array of the pixels`,
+				),
+			);
 		}
 	}
 

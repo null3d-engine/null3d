@@ -746,9 +746,10 @@ export class Assets {
 	 * make the map are ready. The next frame then makes the whole map before it draws, so the first
 	 * frame with the environment already has its light. That frame takes longer, by the map's GPU
 	 * time: call it while the scene loads, since a call during play makes one long frame. The first
-	 * one loads the code and the shaders that make it, 18 to 19 KB after Brotli. On WebGPU at High
-	 * and Ultra, the shaders of the sky's clouds come too, for about 28 KB. Throws E1213 for a name
-	 * that no built-in environment has, and E1406 when its code does not download.
+	 * one loads the code and the shaders that make it, 18 to 19 KB after Brotli. When the engine
+	 * starts with volumetric clouds, as at High and Ultra or with the `cloudSteps` option, the
+	 * shaders of the sky's clouds come too: about 28 KB on WebGPU and 29 KB on WebGL2. Throws E1213
+	 * for a name that no built-in environment has, and E1406 when its code does not download.
 	 */
 	async builtinEnvironment(name: BuiltinEnvironmentName): Promise<Environment> {
 		const call = 'assets.builtinEnvironment';
@@ -775,8 +776,9 @@ export class Assets {
 	 * the map and filters it for each roughness, and the CPU works out its diffuse light. It
 	 * resolves once the code and the shaders that make the map are ready, and the next frame makes
 	 * the whole map before it draws. The first call loads the code and the shaders that make
-	 * environments, 18 to 19 KB after Brotli. On WebGPU at High and Ultra, the shaders of the sky's
-	 * clouds come too, for about 28 KB. Throws E1406 when that code does not download.
+	 * environments, 18 to 19 KB after Brotli. When the engine starts with volumetric clouds, as at
+	 * High and Ultra or with the `cloudSteps` option, the shaders of the sky's clouds come too:
+	 * about 28 KB on WebGPU and 29 KB on WebGL2. Throws E1406 when that code does not download.
 	 */
 	async skyEnvironment(): Promise<Environment> {
 		const call = 'assets.skyEnvironment';
@@ -1418,7 +1420,7 @@ function pixelsToSend({ width, height, data }: EnvironmentData, call: string): E
 		if (typeof side !== 'number')
 			throw new EngineError(
 				'E1208',
-				`${call}() got ${notANumber(side)} for the ${name}; give a whole number of pixels from 1 to ${FILE_LIMITS.imageSide.toLocaleString('en-US')}.`,
+				`${call}() got ${notANumber(side)} for the ${name}; give whole numbers from 1 to ${FILE_LIMITS.imageSide.toLocaleString('en-US')} for the image's width and height.`,
 			);
 	// An empty array has nothing to copy, and the browser refuses to copy one whose buffer moved to
 	// another thread, which reads as empty too.
@@ -1430,10 +1432,12 @@ function pixelsToSend({ width, height, data }: EnvironmentData, call: string): E
 	return { width, height, data: data.slice() };
 }
 
-/** Names a value that is not a number for an error: a string with its text, else its type. */
+/** Names a value that is not a number for an error: a string with its text, else its kind. */
 function notANumber(value: unknown): string {
 	if (typeof value === 'string') return `the string ${JSON.stringify(value)}`;
 	if (value === undefined) return 'nothing';
+	if (value === null) return 'null';
+	if (Array.isArray(value)) return 'an array';
 	return `${typeof value === 'object' ? 'an' : 'a'} ${typeof value}`;
 }
 
