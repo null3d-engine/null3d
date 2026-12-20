@@ -356,7 +356,7 @@ export default defineSketch(async ({ scene, assets }) => {
 <details>
 <summary>Technical details: sizes, limits and GPU times</summary>
 
-The first room, sky, HDR or pixel call downloads the code and shaders that make the room, about 12 KB after Brotli. The first HDR file or image of pixels loads a reader and its worker, about 6.5 KB after Brotli. The worker reads each one outside the sketch's frames. The sky refreshes in stages, one a frame.
+The first room, sky, HDR or pixel call downloads the code and shaders that make the room, about 12 KB after Brotli. The first HDR file or image of pixels loads a reader and its worker, about 7 KB after Brotli. The worker reads each one outside the sketch's frames. The sky refreshes in stages, one a frame.
 
 The first environment file loads the file reader, under 1 KB after Brotli. An unclipped sun, or other light beyond 65,408, keeps its share of the rough levels and the diffuse light. Only the sharpest level stops at 65,408, as in the tool's files.
 
