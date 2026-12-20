@@ -379,7 +379,19 @@ function memoryRuleOn(path, judged) {
 		atLow.filter((one) => one.name === name).length;
 	const names = (/** @type {readonly Judged[]} */ some) =>
 		[...new Set(some.map((one) => one.name))].join(', ');
-	if (atLow.length === 0) return none(`start ${names(closed)} at the Low level and run again`);
+	if (atLow.length === 0) {
+		const playedAtLow = new Set(
+			here
+				.filter((one) => one.run.level === 'low' && OPEN.has(one.answer.kind))
+				.map((one) => one.name),
+		);
+		const untried = closed.filter((one) => !playedAtLow.has(one.name));
+		return none(
+			untried.length > 0
+				? `start ${names(untried)} at the Low level and run again`
+				: `${names(closed)} stayed open at the Low level: let the game start there at Low`,
+		);
+	}
 	const once = atLow.filter((one) => closedAtLow(one.name) < RUN_LIMITS.closes);
 	if (once.length > 0) return none(`${names(once)} closed once: run it again`);
 

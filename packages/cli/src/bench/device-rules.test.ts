@@ -336,6 +336,11 @@ describe('the memory rule for Google Play', () => {
 		const medium = { level: 'medium' } as const;
 		const runs = [...closes('A', 3600, medium), ...closes('A2', 3500, medium), LARGE];
 		expect(reason(...runs)).toBe('start Maker A, Maker A2 at the Low level and run again');
+		const playsAtLow = opens('A', 3600);
+		expect(reason(...runs, playsAtLow)).toBe('start Maker A2 at the Low level and run again');
+		expect(reason(...runs, playsAtLow, opens('A2', 3500))).toBe(
+			'Maker A, Maker A2 stayed open at the Low level: let the game start there at Low',
+		);
 		expect(reason(...runs, ...closes('A2', 3500), opens('A', 3600))).toContain('A2 closed: try');
 	});
 
