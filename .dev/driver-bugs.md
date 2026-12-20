@@ -242,6 +242,20 @@ The GPU check found no change in the frame time of scenes S4 and S6.
 
 To report: Qualcomm, through Chromium's issue tracker (component Internals>GPU>Dawn), with the first-draw page.
 
+## Arm drivers before r52p0: a render pass can draw with the settings of an earlier one
+
+Status: known to Dawn, and to Arm for its drivers from r49p1. By their texts; we have not seen a wrong picture from it.
+
+- Device and driver: Arm's own Vulkan drivers before r52p0, by Dawn's rule. Dawn's authors reproduced it on a Pixel Fold (Mali-G710, driver v1.r47p0-01eac0).
+- Arm's list of errata, version 5.0, describes it under 3786926. It names drivers r49p1 to r49p2 and r50p0 to r51p0, with the repair in r49p3 and r52p0. It does not name the older drivers that Dawn's rule takes in.
+- Where the call is in use: Chrome 152 on a Pixel 8 (Mali-G715, r43p0) and on a Galaxy Tab S11 (Mali-G925, r49p1), by the list of Dawn toggles on `chrome://gpu`. A Pixel 7 (Mali-G710, r36p0) does not use it, because its driver does not offer `VK_KHR_dynamic_rendering`.
+
+What happens: with `VK_KHR_dynamic_rendering` the driver keeps what it worked out for a render pass under the handles of the pass's texture views. After a view is destroyed, a new view can take the same handle, and the driver then reads the old settings. Dawn saw wrong mip levels, layers, depth and copies. Arm also names a lost GPU (`DEVICE_LOST`) as a result.
+
+Dawn's repair is commit [148bd0fb2f](https://dawn.googlesource.com/dawn/+/148bd0fb2f). It uses the older, fixed render passes on these drivers, which is also the way round that Arm gives. Chrome holds it from version 161. Versions 152, 158, 159 and 160 do not hold it.
+
+Workaround in the native host: it holds Dawn 158.1.0, so it follows the same rule itself, as a precaution. It asks the first adapter for its maker and its driver's version. Where the rule says so, it asks for another adapter with the toggle `vulkan_use_dynamic_rendering` off, and writes a line to the log (`native/host/webgpu/webgpu_bridge.cpp`). It has not run on a phone yet. Remove this code when the host takes a Dawn that holds the commit. The web version has no workaround, because no picture has shown the fault.
+
 ## Firefox: freeing a moved MessagePort's old object drops the unread messages that its new owner sent
 
 Status: not reported yet.

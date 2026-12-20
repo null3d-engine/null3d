@@ -1098,7 +1098,7 @@ callbacks request `WGPUCallbackMode_AllowProcessEvents`, so their Dawn calls and
 changes run on the JavaScript thread, and no separate pump thread runs. Main cleanup releases the
 Dawn surface and instance on the event-loop thread.
 
-The host sets two Dawn settings by name. Dawn ignores a name that it does not know, so the Android
+The host sets three Dawn settings by name. Dawn ignores a name that it does not know, so the Android
 build stops when the pinned library lacks one of them.
 
 - `vulkan_relax_max_inter_stage_shader_variables` is on, and it is set when the instance is made. The
@@ -1117,6 +1117,11 @@ build stops when the pinned library lacks one of them.
 - `use_spirv_reconvergence_mode` is off, and it is set for each device. [The Creek
   note](../bench/native-h2/notes/h2-creek-frame.md#why-the-native-frame-was-slower-on-the-pixel-9)
   gives the cause and the proof.
+- `vulkan_use_dynamic_rendering` is off on Arm's own Vulkan drivers before r52p0, and it is set when
+  the host asks for an adapter. Those drivers can draw a render pass with the settings of an earlier
+  one. The rule is Dawn's own, from a newer Dawn than the pinned one, and it is a precaution: no
+  picture of ours has shown the fault. [Driver bugs](driver-bugs.md#arm-drivers-before-r52p0-a-render-pass-can-draw-with-the-settings-of-an-earlier-one)
+  says when this code can go.
 
 The engine's WebGPU calls are:
 
