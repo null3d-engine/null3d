@@ -18,7 +18,7 @@ import {
 	type ListedPipelines,
 	PipelineListing,
 } from '../early-builds';
-import { JoinedBuilds, joinedReady } from '../effect-join';
+import { JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -1197,8 +1197,7 @@ export class WebGPUBackend {
 	private templateReady(template: number, permutation: number): boolean {
 		if (!this.pipelines.has(template)) {
 			const shader = this.images.shaders.get(template);
-			if (!shader || !joinedReady(shader, this.images.shaders, this.moreShaders, 'wgsl'))
-				return false;
+			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
 			this.pipelines.defineCustom(template, shader);
 		}
 		if (!this.images.buildsReady(template, permutation, 'wgsl')) return false;

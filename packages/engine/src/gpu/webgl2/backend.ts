@@ -26,7 +26,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
-import { JoinedBuilds, joinedReady } from '../effect-join';
+import { JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -973,8 +973,7 @@ export class WebGL2Backend {
 		let defined = this.templates[template];
 		if (!defined) {
 			const shader = this.images.shaders.get(template);
-			if (!shader || !joinedReady(shader, this.images.shaders, this.moreShaders, 'glsl'))
-				return false;
+			if (!shader || !this.joins.ready(shader, this.moreShaders, 'glsl')) return false;
 			defined = customTemplate(shader);
 			this.templates[template] = defined;
 		}

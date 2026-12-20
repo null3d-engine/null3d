@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { ShaderLoadError } from './device-shaders';
+import type { CustomShader } from '../shared/images';
+import { type DeviceShaderSet, ShaderLoadError } from './device-shaders';
 import { JoinedBuilds } from './effect-join';
 
 describe('JoinedBuilds', () => {
@@ -30,6 +31,48 @@ describe('JoinedBuilds', () => {
 					`null3D: the shaders that join custom effects did not load, so those effects draw one pass each: ${cause}`,
 			),
 		);
+	});
+
+	/** Joined builds whose joiner loads with `load`, and a call that asks for a group's shader. */
+	function asking(load: () => Promise<typeof import('./effect-joiner')>) {
+		const joins = new JoinedBuilds(new Map(), load, [1, 1, undefined]);
+		const group: CustomShader = {
+			kind: 'effectGroup',
+			variants: {},
+			locations: [],
+			textures: 0,
+			members: [],
+		};
+		const set = { shaders: {}, ready: () => true } as unknown as DeviceShaderSet;
+		return () => joins.ready(group, set, 'wgsl');
+	}
+
+	it('stops waiting for a joiner that never loads, after a few tries', async () => {
+		let loads = 0;
+		const ask = asking(() => {
+			loads++;
+			return Promise.reject(new Error('404 Not Found'));
+		});
+		expect(ask()).toBe(false);
+		expect(ask()).toBe(false);
+		expect(loads).toBe(1);
+		await Bun.sleep(50);
+		for (let poll = 0; poll < 3; poll++) expect(ask).toThrow(ShaderLoadError);
+		expect(ask).toThrow('could not download the code that joins custom effects: 404 Not Found');
+		expect(loads).toBe(3);
+	});
+
+	it('joins once a later try loads the joiner', async () => {
+		let loads = 0;
+		const ask = asking(() =>
+			loads++ === 0
+				? Promise.reject(new Error('no network'))
+				: Promise.resolve({ joinShaders: () => ({}) } as never),
+		);
+		expect(ask()).toBe(false);
+		await Bun.sleep(50);
+		expect(ask()).toBe(true);
+		expect(loads).toBe(2);
 	});
 
 	it('sends shaders that a device without background compiles keeps apart back, and says why once', () => {

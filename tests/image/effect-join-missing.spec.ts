@@ -1,6 +1,7 @@
-// Custom effects whose joining cannot load a file it needs: the shaders that the effects join. The
-// effects must then draw one pass each, as with joining off. The group and the fold into the final
-// pass fail together, so a lost notice of one of them leaves the canvas blank.
+// Custom effects whose joining cannot load a file it needs: the shaders that the effects join, or
+// the code that joins them. The effects must then draw one pass each, as with joining off. The
+// group and the fold into the final pass fail together, so a lost notice of one of them leaves the
+// canvas blank, and a file that never arrives must not hold the first frame.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -13,7 +14,7 @@ interface JoinMissingResult {
 	failures: string[];
 }
 
-const FILES = { shaders: /shaders-effect-groups/ } as const;
+const FILES = { shaders: /shaders-effect-groups/, joiner: /effect-joiner/ } as const;
 
 async function drawn(page: Page, query: string): Promise<JoinMissingResult> {
 	await page.goto(`effect-join-missing.html?${query}`);
