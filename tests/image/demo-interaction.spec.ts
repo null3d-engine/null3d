@@ -291,8 +291,14 @@ for (const demo of ['instances', 'replay']) {
 		await prefixEngineScripts(page, SHADERS_REFUSED);
 		// ?bench publishes the engine that draws.
 		await page.goto(`/examples/index.html?demo=${demo}&preset=low&bench`);
-		await expect(page.locator('main[data-scene-ready]')).toBeVisible({ timeout: FIRST_FRAME_MS });
-		await expect(page.locator('.loader')).toHaveCount(0);
+		// The demo draws on the canvas that replaced the first once that canvas shows its first
+		// frame. A settled scene waits for more that a software GPU takes minutes over, such as the
+		// preset check and every full texture chain, so this waits for that frame. The loading
+		// overlay leaves once the scene settles, or a short time after the first frame at the latest.
+		await page
+			.locator('main > canvas[data-null3d-first-frame]')
+			.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
+		await expect(page.locator('.loader')).toHaveCount(0, { timeout: PATIENCE });
 		expect(
 			await page.evaluate(
 				() =>
