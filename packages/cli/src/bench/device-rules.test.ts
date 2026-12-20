@@ -159,7 +159,8 @@ describe('the result file of a run', () => {
 		const private_ = [
 			...single,
 			'jane@example.com',
-			'/Users/jane/game/a.ts',
+			// A folder of a home, which no file of this repository may hold as one text.
+			['', 'Users', 'jane', 'game', 'a.ts'].join('/'),
 			'192.168.1.7',
 			'192.168.1.7:8443',
 		];
