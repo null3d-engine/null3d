@@ -86,7 +86,7 @@ public final class LabelBenchmarkActivity extends Activity {
         new Thread(
                         () -> {
                             try {
-                                final NativeHost created = new NativeHost(getAssets());
+                                final NativeHost created = new NativeHost(LabelBenchmarkActivity.this);
                                 main.post(
                                         () ->
                                                 run(

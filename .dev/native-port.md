@@ -390,41 +390,43 @@ and `null3dCxxSharedLib` override the library, notices and include paths. The li
 the NDK host toolchain for the default `libc++_shared.so` path. The decoder build uses the shared
 decoder tool, with its Basis definitions and arm64 floating-point contraction setting.
 
-`bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits for
-`NULL3D_ANDROID_SMOKE_OK` in logcat. `--evidence <path>` writes a JSON record with the source commit,
-APK SHA-256 and size, device facts and filtered logcat. It requires Android 10 or later and, by
-default, a 16 KB page device; `--allow-other-page-sizes` permits another page size. The app starts an engine through the
-JNI layer and the Android platform. It checks text with BMP, supplementary and zero code units in
-both source and errors. It reads assets as whole files and byte ranges, rejects parent paths and
-negative ranges, configures transparent and opaque surfaces, and releases the surface. It also checks
-the Java input event, the paused frame clock, and that the window stays through a pause. The start
-script requests a WebGPU adapter and device through the platform's native window surface, writes a
-buffer and reads it back, clears a canvas frame and presents it, and reads back an offscreen render
-target. While paused, a second script draws and reads back the canvas offscreen texture without a
-surface present. After resume, the app releases the window and attaches it again. Two devices then
-present one canvas frame each to it, which Android refuses while an older surface is alive. The test
-also checks the frame clock, helper thread, input queue and stubs, then destroys the engine.
-The smoke activity uses `SceneSurfaceView`, which binds to one `NativeHost`, reports view
-metrics, forwards activity and window-focus lifecycle events, routes scene-owned touch, hover,
+`bun tools/native/smoke-android.ts --serial <device>` installs and starts the smoke app and waits
+for `NULL3D_ANDROID_SMOKE_OK` in logcat. `--evidence <path>` writes a JSON record with the source
+commit, APK SHA-256 and size, device facts and filtered logcat. It requires Android 10 or later and,
+by default, a 16 KB page device; `--allow-other-page-sizes` permits another page size. The app
+starts an engine through the JNI layer and the Android platform. It checks text with BMP,
+supplementary and zero code units in both source and errors. It reads assets as whole files and byte
+ranges, rejects parent paths and negative ranges, configures transparent and opaque surfaces, and
+releases the surface. It also checks the Java input event, the paused frame clock, and that the
+window stays through a pause. It compares the screen size and the memory that the engine gets with a
+second source on the device. At a density of 160 a hardware pixel is a CSS pixel, so a wrong screen
+size passes there: give an emulator a phone's density first, with `adb shell wm density 420`. The
+start script requests a WebGPU adapter and device through the platform's native window surface,
+writes a buffer and reads it back, clears a canvas frame and presents it, and reads back an
+offscreen render target. While paused, a second script draws and reads back the canvas offscreen
+texture without a surface present. After resume, the app releases the window and attaches it again.
+Two devices then present one canvas frame each to it, which Android refuses while an older surface
+is alive. The test also checks the frame clock, helper thread, input queue and stubs, then destroys
+the engine. The smoke activity uses `SceneSurfaceView`, which binds to one `NativeHost`, reports
+view metrics, forwards activity and window-focus lifecycle events, routes scene-owned touch, hover,
 wheel and key events through `SceneInput`, tracks gamepads from `InputDeviceListener` and their
-motion and key events, and settles pointer capture requests on the UI thread. It forwards
-pressed key releases and pointer releases on pause and focus loss, and refuses unadjusted
-movement. The smoke start waits until the view holds window and view focus before it runs the
-hooks. A pointer-lock request without window focus fails at once with a clear error, and the
-smoke wait reports that refusal in place of `pending`. The smoke checks drive the view's
-touches, pointer lock and exit, late capture release,
-wheel and captured relative motion, view metrics with a device pixel ratio override, view pause
-and resume, gamepad keys, axes, focus release and device removal, and layout rotation metrics,
-while direct `SceneInput` records cover multi-pointer splits, historical samples, cancel, hover,
-scroll, key repeat and release, and captured movement. The view refreshes density and insets on
-configuration and inset changes, the smoke test restarts the script context through JNI and
-rejects the old scene token, and host pause and resume keep the hidden state in step. The result of
-the 16 KB emulator run is recorded in `bench/native-h2/android/results/native-host-smoke.json`.
-Wheel and captured relative-axis calibration is checked by JVM fixtures and emulator synthetic
-events; calibration against a connected mouse and Chrome on hardware remains an explicit limit.
-JVM tests in `:lib` cover key, modifier, button and wheel conversions, and
-`tools/native/android-key-codes.test.ts` checks the Android key map against the shared key
-codes except the F13 to F24 keys that Android does not have.
+motion and key events, and settles pointer capture requests on the UI thread. It forwards pressed
+key releases and pointer releases on pause and focus loss, and refuses unadjusted movement. The
+smoke start waits until the view holds window and view focus before it runs the hooks. A
+pointer-lock request without window focus fails at once with a clear error, and the smoke wait
+reports that refusal in place of `pending`. The smoke checks drive the view's touches, pointer lock
+and exit, late capture release, wheel and captured relative motion, view metrics with a device pixel
+ratio override, view pause and resume, gamepad keys, axes, focus release and device removal, and
+layout rotation metrics, while direct `SceneInput` records cover multi-pointer splits, historical
+samples, cancel, hover, scroll, key repeat and release, and captured movement. The view refreshes
+density and insets on configuration and inset changes, the smoke test restarts the script context
+through JNI and rejects the old scene token, and host pause and resume keep the hidden state in
+step. The result of the 16 KB emulator run is recorded in
+`bench/native-h2/android/results/native-host-smoke.json`. Wheel and captured relative-axis
+calibration is checked by JVM fixtures and emulator synthetic events; calibration against a
+connected mouse and Chrome on hardware remains an explicit limit. JVM tests in `:lib` cover key,
+modifier, button and wheel conversions, and `tools/native/android-key-codes.test.ts` checks the
+Android key map against the shared key codes except the F13 to F24 keys that Android does not have.
 
 `platforms/android/live/` builds a second app that runs the live engine's sketch on the window
 surface. The native sketch entry imports the shared TypeScript native page bootstrap
@@ -703,7 +705,9 @@ test-only host hooks, and `NULL3D_CREEK_PROBE_MEMORY` with PSS, RSS, native heap
 time, and Java allocation and free deltas across the window. The memory snapshots bracket only
 `engine.measure`, and the input probe drains events still pending when the measurement ends.
 The probe fails if the page does not confirm a memory snapshot within 30 s, instead of measuring
-outside the snapshots. `CreekActivity` logs `NULL3D_CREEK_STEADY_PROBE_OK` when the probe
+outside the snapshots. When the engine chooses the preset, the app also logs
+`NULL3D_CREEK_LOAD_MEMORY` each second from its start until the measurement begins, with the same
+memory fields. `CreekActivity` logs `NULL3D_CREEK_STEADY_PROBE_OK` when the probe
 finishes. The extras default off; shipped behavior, the web build and its sizes do not change.
 `bun tools/native/build-host.ts` builds the host test binary, and
 `target/native-host/null3d-host --live platforms/android/live/src/main/assets` runs the built live
@@ -1039,6 +1043,13 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   screen size, app base address, cross-origin flag and optional media facts (`pointerCoarse`,
   `prefersReducedMotion` and `colorScheme` of `light` or `dark`) from the platform. Headless tests
   configure those values; Android reads its touch-screen and night-mode configuration.
+  The screen size is the whole display in CSS pixels, rounded up as Chrome does, and never in
+  hardware pixels: the engine tells a phone from a tablet by the shorter edge, and starts them at
+  different presets. That choice runs only when the app names no preset, so the Android scene view names
+  none unless its author does. The memory is the nearest power of two from 1 to 8 GB, as Chrome gives it
+  on Android. The size of the drawn picture comes from the scene view alone. An iOS host must do the
+  same: it gives the size of `UIScreen.main.bounds` in points, as `screen` does in Safari, and leaves
+  the memory out, as Safari does.
 - Images: `decodeImage` passes the bytes and the premultiply, colour space, orientation and resize
   options to the platform decoder, then resolves a Promise with the width, height, format and
   pixel `ArrayBuffer`. The platform decoder runs on its own thread. It returns straight RGBA8

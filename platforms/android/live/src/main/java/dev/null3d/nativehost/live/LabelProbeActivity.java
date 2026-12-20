@@ -71,7 +71,7 @@ public final class LabelProbeActivity extends Activity {
         new Thread(
                         () -> {
                             try {
-                                final NativeHost created = new NativeHost(getAssets());
+                                final NativeHost created = new NativeHost(LabelProbeActivity.this);
                                 main.post(
                                         () -> {
                                             host = created;

@@ -199,6 +199,9 @@
 					report: engine.report && {
 						tier: engine.report.webgpu && engine.report.webgpu.available,
 						webgl2: engine.report.webgl2 && engine.report.webgl2.available,
+						screenMinEdge: engine.report.screenMinEdge,
+						deviceMemoryGB: engine.report.deviceMemoryGB,
+						coarsePointer: engine.report.coarsePointer,
 					},
 				}),
 		);

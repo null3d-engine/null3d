@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { deviceKind } from '../../quality/chooser.ts';
 import type { NativeHostHooks } from '../types.ts';
 import {
 	crossOriginIsolated as nativeCrossOriginIsolated,
@@ -103,6 +104,34 @@ describe('the device facts host service', () => {
 		expect(list.media).toBe('(prefers-reduced-motion: reduce)');
 		expect(() => list.addEventListener('change', () => {})).not.toThrow();
 	});
+
+	// The screens are those that Chrome gives on the same devices, and that the Android host gives too.
+	test.each([
+		['Vivo Y22', 384, 860, 'phone'],
+		['Pixel 9', 412, 924, 'phone'],
+		['Galaxy S24', 360, 780, 'phone'],
+		['Galaxy Z Fold5, closed', 345, 883, 'phone'],
+		['Galaxy Z Fold5, open', 691, 829, 'tablet'],
+		['Galaxy Tab A9 Plus', 800, 1280, 'tablet'],
+	] as const)(
+		'takes a %s for the same kind of device as in Chrome',
+		(_name, width, height, kind) => {
+			const hints = (minEdge: number, coarsePointer: boolean) =>
+				deviceKind({ coarsePointer, screenMinEdge: minEdge, deviceMemoryGB: null });
+			for (const [screenWidth, screenHeight] of [
+				[width, height],
+				[height, width],
+			]) {
+				GLOBALS.__null3dHost = {
+					deviceFacts: () => ({ screenWidth, screenHeight, pointerCoarse: true }),
+				} as unknown as NativeHostHooks;
+				define('screen', { width: screenWidth, height: screenHeight });
+				const native = hints(nativeScreenMinEdge(), nativeMediaQuery('(pointer: coarse)').matches);
+				expect(native).toBe(kind);
+				expect(native).toBe(hints(screenMinEdge(), true));
+			}
+		},
+	);
 
 	test('uses the current view pixel ratio on the native side and falls back to device facts', () => {
 		const facts = {

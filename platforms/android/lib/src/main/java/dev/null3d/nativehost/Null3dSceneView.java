@@ -70,8 +70,11 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         public String entry = "sketch.js";
         /** The query string that the entry reads from the start options global. */
         public String urlOptions = "";
-        /** The quality preset passed to the engine. */
-        public String preset = "low";
+        /**
+         * The quality preset that the engine runs. Empty lets the engine choose from the device, as it
+         * does on the web.
+         */
+        public String preset = "";
         /** True to forward scene input to the engine. */
         public boolean input = true;
         /** An optional asset script to run instead of the built-in start call. */

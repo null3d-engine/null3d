@@ -719,7 +719,8 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	JNIEnv* env, jclass, jobject assets_object, jstring user_agent_text,
 	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height,
-	jboolean pointer_coarse, jboolean prefers_reduced_motion, jstring color_scheme_text) {
+	jdouble device_memory_gb, jboolean pointer_coarse, jboolean prefers_reduced_motion,
+	jstring color_scheme_text) {
 	if (assets_object == nullptr) {
 		ThrowIllegalState(env, "the Android asset manager is null");
 		return 0;
@@ -736,7 +737,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	if (!FromJavaChecked(env, color_scheme_text, &color_scheme)) return 0;
 	facts.user_agent = user_agent.empty() ? "null3D Android" : user_agent;
 	facts.hardware_concurrency = hardware_concurrency > 0 ? static_cast<uint32_t>(hardware_concurrency) : 1;
-	facts.has_device_memory = false;
+	facts.has_device_memory = device_memory_gb > 0;
+	facts.device_memory_gb = facts.has_device_memory ? device_memory_gb : 0;
 	facts.device_pixel_ratio = device_pixel_ratio > 0 ? device_pixel_ratio : 1.0;
 	facts.screen_width = screen_width > 0 ? static_cast<uint32_t>(screen_width) : 0;
 	facts.screen_height = screen_height > 0 ? static_cast<uint32_t>(screen_height) : 0;

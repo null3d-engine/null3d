@@ -445,6 +445,44 @@ describe('native page bootstrap', () => {
 		other.disconnect();
 	});
 
+	it('draws the pixels of the scene view, whatever screen the platform reports', () => {
+		const pixelsOn = (viewToken: number, screenWidth: number, screenHeight: number) => {
+			const { target } = install({}, {}, false, {
+				deviceFacts: () => ({ ...FACTS, devicePixelRatio: 1.875, screenWidth, screenHeight }),
+				sceneCanvasToken: () => viewToken,
+				view: {
+					info: () => ({
+						serial: 1,
+						viewToken,
+						width: 384,
+						height: 785.6,
+						pixelRatio: 1.875,
+						insets: { top: 0, right: 0, bottom: 0, left: 0 },
+						orientation: 'portrait',
+						visible: true,
+						focused: true,
+					}),
+					viewToken: () => viewToken,
+					observe: () => () => {},
+				},
+			});
+			const document = target.document as { createElement(tag: string): HostCanvasLike };
+			const canvas = document.createElement('canvas');
+			adoptSceneCanvas(canvas);
+			const Observer = target.ResizeObserver as new (
+				callback: (entries: readonly unknown[]) => void,
+			) => { observe(target: Element, options?: unknown): void };
+			const seen: { devicePixelContentBoxSize: unknown[] }[] = [];
+			new Observer((entries) => seen.push(entries[0] as (typeof seen)[number])).observe(
+				canvas as unknown as Element,
+				{ box: 'device-pixel-content-box' },
+			);
+			return seen[0]?.devicePixelContentBoxSize[0];
+		};
+		expect(pixelsOn(78, 384, 860)).toEqual({ inlineSize: 720, blockSize: 1473 });
+		expect(pixelsOn(79, 720, 1612)).toEqual({ inlineSize: 720, blockSize: 1473 });
+	});
+
 	it('sizes the document canvas from the surface global in device pixels', () => {
 		const target: Record<string, unknown> = {};
 		const GLOBALS = globalThis as unknown as Record<string, unknown>;
