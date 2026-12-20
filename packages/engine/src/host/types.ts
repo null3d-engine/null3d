@@ -363,7 +363,11 @@ export interface NativeHostHooks {
 	network?: NativeNetworkHooks;
 	audio?: NativeAudioHooks;
 	reportStart?(token: number, ok: boolean, error: string | null): void;
-	reportSketchStopped?(): void;
+	/**
+	 * Says that the running engine stopped, with the text of the failure that ended it, if one did, and
+	 * whether the scene was too heavy for the GPU.
+	 */
+	reportSketchStopped?(failure: string | null, tooHeavy: boolean): void;
 	sceneCanvasToken?(): number;
 	displayIntervalMs?(): number;
 	thermal?(): string;

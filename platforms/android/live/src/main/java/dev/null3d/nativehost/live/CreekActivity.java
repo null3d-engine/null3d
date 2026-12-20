@@ -11,6 +11,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -142,6 +143,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                                 if ("hud".equals(name) && controlsView != null) {
                                     controlsView.onHud(json);
                                 }
+                                if ("too-heavy".equals(name)) showTooHeavy();
                             });
         }
         if (fixedSize()) {
@@ -298,6 +300,12 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 }
             }, "null3d-live-close").start();
         }
+    }
+
+    /** Takes the panel away and tells the player that this device is too weak for Creek. */
+    private void showTooHeavy() {
+        if (controlsView != null) controlsView.setVisibility(View.GONE);
+        sceneView.showTooHeavy();
     }
 
     @Override
@@ -543,6 +551,16 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     SETTLED_TIMEOUT_MS,
                     "Creek did not settle");
             Log.i(TAG, "NULL3D_CREEK_SCENE_OK");
+            final boolean tooHeavy = getIntent().getBooleanExtra("too_heavy", false);
+            if (getIntent().getBooleanExtra("scene_stopped", false)) {
+                created.runScript(
+                        "__null3dHost.reportSketchStopped('E1302: the GPU did not come back', "
+                                + tooHeavy
+                                + ");",
+                        "scene-stopped.js");
+            } else if (tooHeavy) {
+                runOnUiThread(this::showTooHeavy);
+            }
             if (steadyProbe) runSteadyProbe(created);
             if (interactionProbe && interactive && controlsView != null) {
                 final CreekInteractionProbe started =

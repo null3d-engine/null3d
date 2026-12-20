@@ -1480,11 +1480,17 @@ JSValueRef Host::ReportStartHook(
 	return JSValueMakeUndefined(context);
 }
 
-JSValueRef Host::ReportSketchStoppedHook(JSContextRef context) {
+JSValueRef Host::ReportSketchStoppedHook(
+	JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception) {
+	std::string failure;
+	if (argc > 0 && JSValueIsString(context, argv[0]) &&
+		!JsValueToUtf8(context, argv[0], failure, exception))
+		return JSValueMakeUndefined(context);
+	const bool too_heavy = argc > 1 && JSValueToBoolean(context, argv[1]);
 	ClearPendingUiMessages();
 	ClearPendingLabelBindings();
 	ClearPendingLabelFrames();
-	platform_.ReportSketchStopped();
+	platform_.ReportSketchStopped(failure, too_heavy);
 	return JSValueMakeUndefined(context);
 }
 

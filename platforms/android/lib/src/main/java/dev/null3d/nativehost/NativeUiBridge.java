@@ -17,6 +17,10 @@ public interface NativeUiBridge {
     /** Delivers the result of an asynchronous sketch start to its view. */
     void onStartResult(int token, boolean ok, String error);
 
-    /** Tells the view that the running engine stopped without a stopSketch request. */
-    void onSketchStopped();
+    /**
+     * Tells the view that the running engine stopped without a stopSketch request. The text names the
+     * failure that ended it, and is empty when the sketch ended by itself. It also says whether the
+     * engine stopped because the scene was too heavy for this GPU.
+     */
+    void onSketchStopped(String failure, boolean tooHeavy);
 }

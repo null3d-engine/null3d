@@ -443,7 +443,11 @@ public:
 		(void)ok;
 		(void)error;
 	}
-	virtual void ReportSketchStopped() {}
+	/** The running engine stopped: the failure's text, and whether the scene was too heavy for the GPU. */
+	virtual void ReportSketchStopped(const std::string& failure, bool too_heavy) {
+		(void)failure;
+		(void)too_heavy;
+	}
 
 	// Network. The platform performs the request asynchronously and calls done once on completion.
 	// The default may call done inline with an unsupported error; the host posts it to the loop.

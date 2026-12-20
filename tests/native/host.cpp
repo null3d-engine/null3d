@@ -3210,6 +3210,18 @@ __null3dHost.reportSketchStopped();
 			std::fprintf(stderr, "reportSketchStopped did not reach the platform\n");
 			return 1;
 		}
+		if (!host.RunScript(
+				R"JS(__null3dHost.reportSketchStopped('E1302: the GPU is lost', true);)JS",
+				"stop-hook-failure-script.js", &error)) {
+			std::fprintf(stderr, "stop hook failure script failed: %s\n", error.c_str());
+			return 1;
+		}
+		const auto stopped = platform.StoppedReports();
+		if (stopped.size() != 2 || stopped[0].failure != "" || stopped[0].tooHeavy ||
+			stopped[1].failure != "E1302: the GPU is lost" || !stopped[1].tooHeavy) {
+			std::fprintf(stderr, "reportSketchStopped did not pass the failure and its cause\n");
+			return 1;
+		}
 		if (platform.PostedLabelFrames().size() != frames_before) {
 			std::fprintf(stderr, "a label frame survived the stop hook\n");
 			return 1;

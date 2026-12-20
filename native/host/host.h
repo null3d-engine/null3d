@@ -181,7 +181,8 @@ public:
 		JSValueRef* exception);
 	JSValueRef ReportStartHook(
 		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
-	JSValueRef ReportSketchStoppedHook(JSContextRef context);
+	JSValueRef ReportSketchStoppedHook(
+		JSContextRef context, size_t argc, const JSValueRef argv[], JSValueRef* exception);
 	void DeliverUiMessage(
 		uint32_t view_token, const std::string& name, const std::string& json);
 	void FlushPendingUiMessages();

@@ -2,6 +2,7 @@
 // program's own page scripts on a fake engine, and the app's side reads a fake log.
 
 import { describe, expect, test } from 'bun:test';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { watchSteadyLog } from '../creek-frame/web/phone-log.mjs';
 import { makePhonePage } from '../creek-frame/web/phone-web.mjs';
 
@@ -15,7 +16,7 @@ interface Faults {
 /** A time after the window's end at which a late fault comes, shorter than the programs' wait. */
 const LATE_MS = 1000;
 /** A run waits for late failures in real time, so it lasts longer than the runner's own limit. */
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = scaledBudget(30_000);
 
 /** Loads a fake page, runs one window in it, and gives the window's result. */
 async function windowOf({ failure, losesGpu, afterWindow }: Faults) {

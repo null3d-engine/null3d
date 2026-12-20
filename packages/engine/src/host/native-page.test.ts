@@ -243,14 +243,14 @@ describe('createNativePageEngine', () => {
 	});
 	test('reports an engine stop through the host hook once the native sketch is ready', async () => {
 		const reports: Array<[number, boolean, string | null]> = [];
-		let stopped = 0;
+		const stops: [string | null, boolean][] = [];
 		const hooks = {
 			log() {},
 			reportStart(token: number, ok: boolean, error: string | null) {
 				reports.push([token, ok, error]);
 			},
-			reportSketchStopped() {
-				stopped++;
+			reportSketchStopped(failure: string | null, tooHeavy: boolean) {
+				stops.push([failure, tooHeavy]);
 			},
 			ui: {
 				sendMessage() {},
@@ -275,9 +275,14 @@ describe('createNativePageEngine', () => {
 		const canvas = { fake: 'canvas' };
 		GLOBALS.document = { createElement: (tag: string) => (tag === 'canvas' ? canvas : {}) };
 		const stopHandlers = new Set<() => void>();
+		const failureHandlers = new Set<(failure: Error) => void>();
 		const engine = {
 			firstFrame: Promise.resolve(),
 			postToSketch() {},
+			onFailure(handler: (failure: Error) => void) {
+				failureHandlers.add(handler);
+				return () => failureHandlers.delete(handler);
+			},
 			onStop(handler: () => void) {
 				stopHandlers.add(handler);
 				return () => {
@@ -293,10 +298,41 @@ describe('createNativePageEngine', () => {
 		};
 		await startFunction()(9, 'sketch.js', 'low', false);
 		expect(reports).toEqual([[9, true, null]]);
-		expect(stopped).toBe(0);
+		expect(stops).toEqual([]);
 		for (const handler of [...stopHandlers]) handler();
-		expect(stopped).toBe(1);
+		expect(stops).toEqual([[null, false]]);
 		for (const handler of [...stopHandlers]) handler();
-		expect(stopped).toBe(1);
+		expect(stops).toEqual([[null, false]]);
+		// The next engine ends with a failure, whose text names the code.
+		stopHandlers.clear();
+		failureHandlers.clear();
+		await startFunction()(10, 'sketch.js', 'low', false);
+		const lost = Object.assign(new Error('E1302: the GPU is lost'), {
+			stack: 'lose@engine.js:1:2',
+		});
+		for (const handler of [...failureHandlers]) handler(lost);
+		for (const handler of [...stopHandlers]) handler();
+		expect(stops[1]).toEqual(['Error: E1302: the GPU is lost\nlose@engine.js:1:2', false]);
+		// The engine can name the cause of the same failure.
+		for (const [cause, heavy] of [
+			['lost', false],
+			['too-heavy', true],
+		] as const) {
+			stopHandlers.clear();
+			failureHandlers.clear();
+			await startFunction()(11, 'sketch.js', 'low', false);
+			const failure = Object.assign(new Error('E1302: the GPU is lost'), { gpu: { cause } });
+			for (const handler of [...failureHandlers]) handler(failure);
+			for (const handler of [...stopHandlers]) handler();
+			expect(stops.at(-1)?.[1]).toBe(heavy);
+		}
+		// A failure that the engine draws on after is not the reason of a later stop.
+		stopHandlers.clear();
+		await startFunction()(12, 'sketch.js', 'low', false);
+		for (const handler of [...failureHandlers]) handler(new Error('E1304: out of memory'));
+		await Promise.resolve();
+		for (const handler of [...stopHandlers]) handler();
+		expect(stops).toHaveLength(5);
+		expect(stops[4]).toEqual([null, false]);
 	});
 });

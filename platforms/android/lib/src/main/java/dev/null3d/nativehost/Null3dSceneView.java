@@ -1,6 +1,8 @@
 package dev.null3d.nativehost;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -15,7 +17,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -211,7 +215,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private final SceneSurfaceView sceneView;
     private final LabelLayer labelLayer;
     private final TouchableOverlayLayer overlayLayer;
-    /** The text that tells the player that the scene did not start, while it shows. */
+    /** The text that tells the player why there is no scene, while it shows. */
     private ScrollView failureView;
     private final PointerOwnership<View> touchOwners = new PointerOwnership<>();
     private boolean sceneInterception;
@@ -853,9 +857,10 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             sketchStopped = true;
             final NativeHost current = host;
             if (current != null) clearUiState(current, false);
+            Log.e(TAG, "NULL3D_START_FAILED on " + Build.MODEL + ": " + error);
             showFailure(
                     reportsVulkan() ? R.string.null3d_start_failed : R.string.null3d_no_vulkan,
-                    error);
+                    errorCode(error));
             if (callback != null) {
                 callback.onError(
                         error == null || error.isEmpty()
@@ -879,15 +884,36 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     }
 
     /**
-     * Tells the player why the scene stays black, below the app's own overlay, until the next start.
-     * The text ends with the engine's code, which a player can report. An app that shows its own
-     * message leaves the string resource empty.
+     * Stops the scene and tells the player that this device is too weak for it. A game calls this
+     * when its lightest form is still too heavy, as the engine measures it. The next start takes the
+     * text away.
      */
-    private void showFailure(int message, String error) {
-        Log.e(TAG, "NULL3D_START_FAILED on " + Build.MODEL + ": " + error);
+    public void showTooHeavy() {
+        requireMainThread();
+        Log.e(TAG, "NULL3D_SCENE_TOO_HEAVY on " + Build.MODEL);
+        // The text comes first, because the GPU can need seconds to end what it draws.
+        showFailure(R.string.null3d_too_heavy, "");
+        stopSketch(
+                new StopCallback() {
+                    @Override
+                    public void onStopped() {}
+
+                    @Override
+                    public void onError(String message) {
+                        Log.w(TAG, "the scene that is too heavy did not stop: " + message);
+                    }
+                });
+    }
+
+    /**
+     * Shows a text in place of the scene, below the app's own overlay, until the next start. The text
+     * ends with the engine's code when the error has one, which a player can report, and has a button
+     * that closes the app. An app that shows its own message leaves the string resource empty.
+     */
+    private void showFailure(int message, String code) {
+        if (failureView != null) return;
         final CharSequence words = getContext().getText(message);
         if (words.length() == 0) return;
-        final String code = errorCode(error);
         final TextView text = new TextView(getContext());
         final int space =
                 (int)
@@ -899,19 +925,43 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         text.setTextColor(Color.WHITE);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         text.setGravity(Gravity.CENTER);
-        text.setPadding(space, space, space, space);
+        text.setPadding(0, 0, 0, space);
         text.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        final LinearLayout column = new LinearLayout(getContext());
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER);
+        column.setPadding(space, space, space, space);
+        column.addView(text);
+        final Activity activity = activityOf(getContext());
+        if (activity != null) {
+            final Button close = new Button(getContext());
+            close.setText(R.string.null3d_close);
+            close.setOnClickListener((button) -> activity.finishAndRemoveTask());
+            column.addView(
+                    close,
+                    new LinearLayout.LayoutParams(
+                            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        }
         // A long translation or a large font can need more room than the view has.
         final ScrollView view = new ScrollView(getContext());
         view.setBackgroundColor(Color.BLACK);
         view.setFillViewport(true);
-        view.addView(text);
+        view.addView(column);
         addView(
                 view,
                 indexOfChild(overlayLayer),
                 new FrameLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         failureView = view;
+    }
+
+    /** The activity that shows a view of this context, or null when no activity does. */
+    private static Activity activityOf(Context context) {
+        while (context instanceof ContextWrapper) {
+            if (context instanceof Activity) return (Activity) context;
+            context = ((ContextWrapper) context).getBaseContext();
+        }
+        return null;
     }
 
     private void hideFailure() {
@@ -922,7 +972,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     }
 
     @Override
-    public void onSketchStopped() {
+    public void onSketchStopped(String failure, boolean tooHeavy) {
         final long generation = uiGeneration;
         main.post(() -> {
             if (generation != uiGeneration) return;
@@ -944,6 +994,13 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
             scriptContextFresh = false;
             final NativeHost current = host;
             if (current != null) clearUiState(current, false);
+            if (failure == null || failure.isEmpty()) return;
+            Log.e(
+                    TAG,
+                    (tooHeavy ? "NULL3D_SCENE_TOO_HEAVY on " : "NULL3D_SCENE_STOPPED on ")
+                            + Build.MODEL + ": " + failure);
+            if (tooHeavy) showFailure(R.string.null3d_too_heavy, "");
+            else showFailure(R.string.null3d_stopped, errorCode(failure));
         });
     }
 

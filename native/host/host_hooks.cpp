@@ -1078,11 +1078,9 @@ JSValueRef HostReportSketchStopped(
 	const JSValueRef argv[], JSValueRef* exception) {
 	(void)function;
 	(void)this_object;
-	(void)argc;
-	(void)argv;
 	EventLoop* loop = CurrentLoop(context, exception);
 	if (loop == nullptr) return JSValueMakeUndefined(context);
-	return loop->host().ReportSketchStoppedHook(context);
+	return loop->host().ReportSketchStoppedHook(context, argc, argv, exception);
 }
 
 JSValueRef HostUiSendMessage(

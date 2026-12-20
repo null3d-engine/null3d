@@ -333,18 +333,33 @@ bun run build:native --android
   asks Android for the feature `android.hardware.vulkan.version` before each start, the same one that
   the store filters by. Below 1.1 it starts nothing and shows the player a text that names Vulkan.
   It does not ask the driver, because from Android 12 on the system can answer Dawn in place of a
-  driver with Vulkan 1.0, and such a driver can then end the app. Every other start that fails shows
-  a text that does not speak of Vulkan, with the engine's code. The log holds `NULL3D_START_FAILED`
-  with the device's model and the error, and the start callback gets the error. The texts are the
-  string resources `null3d_no_vulkan` and `null3d_start_failed`: a game translates them, or leaves
-  them empty to show its own. A game that calls `NativeHost.startSketch` itself, without the view,
-  gets neither the question nor the text.
+  driver with Vulkan 1.0, and such a driver can then end the app. Every other start that fails after
+  the script runs shows a text that does not speak of Vulkan, with the engine's code when the error
+  has one. The log holds `NULL3D_START_FAILED` with the device's model and the error, and the start
+  callback gets the error. A start that the view refuses before the script runs, such as one while
+  another is pending or one the host does not accept, gives the error to the start callback alone
+  and shows no text. The texts are the string resources `null3d_no_vulkan` and `null3d_start_failed`:
+  a game translates them, or leaves them empty to show its own. A game that calls
+  `NativeHost.startSketch` itself, without the view, gets neither the question nor the text.
 - The feature is a line in a file of the device's maker and comes from no question to the driver.
   Android's compatibility test suite compares it with the version that the driver itself gives
   ([`testVulkanHardwareFeatures`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/graphics/src/android/graphics/cts/VulkanFeaturesTest.java),
   the same since Android 10). A device with Google Play has passed that suite. A device without it,
   or with a system that its owner built, can declare too little and still draw. It then gets the
   text, and the log names its model, so a run on such a device shows the mistake.
+- A game can be too heavy for a phone that has Vulkan 1.1. The game then calls
+  `Null3dSceneView.showTooHeavy()`. The view stops the scene and tells the player in one sentence that
+  the device is not powerful enough for this game. The game decides from what the engine measured, not
+  from the phone's name, so a later, lighter version runs there with no change. The text is the string
+  resource `null3d_too_heavy`, and the log holds `NULL3D_SCENE_TOO_HEAVY` with the model.
+- An engine failure can end the frames while the game runs, such as E1302 when the GPU does not come
+  back. Where the engine names the cause `too-heavy` (`error.gpu.cause`), the view shows the text for a
+  device that is not powerful enough. For every other cause, and without one, it shows the string
+  resource `null3d_stopped`, with the engine's code when the error has one. That text blames nothing,
+  because a driver fault proves nothing about the game. The log holds `NULL3D_SCENE_STOPPED` with the
+  model and the whole error.
+- Each of the four texts has a button below it that closes the app. Its word is the string resource
+  `null3d_close`.
 - The library's manifest asks for Vulkan 1.1 as a required feature, so Google Play offers a game only
   to devices that have it. Each game inherits the line. The manifest also says that a touch screen
   is optional, because the host reads a mouse, keys and gamepads too.
