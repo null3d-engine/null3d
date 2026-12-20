@@ -393,6 +393,8 @@ const SWAY_TOP_SPEED: f32 = 14.0;
 /// A plant's share of the damping that would stop its swing at once: a plant swings back past rest
 /// two or three times after a long gust before it stands still.
 const SWAY_DAMPING: f32 = 0.2;
+/// The least texels across the shorter side of the color map's level that a shadow's cut reads.
+const CASTER_LEVEL_TEXELS: f32 = 32.0;
 
 fn vertexOffset(input: VertexInput) -> vec3f {
     if (material.windStrength <= 0.0) {
@@ -488,6 +490,18 @@ fn surface(input: SurfaceInput) -> Surface {
     // hand-over shows the same crown. No boost is needed.
     if (material.cutout > 0.5) {
         s.alpha = texel.a;
+#ifdef CASTER
+        // A shadow map keeps or drops each texel whole. The map's smallest levels average the
+        // leaves with the gaps around them, to an alpha under the cutoff everywhere, so a coarse
+        // cascade that cut by them would drop the whole crown. The caster reads no level smaller
+        // than one whose leaves still stand apart, so every cascade keeps the leaves' true share.
+        let texels = vec2f(textureDimensions(colorMap, 0));
+        let across = duv1 * texels;
+        let down = duv2 * texels;
+        let level = 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1.0));
+        let coarsest = max(log2(min(texels.x, texels.y) / CASTER_LEVEL_TEXELS), 0.0);
+        s.alpha = textureSampleLevel(colorMap, colorMapSampler, input.uv, min(level, coarsest)).a;
+#endif
     }
     if (material.normalMapOn > 0.5) {
         let n = s.normal;
