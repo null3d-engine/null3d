@@ -54,6 +54,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static final String ENGINE_CHOICE = "auto";
     /** How often a run at the engine's choice logs the memory of the process. */
     private static final long MEMORY_INTERVAL_MS = 10_000;
+    /** How often such a run logs the memory while the game loads, when it changes fast. */
+    private static final long LOAD_MEMORY_INTERVAL_MS = 1_000;
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -69,6 +71,8 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private boolean hostPaused;
     private boolean surfaceAttached;
     private volatile boolean stopping;
+    /** Whether the game still loads, from the activity's start to the start of the measured time. */
+    private volatile boolean loading = true;
     private boolean captureMode;
     private int holdSeconds;
     private boolean invalidCallControl;
@@ -114,6 +118,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 steadyPreset = requested;
             }
         }
+        if (engineChoice()) new Thread(this::logLoadMemory, "null3d-load-memory").start();
         inputProbe = getIntent().getBooleanExtra("input_probe", false);
         interactionProbe = getIntent().getBooleanExtra("interaction_probe", false);
         fingerProbe = interactionProbe && getIntent().getBooleanExtra("finger_probe", false);
@@ -403,9 +408,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 }
             }
             created =
-                    new NativeHost(
-                            getApplicationContext().getAssets(),
-                            CapturePixelRatio.hostOverride(fixedSize()));
+                    new NativeHost(this, CapturePixelRatio.hostOverride(fixedSize()));
             int width;
             int height;
             synchronized (hostLock) {
@@ -621,6 +624,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                 steadyPendingScript("globalThis.__creekSteadyStarted !== true"),
                 60_000,
                 "the steady probe did not start");
+        loading = false;
         final long pssBefore = ProcessMetrics.pssKb();
         final long rssBefore = ProcessMetrics.rssKb();
         final long nativeHeapBefore = ProcessMetrics.nativeHeapAllocatedBytes();
@@ -702,26 +706,53 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
 
     /** Logs the memory of the process and of the phone at a steady pace for a time. */
     private void logMemoryFor(long durationMs) throws InterruptedException {
-        final ActivityManager.MemoryInfo phone = new ActivityManager.MemoryInfo();
         final long startedAt = SystemClock.elapsedRealtime();
         for (long at = 0; at <= durationMs; at += MEMORY_INTERVAL_MS) {
-            final long wait = startedAt + at - SystemClock.elapsedRealtime();
-            if (wait > 0) Thread.sleep(wait);
-            getSystemService(ActivityManager.class).getMemoryInfo(phone);
-            Log.i(
-                    TAG,
-                    "NULL3D_CREEK_MEMORY {\"second\":"
-                            + at / 1000
-                            + ",\"anonymousAndSwapKb\":"
-                            + ProcessMetrics.anonymousAndSwapKb()
-                            + ",\"rssKb\":"
-                            + ProcessMetrics.rssKb()
-                            + ",\"phoneTotalKb\":"
-                            + phone.totalMem / 1024
-                            + ",\"phoneFreeKb\":"
-                            + phone.availMem / 1024
-                            + "}");
+            sleepUntil(startedAt + at);
+            logMemory("NULL3D_CREEK_MEMORY", at / 1000);
         }
+    }
+
+    /**
+     * Logs the memory from the start of the activity until the measured time begins. Its lines have a
+     * name of their own, because only the measured time is judged.
+     */
+    private void logLoadMemory() {
+        final long startedAt = SystemClock.elapsedRealtime();
+        try {
+            for (long at = 0; loading && !stopping; at += LOAD_MEMORY_INTERVAL_MS) {
+                sleepUntil(startedAt + at);
+                logMemory("NULL3D_CREEK_LOAD_MEMORY", (SystemClock.elapsedRealtime() - startedAt) / 1000);
+            }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void sleepUntil(long elapsedRealtimeMs) throws InterruptedException {
+        final long wait = elapsedRealtimeMs - SystemClock.elapsedRealtime();
+        if (wait > 0) Thread.sleep(wait);
+    }
+
+    private void logMemory(String marker, long second) {
+        final ActivityManager.MemoryInfo phone = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(phone);
+        Log.i(
+                TAG,
+                marker
+                        + " {\"second\":"
+                        + second
+                        + ",\"anonymousAndSwapKb\":"
+                        + ProcessMetrics.anonymousAndSwapKb()
+                        + ",\"rssKb\":"
+                        + ProcessMetrics.rssKb()
+                        + ",\"nativeHeapKb\":"
+                        + ProcessMetrics.nativeHeapAllocatedBytes() / 1024
+                        + ",\"phoneTotalKb\":"
+                        + phone.totalMem / 1024
+                        + ",\"phoneFreeKb\":"
+                        + phone.availMem / 1024
+                        + "}");
     }
 
     private static String steadyPendingScript(String pendingCheck) {

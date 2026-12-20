@@ -225,6 +225,10 @@ describe('createNativePageEngine', () => {
 			input: true,
 		});
 		expect(reports).toEqual([[5, true, null]]);
+		// An app that names no preset leaves the choice to the engine.
+		await startFunction()(7, 'sketch.js', '', true);
+		expect(seen).not.toHaveProperty('preset');
+		reports.pop();
 		GLOBALS.Null3dSketch = {
 			async createEngine() {
 				// JavaScriptCore leaves the message out of the stack.

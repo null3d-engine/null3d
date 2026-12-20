@@ -1,10 +1,14 @@
 package dev.null3d.nativehost;
 
+import android.app.ActivityManager;
+import android.content.Context;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.Surface;
 
 import java.io.IOException;
@@ -14,9 +18,8 @@ import java.io.IOException;
  * for the process. A second NativeHost cannot start after this one is created or closed, because the
  * core keeps its host callbacks for the life of the process.
  *
- * <p>The host reads the app's files through the given AssetManager, which it keeps until close().
- * The caller must not close that AssetManager while the host is open. Prefer the application
- * context's AssetManager, which lives as long as the process.
+ * <p>The host reads the app's files through the application's AssetManager, which it keeps until
+ * close() and which lives as long as the process.
  *
  * <p>The UI thread may send surface, pause, input, view, message and sound calls at any time. They
  * only queue their work, keep their order, and do nothing after close(). A call that runs a script,
@@ -53,19 +56,21 @@ public final class NativeHost implements AutoCloseable {
     private final NativeNetwork network;
     private volatile int activeViewToken;
 
-    public NativeHost(AssetManager assets) {
-        this(assets, 0f);
+    public NativeHost(Context context) {
+        this(context, 0f);
     }
 
     /**
      * Starts the host with a device pixel ratio override, such as 1 for a fixed-size capture. A
      * non-positive or non-finite value keeps the display's density.
      */
-    public NativeHost(AssetManager assets, float devicePixelRatio) {
-        if (assets == null) throw new IllegalArgumentException("assets is null");
-        this.assets = assets;
-        final DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
-        final float ratio = DevicePixelRatio.resolve(devicePixelRatio, metrics.density);
+    public NativeHost(Context context, float devicePixelRatio) {
+        if (context == null) throw new IllegalArgumentException("context is null");
+        final Context application = context.getApplicationContext();
+        this.assets = application.getAssets();
+        final DisplayMetrics metrics = displayMetrics(application);
+        final float density = Resources.getSystem().getDisplayMetrics().density;
+        final float ratio = DevicePixelRatio.resolve(devicePixelRatio, density);
         this.devicePixelRatioOverride = devicePixelRatio;
         this.initialDevicePixelRatio = ratio;
         final String userAgent =
@@ -84,8 +89,9 @@ public final class NativeHost implements AutoCloseable {
                 userAgent,
                 cores,
                 ratio,
-                metrics.widthPixels,
-                metrics.heightPixels,
+                ScreenFacts.cssPixels(metrics.widthPixels, metrics.density),
+                ScreenFacts.cssPixels(metrics.heightPixels, metrics.density),
+                ScreenFacts.deviceMemoryGb(totalMemoryBytes(application)),
                 pointerCoarse,
                 prefersReducedMotion,
                 colorScheme);
@@ -98,6 +104,26 @@ public final class NativeHost implements AutoCloseable {
             close();
             throw failure;
         }
+    }
+
+    /** The whole display, with the space that the system bars take, as `screen` covers it. */
+    @SuppressWarnings("deprecation")
+    private static DisplayMetrics displayMetrics(Context application) {
+        final DisplayManager displays = application.getSystemService(DisplayManager.class);
+        final Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
+        if (display == null) return Resources.getSystem().getDisplayMetrics();
+        final DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        return metrics;
+    }
+
+    /** The phone's memory in bytes, or 0 when the system does not say. */
+    private static long totalMemoryBytes(Context application) {
+        final ActivityManager activities = application.getSystemService(ActivityManager.class);
+        if (activities == null) return 0;
+        final ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        activities.getMemoryInfo(memory);
+        return memory.totalMem;
     }
 
     /** True when the host uses a fixed pixel ratio instead of the display density. */
@@ -550,6 +576,7 @@ public final class NativeHost implements AutoCloseable {
             float devicePixelRatio,
             int screenWidth,
             int screenHeight,
+            double deviceMemoryGb,
             boolean pointerCoarse,
             boolean prefersReducedMotion,
             String colorScheme);

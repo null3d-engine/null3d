@@ -319,7 +319,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private void runLifecycleProbe() {
         NativeHost created = null;
         try {
-            created = new NativeHost(getApplicationContext().getAssets());
+            created = new NativeHost(this);
             final NativeHost target = created;
             final CountDownLatch bound = new CountDownLatch(1);
             final AtomicReference<Throwable> bindError = new AtomicReference<>();
@@ -399,9 +399,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             }
             Log.i(TAG, "NULL3D_CI_RUN_START");
             created =
-                    new NativeHost(
-                            getApplicationContext().getAssets(),
-                            CapturePixelRatio.hostOverride(true));
+                    new NativeHost(this, CapturePixelRatio.hostOverride(true));
             int width;
             int height;
             synchronized (hostLock) {

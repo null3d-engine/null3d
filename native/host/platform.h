@@ -208,6 +208,8 @@ struct DeviceFacts {
 	bool has_device_memory = false;
 	double device_memory_gb = 0;
 	double device_pixel_ratio = 1;
+	// The whole screen in CSS pixels, as a page's `screen` gives it. The engine tells a phone from a
+	// tablet by the shorter edge.
 	uint32_t screen_width = 0;
 	uint32_t screen_height = 0;
 	std::string location_href = "https://appassets.androidplatform.net/";

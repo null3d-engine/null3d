@@ -42,7 +42,7 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
 
     private void createHost(boolean silent) {
         try {
-            final NativeHost created = new NativeHost(getAssets());
+            final NativeHost created = new NativeHost(SoundActivity.this);
             final String error =
                     created.runScript(
                             "globalThis.__null3dSoundSilent = " + silent + ";", "sound-setup.js");

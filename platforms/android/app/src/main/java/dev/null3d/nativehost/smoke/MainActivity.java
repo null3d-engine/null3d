@@ -1,6 +1,7 @@
 package dev.null3d.nativehost.smoke;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +20,8 @@ import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.SceneInput;
 import dev.null3d.nativehost.SceneSurfaceView;
 
+import java.io.BufferedReader;
+import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +35,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * checks that the core memory survived, and destroys the engine.
  */
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
+    /** The most that the bars at two edges of the screen take, in dp. */
+    private static final int SYSTEM_BARS_DP = 130;
     private static final String TAG = "Null3DSmoke";
     /** The native input queue's numbers for a touch. */
     private static final int TOUCH_DOWN = 2;
@@ -83,10 +88,46 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {}
 
+    /**
+     * Compares the screen and the memory that a sketch reads with a second source: the dp sizes that
+     * Android gives this activity and the kernel's count of the memory. The dp sizes can leave out
+     * the system bars, so the screen may be larger by those.
+     */
+    private void checkDeviceFacts(NativeHost host) throws IOException {
+        final Configuration sizes = getResources().getConfiguration();
+        final int shortDp = Math.min(sizes.screenWidthDp, sizes.screenHeightDp);
+        final int longDp = Math.max(sizes.screenWidthDp, sizes.screenHeightDp);
+        final String error = host.runScript(
+                "(() => {\n"
+                        + "  const facts = __null3dHost.deviceFacts();\n"
+                        + "  const text = JSON.stringify(facts);\n"
+                        + "  const near = (edge, dp) => edge >= dp && edge <= dp + " + SYSTEM_BARS_DP + ";\n"
+                        + "  if (!near(Math.min(facts.screenWidth, facts.screenHeight), " + shortDp + ") || "
+                        + "!near(Math.max(facts.screenWidth, facts.screenHeight), " + longDp + "))\n"
+                        + "    throw new Error('the screen is not " + shortDp + " x " + longDp + " dp: ' + text);\n"
+                        + "  const gb = Math.min(8, Math.max(1, " + kernelMemoryKb() + " / 1048576));\n"
+                        + "  if (![1, 2, 4, 8].includes(facts.deviceMemory) || facts.deviceMemory > gb * 1.5 || "
+                        + "facts.deviceMemory < gb / 1.6)\n"
+                        + "    throw new Error('the memory is not near ' + gb + ' GB: ' + text);\n"
+                        + "  __null3dHost.log('info', 'Android device facts ' + text);\n"
+                        + "})();",
+                "smoke-device-facts.js");
+        check(error == null, "the device facts are wrong: " + error);
+    }
+
+    private static long kernelMemoryKb() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/meminfo"))) {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                if (line.startsWith("MemTotal:")) return Long.parseLong(line.replaceAll("\\D", ""));
+            }
+        }
+        throw new IOException("the kernel gives no total memory");
+    }
+
     private void runSmoke(Surface surface, int width, int height) {
         NativeHost host = null;
         try {
-            host = new NativeHost(getApplicationContext().getAssets(), 1.5f);
+            host = new NativeHost(this, 1.5f);
             checkJniText(host);
             check(!host.configureSurface(width, height, false), "configure succeeded before attach");
             check(!host.attachSurface(null), "attach accepted a null surface");
@@ -131,6 +172,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
             String error = host.runAssetScript(startScript);
             check(error == null, "the start script failed: " + error);
+            checkDeviceFacts(host);
             waitFor(
                     host,
                     "globalThis.__smokeMicrotask === true && globalThis.__smokeTimer === true && "

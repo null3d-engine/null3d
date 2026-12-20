@@ -46,7 +46,7 @@ public final class NetworkProbeActivity extends Activity {
 
     private void runProbe(int primaryPort, int secondaryPort, int tlsPort) {
         try {
-            final NativeHost created = new NativeHost(getApplicationContext().getAssets());
+            final NativeHost created = new NativeHost(NetworkProbeActivity.this);
             host = created;
             final String setup =
                     "globalThis.__networkProbeConfig = { primary: 'http://127.0.0.1:"

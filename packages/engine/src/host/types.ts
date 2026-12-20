@@ -107,8 +107,10 @@ export interface HostImageBitmapOptions {
 export interface NativeDeviceFacts {
 	readonly userAgent: string;
 	readonly hardwareConcurrency: number;
+	/** The device's memory in GB, in the steps that the platform's browser gives. */
 	readonly deviceMemory?: number;
 	readonly devicePixelRatio: number;
+	/** The whole screen in CSS pixels, not in hardware pixels. */
 	readonly screenWidth: number;
 	readonly screenHeight: number;
 	readonly locationHref: string;
