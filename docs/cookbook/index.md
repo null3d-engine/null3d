@@ -701,7 +701,7 @@ Occlusion culling saves GPU time only where occluders hide many objects, such as
 
 ## A quality menu for the player
 
-The engine chooses a quality level for each device. This menu lets the player change it. The sketch switches the level, because only `quality.setPreset` in the sketch can do that. The sketch also tells the page which level runs, and the heaviest one that the device can run.
+The engine chooses a quality level for each device. This menu lets the player change it, and go back to the engine's choice. The sketch switches the level, because only `quality.setPreset` in the sketch can do that. The sketch also tells the page what the player chose, which level runs, and the heaviest one that the device can run.
 
 ```ts
 import { defineSketch, type QualityPreset } from '@null3d/engine';
@@ -716,21 +716,21 @@ export default defineSketch(({ scene, geometry, materials, quality, page }) => {
   let told: QualityPreset | undefined;
   const tell = () => {
     told = quality.preset;
-    page.post('quality', { level: told, highest: quality.highest });
+    page.post('quality', { choice: quality.choice, level: told, highest: quality.highest });
   };
   // The engine's own check can lower the level too, and the menu then shows it. Other changes of
   // the settings leave the menu alone.
   quality.onChange(() => {
     if (quality.preset !== told) tell();
   });
-  page.onMessage((name, data) => {
-    if (name === 'show-quality') tell();
-    if (name === 'set-quality') void quality.setPreset(data as QualityPreset);
+  page.onMessage(async (name, data) => {
+    if (name === 'set-quality') await quality.setPreset(data as 'auto' | QualityPreset);
+    if (name === 'set-quality' || name === 'show-quality') tell();
   });
 });
 ```
 
-The page holds the menu, a `<select id="quality">` beside the canvas. It turns off the levels that the device cannot run:
+The page holds the menu, a `<select id="quality">` beside the canvas. The first entry is the engine's own choice. The page turns off the levels that the device cannot run:
 
 ```ts
 // page.ts
@@ -743,18 +743,22 @@ const menu = document.querySelector('#quality') as HTMLSelectElement;
 const engine = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url) });
 engine.onSketchMessage((name, data) => {
   if (name !== 'quality') return;
-  const { level, highest } = data as { level: QualityPreset; highest: QualityPreset };
-  const options = LEVELS.map((value) => new Option(value, value, false, value === level));
-  for (const option of options.slice(LEVELS.indexOf(highest) + 1)) option.disabled = true;
-  menu.replaceChildren(...options);
+  const { choice, level, highest } = data as {
+    choice: 'auto' | QualityPreset;
+    level: QualityPreset;
+    highest: QualityPreset;
+  };
+  const levels = LEVELS.map((value) => new Option(value, value, false, value === choice));
+  for (const option of levels.slice(LEVELS.indexOf(highest) + 1)) option.disabled = true;
+  menu.replaceChildren(new Option(`automatic (${level})`, 'auto', false, choice === 'auto'), ...levels);
 });
 menu.addEventListener('change', () => engine.postToSketch('set-quality', menu.value));
 engine.postToSketch('show-quality');
 ```
 
-The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#repeat-visits)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. After a first choice, the menu offers no way back to the engine's own choice, unless the player clears the site's data.
+The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#repeat-visits)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. "Automatic" forgets the choice and runs the engine's own level again. A game can have that level measured once, at its first run on the device: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run).
 
-Most settings change at once. A few, such as the anti-aliasing, take the new level's value at the next start ([Switching presets](../api/quality.md#switching-presets)). On phones and tablets the engine still lowers the render scale when frames take too long, at every level.
+The settings change at once, the anti-aliasing too ([Switching presets](../api/quality.md#switching-presets)). On phones and tablets the engine still lowers the render scale when frames take too long, at every level.
 
 ## Related pages
 
