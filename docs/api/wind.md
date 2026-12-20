@@ -172,7 +172,7 @@ A preset change that changes the grid makes the grid again at the new size. The 
 
 ## Reading the field in your own WGSL
 
-A material reads the field with one texture. `field.texture` holds the air over `field.origin` and `field.size`. The shader build resolves only the engine's library. So your WGSL holds copies of the add-on's two blocks: the steady field, which every reader shares, and the sampling function. Copy both from [the package's `shaders/field.wgsl`](https://github.com/null3d-engine/null3d/blob/main/packages/wind/shaders/field.wgsl), or open the two blocks below.
+A material reads the field with one texture. `field.texture` holds the air over `field.origin` and `field.size`. The shader build resolves the engine's library and your project's own modules, and no module of an add-on. So your WGSL holds copies of the add-on's two blocks: the steady field, which every reader shares, and the sampling function. Copy both from [the package's `shaders/field.wgsl`](https://github.com/null3d-engine/null3d/blob/main/packages/wind/shaders/field.wgsl), or open the two blocks below. When more than one of your materials reads the field, put the copies in [a shared module](../guides/custom-shaders.md#share-functions-between-shaders).
 
 <details>
 <summary>Technical details: the steady field block to copy (wind-steady)</summary>

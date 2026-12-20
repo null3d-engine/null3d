@@ -110,8 +110,8 @@ fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
 }
 
 /// The WGSL with each name that it declares at module scope given `prefix`, in every place that
-/// names it: not a field after `.`, a library path's part after `::`, or a field that a struct
-/// declares.
+/// names it: not a field after `.`, a part of a module's path beside `::`, or a field that a
+/// struct declares.
 pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
     let tokens = crate::scan::tokenize(source);
     let names = declared_names(&tokens);
@@ -143,7 +143,8 @@ pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
         if matches!(before, Some("." | "::")) {
             continue;
         }
-        if struct_depth > 0 && tokens.get(index + 1).is_some_and(|t| t.text == ":") {
+        let after = tokens.get(index + 1).map(|t| t.text);
+        if after == Some("::") || (struct_depth > 0 && after == Some(":")) {
             continue;
         }
         text.push_str(&source[copied..token.start]);

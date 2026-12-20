@@ -2,19 +2,24 @@
 //! a library module declares, so that modules cannot clash. This pass takes the suffix off again,
 //! which keeps the WGSL and GLSL output short and readable. A name that two items share keeps its
 //! module path as a suffix instead.
+//!
+//! In a host of effects' pieces, each item of a project's module takes its module's prefix. The
+//! engine joins pieces that separate builds made, where two modules may give one name to functions
+//! that differ.
 
 use std::collections::BTreeMap;
 
 use naga::{Module, UniqueArena};
 
-use crate::library::Library;
+use crate::library::{Library, LibraryModule};
 
-/// Replaces decorated names in `module` with plain names.
-pub(crate) fn undecorate(module: &mut Module, library: &Library) {
-    let split = |name: &str| -> Option<(String, String)> {
+/// Replaces decorated names in `module` with plain names. `pieces` says that the module is a host
+/// of effects' pieces.
+pub(crate) fn undecorate(module: &mut Module, library: &Library, pieces: bool) {
+    let split = |name: &str| -> Option<(String, &LibraryModule)> {
         library.modules().iter().find_map(|m| {
             name.strip_suffix(&m.decoration)
-                .map(|item| (item.to_owned(), m.name.replace("::", "_")))
+                .map(|item| (item.to_owned(), m))
         })
     };
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -23,11 +28,11 @@ pub(crate) fn undecorate(module: &mut Module, library: &Library) {
         *counts.entry(plain).or_default() += 1;
     }
     let rename = |name: &mut Option<String>| {
-        if let Some((item, module_path)) = name.as_deref().and_then(split) {
-            *name = Some(if counts[&item] == 1 {
-                item
-            } else {
-                format!("{item}_{module_path}")
+        if let Some((item, from)) = name.as_deref().and_then(split) {
+            *name = Some(match &from.prefix {
+                Some(prefix) if pieces => format!("{prefix}{item}"),
+                _ if counts[&item] == 1 => item,
+                _ => format!("{item}_{}", from.name.replace("::", "_")),
             });
         }
     };

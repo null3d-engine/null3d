@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use null3d_shaders::{
-    Compiler, EffectOutput, EffectSource, Inputs, PieceOutput, PostTemplates, VariantOutput,
+    Compiler, EffectOutput, EffectSource, Inputs, ModuleSource, PieceOutput, PostTemplates,
+    VariantOutput,
 };
 use subset::repository_subset;
 
@@ -79,6 +80,11 @@ fn root() -> std::path::PathBuf {
 }
 
 fn compile(source: &str) -> EffectOutput {
+    compile_with(source, Vec::new())
+}
+
+/// Builds an effect that may import `modules` of its project.
+fn compile_with(source: &str, modules: Vec<ModuleSource>) -> EffectOutput {
     let inputs = Inputs::read(&root()).expect("the repository's shaders");
     let templates = PostTemplates::load(&inputs).expect("the templates of effects and curves");
     let mut compiler = Compiler::new(&inputs.files).expect("the shader library");
@@ -89,6 +95,7 @@ fn compile(source: &str) -> EffectOutput {
                 path: "src/sketch.ts".to_owned(),
                 source: source.to_owned(),
                 words: None,
+                modules,
             },
         )
         .expect("the WGSL builds")
@@ -476,6 +483,43 @@ fn joined_effects_make_a_valid_group_shader() {
 /// and a chain that takes other members, or takes them in another order, leaves the calls it
 /// writes for the pieces fitting no function at all: a driver refuses the whole shader then, and
 /// the engine draws the joined effects in a pass each instead.
+/// Two packages of one app may each build an effect with a module of its own, and both modules may
+/// give one name to functions that differ. Effects that share one module share its items.
+#[test]
+fn effects_join_with_the_items_of_the_modules_that_each_was_built_with() {
+    let module = |scale: &str| {
+        vec![ModuleSource {
+            path: "shaders/site.wgsl".to_owned(),
+            source: format!(
+                "#define_import_path site::grade\nstruct Grade {{ gain: f32 }}\nfn graded(c: vec4f) -> vec4f {{\n    let g = Grade({scale});\n    return c * g.gain;\n}}\n"
+            ),
+        }]
+    };
+    // The name of the effect's own variable is the first part of the module's path.
+    let calls = |term: &str| {
+        format!(
+            "#import site::grade\nconst site: f32 = 0.5;\nfn effect(input: EffectInput) -> vec4f {{\n    return grade::graded(input.color){term};\n}}\n"
+        )
+    };
+    let first = compile_with(&calls(""), module("1.125"));
+    let second = compile_with(&calls(""), module("1.375"));
+    let third = compile_with(&calls(" * site"), module("1.125"));
+    let effects =
+        |build: &str| [&first, &second, &third].map(|effect| effect.pieces.group[build].clone());
+    let hosts = host("effect_group");
+    let pieces = effects("webgpu");
+    let host_wgsl = &hosts["webgpu"].wgsl.as_ref().unwrap().source;
+    let joined = join_wgsl(host_wgsl, &pieces.each_ref(), None);
+    validate(&joined);
+    let pieces = effects("webgl2");
+    let joined_glsl = join_glsl(&host_glsl(&hosts, "webgl2"), &pieces.each_ref(), None);
+    check_glsl(&joined_glsl);
+    for text in [&joined, &joined_glsl] {
+        assert_eq!(text.matches("1.125").count(), 1, "{text}");
+        assert_eq!(text.matches("1.375").count(), 1, "{text}");
+    }
+}
+
 #[test]
 fn the_host_chains_take_the_input_members_in_the_structure_order() {
     // The qualifiers that may stand before a parameter's type, which is the last word after them.

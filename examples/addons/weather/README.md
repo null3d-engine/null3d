@@ -42,10 +42,10 @@ calls. The rain demo draws its streaks another way, with the core's draw from a 
 ## The wet surface
 
 A scene's material owns its surface function. The add-on's water is one WGSL block that the surface
-copies into its own file and calls at its end, because the shader build resolves only the engine's
-library: a shader cannot import another shader. `wet.wgsl` holds the canonical block between the
-markers `// <wet-surface>` and `// </wet-surface>`, and `wet.test.ts` fails when any copy is edited
-alone. The wind add-on shares its field block the same way.
+copies into its own file and calls at its end. The shader build resolves the engine's library and the modules that a project
+lists in the plugin's `shaders.modules` option, and no module of an add-on. `wet.wgsl` holds the
+canonical block between the markers `// <wet-surface>` and `// </wet-surface>`, and `wet.test.ts`
+fails when any copy is edited alone. The wind add-on shares its field block the same way.
 
 Copy the block into the material's WGSL after its own functions, then make the surface call it.
 The material also declares the mirror texture and the three setting vectors, and imports the two

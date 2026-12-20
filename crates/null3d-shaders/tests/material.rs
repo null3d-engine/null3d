@@ -48,6 +48,7 @@ fn compile_with(
             source: source.to_owned(),
             share,
             words: None,
+            modules: Vec::new(),
         },
         only,
     )
@@ -62,6 +63,7 @@ fn compile_listed(source: &str, words: &[u32]) -> Result<MaterialOutput, BuildEr
             source: source.to_owned(),
             share: None,
             words: Some(words.iter().copied().collect()),
+            modules: Vec::new(),
         },
         &[],
     )
@@ -138,6 +140,7 @@ fn compile_variant(
             source: source.to_owned(),
             share: None,
             words: None,
+            modules: Vec::new(),
         },
     )
 }
@@ -1353,6 +1356,7 @@ fn a_shader_list_and_a_share_build_the_listed_builds_of_the_share() {
                 source: STRIPES.to_owned(),
                 share: Some(Share { index, count }),
                 words: Some([0].into()),
+                modules: Vec::new(),
             },
             &[],
         )

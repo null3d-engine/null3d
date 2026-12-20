@@ -53,6 +53,7 @@ fn compile_listed(source: &str, words: Option<&[u32]>) -> Result<EffectOutput, B
             path: PATH.to_owned(),
             source: source.to_owned(),
             words: words.map(|words| words.iter().copied().collect()),
+            modules: Vec::new(),
         },
     )
 }

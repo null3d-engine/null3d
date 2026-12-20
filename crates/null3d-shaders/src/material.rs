@@ -28,8 +28,8 @@ use crate::scan::{Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner};
 use crate::uniforms::{self, Owner, Uniform};
 use crate::{
-    BuildError, Compiler, Inputs, MANIFEST_PATH, Position, Problem, VariantOutput, every_bit,
-    features, listed_words,
+    BuildError, Compiler, Inputs, MANIFEST_PATH, ModuleSource, Position, Problem, VariantOutput,
+    every_bit, features, listed_words,
 };
 
 /// The shader def that makes the template load a custom material's uniforms.
@@ -608,6 +608,9 @@ pub struct MaterialSource {
     /// word without the bits that a device fixes, is listed are made. `None` makes every build.
     #[serde(default)]
     pub words: Option<BTreeSet<u32>>,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// One share of a custom material's builds, so that several threads build one material at once
@@ -810,6 +813,7 @@ impl Compiler {
         if let Some(problem) = material.share.and_then(Share::problem) {
             return Err(BuildError::from_iter([problem]));
         }
+        self.use_modules(&material.modules)?;
         let path = material.path.as_str();
         let tokens = tokenize(&material.source);
         let (vertex_entries, fragment_entries) = entry_points(&tokens);

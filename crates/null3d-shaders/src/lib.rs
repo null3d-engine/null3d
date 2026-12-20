@@ -55,6 +55,7 @@ use serde::{Deserialize, Serialize};
 pub use cache::{Cache, CacheStats};
 pub use effect::{EffectOutput, EffectPieces, EffectSource, PostTemplates};
 pub use features::ALLOWED_LANGUAGE_FEATURES;
+pub use library::ModuleSource;
 pub use literals::literals_safari_refuses;
 pub use manifest::{BUILD_BUDGET, BuildCounts, Manifest, Pipeline, Target, Variant};
 pub use material::{MaterialOutput, MaterialSource, MaterialTemplate, Share};
@@ -660,6 +661,9 @@ pub struct ShaderSource {
     pub pipelines: BTreeMap<String, Pipeline>,
     /// Builds of the shader by name.
     pub variants: BTreeMap<String, Variant>,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// Compiles shaders that import the library modules. Each variant is composed with the modules
@@ -708,12 +712,31 @@ impl Compiler {
         self.only = words.into_iter().collect();
     }
 
+    /// Makes `modules` the modules of the project that shaders may import, in place of the last
+    /// ones. It checks their import paths and their imports of each other.
+    fn use_modules(&mut self, modules: &[ModuleSource]) -> Result<(), BuildError> {
+        if self.library.holds(modules) {
+            return Ok(());
+        }
+        self.composers
+            .set_project(&mut self.library, modules)
+            .map_err(BuildError::from_iter)
+    }
+
+    /// Checks the modules that a project shares between its shaders, and gives the import path of
+    /// each, in their order. A shader that uses a module finds the problems in its functions.
+    pub fn check_modules(&mut self, modules: &[ModuleSource]) -> Result<Vec<String>, BuildError> {
+        self.use_modules(modules)?;
+        Ok(self.library.project_names())
+    }
+
     /// Compiles every variant of a shader. The same problem in several variants is listed once,
     /// with the name of each variant.
     pub fn compile(
         &mut self,
         shader: &ShaderSource,
     ) -> Result<BTreeMap<String, VariantOutput>, BuildError> {
+        self.use_modules(&shader.modules)?;
         manifest::check_builds("", &shader.pipelines, &shader.variants)
             .into_iter()
             .map(Problem::general)
@@ -885,8 +908,9 @@ impl Compiler {
 
         naga::compact::compact(&mut module, naga::compact::KeepUnused::No);
         let half_items = self.library.half_items(&module);
-        names::undecorate(&mut module, &self.library);
-        if build.defs.iter().any(|def| def == EFFECT_HOST) {
+        let pieces = build.defs.iter().any(|def| def == EFFECT_HOST);
+        names::undecorate(&mut module, &self.library, pieces);
+        if pieces {
             names::tie_locals_to_functions(&mut module);
         }
         let mediump = half_items.names(&module);

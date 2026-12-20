@@ -43,7 +43,8 @@ use crate::scan::{Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner, resource_declarations};
 use crate::uniforms::{self, Owner, Uniform};
 use crate::{
-    BuildError, Compiler, Inputs, Position, Problem, VariantOutput, features, listed_words,
+    BuildError, Compiler, Inputs, ModuleSource, Position, Problem, VariantOutput, features,
+    listed_words,
 };
 
 /// The function that an effect's WGSL declares, and its signature as messages show it.
@@ -132,6 +133,9 @@ pub struct EffectSource {
     /// The pieces that join the engine's hosts keep every build.
     #[serde(default)]
     pub words: Option<BTreeSet<u32>>,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// An effect built into every variant of the effect template, or a tone curve built into every
@@ -245,6 +249,7 @@ impl Compiler {
         templates: &PostTemplates,
         effect: &EffectSource,
     ) -> Result<EffectOutput, BuildError> {
+        self.use_modules(&effect.modules)?;
         let path = effect.path.as_str();
         let tokens = tokenize(&effect.source);
         let declares_effect = find_function(&tokens, EFFECT).is_some();
@@ -443,7 +448,11 @@ impl Compiler {
         piece_loader: Option<&str>,
         depth: bool,
     ) -> Result<EffectPieces, BuildError> {
-        let prefix = pieces::prefix_of(&effect.source);
+        let prefix = pieces::prefix_of(&format!(
+            "{}{}",
+            effect.source,
+            self.library.piece_prefixes()
+        ));
         let own = if curve {
             pieces::prefixed(&effect.source, &prefix)
         } else {

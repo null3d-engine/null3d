@@ -38,6 +38,7 @@ fn glsl_builds(
                 targets: vec![Target::Glsl],
             },
         )]),
+        modules: Vec::new(),
     };
     let built = compiler
         .compile(&source)

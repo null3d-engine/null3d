@@ -1007,9 +1007,12 @@ fn library_modules_that_import_each_other_in_a_cycle_are_rejected() {
     ];
     let problem = only_problem(build(&project(MESH, &[("v", BOTH_TARGETS)], &library)));
     assert!(
-        problem.message.contains("null3d::a, null3d::b"),
+        problem
+            .message
+            .contains("null3d::a -> null3d::b -> null3d::a"),
         "{problem}"
     );
+    assert_eq!(problem.line, Some(2));
 }
 
 #[test]

@@ -3,8 +3,8 @@
 // compiles the same WGSL again from nothing. The plugin keeps each result in
 // `node_modules/.cache/null3d-shaders`, as the asset tool keeps its own results in
 // `node_modules/.cache/null3d-assets`. A cache entry is keyed by everything that decides the
-// output: the WGSL, the path it came from, the variant spec that the compiler is given, and the
-// compiler's version. The version is the engine's version with the shader build's own stamp, so
+// output: the WGSL, the path it came from, the project's shared modules that it reaches, the variant
+// spec that the compiler is given, and the compiler's version. The version is the engine's version with the shader build's own stamp, so
 // an engine or compiler upgrade misses every entry. A changed source, spec or compiler therefore
 // misses, and the plugin never serves a wrong shader. Set `NULL3D_NO_CACHE=1`, or run Vite with
 // `--force`, to ignore the cache.
@@ -27,6 +27,8 @@ import {
 	type EffectResult,
 	type MaterialResult,
 	type MaterialSource,
+	type ModuleSource,
+	type ModulesResult,
 	SHADER_COMPILER_URL,
 	type ShaderCompiler,
 	type ShaderSource,
@@ -201,6 +203,10 @@ export class ShaderCache implements ShaderCompiler {
 
 	skyLayer(layer: MaterialSource): Promise<SkyLayerResult> {
 		return this.run('skyLayer', layer, () => this.inner.skyLayer(layer));
+	}
+
+	modules(modules: readonly ModuleSource[]): Promise<ModulesResult> {
+		return this.run('modules', modules, () => this.inner.modules(modules));
 	}
 
 	/**

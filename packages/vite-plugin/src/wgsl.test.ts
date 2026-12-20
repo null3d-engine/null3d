@@ -673,11 +673,16 @@ async function buildToDisk(
 }
 
 /** The error that a build of a project throws, with the plugin's fields. */
-async function buildError(root: string): Promise<{ message: string; loc?: unknown }> {
+async function buildError(
+	root: string,
+	options: Null3dPluginOptions = {},
+): Promise<{ message: string; loc?: unknown; frame?: string }> {
 	try {
-		await buildProject(root);
+		await buildProject(root, options);
 	} catch (error) {
-		const { errors } = error as { errors?: { message: string; loc?: unknown }[] };
+		const { errors } = error as {
+			errors?: { message: string; loc?: unknown; frame?: string }[];
+		};
 		return errors?.[0] ?? (error as { message: string });
 	}
 	throw new Error('the build passed, but it should fail');
@@ -738,15 +743,15 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 
 	/**
 	 * A dev server of a project with `files`, and `change`, which changes a file and returns what the
-	 * dev server sent the pages about it.
+	 * dev server sent the pages about it. The project lists the shared modules of `modules`.
 	 */
-	async function hotServer(files: Record<string, string>) {
+	async function hotServer(files: Record<string, string>, modules: readonly string[] = []) {
 		const root = project(files);
 		const server = await createServer({
 			root,
 			configFile: false,
 			logLevel: 'silent',
-			plugins: [null3d({ wgslDeclarations: false })],
+			plugins: [null3d({ wgslDeclarations: false, shaders: { modules } })],
 			server: { middlewareMode: true, watch: null },
 		});
 		const sent: HotPayload[] = [];
@@ -1175,6 +1180,249 @@ ${Object.entries(shaders)
 						expect(build?.glsl).toBeNull();
 					}
 				}
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	/** Two shared modules, of which the first imports the second and the engine's library. */
+	const SHARED = {
+		'shaders/bump.wgsl':
+			'#define_import_path site::bump\n#import null3d::math::{square}\n#import site::noise::{grain}\nfn height(p: vec2f) -> f32 {\n    return square(grain(p)) * 0.625;\n}\n',
+		'shaders/noise.wgsl':
+			'#define_import_path site::noise\nfn grain(p: vec2f) -> f32 {\n    return fract(p.x * 91.375);\n}\n',
+	};
+	const MODULES = ['shaders/bump.wgsl', 'shaders/noise.wgsl'];
+	/** Custom WGSL of each kind that calls the first shared module. */
+	const SHARING = {
+		material:
+			'#import site::bump::{height}\nfn surface(input: SurfaceInput) -> Surface {\n    var s = defaultSurface(input);\n    s.roughness = height(input.uv);\n    return s;\n}\n',
+		effect:
+			'#import site::bump::{height}\nfn effect(input: EffectInput) -> vec4f {\n    return input.color * height(input.uv);\n}\n',
+		curve:
+			'#import site::bump::{height}\nfn toneCurve(color: vec3f) -> vec3f {\n    return color * height(color.xy);\n}\n',
+		sky: '#import site::bump::{height}\nfn skyLayer(input: SkyLayerInput) -> SkyLayer {\n    return SkyLayer(vec3f(height(input.direction.xy)), 0.5);\n}\n',
+		whole:
+			'#import site::bump\n@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n    return vec4f(f32(i));\n}\n@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {\n    return vec4f(bump::height(at.xy));\n}\n',
+	};
+
+	it(
+		'builds each kind of custom WGSL with a shared module for both GPU paths',
+		async () => {
+			const names = Object.keys(SHARING);
+			const root = project({
+				...SHARED,
+				...Object.fromEntries(
+					Object.entries(SHARING).map(([name, wgsl]) => [`src/${name}.wgsl`, wgsl]),
+				),
+				'src/sketch.ts': `${names.map((name) => `import ${name} from './${name}.wgsl';\n`).join('')}import text from '../shaders/noise.wgsl?raw';
+export const tagged = /* wgsl */ \`${SHARING.whole}\`;
+export const shaders = { ${names.join(', ')} };
+export { text };
+`,
+			});
+			const server = await createServer({
+				root,
+				configFile: false,
+				logLevel: 'silent',
+				plugins: [null3d({ shaders: { modules: MODULES } })],
+				server: { middlewareMode: true, hmr: false, watch: null },
+			});
+			try {
+				for (const name of [...names.map((name) => `${name}.wgsl`), 'sketch.ts']) {
+					const { code = '' } = (await server.transformRequest(`/src/${name}`)) ?? {};
+					const sets = [...code.matchAll(/virtual:null3d\/builds\/([\w-]+)/g)];
+					const texts = [code];
+					for (const [address] of sets)
+						texts.push((await server.transformRequest(address))?.code ?? '');
+					const all = texts.join('\n');
+					// The WGSL writes the number with its type, and the GLSL without one.
+					expect([name, /91\.375f/.test(all)]).toEqual([name, true]);
+					expect([name, /91\.375(?!f)/.test(all)]).toEqual([name, true]);
+				}
+				const raw = await server.transformRequest('/shaders/noise.wgsl?raw');
+				expect(raw?.code).toContain('#define_import_path site::noise');
+			} finally {
+				await server.close();
+			}
+			expect(existsSync(join(root, 'src/material.wgsl.d.ts'))).toBe(true);
+			expect(existsSync(join(root, 'shaders/noise.wgsl.d.ts'))).toBe(false);
+		},
+		scaledBudget(120_000),
+	);
+
+	it(
+		"stops a build at a shared module's own file, line and column",
+		async () => {
+			const noise = (text: string) => ({ 'shaders/noise.wgsl': text });
+			const lines = SHARED['shaders/noise.wgsl'].split('\n');
+			/** The second module with its line `line` in place of the one it has. */
+			const line = (number: number, text: string) =>
+				noise(lines.map((old, k) => (k === number - 1 ? text : old)).join('\n'));
+			const cases: [string, Record<string, string>, string, string][] = [
+				['no import path', line(1, ''), 'shaders/noise.wgsl:1:1', 'has no import path'],
+				[
+					'a reserved path',
+					line(1, '#define_import_path null3d::noise'),
+					'shaders/noise.wgsl:1:1',
+					'is reserved',
+				],
+				[
+					'a repeated path',
+					line(1, '#define_import_path site::bump'),
+					'shaders/noise.wgsl:1:1',
+					'is also the import path of shaders/bump.wgsl',
+				],
+				[
+					'a cycle',
+					line(3, '    #import site::bump\n    return bump::height(p);'),
+					'shaders/bump.wgsl:3:15',
+					'site::bump -> site::noise -> site::bump',
+				],
+				[
+					'an unknown import',
+					line(3, '    #import site::gone\n    return gone::g(p);'),
+					'shaders/noise.wgsl:3:19',
+					'no module has the import path `site::gone`',
+				],
+				['a fault', line(3, '    return lost(p);'), 'shaders/noise.wgsl:3:12', 'lost'],
+				[
+					'a feature that is not portable',
+					line(3, '    /* \u{1F30A} */ return f32(f16(p.x));'),
+					'shaders/noise.wgsl:3:25',
+					'f16',
+				],
+			];
+			for (const [name, change, place, message] of cases) {
+				const root = project({ ...SHARED, 'src/shaders/glow.wgsl': SHARING.whole, ...change });
+				const error = await buildError(root, { shaders: { modules: MODULES } });
+				expect([name, error.message]).toEqual([name, expect.stringContaining(`\n${place}: `)]);
+				expect([name, error.message]).toEqual([name, expect.stringContaining(message)]);
+				const [file = '', at, column] = place.split(':');
+				expect(error.loc).toEqual({
+					file: join(root, file),
+					line: Number(at),
+					column: Number(column),
+				});
+				const text = { ...SHARED, ...change }[file as keyof typeof SHARED];
+				expect(error.frame).toContain(`${at} | ${text.split('\n')[Number(at) - 1]}`);
+			}
+			const missing = await buildError(project(), { shaders: { modules: ['shaders/lost.wgsl'] } });
+			expect(missing.message).toContain('\nshaders/lost.wgsl: the plugin cannot read this file');
+		},
+		scaledBudget(120_000),
+	);
+
+	it('refuses a script that imports a shared module, listed or not', async () => {
+		const root = project({
+			...SHARED,
+			'src/sketch.ts': "import noise from '../shaders/noise.wgsl';\nexport default noise;\n",
+		});
+		const listed = await buildError(root, { shaders: { modules: MODULES } });
+		expect(listed.message).toContain('shaders/noise.wgsl is a shared module');
+		const unlisted = await buildError(root);
+		expect(unlisted.message).toContain(
+			'shaders/noise.wgsl:1:1: the WGSL is a module for other WGSL to import',
+		);
+	});
+
+	it(
+		'sends an edit of a shared module to each material that reaches it, and reloads for an effect',
+		async () => {
+			const own =
+				'fn surface(input: SurfaceInput) -> Surface {\n    return defaultSurface(input);\n}\n';
+			const files = {
+				...SHARED,
+				'src/wall.wgsl': SHARING.material,
+				// Its second literal reaches no shared module.
+				'src/roof.ts': `${script(SHARING.material.replace('roughness', 'metallic'))}export const plain = /* wgsl */ \`${own}\`;\n`,
+				'src/plain.wgsl': own
+					.replace('input);', 'input) ;')
+					.replace('return', 'var t = 1.0;\n    return'),
+				'src/grade.wgsl': SHARING.effect,
+			};
+			const { server, change } = await hotServer(files, MODULES);
+			const noise = (scale: string) => SHARED['shaders/noise.wgsl'].replace('91.375', scale);
+			/** The keys of a hot update, and whether each shader holds `text`. */
+			const updates = (sent: readonly HotPayload[], text: string) => {
+				expect(sent.map(({ type, event }) => event ?? type)).toEqual([WGSL_UPDATE_EVENT]);
+				const data = sent[0]?.data as { updates: { key: string; shader: unknown }[] } | undefined;
+				return data?.updates.map(({ key, shader }) => [key, JSON.stringify(shader).includes(text)]);
+			};
+			const both = [
+				['src/wall.wgsl', true],
+				['src/roof.ts#0', true],
+			];
+			try {
+				for (const name of ['wall.wgsl', 'roof.ts', 'plain.wgsl'])
+					await server.transformRequest(`/src/${name}`);
+				// Both materials reach this module through the other one.
+				expect(updates(await change('shaders/noise.wgsl', noise('37.125')), '37.125')).toEqual(
+					both,
+				);
+				// A page that loads after the edit gets the new shader too.
+				const wall = await server.transformRequest('/src/wall.wgsl');
+				const [set] = /virtual:null3d\/builds\/material-wgsl-[\w-]+/.exec(wall?.code ?? '') ?? [];
+				expect((await server.transformRequest(set ?? ''))?.code).toContain('37.125');
+
+				const [error] = await change('shaders/noise.wgsl', noise('lost'));
+				expect(error?.type).toBe('error');
+				expect(error?.err?.message).toContain('\nshaders/noise.wgsl:3:24: ');
+				// The pages still run the last shader that compiled, so its return only clears the error.
+				expect(updates(await change('shaders/noise.wgsl', noise('37.125')), '')).toEqual([]);
+				// A cycle leaves no module usable, and the next good edit brings them back.
+				const [cycle] = await change(
+					'shaders/noise.wgsl',
+					noise('bump::height(p)').replace('\n', '\n#import site::bump\n'),
+				);
+				expect(cycle?.err?.message).toContain('\nshaders/bump.wgsl:3:15: ');
+				expect(updates(await change('shaders/noise.wgsl', noise('53.5')), '53.5')).toEqual(both);
+
+				// A script that calls a function before the module has it waits for the module's edit.
+				const early = files['src/roof.ts']
+					.replace('height(input.uv)', 'height(input.uv) + lift()')
+					.replace('{height}', '{height, lift}');
+				const [waits] = await change('src/roof.ts', early);
+				expect(waits?.type).toBe('error');
+				const lifted = `${SHARED['shaders/bump.wgsl']}fn lift() -> f32 {\n    return 0.15625;\n}\n`;
+				expect(updates(await change('shaders/bump.wgsl', lifted), '0.15625')).toEqual([
+					['src/roof.ts#0', true],
+				]);
+				// The page runs that code now, so an edit of the script that keeps it sends nothing.
+				expect(await change('src/roof.ts', early)).toEqual([]);
+
+				// The engine swaps no effect, so an edit of its WGSL or of a module reloads the page.
+				await server.transformRequest('/src/grade.wgsl');
+				const sent = await change(
+					'shaders/bump.wgsl',
+					SHARED['shaders/bump.wgsl'].replace('0.625', '0.875'),
+				);
+				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(180_000),
+	);
+
+	it(
+		'reloads the page once an edit mends a shared module that broke as the page loaded',
+		async () => {
+			const broken = SHARED['shaders/noise.wgsl'].replace('fract', 'lost');
+			const { server, change } = await hotServer(
+				{ ...SHARED, 'shaders/noise.wgsl': broken, 'src/wall.wgsl': SHARING.material },
+				MODULES,
+			);
+			try {
+				await expect(server.transformRequest('/src/wall.wgsl')).rejects.toThrow(
+					'shaders/noise.wgsl:3:12',
+				);
+				const sent = await change('shaders/noise.wgsl', SHARED['shaders/noise.wgsl']);
+				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
+				const wall = await server.transformRequest('/src/wall.wgsl');
+				expect(wall?.code).toContain('virtual:null3d/builds/material-wgsl');
+			} finally {
+				await server.close();
 			}
 		},
 		scaledBudget(60_000),

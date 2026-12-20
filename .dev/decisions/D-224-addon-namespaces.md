@@ -38,7 +38,7 @@ Shader library names, error codes and quality keys form one flat space. `null3d:
 - A claim under another package is refused with E1225, even when every other field matches. The message names both packages.
 - A claim under the same package with other fields is refused too, and the message says that the package claims other names.
 - The package takes 1 to 128 characters with no spaces. The registry stores it on the namespace, so a `FeatureHost` and the docs can name the owner.
-- The shader library name stays reserved for its owner, but the shader build resolves only the engine's own `null3d::` prefix. An add-on's WGSL imports the engine's library as every other shader does. The docs and the TSDoc show no import of an add-on's own prefix. Resolving that prefix would need the shader compiler to receive the add-on's modules at pack time, which it does not.
+- The shader library name stays reserved for its owner, but the shader build resolves only the engine's own `null3d::` prefix and the modules that a project lists for its own shaders ([D-492](D-492-shared-project-wgsl-modules.md)). An add-on's WGSL imports the engine's library as every other shader does. The docs and the TSDoc show no import of an add-on's own prefix. Resolving that prefix would need the shader compiler to receive the add-on's modules at pack time, which it does not.
 - Releasing a namespace or a feature gives its names back, so a sketch that unloads an add-on frees them.
 
 ## Options rejected

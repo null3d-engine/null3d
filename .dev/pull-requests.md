@@ -181,7 +181,7 @@ a branch on a moved main is cheap.
 
 A project that the Vite plugin builds has a shader cache of its own. The plugin keeps every compiled
 shader in that project's `node_modules/.cache/null3d-shaders`. The key is the WGSL, the path, the
-variant spec and the compiler's version. A game's second `vite build` therefore compiles only the
+project's shared modules that the WGSL reaches, the variant spec and the compiler's version. A game's second `vite build` therefore compiles only the
 shaders that changed. On a small project of eight shaders a cold build took 2.87 s and the next took
 0.30 s. The plugin cannot load repository tooling. So it repeats
 [D-177](decisions/D-177-build-cache-module.md)'s three rules on its own: an atomic write, a miss when

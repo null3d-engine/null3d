@@ -149,6 +149,7 @@ class RecordingCompiler implements ShaderCompiler {
 	material = (material: MaterialSource) => this.answer('material', material);
 	effect = (effect: MaterialSource) => this.answer('effect', effect);
 	skyLayer = (layer: MaterialSource) => this.answer('skyLayer', layer);
+	modules = () => Promise.resolve({ ok: true as const, names: [] });
 }
 
 describe('listedCompiler', () => {

@@ -194,7 +194,7 @@ Three points make the effect look right:
 
 - Decide for each pixel, from where its line of sight leaves the near plane, not from the camera's height. A camera half under the water then splits the picture at the waterline. A test of the camera's height leaves a strip along the waterline without the effect.
 - Add the effect while the camera is still a little above the water, such as 0.6 m. Remove it only once the camera is higher, such as 1 m. A new effect starts to draw a few frames after `addEffect`, so the first pixel under the water already has it. The gap between the two heights keeps the effect from coming and going at one height.
-- Water that waves needs the same waves in the effect, so the waterline in the effect follows the drawn surface. Each WGSL literal compiles on its own, so the effect holds a copy of the surface's wave function ([Custom shaders](custom-shaders.md#wgsl-in-sketch-code)).
+- Water that waves needs the same waves in the effect, so the waterline in the effect follows the drawn surface. Put the wave function in a module that both import ([Share functions between shaders](custom-shaders.md#share-functions-between-shaders)).
 
 For caustics on the bed, find each pixel's point in the world as `eye + line.xyz * reach`, and brighten the points under the surface with a moving pattern. A wobble of `input.uv`, read through `effectColor`, bends the view as a current does. The water's surface needs its own look from below too: [Water seen from below](../shaders/surface-functions.md#water-seen-from-below).
 

@@ -34,7 +34,7 @@ A custom material takes one `wgsl` option: WGSL that the Vite plugin compiled, f
 The tagged literal has three traps:
 
 - No `${...}`: the plugin compiles the WGSL before any code runs. Write each value in the WGSL, or pass it as a uniform.
-- No shared functions: each literal compiles alone, and `#import` reaches only the engine's library. Two shaders that need one function, such as a water surface and an underwater effect that finds the same waterline, each hold a copy. Add a unit test that reads both copies from the source files and compares them.
+- No shared functions between literals: each literal compiles alone. Two shaders that need one function, such as a water surface and an underwater effect that finds the same waterline, import it from a shared module of the project (section 9). Do not paste copies.
 - No backquotes in WGSL comments: a backquote ends the literal.
 
 ## 2. Surface functions
@@ -467,6 +467,35 @@ A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 give
 
 Importing a module whole reserves its name. After `#import null3d::color`, no variable, parameter or field can be called `color`. Import items by name, as above, to keep the name free.
 
+### Share WGSL between the project's own shaders
+
+Put functions, structs and constants that more than one shader needs in a `.wgsl` file of their own, and list it in the Vite plugin's `shaders.modules` option. (`guides/custom-shaders`, "Share functions between shaders")
+
+```wgsl
+// shaders/bump.wgsl
+#define_import_path site::bump
+#import null3d::noise::{fbm2}
+
+fn bump_height(uv: vec2f) -> f32 {
+    return fbm2(uv * 8.0, 4u);
+}
+```
+
+```ts
+// vite.config.ts: paths are relative to Vite's root
+null3d({ shaders: { modules: ['shaders/bump.wgsl'] } });
+```
+
+Each material, effect, tone curve, sky layer or full shader then writes `#import site::bump::{bump_height}`. The rules:
+
+- The `#define_import_path` line comes first. Choose any path that does not start with `null3d::`, and give each file its own.
+- A module may import engine modules and other listed modules, but not in a circle.
+- A module declares no uniforms, textures or samplers. Sample in the shader that draws, and pass the value to the module's function.
+- No `alias`, no double underscore in a name, and no struct field whose name ends in a digit or an underscore.
+- Do not import a listed module from TypeScript. Add `?raw` to read its text.
+- The error "no module has the import path" means that the path is misspelled or the file is not in `shaders.modules`.
+- An add-on that ships `.wgsl` files cannot use this: the installing project does not list the add-on's modules.
+
 ## 10. Debugging shaders
 
 - A shader error stops Vite with the file, line and column. It shows in Vite's overlay and the terminal on the dev server, and in the output of `vite build`. Fix the WGSL; never edit generated GLSL. (`guides/custom-shaders`)
@@ -474,5 +503,5 @@ Importing a module whole reserves its name. After `#import null3d::color`, no va
 - A surface function's error names its own line in your file. An error that says it is in the engine's standard material usually comes from a name clash or a whole-module import.
 - Output an intermediate value as color: `s.emissive = vec3f(n); s.baseColor = vec3f(0.0);` shows `n` directly.
 - `debug.view('normals')` and `debug.view('overdraw')` show normals and overdraw for the whole scene, in development builds. A debug view ignores custom shaders.
-- Shader hot reload: on the dev server, an edit to a `.wgsl` file reaches the running page without a reload. So does an edit to only the WGSL of tagged literals in a script. The old shader draws until the new one builds. A WGSL error shows in Vite's overlay and the page keeps the last shader that compiled. These changes reload the page: a material's uniforms, textures or vertex attributes, other code in the script, and a whole shader. So does a vertex offset that you add or remove, and a new or dropped read of the scene's depth, `s.alpha`, `instance` or `object.id`. So does an edit to a custom post effect or tone curve, and an edit to WGSL that compiles to the same shader as another file's or literal's, as both draw with one shader. A `.wgsl` file that several modules import is one place, and its edits still update live. (`guides/custom-shaders`)
+- Shader hot reload: on the dev server, an edit to a `.wgsl` file reaches the running page without a reload. So does an edit to only the WGSL of tagged literals in a script, and an edit to a shared module, which updates every shader that reaches it. The old shader draws until the new one builds. A WGSL error shows in Vite's overlay and the page keeps the last shader that compiled. These changes reload the page: a material's uniforms, textures or vertex attributes, other code in the script, and a whole shader. So does a vertex offset that you add or remove, and a new or dropped read of the scene's depth, `s.alpha`, `instance` or `object.id`. So does an edit to a custom post effect or tone curve, and an edit to WGSL that compiles to the same shader as another file's or literal's, as both draw with one shader. A `.wgsl` file that several modules import is one place, and its edits still update live. (`guides/custom-shaders`)
 - Check both backends: `?gpu=webgl2` runs the translated shaders.

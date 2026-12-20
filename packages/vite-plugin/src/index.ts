@@ -18,6 +18,7 @@ import type {
 	Connect,
 	DevEnvironment,
 	EnvironmentModuleNode,
+	HotUpdateOptions,
 	HtmlTagDescriptor,
 	Logger,
 	Plugin,
@@ -116,9 +117,12 @@ import {
 	compileLiteral,
 	compileTaggedWgsl,
 	compileWgslFile,
+	findTaggedWgsl,
+	type ShaderOrError,
 	WGSL_TAG,
 	type WgslError,
 } from './wgsl.ts';
+import { WgslModules } from './wgsl-modules.ts';
 import { directImports, workerPreloadPlugin } from './worker-preload.ts';
 
 export type { AssetOptions } from './assets.ts';
@@ -177,7 +181,8 @@ export interface Null3dPluginOptions {
 	 * Options for the engine's shader set. `list` names the file of the permutation words that the
 	 * project's pages draw with, as `bunx @null3d/cli shaders record` writes it, relative to Vite's
 	 * root. A production build then copies only the shader builds of those words. The dev server
-	 * warns about each word that a page draws with and the list lacks.
+	 * warns about each word that a page draws with and the list lacks. `modules` names the files of
+	 * WGSL that the project's own shaders share and import from.
 	 */
 	shaders?: ShaderOptions;
 }
@@ -742,10 +747,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 * an entry of the whole set never stands for a narrowed one. The dev server reads no list here
 	 * and keeps every build.
 	 */
-	const shaders = listedCompiler(
-		new ShaderCache(() => root, compiler, { disabled: () => noShaderCache }),
-		() => shaderList?.sorted,
-	);
+	const cache = new ShaderCache(() => root, compiler, { disabled: () => noShaderCache });
+	const listedWords = () => shaderList?.sorted;
+	let shaders = listedCompiler(cache, listedWords);
+	/** The modules of WGSL that the project's shaders share, in a project whose options list some. */
+	let shared: WgslModules | undefined;
+	/** The shared modules that the WGSL of each file reaches, by file. */
+	const sharedOf = new Map<string, readonly string[]>();
 	/** Custom materials' builds on the dev server, which load on first use from virtual modules. */
 	const materialBuilds = new MaterialBuilds();
 	/**
@@ -781,10 +789,144 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		building || PACKAGE_MODULE.test(id) ? undefined : hotKey(path, literal);
 	/** Sends hot updates to the dev server's pages. */
 	const sendUpdates = (environment: DevEnvironment, updates: WgslUpdate[]) => {
-		environment.logger.info(`null3D hot update ${updates.map((u) => u.key).join(', ')}`, {
-			timestamp: true,
-		});
+		if (updates.length > 0)
+			environment.logger.info(`null3D hot update ${updates.map((u) => u.key).join(', ')}`, {
+				timestamp: true,
+			});
 		environment.hot.send({ type: 'custom', event: WGSL_UPDATE_EVENT, data: { updates } });
+	};
+	/** True while the pages may show the error of an edit, which they close when an update comes. */
+	let errorShown = false;
+	/**
+	 * Hands WGSL that compiled again to the dev server's pages: `sent` once they have it, `error`
+	 * when some did not compile, which the pages show while they keep their shaders, and `reload`
+	 * when a page cannot take some of it without one.
+	 */
+	const swap = (
+		environment: DevEnvironment,
+		changed: readonly { readonly key: string; readonly result: ShaderOrError }[],
+	): 'sent' | 'error' | 'reload' => {
+		const updates: WgslUpdate[] = [];
+		for (const { key, result } of changed) {
+			if ('error' in result) {
+				showError(environment, result.error);
+				errorShown = true;
+				return 'error';
+			}
+			showWarnings(environment, result.warnings);
+			if (!hot.swaps(key, result.shader)) return 'reload';
+			updates.push({ key, shader: result.shader });
+		}
+		for (const { key, shader } of updates) hot.remember(key, shader);
+		if (updates.length > 0 || errorShown) sendUpdates(environment, updates);
+		errorShown = false;
+		return 'sent';
+	};
+	/**
+	 * Reads a file that changed, and starts an update of it. Vite's watcher drops a save that comes
+	 * soon after this one, so the file is read again once the watcher's window has passed.
+	 */
+	const readChanged = async ({ file, read, server }: HotUpdateOptions) => {
+		const update = fileUpdates.start(file);
+		const code = await read();
+		fileUpdates.check(
+			file,
+			update,
+			code,
+			() => readFile(file, 'utf8'),
+			() => server.watcher.emit('change', file),
+		);
+		return { code, update };
+	};
+	/** Notes the shared modules that the WGSL of `file`, whose text is `code`, reaches. */
+	const noteShared = async (file: string, code: string, watch?: (module: string) => void) => {
+		if (!shared) return;
+		const files = await shared.filesOf(code);
+		sharedOf.set(file, files);
+		if (watch) for (const module of files) watch(module);
+	};
+	/** Notes that the WGSL of `file` did not compile, which an edit of any shared module may mend. */
+	const noteFailure = (file: string, watch?: (module: string) => void) => {
+		if (!shared) return;
+		sharedOf.set(file, shared.files);
+		if (watch) for (const module of shared.files) watch(module);
+	};
+	/**
+	 * Compiles again all the WGSL of a file that a change of a shared module may have changed, or
+	 * gives null for a file that is gone. It takes the file as it is, so an edit that waited for the
+	 * module goes out too. A script whose other code also changed keeps the code that the pages run,
+	 * because its own update reloads them.
+	 */
+	const compileAgain = async (file: string) => {
+		const update = fileUpdates.start(file);
+		const now = await readFile(file, 'utf8').catch(() => null);
+		if (now === null) {
+			sharedOf.delete(file);
+			return null;
+		}
+		const ran = hot.scripts.get(file);
+		const code = ran !== undefined && !changedLiterals(ran, now, file) ? ran : now;
+		await noteShared(file, code);
+		const path = projectPath(root, file);
+		const glsl = !building || shipped.glsl;
+		const results = WGSL_FILE.test(file)
+			? [{ key: hotKey(path), result: await compileWgslFile(path, file, code, shaders, glsl) }]
+			: await Promise.all(
+					findTaggedWgsl(code, file).map(async (literal, index) => ({
+						key: hotKey(path, index),
+						result: await compileLiteral(literal, code, file, path, shaders, glsl),
+					})),
+				);
+		if (results.some(({ result }) => 'error' in result)) noteFailure(file);
+		return { file, update, code, results };
+	};
+	/** The shared modules that changed since the pages last had all their WGSL up to date. */
+	const staleShared = new Set<string>();
+	/** The number of the last update of a shared module, which overtakes the ones before it. */
+	let sharedUpdate = 0;
+	/**
+	 * Updates the pages after a change of a shared module: compiles each WGSL that reaches it,
+	 * directly or through another module. It gives the modules that Vite still updates, which reload
+	 * the page when it cannot take the new WGSL.
+	 */
+	const updateShared = async (
+		modules: WgslModules,
+		environment: DevEnvironment,
+		options: HotUpdateOptions,
+	): Promise<EnvironmentModuleNode[]> => {
+		const { type, file } = options;
+		const others = otherModules(options.modules, file);
+		if (type === 'update') await readChanged(options);
+		modules.changed();
+		staleShared.add(file);
+		sharedUpdate++;
+		const update = sharedUpdate;
+		const graph = environment.moduleGraph;
+		const users = [...sharedOf].flatMap(([user, files]) =>
+			files.some((module) => staleShared.has(module)) ? [user] : [],
+		);
+		const nodes = users.flatMap((user) =>
+			[...(graph.getModulesByFile(user) ?? [])].filter(
+				({ id }) => id === user || !WGSL_FILE.test(user),
+			),
+		);
+		for (const node of nodes) graph.invalidateModule(node);
+		const compiled = await Promise.all(users.map(compileAgain));
+		// A newer change of a shared module overtook this one, and its update covers both.
+		if (update !== sharedUpdate) return others;
+		// A file that was saved meanwhile has an update of its own, which compiles it with this module.
+		const current = compiled.filter((user) => user && fileUpdates.newest(user.file, user.update));
+		const outcome = swap(
+			environment,
+			current
+				.flatMap((user) => user?.results ?? [])
+				.filter(({ key, result }) => 'error' in result || !hot.holds(key, result.shader)),
+		);
+		if (outcome !== 'error') staleShared.clear();
+		if (outcome === 'sent')
+			for (const user of current)
+				if (user && hot.scripts.has(user.file)) hot.scripts.set(user.file, user.code);
+		return outcome === 'reload' ? [...others, ...nodes] : others;
 	};
 	/**
 	 * Resolves the engine's import of one of its generated shader modules into the set on this
@@ -917,6 +1059,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			}
 			notices = building && !config.build.ssr ? thirdPartyNotices(root) : null;
 			logger = config.logger;
+			const modules = options.shaders?.modules ?? [];
+			if (modules.length > 0) {
+				shared = new WgslModules(root, modules, (file) => projectPath(root, file), cache);
+				shaders = listedCompiler(shared.compiler, listedWords);
+			}
 			// Vite's `--force` ignores its own caches; it ignores the shader cache too.
 			noShaderCache ||= config.optimizeDeps?.force === true;
 		},
@@ -929,6 +1076,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			// from the last build would name old bytes, and a file that went away would be copied.
 			copiedShaders.clear();
 			shaderCopies.clear();
+			shared?.changed();
 			copiedTables.files = 0;
 			copiedTables.bytes = 0;
 			heldWords.clear();
@@ -1066,14 +1214,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					return `export default new URL(import.meta.ROLLUP_FILE_URL_${ref}, import.meta.url).href;\n`;
 				}
 				const path = projectPath(root, id);
-				const compiled = await compileWgslFile(
-					path,
-					id,
-					readFileSync(id, 'utf8'),
-					shaders,
-					!building || shipped.glsl,
-				);
-				if ('error' in compiled) return this.error(compiled.error);
+				if (shared?.holds(id))
+					return this.error(
+						`null3D: ${path} is a shared module, which draws nothing itself, so a script cannot import it. Import it in your WGSL with \`#import\` and its import path. To read its text in a script, add \`?raw\` to the import.`,
+					);
+				const text = readFileSync(id, 'utf8');
+				const watch = (file: string) => this.addWatchFile(file);
+				await noteShared(id, text, watch);
+				const compiled = await compileWgslFile(path, id, text, shaders, !building || shipped.glsl);
+				if ('error' in compiled) {
+					hot.forget(path, id);
+					noteFailure(id, watch);
+					return this.error(compiled.error);
+				}
 				for (const warning of compiled.warnings) this.warn(warning);
 				const key = keyOf(id, path);
 				if (key !== undefined) hot.remember(key, compiled.shader);
@@ -1106,6 +1259,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				let out: MagicString | undefined;
 				if (SCRIPT_FILE.test(file) && WGSL_TAG.test(code)) {
 					const path = projectPath(root, file);
+					const watch = (module: string) => this.addWatchFile(module);
+					await noteShared(file, code, watch);
 					const tagged = await compileTaggedWgsl(
 						code,
 						file,
@@ -1113,7 +1268,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						shaders,
 						!building || shipped.glsl,
 					);
-					if ('error' in tagged) return this.error(tagged.error);
+					if ('error' in tagged) {
+						hot.forget(path, file);
+						noteFailure(file, watch);
+						return this.error(tagged.error);
+					}
 					for (const warning of tagged.warnings) this.warn(warning);
 					const pack = new ShaderPack();
 					const builds = new ModuleBuilds(!building || shipped.glsl);
@@ -1177,72 +1336,45 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		moduleParsed(module) {
 			if (building) sharedModules.addModule(this, module);
 		},
-		async hotUpdate({ type, file, modules, read, server }) {
+		async hotUpdate(options) {
+			const { type, file, modules } = options;
 			const environment = this.environment;
-			if (environment.name !== 'client' || type !== 'update' || PACKAGE_MODULE.test(file)) return;
+			if (environment.name !== 'client') return;
+			if (shared?.holds(file)) return updateShared(shared, environment, options);
+			if (type !== 'update' || PACKAGE_MODULE.test(file)) return;
 			if (!modules.some((module) => module.id === file)) return;
 			// Null for a `.wgsl` file, and for a script the code that the pages run, kept only for a
 			// script with tagged WGSL. Any other file takes Vite's own update.
 			const before = WGSL_FILE.test(file) ? null : hot.scripts.get(file);
 			if (before === undefined) return;
 			const path = projectPath(root, file);
-			const update = fileUpdates.start(file);
-			const code = await read();
-			// Vite's watcher drops a save that comes soon after this one, so the file is read again
-			// once the watcher's window has passed.
-			fileUpdates.check(
-				file,
-				update,
-				code,
-				() => readFile(file, 'utf8'),
-				() => server.watcher.emit('change', file),
-			);
+			const glsl = !building || shipped.glsl;
+			const { code, update } = await readChanged(options);
+			await noteShared(file, code);
 			if (before === null) {
-				const compiled = await compileWgslFile(
-					path,
-					file,
-					code,
-					shaders,
-					!building || shipped.glsl,
-				);
+				const result = await compileWgslFile(path, file, code, shaders, glsl);
 				// A newer save of the file overtook this one, and its update sends what the file holds.
 				if (!fileUpdates.newest(file, update)) return [];
-				if ('error' in compiled) {
-					showError(environment, compiled.error);
-					return otherModules(modules, file);
-				}
-				showWarnings(environment, compiled.warnings);
-				const key = hotKey(path);
+				const outcome = swap(environment, [{ key: hotKey(path), result }]);
+				if (outcome === 'error') noteFailure(file);
 				// Without a hot update, Vite reloads the page as it does for any module.
-				if (!hot.swaps(key, compiled.shader)) return;
-				hot.remember(key, compiled.shader);
-				sendUpdates(environment, [{ key, shader: compiled.shader }]);
-				return otherModules(modules, file);
+				return outcome === 'reload' ? undefined : otherModules(modules, file);
 			}
 			const changed = changedLiterals(before, code, file);
 			if (!changed) return;
 			const results = await Promise.all(
-				changed.map(({ literal }) =>
-					compileLiteral(literal, code, file, path, shaders, !building || shipped.glsl),
-				),
+				changed.map(async ({ index, literal }) => ({
+					key: hotKey(path, index),
+					result: await compileLiteral(literal, code, file, path, shaders, glsl),
+				})),
 			);
 			if (!fileUpdates.newest(file, update)) return [];
-			const updates: WgslUpdate[] = [];
-			for (const [k, result] of results.entries()) {
-				if ('error' in result) {
-					showError(environment, result.error);
-					return otherModules(modules, file);
-				}
-				showWarnings(environment, result.warnings);
-				const key = hotKey(path, changed[k]?.index);
-				if (!hot.swaps(key, result.shader)) return;
-				updates.push({ key, shader: result.shader });
-			}
+			const outcome = swap(environment, results);
+			if (outcome === 'error') noteFailure(file);
+			if (outcome === 'reload') return;
 			// The script's code that pages run changes only once its updates go out, so an edit
 			// after an error sends every literal that changed since.
-			hot.scripts.set(file, code);
-			for (const { key, shader } of updates) hot.remember(key, shader);
-			if (updates.length > 0) sendUpdates(environment, updates);
+			if (outcome === 'sent') hot.scripts.set(file, code);
 			return otherModules(modules, file);
 		},
 		// A worker that imports a script by its address asks for the script's imports only once the
@@ -1486,6 +1618,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			for (const shaders of [engineShadersRoot(), process.env[ENGINE_SHADERS_ENV]])
 				if (shaders && !allowed.includes(shaders)) allowed.push(shaders);
 			server.middlewares.use(isolationMiddleware);
+			// A shared module may sit outside the project, where Vite watches no file by itself.
+			if (shared) server.watcher.add(shared.files);
 			// The dev server draws with the whole shader set. It warns about each word that a page
 			// draws with and the project's list lacks, because a production build stops that page.
 			const list = options.shaders?.list;

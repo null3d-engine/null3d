@@ -1,5 +1,6 @@
-//! The WGSL library: the modules in the `lib` folder, the composers that import them, and the
-//! source files each variant uses, prepared for the checks.
+//! The WGSL library: the engine's modules in the `lib` folder, the modules that a project shares
+//! between its own shaders, the composers that import them, and the source files each variant uses,
+//! prepared for the checks.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::BTreeSet;
@@ -11,16 +12,33 @@ use naga_oil::compose::preprocess::Preprocessor;
 use naga_oil::compose::{
     ComposableModuleDescriptor, Composer, ShaderDefValue, get_preprocessor_data,
 };
+use serde::Deserialize;
 
 use crate::position::{Position, locate};
-use crate::scan::{Token, tokenize};
-use crate::{Problem, composition, features, half, shader_path};
+use crate::scan::{Kind, Token, tokenize};
+use crate::textures::resource_declarations;
+use crate::{Problem, composition, features, half, pieces, shader_path};
 
 /// The folder of library modules, inside the shader folder.
 const LIBRARY_FOLDER: &str = "lib/";
 
-/// The prefix of every library module's import path.
+/// The prefix of every import path of the engine's library, which no project module may take.
 const IMPORT_PREFIX: &str = "null3d::";
+
+/// The line that gives a module its import path, as messages show it.
+const IMPORT_PATH_LINE: &str = "#define_import_path";
+
+/// A module that a project shares between its own shaders: WGSL that starts with
+/// `#define_import_path`, which the project's other WGSL imports as it imports the engine's
+/// library.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ModuleSource {
+    /// The file the module comes from, as messages name it.
+    pub path: String,
+    /// The WGSL source.
+    pub source: String,
+}
 
 /// True when a file, relative to the shader folder, is a library module.
 pub(crate) fn is_library_file(file: &str) -> bool {
@@ -58,11 +76,25 @@ pub(crate) struct LibraryModule {
     /// True when the module does its math in 16-bit floats. Builds without `shader-f16` get it
     /// widened to 32-bit floats, and on WebGL2 its functions run at `mediump`.
     pub half: bool,
+    /// For a module of the project, the prefix of its items' names in the pieces of effects, which
+    /// a hash of its text and of the modules it imports makes its own. `None` for a module of the
+    /// engine.
+    pub prefix: Option<String>,
 }
 
-/// The library modules, each after the modules it imports.
+/// A module that waits for its place in the library, and the import paths that its code uses.
+struct Pending {
+    module: LibraryModule,
+    imports: Vec<String>,
+}
+
+/// The library modules, each after the modules it imports: the engine's, then the project's.
 pub(crate) struct Library {
     modules: Vec<LibraryModule>,
+    /// How many of the modules are the engine's.
+    engine: usize,
+    /// The project's modules as the last request gave them.
+    project: Vec<ModuleSource>,
 }
 
 impl Library {
@@ -70,7 +102,7 @@ impl Library {
     /// imports, as the composer requires.
     pub fn load(files: &BTreeMap<String, String>) -> Result<Self, Vec<Problem>> {
         let mut problems = Vec::new();
-        let mut pending: Vec<(LibraryModule, Vec<String>)> = Vec::new();
+        let mut pending = Vec::new();
         let preprocessor = Preprocessor::default();
         for (file, source) in files {
             let Some(file_name) = file.strip_prefix(LIBRARY_FOLDER) else {
@@ -106,32 +138,77 @@ impl Library {
                 ));
                 continue;
             }
-            let imports = get_preprocessor_data(source)
-                .1
-                .into_iter()
-                .map(|import| import.import)
-                .collect();
-            pending.push((
-                LibraryModule {
+            pending.push(Pending {
+                imports: used_imports(source),
+                module: LibraryModule {
                     decoration: Composer::decorated_name(Some(&expected), ""),
                     name: expected,
                     file: file.clone(),
                     path,
                     source: source.clone(),
                     half: half::enables_f16(source),
+                    prefix: None,
                 },
-                imports,
-            ));
+            });
         }
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        let mut library = Self {
+            modules: Vec::with_capacity(pending.len()),
+            engine: pending.len(),
+            project: Vec::new(),
+        };
+        library.add(pending)?;
+        Ok(library)
+    }
 
-        for (module, imports) in &pending {
+    /// True when `sources` are the project's modules that the library holds.
+    pub fn holds(&self, sources: &[ModuleSource]) -> bool {
+        self.project == sources
+    }
+
+    /// The modules of the project, each after the modules it imports.
+    fn project_modules(&self) -> &[LibraryModule] {
+        &self.modules[self.engine..]
+    }
+
+    /// The import paths of the project's modules, in the order that the project gave them.
+    pub fn project_names(&self) -> Vec<String> {
+        let name = |source: &ModuleSource| {
+            let mut modules = self.project_modules().iter();
+            modules.find(|module| module.path == source.path)
+        };
+        let modules = self.project.iter().filter_map(name);
+        modules.map(|module| module.name.clone()).collect()
+    }
+
+    /// Puts `sources` in place of the project's modules: checks them, and orders them after the
+    /// engine's. The library holds no project module when one of them has a problem.
+    pub fn set_project(&mut self, sources: &[ModuleSource]) -> Result<(), Vec<Problem>> {
+        self.modules.truncate(self.engine);
+        self.project.clear();
+        let pending = read_project(sources)?;
+        if let Err(problems) = self.add(pending) {
+            self.modules.truncate(self.engine);
+            return Err(problems);
+        }
+        self.project.extend_from_slice(sources);
+        Ok(())
+    }
+
+    /// Adds modules, each after the modules it imports, as the composer requires.
+    fn add(&mut self, mut pending: Vec<Pending>) -> Result<(), Vec<Problem>> {
+        let mut problems = Vec::new();
+        for Pending { module, imports } in &pending {
             for import in imports {
-                if !pending.iter().any(|(other, _)| other.name == *import) {
-                    problems.push(Problem::in_file(
+                let known = pending.iter().any(|other| other.module.name == *import)
+                    || self.modules.iter().any(|other| other.name == *import);
+                if !known {
+                    problems.push(Problem::at(
                         &module.path,
-                        format!(
-                            "the module imports `{import}`, which no file in the lib folder declares."
-                        ),
+                        Some(import_position(&module.source, import)),
+                        unknown_import(import),
                     ));
                 }
             }
@@ -139,26 +216,47 @@ impl Library {
         if !problems.is_empty() {
             return Err(problems);
         }
-
-        let mut modules: Vec<LibraryModule> = Vec::with_capacity(pending.len());
         while !pending.is_empty() {
-            let ready = pending.iter().position(|(_, imports)| {
-                imports
+            let ready = pending.iter().position(|next| {
+                next.imports
                     .iter()
-                    .all(|import| modules.iter().any(|m| m.name == *import))
+                    .all(|import| self.modules.iter().any(|m| m.name == *import))
             });
-            match ready {
-                Some(index) => modules.push(pending.remove(index).0),
-                None => {
-                    let names: Vec<_> = pending.iter().map(|(m, _)| m.name.as_str()).collect();
-                    return Err(vec![Problem::general(format!(
-                        "these library modules import each other in a cycle: {}. Move the shared code into a module that none of them imports.",
-                        names.join(", ")
-                    ))]);
+            let Some(index) = ready else {
+                return Err(vec![cycle_problem(&pending)]);
+            };
+            let Pending {
+                mut module,
+                imports,
+            } = pending.remove(index);
+            // The text of the modules that this one imports decides what its functions do, so it
+            // enters the hash that sets its items apart.
+            if module.prefix.is_some() {
+                let mut hashed = module.source.clone();
+                for import in &imports {
+                    hashed.extend(self.piece_prefix(import));
                 }
+                module.prefix = Some(pieces::prefix_of(&hashed));
             }
+            self.modules.push(module);
         }
-        Ok(Self { modules })
+        Ok(())
+    }
+
+    /// The prefix of a project module's items in the pieces of effects, by its import path.
+    fn piece_prefix(&self, name: &str) -> Option<&str> {
+        self.project_modules()
+            .iter()
+            .find(|module| module.name == name)?
+            .prefix
+            .as_deref()
+    }
+
+    /// The prefixes of every module of the project, which the hash of an effect that imports them
+    /// covers with its own text.
+    pub fn piece_prefixes(&self) -> String {
+        let prefixes = self.project_modules().iter();
+        prefixes.filter_map(|m| m.prefix.as_deref()).collect()
     }
 
     /// The modules, each after the modules it imports.
@@ -229,7 +327,18 @@ impl Library {
     fn composer(&self, capabilities: Capabilities) -> Result<Composer, Problem> {
         let mut composer = Composer::default().with_capabilities(capabilities);
         let f16 = capabilities.contains(Capabilities::SHADER_FLOAT16);
-        for module in &self.modules {
+        self.compose(&self.modules, &mut composer, f16)?;
+        Ok(composer)
+    }
+
+    /// Adds `modules` to a composer, which holds the modules that they import already.
+    fn compose(
+        &self,
+        modules: &[LibraryModule],
+        composer: &mut Composer,
+        f16: bool,
+    ) -> Result<(), Problem> {
+        for module in modules {
             let widened = (module.half && !f16).then(|| half::widened(&module.source));
             let added = composer
                 .add_composable_module(ComposableModuleDescriptor {
@@ -239,11 +348,11 @@ impl Library {
                 })
                 .map(|_| ());
             if let Err(e) = added {
-                let found = composition::describe(&e, &composer, &[], self);
+                let found = composition::describe(&e, composer, &[], self);
                 return Err(Problem::at(&found.path, found.position, found.message));
             }
         }
-        Ok(composer)
+        Ok(())
     }
 
     /// The files one variant uses, as the variant sees them: the entry shader first, then each
@@ -260,11 +369,11 @@ impl Library {
     ) -> Vec<Prepared<'a>> {
         let mut defs = defs.clone();
         defs.extend(get_preprocessor_data(source).2);
-        let mut queue: Vec<(&str, &str, &str)> = vec![(path, "", source)];
+        let mut queue: Vec<(&str, &str, &str, bool)> = vec![(path, "", source, false)];
         let mut queued = vec![false; self.modules.len()];
         let mut prepared = Vec::new();
         let mut next = 0;
-        while let Some(&(path, decoration, source)) = queue.get(next) {
+        while let Some(&(path, decoration, source, engine)) = queue.get(next) {
             next += 1;
             let text = preprocessor
                 .preprocess(source, &defs)
@@ -273,7 +382,8 @@ impl Library {
             for (index, module) in self.modules.iter().enumerate() {
                 if !queued[index] && text.contains(&module.decoration) {
                     queued[index] = true;
-                    queue.push((&module.path, &module.decoration, &module.source));
+                    let engine = index < self.engine;
+                    queue.push((&module.path, &module.decoration, &module.source, engine));
                 }
             }
             prepared.push(Prepared {
@@ -281,6 +391,7 @@ impl Library {
                 decoration,
                 source,
                 text,
+                engine,
             });
         }
         prepared
@@ -335,6 +446,8 @@ pub(crate) struct Prepared<'a> {
     pub source: &'a str,
     /// The preprocessed text, with imported names replaced by decorated names.
     pub text: String,
+    /// True for a module of the engine's library.
+    pub engine: bool,
 }
 
 /// A prepared file and its tokens.
@@ -344,6 +457,8 @@ pub(crate) struct View<'a> {
     pub source: &'a str,
     text: &'a str,
     pub tokens: Vec<Token<'a>>,
+    /// True for a module of the engine's library.
+    pub engine: bool,
 }
 
 impl<'a> View<'a> {
@@ -354,6 +469,7 @@ impl<'a> View<'a> {
             source: prepared.source,
             text: &prepared.text,
             tokens: tokenize(&prepared.text),
+            engine: prepared.engine,
         }
     }
 
@@ -373,6 +489,165 @@ pub(crate) fn owner<'v, 'a>(views: &'v [View<'a>], name: &'v str) -> (&'v View<'
         .skip(1)
         .find_map(|view| name.strip_suffix(view.decoration).map(|item| (view, item)))
         .unwrap_or((&views[0], name))
+}
+
+/// The import paths of the modules whose items `source` uses.
+fn used_imports(source: &str) -> Vec<String> {
+    let imports = get_preprocessor_data(source).1;
+    imports.into_iter().map(|import| import.import).collect()
+}
+
+/// The place in `source` where its `#import` lines name the module `import`: the last part of the
+/// module's path, which may sit alone inside the braces of a path that several modules share.
+fn import_position(source: &str, import: &str) -> Position {
+    let tokens = tokenize(source);
+    let last = import.rsplit("::").next().unwrap_or(import);
+    let at = tokens
+        .windows(2)
+        .find(|pair| {
+            matches!(pair[0].text, "::" | "{" | "," | "import")
+                && pair[1].kind == Kind::Ident
+                && pair[1].text == last
+        })
+        .map_or(0, |pair| pair[1].start);
+    locate(source, source, at)
+}
+
+/// What to say of an import path that no module declares.
+pub(crate) fn unknown_import(import: &str) -> String {
+    format!(
+        "no module has the import path `{import}`. The engine's library has none of that name, and no file that the Vite plugin's `shaders.modules` option lists declares it. Check the path, or add the module's file to the option."
+    )
+}
+
+/// The problem of modules that import each other in a circle, at the import that the first of them
+/// closes it with. Each of `pending` waits for another one, so a walk along their imports meets a
+/// module again.
+fn cycle_problem(pending: &[Pending]) -> Problem {
+    let waits_for = |from: &Pending| {
+        pending
+            .iter()
+            .position(|other| from.imports.contains(&other.module.name))
+            .unwrap_or(0)
+    };
+    let mut walked = vec![0];
+    let start = loop {
+        let next = waits_for(&pending[walked[walked.len() - 1]]);
+        if let Some(start) = walked.iter().position(|&index| index == next) {
+            break start;
+        }
+        walked.push(next);
+    };
+    let cycle = &walked[start..];
+    let first = &pending[cycle[0]].module;
+    let next = &pending[cycle[1 % cycle.len()]].module;
+    let names = cycle.iter().chain(&cycle[..1]);
+    let names: Vec<&str> = names.map(|&i| pending[i].module.name.as_str()).collect();
+    Problem::at(
+        &first.path,
+        Some(import_position(&first.source, &next.name)),
+        format!(
+            "modules import each other in a cycle: {}. Move the shared code into a module that none of them imports.",
+            names.join(" -> ")
+        ),
+    )
+}
+
+/// True for an import path: names joined by `::`.
+fn is_import_path(name: &str) -> bool {
+    name.split("::").all(|part| {
+        part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// Reads a project's modules and checks each alone, and their import paths against each other.
+fn read_project(sources: &[ModuleSource]) -> Result<Vec<Pending>, Vec<Problem>> {
+    let preprocessor = Preprocessor::default();
+    let mut problems = Vec::new();
+    let mut pending: Vec<Pending> = Vec::new();
+    for ModuleSource { path, source } in sources {
+        let place = |at: usize| Some(locate(source, source, at));
+        problems.extend(features::check_directive_placement(path, source));
+        let name = match preprocessor.get_preprocessor_metadata(source, false) {
+            Ok(metadata) => metadata.name,
+            Err(e) => {
+                let position = composition::offset(&e, 0, source).and_then(place);
+                problems.push(Problem::at(
+                    path,
+                    position,
+                    format!("the shader composer cannot read this module: {e}"),
+                ));
+                continue;
+            }
+        };
+        let Some(name) = name else {
+            problems.push(Problem::at(
+                path,
+                place(0),
+                format!(
+                    "this file has no import path, so no shader can import it. Start it with a line such as `{IMPORT_PATH_LINE} site::bump`, where the path is a name of your choice."
+                ),
+            ));
+            continue;
+        };
+        let declared_at = place(source.find(IMPORT_PATH_LINE).unwrap_or(0));
+        let refused = if !is_import_path(&name) {
+            Some(format!(
+                "`{name}` is not an import path. Write names joined by `::`, such as `site::bump`, where each name holds letters, digits and underscores and starts with no digit."
+            ))
+        } else if format!("{name}::").starts_with(IMPORT_PREFIX) {
+            Some(format!(
+                "`{name}` is reserved: the import paths that start with `{IMPORT_PREFIX}` belong to the engine's library. Give the module a path of your own, such as `site::bump`."
+            ))
+        } else {
+            pending
+                .iter()
+                .find(|other| other.module.name == name)
+                .map(|other| {
+                    format!(
+                        "`{name}` is also the import path of {}. Give each module a path of its own.",
+                        other.module.path
+                    )
+                })
+        };
+        if let Some(message) = refused {
+            problems.push(Problem::at(path, declared_at, message));
+            continue;
+        }
+        let tokens = tokenize(source);
+        for declaration in resource_declarations(&tokens) {
+            // A declaration with its own binding belongs to a shader that binds it itself.
+            if declaration.first + 1 == declaration.name {
+                let name = &tokens[declaration.name];
+                problems.push(Problem::at(
+                    path,
+                    place(name.start),
+                    format!(
+                        "a shared module declares no textures and no samplers, and `{}` is one. Declare the texture in the shader that samples it, and give the module's function the sampled value.",
+                        name.text
+                    ),
+                ));
+            }
+        }
+        pending.push(Pending {
+            imports: used_imports(source),
+            module: LibraryModule {
+                decoration: Composer::decorated_name(Some(&name), ""),
+                name,
+                file: path.clone(),
+                path: path.clone(),
+                source: source.clone(),
+                half: false,
+                prefix: Some(String::new()),
+            },
+        });
+    }
+    if problems.is_empty() {
+        Ok(pending)
+    } else {
+        Err(problems)
+    }
 }
 
 /// Composers by capability set, made on first use. Each keeps the library modules it built for
@@ -397,6 +672,31 @@ impl Composers {
             }
         };
         Ok(&mut self.made[index].1)
+    }
+
+    /// Puts `sources` in place of the project's modules, in the library and in each composer. The
+    /// composers keep what they built of the engine's modules. A problem leaves both without a
+    /// module of the project.
+    pub fn set_project(
+        &mut self,
+        library: &mut Library,
+        sources: &[ModuleSource],
+    ) -> Result<(), Vec<Problem>> {
+        for (_, composer) in &mut self.made {
+            for module in library.project_modules() {
+                composer.remove_composable_module(&module.name);
+            }
+        }
+        library.set_project(sources)?;
+        for (capabilities, composer) in &mut self.made {
+            let f16 = capabilities.contains(Capabilities::SHADER_FLOAT16);
+            if let Err(problem) = library.compose(library.project_modules(), composer, f16) {
+                self.made.clear();
+                library.set_project(&[])?;
+                return Err(vec![problem]);
+            }
+        }
+        Ok(())
     }
 }
 

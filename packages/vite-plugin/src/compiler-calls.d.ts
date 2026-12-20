@@ -18,6 +18,7 @@ export declare class CompilerCalls {
 			| 'compile_material'
 			| 'compile_effect'
 			| 'compile_sky_layer'
+			| 'check_modules'
 			| 'build'
 			| 'prepare_modules'
 			| 'module',
