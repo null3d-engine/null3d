@@ -6,10 +6,10 @@ namespace null3d::host::webgpu {
 
 namespace {
 
-// The longest wait for the GPU work that the old surface's destruction follows. It covers the frames
-// of a slow GPU. Only the JavaScript thread waits. A frame that waits longer draws off screen, and
-// the next one waits again.
-constexpr std::chrono::milliseconds kReleaseWait{2000};
+// The longest wait for the GPU work that uses the window's old surface or its old images. It covers
+// the frames of a slow GPU. Only the JavaScript thread waits. A frame that waits longer draws off
+// screen, and the next one waits again.
+constexpr std::chrono::milliseconds kWorkWait{2000};
 
 // The time after which a window that refuses every frame is a fault that the engine reports.
 constexpr std::chrono::seconds kRefusalLimit{5};
@@ -32,9 +32,16 @@ WGPUSurface WindowSurface::Ensure(WGPUDevice device) {
 void WindowSurface::Release() {
 	WGPUSurface released = std::exchange(surface_, nullptr);
 	const DeviceReference device = std::exchange(device_, nullptr);
+	frames_end_.reset();
 	if (released == nullptr) return;
 	system_.ReleaseSurface(released, device);
 	if (device != nullptr) releasing_ = true;
+}
+
+bool WindowSurface::FinishFrames() {
+	if (device_ == nullptr || !system_.FreesImagesInUse()) return true;
+	if (frames_end_ == nullptr) frames_end_ = system_.MarkWork(device_);
+	return system_.WaitForWork(device_, frames_end_, kWorkWait);
 }
 
 bool WindowSurface::IsStale() const {
@@ -47,7 +54,7 @@ bool WindowSurface::Destroy() {
 }
 
 bool WindowSurface::WaitUntilDestroyed() {
-	if (releasing_ && system_.WaitForReleasedSurfaces(kReleaseWait)) releasing_ = false;
+	if (releasing_ && system_.WaitForReleasedSurfaces(kWorkWait)) releasing_ = false;
 	return !releasing_;
 }
 

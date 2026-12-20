@@ -320,6 +320,9 @@ public:
 		(void)generation;
 		return {};
 	}
+	// True when the system frees a window's images as soon as a new configuration replaces them, even
+	// while the GPU still draws to them. The host then waits for the GPU first.
+	virtual bool FreesWindowImagesInUse() const { return false; }
 	// Graphics: creates the Dawn surface for the platform's current native surface, or null when
 	// the platform has no window (the headless host) or no surface is attached. The caller owns
 	// the returned surface and releases it.

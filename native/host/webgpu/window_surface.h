@@ -11,6 +11,8 @@ namespace null3d::host::webgpu {
 
 // A Dawn device that stays alive as long as the reference.
 using DeviceReference = std::shared_ptr<WGPUDeviceImpl>;
+// Turns true once the GPU has ended the work that a device submitted before the mark.
+using WorkMark = std::shared_ptr<bool>;
 
 // What the window surface needs from the platform and from Dawn.
 class WindowSurfaceSystem {
@@ -25,6 +27,13 @@ public:
 	virtual void ReleaseSurface(WGPUSurface surface, const DeviceReference& device) = 0;
 	// True once every released surface is destroyed, waiting for that at most this long.
 	virtual bool WaitForReleasedSurfaces(std::chrono::milliseconds limit) = 0;
+	// True when the system frees a window's replaced images while the GPU can still draw to them.
+	virtual bool FreesImagesInUse() const = 0;
+	// Marks the end of the work that the device has submitted so far.
+	virtual WorkMark MarkWork(const DeviceReference& device) = 0;
+	// True once the GPU has reached the device's mark, waiting at most this long.
+	virtual bool WaitForWork(
+		const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) = 0;
 };
 
 // Owns the one graphics surface of the platform's window.
@@ -54,9 +63,17 @@ public:
 	// True while a released surface still holds its window.
 	bool releasing() const { return releasing_; }
 	// Records the device that draws to the surface, whose GPU work its destruction waits for.
-	void UseDevice(DeviceReference device) { device_ = std::move(device); }
+	void UseDevice(DeviceReference device) {
+		device_ = std::move(device);
+		frames_end_.reset();
+	}
 	// True when a device drew to the current surface.
 	bool used() const { return device_ != nullptr; }
+	// Makes the surface ready for a configuration that replaces its images. On a system that frees the
+	// replaced images at once, it waits until the GPU has ended the frames that draw to them, because
+	// some GPUs are lost otherwise. Returns false when the wait ran out. A later call waits for the
+	// same frames, not for those that were drawn off screen meanwhile.
+	bool FinishFrames();
 	// True when the surface belongs to a window that was replaced or released.
 	bool IsStale() const;
 	// Gives up the surface, so that the next Ensure makes a new one.
@@ -78,6 +95,8 @@ private:
 	WindowSurfaceSystem& system_;
 	WGPUSurface surface_ = nullptr;
 	DeviceReference device_;
+	// The end of the frames that drew to the surface, while a new configuration waits for them.
+	WorkMark frames_end_;
 	uint64_t generation_ = 0;
 	bool releasing_ = false;
 	uint32_t refused_frames_ = 0;

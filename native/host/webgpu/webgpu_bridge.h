@@ -431,8 +431,14 @@ private:
 	WGPUSurface CreateSurface() override;
 	void ReleaseSurface(WGPUSurface surface, const DeviceReference& device) override;
 	bool WaitForReleasedSurfaces(std::chrono::milliseconds limit) override;
-	// Waits until the device has destroyed every surface that was released before this call.
-	bool DestroyReleasedSurfaces(WGPUDevice device, std::chrono::steady_clock::time_point deadline);
+	bool FreesImagesInUse() const override;
+	WorkMark MarkWork(const DeviceReference& device) override;
+	bool WaitForWork(
+		const DeviceReference& device, const WorkMark& mark,
+		std::chrono::milliseconds limit) override;
+	// Ticks the device until the GPU reaches the mark. Returns false when the deadline passed first.
+	bool FinishWork(
+		WGPUDevice device, const WorkMark& mark, std::chrono::steady_clock::time_point deadline);
 	// True while a frame holds the canvas's texture.
 	bool HasPendingCanvas() const;
 

@@ -97,9 +97,7 @@ export class Drawing<R extends Recoverable> {
 			return;
 		}
 		if (await this.restart(reason))
-			logWarn(
-				`null3D: the browser took the GPU away (${reason}); the engine started a new device.`,
-			);
+			logWarn(`null3D: the system took the GPU away (${reason}); the engine started a new device.`);
 	}
 
 	/**

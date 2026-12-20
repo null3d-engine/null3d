@@ -242,6 +242,11 @@ WindowGate::Entry AndroidPlatform::EnterWindow(uint64_t generation) {
 	return window_gate_.Enter(generation);
 }
 
+bool AndroidPlatform::FreesWindowImagesInUse() const {
+	// Android 12 and later keep a replaced image until the GPU has ended its frame.
+	return android_get_device_api_level() < 31;
+}
+
 WGPUSurface AndroidPlatform::CreateDawnSurface(WGPUInstance instance) {
 	if (instance == nullptr) return nullptr;
 	std::lock_guard<std::mutex> lock(surface_mutex_);
