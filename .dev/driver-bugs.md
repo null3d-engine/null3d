@@ -100,6 +100,52 @@ Status: not reported yet. The engine draws on without the refused pipeline ([D-3
 - Smallest known case: none yet. A page that fills most of the tablet's GPU memory and then builds a few dozen pipelines at once is the likely one.
 - Workaround in the engine: a refused pipeline of the scene's objects builds once more, alone, once no other build runs. A second refusal leaves its draws out and reports E1307, and the frames go on ([Failures on the GPU](implementation-notes.md#failures-on-the-gpu)).
 
+## Adreno 619 and 642L: a cut-out that also fades is refused when two discards follow each other after the light
+
+Status: not reported yet.
+
+- Devices: Samsung Galaxy Tab A9+ (SM-X216B, Adreno 619, driver of July 2023, Android 14), in Chrome 152.0.7977.54 and in the Android app. OnePlus Nord CE 3 (Adreno 642L, drivers V@0530.50 and V@0530.53, Android 14), in Chrome 149.0.7827.48, and with the first of the two drivers also in the app. In the app also the Honor X9a and the Vivo T1 5G (Adreno 619, driver V@0530.0). The Oppo A96 (Adreno 610, driver V@0502.0) builds the same pipeline. <!-- outside date -->
+- Seen in: the plants' custom material in Creek at Low, in the build that cuts out leaves and fades between two levels of detail. Seven other builds of the material are accepted, among them the cut-out without the fade.
+- It reaches further than Creek. The engine's own standard materials are refused in the same way when they cut out, fade and take area lights. In full precision, both chips refused all six forms that the trials tried, with and without texture maps, translucency and coat. So a game that uses the standard materials meets this fault too.
+- What happens: `createRenderPipelineAsync` rejects with "CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN". The engine draws on without those surfaces and reports E1307.
+
+The pixel part is at fault: without it, the pipeline builds. A page that builds only this pipeline, on a fresh device, is refused as well. So here the memory of a loaded scene is not the cause, unlike in the report above.
+
+The shader dropped its pixels with two `discard`s, one right after the other, behind the code that lights the surface. One was for the mask and one for the fade. The trials changed one thing at a time in the refused shader, with the unchanged shader first and last. It was refused both times.
+
+The number of `discard`s is not the cause. Their place is. Both chips gave the same answers:
+
+| Where the `discard`s stand | Result |
+| --- | --- |
+| Two next to each other after the light, the mask's first | Refused |
+| Two next to each other after the light, the fade's first | Refused |
+| One `discard` for both tests after the light, and a second one right behind it | Refused |
+| The mask's at the start of the shading, the fade's after the light | Builds |
+| Both before the light | Builds |
+| One for both tests after the light, and a second one at the start of the shading, before the light or after the fog | Builds |
+| Three, not next to each other | Builds |
+| One for both tests, in three ways of writing it | Builds |
+| Only the mask's or only the fade's | Builds |
+
+Other changes to the refused shader, with its two `discard`s kept, on the tablet:
+
+| Change | Result |
+| --- | --- |
+| No code for area lights, or that code switched off by a pipeline constant | Builds |
+| The branch for a light's image switched off | Builds |
+| The function that reads a light's image emptied, the branch to it kept | Refused |
+| No material textures, or a shadow filter of one sample | Refused |
+
+In half precision, which the OnePlus offers and the tablet does not, the two `discard`s are refused in five of the six standard forms with area lights. The form without texture maps, translucency and coat builds. With one `discard` every form builds, on both chips in full precision, and on the OnePlus also in half precision.
+
+Not known: what in the driver fails, and why the pair alone does it. The margin of the repaired shader is not known either. Load was added to it one thing at a time and then all together: a second sun shadow filter, a second read of a light's image, more `discard`s in other places. None of it brought the refusal back, so the trials found no limit. They do not show that the shader's length matters.
+
+Workaround in the engine: on WebGPU, a cut-out of the lit templates or of a custom material that fades joins both tests and drops its pixels with one `discard` (`ONE_DISCARD` in `crates/null3d-shaders/src/manifest.rs`). With one there can be no pair. WebGL2's shaders keep two, and so do the two unlit templates, which have no light code. No phone has been tried with those two yet. Tests in `crates/null3d-shaders/tests/` count the `discard`s of such builds ([Browser faults](implementation-notes.md#browser-faults)).
+
+The `fading-leaves` page builds this shader alone and says "accepted" or "refused", with the driver's words. Run it on the Adreno 619 with `bun run devices:cloud --only bsgalaxytaba9plus-chrome --plan fading-leaves`. The shader compiler's test fails when the shader has more `discard`s or loops than the form that the phones last accepted (`ACCEPTED_LEAVES` in `tests/lib/fading-leaves.ts`). It names this page. The test is careful rather than exact: a second `discard` in another place can be harmless, and it costs one phone run to find out. The test cannot see a change that the driver refuses for another reason, so a phone must build a changed shader before one can trust it.
+
+To report: Qualcomm, through Chromium's issue tracker (component Dawn), with the refused shader and the accepted one.
+
 ## Adreno 619: a program whose vertex shader reads a uniform array at the draw index fails to link
 
 Status: not reported yet.
