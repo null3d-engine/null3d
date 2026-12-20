@@ -273,9 +273,14 @@ Android. One small patch adds a file that its build leaves out; the patch is not
 ## A library that can end a script: rule before the first measurement
 
 A close of the game waits for a script that calculates without a call into the host. The library
-above gives no way to end such a script. A second library adds two functions to the C API. One
-prepares an engine instance, and the other asks it to end its script, as WebKit does for a browser
-worker. No time limit is set, and nothing asks for an end during play.
+above gives no way to end such a script. A second library opens three functions more.
+
+A patch adds two of them. One prepares an engine instance. The other asks it to end its script, as
+WebKit does for a browser worker. No time limit is set, and nothing asks for an end during play.
+
+The engine has the third function itself, in a private header. It lets the host log a promise that
+failed while nothing caught it. The file under test has all three. It is the arm64 file
+`32a6957e41dad356de8ac367dd7d8c3bba73cf1374b12263b874d26e2d50477a`.
 
 The second library stays beside the first one until this rule is applied. This record names the one
 that ships: today `f62746b7`, the arm64 library of the section above.
@@ -298,9 +303,16 @@ The second library ships only when all of these hold. No limit changes after a r
    each end, with the same picture. A real crash after an end still writes its report. A thousand
    ends of busy loops and two thousand ends during the destruction of an engine instance give no
    hang and no crash. After three warm-up rounds, 30 forced ends leave the same threads and open
-   files as 30 normal closes, and no more memory than those closes plus their spread.
+   files as 30 normal closes, and no more memory than those closes plus their spread. Inside
+   Android's Java runtime, which uses signals of its own, a null error in Java is still caught after
+   an end, and an end works while the runtime blocks the pause signal on its threads.
 5. **It can be built again.** Two builds by the same steps give the same SHA-256, and a reviewer who
-   did not write the patch accepts it before it goes into an app that is measured.
+   did not write the patch accepts it before it goes into an app that is measured. The clean arm64
+   build from the pinned sources gives exactly the tested file. If it does not, every test runs
+   again on the file that it gives.
+6. **It takes no save away.** No script of the game ends before its time to save is over. That holds
+   for the main script and for each worker. A test closes the game while a worker packs a save, and
+   the save arrives.
 
 ## Consequences
 
