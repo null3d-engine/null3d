@@ -231,6 +231,14 @@ the load. `intervalMs` percentiles come from the same pool.
 **What the window holds.** The measure counts its own frames and length in `frames` and
 `seconds`. Their quotient is the window's rate, and the pages already carry both.
 
+**Correction.** The cause given here is wrong, and the window's rate can be wrong too. The measure empties the
+ring's records when it begins, so only the first interval can start before the window. The engine
+counted frames while it loaded its own code for the figures, and started its clock after that. The
+seconds can be too few for the frames, and the window's rate too high. Commit `9e403fbe5` gives both the
+same time. For a run from before it, the true rate lies between the two rates of the table below, to
+within one frame. The raw files of these runs are gone, so the exact rates cannot be worked out. The run records that quote
+the window's rate can have the same error.
+
 | Page | Ring intervals and their sum | Window | Ring's rate | Window's rate |
 | --- | --- | --- | --- | --- |
 | Galaxy S24, chosen preset, WebGPU path absent | 241 intervals, 12.04 s | 240 frames in 8.17 s | 20.0 | 29.4 |
