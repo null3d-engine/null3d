@@ -485,9 +485,10 @@ fn surface(input: SurfaceInput) -> Surface {
     let dp2 = dpdy(input.relativePosition);
     let duv1 = dpdx(input.uv);
     let duv2 = dpdy(input.uv);
-    // A cut-out's alpha is the map's own filtered alpha: the centered fade keeps the share of each
-    // pixel that the mip's mean covers, and a far card is baked at the same map level, so the
-    // hand-over shows the same crown. No boost is needed.
+    // A cut-out's alpha is the map's own filtered alpha. Where alpha to coverage runs, the centered
+    // fade keeps the share of each pixel that the mip's mean covers, and a far card is baked for the
+    // same map level, so the hand-over shows the same crown. A preset without it cuts each pixel
+    // whole, so its distant crowns thin.
     if (material.cutout > 0.5) {
         s.alpha = texel.a;
 #ifdef CASTER
