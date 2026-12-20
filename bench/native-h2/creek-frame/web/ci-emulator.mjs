@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { failureIn } from '../../runner/lib/app-log.mjs';
 import { sleep, writeJson, writeText } from '../../runner/lib/util.mjs';
 import {
 	CI_ACTIVITY,
@@ -22,7 +23,6 @@ import {
 	CI_WIDTH,
 	checkNativeHeld,
 	ciMarkersFromLog,
-	firstFailure,
 	readApk,
 	verifyCaptureFile,
 } from './ci-shared.mjs';
@@ -118,8 +118,8 @@ let logs = '';
 let markers;
 for (const startedAt = Date.now(); ; ) {
 	await sleep(500);
-	logs = adb(['logcat', '-d', '-s', 'Null3DCi:V', 'null3d:V', 'AndroidRuntime:E']);
-	const failure = firstFailure(logs);
+	logs = adb(['logcat', '-d', '-s', 'Null3DCi:V', 'null3d:V', 'AndroidRuntime:E', 'libc:F']);
+	const failure = failureIn(logs);
 	if (failure) {
 		if (logPath) writeText(logPath, logs);
 		throw new Error(`the app reported a failure: ${failure}`);

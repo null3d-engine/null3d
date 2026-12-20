@@ -1,33 +1,40 @@
-// Finds the failures that the live Creek app writes in a device log, for each tool that runs the
-// app and reads its log. The rules are those of the release phones.
+// Reads and checks the Android app's log with adb, for each tool that runs the app and takes a
+// result from its log.
 
-import { lateFailure } from '../../bench/native-h2/phones/rules.mjs';
-
-/**
- * What a tool that reads the log with adb asks for: the lines of the app's Java code and of its
- * scripts, and what the system writes when the app's Java or native code crashes.
- */
-export const CREEK_LOG_TAGS = ['Null3DCreek:V', 'null3d:V', 'AndroidRuntime:E', 'libc:F'] as const;
-
-/** What the app logs when the wrong GPU call of a control run gives no GPU error. */
-const CONTROL_FAIL = 'NULL3D_CREEK_CONTROL_FAIL';
+import { failureIn } from '../../bench/native-h2/runner/lib/app-log.mjs';
 
 /**
- * The first line of a log that names a crash of the app, a GPU error or another failure of the Creek
- * app, or undefined when the log is clean. Another app's crash is no failure. The app keeps drawing
- * after an error in the sketch or on the GPU, and goes on to log the result that a tool waits for,
- * so a tool must ask this before it accepts a result. `wrongCall` says that the run makes one wrong
- * GPU call on purpose, which the GPU must reject.
+ * What a tool asks adb for besides the tags of its own screen: the lines of the page's scripts and
+ * the engine, and what the system writes when the app's Java or native code crashes.
  */
-export function creekFailure(
-	log: string,
-	{ wrongCall = false }: { wrongCall?: boolean } = {},
-): string | undefined {
-	return (
-		lateFailure(wrongCall ? 'picture' : 'scene', log) ??
-		log
-			.split('\n')
-			.find((line) => line.includes(CONTROL_FAIL))
-			?.trim()
-	);
+const SHARED_TAGS = ['null3d:V', 'AndroidRuntime:E', 'libc:F'];
+
+/** The adb command that gives the log of a screen of the app, whose Java code logs with `tags`. */
+export const appLogcat = (...tags: string[]): string[] => [
+	'logcat',
+	'-d',
+	'-s',
+	...tags.map((tag) => `${tag}:V`),
+	...SHARED_TAGS,
+];
+
+/**
+ * The wait between the app's result and the last look at its log, in milliseconds. The GPU reports
+ * an error only after it has worked on the frame, and a few frames can wait for it. The app draws
+ * on after its result, so this time holds many frames, also on a slow phone or an emulator.
+ */
+const LATE_ERROR_MS = 3000;
+
+/** The log that `read` gives once an error of the frames before the result has had time to come. */
+export async function lateLog(read: () => string): Promise<string> {
+	await Bun.sleep(LATE_ERROR_MS);
+	return read();
+}
+
+/** Ends the run of `what` when the log names a failure of the app, and shows the log. */
+export function refuseFailure(what: string, log: string): void {
+	const failure = failureIn(log);
+	if (failure === undefined) return;
+	console.error(log);
+	throw new Error(`${what} failed: ${failure}`);
 }

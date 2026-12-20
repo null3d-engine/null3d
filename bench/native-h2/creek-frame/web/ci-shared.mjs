@@ -223,32 +223,6 @@ export function preflightProblems(result) {
 	return problems;
 }
 
-/** The failure markers that must not appear in a CI sketch run's log. */
-export const CI_FAILURE_MARKERS = [
-	'NULL3D_CI_FAIL',
-	'NULL3D_CI_BOOT_FAIL',
-	'NULL3D_CI_SKETCH_ERROR',
-	'NULL3D_CI_WARN_FAIL',
-	'NULL3D_CI_WORKER_RETRY',
-	'NULL3D_CI_CONTROL_FAIL',
-	'asks for the permutation word',
-	'needs a shader file that did not load',
-	'did not load its script',
-	'the GPU rejected a command',
-	'the GPU ran out of memory',
-	"the GPU's driver could not build a pipeline",
-	'FATAL EXCEPTION',
-	'Fatal signal',
-];
-
-/** The first failure marker line in a log, or undefined when none appears. */
-export function firstFailure(text) {
-	return String(text)
-		.split('\n')
-		.find((line) => CI_FAILURE_MARKERS.some((marker) => line.includes(marker)))
-		?.trim();
-}
-
 /**
  * Why a log shows no start of the CI sketch, or undefined when it shows one. The app opens another
  * activity when a launcher names none, so a Creek line means that the wrong one started.

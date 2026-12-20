@@ -8,8 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { failureIn } from '../../bench/native-h2/runner/lib/app-log.mjs';
 import { androidAdb, readAndroidApp } from '../lib/android-device.ts';
-import { CREEK_LOG_TAGS, creekFailure } from '../lib/creek-log.ts';
+import { appLogcat, lateLog } from '../lib/creek-log.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const DEFAULT_APK = join(ROOT, 'platforms/android/live/build/outputs/apk/debug/live-debug.apk');
@@ -140,16 +141,23 @@ async function runNative(order: number): Promise<NativeRun> {
 	);
 	if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\n${start}`);
 	const deadline = Date.now() + timeoutMs + seconds * 1000;
+	const readLog = () => device.adb(appLogcat('Null3DCreek'));
+	const refuseFailure = (log: string): void => {
+		const failure = failureIn(log);
+		if (failure === undefined) return;
+		device.shell(`am force-stop ${PACKAGE}`, true);
+		throw new Error(`the native steady run failed with ${failure}:\n${log}`);
+	};
 	let logs = '';
 	for (;;) {
 		await Bun.sleep(500);
-		logs = device.adb(['logcat', '-d', '-s', ...CREEK_LOG_TAGS]);
-		const failure = creekFailure(logs);
-		if (failure !== undefined) {
-			device.shell(`am force-stop ${PACKAGE}`, true);
-			throw new Error(`the native steady run failed with ${failure}:\n${logs}`);
+		logs = readLog();
+		refuseFailure(logs);
+		if (logs.includes('NULL3D_CREEK_STEADY_PROBE_OK')) {
+			logs = await lateLog(readLog);
+			refuseFailure(logs);
+			break;
 		}
-		if (logs.includes('NULL3D_CREEK_STEADY_PROBE_OK')) break;
 		if (Date.now() >= deadline) {
 			device.shell(`am force-stop ${PACKAGE}`, true);
 			throw new Error(`the native steady run timed out after ${timeoutMs} ms:\n${logs}`);

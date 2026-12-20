@@ -5,11 +5,11 @@ import {
 	CI_ACTIVITY,
 	CI_PULL_PATHS,
 	ciMarkersFromLog,
-	firstFailure,
 	pullPaths,
 } from '../creek-frame/web/ci-shared.mjs';
+import { deathIn, failureIn } from '../runner/lib/app-log.mjs';
 import { sleep as realSleep } from '../runner/lib/util.mjs';
-import { deathIn, kindOf, LIMITS } from './rules.mjs';
+import { kindOf, LIMITS } from './rules.mjs';
 
 const PACKAGE = 'dev.null3d.nativehost.live';
 const CREEK = `${PACKAGE}/.CreekActivity`;
@@ -61,7 +61,7 @@ async function picture(phone, clock) {
 		return follow(
 			phone,
 			WAIT_SECONDS.picture,
-			(text) => firstFailure(text) !== undefined || done(ciMarkersFromLog(text)),
+			(text) => failureIn(text) !== undefined || done(ciMarkersFromLog(text)),
 			clock,
 		);
 	};
