@@ -26,7 +26,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
-import { JoinedBuilds } from '../effect-join';
+import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -1595,8 +1595,12 @@ export class WebGL2Backend {
 				// refused twice does. A joined shader's effects fall back to a pass each.
 				if (!(error instanceof MissingVariantError)) throw error;
 				program = refusedProgram(this.gl, template, permutation);
-				reportMissingVariant(pipelineName(template, permutation), error.word);
-				if (this.joins.joined(template)) this.joins.failed(template, error);
+				const joined = this.joins.joined(template);
+				reportMissingVariant(
+					joined ? JOINED_SHADER : pipelineName(template, permutation),
+					error.word,
+				);
+				if (joined) this.joins.failed(template, error);
 				this.programs.set(key, program);
 				return program;
 			}

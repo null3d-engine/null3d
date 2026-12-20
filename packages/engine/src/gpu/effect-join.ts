@@ -20,6 +20,13 @@ type Joiner = typeof import('./effect-joiner');
 /** The wait after each failed try to load the joiner, in milliseconds. The last try has none. */
 const JOINER_RETRY_WAITS: readonly (number | undefined)[] = [250, 500, undefined];
 
+/**
+ * What a report of a missing shader calls a joined shader, so that the report says what becomes of
+ * the effects.
+ */
+export const JOINED_SHADER =
+	'the shader that joins custom effects, which draw one pass each instead,';
+
 /** The broadcast channel on which the thread that draws answers requests for joined builds' times. */
 export const JOIN_TIMING_CHANNEL = 'null3d-join-timing';
 /** The message that asks for the times; the answer is a `JoinTimingReport`. */

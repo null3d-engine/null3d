@@ -8,6 +8,7 @@ import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import type { FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
@@ -923,6 +924,30 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		expect(apart).toEqual([group]);
 		// The general report says that the engine draws without the shader, which is wrong here.
 		expect(reports).toEqual([]);
+		warn.mockRestore();
+	});
+
+	it('says that joined effects draw one pass each when the loaded set lacks their word', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const { images, group } = joinedImages();
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		// A build for another word, so that the joined shader holds builds but not the one it needs.
+		const shader = images.shaders.get(group);
+		Object.assign(shader?.variants ?? {}, {
+			other: { ...Object.values(shaders.final)[0], permutation: 1 << 20 },
+		});
+		const reports: string[] = [];
+		receiveMissingVariants((pipeline) => reports.push(pipeline));
+		const apart: number[] = [];
+		backend.joins.onFailed = (template) => apart.push(template);
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		const list = pipelineList(group, 0);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(apart).toEqual([group]);
+		expect(reports).toEqual([JOINED_SHADER]);
 		warn.mockRestore();
 	});
 

@@ -18,7 +18,7 @@ import {
 	type ListedPipelines,
 	PipelineListing,
 } from '../early-builds';
-import { JoinedBuilds } from '../effect-join';
+import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -1499,8 +1499,12 @@ export class WebGPUBackend {
 		} catch (error) {
 			if (!(error instanceof MissingVariantError)) throw error;
 			this.renderPipelines[words[a] as number] = null;
-			reportMissingVariant(this.pipelines.describe(template, words[a + 2] as number), error.word);
-			if (this.joins.joined(template)) this.joins.failed(template, error);
+			const joined = this.joins.joined(template);
+			const name = joined
+				? JOINED_SHADER
+				: this.pipelines.describe(template, words[a + 2] as number);
+			reportMissingVariant(name, error.word);
+			if (joined) this.joins.failed(template, error);
 			return null;
 		}
 	}
