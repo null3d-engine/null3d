@@ -630,8 +630,9 @@ function reportWarnings(
 }
 
 /**
- * Stops an app's build for an installed module with a compiled shader that some of the app's phones
- * cannot draw. The package that ships the shader wrote the compiler's finding into the module.
+ * Stops an app's build for a module that came with a compiled shader that some of the app's phones
+ * cannot draw. The package that ships the shader wrote the compiler's finding into the module. A
+ * linked package lies outside `node_modules`, so every module is read.
  */
 function refuseCrowdedPackage(
 	build: { error(message: string): never },
@@ -1220,7 +1221,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			},
 			async handler(code, id) {
 				const file = id.split('?')[0] ?? id;
-				if (nativeEnabled && PACKAGE_MODULE.test(id)) refuseCrowdedPackage(this, code, file);
+				if (nativeEnabled) refuseCrowdedPackage(this, code, file);
 				const rewritten = mayCallAssetUrl(code) ? rewriteAssetUrlCalls(code, file) : undefined;
 				const source = rewritten ?? code;
 				let out: MagicString | undefined;

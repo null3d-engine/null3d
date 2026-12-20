@@ -86,7 +86,7 @@ A shader passes at most 14 values from its vertex stage to its fragment stage. T
 
 Some Android phones offer 14 places: those with a small PowerVR GPU, such as the Moto G54 5G and the Moto G73 5G. WebGPU's default is 16. Their Vulkan driver gives [64 components](https://vulkan.gpuinfo.org/displayreport.php?id=46943) between the stages, and a place holds four. [Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/dawn/native/vulkan/PhysicalDeviceVk.cpp), which draws for Chrome and for native apps, keeps two places for the position and the pixel's center: 64 / 4 - 2 = 14.
 
-In a native app such a phone reports WebGPU's default all the same, so the phone itself gives no error. The shader could draw wrong or fail there. So a native app's build stops with an error that names the shader, the count and the limit of 14. It stops for a shader in an installed package too. A web build gives the same text as a warning, because a web page may be made for computers only.
+In a native app such a phone reports WebGPU's default all the same, so the phone itself gives no error. The shader could draw wrong or fail there. So a native app's build stops with an error that names the shader, the count and the limit of 14. It stops for a shader in an installed package too, when the package was packed with a null3D release that writes the count into it. An older package gives no error. A web build gives the same text as a warning, because a web page may be made for computers only.
 
 The build counts as WebGPU does:
 

@@ -1087,9 +1087,11 @@ build stops when the pinned library lacks one of them.
   values instead ([places.rs](../crates/null3d-shaders/src/places.rs)). An engine shader that needs
   more than 14 fails the build. A game's material stops the app's build with an error, and gives a web
   build a warning. An add-on package ships its shaders compiled, and its module carries the compiler's
-  finding. The app's build reads it there and stops too. The pinned Dawn source reads the setting in
-  one place, behind a test for PowerVR, so it changes nothing on any other GPU. **Only the small sketch has run on a phone with this PowerVR driver.** Its picture
-  passed on a Moto G54 5G of TestMu AI. Creek has not run there. BrowserStack has no such phone.
+  finding. The app's build reads it there and stops too. A package that an older release
+  compiled carries no finding, so nothing counts it. The pinned Dawn source reads the setting in one
+  place, behind a test for PowerVR, so it changes nothing on any other GPU. **Only the small sketch has
+  run on a phone with this PowerVR driver.** Its picture passed on a Moto G54 5G of TestMu AI. Creek has
+  not run there. BrowserStack has no such phone.
 - `use_spirv_reconvergence_mode` is off, and it is set for each device. [The Creek
   note](../bench/native-h2/notes/h2-creek-frame.md#why-the-native-frame-was-slower-on-the-pixel-9)
   gives the cause and the proof.
