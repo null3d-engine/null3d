@@ -5788,13 +5788,13 @@
 			"files": [
 				{
 					"path": "sources/showcase/island/cypress-card-color.png",
-					"bytes": 42045,
-					"sha256": "6e26e6198cbe51b4c37a344a2f75ff3b79feda62e5232813bb53b4082434a718"
+					"bytes": 237848,
+					"sha256": "7467adfcd0da291ea2884bc5c4143e63bc18d6caed9532c2ec6409c1cf5c070a"
 				},
 				{
 					"path": "sources/showcase/island/cypress-card-surface.png",
-					"bytes": 138002,
-					"sha256": "fe64bce05e8771c2aa0253a90c579ca55f05bfba5dbc0bcf92b581cb6f94a001"
+					"bytes": 518976,
+					"sha256": "2f8015bb3d8e8c2a647a02214480833a22ee557850b3a20b8786416329c1a5e1"
 				},
 				{
 					"path": "sources/showcase/island/holm-oak-card-color.png",
@@ -5848,8 +5848,8 @@
 				},
 				{
 					"path": "sources/showcase/island/trees-cards.json",
-					"bytes": 1153,
-					"sha256": "1cbea9bb5d2600a3d5769f235b9a1f2ced18f0c23995ac296933ab7cd2bb4bf5"
+					"bytes": 1170,
+					"sha256": "a0706632baf6ac83b35b7de74a9590c2fb1d50eb3a0d2fb37916757d6c7dc767"
 				},
 				{
 					"path": "sources/showcase/island/trees.glb",

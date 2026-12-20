@@ -99,7 +99,8 @@ export interface ImpostorBakePart {
 	 * The bake filters the color map in linear light and the coverage map in its own values, as
 	 * the mesh's mipmapped maps are filtered. Bake at the level that the mesh's maps reach where
 	 * it hands over to the card, so the card loses the thin leaves and the color detail that the
-	 * small mesh has lost, rather than drawing the full-resolution crown.
+	 * small mesh has lost, rather than drawing the full-resolution crown. The coverage map stops at
+	 * the last level whose cut still keeps the leaves, since its smallest levels average them away.
 	 */
 	readonly mip?: number;
 }
@@ -989,10 +990,41 @@ interface Cell {
  */
 function mipMap(map: ImpostorBakeMap, level: number, srgb: boolean): ImpostorBakeMap {
 	let current = map;
-	const smallest = Math.floor(Math.log2(Math.max(1, Math.min(map.width, map.height))));
-	const count = Math.min(Math.round(level), smallest);
+	const count = levelCount(map, level);
 	for (let k = 0; k < count; k++) current = halfMap(current, srgb);
 	return current;
+}
+
+/** The halvings that reach a level: a whole number, no more than the map's smallest level. */
+function levelCount(map: ImpostorBakeMap, level: number): number {
+	const smallest = Math.floor(Math.log2(Math.max(1, Math.min(map.width, map.height))));
+	return Math.min(Math.round(level), smallest);
+}
+
+/**
+ * The coverage map that a part is cut by: its smaller level, or the last level before it whose cut
+ * keeps at least half of what the full map's cut keeps. The smallest levels of a leaf map average
+ * the leaves with the gaps around them, to a coverage under the cutoff everywhere, and a cut by
+ * those would drop every leaf.
+ */
+function coverageMip(map: ImpostorBakeMap, level: number, cutoff: number): ImpostorBakeMap {
+	const least = keptShare(map, cutoff) / 2;
+	let current = map;
+	const count = levelCount(map, level);
+	for (let k = 0; k < count; k++) {
+		const next = halfMap(current, false);
+		if (keptShare(next, cutoff) < least) break;
+		current = next;
+	}
+	return current;
+}
+
+/** The share of a coverage map's texels that the cut keeps. */
+function keptShare(map: ImpostorBakeMap, cutoff: number): number {
+	let kept = 0;
+	for (let at = 2; at < map.data.length; at += 4)
+		if ((map.data[at] as number) / 255 >= cutoff) kept++;
+	return kept / (map.width * map.height);
 }
 
 /**
@@ -1059,6 +1091,7 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		throw new RangeError(
 			`bakeImpostorAtlas() got a part with a mip of ${mip}. Give a level from 0 up, or none.`,
 		);
+	const alphaCutoff = part.alphaCutoff ?? 0.5;
 	const positions =
 		keep < 1 && part.records !== undefined
 			? thinnedPositions(part.positions, part.records, keep)
@@ -1074,9 +1107,11 @@ function work(part: ImpostorBakePart, keep: number): Work {
 		indices: part.indices,
 		color: part.color !== undefined && mip > 0 ? mipMap(part.color, mip, true) : part.color,
 		coverage:
-			part.coverage !== undefined && mip > 0 ? mipMap(part.coverage, mip, false) : part.coverage,
+			part.coverage !== undefined && mip > 0
+				? coverageMip(part.coverage, mip, alphaCutoff)
+				: part.coverage,
 		tint: part.tint ?? [1, 1, 1],
-		alphaCutoff: part.alphaCutoff ?? 0.5,
+		alphaCutoff,
 		doubleSided: part.doubleSided ?? false,
 		roughness: Math.round(roughness * 255),
 	};

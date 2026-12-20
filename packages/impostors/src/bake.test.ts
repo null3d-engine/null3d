@@ -674,4 +674,39 @@ describe('a card must read as its mesh', () => {
 				red++;
 		expect(red).toBeGreaterThan(0);
 	});
+
+	test('keeps the leaves of a cut-out whose smaller levels average them away', () => {
+		// One texel in four is a leaf, so each level past the first stands under the cutoff everywhere.
+		const size = 16;
+		const color = new Uint8Array(size * size * 4).fill(255);
+		const leaves = new Uint8Array(size * size * 4).fill(255);
+		for (let y = 0; y < size; y++)
+			for (let x = 0; x < size; x++)
+				if (x % 4 >= 2 || y % 4 >= 2) leaves[(y * size + x) * 4 + 2] = 0;
+		const covered = (mip: number) => {
+			const bake = bakeImpostorAtlas({
+				atlas: FRONT,
+				texels: 32,
+				samples: 4,
+				parts: [
+					{
+						positions: SQUARE.positions,
+						normals: SQUARE.normals,
+						uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+						indices: SQUARE.indices,
+						color: { width: size, height: size, data: color },
+						coverage: { width: size, height: size, data: leaves },
+						mip,
+					},
+				],
+				...BOUNDS,
+			});
+			let found = 0;
+			for (let at = 3; at < bake.color.data.length; at += 4) if (bake.color.data[at] !== 0) found++;
+			return found;
+		};
+		const full = covered(0);
+		expect(full).toBeGreaterThan(0);
+		for (const mip of [1, 2, 4]) expect(covered(mip)).toBeGreaterThan(full / 2);
+	});
 });
