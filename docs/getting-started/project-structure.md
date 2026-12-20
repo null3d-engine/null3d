@@ -53,6 +53,7 @@ The folder must not exist, or it must be empty. A folder with files stays as it 
 | File | What it holds |
 | --- | --- |
 | `src/page.ts` | The page module, on the main thread. It owns the HTML and calls `createEngine`. |
+| `src/failure.ts` | The text that the page shows a player when the scene does not start. |
 | `src/sketch.ts` | The sketch module, in the sketch worker. It builds the scene and runs its `onUpdate` in every frame. |
 | `index.html` | The page and its canvas. |
 | `vite.config.ts` | Vite with the null3D plugin, which sends the headers that the workers need. |

@@ -34,6 +34,7 @@ export const PRODUCTION_PAGES_SWITCH = 'NULL3D_PRODUCTION_PAGES';
  */
 export const PRODUCTION_BUILD_PAGES = [
 	'engine',
+	'start-again',
 	'errors',
 	'sketch-shaders',
 	'ktx2-files',
@@ -61,6 +62,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'texture-progressive.spec.ts',
 	'texture-groups-production.spec.ts',
 	'later-groups.spec.ts',
+	'path-fallback.spec.ts',
 ] as const;
 /**
  * Chrome's debugging port for the benchmark tools that drive Chrome through its debugging protocol:

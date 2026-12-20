@@ -637,6 +637,7 @@ export interface EngineMode {
 	renderFallback: RenderFallback | null;
 	renderThread: 'main' | 'render-worker' | 'sketch-worker';
 	sketchThread: SketchThread;
+	webgpuRefusal: null | string;
 }
 
 export interface EngineOptions {
@@ -3525,6 +3526,7 @@ export declare namespace quat {
 export declare function readDeviceHints(): DeviceHints;
 export declare function registerGltfExtension(handler: GltfExtensionHandler): () => void;
 export declare function runTask<T>(task: Task, input: unknown, transfer?: Transferable[]): Promise<T>;
+export declare function startWithFallback(canvas: HTMLCanvasElement, start: (canvas: HTMLCanvasElement) => Promise<Engine>): Promise<Engine>;
 export declare function timeOfDay(time: TimeOfDayPreset | number, options?: TimeOfDayOptions, out?: TimeOfDay): TimeOfDay;
 
 export declare namespace vec3 {
@@ -4381,6 +4383,7 @@ declare const ERROR_FIXES: {
 	E1306: string;
 	E1307: string;
 	E1308: string;
+	E1309: string;
 	E1401: string;
 	E1402: string;
 	E1403: string;
