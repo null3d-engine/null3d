@@ -5,7 +5,12 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
-test.describe.configure({ mode: 'parallel' });
+/** The time that the page may take to publish its reads, in milliseconds. */
+const PAGE_WAIT = 120_000;
+
+// A test may take the page's whole wait and the browser's own start and close, so a slow software
+// GPU meets the page's limit, which says what the page did, before the test's.
+test.describe.configure({ mode: 'parallel', timeout: PAGE_WAIT + 30_000 });
 
 /** What the page reports once its reads have landed. */
 interface WavesResult {
@@ -70,7 +75,7 @@ const ORDERS = [
 
 async function waves(page: Page, query: string): Promise<WavesResult> {
 	await page.goto(`ocean-waves.html?${query}`);
-	const result = await pageResult<WavesResult>(page, 120_000);
+	const result = await pageResult<WavesResult>(page, PAGE_WAIT);
 	expect(result.ok).toBe(true);
 	expect(result.error).toBeUndefined();
 	return result;
