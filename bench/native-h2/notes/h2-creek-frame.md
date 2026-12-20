@@ -790,6 +790,40 @@ Both phones show about 15.4% sample standard deviation, far above the 5% target,
 supports the A2 phone pass as run here. Section 8 needs more pairs or longer runs. Records:
 `results/frame-time-web-web-pixel9.json` and `results/frame-time-web-web-galaxys25.json`.
 
+### An error in the clock of these records, found later
+
+`engine.measure()` began to count the frames at the call, but it started its clock only after its own
+code for the figures had loaded. Commit `9e403fbe5` ends this. In every record from before that commit
+the seconds are too few for the frames. A frame time worked out as seconds divided by frames is then
+too short, and a frame rate worked out from the two is too high. Chrome on a phone loads that code
+through a tunnel, so the error is largest there. The app has the code built in, and its figures are
+within 0.23%.
+
+The records also hold the gaps between the frames, which do not depend on that clock. They show the size
+of the error in Chrome's frame times:
+
+| Record | Runs | Least | Median | Most |
+| --- | ---: | ---: | ---: | ---: |
+| `frame-time-web-web-pixel9.json` | 14 | 0.59% | 0.65% | 0.70% |
+| `frame-time-web-web-pixel9-pinned.json` | 14 | 0.45% | 0.60% | 0.82% |
+| `frame-time-web-web-galaxys25.json` | 14 | 0.13% | 0.19% | 0.68% |
+| `frame-time-web-web-galaxys25-pinned.json` | 14 | 0.03% | 0.13% | 1.23% |
+| `frame-time-native-web-pixel9-partial.json`, Chrome's side | 8 | 0.43% | 0.59% | 0.91% |
+
+- Chrome against Chrome: the error is on both sides. It moves a pair's ratio by at most 0.015, up or
+  down, a median by at most 0.004 and a standard deviation by at most 0.002.
+- The app against Chrome: the error is on Chrome's side, so the ratio comes out too high. In the eight
+  pairs of the ended series it is 0.006 to 0.012 too high.
+
+Two checks held the code for the figures back by one second. In Chrome, the gaps and the seconds were
+about 0.1 s apart with the fix and about 0.9 s apart with the old clock. The app's host on a Mac drew
+Creek for 10 s. There they were 0.023 s apart with the fix and 1.443 s apart with the old clock, one run
+each. Two runs before them gave no figures, because of the test setup: the start script waits for two
+signs of Android's memory probe, which the Mac host never gives. The test scenes then set the two signs
+themselves, so they differ from the app in those two lines.
+
+The figures in this note stay as they were recorded.
+
 ## A2 phone frame-time test, stated before the runs
 
 The section 8 phone frame-time test was stated before any BrowserStack session for it. The tested
@@ -943,7 +977,8 @@ window to just after it. Its mean was 652.0 draw calls a frame, between 528 and 
 Chrome's range on the same phone.
 
 One trial pair then ran the whole program on the Pixel 9, declared as uncounted before it started.
-Native took 77.30 ms a frame and Chrome 69.20 ms, a ratio of 1.117. It went to a scratch file, and
+Native took 77.30 ms a frame and Chrome 69.20 ms, a ratio of 1.117. The [clock error](#an-error-in-the-clock-of-these-records-found-later) made this ratio too high, by about 0.008 if its Chrome run is like the
+others. It went to a scratch file, and
 the counted record starts empty after it. The harness did not change between the two.
 
 ### The Pixel 9 native series is paused at 8 of 59 pairs
@@ -1025,6 +1060,9 @@ Chrome was then timed on the Pixel 9 with the rule set by a start option. Each a
 | rule forced on | none; the GPU was lost in 3 of 3 sessions |
 | left alone | 67.49 and 66.97 ms |
 | rule forced off | 68.57 and 68.27 ms |
+
+The [clock error](#an-error-in-the-clock-of-these-records-found-later) made all four times too short, by
+about 0.6% if they are like the other Chrome runs on this phone.
 
 The meaning of each outcome was written down before the last two arms were read, but after the first
 was known. The two means differ by 1.7%, inside the stated 5%. This supports the reading that Chrome runs
@@ -1109,7 +1147,8 @@ No phone with the PowerVR driver that needs the setting has run the app.
 
 By the rule stated with the pause, a change to the app ends the counted series. It ended at 8 of 59
 pairs, and it has no verdict. The eight ratios are 1.1250, 1.1552, 1.2193, 1.2868, 1.1894, 1.1505,
-1.0346 and 1.1178. They are kept in `results/frame-time-native-web-pixel9-partial.json`, with the two
+1.0346 and 1.1178. Each is 0.006 to 0.012 too high, by the [clock
+error](#an-error-in-the-clock-of-these-records-found-later) described above. They are kept in `results/frame-time-native-web-pixel9-partial.json`, with the two
 refused attempts. The new test starts at pair 1, with the same 59 pairs, limit and statistic, once the
 app's other open changes have landed. Its commit and APK are stated before its first pair.
 

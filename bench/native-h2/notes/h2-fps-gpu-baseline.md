@@ -46,6 +46,9 @@ The page calls `engine.measure(5)`. The fields come from the engine's frame reco
 - **Presented fps**: the frames divided by the sum of their intervals. The first interval can start
   before the measure begins, so this is not the window rate. The window rate, the frames divided by
   the measured seconds, is reported beside it.
+  An error in the engine's clock, which commit `9e403fbe5` ended, can make the **Window fps** column too high:
+  the engine counted frames while it loaded its own code for the figures, and left that time out of
+  the seconds. The true rate lies between the two columns.
 - **Interval**: the render thread's presented frame intervals, in milliseconds.
 - **CPU**: the busiest thread's busy time per frame. This is not the sum of all threads.
 - **GPU**: the GPU timeline from the earliest pass begin to the latest pass end, from timestamp

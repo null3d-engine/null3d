@@ -1633,7 +1633,9 @@ and mean native-to-web frame-time ratios and their standard deviation. It applie
 rule as a development check only.
 
 A clean run from commit `90ab9e7be` over two 10 s pairs at 960 x 540 recorded a median
-native-to-web ratio of 1.0067. The record holds the APK hash, device facts, probe fields and
+native-to-web ratio of 1.0067. An error in the engine's clock can have made it too high: until commit
+`9e403fbe5`, `engine.measure()` gave Chrome too few seconds for its frames. The record
+does not show by how much. The record holds the APK hash, device facts, probe fields and
 memory deltas in `bench/native-h2/creek-frame/results/emulator-paired-frame-time.json`. This is a
 development check, not a phone pass.
 
@@ -1655,6 +1657,10 @@ standard deviation was 0.159, or 15.4% of the mean.
 The Samsung Galaxy S25 gave a median of 1.001, with ratios from 0.806 to 1.254. Its sample
 standard deviation was 0.154, or 15.4% of the mean. Both phones exceed the 5% target, so the phone
 pass needs more pairs or longer runs.
+
+These figures hold the clock error that commit `9e403fbe5` ended. It made each frame time too short, by
+0.59 to 0.70% on the Pixel 9 and by 0.13 to 0.68% on the Galaxy S25. Both sides of a pair are Chrome,
+so it moves a ratio by at most 0.005, up or down.
 
 The records are `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9.json` and
 `bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25.json`. The clean run had no
