@@ -250,7 +250,7 @@ function readCertificate(root: string, certDir: string): { cert: Buffer; key: Bu
  * backticks, the settings can hold values that the page works out, but the path cannot.
  */
 const SCRIPT_URL =
-	/new\s+URL\(\s*(['"`])(\.{1,2}\/(?:(?!\$\{)[^'"`?])+?\.[cm]?[jt]sx?)(\?(?:(?!\1)[^\\\n])*)?\1\s*,\s*import\.meta\.url\s*\)/g;
+	/new\s+URL\(\s*(['"`])(\.{1,2}\/(?:(?!\$\{)[^'"`?])+?\.[cm]?[jt]sx?)(\?(?:(?!\1)[^\\\n])*)?\1\s*,\s*import\.meta\.url\s*(?:,\s*)?\)/g;
 
 /**
  * A query that tells Vite how to treat a file, and so is no setting of a script. A setting may have
@@ -1127,13 +1127,28 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (keyOf(file, path) !== undefined && tagged.shaders.length > 0)
 						hot.scripts.set(file, code);
 				}
-				if (building && code.includes('import.meta.url')) {
+				if (code.includes('import.meta.url')) {
 					for (const match of code.matchAll(SCRIPT_URL)) {
 						const start = match.index;
 						if (WORKER_BEFORE.test(code.slice(Math.max(0, start - 40), start))) continue;
 						const address = match[2] ?? '';
 						const settings = match[3] ?? '';
-						if (VITE_QUERY.test(settings) || isGeneratedShaderFile(file, address)) continue;
+						if (VITE_QUERY.test(settings)) continue;
+						// Settings between backticks stay a template, with the values that the page puts in.
+						const text = match[1] === '`' ? `\`${settings}\`` : JSON.stringify(settings);
+						if (!building) {
+							// The dev server would turn the template into fixed text, and the script would read the
+							// names of the values. It leaves an address alone that is no single text.
+							if (match[1] !== '`' || !settings.includes('${')) continue;
+							out ??= new MagicString(code);
+							out.overwrite(
+								start,
+								start + match[0].length,
+								`new URL(${JSON.stringify(address)} + ${text}, import.meta.url)`,
+							);
+							continue;
+						}
+						if (isGeneratedShaderFile(file, address)) continue;
 						const script = await this.resolve(address, id);
 						if (!script || !isImportedModule(script.id)) continue;
 						// The worker imports the compiled module by this address, as a sketch or a task.
@@ -1145,8 +1160,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						workerChunks.add(ref);
 						workerModules.add(script.id);
 						sharedModules.addScript(this, script.id);
-						// Settings between backticks stay a template, with the values that the page puts in.
-						const text = match[1] === '`' ? `\`${settings}\`` : JSON.stringify(settings);
 						const query = settings === '' ? '' : ` + ${text}`;
 						out ??= new MagicString(code);
 						out.overwrite(

@@ -1269,12 +1269,41 @@ globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module
 		['in backticks, with a setting from the page', `\`./sketch.js?view=\${place}\``],
 		['with a setting named inline', "'./sketch.js?inline=2&view=harbor'"],
 		['with a setting whose name opens with no-inline', "'./sketch.js?view=harbor&no-inline-css=1'"],
+		[
+			'on lines of its own, with a comma at its end',
+			"\n\t'./sketch.js?view=harbor',\n\timport.meta.url,\n",
+		],
 	])('reads the settings of an address %s', async (_, address) => {
 		const game = `const place = 'harbor';
-const sketch = new URL(${address}, import.meta.url);
+const sketch = new URL(${address.includes('import.meta.url') ? address : `${address}, import.meta.url`});
 globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`;
 		const files = { 'main.js': game, 'sketch.js': sketch('state.owner') };
 		expect(await run(files)).toEqual(whole);
+	});
+
+	it('keeps the values in the settings of an address on the dev server', async () => {
+		const root = fixture({
+			'main.js': `const place = 'harbor';
+export const sketch = new URL(\`./sketch.js?view=\${place}\`, import.meta.url);
+export const picked = new URL(\`./\${place}.js?view=\${place}\`, import.meta.url);`,
+			'sketch.js': 'export {};',
+			'harbor.js': 'export {};',
+		});
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: 'silent',
+			plugins: [null3d()],
+			server: { middlewareMode: true, watch: null },
+		});
+		try {
+			const served = (await server.transformRequest('/main.js'))?.code ?? '';
+			expect(served).toContain(`new URL("./sketch.js" + \`?view=\${place}\`, import.meta.url)`);
+			// A file whose name the page works out has no one address, and stays with Vite.
+			expect(served).not.toContain(`"./\${place}.js"`);
+		} finally {
+			await server.close();
+		}
 	});
 
 	it('does so too when another plugin makes up the module that it also loads later', async () => {
