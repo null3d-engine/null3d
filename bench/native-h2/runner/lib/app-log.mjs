@@ -68,6 +68,13 @@ export function deathIn(log) {
  */
 export const failureIn = (log) => deathIn(log) ?? quoted(String(log).split('\n').find(namesFault));
 
+/**
+ * The wait between the app's result and the last look at its log, in milliseconds. The GPU reports
+ * an error only after it has worked on the frame, and a few frames can wait for it. The app draws
+ * on after its result, so this time holds many frames, also on a slow phone or an emulator.
+ */
+export const LATE_ERROR_MS = 3000;
+
 /** Whether a log holds any line that the app wrote. */
 export const hasAppLines = (log) =>
 	String(log)
