@@ -1327,6 +1327,7 @@ fn the_repository_build_is_the_same_each_time_and_keeps_every_portability_rule()
                 glsl_declares_no_structure_value(&output),
                 wgsl_has_only_number_literals_that_safari_reads(&output, divide),
                 standard_material_samples_each_map_without_a_switch_on_webgpu(&output),
+                each_function_drops_fragments_in_one_test(&output),
             ]
             .into_iter()
             .filter_map(Result::err)
@@ -1965,6 +1966,104 @@ fn standard_material_samples_each_map_without_a_switch_on_webgpu(
         return Err(switches.join("\n"));
     }
     Ok(())
+}
+
+/// Checks that no function of a build tests twice whether to drop its fragment.
+/// It counts inside each function, so it does not see a test in a called function.
+///
+/// On a Pixel 7 (Mali-G710, driver r36p0), a line whose shader held a test for its dashes and one
+/// for its round ends left black gaps: the solid surface behind the dropped fragments was missing.
+/// With one test for both reasons it drew whole, and the place of that test made no difference. A
+/// build that fades between levels of detail may hold a second test, after its alpha test. Fences
+/// that a map cuts out and that fade, lit and unlit, drew whole on that phone.
+fn each_function_drops_fragments_in_one_test(output: &Output) -> Result<(), String> {
+    let mut faults = Vec::new();
+    for (shader, variants) in &output.shaders {
+        for (variant, built) in variants {
+            let wgsl = built.wgsl.iter().map(|wgsl| &*wgsl.source);
+            let programs = built.glsl.iter().flat_map(|programs| programs.values());
+            let glsl = programs.map(|program| &*program.fragment.source);
+            for source in wgsl.chain(glsl) {
+                faults.extend(
+                    repeated_discards(source, variant.contains("lod_fade"))
+                        .into_iter()
+                        .map(|fault| format!("{shader}.{variant}: {fault}")),
+                );
+            }
+        }
+    }
+    if !faults.is_empty() {
+        return Err(format!(
+            "functions that drop fragments in more than one test. Gather the reasons in one \
+             variable, and discard once:\n{}",
+            faults.join("\n")
+        ));
+    }
+    Ok(())
+}
+
+/// Each function of a built shader that discards in more places than it may, with the number of
+/// places. A function may discard in one place. A build that `fades` may do it in two, each in a
+/// test of its own that no other branch holds.
+fn repeated_discards(source: &str, fades: bool) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut name = "";
+    let mut depth = 0_usize;
+    let mut discards: Vec<usize> = Vec::new();
+    for line in source.lines() {
+        if depth == 0 && line.contains('(') {
+            name = line.split('(').next().unwrap_or(line).trim();
+        }
+        for mark in line.split_inclusive(['{', '}', ';']) {
+            if mark.ends_with('{') {
+                depth += 1;
+            } else if mark.ends_with('}') {
+                depth = depth.saturating_sub(1);
+            } else if mark.trim() == "discard;" {
+                discards.push(depth);
+            }
+        }
+        if depth == 0 {
+            let in_a_row = fades && discards.len() == 2 && discards.iter().all(|&at| at == 2);
+            if discards.len() > 1 && !in_a_row {
+                faults.push(format!("`{name}` discards in {} places", discards.len()));
+            }
+            discards.clear();
+        }
+    }
+    faults
+}
+
+#[test]
+fn the_discard_check_finds_a_second_test() {
+    let one =
+        "fn fs(at: f32) -> f32 {\n    if at > 1.0 {\n        discard;\n    }\n    return at;\n}\n";
+    let two = one.replace(
+        "    return",
+        "    if at < 0.0 {\n        discard;\n    }\n    return",
+    );
+    assert!(repeated_discards(one, false).is_empty());
+    // Two functions with a test each stay apart.
+    assert!(repeated_discards(&format!("{one}{one}"), false).is_empty());
+    assert_eq!(
+        repeated_discards(&two, false),
+        ["`fn fs` discards in 2 places"]
+    );
+    assert!(repeated_discards(&two, true).is_empty());
+    let inside = one.replace(
+        "        discard;\n",
+        "        if at > 2.0 {\n            discard;\n        } else {\n            discard;\n        }\n",
+    );
+    assert_eq!(
+        repeated_discards(&inside, true),
+        ["`fn fs` discards in 2 places"]
+    );
+}
+
+#[test]
+fn the_line_shaders_drop_fragments_in_one_test() {
+    let output = null3d_shaders::build(&subset::repository_subset(&["line", "line_lit"])).unwrap();
+    each_function_drops_fragments_in_one_test(&output).unwrap();
 }
 
 /// The text of the repository's library module `null3d::<name>`.
