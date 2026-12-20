@@ -119,7 +119,13 @@ export const UNIT_GROUPS: readonly UnitGroup[] = (
 		{ paths: ['tools'], seconds: 66 },
 		...readdirSync(join(REPO_ROOT, 'packages')).flatMap((name) => packageGroups(name)),
 		{
-			paths: ['bench/scenes', 'bench/pages', 'bench/lib', 'bench/native-h2/phones'],
+			paths: [
+				'bench/scenes',
+				'bench/pages',
+				'bench/lib',
+				'bench/native-h2/phones',
+				'bench/native-h2/runner',
+			],
 			seconds: 11,
 		},
 		{ paths: ['tests/lib'], seconds: 30 },

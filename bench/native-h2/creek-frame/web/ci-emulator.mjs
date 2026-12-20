@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { failureIn } from '../../runner/lib/app-log.mjs';
+import { failureIn, LATE_ERROR_MS } from '../../runner/lib/app-log.mjs';
 import { sleep, writeJson, writeText } from '../../runner/lib/util.mjs';
 import {
 	CI_ACTIVITY,
@@ -116,14 +116,17 @@ if (!start.includes('Status: ok')) throw new Error(`the activity did not start:\
 
 let logs = '';
 let markers;
-for (const startedAt = Date.now(); ; ) {
-	await sleep(500);
+/** Reads the app's log, and ends the run when it names a failure. */
+function readLog() {
 	logs = adb(['logcat', '-d', '-s', 'Null3DCi:V', 'null3d:V', 'AndroidRuntime:E', 'libc:F']);
 	const failure = failureIn(logs);
-	if (failure) {
-		if (logPath) writeText(logPath, logs);
-		throw new Error(`the app reported a failure: ${failure}`);
-	}
+	if (!failure) return;
+	if (logPath) writeText(logPath, logs);
+	throw new Error(`the app reported a failure: ${failure}`);
+}
+for (const startedAt = Date.now(); ; ) {
+	await sleep(500);
+	readLog();
 	markers = ciMarkersFromLog(logs);
 	if (
 		markers.firstFrame &&
@@ -131,6 +134,8 @@ for (const startedAt = Date.now(); ; ) {
 		markers.capture &&
 		(!invalidCall || (markers.control && markers.controlOk))
 	) {
+		await sleep(LATE_ERROR_MS);
+		readLog();
 		break;
 	}
 	if (Date.now() - startedAt >= timeoutMs) {
