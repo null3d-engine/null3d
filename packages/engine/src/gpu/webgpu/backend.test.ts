@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
-import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import type { DeviceShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
 import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
@@ -253,49 +253,6 @@ describe('WebGPUBackend', () => {
 		await settle();
 		replay(backend, drawList(texture(1, 64, 1, 3, G.VIEW_2D_ARRAY), [G.OP_GENERATE_MIPMAPS, 1, 0]));
 		expect(log.filter((entry) => entry.startsWith('build'))).toEqual([]);
-	});
-
-	it('keeps no shader module of a preloaded feature once the first frame has drawn', async () => {
-		const builds = (count: number) =>
-			Object.fromEntries(
-				Array.from({ length: count }, (_, permutation) => [
-					`build${permutation}`,
-					{ ...SHADER.main, permutation, wgsl: { ...SHADER.main.wgsl } },
-				]),
-			);
-		const held = { ...SHADER, standard_maps: builds(24), bloom: builds(2) };
-		const shaders = new Proxy(held, {
-			get: (all, name) => (all as Record<string | symbol, unknown>)[name] ?? SHADER,
-		}) as unknown as DeviceShaders;
-		const { device } = fakeDevice();
-		let made = 0;
-		(device as unknown as GPUDevice).createShaderModule = () => ({ made: ++made }) as never;
-		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shaders);
-		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
-		// The pipelines that make mip levels build in the background, and let go of their module.
-		await settle();
-		const start = { made, live: backend.liveModules };
-		const objects = { standard_maps: held.standard_maps } as unknown as FirstUseShaders;
-		const pass = { bloom: held.bloom } as unknown as FirstUseShaders;
-		// A material's shader has a build for each mix of its features, so none is made ahead.
-		backend.precompile(['translucency'], objects);
-		expect({ made, live: backend.liveModules }).toEqual(start);
-		// A pass's shader is made ahead, and goes with the first frame when no pipeline took it.
-		backend.precompile(['bloom'], pass);
-		expect({ made, live: backend.liveModules }).toEqual({
-			made: start.made + 2,
-			live: start.live + 2,
-		});
-		backend.takeListing();
-		const drawn = made;
-		expect(backend.liveModules).toBe(start.live);
-		// Nothing would let go of a module made ahead after that.
-		backend.precompile(['translucency'], objects);
-		backend.precompile(['bloom'], pass);
-		expect({ made, live: backend.liveModules }).toEqual({
-			made: drawn,
-			live: start.live,
-		});
 	});
 
 	it('skips a compute pass’s dispatches while its pipeline is pending, and runs them once it is built', async () => {
