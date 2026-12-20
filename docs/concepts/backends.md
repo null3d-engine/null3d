@@ -39,6 +39,7 @@ const engine = await startWithFallback(document.querySelector('canvas')!, async 
 - It resolves once the first frame has drawn. On every other device it runs your function once.
 - After E1309 it destroys the failed engine, puts a copy of the canvas in place, and runs your function again. The copy has the id, the classes and the attributes that the canvas had before the start. The player sees the loading screen for longer, and then the scene.
 - Your function may run twice, and the sketch's setup with it. Leave out what may happen only once, such as a message to your server that a game began: do that after `startWithFallback` resolves.
+- Show an error text only after `startWithFallback` rejects. A text that your function shows, such as one from `engine.onFailure`, stays over the scene that the second start draws.
 - The copy has none of the listeners that your page put on the first canvas. Add them inside your function, to the canvas that it gets, or after the start, to the canvas that stands in the page then. Do not keep the first canvas in a variable.
 - Any other failure rejects at once. So does a failure of the second start, and its message names both failures. Show a text or a picture in the canvas's place then. The projects that `bunx @null3d/cli create` writes do so in `src/failure.ts`.
 - The GPU may also refuse a shader after the first frame, when the scene first needs it. `engine.onFailure` then hears E1309. Destroy the engine and call `startWithFallback` again with a new canvas.

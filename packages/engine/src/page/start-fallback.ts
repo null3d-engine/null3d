@@ -16,7 +16,8 @@ import { refusedInPage } from './path-store';
  *
  * `start` gets the canvas, calls `createEngine` with it, and gives back the engine. It may run twice,
  * and the sketch's setup with it, so it must not repeat what may happen only once, such as a message to
- * a server. The engine of the failed start is destroyed before the second.
+ * a server. The engine of the failed start is destroyed before the second. Show an error text only after
+ * this function rejects: one that `start` shows stays over the scene of the second start.
  *
  * Resolves with the engine once its first frame has drawn. Any other failure rejects, and its engine
  * is destroyed too. The error of a second start that fails names the first failure as well.
