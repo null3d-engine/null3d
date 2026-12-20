@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { withVisibility } from './fake-visibility';
 import { historyOf, NO_HISTORY, StartMarker } from './start-marker';
 
 const SKETCH = 'https://example.com/sketch.js';
@@ -161,6 +162,76 @@ describe('the crash marker', () => {
 		marker.endAfter(Promise.resolve(), 1);
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(storage.length).toBe(1);
+	});
+
+	it('takes its note away while the page is hidden, where the system ends a tab with no word', async () => {
+		await withVisibility((show) => {
+			const storage = new MemoryStorage();
+			const marker = new StartMarker(SKETCH, 1, storage);
+			const next = () => new StartMarker(SKETCH, 2, storage).read().crashed;
+			marker.begin(marker.read(), 'webgpu');
+			expect(next()).toBe(1);
+			show(false);
+			expect(next()).toBe(0);
+			show(true);
+			expect(next()).toBe(1);
+			marker.end();
+			show(false);
+			show(true);
+			expect(next()).toBe(0);
+			// A start behind another page writes its note once it shows.
+			show(false);
+			marker.begin(NO_HISTORY, 'webgpu');
+			expect(next()).toBe(0);
+			show(true);
+			expect(next()).toBe(1);
+			marker.end();
+		});
+	});
+
+	it('tells once the start has lived through its first seconds', async () => {
+		const marker = new StartMarker(SKETCH, 1, new MemoryStorage());
+		let lived = 0;
+		marker.begin(NO_HISTORY, 'webgpu');
+		marker.endAfter(Promise.resolve(), 1, () => lived++);
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(lived).toBe(1);
+		marker.begin(NO_HISTORY, 'webgpu');
+		marker.endAfter(Promise.resolve(), 5, () => lived++);
+		marker.end();
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect(lived).toBe(1);
+	});
+
+	it('begins its note again for a part of play that may crash the tab', async () => {
+		const storage = new MemoryStorage();
+		const marker = new StartMarker(SKETCH, 1, storage);
+		marker.begin(marker.read(), 'webgpu');
+		marker.endAfter(Promise.resolve(), 10);
+		await Promise.resolve();
+		marker.begin(NO_HISTORY, 'webgpu');
+		// The end that the start asked for before no longer counts.
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		expect(new StartMarker(SKETCH, 2, storage).read().crashed).toBe(1);
+		marker.endAfter(Promise.resolve(), 1);
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		expect(storage.length).toBe(0);
+	});
+
+	it('leaves the note of a part of play that began before the page heard of the first frame', async () => {
+		const storage = new MemoryStorage();
+		const marker = new StartMarker(SKETCH, 1, storage);
+		marker.begin(marker.read(), 'webgpu');
+		let showFirstFrame = () => {};
+		const firstFrame = new Promise<void>((resolve) => {
+			showFirstFrame = resolve;
+		});
+		let lived = 0;
+		marker.endAfter(firstFrame, 1, () => lived++);
+		marker.begin(NO_HISTORY, 'webgpu');
+		showFirstFrame();
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect([new StartMarker(SKETCH, 2, storage).read().crashed, lived]).toEqual([1, 0]);
 	});
 
 	it('keeps the note when the first frame never comes, and leaves no unhandled rejection', async () => {

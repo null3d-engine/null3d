@@ -156,7 +156,7 @@ URL switches for the dev server and other development builds, such as the CDN bu
 | `?half=on`, `?half=off` | Do the scene shaders' color math at half precision, or at full precision; WebGPU needs the device feature `shader-f16`, and `engine.capabilities.halfPrecision` says which one the engine took (`guides/testing`) |
 | `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest (`concepts/quality-presets`) |
 | `?target-fps=display`, `?target-fps=90` | Set the frame rate that the preset check and the governor defend, over the `targetFps` option of `createEngine` (`concepts/quality-presets`) |
-| `?preset-check=during-play`, `?preset-check=before-play` | Set when the preset check measures, over the `presetCheck` option of `createEngine`: in the first frames of play, or before play, with `createEngine` waiting for it (`concepts/quality-presets`) |
+| `?preset-check=during-play`, `?preset-check=before-play`, `?preset-check=first-run` | Set when the preset check measures, over the `presetCheck` option of `createEngine`: in the first frames of play, before play, with `createEngine` waiting for it, or once at a game's first run (`concepts/quality-presets`) |
 | `?tier=off`, `?tier=lowest` | `off` keeps the governor out of its lowest quality tier, so a test measures the presets alone; `lowest` starts the page in that tier (`concepts/quality-presets`) |
 | `?jobs=4` | Start at most this many job workers, from 1 to 255, instead of the logical cores minus 2. They start as the work grows |
 | `?memory=2048` | Set the maximum of the memory that worker threads share, in MiB, up to 4096, over the `memory` option of `createEngine`; the default is 1024 |

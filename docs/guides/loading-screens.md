@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play, before it or once at a game's first run; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -436,6 +436,8 @@ const engine = await createEngine({
 ```
 
 The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
+
+A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
 
 <details>
 <summary>Technical details: what the check costs on each device</summary>

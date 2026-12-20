@@ -1059,6 +1059,9 @@ export function checkSettings(
 	}
 }
 
+/** The names that a page's option and `quality.setPreset` take. */
+const PRESET_OPTIONS = ['auto', ...QUALITY_PRESETS] as const;
+
 /** `value` when it is one of `names`; otherwise throws E1213, which names the `call` that got it. */
 function namedPreset<T extends string>(call: string, value: unknown, names: readonly T[]): T {
 	if ((names as readonly unknown[]).includes(value)) return value as T;
@@ -1073,9 +1076,7 @@ function namedPreset<T extends string>(call: string, value: unknown, names: read
  * names no preset.
  */
 export function presetOption(value: unknown): QualityPreset | 'auto' {
-	return value === undefined
-		? 'auto'
-		: namedPreset('createEngine()', value, ['auto', ...QUALITY_PRESETS] as const);
+	return value === undefined ? 'auto' : namedPreset('createEngine()', value, PRESET_OPTIONS);
 }
 
 /**
@@ -1104,7 +1105,7 @@ export function presetCheckOption(value: unknown): PresetCheckTiming | undefined
 	);
 }
 
-/** The preset that `quality.setPreset` got. Throws E1213 when it names no preset. */
-export function presetArgument(value: unknown): QualityPreset {
-	return namedPreset('quality.setPreset()', value, QUALITY_PRESETS);
+/** The preset or `'auto'` that `quality.setPreset` got. Throws E1213 for another name. */
+export function presetArgument(value: unknown): QualityPreset | 'auto' {
+	return namedPreset('quality.setPreset()', value, PRESET_OPTIONS);
 }

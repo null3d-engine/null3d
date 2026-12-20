@@ -1,8 +1,10 @@
 // The crash marker: a note in localStorage, one per sketch, that a start of the sketch is under
 // way. The page writes it before the sketch's setup runs, and removes it once the engine has drawn
-// for the first seconds of play, or when the page stops the engine or leaves before then. A note
-// that the next start finds therefore means that the tab died during that start, most often
-// because a phone ran out of memory. The next start then runs a lighter preset (see the chooser).
+// for the first seconds of play, or when the page stops the engine or leaves before then. While the
+// page is hidden, the note is away too: a phone often ends a hidden page with no word, as after a
+// visit to the app switcher. A note that the next start finds therefore means that the tab died
+// during that start in front of the visitor, most often because a phone ran out of memory. The next
+// start then runs a lighter preset (see the chooser).
 // Storage that cannot be read or written counts as a normal start. Each note names the page load
 // that wrote it, so the engines of one page never count each other's starts as crashes.
 
@@ -64,6 +66,9 @@ export function historyOf(text: string | null, page: number): StartHistory {
 	return { crashed: note.crashed + 1, lastTier: note.tier };
 }
 
+/** True while the visitor sees another page or app. */
+export const pageHidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
+
 /** The page's localStorage, or undefined where the browser refuses it, as in a sandboxed frame. */
 export function pageStorage(): Storage | undefined {
 	try {
@@ -77,8 +82,13 @@ export function pageStorage(): Storage | undefined {
 export class StartMarker {
 	private readonly key: string;
 	private timer: ReturnType<typeof setTimeout> | undefined;
-	private ended = false;
+	/** The note of the start under way, or undefined before it and once it ended. */
+	private note: StartNote | undefined;
 	private readonly onPageHide = () => this.end();
+	private readonly onVisibility = () => {
+		if (pageHidden()) this.remove();
+		else this.write();
+	};
 
 	/**
 	 * `page` names this page load, and `storage` stands in for the page's localStorage in tests.
@@ -102,26 +112,33 @@ export class StartMarker {
 
 	/**
 	 * Writes the note for this start, which runs on `tier` after the crashed starts in `history`,
-	 * and removes it when the page leaves.
+	 * and removes it while the page is hidden and when it leaves. A start that ended its note can
+	 * begin it again for a part of play that may crash the tab too, such as the calibration that a
+	 * sketch starts itself.
 	 */
 	begin(history: StartHistory, tier: Tier): void {
-		const note: StartNote = { crashed: history.crashed, tier, page: this.page };
-		try {
-			this.storage?.setItem(this.key, JSON.stringify(note));
-		} catch {
-			// A start without its note still runs; only a crash during it goes unnoticed.
-		}
+		clearTimeout(this.timer);
+		this.note = { crashed: history.crashed, tier, page: this.page };
+		this.onVisibility();
 		globalThis.addEventListener?.('pagehide', this.onPageHide);
+		globalThis.document?.addEventListener('visibilitychange', this.onVisibility);
 	}
 
 	/**
-	 * Removes the note once the engine has drawn for `playMs` after `firstFrame`. A first frame that
-	 * never comes leaves the note to the stop, which removes it.
+	 * Removes the note that stands now once the engine has drawn for `playMs` after `firstFrame`,
+	 * and then calls `lived`. A note that `begin` writes meanwhile stays. A first frame that never
+	 * comes leaves the note to the stop, which removes it.
 	 */
-	endAfter(firstFrame: Promise<void>, playMs = STABLE_PLAY_MS): void {
+	endAfter(firstFrame: Promise<void>, playMs = STABLE_PLAY_MS, lived?: () => void): void {
+		const { note } = this;
 		void firstFrame.then(
 			() => {
-				if (!this.ended) this.timer = setTimeout(() => this.end(), playMs);
+				if (!note || this.note !== note) return;
+				clearTimeout(this.timer);
+				this.timer = setTimeout(() => {
+					this.end();
+					lived?.();
+				}, playMs);
 			},
 			() => {},
 		);
@@ -129,10 +146,23 @@ export class StartMarker {
 
 	/** Removes the note, if this page load wrote it. Later calls do nothing. */
 	end(): void {
-		if (this.ended) return;
-		this.ended = true;
+		if (!this.note) return;
+		this.note = undefined;
 		clearTimeout(this.timer);
 		globalThis.removeEventListener?.('pagehide', this.onPageHide);
+		globalThis.document?.removeEventListener('visibilitychange', this.onVisibility);
+		this.remove();
+	}
+
+	private write(): void {
+		try {
+			this.storage?.setItem(this.key, JSON.stringify(this.note));
+		} catch {
+			// A start without its note still runs; only a crash during it goes unnoticed.
+		}
+	}
+
+	private remove(): void {
 		try {
 			const note = parseNote(this.storage?.getItem(this.key) ?? null);
 			if (note?.page === this.page) this.storage?.removeItem(this.key);

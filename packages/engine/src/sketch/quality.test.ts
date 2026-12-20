@@ -383,12 +383,34 @@ describe('SketchQuality.setPreset', () => {
 		expect(quality.takeRestart()).toBe(false);
 	});
 
+	it("goes back to the engine's own choice with 'auto', and names who chose the preset", async () => {
+		const { quality, applied } = medium({ automatic: 'high', choice: 'medium' });
+		expect(quality.choice).toBe('medium');
+		await quality.setPreset('low');
+		expect(quality.choice).toBe('low');
+		await quality.setPreset('auto');
+		expect([quality.choice, quality.preset]).toEqual(['auto', 'high']);
+		expect(applied.at(-1)).toMatchObject({ preset: 'high', choice: 'auto' });
+		// The preset that a check or a calibration ended at is the engine's choice from then on.
+		await quality.step(undefined, 'medium');
+		quality.report({
+			from: 'high',
+			targetFps: 60,
+			rounds: [{ preset: 'medium', presentedFps: 60, completedFps: 60 }],
+			reused: false,
+			endedAt: 'medium',
+		});
+		await quality.setPreset('low');
+		await quality.setPreset('auto');
+		expect(quality.preset).toBe('medium');
+	});
+
 	it('refuses a name that is no preset with E1213, and changes nothing', () => {
 		const { quality, applied } = medium();
-		for (const bad of ['auto', 'Low', 'epic', 2])
+		for (const bad of ['Auto', 'Low', 'epic', 2])
 			expect(() => quality.setPreset(bad as QualityPreset)).toThrow('E1213');
 		expect(() => quality.setPreset('epic' as QualityPreset)).toThrow(
-			"quality.setPreset() got the preset \"epic\", which is not 'low', 'medium', 'high' or 'ultra'.",
+			"quality.setPreset() got the preset \"epic\", which is not 'auto', 'low', 'medium', 'high' or 'ultra'.",
 		);
 		expect(quality.preset).toBe('medium');
 		expect(applied).toEqual([]);

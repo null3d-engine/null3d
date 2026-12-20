@@ -45,6 +45,7 @@ function memoryStorage(blocked = false) {
 	const storage = {
 		getItem: (key: string) => (blocked ? refuse() : (items.get(key) ?? null)),
 		setItem: (key: string, value: string) => (blocked ? refuse() : void items.set(key, value)),
+		removeItem: (key: string) => (blocked ? refuse() : void items.delete(key)),
 	};
 	return { items, storage: storage as unknown as Storage };
 }
@@ -376,6 +377,9 @@ describe('the preset that a visitor picked', () => {
 		expect(readPresetChoice(`${SKETCH}?n=2`, storage)).toBeUndefined();
 		savePresetChoice(SKETCH, 'low', storage);
 		expect(readPresetChoice(SKETCH, storage)).toBe('low');
+		// The engine chooses again.
+		savePresetChoice(SKETCH, 'auto', storage);
+		expect(readPresetChoice(SKETCH, storage)).toBeUndefined();
 	});
 
 	it('counts storage that the browser refuses, or text that is no preset, as no choice', () => {

@@ -1,0 +1,237 @@
+// The calibration of a first run on a fake thread that draws, which fake-check-host.ts gives.
+import { expect, test } from 'bun:test';
+import { CALIBRATION_LIMIT_MS, CALIBRATION_LOAD_MS } from '../quality/check';
+import type { QualityPreset } from '../quality/presets';
+import { type CalibrationPlan, calibratePreset } from './calibration';
+import { fakeCheckHost, type HostOptions } from './fake-check-host';
+import { checkStart } from './preset-check';
+
+/** Calibrates a phone that starts at Low, up to High, and gives the host, the result and the reports. */
+async function calibrate(options: HostOptions = {}, plan: Partial<CalibrationPlan> = {}) {
+	const host = fakeCheckHost({ start: 'low', ...options });
+	const reports: [done: number, total: number, preset: QualityPreset][] = [];
+	const result = await calibratePreset(host, {
+		highest: 'high',
+		start: checkStart(host.preset, options.refreshHz ?? 60, host.maxTargetFps),
+		report: (...report) => reports.push(report),
+		...plan,
+	});
+	return { host, result, reports, measured: result?.rounds.map((round) => round.preset) };
+}
+
+/** A frame, and the steps of the fake clock while pipelines build, may pass the limit by this much. */
+const FRAME_MS = 50;
+
+test('goes up one preset at a time while each holds, and ends at the ceiling', async () => {
+	const { host, result, measured } = await calibrate();
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	expect(result).toMatchObject({ from: 'low', endedAt: 'high', reused: false, targetFps: 60 });
+	expect(host.preset).toBe('high');
+	expect(host.backCalls).toEqual([]);
+	expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS);
+});
+
+test('never tries a preset above the ceiling', async () => {
+	const { measured, host } = await calibrate({}, { highest: 'medium' });
+	expect(measured).toEqual(['low', 'medium']);
+	expect(host.preset).toBe('medium');
+});
+
+test('the first preset that misses ends it, and the last one that held comes back', async () => {
+	const { host, result, measured } = await calibrate({ rates: { medium: 40 } });
+	// A preset that misses gets a second measurement.
+	expect(measured).toEqual(['low', 'medium', 'medium']);
+	expect(result?.endedAt).toBe('low');
+	expect(host.backCalls).toEqual(['low']);
+	expect(host.preset).toBe('low');
+});
+
+test('goes down one step when the first preset misses, and tries nothing above', async () => {
+	const { host, result, measured } = await calibrate({
+		start: 'medium',
+		rates: { medium: 30, low: 45 },
+	});
+	expect(measured).toEqual(['medium', 'medium', 'low']);
+	expect(result?.endedAt).toBe('low');
+	expect(host.preset).toBe('low');
+});
+
+test('takes a step down back when it gains too little', async () => {
+	const { host, result } = await calibrate({ start: 'medium', rates: { medium: 30, low: 31 } });
+	expect(result?.endedAt).toBe('medium');
+	expect(host.backCalls).toEqual(['medium']);
+});
+
+test('a device at Low that misses stays there', async () => {
+	const { result, measured } = await calibrate({ rates: { low: 20 } });
+	expect(measured).toEqual(['low', 'low']);
+	expect(result?.endedAt).toBe('low');
+});
+
+test('ends at the limit while a heavier preset still builds, at the last one that held', async () => {
+	const { host, result, measured } = await calibrate({ buildMs: { medium: 60_000 } });
+	expect(measured).toEqual(['low']);
+	expect(result?.endedAt).toBe('low');
+	expect(host.preset).toBe('low');
+	expect(host.backCalls).toEqual(['low']);
+	expect(host.clock).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
+});
+
+test('keeps a lighter preset whose pipelines outlast the limit, since the first one missed', async () => {
+	const { host, result } = await calibrate({
+		start: 'medium',
+		rates: { medium: 20 },
+		buildMs: { low: 60_000 },
+	});
+	expect(result?.endedAt).toBe('low');
+	expect(host.held).toEqual(['low']);
+	expect(host.clock).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
+});
+
+test('a scene that never settles is not measured, keeps its preset and shows no progress', async () => {
+	const { host, result, reports } = await calibrate({ settledAt: Number.POSITIVE_INFINITY });
+	expect(result).toMatchObject({ rounds: [], endedAt: 'low' });
+	expect(reports).toEqual([]);
+	expect(host.clock).toBeLessThanOrEqual(CALIBRATION_LOAD_MS + FRAME_MS);
+});
+
+test('a slow download takes none of the time: the clock and the reports start after it', async () => {
+	const settledAt = CALIBRATION_LOAD_MS * 0.8;
+	const quick = await calibrate();
+	const slow = await calibrate({ settledAt });
+	expect(slow.measured).toEqual(['low', 'medium', 'high']);
+	expect(slow.reports[0]).toEqual([0, CALIBRATION_LIMIT_MS, 'low']);
+	expect(Math.abs((slow.reports.at(-1)?.[0] ?? 0) - (quick.reports.at(-1)?.[0] ?? 0))).toBeLessThan(
+		FRAME_MS * 3,
+	);
+	expect(slow.host.clock - settledAt).toBeLessThan(CALIBRATION_LIMIT_MS);
+});
+
+test('the time that went by before the calibration counts in its limit and its reports', async () => {
+	const spentMs = 1200;
+	const whole = await calibrate({ rates: { medium: 50 } });
+	const spent = await calibrate({ rates: { medium: 50 } }, { spentMs });
+	expect(spent.reports[0]).toEqual([spentMs, CALIBRATION_LIMIT_MS, 'low']);
+	expect(spent.measured).toEqual(whole.measured);
+	// A calibration that fills its limit ends earlier by the time that went by.
+	const slow = { buildMs: { medium: 60_000 } };
+	const [full, rest] = [await calibrate(slow), await calibrate(slow, { spentMs })];
+	expect(full.host.clock - rest.host.clock).toBeGreaterThan(spentMs - FRAME_MS * 2);
+});
+
+test('a background visit during the load does not end the wait for it', async () => {
+	const { measured } = await calibrate({ settledAt: 62_000, resumeAt: 1500, resumeMs: 60_000 });
+	expect(measured).toEqual(['low', 'medium', 'high']);
+});
+
+test('a slow device ends inside the limit, give or take one of its frames', async () => {
+	for (const fps of [2, 5, 10]) {
+		const { host } = await calibrate({ start: 'medium', rates: { medium: fps, low: fps * 1.5 } });
+		expect([fps, host.clock <= CALIBRATION_LIMIT_MS + 1000 / fps]).toEqual([fps, true]);
+	}
+});
+
+test('time in the background does not count', async () => {
+	const { host, measured } = await calibrate({ resumeAt: 1500, resumeMs: 60_000 });
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	expect(host.clock).toBeGreaterThan(60_000);
+});
+
+test('each switch tells the page the preset to keep should the tab die', async () => {
+	const { host } = await calibrate();
+	expect(host.heard.map((check) => [check.endedAt, check.rounds.length])).toEqual([
+		['low', 1],
+		['medium', 2],
+	]);
+});
+
+test('reports the share that has passed, which never falls and never passes the total', async () => {
+	const { reports } = await calibrate({ buildMs: { medium: 2000 } });
+	expect(reports.length).toBeGreaterThan(20);
+	let last = -1;
+	for (const [done, total] of reports) {
+		expect(total).toBe(CALIBRATION_LIMIT_MS);
+		expect(done).toBeGreaterThanOrEqual(last);
+		expect(done).toBeLessThanOrEqual(total);
+		last = done;
+	}
+	expect(new Set(reports.map(([, , preset]) => preset))).toEqual(
+		new Set(['low', 'medium', 'high']),
+	);
+});
+
+test('an engine that stops gives no result', async () => {
+	const { result } = await calibrate({ stopsAfterRestore: 'medium' });
+	expect(result).toBeUndefined();
+});
+
+test('one hitch does not decide: a preset that holds at its second measurement counts', async () => {
+	const { result, measured } = await calibrate({
+		hitch: { preset: 'medium', fps: 30, untilMs: 1000 },
+	});
+	expect(measured).toEqual(['low', 'medium', 'medium', 'high']);
+	expect(result?.endedAt).toBe('high');
+});
+
+test('a display that saves power gives no result, and ends at once', async () => {
+	// Read before the calibration's frames, or from frames that leave the GPU room.
+	// A display that began to save power after the first reading counts too.
+	for (const known of [30, 0, 60]) {
+		const host = fakeCheckHost({ start: 'low', refreshHz: 30, rates: { low: 30 } });
+		const result = await calibratePreset(host, {
+			highest: 'high',
+			start: checkStart('low', known, 60),
+		});
+		expect([known, result]).toEqual([
+			known,
+			{ from: 'low', targetFps: 30, rounds: [], reused: false, endedAt: 'low' },
+		]);
+		expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS / 4);
+	}
+});
+
+test('a GPU that falls behind is measured against the full rate, not as a slow display', async () => {
+	const host = fakeCheckHost({
+		start: 'medium',
+		refreshHz: 30,
+		busyMs: 33,
+		rates: { medium: 30, low: 50 },
+	});
+	const result = await calibratePreset(host, {
+		highest: 'high',
+		start: checkStart('medium', 0, 60),
+	});
+	expect(result).toMatchObject({ targetFps: 60, endedAt: 'low' });
+});
+
+test('a page that asks for 30 frames a second calibrates at 30', async () => {
+	const host = fakeCheckHost({ start: 'low', refreshHz: 30 });
+	host.maxTargetFps = 30;
+	const result = await calibratePreset(host, {
+		highest: 'medium',
+		start: checkStart('low', 30, 30),
+	});
+	expect(result).toMatchObject({ targetFps: 30, endedAt: 'medium' });
+});
+
+test('a preset that loses the GPU misses at once, and the one that held comes back', async () => {
+	const { host, result } = await calibrate({ losesAt: 'medium' });
+	expect(result?.endedAt).toBe('low');
+	// The new device has no pipelines, so the way back waits for them.
+	expect(host.backCalls).toEqual([]);
+	expect(host.restoreCalls).toEqual(['medium', 'low']);
+});
+
+test('a first preset that loses the GPU gives way to the lighter one', async () => {
+	const { result, measured } = await calibrate({ start: 'medium', losesAt: 'medium' });
+	expect(result?.endedAt).toBe('low');
+	expect(measured).toEqual(['low']);
+});
+
+test('waits for a short load alone where the scene never settled before', async () => {
+	const late = await calibrate({ settledAt: 3000 }, { loadMs: 2000 });
+	expect(late.result).toMatchObject({ rounds: [], endedAt: 'low' });
+	expect(late.host.clock).toBeLessThan(2000 + FRAME_MS);
+	const soon = await calibrate({ settledAt: 1000 }, { loadMs: 2000 });
+	expect(soon.result?.endedAt).toBe('high');
+});

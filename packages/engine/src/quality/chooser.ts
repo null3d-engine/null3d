@@ -128,11 +128,27 @@ export function presetCapped(wanted: QualityPreset | 'auto', tier: Tier): boolea
 	return wanted !== 'auto' && withinTier(wanted, tier) !== wanted;
 }
 
+/** True when the device's memory reads under 4 GB. A browser that reports none counts as enough. */
+function lowMemory(hints: DeviceHints): boolean {
+	return hints.deviceMemoryGB !== null && hints.deviceMemoryGB < LOW_MEMORY_GB;
+}
+
 /** The preset that the hints give: the device's own, one lower when its memory reads under 4 GB. */
 export function hintedPreset(hints: DeviceHints): QualityPreset {
 	const preset = DEVICE_PRESETS[deviceKind(hints)];
-	const lowMemory = hints.deviceMemoryGB !== null && hints.deviceMemoryGB < LOW_MEMORY_GB;
-	return lowMemory ? lowered(preset, 1) : preset;
+	return lowMemory(hints) ? lowered(preset, 1) : preset;
+}
+
+/**
+ * The heaviest preset that the calibration of a first run tries: High, within the GPU path's
+ * ceiling. The engine picks Ultra only when asked. A device whose memory reads under 4 GB goes no
+ * higher than the preset that its hints give.
+ */
+export function calibrationCeiling(hints: DeviceHints, tier: Tier): QualityPreset {
+	const ceiling = withinTier('high', tier);
+	if (!lowMemory(hints)) return ceiling;
+	const hinted = hintedPreset(hints);
+	return presetIndex(hinted) < presetIndex(ceiling) ? hinted : ceiling;
 }
 
 /** `preset` after crashed starts: the same with none, one lower after one, and Low after two. */

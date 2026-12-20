@@ -512,6 +512,8 @@ interface FakeDrawing {
 	overwritten?: number[];
 	refreshHz?: number;
 	loadedHz?: number;
+	/** The refresh rate that the meter reads once the thread takes a frame that draws nothing. */
+	emptyHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
 	onPreset?: (preset: string) => void;
 }
@@ -547,6 +549,8 @@ function drawFrames(
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
+		if (drawing.emptyHz && Atomics.load(slots, Slot.LoadFrame0 + (published & 1)) === published)
+			render.setRefreshHz(drawing.emptyHz);
 		if (drawing.replayMs) {
 			replaying = published;
 			replayEnd = performance.now() + drawing.replayMs;
@@ -671,6 +675,7 @@ async function start(
 		settled,
 		stall,
 		textureProgress,
+		calibrating,
 	}: {
 		quality?: QualityStart;
 		drawing?: FakeDrawing;
@@ -720,6 +725,8 @@ async function start(
 		built?: () => void;
 		/** How the page hears that the scene settled. */
 		settled?: () => void;
+		/** How the page hears how far the calibration of a first run is. */
+		calibrating?: (done: number, total: number, preset: string, waits?: boolean) => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
 		/** How the page hears of each residency group's texture loads. */
@@ -806,6 +813,7 @@ async function start(
 			pageUrl: 'http://localhost/',
 			sketchUrl: 'http://localhost/sketch.ts',
 			maxTargetFps,
+			calibrating,
 			threads: [['sketch-worker', [Role.Sketch, Role.Render]]],
 			showStats: (show) => log.push(`stats ${show}`),
 			twoStepProbe: false,
@@ -3965,6 +3973,94 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(10_000),
 	);
 
+	/** The part of a start that runs `preset`. */
+	const presetOf = (preset: 'low' | 'medium') => ({
+		preset,
+		settings: presetSettings(preset, GOVERNED),
+	});
+	/** A phone at Low whose game calibrates its first run, up to High. */
+	const FIRST_RUN: QualityStart = {
+		...MEDIUM,
+		...presetOf('low'),
+		check: 'first-run',
+		calibrateTo: 'high',
+		checkTiming: { ...TEST_CHECK_TIMING, limitMs: 5000 },
+	};
+
+	it(
+		'calibrates a first run before play, up to the preset that still holds, and tells the page',
+		async () => {
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+			// High draws at 25 frames a second here.
+			drawing.onPreset = (preset) => {
+				drawing.completedMs = preset === 'high' ? 40 : 16;
+			};
+			const reports: [done: number, total: number, preset: string][] = [];
+			const { context, updates, calls, log, stopDrawing } = await start(
+				(_, log) => ({ onUpdate: () => log.push('update') }),
+				undefined,
+				{
+					quality: FIRST_RUN,
+					drawing,
+					calibrating: (done, total, preset) => reports.push([done, total, preset]),
+				},
+			);
+			stopDrawing();
+			expect(log).not.toContain('update');
+			expect(context.quality.preset).toBe('medium');
+			const last = updates.at(-1);
+			expect(last?.checked).toBe(true);
+			expect(last?.check?.rounds.map((round) => round.preset)).toEqual([
+				'low',
+				'medium',
+				'high',
+				'high',
+			]);
+			expect(last?.check?.endedAt).toBe('medium');
+			expect(new Set(reports.map(([, , preset]) => preset))).toEqual(
+				new Set(['low', 'medium', 'high']),
+			);
+			expect(reports.every(([done, total]) => done >= 0 && done <= total)).toBe(true);
+			// The sizes that the core holds follow each preset too.
+			const sizes = calls.filter((call) => call[0] === 'setMorphTargets').map((call) => call[1]);
+			expect(sizes.filter((size, at) => size !== sizes[at - 1])).toEqual(
+				(['low', 'medium', 'high', 'medium'] as const).map(
+					(preset) => presetSettings(preset).morphTargets,
+				),
+			);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'stops a calibration whose next preset builds past the limit, and draws the one that held',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+			const holds: number[] = [];
+			drawing.onPreset = (preset) => {
+				// Medium's pipelines never finish while the calibration runs.
+				Atomics.store(control.slots, Slot.PipelinesBuilding, preset === 'medium' ? 1 : 0);
+				holds.push(Atomics.load(control.slots, Slot.PipelineHold));
+			};
+			const began = performance.now();
+			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
+				quality: { ...FIRST_RUN, checkTiming: { ...TEST_CHECK_TIMING, limitMs: 2000 } },
+				drawing,
+				control,
+			});
+			stopDrawing();
+			expect(performance.now() - began).toBeLessThan(scaledBudget(5_000));
+			expect(context.quality.preset).toBe('low');
+			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual(['low']);
+			expect(updates.at(-1)?.check?.endedAt).toBe('low');
+			// No frame of the switch, nor the one that goes back, waits for pipelines.
+			expect(new Set(holds).size).toBe(1);
+			expect(Atomics.load(control.slots, Slot.PipelineHold)).toBe(holds[0] as number);
+		},
+		scaledBudget(10_000),
+	);
+
 	it('starts the target at the refresh rate read before the check, which its load cannot lower', async () => {
 		// A GPU that falls behind slows the frame callbacks, which then read as a slower display.
 		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
@@ -4008,6 +4104,319 @@ describe('SketchRunner and quality presets', () => {
 			await new Promise((resolve) => setTimeout(resolve, 1));
 		}
 	};
+
+	it(
+		'calibrates a first run when the sketch asks during play, from its full quality',
+		async () => {
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+			drawing.onPreset = (preset) => {
+				drawing.completedMs = preset === 'high' ? 40 : 16;
+			};
+			const reports: string[] = [];
+			const { runner, control, context, updates, log, metrics, stopDrawing } = await start(
+				(_, log) => ({ onUpdate: () => log.push('update') }),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing,
+					calibrating: (_done, _total, preset) => reports.push(preset),
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				// The start waits for no check, and measures nothing until the sketch asks.
+				expect(updates.at(-1)).toMatchObject({ checked: true, preset: 'low' });
+				expect(updates.at(-1)?.check).toBeUndefined();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 10);
+				expect(reports).toEqual([]);
+				let ended = false;
+				const calibration = context.quality.calibrate();
+				void calibration.then(() => {
+					ended = true;
+				});
+				expect(context.quality.calibrate()).toBe(calibration);
+				log.length = 0;
+				await play(runner, control, () => ended);
+				expect(ended).toBe(true);
+				expect(log.filter((line) => line === 'update').length).toBeGreaterThan(10);
+				expect(updates.at(-1)?.checked).toBe(true);
+				expect(updates.at(-1)?.check?.endedAt).toBe('medium');
+				expect(context.quality.preset).toBe('medium');
+				expect(new Set(reports)).toEqual(new Set(['low', 'medium', 'high']));
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'tells at once that a calibration during play waits, and measures at a later call',
+		async () => {
+			const reports: [done: number, waits: boolean | undefined][] = [];
+			const { runner, control, context, updates, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: {
+						...FIRST_RUN,
+						checkTiming: { ...FIRST_RUN.checkTiming, settleLimitMs: 200 },
+					},
+					drawing: { presentedMs: 16, completedMs: 16 },
+					calibrating: (done, _total, _preset, waits) => reports.push([done, waits]),
+				},
+			);
+			try {
+				const calibrate = async () => {
+					let measured: boolean | undefined;
+					void context.quality.calibrate().then((found) => {
+						measured = found;
+					});
+					await play(runner, control, () => measured !== undefined);
+					return measured;
+				};
+				// The GPU has not ended the first frame, so the scene has not settled.
+				expect(await calibrate()).toBe(false);
+				expect(reports).toEqual([[0, true]]);
+				expect(updates.at(-1)).toMatchObject({ checked: true, preset: 'low' });
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				expect(await calibrate()).toBe(true);
+				expect(updates.at(-1)?.check?.endedAt).toBe('high');
+				// A start finds its preset once.
+				reports.length = 0;
+				expect([await calibrate(), reports]).toEqual([false, []]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it('calibrates no scene whose textures stalled, since the loading screen has left', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const { runner, updates } = await start(
+				({ engine }) => {
+					engine.settleAfter(new Promise(() => {}));
+					return {};
+				},
+				undefined,
+				{
+					quality: FIRST_RUN,
+					answers: {
+						cullFrame: () => 1,
+						recordFrame: () => 1,
+						lastErrorCode: () => 1109,
+						lastErrorDetail: () => 0,
+						textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? 3 : 0),
+					},
+					stall: (error) => stalls.push(error),
+				},
+			);
+			const checked = () => updates.filter((update) => update.checked);
+			runner.step(0);
+			expect(checked()).toEqual([]);
+			for (let k = 1; k <= UPLOAD_STALL_SECONDS * 5; k++) runner.step(k * 250);
+			expect(stalls).toHaveLength(1);
+			expect(checked()).toHaveLength(1);
+			expect(checked()[0]?.check).toBeUndefined();
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it(
+		'refuses a swap of the scene while a calibration measures it, and goes on',
+		async () => {
+			const { runner, control, context, updates, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 } },
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				let frames = 0;
+				await play(runner, control, () => ++frames > 10);
+				const swap = runner.swap(
+					defineSketch(() => ({})),
+					'http://localhost/swapped.ts',
+					undefined,
+					{ stage: () => {} },
+				);
+				await expect(swap).rejects.toThrow('E1427');
+				expect(ended).toBe(false);
+				await play(runner, control, () => ended);
+				expect(updates.at(-1)?.check?.endedAt).toBe('high');
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it('calibrates nothing after a preset that the player picked in this start', async () => {
+		const { context, updates, stopDrawing } = await start(
+			({ quality }) => {
+				void quality.setPreset('medium');
+				return {};
+			},
+			undefined,
+			{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 } },
+		);
+		stopDrawing();
+		expect(updates.at(-1)).toMatchObject({ checked: true, preset: 'medium' });
+		expect(updates.at(-1)?.check).toBeUndefined();
+		expect(await context.quality.calibrate()).toBe(false);
+	});
+
+	for (const pick of [false, true])
+		it(
+			pick
+				? 'calibrates no scene for which the player picked a preset while it grew'
+				: 'calibrates a scene that names later work once that work ends, and settles after it',
+			async () => {
+				let grown = () => {};
+				const growth = new Promise<void>((resolve) => {
+					grown = resolve;
+				});
+				const events: string[] = [];
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					({ engine }) => {
+						engine.settleAfter(growth);
+						return {};
+					},
+					undefined,
+					{
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16 },
+						calibrating: () => events.push('calibrating'),
+						settled: () => events.push('settled'),
+					},
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					let frames = 0;
+					await play(runner, control, () => ++frames > 30);
+					expect([events, updates.some((update) => update.checked)]).toEqual([[], false]);
+					if (pick) void context.quality.setPreset('medium');
+					grown();
+					await play(runner, control, () => events.includes('settled'));
+					expect(updates.filter((update) => update.checked)).toHaveLength(1);
+					expect(context.quality.preset).toBe(pick ? 'medium' : 'high');
+					expect(new Set(events)).toEqual(new Set(pick ? ['settled'] : ['calibrating', 'settled']));
+					expect(events.at(-1)).toBe('settled');
+				} finally {
+					stopDrawing();
+				}
+			},
+			scaledBudget(10_000),
+		);
+
+	it(
+		'ends a calibration during play at the preset that the player picks',
+		async () => {
+			const { runner, control, context, updates, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				let frames = 0;
+				await play(runner, control, () => ++frames > 10);
+				void context.quality.setPreset('medium');
+				await play(runner, control, () => ended);
+				expect(ended).toBe(true);
+				expect(context.quality.preset).toBe('medium');
+				expect(updates.some((update) => update.choice === 'medium')).toBe(true);
+				expect(updates.at(-1)?.checked).toBe(true);
+				expect(updates.at(-1)?.check).toBeUndefined();
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'calibrates once, with the scene that a setup has built when it asks',
+		async () => {
+			const presets: string[] = [];
+			const { updates, stopDrawing } = await start(
+				async ({ quality }) => {
+					await quality.calibrate();
+					presets.push(quality.preset);
+					return {};
+				},
+				undefined,
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 } },
+			);
+			stopDrawing();
+			expect(presets).toEqual(['high']);
+			expect(updates.filter((update) => update.checked)).toHaveLength(1);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'ends a calibration before play at the preset that the player picks',
+		async () => {
+			const { context, updates, stopDrawing } = await start(
+				({ quality }) => {
+					// The game's settings ask while the calibration measures.
+					setTimeout(() => void quality.setPreset('medium'), 50);
+					return {};
+				},
+				undefined,
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16, refreshHz: 60 } },
+			);
+			stopDrawing();
+			expect(context.quality.preset).toBe('medium');
+			expect(updates.some((update) => update.choice === 'medium')).toBe(true);
+			expect(updates.at(-1)?.checked).toBe(true);
+			expect(updates.at(-1)?.check).toBeUndefined();
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		"reads an unread display's rate from frames that draw nothing, before the scene can slow it",
+		async () => {
+			// The display saves power at 30 Hz, and the scene alone would read as a slow GPU.
+			const { updates, stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				drawing: { presentedMs: 33, completedMs: 33, emptyHz: 30 },
+			});
+			stopDrawing();
+			expect(updates.at(-1)?.checked).toBe(true);
+			expect(updates.at(-1)?.check).toMatchObject({ targetFps: 30, rounds: [], endedAt: 'low' });
+		},
+		scaledBudget(10_000),
+	);
+
+	it('calibrates nothing when the page checks no first run', async () => {
+		const { context, updates, stopDrawing } = await start(
+			() => ({}),
+			{ calibrateOnCall: true },
+			{ quality: MEDIUM, drawing: { presentedMs: 16, completedMs: 16 } },
+		);
+		stopDrawing();
+		await context.quality.calibrate();
+		expect(updates.some((update) => update.checked)).toBe(false);
+	});
 
 	it(
 		'checks the preset during play: the setup resolves first, and the sketch plays while the check measures',

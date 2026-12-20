@@ -1,7 +1,7 @@
 ---
 id: concepts/quality-presets
 title: "Quality presets, dynamic resolution and frame budgets"
-summary: "Low to Ultra; pixel-ratio caps; the preset check; switching presets; the frame-budget governor; quality events for sketch code."
+summary: "Low to Ultra; pixel-ratio caps; the preset check; the calibration of a first run; switching presets; the frame-budget governor; quality events for sketch code."
 ---
 
 # Quality presets, dynamic resolution and frame budgets
@@ -126,7 +126,7 @@ A page that would rather hide a change of preset behind its loading screen asks 
 const engine = await createEngine({ canvas, sketch, presetCheck: 'before-play' });
 ```
 
-The engine then draws the first frame and measures the scene that the setup built, before the sketch's `onUpdate` runs. `createEngine` resolves after the check. The sketch's `quality.onChange` handlers hear of the new preset at the start of the first frame of play. The `?preset-check=before-play` or `?preset-check=during-play` switch sets the timing from the page's address, and wins over the option.
+The engine then draws the first frame and measures the scene that the setup built, before the sketch's `onUpdate` runs. `createEngine` resolves after the check. The sketch's `quality.onChange` handlers hear of the new preset at the start of the first frame of play. The `?preset-check=before-play`, `?preset-check=during-play` or `?preset-check=first-run` switch sets the timing from the page's address, and wins over the option.
 
 The check is in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts) and [preset-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/preset-check.ts).
 
@@ -199,6 +199,100 @@ if (check && check.from !== engine.mode.preset)
   console.log(`${check.from} missed ${check.targetFps} fps; the engine runs ${engine.mode.preset}`);
 // check.rounds: [{ preset: 'high', presentedFps: 31, completedFps: 29.6 }, ...]
 // check.reused: true when the engine took the result from an earlier start
+```
+
+## The calibration of a first run
+
+A game that a player installs or opens often can find its preset once, at its first run. The player sees a short calibration, and after it the preset is the player's:
+
+```ts
+const engine = await createEngine({
+  canvas,
+  sketch,
+  presetCheck: 'first-run',
+  storageKey: 'my-game', // the game's own name for the result
+});
+```
+
+The calibration runs once the scene stands whole, for 10 seconds at most, and ends as soon as the answer is known. When it begins depends on the game's load:
+
+- A scene that the setup loads itself is measured before the sketch's first `onUpdate`, and `createEngine` resolves after it.
+- A scene whose setup names later work with [`engine.settleAfter`](../api/sketch.md#the-engine-field) is measured when that work has ended, with the sketch updating. `engine.settled` and `engine.presetChecked` resolve after the calibration, so keep the loading screen up until then. A game that hides its loading screen earlier, at `engine.sceneBuilt`, at the first frame or after a time limit, would show the card and the changes of preset over play. Such a game starts the calibration itself, at a moment that it chooses: [The view to calibrate with](#the-view-to-calibrate-with).
+
+The card of the calibration shows only while it measures. Before that, the game's own loading screen is up. A scene that never settles plays at the device's preset, and then neither `engine.settled` nor `engine.presetChecked` resolves. A [texture stall](../errors/E1109.md) ends the wait, and the next start tries again. While the calibration measures, `engine.swapScene` throws [E1427](../errors/E1427.md), as during a preset check.
+
+1. It starts at the preset that the device's hints give: Low on a phone, Medium on a tablet, High on a desktop.
+2. It warms the settled scene up for 1 second, and measures the frame rate for 1 second, with the [target](#the-target-frame-rate) and the passing share of the preset check.
+3. While a preset holds the target, it goes up by one, to High at most. WebGL2 and WebGPU's compatibility mode stop at Medium. It never tries Ultra.
+4. A preset that misses is measured once more while time is left, so one hitch does not decide. When it misses again, the calibration ends, and the last preset that held comes back. A preset that makes the browser take the GPU away misses at once.
+5. When the device's own preset misses, the calibration goes down one step, under the preset check's rule: a step that gains less than 10% is taken back.
+
+The 10 seconds start when the scene has settled: its downloads, texture uploads and shader builds have ended. So a slow download takes none of them. Your loading screen stays until then, and the calibration's own card and its progress come after it. The shader builds of a heavier preset and the switches count, and time in the background does not. A heavier preset starts only while there is time left for its measurement. When its shaders take longer than that, the calibration stops and keeps the last preset that held.
+
+On a screen that caps the frame rate, a preset that reaches the cap holds. The calibration reads no GPU time, because not every device reports it. It also leaves no margin for heat: when a phone or a tablet gets hot during play, the [frame-budget governor](#the-frame-budget-governor) lowers the quality, as it does after any start.
+
+### The view to calibrate with
+
+The calibration measures the view that it finds. Give it a demanding one: the busiest place of the game, with its enemies, effects and lights. A light view gives a preset that is too heavy for play, and the result stays for good.
+
+Without more code, the engine measures the view that the setup leaves. That fits a game that starts in its scene. A game that opens with a menu starts the calibration itself, with the `calibrateOnCall` option and `quality.calibrate()`:
+
+```ts
+export default defineSketch(
+  async ({ page, quality }) => {
+    // ... build the scene behind the menu
+    page.onMessage(async (type) => {
+      if (type !== 'play') return; // the player pressed the menu's button
+      await loadLevel();
+      showBusyView(); // the camera where the level costs most
+      await quality.calibrate(); // at once, when a result or the player's pick exists
+      startPlay();
+    });
+    return { onUpdate };
+  },
+  { calibrateOnCall: true },
+);
+```
+
+The sketch goes on updating during that call, and `quality.setPreset` ends it. A game can call it on every start: it measures only where the page asks for `first-run` and this browser keeps no result. A setup can also wait for `quality.calibrate()` itself, after it has built the busy view and before it builds the menu.
+
+### After the calibration
+
+The engine keeps the result in the page's `localStorage` for good, under the `storageKey` option's name ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). Later starts run that preset from the setup, and never calibrate again. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
+
+A preset that the player picks in the game's settings, through `quality.setPreset`, wins over the result for good. The engine overrules that pick only after a start that crashed the tab. So give every game that calibrates a quality setting. Put "Automatic" first in it, which `quality.setPreset('auto')` selects: the engine forgets the pick and runs the result. The calibration runs once, so a strong phone that was busy with a download then stays at a lighter preset until its player picks another.
+
+The pick and the result hold through every release of the game. Without `storageKey`, the page's address is the name. Give the option when a page runs several games, when a site shows the game at several addresses, or when a host puts each release in its own folder. The game would otherwise calibrate at each address.
+
+A stored preset that crashes the tab twice, with no start at it that lived in between, gives way to the one below it for good. A player's pick stays, and the start after a crash only runs lower. The engine sees a crash during the start and the first 5 seconds of play. A game that runs out of memory later keeps its preset, so test the heaviest preset on a phone with little memory.
+
+Some starts give no result. The next start then calibrates again, but for the last two cases:
+
+- The player leaves during the calibration. A page that is hidden when it ends, as after a visit to the app switcher, never counts as a crash.
+- The display refreshes at half the target or less, as a phone that saves power at 30 Hz does. Every preset holds that rate, so the engine keeps the device's preset for this start and stores nothing.
+- The scene does not settle within 10 seconds after the setup, as one that loads parts of its world without end. It plays at the device's preset. After two such starts, a start waits 2 seconds and calibrates only when the scene has settled by then. Name loads that take longer with `engine.settleAfter`, and the calibration waits for them.
+- Three calibrations vanished without an end while the page showed, and left no note of a trial. The game then plays at the device's preset and calibrates no more.
+- The start before crashed the tab. When it crashed while a heavier preset was on trial, the last preset that held is the result, and the heavier one is never tried again. A picture that freezes on trial, and a GPU that does not come back, count the same.
+
+A device that reports less than 4 GB of memory never goes above the preset that its hints give. A preset that the page names and the `?preset=` switch skip the calibration. `?check=fresh` runs it again.
+
+### The calibration screen
+
+By default the engine shows a small card with one line of text and a bar over the canvas's lower edge, and the scene stays in view behind it. A game that has a screen of its own turns the card off and draws from the `calibration` stage of `onProgress`:
+
+```ts
+const engine = await createEngine({
+  canvas,
+  sketch,
+  presetCheck: 'first-run',
+  storageKey: 'my-game',
+  calibrationScreen: false,
+  onProgress(stage, progress) {
+    if (stage !== 'calibration' || !progress) return;
+    bar.value = progress.done / progress.total; // both in milliseconds
+    label.textContent = `Testing ${progress.preset}`;
+  },
+});
 ```
 
 The calibration can end sooner than its total, and its last report is always full. Hide the screen at that report. While a calibration that the sketch started waits for the scene, `done` is 0.

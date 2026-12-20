@@ -653,15 +653,16 @@ describe('targetFpsOption', () => {
 });
 
 describe('presetCheckOption', () => {
-	it('takes during-play or before-play, and nothing for no choice', () => {
+	it('takes each timing by its name, and nothing for no choice', () => {
 		expect(presetCheckOption(undefined)).toBeUndefined();
 		expect(presetCheckOption('during-play')).toBe('during-play');
 		expect(presetCheckOption('before-play')).toBe('before-play');
+		expect(presetCheckOption('first-run')).toBe('first-run');
 	});
 
 	it('refuses any other value, with E1213', () => {
 		expect(() => presetCheckOption('off')).toThrow(
-			`E1213: createEngine() got "off" for presetCheck, which is not 'during-play' or 'before-play'.`,
+			`E1213: createEngine() got "off" for presetCheck, which is not 'during-play', 'before-play' or 'first-run'.`,
 		);
 		for (const bad of ['', true, false, null, 1])
 			expect(() => presetCheckOption(bad)).toThrow('E1213');
@@ -669,10 +670,11 @@ describe('presetCheckOption', () => {
 });
 
 describe('presetArgument', () => {
-	it('takes the name of a preset, and refuses auto and any other value with E1213', () => {
-		for (const preset of QUALITY_PRESETS) expect(presetArgument(preset)).toBe(preset);
-		expect(() => presetArgument('auto')).toThrow(
-			`E1213: quality.setPreset() got the preset "auto", which is not 'low', 'medium', 'high' or 'ultra'.`,
+	it("takes the name of a preset or 'auto', and refuses any other value with E1213", () => {
+		for (const preset of ['auto', ...QUALITY_PRESETS])
+			expect(presetArgument(preset) as string).toBe(preset);
+		expect(() => presetArgument('epic')).toThrow(
+			`E1213: quality.setPreset() got the preset "epic", which is not 'auto', 'low', 'medium', 'high' or 'ultra'.`,
 		);
 		for (const bad of ['Ultra', '', 2, null, undefined])
 			expect(() => presetArgument(bad)).toThrow('E1213');

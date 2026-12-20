@@ -1,6 +1,6 @@
 # D-386: The preset check during play
 
-Status: decided by the owner, and built. The check measures the first frames of play by default. The `presetCheck` option's `before-play`, and the `?preset-check=before-play` switch, keep the check before play that [D-17](D-17-stored-preset-check.md) measured. This record replaces D-17's rejection of a check during play. D-17's stored result holds for both timings.
+Status: decided by the owner, and built. The check measures the first frames of play by default. The `presetCheck` option's `before-play`, and the `?preset-check=before-play` switch, keep the check before play that [D-17](D-17-stored-preset-check.md) measured. This record replaces D-17's rejection of a check during play. D-17's stored result holds for both timings. A third value, `first-run`, calibrates once at a game's first run, up to heavier presets too ([D-489](D-489-calibration-at-first-run.md)).
 
 Summary: By the owner's ruling, a page shows its scene as soon as the first frame is drawn, and the preset check runs behind it. It is a setting, and its default is the check during play. On a first visit in the examples' production build, the instances demo's loading card left at 0.49 s, against 1.18 s. Skyway's left at 1.16 s, against 1.94 s. `presetCheck: 'before-play'` keeps the check behind the loading screen.
 
