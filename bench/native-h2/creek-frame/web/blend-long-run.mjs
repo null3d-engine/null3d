@@ -13,11 +13,17 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sha256, sleep, writeJson } from '../../runner/lib/util.mjs';
-import { linesOf, ON_DEVICE, packApp, runApp, uploadLiveApp, withPhone } from './live-app.mjs';
+import {
+	BOOT_PLACES,
+	linesOf,
+	ON_DEVICE,
+	packApp,
+	runApp,
+	uploadLiveApp,
+	withPhone,
+} from './live-app.mjs';
 import { option } from './page.mjs';
 
-/** The line of the boot script that measures frames, in place of which the app measures each minute. */
-const MEASURE = 'const result = await engine.measure(seconds, { slowMs: 50 });';
 const MINUTE = 'NULL3D_LONG_MINUTE ';
 const DONE = 'NULL3D_CREEK_STEADY_PROBE_OK';
 const ERROR_LINE = '[error]';
@@ -85,7 +91,8 @@ function rateOf({ minutes }) {
 }
 
 const app = resolve(option('--app'));
-if (option('--pack')) packApp(resolve(option('--pack')), app, PRELUDE, [[MEASURE, MINUTES_LOOP]]);
+if (option('--pack'))
+	packApp(resolve(option('--pack')), app, PRELUDE, [[BOOT_PLACES.measure, MINUTES_LOOP]]);
 else if (process.argv.includes('--upload')) await uploadLiveApp(app, 'blend-long-run.apk');
 else {
 	const logs = resolve(option('--logs'));

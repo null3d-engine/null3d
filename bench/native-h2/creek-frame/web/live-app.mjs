@@ -15,6 +15,12 @@ import { option } from './page.mjs';
 
 const BOOT = 'assets/boot.js';
 const SCENE = 'assets/null3d-scene.json';
+/** The places of the app's boot script that the tools change: the measurement, and the page's controls. */
+export const BOOT_PLACES = {
+	measure:
+		'const result = await engine.measure(measuresEdges ? edgeSeconds : seconds, { slowMs: 50 });',
+	hud: "if (name === 'hud') {\n",
+};
 const ACTIVITY = 'dev.null3d.nativehost.live/.CreekActivity';
 
 /**
@@ -160,25 +166,34 @@ export async function withPhone(app, buildName, use) {
 }
 
 /**
- * The first line of a log that refuses its run, or undefined. After the line `planned` the app makes one
- * wrong GPU call on purpose, so one failure after that line is the answer to the call. A failure before
- * the line, a second one after it and a crash refuse the run.
+ * The engine's report of the planned wrong call: a GPU error whose text names the buffer's usages. The
+ * kept logs of older apps hold only the stack of an error, and no text that tells errors apart.
  */
-export function refusalIn(text, planned) {
+const PLANNED_ANSWER = /\bE1305\b.*Buffer usages|\[error\] gpuFailure@/;
+
+/**
+ * Why a run cannot count, or undefined. After the line `planned` the app makes one wrong GPU call on
+ * purpose, and the engine's report of that call is the only failure that is allowed. A failure
+ * before the line, another one after it and a crash refuse the run. A log that has `ended` must hold the
+ * report, because a log that misses it can miss other errors too.
+ */
+export function refusalIn(text, { planned, ended = false } = {}) {
+	const failed = (line) => line && `the app reported a failure: ${line}`;
 	const at = planned === undefined ? -1 : text.indexOf(planned);
-	if (at < 0) return failureIn(text);
-	const early = deathIn(text) ?? failureIn(text.slice(0, at));
-	if (early) return early;
-	const after = text.slice(at);
-	const answer = failureIn(after);
-	return answer && failureIn(after.replace(answer, ''));
+	const before = deathIn(text) ?? failureIn(at < 0 ? text : text.slice(0, at));
+	if (before || planned === undefined) return failed(before);
+	const after = at < 0 ? '' : text.slice(at);
+	const first = failureIn(after);
+	if (first && !PLANNED_ANSWER.test(first)) return failed(first);
+	if (first) return failed(failureIn(after.replace(first, '')));
+	if (ended) return 'the log lacks the GPU error that the app makes on purpose';
 }
 
 /**
  * Starts the app with `extras` and gives its log once that holds `done`. The shared rule refuses a log
  * with a failure, also one that comes a little after `done`. `refuse` may answer another reason why a
  * log so far cannot count, and `planned` names the app's line before a wrong call that it makes on
- * purpose.
+ * purpose, whose error the log must then hold.
  */
 export async function runApp(
 	phone,
@@ -188,20 +203,19 @@ export async function runApp(
 	await phone.start(extras);
 	const deadline = Date.now() + limitMs;
 	let text = '';
-	const readAfter = async (ms) => {
+	const readAfter = async (ms, ended) => {
 		await sleep(ms);
 		const { whole, more } = await phone.read();
 		text = whole ?? `${text}${more}\n`;
 		if (logFile) writeFileSync(logFile, text);
-		const fault = refusalIn(text, planned);
-		const reason = fault ? `the app reported a failure: ${fault}` : refuse?.(text);
+		const reason = refusalIn(text, { planned, ended }) ?? refuse?.(text);
 		if (reason) throw new Error(reason);
 	};
 	while (!text.includes(done)) {
 		if (Date.now() > deadline) throw new Error('the app did not finish');
 		await readAfter(pollMs);
 	}
-	await readAfter(LATE_ERROR_MS);
+	await readAfter(LATE_ERROR_MS, true);
 	return text;
 }
 
@@ -255,6 +269,24 @@ function onDevice(use) {
 		return adapter;
 	};
 }
+
+/**
+ * Makes one wrong GPU call on purpose, which shows that the log hears a GPU error. A buffer that can be
+ * mapped for reading and for writing is not allowed. The GPU reports an error of the last frames only
+ * after it has worked on them. So the call waits `quietMs` first, and only then logs `planned`: an
+ * error of the run then stands before that line, where it refuses the run.
+ */
+async function plannedError(gpu, hooks, log, planned, quietMs) {
+	const wait = (ms) => new Promise((resolve) => hooks.setTimeout(resolve, ms));
+	await wait(quietMs);
+	log('info', planned);
+	gpu.createBuffer({ size: 16, usage: 1 | 2 });
+	await wait(500);
+}
+
+/** The planned wrong call with its wait, as a function of the GPU, the hooks and the log for a boot script. */
+export const plannedErrorSource = (planned) =>
+	`(gpu, hooks, log) => (${plannedError})(gpu, hooks, log, '${planned}', ${LATE_ERROR_MS})`;
 
 /** The sources of `watchEdits` and `onDevice`, for a boot script. */
 export const WATCH_EDITS = watchEdits.toString();
