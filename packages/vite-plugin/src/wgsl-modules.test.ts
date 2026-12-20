@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { normalizePath } from 'vite';
 import { fixture } from '../../../tools/lib/fixture';
 import { ShaderCache } from './shader-cache';
 import type { MaterialSource, ModuleSource, ShaderCompiler } from './shader-compiler';
@@ -45,6 +46,9 @@ function project(listed: readonly string[] = LISTED, cached = false) {
 
 const request = (source: string): MaterialSource => ({ path: 'src/wall.wgsl', source });
 
+/** A file of the project as Vite names it, with forward slashes on every system. */
+const fileIn = (root: string, path: string) => normalizePath(join(root, path));
+
 describe('the shared modules of a project', () => {
 	it('gives each compile the modules that its WGSL reaches, and no others', async () => {
 		const { inner, shared } = project();
@@ -87,7 +91,7 @@ describe('the shared modules of a project', () => {
 		inner.problemIn = 'shaders/noise.wgsl';
 		const result = await shared.compiler.material(request('#import site::bump'));
 		expect(result.ok ? [] : result.problems.map(({ module }) => module)).toEqual([
-			{ file: join(root, 'shaders/noise.wgsl'), text: FILES['shaders/noise.wgsl'] },
+			{ file: fileIn(root, 'shaders/noise.wgsl'), text: FILES['shaders/noise.wgsl'] },
 		]);
 	});
 
@@ -102,7 +106,7 @@ describe('the shared modules of a project', () => {
 		expect(problem?.message).toContain('`shaders.modules` option lists');
 		expect(inner.requests).toEqual([]);
 		// Any listed file's edit may mend the set, so the WGSL waits for each of them.
-		const all = LISTED.map((path) => join(root, path));
+		const all = LISTED.map((path) => fileIn(root, path));
 		expect(await shared.filesOf(wall.source)).toEqual(all);
 		writeFileSync(join(root, 'shaders/tint.wgsl'), FILES['shaders/tint.wgsl']);
 		shared.changed();
@@ -112,8 +116,22 @@ describe('the shared modules of a project', () => {
 
 	it('takes each way to write a path as the one file', () => {
 		const { root, shared } = project(['./shaders/bump.wgsl', 'shaders/../shaders/bump.wgsl']);
-		expect(shared.files).toEqual([join(root, 'shaders/bump.wgsl')]);
-		expect(shared.holds(join(root, 'shaders/bump.wgsl'))).toBe(true);
-		expect(shared.holds(join(root, 'shaders/noise.wgsl'))).toBe(false);
+		expect(shared.files).toEqual([fileIn(root, 'shaders/bump.wgsl')]);
+		expect(shared.holds(fileIn(root, 'shaders/bump.wgsl'))).toBe(true);
+		expect(shared.holds(fileIn(root, 'shaders/noise.wgsl'))).toBe(false);
+	});
+
+	it('checks the files again after a check that threw', async () => {
+		const { inner, shared } = project();
+		const check = inner.modules;
+		let throws = 1;
+		inner.modules = (modules) => {
+			if (throws-- > 0) return Promise.reject(new Error('the compile worker stopped'));
+			return check(modules);
+		};
+		const bump = request('#import site::bump');
+		await expect(shared.compiler.material(bump)).rejects.toThrow('the compile worker stopped');
+		await shared.compiler.material(bump);
+		expect(inner.requests.map(({ modules }) => modules?.length)).toEqual([2]);
 	});
 });

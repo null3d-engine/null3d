@@ -112,8 +112,15 @@ export class WgslModules {
 		this.set = undefined;
 	}
 
+	/** The files as the last read found them. A read that throws is not kept, so the next tries again. */
 	private read(): Promise<ModuleSet> {
-		this.set ??= this.load();
+		if (this.set === undefined) {
+			const reading: Promise<ModuleSet> = this.load().catch((error: unknown) => {
+				if (this.set === reading) this.set = undefined;
+				throw error;
+			});
+			this.set = reading;
+		}
 		return this.set;
 	}
 

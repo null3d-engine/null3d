@@ -269,7 +269,7 @@ These rules apply to a shared module:
 
 - The `#define_import_path` line comes before the module's imports and code. Only blank lines, comments and WGSL directives, such as `requires`, can come before it, and each directive must. The path has one or more names joined by `::`, and each listed file has a path of its own. Paths that start with `null3d::` are reserved for the engine's library.
 - A module can import the engine's modules and your other listed modules. Modules cannot import each other in a circle.
-- A module declares functions, structs and constants. It declares no uniforms, storage buffers, textures or samplers, because the shader that draws declares those, and the engine sets their bindings for each kind of shader. Read a uniform or sample a texture in that shader, and pass the value to the module's function.
+- A module declares functions, structs and constants. It declares no uniforms, storage buffers, textures or samplers. The shader that draws declares those, because the engine sets their bindings for each kind of shader. Read a uniform or sample a texture in that shader, and pass the value to the module's function.
 - A module follows the [WGSL rules for portable shaders](../shaders/wgsl-rules.md). It cannot use `alias`, a name with a double underscore, or a struct field whose name ends in a digit or an underscore.
 - A script cannot import a listed module, because the module draws nothing. To read its text, add `?raw` to the path.
 
@@ -315,8 +315,9 @@ These rules apply:
 
 - A change to other code in the script file runs the module again, so Vite reloads the page as it does for any module.
 - WGSL that does not compile shows in Vite's overlay and in the terminal. The page keeps drawing with the last shader that compiled. The overlay closes when your fix compiles.
+- A file that does not compile stops only its own update. After an edit to a shared module, each shader that compiles goes to the page, and the overlay shows the error of a shader that does not.
 - When a `.wgsl` file or a shared module does not compile as the page loads, the page reloads once your fix compiles.
-- A change to the uniforms, the textures or the vertex attributes of a custom material reloads the page. So does a change between a surface function and a full shader, a vertex offset that you add or remove, and the scene inputs that the WGSL reads. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
+- A change to the uniforms, the textures or the vertex attributes of a custom material needs a new load of the module. So does a change between a surface function and a full shader, a vertex offset that you add or remove, and the scene inputs that the WGSL reads. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows. The plugin gives such a change to Vite, which reloads the page, as it does for any module. A module of yours that accepts the update with `import.meta.hot.accept` gets the new module in place of the reload.
 - A `.wgsl` file is one place, however many modules import it, so an edit of it reaches every material made from it without a reload.
 - An edit to [a shared module](#share-functions-between-shaders) counts as an edit of each shader that reaches it. The page reloads when one of those shaders needs a reload, such as an effect.
 - Two places whose WGSL compiles to the same shader, such as a `.wgsl` file and a tagged literal with the same text, draw with one shader. The compiled shader decides this, not the text, so texts that differ only in what the compile removes count as the same. An edit of either place reloads the page, so the other place's materials keep their shader.

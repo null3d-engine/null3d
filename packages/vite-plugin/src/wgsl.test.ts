@@ -1391,15 +1391,89 @@ export { text };
 				// The page runs that code now, so an edit of the script that keeps it sends nothing.
 				expect(await change('src/roof.ts', early)).toEqual([]);
 
-				// The engine swaps no effect, so an edit of its WGSL or of a module reloads the page.
+				// The engine swaps no effect, so Vite takes the edit of a module that an effect reaches
+				// and reloads the page, which imports no module that takes the effect's update.
 				await server.transformRequest('/src/grade.wgsl');
 				const sent = await change('shaders/bump.wgsl', lifted.replace('0.625', '0.875'));
-				expect(sent.map(({ type }) => type)).toEqual(['full-reload']);
+				expect(sent.map(({ type }) => type)).toEqual(['custom', 'full-reload']);
 			} finally {
 				await server.close();
 			}
 		},
 		scaledBudget(180_000),
+	);
+
+	it(
+		'sends an edit of a shared module to the pages beside a file that stays broken for its own reason',
+		async () => {
+			const { server, change } = await hotServer(
+				{
+					...SHARED,
+					'src/wall.wgsl': SHARING.material,
+					'src/grain.wgsl': SHARING.material
+						.replace('site::bump::{height}', 'site::noise::{grain}')
+						.replace('height(', 'grain('),
+					'src/wip.wgsl': surface.replace('input)', 'input) 2.0'),
+					'src/page.ts': "import wip from './wip.wgsl';\nexport default wip;\n",
+				},
+				MODULES,
+			);
+			/** The keys of the hot update that the dev server sent first. */
+			const keys = (sent: readonly HotPayload[]) => {
+				expect(sent[0]?.event).toBe(WGSL_UPDATE_EVENT);
+				const data = sent[0]?.data as { updates: { key: string }[] } | undefined;
+				return data?.updates.map(({ key }) => key);
+			};
+			try {
+				await server.transformRequest('/src/wall.wgsl');
+				await server.transformRequest('/src/grain.wgsl');
+				// Vite knows the broken file from the script that imports it.
+				await server.transformRequest('/src/page.ts');
+				await expect(server.transformRequest('/src/wip.wgsl')).rejects.toThrow('src/wip.wgsl:2');
+				const noise = SHARED['shaders/noise.wgsl'];
+				const edited = await change('shaders/noise.wgsl', noise.replace('91.375', '37.125'));
+				expect(keys(edited)).toEqual(['src/wall.wgsl', 'src/grain.wgsl']);
+				// The update closes the error that the pages show, and the broken file still gives it.
+				expect(edited.map(({ type }) => type)).toEqual(['custom', 'error']);
+				expect(edited[1]?.err?.message).toContain('\nsrc/wip.wgsl:2:');
+				// An edit that breaks a module shows the error that it gives once, and no other.
+				const bump = SHARED['shaders/bump.wgsl'];
+				const broke = await change('shaders/bump.wgsl', bump.replace('square(', 'lost('));
+				expect(broke.map(({ type }) => type)).toEqual(['error']);
+				expect(broke[0]?.err?.message).toContain('\nshaders/bump.wgsl:5:12: ');
+				const mended = await change('shaders/bump.wgsl', bump.replace('0.625', '0.875'));
+				expect(mended.map(({ type }) => type)).toEqual(['custom']);
+				expect(keys(mended)).toEqual(['src/wall.wgsl']);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
+	);
+
+	it(
+		'leaves an edit that a page cannot swap to Vite, whose update reaches a script that accepts it',
+		async () => {
+			const { server, change } = await hotServer({
+				'src/tint.wgsl': surface,
+				'src/main.ts':
+					"import tint from './tint.wgsl';\nif (import.meta.hot) import.meta.hot.accept('./tint.wgsl', () => {});\nexport default tint;\n",
+			});
+			try {
+				await server.transformRequest('/src/main.ts');
+				await server.transformRequest('/src/tint.wgsl');
+				// A new uniform changes what the page keeps of the material, so no swap takes it.
+				const glow = `struct Uniforms { glow: f32 }\n${surface.replace(
+					'return defaultSurface(input);',
+					'var s = defaultSurface(input);\n    s.roughness = material.glow;\n    return s;',
+				)}`;
+				const sent = await change('src/tint.wgsl', glow);
+				expect(sent.map(({ type }) => type)).toEqual(['update']);
+			} finally {
+				await server.close();
+			}
+		},
+		scaledBudget(60_000),
 	);
 
 	it(
