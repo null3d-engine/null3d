@@ -1043,17 +1043,20 @@ The host installs its services on `globalThis.__null3dHost` beside the job contr
   context stops.
 - Text: `utf8Encode` and `utf8Decode`. Invalid bytes become U+FFFD unless the fatal flag throws a
   `TypeError`. `utf8Decode` strips one leading UTF-8 BOM, as `TextDecoder` does by default.
-- Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio,
-  screen size, app base address, cross-origin flag and optional media facts (`pointerCoarse`,
+- Device facts: `deviceFacts` returns the user agent, core count, optional memory, pixel ratio, screen
+  size, app base address, cross-origin flag and optional media facts (`pointerCoarse`,
   `prefersReducedMotion` and `colorScheme` of `light` or `dark`) from the platform. Headless tests
-  configure those values; Android reads its touch-screen and night-mode configuration.
-  The screen size is the whole display in CSS pixels, rounded up as Chrome does, and never in
-  hardware pixels: the engine tells a phone from a tablet by the shorter edge, and starts them at
-  different presets. That choice runs only when the app names no preset, so the Android scene view names
-  none unless its author does. The memory is the nearest power of two from 1 to 8 GB, as Chrome gives it
-  on Android. The size of the drawn picture comes from the scene view alone. An iOS host must do the
-  same: it gives the size of `UIScreen.main.bounds` in points, as `screen` does in Safari, and leaves
-  the memory out, as Safari does.
+  configure those values; Android reads its touch-screen and night-mode configuration. The screen size is
+  the whole display in CSS pixels, rounded up as Chrome does, and never in hardware pixels: the engine
+  tells a phone from a tablet by the shorter edge, and starts them at different presets. That choice runs
+  only when the app names no preset, so the Android scene view names none unless its author does. The
+  memory is the nearest power of two from 1 to 8 GB, as Chrome gives it on Android. A tablet starts at
+  Medium. The scene must therefore give back the memory of its source files before such a start: without
+  that, Android closed Creek on a Galaxy Tab A9+ with 4 GB of memory 128 seconds after the start. Memory
+  is not that tablet's only problem: at Low and full size, Creek lost its GPU 15 times in 484 seconds. The
+  size of the drawn picture comes from the scene view alone. An iOS host must do the same: it gives the
+  size of `UIScreen.main.bounds` in points, as `screen` does in Safari, and leaves the memory out, as
+  Safari does.
 - Images: `decodeImage` passes the bytes and the premultiply, colour space, orientation and resize
   options to the platform decoder, then resolves a Promise with the width, height, format and
   pixel `ArrayBuffer`. The platform decoder runs on its own thread. It returns straight RGBA8
@@ -1332,7 +1335,7 @@ log. The production runner starts from it, and reads one result format from ever
 | Pixel 9 | Mali | Every milestone |
 | Galaxy S25 | Adreno | Every milestone from A2 |
 | Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start only. It is too old for a release by the [age rule](decisions/D-482-native-release-devices.md#phones-that-are-too-old) |
-| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI, which does not take our app files yet. A5 stays open until it has run. Until then the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
+| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI. A5 stays open until it has run. Until then the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
@@ -1503,11 +1506,59 @@ node bench/native-h2/creek-frame/web/pixel9-reference.mjs --demo creek --base <a
   --out bench/native-h2/phones/results/galaxy-s25/chrome-creek.png
 ```
 
-On TestMu AI, start its tunnel program with a name of your own, and add `--service testmu --local-id <name>`.
-The address is then `https://localhost.lambdatest.com:<port>`. Chrome there warns about the development
-certificate, and the script goes on to the page. The tunnel can lose one of the page's hundreds of files, so
-the script opens the page up to three times. Its Creek picture from a Pixel 9 there agrees with the one from
-BrowserStack's Pixel 9. Eight of the 518,400 pixels differ by more than 16 of 255 levels.
+On TestMu AI the phone reaches the page through TestMu's own tunnel program, on a Mac:
+
+1. Download the program from TestMu's address over HTTPS, and keep it as `LT` in a folder of its own.
+   Nothing is installed, and nothing starts at login. Write down its version, and check its signature with
+   `codesign -dv`. Put its SHA-256 beside it with `shasum -a 256 LT > LT.sha256`.
+2. Put the account into `~/.testmu-user` and `~/.testmu`, which only their owner may read.
+3. Start the page server first, on this computer alone (`127.0.0.1`).
+4. Run the pair through `bench/native-h2/runner/testmu-tunnel.sh <folder> <page port> <command>`. It
+   compares the hash, opens the tunnel, runs the command with the tunnel's name in `TUNNEL_NAME`, and
+   closes the tunnel, also when the run breaks off.
+5. In the command, add `--service testmu --local-id "$TUNNEL_NAME"` to the script above. The address is
+   `https://localhost.lambdatest.com:<port>`, a name that leads to the phone's own side of the tunnel.
+
+The script gives the program the user, the key and the settings through a pipe that only its owner may read. A
+key in the command would show in `ps` and in logs. Two locks hold the program:
+
+- The sandbox of macOS (`sandbox-exec`) lets it reach three ports of this computer and nothing else: the page
+  server, the program's own small server, and our proxy. It may listen on its own port alone. Without that
+  port the program closes the tunnel after some minutes. It cannot read the home folder, the temporary
+  folders or other disks, and it writes into one folder of its own.
+- The proxy (`testmu-gate.mjs`) is its only way to the internet. It answers CONNECT to port 443 alone, and
+  only for names under `lambdatest.com`. It looks up each name itself, refuses the name when one of its
+  addresses is private, local or a link address, and connects to the address that it has checked. It logs
+  each request.
+
+The sandbox alone is not enough, because its rules cannot tell the home router from the internet. The program
+uses the proxy through its own settings (`--proxy-host`). A harmless program in the same two locks reached
+the page server and an address of TestMu. Refused were other public sites, the home router, this computer's
+network address, a public name that leads to a private address, another local port, a file of the home folder,
+a file in `/tmp` and a second listening port. The tunnel then stood open for five minutes without a phone, and
+for 75 seconds with a Pixel 7, which loaded a page through it. In both runs every connection of the program to
+the internet went through the proxy, to three names of TestMu.
+
+A guard in the script looks once a second with `lsof`. It ends the program when it listens on more than
+`127.0.0.1`, or when it is connected to the local network. It can miss a connection that is shorter than a
+second, so it stands behind the two locks and does not replace them.
+
+These risks stay:
+
+- Other programs on this computer can reach the program's port and the proxy while the tunnel is open.
+- The sandbox cannot tell `127.0.0.1` from the computer's other addresses on the program's own port. Only the
+  guard would see that the program listens there.
+- TestMu's phones reach the page server through the tunnel, and TestMu can read what it serves.
+- A phone that asks for another host may reach this side. The Pixel 7 opened a private address, and the
+  answer was a time-out. Neither the proxy nor the page server saw the request, so it ended on TestMu's side.
+  One address on one phone was tried. The two locks stand before such a request on this side.
+
+Chrome there warns about the development certificate, and the script goes on to the page. The tunnel can
+lose one of the page's hundreds of files, so the script opens the page up to three times. Its Creek
+picture from a Pixel 9 there agrees with the one from BrowserStack's Pixel 9. Eight of the 518,400
+pixels differ by more than 16 of 255 levels. On a Vivo Y22 the page opened, but the scene did not
+load: after 420 seconds its bar for the textures still stood at 0%. So a slow phone still needs a full run
+through the tunnel.
 
 The runner opens phones on BrowserStack and on TestMu AI. The table names the service of each phone.
 TestMu's account is in `~/.testmu-user` and `~/.testmu`, which only their owner may read. Its list
@@ -1519,8 +1570,23 @@ until the log holds the end of the run. A session that does not close after thre
 on the screen as a warning, because the plan allows one session at a time.
 
 The web firewall in front of TestMu refuses the upload of most of our apps, the Creek app among them. It
-answers before TestMu does, and the size is not the cause, because TestMu takes files of up to 1 GB. Only
-TestMu's support can allow these files. Until then, the runner cannot take a phone through the list there.
+answers before TestMu does, and the size is not the cause, because TestMu takes files of up to 1 GB. So
+TestMu fetches each new app itself from a link, which its upload service offers for this:
+
+1. Search the app before the link opens for home folders, user names, mail addresses and keys. Unpack it first
+   and look into each file, also the `.wasm` and `.so` files: an add-on's `.wasm` once held a path of the
+   computer that built it. Read the names in the signing certificate too. These hits are known and harmless:
+   the authors in the notices of other projects, a user name inside a longer word of JavaScriptCore such as
+   `CallFrameShuffler`, and Dawn's names of Vulkan's checks that hold `sk-`. Every other hit stops the upload.
+2. Run `node bench/native-h2/runner/testmu-link.mjs <app> <name> <custom id> <log file>`. It serves this one
+   file from a server on this computer alone, at a long random address through a quick tunnel of Cloudflare
+   (`cloudflared`). Every other address gives nothing. Cloudflare can read the file on its way, so send only
+   an app that may become public.
+3. The script waits until the new name is known and gives TestMu the link. It closes the tunnel and the
+   server as soon as TestMu answers with its own address for the app, after ten minutes at the latest.
+4. It then opens the link again to see that it is dead. Its log holds the times and who fetched the file.
+
+Never change the app, its file name or the request only to get past the firewall.
 
 These rules keep a row honest:
 
