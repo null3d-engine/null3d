@@ -5,8 +5,13 @@
 // With ?mid-frame, which needs WebGL2 on the page's thread, the context goes away in the middle of
 // a frame that makes new render targets, and comes back after a moment. The engine must carry on
 // drawing without a failure then too.
+// With ?steps, which needs the page's thread, the page records the size of each step of the pictures
+// that each device draws. ?scale then names a render scale that the sketch sets.
+// With ?cache, the GPU goes away as for the browser's back/forward cache, not as a loss. The engine
+// gives it back there only when it keeps its texture copies, so the page asks for them.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 import { measureUntil } from './lib/measure';
+import { recordPictures } from './lib/picture-steps';
 import { run } from './lib/result';
 
 /** How long the engine draws before the loss, and how long the page waits for a report. */
@@ -18,6 +23,8 @@ const REPORT_MS = 10_000;
  */
 const RECOVERY_SECONDS = 0.5;
 const MAX_RECOVERY_DOUBLINGS = 4;
+/** How long the page stays in the back/forward cache, in seconds. */
+const CACHED_SECONDS = 0.5;
 /** How long a context lost in the middle of a frame stays away, as a driver reset takes. */
 const RESTORE_MS = 50;
 
@@ -51,11 +58,11 @@ function loseInNextFramebufferCheck(): { arm(): void; fired(): boolean } {
 }
 
 /**
- * Counts the frames drawn after a loss. The engine starts a new device first, and a busy machine can
- * take seconds over that and over each frame on a software GPU. So the page measures until a frame
- * comes, not for a fixed time.
+ * Counts the frames that the engine draws from here on. After a loss the engine starts a new device
+ * first, and a busy machine can take seconds over that and over each frame on a software GPU. So the
+ * page measures until a frame comes, not for a fixed time.
  */
-async function framesAfterLoss(engine: Engine): Promise<number> {
+async function framesOf(engine: Engine): Promise<number> {
 	let frames = 0;
 	await measureUntil(
 		engine,
@@ -73,20 +80,28 @@ run('gpu-loss', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const midFrame = params.has('mid-frame') ? loseInNextFramebufferCheck() : undefined;
+	const pictures = params.has('steps') ? recordPictures(canvas) : undefined;
+	const steps = new URL('./sketches/loss-steps-sketch.ts', import.meta.url);
+	const scale = params.get('scale');
+	if (scale !== null) steps.searchParams.set('scale', scale);
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/empty-sketch.ts', import.meta.url),
+		maxPixelRatio: pictures ? 1 : undefined,
+		keepTextureCopies: params.has('cache') || undefined,
+		sketch: pictures ? steps : new URL('./sketches/empty-sketch.ts', import.meta.url),
 	});
 	let failure: EngineError | null = null;
 	engine.onFailure((error) => {
 		failure = error;
 	});
+	// The steps of a normal picture are known once the pipelines of every step are built.
+	if (pictures) await framesOf(engine);
 	await new Promise((resolve) => setTimeout(resolve, DRAW_MS));
 	if (midFrame) {
 		midFrame.arm();
 		// A new size makes the frame's render targets again, with new framebuffers.
 		canvas.style.width = '400px';
-		const framesAfter = await framesAfterLoss(engine);
+		const framesAfter = await framesOf(engine);
 		await engine.destroy();
 		return {
 			mode: engine.mode,
@@ -97,10 +112,22 @@ run('gpu-loss', async () => {
 		};
 	}
 	if (params.has('simulate')) {
-		engine.simulateGpuLoss();
-		const framesAfter = await framesAfterLoss(engine);
+		let cachedFrames: number | null = null;
+		if (params.has('cache')) {
+			window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+			cachedFrames = (await engine.measure(CACHED_SECONDS)).frames;
+			window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+		} else engine.simulateGpuLoss();
+		const framesAfter = await framesOf(engine);
 		await engine.destroy();
-		return { mode: engine.mode, tier: engine.capabilities.tier, code: failure, framesAfter };
+		return {
+			mode: engine.mode,
+			tier: engine.capabilities.tier,
+			code: failure,
+			framesAfter,
+			cachedFrames,
+			pictures,
+		};
 	}
 	canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
 	const deadline = performance.now() + REPORT_MS;

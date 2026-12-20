@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Plugin, ResolvedConfig, Rollup, UserConfig } from 'vite';
 import { build, createLogger, createServer } from 'vite';
 import { DRACO_RELEASE } from '../../../tools/lib/draco-vendor';
@@ -159,6 +161,21 @@ describe('the HTTPS server', () => {
 		}
 	});
 
+	it('listens on the network unless the project or the command line chooses the host', () => {
+		const root = fixture({ 'cert/cert.pem': 'CERT', 'cert/key.pem': 'KEY' });
+		const plugin = enginePlugin({ https: true, certDir: 'cert' });
+		const hosts = (chosen: UserConfig) => {
+			const config = (plugin.config as (c: object, e: object) => UserConfig)(
+				{ root, ...chosen },
+				{ mode: 'development', command: 'serve' },
+			);
+			return [config.server?.host, config.preview?.host];
+		};
+		expect(hosts({})).toEqual([true, true]);
+		expect(hosts({ server: { host: '127.0.0.1' } })).toEqual(['127.0.0.1', '127.0.0.1']);
+		expect(hosts({ server: { host: false }, preview: { host: true } })).toEqual([false, true]);
+	});
+
 	it('lets the server offer HTTP/2 when the http2 option asks for it', () => {
 		const root = fixture({ 'cert/cert.pem': 'CERT', 'cert/key.pem': 'KEY' });
 		const plugin = enginePlugin({ https: true, http2: true, certDir: 'cert' });
@@ -171,6 +188,106 @@ describe('the HTTPS server', () => {
 			expect(String(https.cert)).toBe('CERT');
 			expect(https.ALPNCallback).toBeUndefined();
 		}
+	});
+});
+
+describe('the early core script', () => {
+	/** A project whose engine entry, and the module it shares with the early script, name the core. */
+	function earlyProject(): string {
+		const engine = 'node_modules/@null3d/engine';
+		return fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'index.html': '<script type="module" src="/main.js"></script>',
+			'main.js': "import { core } from '@null3d/engine';\nconsole.log(core);\n",
+			[`${engine}/package.json`]: JSON.stringify({
+				name: '@null3d/engine',
+				exports: {
+					'.': './lib/index.js',
+					'./early-core': './src/page/early-core.ts',
+					'./wasm/*': './dist/wasm/*',
+					'./package.json': './package.json',
+				},
+			}),
+			[`${engine}/lib/index.js`]:
+				"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+			[`${engine}/src/page/early-core.ts`]: readFileSync(
+				join(import.meta.dir, '../../engine/src/page/early-core.ts'),
+				'utf8',
+			),
+			[`${engine}/src/shared/dev.ts`]: readFileSync(
+				join(import.meta.dir, '../../engine/src/shared/dev.ts'),
+				'utf8',
+			),
+			[`${engine}/dist/wasm/threaded/null3d.js`]: 'x',
+			[`${engine}/dist/wasm/threaded/null3d_bg.wasm`]: 'x',
+			[`${engine}/dist/wasm/single/null3d.js`]: 'x',
+			[`${engine}/dist/wasm/single/null3d_bg.wasm`]: 'x',
+		});
+	}
+
+	function filesIn(folder: string): string[] {
+		return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+			const path = join(folder, entry.name);
+			return entry.isDirectory() ? filesIn(path) : [path];
+		});
+	}
+
+	it.each(['index.html', 'main.js'] as const)(
+		'writes an early script with no imports for the %s build',
+		async (input) => {
+			const root = earlyProject();
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: {
+					rolldownOptions: {
+						input: join(root, input),
+						preserveEntrySignatures: 'exports-only',
+					},
+				},
+				plugins: [null3d()],
+			});
+			const files = filesIn(join(root, 'dist'));
+			const early = files.find((path) => /early-core-[A-Za-z0-9_-]+\.js$/.test(path));
+			expect(early).toBeDefined();
+			const text = readFileSync(early as string, 'utf8');
+			expect(text).not.toMatch(/(?:^|[;}\n])\s*import\s*(?:[{*'"]|[A-Za-z_$])/);
+			expect(text).not.toMatch(/dev-[A-Za-z0-9_-]+\.js/);
+		},
+	);
+
+	it('writes the chosen path renderer files into the early script', async () => {
+		const root = earlyProject();
+		const engine = join(root, 'node_modules/@null3d/engine');
+		mkdirSync(join(engine, 'lib/render'), { recursive: true });
+		writeFileSync(join(engine, 'lib/render/webgpu-renderers.js'), 'export const renderer = 1;\n');
+		writeFileSync(
+			join(engine, 'lib/index.js'),
+			"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+		);
+		writeFileSync(
+			join(root, 'main.js'),
+			"import { core, path } from '@null3d/engine';\nconsole.log(core, path);\n",
+		);
+		await build({
+			root,
+			logLevel: 'silent',
+			configFile: false,
+			build: {
+				rolldownOptions: {
+					input: join(root, 'main.js'),
+					preserveEntrySignatures: 'exports-only',
+				},
+			},
+			plugins: [null3d()],
+		});
+		const files = filesIn(join(root, 'dist'));
+		const early = files.find((path) => /early-core-[A-Za-z0-9_-]+\.js$/.test(path));
+		expect(early).toBeDefined();
+		const text = readFileSync(early as string, 'utf8');
+		expect(text).toContain('Symbol.for("null3d.start-files")');
+		expect(text).toMatch(/"webgpu":\{"page":\["[^"]*webgpu-renderers-[^"]+\.js"/);
 	});
 });
 
@@ -1081,6 +1198,152 @@ export const other = () => new URL('./shaders-other.js', import.meta.url);
 			.plugins()
 			.map((plugin) => plugin.name);
 		expect(names).toContain('null3d:streamed-shader-assets');
+	});
+});
+
+describe('a sketch module in a production build', () => {
+	/**
+	 * Builds a small game, runs its files and returns what its sketch reports. The sketch marks the
+	 * state that it shares with a part that it loads later, so a second copy of the state shows. Node
+	 * makes one module for each address, query included, as a browser does.
+	 */
+	async function run(files: Record<string, string>, plugins: Plugin[] = []): Promise<unknown> {
+		const root = fixture({
+			'index.html': '<script type="module" src="/main.js"></script>',
+			'main.js': `const sketch = new URL('./sketch.js', import.meta.url);
+sketch.searchParams.set('view', 'harbor');
+globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`,
+			'state.js': `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
+export const state = { owner: 'nobody' };`,
+			'run.mjs': `await import(process.argv[2]);
+console.log(JSON.stringify({ ...(await globalThis.game), sketches: globalThis.sketchRuns, states: globalThis.stateRuns }));`,
+			...files,
+		});
+		const built = await build({
+			root,
+			base: './',
+			logLevel: 'silent',
+			configFile: false,
+			plugins: [null3d(), ...plugins],
+			build: { modulePreload: false },
+		});
+		const page = (built as Rollup.RollupOutput).output.find(
+			(file) => file.type === 'chunk' && file.facadeModuleId?.endsWith('index.html'),
+		);
+		writeFileSync(join(root, 'dist/package.json'), '{"type":"module"}');
+		const script = pathToFileURL(join(root, 'dist', page?.fileName ?? '')).href;
+		const node = spawnSync('node', [join(root, 'run.mjs'), script], { encoding: 'utf8' });
+		expect(node.stderr).toBe('');
+		return JSON.parse(node.stdout);
+	}
+	const whole = { view: 'harbor', owner: 'sketch', sketches: 1, states: 1 };
+	const sketch = (later: string) => `import { state } from './state.js';
+globalThis.sketchRuns = (globalThis.sketchRuns ?? 0) + 1;
+const view = new URL(import.meta.url).searchParams.get('view');
+export default async () => {
+	state.owner = 'sketch';
+	return { view, owner: await (${later}) };
+};`;
+
+	it('runs once with its settings, and shares its state with a part that loads later', async () => {
+		const later = `import { state } from './state.js';
+export const owner = () => state.owner;`;
+		const call = "import('./later.js').then(({ owner }) => owner())";
+		expect(await run({ 'sketch.js': sketch(call), 'later.js': later })).toEqual(whole);
+	});
+
+	it('does so too when it loads a module later that it also uses at once', async () => {
+		const call = "import('./state.js').then((module) => module.state.owner)";
+		expect(await run({ 'sketch.js': sketch(call) })).toEqual(whole);
+	});
+
+	it('reads settings that its address holds where the page names it', async () => {
+		const game = `const sketch = new URL("./sketch.js?view=harbor&url=it's", import.meta.url);
+globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`;
+		const files = { 'main.js': game, 'sketch.js': sketch('state.owner') };
+		expect(await run(files)).toEqual(whole);
+	});
+
+	it.each([
+		['in backticks', '`./sketch.js?view=harbor`'],
+		['in backticks, with a setting from the page', `\`./sketch.js?view=\${place}\``],
+		['with a setting named inline', "'./sketch.js?inline=2&view=harbor'"],
+		['with a setting whose name opens with no-inline', "'./sketch.js?view=harbor&no-inline-css=1'"],
+		[
+			'on lines of its own, with a comma at its end',
+			"\n\t'./sketch.js?view=harbor',\n\timport.meta.url,\n",
+		],
+	])('reads the settings of an address %s', async (_, address) => {
+		const game = `const place = 'harbor';
+const sketch = new URL(${address.includes('import.meta.url') ? address : `${address}, import.meta.url`});
+globalThis.game = import(/* @vite-ignore */ sketch.href).then((module) => module.default());`;
+		const files = { 'main.js': game, 'sketch.js': sketch('state.owner') };
+		expect(await run(files)).toEqual(whole);
+	});
+
+	it('keeps the values in the settings of an address on the dev server', async () => {
+		const root = fixture({
+			'main.js': `const place = 'harbor';
+export const sketch = new URL(\`./sketch.js?view=\${place}\`, import.meta.url);
+export const picked = new URL(\`./\${place}.js?view=\${place}\`, import.meta.url);`,
+			'sketch.js': 'export {};',
+			'harbor.js': 'export {};',
+		});
+		const server = await createServer({
+			root,
+			configFile: false,
+			logLevel: 'silent',
+			plugins: [null3d()],
+			server: { middlewareMode: true, watch: null },
+		});
+		try {
+			const served = (await server.transformRequest('/main.js'))?.code ?? '';
+			expect(served).toContain(`new URL("./sketch.js" + \`?view=\${place}\`, import.meta.url)`);
+			// A file whose name the page works out has no one address, and stays with Vite.
+			expect(served).not.toContain(`"./\${place}.js"`);
+		} finally {
+			await server.close();
+		}
+	});
+
+	it('does so too when another plugin makes up the module that it also loads later', async () => {
+		const made: Plugin = {
+			name: 'made-up-state',
+			resolveId: (id) => (id === 'virtual:state' ? '\0virtual:state' : undefined),
+			load: (id) =>
+				id === '\0virtual:state'
+					? `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
+export const state = { owner: 'nobody' };`
+					: undefined,
+		};
+		const call = "import('virtual:state').then((module) => module.state.owner)";
+		const files = { 'sketch.js': sketch(call).replace('./state.js', 'virtual:state') };
+		expect(await run(files, [made])).toEqual(whole);
+	});
+
+	it('builds when the module that it also loads later stays outside the build', async () => {
+		const call = "import('node:path').then((path) => path.basename('a/sketch'))";
+		const files = { 'sketch.js': `import { sep } from 'node:path';\n${sketch(call)}\nvoid sep;` };
+		const outside: Plugin = {
+			name: 'outside',
+			enforce: 'pre',
+			resolveId: (id) => (id === 'node:path' ? { id, external: true } : undefined),
+		};
+		expect(await run(files, [outside])).toEqual(whole);
+	});
+
+	it('does so too when it shares a CommonJS module with a part that loads later', async () => {
+		const library = `globalThis.stateRuns = (globalThis.stateRuns ?? 0) + 1;
+const state = { owner: 'nobody' };
+module.exports = { state, owner: () => state.owner };`;
+		const later = "export { owner } from './library.cjs';";
+		const call = "import('./later.js').then(({ owner }) => owner())";
+		const files = {
+			'library.cjs': library,
+			'later.js': later,
+			'sketch.js': sketch(call).replace('./state.js', './library.cjs'),
+		};
+		expect(await run(files)).toEqual(whole);
 	});
 });
 

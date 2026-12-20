@@ -6,6 +6,7 @@
 - GPU: SwiftShader, the software GPU
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: GitHub Actions, in each full CI run: pull requests ready for review, and main after each merge
+- Memory:
 
 ## Known issues
 

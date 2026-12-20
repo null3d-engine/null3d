@@ -1,12 +1,13 @@
 # iPad Air 3 in Safari
 
-- Device: the owner's own iPad, model iPad8,1
+- Device: iPad Pro 11-inch (2018), iPad8,1, the owner's own iPad
 - OS: iPadOS 26
 - Browser: Safari 26.6.2, reporting a Mac user agent
 - Screen: 834 x 1194 at 2 device pixels per CSS pixel; 8 cores; display at 59 Hz
 - GPU: Apple GPU; WebGPU adapter `apple`, compatibility mode present, WebGL2 renderer `Apple GPU`
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: on the local network, driven by the runner page over HTTPS on a Mac's own server
+- Memory: 4 or 6 GB
 
 ## Known issues
 

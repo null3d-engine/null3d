@@ -37,6 +37,7 @@ import {
 import { QUALITY_PRESETS } from '../../packages/engine/src/quality/presets.ts';
 import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 import { type ApiReference, readApi, renderReference, tableCell } from './api-docs';
+import { DEVICE_PAGE_ID, devicePage, readmePartProblems } from './device-page';
 import { readIfExists, walkFiles } from './files';
 import {
 	FIRST_USE_PAGE_ID,
@@ -160,6 +161,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'concepts/assets', group: 'How the engine runs' },
 	{ id: 'concepts/particle-buffer', group: 'How the engine runs' },
 	{ id: 'concepts/backends', group: 'Devices and quality' },
+	{ id: 'concepts/tested-devices', title: 'Tested devices', summary: 'The phones, tablets and computers that pass null3D\'s device tests, with the browser, the GPU path and the date of each.', group: 'Devices and quality', generated: true },
 	{ id: 'concepts/quality-presets', group: 'Devices and quality' },
 	{ id: 'concepts/quality-preset-tables', title: 'Quality preset tables', summary: "Each preset's starting devices, GPU path caps, check rules and settings.", group: 'Devices and quality', generated: true },
 	{ id: 'concepts/color-management', group: 'Drawing a frame' },
@@ -196,6 +198,8 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'guides/assets-pipeline', group: 'Building and shipping' },
 	{ id: 'guides/shader-builds', group: 'Building and shipping' },
 	{ id: 'guides/deploying', group: 'Building and shipping' },
+	{ id: 'guides/choose-devices', group: 'Building and shipping' },
+	{ id: 'guides/existing-websites', group: 'Building and shipping' },
 	{ id: 'guides/offline-play', group: 'Building and shipping' },
 	{ id: 'guides/electron', group: 'Building and shipping' },
 	{ id: 'guides/add-ons', group: 'Add-ons' },
@@ -871,7 +875,9 @@ export function generateDocs(root: string, api: ApiReference = readApi(root)): M
 	out.set(pagePath(ERROR_INDEX_ID), errorIndexPage(ERRORS, generatedText(ERROR_INDEX_ID)));
 
 	const record = recordFiles(root);
-	if (record.size > 0) out.set(RECORD_TABLES_PAGE, recordTablesPage(readRecord(record).rows));
+	const { rows } = readRecord(record);
+	out.set(pagePath(DEVICE_PAGE_ID), devicePage(rows, generatedText(DEVICE_PAGE_ID)));
+	if (record.size > 0) out.set(RECORD_TABLES_PAGE, recordTablesPage(rows));
 
 	const nav = navigation();
 	out.set(pagePath(PAGE_LIST_ID), pageListPage(nav, pages));
@@ -1225,7 +1231,11 @@ export function checkDocs(root: string, previousMoves: string | null = null): st
 			...guideListProblems(root),
 		);
 		generated = generateDocs(root, api);
-		problems.push(...readRecord(recordFiles(root)).problems);
+		const record = readRecord(recordFiles(root));
+		problems.push(
+			...record.problems,
+			...readmePartProblems(readIfExists(root, 'README.md') ?? '', record.rows),
+		);
 	} catch (e) {
 		problems.push((e as Error).message);
 	}

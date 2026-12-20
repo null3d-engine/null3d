@@ -67,7 +67,7 @@ A surface function keeps instancing, skinning, shadows, fog and both GPU paths. 
 | `smoothstep(low, high, x)` | The same name. Write a falling ramp, such as `smoothstep(0.05, 0.0, x)`, as `1.0 - smoothstep(0.0, 0.05, x)`, and keep a gap between the edges ([WGSL rules](../shaders/wgsl-rules.md#the-order-of-limits)). |
 | `c ? a : b` | `select(b, a, c)`, with the false value first and the condition last |
 | `v.xy = w;` | `v = vec3f(w, v.z);`. The null3D build rejects an assignment to a swizzle ([WGSL rules](../shaders/wgsl-rules.md#language-features)). |
-| `discard;` | `discard;` |
+| `discard;` | `discard;`, written once, after a test that holds all the reasons |
 | `gl_FrontFacing` | `input.frontFacing` |
 | `gl_FragCoord` | `input.fragCoord`, from the top left (see [Conventions](#conventions)) |
 | `gl_InstanceID` | `input.instance`, the row in its batch |

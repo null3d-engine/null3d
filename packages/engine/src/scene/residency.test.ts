@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { TEXTURE_RESIDENCY_GROUPS } from '../generated/core';
-import { checkResidentOptions } from '../shared/texture-progress';
+import { checkResidentOptions, type TextureProgressFigures } from '../shared/texture-progress';
 import { type GroupedTexture, ResidencyGroups } from './residency';
 
 interface Report {
@@ -8,6 +8,7 @@ interface Report {
 	done: number;
 	total: number;
 	group: string;
+	figures?: TextureProgressFigures;
 }
 
 /** Waits past the reporter's interval, so every queued figure has sent. */
@@ -17,8 +18,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 function groupsOf() {
 	const reports: Report[] = [];
 	const moves: string[] = [];
-	const groups = new ResidencyGroups((phase, done, total, _figures, group) =>
-		reports.push({ phase, done, total, group }),
+	const groups = new ResidencyGroups((phase, done, total, figures, group) =>
+		reports.push({ phase, done, total, group, figures }),
 	);
 	groups.textures = {
 		setGroup: (texture, id) => moves.push(`set ${texture.handle} ${id}`),
@@ -118,10 +119,27 @@ describe('residency groups', () => {
 		expect(lastOf(reports, 'upload', 'first-view')).toMatchObject({ done: 1, total: 1 });
 	});
 
-	test('the first view takes no new load after the setup, and a later group takes loads at any time', async () => {
+	test('the first view counts the loads of the start until its textures are resident', async () => {
 		const { groups, reports } = groupsOf();
 		groups.beginSetup();
 		groups.endSetup();
+		// A load at the first frame still counts: the start waits for it.
+		const atFirstFrame = groups.begin(undefined, 'assets.loadTexture', undefined, '/first.png');
+		atFirstFrame.expect('/first.png');
+		const texture = fakeTexture(3);
+		atFirstFrame.decodedTexture(texture, '/first.png');
+		atFirstFrame.end();
+		texture.uploaded = true;
+		groups.poll();
+		await settle();
+		expect(lastOf(reports, 'upload', 'first-view')).toMatchObject({ done: 1, total: 1 });
+	});
+
+	test('the first view takes no new load once the start’s textures are resident, and a later group takes loads at any time', async () => {
+		const { groups, reports } = groupsOf();
+		groups.beginSetup();
+		groups.endSetup();
+		groups.closeFirstView();
 		await settle();
 		const sent = reports.length;
 		const first = groups.begin(undefined, 'assets.loadTexture');
@@ -168,6 +186,139 @@ describe('residency groups', () => {
 		);
 		expect(() => checkResidentOptions(3, 'engine.resident')).toThrow('E1213');
 		expect(() => checkResidentOptions(null, 'engine.resident')).toThrow('E1213');
+	});
+
+	describe('the progress of a group as the runner drives it', () => {
+		test('keeps the upload total at the started textures while the decoded total grows between batches', async () => {
+			const { groups, reports } = groupsOf();
+			groups.beginSetup();
+			const model = groups.begin('detail', 'assets.loadGltf', undefined, '/props.glb');
+			for (let k = 0; k < 437; k++) model.expect(`<gltf> image ${k}`);
+			const made: (GroupedTexture & { uploaded: boolean })[] = [];
+			// Decodes land in batches: 121 first, and the rest later.
+			for (const [from, to] of [
+				[0, 121],
+				[121, 437],
+			] as const) {
+				for (let k = from; k < to; k++) model.decodeFinished(`<gltf> image ${k}`);
+				for (let k = from; k < to; k++) {
+					const texture = fakeTexture(100 + k);
+					model.trackUpload(texture, `<gltf> image ${k}`);
+					made.push(texture);
+				}
+				await settle();
+				for (const texture of made) texture.uploaded = true;
+				groups.poll();
+				await settle();
+				if (to === 121)
+					expect(lastOf(reports, 'upload', 'detail')).toMatchObject({ done: 121, total: 437 });
+			}
+			model.end();
+			await settle();
+			const uploads = reports.filter((report) => report.phase === 'upload');
+			expect(uploads.length).toBeGreaterThan(1);
+			expect(uploads.every((report) => report.total === 437)).toBe(true);
+			const fractions = uploads.map((report) => report.figures?.fraction ?? -1);
+			expect(fractions.every((fraction, k) => k === 0 || fraction >= fractions[k - 1]!)).toBe(true);
+			// The share stays below 99% while a texture still uploads.
+			const uploading = uploads.filter((report) => report.done < report.total);
+			expect(uploading.length).toBeGreaterThan(0);
+			expect(uploading.every((report) => (report.figures?.fraction ?? 1) < 0.99)).toBe(true);
+			expect(lastOf(reports, 'upload', 'detail')).toMatchObject({ done: 437, total: 437 });
+			expect(lastOf(reports, 'upload', 'detail')?.figures?.fraction).toBe(1);
+		});
+
+		test('reports a later group’s load that waits its turn behind the first view’s full chains', async () => {
+			const { groups, reports } = groupsOf();
+			let fullWaiting = 0b1;
+			groups.textures = {
+				setGroup: () => {},
+				joinGroup: () => {},
+				setPriority: () => {},
+				waitingGroups: 0,
+				get waitingFullGroups() {
+					return fullWaiting;
+				},
+			};
+			groups.beginSetup();
+			groups.fullChainsHeld = true;
+			const room = groups.begin(undefined, 'assets.loadTexture', undefined, '/room.ktx2');
+			room.expect('/room.ktx2');
+			const floor = { ...fakeTexture(1), bytes: 4, heldBackLevels: 1 };
+			room.decodedTexture(floor, '/room.ktx2');
+			room.end();
+			floor.uploaded = true;
+			groups.poll();
+			groups.endSetup();
+			groups.fullChainsHeld = false;
+			const detail = groups.begin('detail', 'assets.loadGltf', undefined, '/detail/boat.glb');
+			let turned = false;
+			void detail.waitForTurn().then(() => {
+				turned = true;
+			});
+			// Both groups keep reporting: the first view's full chain, and the load that waits for it.
+			await new Promise((resolve) => setTimeout(resolve, 1200));
+			expect(lastOf(reports, 'upload', 'first-view')?.figures?.current).toMatchObject({
+				address: '/room.ktx2',
+				reason: 'full-chain',
+			});
+			expect(lastOf(reports, 'decode', 'detail')?.figures?.current).toMatchObject({
+				address: '/detail/boat.glb',
+				reason: 'turn',
+				stalled: false,
+			});
+			expect(turned).toBe(false);
+			fullWaiting = 0;
+			floor.heldBackLevels = 0;
+			groups.poll();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(turned).toBe(true);
+			expect(lastOf(reports, 'upload', 'first-view')?.figures?.fraction).toBe(1);
+			detail.end();
+			await settle();
+			expect(lastOf(reports, 'decode', 'detail')?.figures?.fraction).toBe(1);
+		});
+
+		test('a load that ends counts its undecided textures as failed and its unmade ones as done', async () => {
+			const { groups, reports } = groupsOf();
+			groups.beginSetup();
+			const model = groups.begin(undefined, 'assets.loadGltf', undefined, '/broken.glb');
+			model.expect('/a.png');
+			model.expect('/b.png');
+			model.expect('/c.png');
+			model.decodeFinished('/a.png');
+			const made = fakeTexture(1);
+			model.trackUpload(made, '/a.png');
+			model.decodeFinished('/b.png');
+			// The load fails before /b.png's texture is made, and /c.png never decodes.
+			model.end();
+			made.uploaded = true;
+			groups.poll();
+			await settle();
+			expect(lastOf(reports, 'decode', 'first-view')).toMatchObject({ done: 3, total: 3 });
+			expect(lastOf(reports, 'upload', 'first-view')).toMatchObject({ done: 3, total: 3 });
+			expect(lastOf(reports, 'upload', 'first-view')?.figures?.fraction).toBe(1);
+		});
+
+		test('a texture that decoded and then failed to be made counts once, so its group settles', async () => {
+			const { groups, reports } = groupsOf();
+			groups.beginSetup();
+			const model = groups.begin(undefined, 'assets.loadGltf', undefined, '/model.glb');
+			model.expect('/a.png');
+			model.expect('/b.png');
+			const made = fakeTexture(1);
+			model.decodedTexture(made, '/a.png');
+			// The texture of /b.png decodes, its making throws, and the loader reports it failed.
+			model.decodeFinished('/b.png');
+			model.failedTexture('/b.png');
+			model.end();
+			made.uploaded = true;
+			groups.poll();
+			await settle();
+			expect(lastOf(reports, 'decode', 'first-view')).toMatchObject({ done: 2, total: 2 });
+			expect(lastOf(reports, 'upload', 'first-view')).toMatchObject({ done: 2, total: 2 });
+			expect(lastOf(reports, 'upload', 'first-view')?.figures?.fraction).toBe(1);
+		});
 	});
 
 	describe('a later group’s turn', () => {

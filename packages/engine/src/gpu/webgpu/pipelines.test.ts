@@ -4,6 +4,7 @@ import { everyWgslShader } from '../../../../../tests/lib/shader-builds.ts';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, ShaderVariants } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import { locationOfAttribute } from '../vertex-format';
 import { engineTemplates } from '../webgl2/programs';
 import { COMPUTE_MAPS_BIT, Pipelines } from './pipelines';
 
@@ -193,6 +194,38 @@ describe('the WebGPU pipeline layouts', () => {
 		},
 		scaledBudget(120_000),
 	);
+
+	it('gives a leaf-card build its vertex record whichever shader files have arrived', () => {
+		const record = locationOfAttribute(G.VERTEX_MORPH);
+		// Each shader holds one build at a time, as when that build's file is the first to arrive.
+		const held: Record<string, ShaderVariants> = {};
+		const pipelines = new Pipelines(
+			fakeDevice(),
+			new Proxy({} as DeviceShaders, {
+				get: (_, name) => (held[name as string] ??= {} as ShaderVariants),
+			}),
+		);
+		const wrong: string[] = [];
+		let checked = 0;
+		for (const id of renderTemplates(pipelines)) {
+			const one = pipelines.variants(id) as Record<string, ShaderVariants[string]>;
+			const shader = Object.keys(held).find((name) => held[name] === one) as string;
+			for (const [name, build] of Object.entries(SHADERS[shader] ?? {})) {
+				if (!build.wgsl || !(build.permutation & G.PERMUTATION_CARDS)) continue;
+				one[name] = build;
+				const { label, vertex } = renderDescriptor(pipelines, id, build.permutation);
+				delete one[name];
+				const reads = build.wgsl.source.includes(`@location(${record}) vertex_record`);
+				const given = [...(vertex.buffers ?? [])].some((buffer) =>
+					[...(buffer?.attributes ?? [])].some((each) => each.shaderLocation === record),
+				);
+				checked++;
+				if (reads !== given) wrong.push(`${label}: ${name}`);
+			}
+		}
+		expect(checked).toBeGreaterThan(0);
+		expect(wrong).toEqual([]);
+	});
 
 	it('lets a shader module go once its last pipeline is built', () => {
 		let made = 0;

@@ -43,8 +43,10 @@ export function addonVersionProblems(root: string): { problems: string[]; packag
 			problems.push(
 				`${relative(root, entryPath)}: checks itself as "${called}", and its package is ${manifest.name}`,
 			);
-		if (!/import \{[^}]*checkAddonVersion[^}]*\} from '@null3d\/engine';/.test(entry))
-			problems.push(`${relative(root, entryPath)}: imports no checkAddonVersion from the engine`);
+		if (!/import \{[^}]*checkAddonVersion[^}]*\} from '@null3d\/engine\/version';/.test(entry))
+			problems.push(
+				`${relative(root, entryPath)}: imports no checkAddonVersion from @null3d/engine/version`,
+			);
 	}
 	return { problems, packages: folders.length };
 }

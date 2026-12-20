@@ -28,7 +28,7 @@ const pixel: Facts = {
 };
 
 const ipad: Facts = {
-	Device: 'iPad Pro 11-inch, 834 x 1194 at 2x, 8 cores',
+	Device: 'iPad Pro 11-inch (2018), 834 x 1194 at 2x, 8 cores',
 	OS: '',
 	Browser: 'Safari 26.6.2, with a Mac user agent',
 	GPU: 'Apple GPU',
@@ -94,7 +94,7 @@ describe('readRecord', () => {
 			`${DIR}/pixel-10-chrome/checks.md: name a run file <date as YYYYMMDD>-<plan>.md, in lowercase, such as the run's name`,
 			`${DIR}/pixel-8-chrome: add a README.md with the device's facts and known issues`,
 			`${DIR}/pixel-10-chrome/README.md: start the file with a title line, "# <device> in <browser>"`,
-			...['OS', 'Browser', 'GPU', 'GPU paths', 'Where'].map(
+			...['OS', 'Browser', 'GPU', 'GPU paths', 'Where', 'Memory'].map(
 				(fact) =>
 					`${DIR}/pixel-10-chrome/README.md: add the line "- ${fact}: <text>", empty when nobody knows`,
 			),
@@ -109,7 +109,7 @@ describe('the tables and the full record', () => {
 		const tables = recordTables(readRecord(record()).rows);
 		expect(tables).toContain("## The owner's devices\n\n| Device | OS | Browser |");
 		expect(tables).toContain(
-			"| iPad Pro 11-inch, 834 x 1194 at 2x, 8 cores | | Safari 26.6.2, with a Mac user agent | Apple GPU | WebGPU, compatibility mode, WebGL2 | The owner's tablet, over the local network | The tab closed at 2016 MiB ([D-12](decisions/D-12-memory-budgets.md)). | [Runs](tested-devices/ipad-pro-11-inch-safari/) |",
+			"| iPad Pro 11-inch (2018), 834 x 1194 at 2x, 8 cores | | Safari 26.6.2, with a Mac user agent | Apple GPU | WebGPU, compatibility mode, WebGL2 | The owner's tablet, over the local network | The tab closed at 2016 MiB ([D-12](decisions/D-12-memory-budgets.md)). | [Runs](tested-devices/ipad-pro-11-inch-safari/) |",
 		);
 		expect(tables).toContain('## Device clouds');
 		expect(tables).not.toContain("CI's machines");
@@ -271,7 +271,7 @@ describe('branchEntries', () => {
 			'MiB ([D-12](../../decisions/D-12-memory-budgets.md)).\n\nSoak slowed when warm.\n',
 		);
 		expect(notes).toEqual([
-			'iPad Pro 11-inch in Safari: the Browser fact is now "Safari 26.7, with a Mac user agent"',
+			'iPad Pro 11-inch (2018) in Safari: the Browser fact is now "Safari 26.7, with a Mac user agent"',
 			`Pixel 10 in Chrome: a new folder, ${DIR}/pixel-10-chrome`,
 		]);
 	});
@@ -316,8 +316,8 @@ describe('branchEntries', () => {
 		].join('\n');
 		const { notes } = branchEntries(before, after, record());
 		expect(notes).toEqual([
-			'iPad Pro 11-inch in Safari: the branch changed text inside its Result cell, not only added to it; check the new files',
-			'iPad Pro 11-inch in Safari: the run lacks its plans or its result; fill in "(not given)"',
+			'iPad Pro 11-inch (2018) in Safari: the branch changed text inside its Result cell, not only added to it; check the new files',
+			'iPad Pro 11-inch (2018) in Safari: the run lacks its plans or its result; fill in "(not given)"',
 		]);
 	});
 });

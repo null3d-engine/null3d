@@ -8,12 +8,11 @@ import {
 	type PresetCheckRound,
 } from '../../packages/engine/src/quality/check.ts';
 import {
-	LIVE_SETTINGS,
 	presetIndex,
 	presetSettings,
 	type QualityPreset,
 	type QualitySettings,
-	SKETCH_SETTINGS,
+	START_SETTINGS,
 } from '../../packages/engine/src/quality/presets.ts';
 import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 
@@ -69,20 +68,20 @@ export function heavyCheckProblems(mode: PresetMode, chosen: QualityPreset): str
 	return problems;
 }
 
-/** The change that the tests make on the preset change page: one that needs a new pipeline. */
-export const PRESET_CHANGE = { from: 'medium', to: 'low' } as const satisfies Record<
-	string,
-	QualityPreset
->;
+/** A change of the preset that the tests make on the preset change page. */
+export type PresetChange = Record<'from' | 'to', QualityPreset>;
+
+/** A change that needs a new pipeline. */
+export const PRESET_CHANGE = { from: 'medium', to: 'low' } as const satisfies PresetChange;
 
 /**
- * The preset change page's switches for that change. The engine's own ?preset= switch fixes the
+ * The preset change page's switches for a change. The engine's own ?preset= switch fixes the
  * start, so no crash marker that an earlier page left can lower it, and ?tier=off keeps the
  * governor out of the lowest tier, whose cuts would change the settings the page reads.
  */
-export const PRESET_CHANGE_SWITCHES = [
-	`preset=${PRESET_CHANGE.from}`,
-	`to=${PRESET_CHANGE.to}`,
+export const presetChangeSwitches = ({ from, to }: PresetChange) => [
+	`preset=${from}`,
+	`to=${to}`,
 	'tier=off',
 ];
 
@@ -127,7 +126,7 @@ export function presetChangeProblems(
 	// The settings fixed when the engine starts keep the start preset's values.
 	const start: Record<string, unknown> = { maxPixelRatio: 1 };
 	const first = presetSettings(from, {}, result.tier) as unknown as Record<string, unknown>;
-	for (const name of SKETCH_SETTINGS) if (!LIVE_SETTINGS.includes(name)) start[name] = first[name];
+	for (const name of START_SETTINGS) start[name] = first[name];
 	const settings = presetSettings(to, start as Partial<QualitySettings>, result.tier);
 	for (const [name, value] of Object.entries(settings)) {
 		// The kind of device sets the governor, and not the preset.

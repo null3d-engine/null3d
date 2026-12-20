@@ -102,7 +102,7 @@ export const COMPARISONS: readonly Comparison[] = [
 		...listed('battle'),
 		code: 'compare/battle/',
 		summary:
-			'Two armies of animated soldiers and mechs, rifles in hand, with tanks behind each line, meet on a cratered field at dusk under tracers, shell fire and smoke.',
+			'Two armies of animated soldiers and mechs, rifles in hand, with tanks behind each line, meet on a cratered field at dusk under tracers, shell fire and smoke. Each soldier and mech has its own skeleton and animation, built the usual way in both engines.',
 		countUnit: 'soldiers and mechs',
 		sketch: new URL('./battle/sketch.ts', import.meta.url),
 		startThree: () =>

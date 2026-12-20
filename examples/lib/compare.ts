@@ -116,7 +116,7 @@ export interface ComparisonMeasurement {
 	 */
 	mainThread?: StatsMainThread | null;
 	/**
-	 * True when the engine drew no frame of the scene in the measurement, such as while three.js
+	 * True when the engine drew no frame of the scene in the measurement, such as while the browser
 	 * builds its shaders. Its frame rate is then 0, not the rate of empty frames.
 	 */
 	noFrame?: boolean;
@@ -342,6 +342,7 @@ async function startNull3d(
 			);
 			return {
 				fps: metrics.updatedFps,
+				...(metrics.frames === 0 && { noFrame: true }),
 				updateErrors: metrics.updateErrors,
 				...(metrics.updateErrors > 0 && {
 					error: sketchError ?? 'its update threw before it moved the scene',

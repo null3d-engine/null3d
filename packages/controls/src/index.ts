@@ -1,7 +1,7 @@
 // Controls for null3D sketches: orbit, map, fly and first-person camera controls, and drag,
 // rotate and scale gizmos, with three.js's option names and behavior. They read the sketch's input
 // once per frame in update(dt), with no DOM listeners.
-import { checkAddonVersion } from '@null3d/engine';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { VERSION } from './version';
 
 checkAddonVersion('@null3d/controls', VERSION);

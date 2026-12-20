@@ -1,6 +1,6 @@
 # Tested devices
 
-This record lists every device and browser that null3D has run on, with the plans that ran and their results. [Device sessions](devices.md) says how each device runs. The README's "Where it runs" section sums it up for users, as the owner asked. No tool writes that section from the record, so update it by hand when the record gains a device or a browser.
+This record lists every device and browser that null3D has run on, with the plans that ran and their results. [Device sessions](devices.md) says how each device runs. [Tested devices](../docs/concepts/tested-devices.md) in the docs lists for users the devices that pass, and the README's "Where it runs" section names them. Tools write both from this record, so never add a device to them by hand ([the public list](#the-public-list)).
 
 ## The record
 
@@ -12,12 +12,48 @@ The dates are the dates in the run names, which are in UTC. An empty cell means 
 
 The Where fact names the place of each run: the owner's phone, tablet or Mac, TestingBot's device cloud, BrowserStack Live, or BrowserStack Automate. On BrowserStack Live, a person picks the device and the browser in each session. On BrowserStack Automate, the device runner opens and drives each session, with nobody at it ([Device sessions](devices.md#browserstack-automate)).
 
+## The public list
+
+The owner wants a public list of every device on which null3D works. The docs generator writes the page, and `bun tools/tested-devices.ts --readme` writes the README's part. `bun run docs:check` fails when the README differs from the record. The code is in `tools/lib/device-page.ts`.
+
+A device and browser is on the list when its newest whole check passed, and no later run takes that back. A whole check is a `complete` run, or a run that `stopped early` with the run of `the rest` on the same build. Each run says what it checked in a `Check:` line. The line gives the commit, the engine's version, how much of the plan ran, and the counts. The `On:` line gives the system, the browser and the GPU paths that the run found, because the folder's README describes the device today:
+
+```
+Check: 775c15e68, null3D after 0.3.2, complete, 60 passed, 0 skipped, 2 failed
+On: Android 16; Chrome 152.0.7977.54; WebGPU, compatibility mode, WebGL2
+Failed: `stats-webgpu`, `frame-destroyed-restarts-pipelined`
+```
+
+| The run's extent | When to write it |
+| --- | --- |
+| `complete` | Every page of the `devices` plan ran, or of the `smoke` or `checks` plan, which hold its pages |
+| `short` | The run held a chosen set of at least 25 pages from every kind of test, with fewer image tests. It does not put a device on the list |
+| `stopped early` | The run ended before its last page. The check needs a run of the rest. Write "counts not recorded" when nobody kept the counts |
+| `the rest` | The run holds the pages that an earlier run of the same build did not reach |
+| `again` | The run repeats pages that failed in an earlier run of the same build |
+| `part` | The run holds chosen pages for one change. It does not put a device on the list |
+
+- The version is the release that the build equals. When the engine's source has changed since the release, write "after" and that release, such as "after 0.3.2".
+- A later run of any extent takes a device off the list when a page fails in it, or when it stopped early. A new whole check that passes puts the device back.
+- `Failed:` names each failed page. Leave the line out when no page failed. The docs check compares the counts with the names and with the result's text. A failed page counts as passed when a later run of the same build names it under `Passed again:`.
+- A failure keeps a device off the list, except for the pages in `KNOWN_FAILURES`, whose faults do not touch a game. The page then shows a note. Add a page there only when the fault lies in how the test works, and say why in its note.
+- The device runner prints these lines for the `devices`, `smoke` and `checks` plans. Change `part` to `the rest` when a run goes on with an earlier one.
+- A run file of the `checks`, `smoke` or `devices` plan needs a `Check:` line when an older run of the device has one. A device without a line needs one too, from the day that `CHECK_NEEDED_FROM` in `tools/lib/tested-devices.ts` gives. So a run that failed cannot hide behind an older one that passed. Older files without the line do not count.
+
+`tools/lib/device-models.ts` gives each model's kind, and the month of its first sale in any country with its source. CI's machines, containers and cloud computers without a GPU are test machines, and the list leaves them out. Models that are more than 5 years old stand in a part of their own, and the README does not name them. The README names each device with the browsers in which it passed.
+
+The Memory fact in a folder's README is the size of the device that ran. When nobody knows it, give the sizes that the model is sold with. A model that fails with one size and passes with another needs a folder for each size.
+
+The aim and the age rule count from one month, `AS_OF` in `tools/lib/device-page.ts`. Renew it there, then write the README's part again.
+
+A run of the native app has a folder of its own, and its Browser fact starts with "null3D app", such as "null3D app 0.4.0". Its devices get tables of their own.
+
 ## How to add a run
 
 1. Run a plan on the device with the device runner, as [Device sessions](devices.md) says.
 2. At the end of a fixed plan, the runner prints an entry for each browser. It gives the run's file and the folder where the file goes. The file's name is the run's name, such as `20261007-054211-effects.md`. Its `Plans:` paragraph gives the plan and its date, and its `Result:` paragraph gives the counts. Add the commit to the plans, and what the run found to the result.
 3. Never edit another run's file. A run that repeats a plan gets a new file too.
-4. When no folder holds the device and browser, the runner prints a new folder's README as well. It gives a title, the facts, and "None recorded." under "Known issues". The runner knows less than a person, so first check that no folder holds the device under another name. A new browser on a known device gets a folder of its own. Then run `bun run docs`, which adds the folder's row to the [tables](tested-device-tables.md).
+4. When no folder holds the device and browser, the runner prints a new folder's README as well. It gives a title, the facts, and "None recorded." under "Known issues". Fill in the memory, and add a new model to `tools/lib/device-models.ts`. The runner knows less than a person, so first check that no folder holds the device under another name. A new browser on a known device gets a folder of its own. Then run `bun run docs`, which adds the folder's row to the [tables](tested-device-tables.md).
 5. When a fact changes, such as the browser's version, edit its line in the README and run `bun run docs`. The runner prints an OS, a browser or GPU paths that the README lacks.
 6. Add a known issue as a new paragraph under "Known issues" in the README, with a link to its pull request or decision record. Then run `bun run docs`.
 7. Write links in these files relative to the file, such as `../../decisions/D-12-memory-budgets.md`. The tables move them to the page's folder.
@@ -25,7 +61,7 @@ The Where fact names the place of each run: the owner's phone, tablet or Mac, Te
 9. The GPU facts are `gpu.webgpu`, the WebGPU adapter's details, `gpu.compatibility`, which says whether compatibility mode gave an adapter, and `gpu.webgl2.renderer`. When `device.json` has no `gpu` and no `browser`, read the checks plan's `capabilities.json`, under `report.webgpu.adapterInfo` and `report.webgl2.renderer`.
 10. Leave a fact empty rather than guess. User agents freeze the OS version. Safari 26 reports iOS 18.7 on iOS 26, and Safari on an iPad reports a Mac. Chrome reports Android 10 on every Android. Only client hints give the real version. Brave and Firefox hide the GPU.
 
-`bun run docs:check` and the commit hook refuse a file that breaks these rules. A folder's name is lowercase words joined by hyphens. A run file's name starts with the run's date as eight digits. Each folder has a README with all six facts and a "Known issues" section, and at least one run. Each run file has a `Plans:` paragraph, then the `Result:`, which may take several paragraphs to the end of the file.
+`bun run docs:check` and the commit hook refuse a file that breaks these rules. A folder's name is lowercase words joined by hyphens. A run file's name starts with the run's date as eight digits. Each folder has a README with all seven facts and a "Known issues" section, and at least one run. Each run file has a `Plans:` paragraph, its `Check:` lines where it checks a whole device, then the `Result:`, which may take several paragraphs to the end of the file.
 
 ## iPad Pro 11-inch, iPadOS 26.7: the upscaler probe
 

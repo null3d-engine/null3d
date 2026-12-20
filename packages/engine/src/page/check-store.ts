@@ -32,12 +32,7 @@ import {
 	type PresetCheck,
 	type PresetCheckRound,
 } from '../quality/check';
-import {
-	presetAfterMiss,
-	presetIndex,
-	QUALITY_PRESETS,
-	type QualityPreset,
-} from '../quality/presets';
+import { isPreset, presetAfterMiss, presetIndex, type QualityPreset } from '../quality/presets';
 import type { Tier } from '../shared/tier';
 import type { CapabilityReport } from './capabilities';
 import { pageStorage } from './start-marker';
@@ -106,34 +101,39 @@ export function checkedPreset(
 	return checkEnded(check) ? last.preset : presetAfterMiss(last);
 }
 
-const isPreset = (value: unknown): value is QualityPreset =>
-	(QUALITY_PRESETS as readonly unknown[]).includes(value);
-
-const isRound = (round: Partial<PresetCheckRound> | null) =>
+/** True when a stored round names a preset and holds its two rates. */
+const isRound = (round: Partial<PresetCheckRound> | null): boolean =>
 	round !== null &&
 	isPreset(round.preset) &&
 	typeof round.presentedFps === 'number' &&
 	typeof round.completedFps === 'number';
+
+/** True for a stored check with rounds, which may not have ended yet. */
+export function isCheck(value: unknown): value is PresetCheck {
+	const check = value as Partial<PresetCheck> | null | undefined;
+	return (
+		!!check &&
+		isPreset(check.from) &&
+		(check.endedAt === undefined || isPreset(check.endedAt)) &&
+		typeof check.targetFps === 'number' &&
+		Array.isArray(check.rounds) &&
+		check.rounds.length > 0 &&
+		check.rounds.every(isRound)
+	);
+}
 
 /** The stored check in `text`, or undefined for text that is not one. */
 function parseStored(text: string | null): StoredCheck | undefined {
 	if (text === null) return undefined;
 	try {
 		const stored = JSON.parse(text) as Partial<StoredCheck> | null;
-		const check = stored?.check as Partial<PresetCheck> | undefined;
 		return stored &&
 			typeof stored.conditions === 'string' &&
 			typeof stored.area === 'number' &&
 			typeof stored.savedAt === 'number' &&
 			typeof stored.runId === 'string' &&
 			typeof stored.confirmed === 'boolean' &&
-			check &&
-			isPreset(check.from) &&
-			(check.endedAt === undefined || isPreset(check.endedAt)) &&
-			typeof check.targetFps === 'number' &&
-			Array.isArray(check.rounds) &&
-			check.rounds.length > 0 &&
-			check.rounds.every(isRound)
+			isCheck(stored.check)
 			? (stored as StoredCheck)
 			: undefined;
 	} catch {
@@ -209,16 +209,18 @@ export function readPresetChoice(
 }
 
 /**
- * Keeps the preset that the visitor picked for the sketch at `sketchUrl`, for its next start.
- * Storage that the browser refuses keeps nothing, and that start chooses the preset itself.
+ * Keeps the preset that the visitor picked for the sketch at `sketchUrl`, for its next start, or
+ * forgets the pick with `'auto'`, which leaves the choice to the engine again. Storage that the
+ * browser refuses keeps nothing, and that start chooses the preset itself.
  */
 export function savePresetChoice(
 	sketchUrl: string,
-	preset: QualityPreset,
+	preset: QualityPreset | 'auto',
 	storage: Storage | undefined = pageStorage(),
 ): void {
 	try {
-		storage?.setItem(CHOICE_PREFIX + sketchUrl, preset);
+		if (preset === 'auto') storage?.removeItem(CHOICE_PREFIX + sketchUrl);
+		else storage?.setItem(CHOICE_PREFIX + sketchUrl, preset);
 	} catch {
 		// The next start chooses the preset itself.
 	}

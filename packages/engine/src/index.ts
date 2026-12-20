@@ -87,6 +87,7 @@ export type {
 	StartupStage,
 	SwapStage,
 	TextureProgressCurrent,
+	TextureWaitReason,
 } from './page/engine';
 export { createEngine } from './page/engine';
 export type {
@@ -117,6 +118,7 @@ export type {
 } from './page/hold';
 export type { EngineLabels } from './page/labels';
 export type { PointerLockOptions } from './page/pointer-lock';
+export { startWithFallback } from './page/start-fallback';
 export type { DepthMode, LatencyMode, SketchThread } from './page/switches';
 export type { VideoOptions } from './page/videos';
 export type { PresetCheck, PresetCheckRound, PresetCheckTiming, TargetFps } from './quality/check';

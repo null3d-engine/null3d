@@ -15,22 +15,23 @@ import { createSway } from '../lib/sway';
 import type { woodTexture } from '../lib/trees';
 import { BIRCH_LEAF, leafAtlas, NEEDLES, OAK_LEAF } from './crowns';
 import { applyWindControl, blowWind, postWindHud, setGusts, type WindControls } from './hud';
-import { land, landArrays, plantStand } from './planting';
+import { addressOptions, land, landArrays, plantStand } from './planting';
 import { fernTexture, meadowTexture } from './plants';
 
 /** Meters a second at the field's top, at the strongest of the sweep or of a gust. */
 const GUST = 7;
 /** The distance from the camera out to which the plants sway, in meters. */
 const SWAY_DISTANCE = 90;
+const { flight, hour, exposure, tufts } = addressOptions(new URL(import.meta.url).searchParams);
 
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, post, time, page } = ctx;
-	const day = timeOfDay(15.2, { heading: 0.5 });
+	const day = timeOfDay(hour, { heading: 0.5 });
 	scene.setBackground({ sky: { ...day.sky, cloudCoverage: 0.2 } }, { intensity: day.skyIntensity });
 	scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity * 1.25 });
 	scene.setFog({ ...day.fog, density: 0.0012, heightFalloff: 0.02 });
 	post.set({
-		exposure: day.exposure * 1.3,
+		exposure: day.exposure * exposure,
 		bloom: { intensity: 0.15, threshold: 1 },
 		vignette: {},
 	});
@@ -107,10 +108,8 @@ export default defineSketch(async (ctx) => {
 	// keeps them clear of the trunks.
 	const grass = await createGrass(ctx, {
 		height: land,
-		area: { x: 0, z: -4, size: 96 },
-		count: 90_000,
+		...tufts,
 		seed: 11,
-		blades: 14,
 		where: (x, z) => stand.trunks.every(([tx, tz]) => (x - tx) ** 2 + (z - tz) ** 2 > 1.5),
 		wind: wind.field,
 		camera,
@@ -135,6 +134,7 @@ export default defineSketch(async (ctx) => {
 	let announced = false;
 	return {
 		onUpdate(dt) {
+			flight?.(time.now, camera);
 			view.update(dt);
 			blowWind(wind, controls, time.now);
 			wind.update();

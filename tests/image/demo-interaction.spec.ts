@@ -12,7 +12,8 @@
 // short. A page part that does not load fails the demo's start, also after the first frame. A demo
 // that the page leaves while its part loads starts no part and leaves the next demo's choices,
 // HUD and overlay alone. A finger whose capture the browser refuses is not counted among the
-// fingers down. A demo whose drawing fails at its first frame says why on its loading card.
+// fingers down. A demo whose drawing fails at its first frame says why on its loading card. A demo
+// whose shaders the GPU refuses on WebGPU draws with WebGL2 in the same visit, and shows no failure.
 // CI's software GPU draws only a few frames a second, and a frame's step is at most 0.25 s, so
 // sketch time can run slower than the page's. Every check therefore waits on sketch time or on a
 // condition, never on the page's clock alone.
@@ -220,6 +221,7 @@ const TEXTURES_FAIL = `if (typeof GPUDevice !== 'undefined') GPUDevice.prototype
 // first frame comes after createEngine has resolved. engine.firstFrame then rejects with it, and
 // the demos page shows it on the loading card instead of waiting for a frame that never comes.
 test('a demo whose drawing fails at its first frame shows the failure on its loading card', async ({
+	browser,
 	page,
 }) => {
 	await prefixEngineScripts(page, TEXTURES_FAIL);
@@ -236,6 +238,110 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 			() => (globalThis as { __null3dEngine?: unknown }).__null3dEngine !== undefined,
 		),
 	).toBe(true);
+	// The failure comes while the GPU process still has the demo's pipelines to build, and on a
+	// software GPU the browser can then take long to open the next context, even after this one
+	// closes. This test waits for that, because its limit has room and the next test's may not.
+	await page.context().close();
+	const next = await browser.newContext();
+	await next.close();
+});
+
+/** Refuses the shaders of the scene's meshes on WebGPU, in every thread, as a phone's compiler does. */
+const SHADERS_REFUSED = `if (typeof GPUDevice !== 'undefined' && !globalThis.shadersRefused) {
+	globalThis.shadersRefused = true;
+	const build = GPUDevice.prototype.createRenderPipelineAsync;
+	GPUDevice.prototype.createRenderPipelineAsync = function (descriptor) {
+		if (!descriptor.label?.startsWith('mesh ')) return build.call(this, descriptor);
+		return Promise.reject(
+			new GPUPipelineError('Vertex module is not valid', { reason: 'validation' }),
+		);
+	};
+}`;
+
+/** The text of a refused shader, which a demo shows only when no start is left. */
+const REFUSED_TEXT = 'cannot draw this scene with WebGPU';
+
+/** Keeps the text of each failure box that the page ever shows, also one that leaves again. */
+async function watchFailures(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		const globals = globalThis as unknown as {
+			failures: string[];
+			document: { querySelector(selector: string): { textContent: string } | null };
+			MutationObserver: new (
+				seen: () => void,
+			) => { observe(target: unknown, options: Record<string, unknown>): void };
+		};
+		globals.failures = [];
+		new globals.MutationObserver(() => {
+			const text = globals.document.querySelector('.loader--error')?.textContent;
+			if (text && !globals.failures.includes(text)) globals.failures.push(text);
+		}).observe(globals.document, { subtree: true, childList: true, attributeFilter: ['class'] });
+	});
+}
+
+const failuresSeen = (page: Page): Promise<string[]> =>
+	page.evaluate(() => (globalThis as unknown as { failures: string[] }).failures);
+
+// The replay demo has a page part, which the second start runs again on the new canvas.
+for (const demo of ['instances', 'replay']) {
+	test(`the ${demo} demo draws with WebGL2 after the GPU refused its shaders, and shows no failure`, async ({
+		page,
+	}) => {
+		await watchFailures(page);
+		await prefixEngineScripts(page, SHADERS_REFUSED);
+		// ?bench publishes the engine that draws.
+		await page.goto(`/examples/index.html?demo=${demo}&preset=low&bench`);
+		// The demo draws on the canvas that replaced the first once that canvas shows its first
+		// frame. A settled scene waits for more that a software GPU takes minutes over, such as the
+		// preset check and every full texture chain, so this waits for that frame. The loading
+		// overlay leaves once the scene settles, or a short time after the first frame at the latest.
+		await page
+			.locator('main > canvas[data-null3d-first-frame]')
+			.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
+		await expect(page.locator('.loader')).toHaveCount(0, { timeout: PATIENCE });
+		expect(
+			await page.evaluate(
+				() =>
+					(globalThis as { __null3dEngine?: { capabilities: { tier: string } } }).__null3dEngine
+						?.capabilities.tier,
+			),
+		).toBe('webgl2');
+		expect(await failuresSeen(page)).toEqual([]);
+		await expect(page.locator('.sheet')).toBeHidden();
+		await expect(page.locator('main > canvas')).toHaveCount(1);
+		// The second start alone filled the bar of the demo's buttons.
+		const buttons = page.locator('.choices button');
+		const names = await buttons.allTextContents();
+		expect(new Set(names).size).toBe(names.length);
+		if (demo === 'replay') expect(names.length).toBeGreaterThan(0);
+		restoreEngineScripts(page);
+	});
+}
+
+test('a demo whose shaders the GPU refuses on a named path shows why', async ({ page }) => {
+	await prefixEngineScripts(page, SHADERS_REFUSED);
+	await page.goto('/examples/index.html?demo=instances&preset=low&gpu=webgpu');
+	await expect(page.locator('.loader--error')).toContainText(REFUSED_TEXT, { timeout: PATIENCE });
+	await expect(page.locator('.loader')).toHaveCount(1);
+	restoreEngineScripts(page);
+});
+
+test('a page part that does not load is the only failure on the page, also after refused shaders', async ({
+	page,
+}) => {
+	await watchFailures(page);
+	await prefixEngineScripts(page, SHADERS_REFUSED);
+	await page.route('**/examples/replay/page.ts*', (route) =>
+		route.fulfill({ status: 500, body: 'the page part failed on purpose' }),
+	);
+	await page.goto('/examples/index.html?demo=replay&preset=low');
+	await expect(page.locator('.loader--error')).toContainText("The demo's page part did not start", {
+		timeout: PATIENCE,
+	});
+	await expect(page.locator('.sheet')).toBeVisible();
+	await expect(page.locator('.loader')).toHaveCount(1);
+	expect(await failuresSeen(page)).toHaveLength(1);
+	restoreEngineScripts(page);
 });
 
 test('a key swaps the weighted demo between its two blends, as the HUD does, and the pointer does not', async ({

@@ -3,6 +3,8 @@
 // significant height and adds the slope along each axis, from the heights of the texels beside it,
 // with the tile's other edge standing in for the one past it. A material then samples one texture
 // for every band: each layer's red holds the height, and its green and blue the slopes along x and z.
+// The texture is a texel wider than the tile each way, and its last row and column repeat the first,
+// so a filtered read blends across the edge where two tiles meet.
 //
 // The block between the markers is byte for byte the same as the one in `bands.fallback.wgsl`, which
 // draws the WebGL2 fragment form. A test compares them.
@@ -65,16 +67,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let size = u32(block.drawn.x);
     if (id.x >= size || id.y >= size) { return; }
     let layer = i32(id.z);
+    let tile = i32(size) - 1;
     let value = band_value(
         i32(id.x),
         i32(id.y),
-        i32(size),
+        tile,
         layer,
         band_pick(block.u1, id.z),
         band_pick(block.u0, id.z),
     );
     // The alpha holds the sketch time that the heights belong to, which the transform wrote and a
     // read of the pass uses to match them to its own field. The surface samples the heights alone.
-    let stamp = textureLoad(source, vec2i(id.xy), i32(id.z), 0).a;
+    let stamp = textureLoad(source, vec2i(id.xy) % tile, layer, 0).a;
     textureStore(output, vec2i(id.xy), id.z, vec4f(value.x, value.y, value.z, stamp));
 }

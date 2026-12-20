@@ -161,7 +161,7 @@
     {
       "id": 12,
       "prompt": "Review the null3d hero scene on our marketing homepage before launch. It's decorative, it sits behind the headline, and the team says it runs at 60 fps on their laptops. The page snapshot is in evals/files/hero-page.",
-      "expected_output": "A review in order: how the frame rate was measured, the preset and governor state, the passes, rebuilds and pipelines during play, the page without JavaScript, after a failed start and after a crash, repeat visits and back navigation, the page thread during the start, and what Low leaves out. It recommends content-page rules for a decorative scene.",
+      "expected_output": "A review in order: how the frame rate was measured, the preset and governor state, the passes, rebuilds and pipelines during play, the page without JavaScript, after a failed start and after a crash, the stills that stand in until the whole scene has built and a weak device's speed check before the canvas shows, repeat visits and back navigation, the page thread during the start, and what Low leaves out. It recommends content-page rules for a decorative scene.",
       "files": [
         "evals/files/hero-page"
       ],
@@ -170,9 +170,28 @@
         "Asks for measurements on a real phone and on the WebGL2 path, at the presets that phones get",
         "Checks the page with JavaScript off, with a failed start and with the crash marker set, and checks that the headline text never hides while the scene loads",
         "Marks the canvas aria-hidden, pauses it off screen with an IntersectionObserver, and brings it to rest under reduced motion",
-        "Suggests powerPreference: 'low-power' for a decorative scene, and a load deadline counted from navigation",
+        "Suggests powerPreference: 'low-power' for a decorative scene",
+        "Flags that the canvas shows at the first frame, and recommends keeping the stills until the whole scene has built, such as at engine.settled with the sketch's stages named by ctx.engine.settleAfter",
+        "Flags that the slow-scene check runs only in the governor's lowest tier after the canvas shows, so it cannot stop a slow scene from showing, and recommends a speed check on weak devices before the canvas shows",
         "Checks rebuilds, pipelines and skippedDraws during play, and long tasks on the page's thread during the start",
         "Asks what the Low preset leaves out of the scene's own work, not only what numbers it lowers"
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "We ship our null3d game as an Android app and on our website. What do I tick in the Play Console, and which browsers do I name? Our runs, all with game 1.4: phone A, 4 GB, the system closed it for memory after 5 minutes at Low, twice. Phone B, 6 GB, 10 minutes at Low, 52 fps in the last minute. Phone C, 4 GB, 2 minutes at Low, 58 fps, then we stopped. Phone D, 8 GB with another chip, the connection to the rented phone broke after 3 minutes.",
+      "expected_output": "A memory rule for the Play Console at a limit between Google's 4 GB and 6 GB classes, below 4,800 MB of total memory, as a suggestion from few devices. Phone C and phone D are not known, with the reason, and need a full run. No rule for a chip or a model. The browsers come from the engine's table of minimum versions, with the page's own message for browsers that cannot start the engine. The answer asks for the missing facts of the runs.",
+      "files": [],
+      "expectations": [
+        "Suggests a rule for the lowest memory in the Play Console's device catalogue, at about 4,800 MB of total memory, and says that Google compares the memory that the system reports and not the memory on the box",
+        "Says that phone C's two minutes do not show that it works, and asks for a run of ten minutes",
+        "Says that phone D's broken connection proves nothing, and suggests no rule for its chip or its model",
+        "Says that the suggestion rests on few devices and is no promise for every phone of that size",
+        "Says that the rule must be checked again after an update of the game or the engine",
+        "Names the browsers from the engine's minimum versions: Safari 18, Chrome and Edge 91, Firefox 89",
+        "Shows or describes a message on the page for a browser in which createEngine fails",
+        "Suggests a settings menu with the quality level through quality.setPreset, or first asks whether the game has one",
+        "Invents no test result, no device name and no store setting"
       ]
     }
   ]

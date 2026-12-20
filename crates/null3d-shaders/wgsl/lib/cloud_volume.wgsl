@@ -23,7 +23,7 @@
 // frames: each frame starts the march at a different share of a step, and the step blends the
 // result into a history that it reads where the last frame saw the pixel's direction. The clouds
 // stand at the sky's distance, so a direction alone finds them in the last frame, once their drift
-// is taken back. While a still view's clouds drift, each frame marches one block in four and moves
+// is taken back. While a still view's clouds drift, each frame marches one block in sixteen and moves
 // the rest of the history with the drift. Group 2 holds that history: the step's values, one
 // history target and its sampler. The camera's opaque pass then reads the history at its own pixel
 // in place of a march.
@@ -444,22 +444,22 @@ const CLOUD_BLOCK: u32 = 8u;
 
 /// The frames that march every pixel once while a still view's clouds drift: one block of each
 /// square of two blocks a side in each frame.
-const CLOUD_TURNS: u32 = 4u;
+const CLOUD_TURNS: u32 = 16u;
 
 /// True when the cloud step marches the pixel at whole-number column and row `pixel` in this frame:
-/// every pixel, or while a still view's clouds drift, the blocks of the frame's turn. The four
-/// blocks of each square of two blocks a side take the four turns in the order of a 2 x 2 ordered
-/// dither, which a hash of the square's place turns, so the blocks that march in one frame form no
-/// grid of their own. Call it after [`cloud_ray`], whose derivatives need every pixel of the draw.
+/// every pixel, or while a still view's clouds drift, the blocks of the frame's turn. The sixteen
+/// blocks of each square of four blocks a side take the sixteen turns in row order, which a hash
+/// of the square's place turns, so the blocks that march in one frame form no grid of their own.
+/// Call it after [`cloud_ray`], whose derivatives need every pixel of the draw.
 fn cloud_marches(pixel: vec2u) -> bool {
     let frame = cloud_values();
     if frame.sequence.y <= 1u {
         return true;
     }
     let block = pixel / CLOUD_BLOCK;
-    let at = block & vec2u(1u);
-    let order = ((at.x ^ at.y) << 1u) | at.y;
-    let turn = order ^ (null3d::noise::pixel_hash(block >> vec2u(1u)) & 3u);
+    let order = ((block.y & 3u) << 2u) | (block.x & 3u);
+    let tile = block >> vec2u(2u);
+    let turn = order ^ (null3d::noise::pixel_hash(tile) & 15u);
     return turn == frame.sequence.z;
 }
 
@@ -529,7 +529,11 @@ fn cloud_accumulate(current: vec4f, d: vec3f, position: vec2f) -> vec4f {
     if share < 1.0 {
         let place = cloud_history_place(d, position, frame);
         if place.seen {
-            blended = mix(cloud_history_read(place, frame), current, share);
+            let prior = cloud_history_read(place, frame);
+            // A lobe that was born or died changes the opacity too far for the history to follow, so
+            // its old value gives way to this frame's instead of trailing as a ghost.
+            let keep = 1.0 - smoothstep(0.25, 0.55, abs(prior.a - current.a));
+            blended = mix(current, mix(prior, current, share), keep);
         }
     }
     return cloud_rounded(blended, position, frame);

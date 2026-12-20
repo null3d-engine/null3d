@@ -281,7 +281,7 @@ describe('the preset table', () => {
 
 	it('takes FXAA on Low, which phones draw, and MSAA from Medium up', () => {
 		expect(QUALITY_SETTINGS.antialias.presets).toEqual(['fxaa', 'msaa', 'msaa', 'msaa']);
-		expect(QUALITY_SETTINGS.antialias.changes).toBe('start');
+		expect(QUALITY_SETTINGS.antialias.changes).toBe('preset');
 	});
 
 	it('names every setting and prints every value in the docs', () => {
@@ -525,16 +525,13 @@ describe('presetSettings', () => {
 			expect(presetSettings(preset, { depthPrepass: false }, 'webgl2').depthPrepass).toBe(false);
 			expect(presetSettings(preset, { depthPrepass: true }, 'webgpu').depthPrepass).toBe(true);
 		}
-		// A check that lowers the preset keeps the start's WebGL2 values, but takes the lower
-		// preset's anti-aliasing mode, which a device can move to while it runs.
-		expect(checkedSettings('medium', 'low', {}, 'webgl2')).toEqual({
-			...presetSettings('low', {}, 'webgl2'),
-			shadowCascades: 3,
-			shadowMapSize: 2048,
-			shadowTiles: 8,
-			heroTileSize: 2048,
-			morphTargets: 16,
-		});
+		// A check's step takes every WebGL2 value of the new preset, except what the start fixed.
+		for (const from of QUALITY_PRESETS)
+			for (const to of QUALITY_PRESETS)
+				expect(checkedSettings(from, to, {}, 'webgl2')).toEqual({
+					...presetSettings(to, {}, 'webgl2'),
+					gpuOcclusion: presetValue('gpuOcclusion', from, 'webgl2'),
+				});
 	});
 
 	it("reads one setting's value on a preset", () => {
@@ -591,9 +588,12 @@ describe('checkSettings', () => {
 		expect(() => checkSettings('quality.set()', { memoryMaximumMiB: 512 })).toThrow('E1213');
 	});
 
-	it('says where a setting that is fixed at the start comes from', () => {
+	it('says where a setting that quality.set never takes comes from', () => {
+		expect(() => checkSettings('quality.set()', { gpuOcclusion: true }, LIVE_SETTINGS)).toThrow(
+			'E1213: quality.set() got gpuOcclusion, which is fixed when the engine starts.',
+		);
 		expect(() => checkSettings('quality.set()', { antialias: 'fxaa' }, LIVE_SETTINGS)).toThrow(
-			'E1213: quality.set() got antialias, which is fixed when the engine starts. Set it with the antialias option of createEngine().',
+			'E1213: quality.set() got antialias, which changes only with the preset. Set it with the antialias option of createEngine().',
 		);
 		// The page's options take it, each mode and nothing else.
 		for (const antialias of ['none', 'fxaa', 'msaa'])
@@ -653,15 +653,16 @@ describe('targetFpsOption', () => {
 });
 
 describe('presetCheckOption', () => {
-	it('takes during-play or before-play, and nothing for no choice', () => {
+	it('takes each timing by its name, and nothing for no choice', () => {
 		expect(presetCheckOption(undefined)).toBeUndefined();
 		expect(presetCheckOption('during-play')).toBe('during-play');
 		expect(presetCheckOption('before-play')).toBe('before-play');
+		expect(presetCheckOption('first-run')).toBe('first-run');
 	});
 
 	it('refuses any other value, with E1213', () => {
 		expect(() => presetCheckOption('off')).toThrow(
-			`E1213: createEngine() got "off" for presetCheck, which is not 'during-play' or 'before-play'.`,
+			`E1213: createEngine() got "off" for presetCheck, which is not 'during-play', 'before-play' or 'first-run'.`,
 		);
 		for (const bad of ['', true, false, null, 1])
 			expect(() => presetCheckOption(bad)).toThrow('E1213');
@@ -669,10 +670,11 @@ describe('presetCheckOption', () => {
 });
 
 describe('presetArgument', () => {
-	it('takes the name of a preset, and refuses auto and any other value with E1213', () => {
-		for (const preset of QUALITY_PRESETS) expect(presetArgument(preset)).toBe(preset);
-		expect(() => presetArgument('auto')).toThrow(
-			`E1213: quality.setPreset() got the preset "auto", which is not 'low', 'medium', 'high' or 'ultra'.`,
+	it("takes the name of a preset or 'auto', and refuses any other value with E1213", () => {
+		for (const preset of ['auto', ...QUALITY_PRESETS])
+			expect(presetArgument(preset) as string).toBe(preset);
+		expect(() => presetArgument('epic')).toThrow(
+			`E1213: quality.setPreset() got the preset "epic", which is not 'auto', 'low', 'medium', 'high' or 'ultra'.`,
 		);
 		for (const bad of ['Ultra', '', 2, null, undefined])
 			expect(() => presetArgument(bad)).toThrow('E1213');

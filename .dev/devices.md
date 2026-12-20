@@ -9,7 +9,7 @@ Window parking is a macOS convenience. Timed runs on other systems open an ordin
 ## The runner
 
 - The device runner, `tests/real-browsers.ts`, runs a plan of test or benchmark pages in browsers that Playwright cannot drive. Each browser loads the runner page, which opens each page of the plan in a frame and posts its result.
-- The plans are `record`, `checks` (the default), `smoke`, `parity`, `bench`, `showcase`, `memory`, `depth`, `startup`, `overload`, `skinning`, `skinning-webgpu`, `bloom`, `bloom-sizes`, `ao`, `reflection-motion`, `ao-calls`, `ao-calls-sync`, `ao-prepass-color`, `dof`, `subsurface`, `contact`, `fog`, `effects`, `sharpen`, `compute`, `clouds`, `physical-sky`, `fills-cost`, `probe-cost`, `effects-joined`, `environment`, `environment-load`, `grass`, `alpha-mask-cost`, `car-paint-cost`, `car-paint-loop`, `impostor-cost`, `impostor-frame`, `cluster-cost`, `history-cost`, `lod-cost`, `two-step`, `sky`, `demos`, `showroom-shadow`, `showroom-fps`, `skyway`, `skyway-cost`, `skyway-soak`, `skyway-stall`, `splats`, `vegetation`, `wind-field-cost`, `wind-reader-cost`, `vegetation-grass`, `terrain`, `terrain-shadow`, `island-phones`, `canvas-cost`, `wind-stress`, `webgpu-stall`, `reflection`, `occlusion`, `gpu-occlusion`, `occlusion-s6`, `jitter`, `shimmer`, `animation`, `tab-memory`, `soak`, `warm-up-time`, `governor`, `texture-cache`, `storage-speed`, `object-growth`, `compare-bench`, `compare-effects` and `scale` (`PLANS` in `tests/lib/plans.ts`, and `scale` in `tests/lib/scale.ts`). `bun run devices` runs the checks in Chrome on the phone and in Safari on the iPad. [Plans without a section](#plans-without-a-section) describes the plans that no other section covers.
+- The plans are `record`, `checks` (the default), `smoke`, `devices`, `parity`, `bench`, `showcase`, `memory`, `depth`, `startup`, `overload`, `skinning`, `skinning-webgpu`, `bloom`, `bloom-sizes`, `ao`, `reflection-motion`, `ao-calls`, `ao-calls-sync`, `ao-prepass-color`, `dof`, `subsurface`, `contact`, `fog`, `effects`, `sharpen`, `compute`, `clouds`, `physical-sky`, `fills-cost`, `probe-cost`, `effects-joined`, `environment`, `environment-load`, `grass`, `alpha-mask-cost`, `car-paint-cost`, `car-paint-loop`, `impostor-cost`, `impostor-frame`, `cluster-cost`, `history-cost`, `lod-cost`, `two-step`, `sky`, `demos`, `showroom-shadow`, `showroom-fps`, `skyway`, `skyway-cost`, `skyway-soak`, `skyway-stall`, `splats`, `vegetation`, `wind-field-cost`, `wind-reader-cost`, `vegetation-grass`, `terrain`, `terrain-shadow`, `island-phones`, `canvas-cost`, `wind-stress`, `webgpu-stall`, `reflection`, `occlusion`, `gpu-occlusion`, `occlusion-s6`, `jitter`, `shimmer`, `animation`, `tab-memory`, `soak`, `warm-up-time`, `governor`, `texture-cache`, `storage-speed`, `object-growth`, `compare-bench`, `compare-effects` and `scale` (`PLANS` in `tests/lib/plans.ts`, and `scale` in `tests/lib/scale.ts`). `bun run devices` runs the checks in Chrome on the phone and in Safari on the iPad. [Plans without a section](#plans-without-a-section) describes the plans that no other section covers.
 - The runner page's top line counts the pages that passed, failed and are left, and names the page that runs. Below it, the runner page shows a grid with one cell per page of the run. A cell is gray while its page waits, yellow while it runs, green when it passes and red when it fails. It is blue-gray when the runner page skips its page, because the device lacks the page's GPU path. Tap or hover a cell to see its page and its error. Under the grid are the failures with their errors, then a line for each result, newest first. Scroll for the older lines.
 - The report covers each page's frame in the plans that only check results: `checks`, `parity`, `memory` and `depth`. The frame stays full size and on screen underneath, so its canvas keeps the size that the references expect. Browsers slow or stop the animation frames of a frame that is hidden, tiny or off screen. Without the cover, the screen would flash between the report and each page. In the plans that time pages, each page's frame covers the report, so the browser composites nothing over a measured page. The list of covered plans is `REPORT_ON_TOP_PLANS` in `tests/lib/plans.ts`.
 - The runner page fills in its run and its own name where a plan item's address has `{run}` and `{runner}`. The startup, bench and scale plans use them, so each browser loads under addresses of its own.
@@ -35,6 +35,7 @@ Window parking is a macOS convenience. Timed runs on other systems open an ordin
 - A worktree made fresh has no dev certificate, so its page server dies before any device loads a page. The server reports "no HTTPS certificate in <worktree>/target/dev-cert", and every device of the run then finds no page at `https://localhost:5174/tests/pages/index.html`. Copy the machine's `cert.pem` and `key.pem` from an existing checkout's `target/dev-cert` into the worktree's folder before a device run.
 - The dev server watches no file in a `target/` or `test-results/` folder, or in its own root's `.claude/` and `.dev/` folders and the maintainers' private folder (`tools/lib/watch-ignored.ts`). Those three paths start at the server's root. So a dev server in a worktree under `.claude/worktrees/` watches the worktree's own files.
 - Do not add or move files in the tree that the dev server watches during a run. A new HTML file anywhere in it reloads every open page, and a page reloaded while it measures reports 0 frames.
+- The `devices` plan holds the pages that a device must pass to join [the public list of tested devices](tested-devices.md#the-public-list). It is the smoke plan without the parts that compile every shader, and with the image tests of the features that most games draw with. It fits in one cloud session.
 - The `smoke` plan is about a tenth of the checks plan, for a device in a cloud session of limited time. It keeps the capability, isolation, shader, upload, preset, warm-up and stats pages, the restarts of each build, and the main features' image tests. These include M2's features: glTF's extensions, copies and the asset tool's output, the texture budget, and skinning and morph targets. They also include environment light and the sky, the effects chain, and sprites and lines. So do large worlds, custom material textures, software occlusion culling, and S5 and S6. The plan keeps the KTX2 formats page, the skinning pass page and the environment generator page too, because they catch faults on Android phones. It also keeps the starts and stops in frames in the threaded build's first mode. Each image test runs on every GPU tier in its first thread mode, so new tiers and modes join by the same rules. The plan holds 215 items: 130 pages and 85 `shaders-sampled` parts. The shader parts alone take about 80 to 105 minutes on a device, and the other pages another 1 to 2 hours, so a full smoke no longer fits one cloud session of two hours. Run the pages that define a class with `--only`, or split the plan across sessions.
 - The runner page detects the browser it runs in, from Brave's object on `navigator`, the client hints and the user agent. It records the browser, the GPU and the page's address in `device.json`. The summary names each runner's browser. When a runner's name names one browser and its page runs in another, the runner warns. A name that names no browser, such as `bspixel10`, suits a device whose browser is chosen in the session.
 - After a fixed plan, the runner prints an entry for each browser for [the record of tested devices](tested-devices.md). It gives the run's file and its folder.
@@ -889,8 +890,8 @@ These facts come from BrowserStack's [list of browsers and platforms](https://ww
 The tables say which GPU paths each device should offer. These rules come from [GPU tiers and backends](../docs/concepts/backends.md#the-three-tiers) and the browsers' notes.
 
 - Core WebGPU: Chrome, Edge and Samsung Internet on Android 12 and later with Qualcomm Adreno or ARM Mali GPUs. Chrome also allows the Pixel 10's PowerVR GPU, with [known driver faults](https://github.com/playcanvas/engine/issues/8874). Safari 26 and later on iOS, iPadOS and macOS. Chrome and Edge on Windows and macOS with a GPU. Firefox on Windows, and on Apple silicon Macs.
-- Compatibility mode only: Chrome on older GPUs whose adapter lacks core WebGPU's features, such as the Adreno 610.
-- WebGL2 only: Android 10 and 11, Samsung's Xclipse GPUs, older PowerVR GPUs and Firefox on Android. Also iOS 18, and Safari 18 on macOS.
+- Compatibility mode only: Chrome on older GPUs whose adapter lacks core WebGPU's features, such as the Adreno 610. Also Chrome 146 and later on Android 10 and 11, where Arm's compiler refuses the engine's lit shaders, and the engine falls back to WebGL2 ([D-488](decisions/D-488-webgl2-after-refused-shader.md)).
+- WebGL2 only: Samsung's Xclipse GPUs, older PowerVR GPUs and Firefox on Android. Also iOS 18, and Safari 18 on macOS.
 - Not supported: Safari 17 and older ([D-64](decisions/D-64-minimum-browsers.md)). The engine refuses to start there with a clear start error.
 - A clear failure: Safari before 16.4, Chrome before 91 and Firefox before 89 lack WebAssembly SIMD, so the engine stops with E1303. A browser without any GPU path stops with E1301.
 
@@ -901,6 +902,16 @@ The tables say which GPU paths each device should offer. These rules come from [
 - Run the pages that define a class with `--only`: the capability, isolation, shader-library, upload, preset, warm-up, stats, KTX2 and restart pages, and a few image tests. Forty to fifty items take 20 to 30 minutes.
 - Where only WebGL2 runs, the runner skips the pages for WebGPU and compatibility mode. A clear-failure check takes about 5 minutes.
 - Add about 1 minute per session to open it and clear the certificate warning. Another browser on the same device needs a new session too.
+
+### The age of a device
+
+The owner's rule: "We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work." So the tiers name no older phone or tablet ([GPU tiers and backends](../docs/concepts/backends.md#the-age-of-devices)).
+
+The aim beside it is to support 90% of the devices first sold in those years, and the choice of the next device follows its share of the market. Decision record D-482, on the branch of the native app, holds the details.
+
+The date that counts is the first sale in any country. Check the dates before each release, and take out a model that has passed the line. `tools/lib/device-models.ts` holds the date and its source for each model in the record of tested devices.
+
+The next models to pass the line are the Galaxy Tab S8 in February 2027, the iPhone SE 2022 in March 2027, and the iPhone 14 in September 2027. <!-- outside date -->
 
 ### Tier A: each milestone's gate and each release
 
@@ -924,17 +935,19 @@ Tier A covers the devices with the most users, and the newest GPUs, systems and 
 
 ### Tier B: each milestone
 
-Tier B covers low memory, the other browser engines, more GPU lines and desktop Safari without WebGPU. It takes about 3 hours. Split it in two sittings if needed: the Apple devices and desktops, then the Android devices.
+Tier B covers low memory, the other browser engines, more GPU lines and desktop Safari without WebGPU. It takes about 3 hours 30 minutes. Split it in two sittings if needed: the Apple devices and desktops, then the Android devices.
 
 | Device | System | Browser | GPU | Expected paths | Why | Minutes |
 | --- | --- | --- | --- | --- | --- | --- |
 | iPad 10th | iPadOS 27 | Safari | Apple A14, 4 GB | WebGPU, compatibility mode, WebGL2 | WebGPU with little memory | 15 |
-| iPhone 13 | iOS 18 | Safari | Apple A15, 4 GB | WebGL2 | The oldest supported Safari on iPhones, with little memory. The owner ruled Safari 17 out ([D-64](decisions/D-64-minimum-browsers.md)) | 10 |
+| iPhone 14 | iOS 18 | Safari | Apple A15, 6 GB | WebGL2 | The oldest supported Safari on iPhones, on the oldest iPhone that null3D tests. The owner ruled Safari 17 out ([D-64](decisions/D-64-minimum-browsers.md)) | 10 |
+| iPhone 15 | iOS 26 | Safari | Apple A16, 6 GB | WebGPU, compatibility mode, WebGL2 | WebGPU on an older iPhone | 15 |
 | iPhone 17 | iOS 26 | Chrome | Apple A19 | WebGPU, compatibility mode, WebGL2 | One iOS browser other than Safari, as a check of WebKit | 12 |
 | Galaxy S24 | Android 16 | Chrome | Xclipse 940 or Adreno 750, by region | WebGL2 on Xclipse | Samsung's AMD-based GPU on the newest Android | 10 |
 | Galaxy S25 | Android 15 | Edge | Adreno 830 | WebGPU, compatibility mode, WebGL2 | Edge on Android | 12 |
 | Galaxy S25 | Android 15 | Firefox | Adreno 830 | WebGL2 | Firefox's own engine, Gecko, which has no WebGPU on Android | 10 |
 | Galaxy A16 5G | Android 15 | Chrome | Mali-G68 MP2 or Mali-G57 MC2, 4 to 8 GB | WebGPU or compatibility mode | A low-end Mali with little memory | 15 |
+| Pixel 7 | Android 13 | Chrome | Mali-G710 | WebGPU, compatibility mode, WebGL2 | The oldest Pixel that null3D tests | 15 |
 | Galaxy Tab S11 | Android 16 | Chrome | Immortalis-G925 | WebGPU, compatibility mode, WebGL2 | An Android tablet with ARM's largest GPU | 15 |
 | Galaxy Tab S8 | Android 12 | Chrome | Adreno 730 | WebGPU, compatibility mode, WebGL2 | The mid-range Android tablet, the nearest to the Galaxy Tab S9 FE that Automate lacks; the owner accepted mid-range Android tablets at Low, though slow | 12 |
 | Pixel 11 | Android 17 | Chrome | PowerVR CXTP-48-1536 | Not known yet | The newest Pixel GPU, which Chrome's WebGPU list does not name | 15 |
@@ -944,21 +957,16 @@ Tier B covers low memory, the other browser engines, more GPU lines and desktop 
 | macOS Tahoe | macOS 26 | Safari 26.4 | Not published | WebGPU, compatibility mode, WebGL2 | Desktop Safari 26, which CI's Safari on GitHub's Mac ran until its 28 October image moved to Safari 27.2. The memory checks of CI's Safari can be run here without a Mac | 8 |
 
 - The Galaxy S24 ships with Exynos and Xclipse in most regions, and with Snapdragon and Adreno in the US, China and Japan. If its GPU cell names Adreno, run the Galaxy S26 or the Galaxy S22 instead, which split the same way.
-- Pass `--allow-no-webgpu` on the iPhone 13, the Galaxy S24, Firefox, the Galaxy A16 5G, the Pixel 11, Edge on Windows, Safari 18.4 and Safari 26.4.
+- Pass `--allow-no-webgpu` on the iPhone 14, the Galaxy S24, Firefox, the Galaxy A16 5G, the Pixel 11, Edge on Windows, Safari 18.4 and Safari 26.4.
 - On the newest iPads, the owner also wants a short bench run at the Medium and High presets. It shows whether newer iPads hold the presets that the team's iPad cannot hold when warm. Run it after the smoke plan passes, and read its timings as a rough guide.
 
 ### Tier C: once
 
-Tier C covers the oldest systems: the WebGL2 path on old drivers, and the clear failure where the engine cannot run. Run it once, and again when the engine's startup checks change. It takes about 1 hour 30 minutes.
+Tier C covers the oldest browsers: the WebGL2 path in a Firefox without WebGPU, and the clear failure where the engine cannot run. Run it once, and again when the engine's startup checks change. It takes about 45 minutes.
 
 | Device | System | Browser | GPU | Expected result | Why | Minutes |
 | --- | --- | --- | --- | --- | --- | --- |
 | iPhone SE 2022 | iOS 15 | Safari | Apple A15 | E1303 | Safari 15 has no WebAssembly SIMD | 5 |
-| iPhone 12 | iOS 14 | Safari | Apple A14 | E1303, or the page cannot run | An old WebKit | 5 |
-| iPad 8th | iPadOS 16 | Safari | Apple A12, 3 GB | The start error for Safari before 18 from 16.4, E1303 before it | The oldest iPad in the list, below the minimum Safari | 5 |
-| Galaxy S20 | Android 10 | Chrome | Mali-G77 or Adreno 650 | WebGL2 | The oldest Android with a current Chrome | 8 |
-| Vivo Y21 | Android 11 | Chrome | PowerVR GE8320, 4 GB | WebGL2 | An old PowerVR driver | 8 |
-| Nexus 5 | Android 5.0 | Chrome | Adreno 330 | A clear failure | The oldest Android in the list | 5 |
 | Windows 11 | Windows 11 | Chrome 90 | Not published | E1303 | Chrome before WebAssembly SIMD | 3 |
 | Windows 11 | Windows 11 | Firefox 88 | Not published | E1303 | Firefox before WebAssembly SIMD | 3 |
 | Windows 11 | Windows 11 | Firefox 140 | Not published | WebGL2, with threads that wake by messages | Firefox before WebGPU and `Atomics.waitAsync` | 10 |
@@ -975,7 +983,7 @@ Swap these in when a device of a tier is busy, or to widen the cover from one mi
 
 - Apple: iPad Pro 11 2025 (M5), iPad Air 11 2026, iPhone Air and iPhone 17e. Also the iPhone 15 on iOS 27, and Safari 27 on macOS Golden Gate.
 - Adreno: Galaxy S26 Ultra (Adreno 840), Galaxy Z Fold 7 (Adreno 830), Realme P3 (Adreno 810) and OnePlus 13R (Adreno 750). For little memory, the Galaxy Tab A9 Plus (Adreno 619). For compatibility mode, the Oppo A96 (Adreno 610).
-- Mali: Redmi Note 14 Pro 5G and Motorola Edge 60 Fusion (Mali-G615), Pixel 7 (Mali-G710) and Galaxy A35 (Mali-G68).
+- Mali: Redmi Note 14 Pro 5G and Motorola Edge 60 Fusion (Mali-G615) and Galaxy A35 (Mali-G68).
 - Xclipse: Galaxy S26 (Xclipse 960 outside the US, China and Japan) and Galaxy S22 (Xclipse 920 in Europe).
 - Desktops: Chrome on Windows 10, and Chrome and Firefox on macOS Tahoe.
 
@@ -1075,7 +1083,7 @@ These facts come from BrowserStack's Automate docs, read on 3 October 2026: [mob
 - Real Android devices offer Chrome, Samsung Internet, Firefox and Edge. Edge sessions record no video.
 - Real Android devices offer one Chrome version, the newest. A session on the Galaxy S25 that asks for an older version, such as "latest-1", 148.0 or 147, opens the newest Chrome. So Samsung Internet stands in for an older Chrome: version 30.0 runs Chromium 143 ([D-76](decisions/D-76-16-bit-cascades.md)).
 - iPhones and iPads offer Safari, and Chromium in place of Chrome. Both draw with WebKit. So tier B's Chrome on the iPhone 17 runs as `bsiphone17-chromium`.
-- Automate's list lacks two devices of the tiers. In tier A, the Galaxy Tab A9 Plus stands in for the Redmi Note 12 4G. Its Adreno 619 is of the same line, with compatibility mode only. In tier B, the Galaxy M32 stands in for the Galaxy A16 5G. It has a low-end Mali GPU and little memory, on Android 11, so it runs WebGL2 only.
+- Automate's list lacks these devices of the tiers. In tier A, the Galaxy Tab A9 Plus stands in for the Redmi Note 12 4G. Its Adreno 619 is of the same line, with compatibility mode only. In tier B, nothing stands in for the Galaxy A16 5G: no phone on the list has a low-end Mali GPU and is young enough. Run that row in Live, or on another cloud.
 - No toolbar setting is needed for the dev server's certificate. The capability `acceptInsecureCerts` accepts it in most browsers. In Safari and on iOS, BrowserStack's `acceptSsl` command passes the warning page after each load. Edge on Android ignores the capability, and BrowserStack does not support `acceptSsl` there. Its runner page would then stop at Edge's "Privacy error" page. So after each load there, the runner clicks the warning page's own link on to the page. `certificateScript` in `tests/lib/browserstack.ts` picks the way for each browser.
 - Android Chrome can hold the runner page's requests at its first load, behind its local network prompt. The prompt asks whether the page may access other apps and services on the device. The session finds its Allow button and taps it, and its output says so. On the cloud Galaxy S24 the prompt can show no button, and its first page then fails on the blocked requests. That S24 also has no WebGPU, so the Galaxy S25 can run the S24+'s items in its place.
 - Samsung Internet on the Galaxy S25 can open the page hidden: 2 of 3 Automate sessions reported the page as hidden right after it loaded. A hidden page gets no animation frames. So the runner page stops at "reading the device", where it measures the display's refresh rate. WebGPU, WebGL2 and the browser's own facts still answer at once. Samsung Internet passes in Live, where a person holds the device.

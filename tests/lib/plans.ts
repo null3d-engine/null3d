@@ -142,10 +142,10 @@ import {
 	HEAVY_SPHERES,
 	heavyCheckProblems,
 	PRESET_CHANGE,
-	PRESET_CHANGE_SWITCHES,
 	type PresetChangeResult,
 	type PresetMode,
 	presetChangeProblems,
+	presetChangeSwitches,
 	roundText,
 } from './preset-checks.ts';
 import {
@@ -714,7 +714,7 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 				`preset-change-${tier}`,
 				'preset-change',
 				{ kind: 'preset-change', tier },
-				{ switches: [`gpu=${tier}`, ...PRESET_CHANGE_SWITCHES] },
+				{ switches: [`gpu=${tier}`, ...presetChangeSwitches(PRESET_CHANGE)] },
 			),
 		),
 		...TIERS.map((tier) =>
@@ -945,6 +945,53 @@ function inSmokePlan({ id, check }: PlanItem<Check>): boolean {
  */
 export const smokePlan = (): PlanItem<Check>[] =>
 	checksPlan({ shaders: 'sampled' }).filter(inSmokePlan);
+
+/** The image tests of the devices plan, on core WebGPU and on WebGL2. */
+export const DEVICE_IMAGE_TESTS: ReadonlySet<string> = new Set([
+	'textures',
+	'ktx2',
+	'gltf-lights',
+	'gltf-animated',
+	'background-sky',
+	'tone-aces',
+	'effects',
+	'shadows',
+	'skinning-shadows',
+	'environment-room',
+	'custom-surface',
+	'standard-maps',
+	'lines',
+	'sprites',
+	'transparency',
+	's1',
+	's4',
+	's5',
+	's6',
+]);
+
+/** The devices plan's image tests in compatibility mode, which draws with core WebGPU's shaders. */
+export const DEVICE_COMPAT_IMAGE_TESTS: ReadonlySet<string> = new Set([
+	'textures',
+	'gltf-lights',
+	'shadows',
+	's4',
+	's6',
+]);
+
+/** Whether the devices plan keeps an item of the smoke plan. */
+function inDevicesPlan({ check }: PlanItem<Check>): boolean {
+	if (check.kind === 'shaders') return false;
+	if (check.kind !== 'image') return true;
+	const tests = check.run.tier === 'compat' ? DEVICE_COMPAT_IMAGE_TESTS : DEVICE_IMAGE_TESTS;
+	return tests.has(check.run.test);
+}
+
+/**
+ * The pages that a device must pass to join the public list of tested devices: the smoke plan
+ * without the parts that compile every shader, and with the image tests of the features that most
+ * games draw with. It fits in one cloud session, which the whole smoke plan does not.
+ */
+export const devicesPlan = (): PlanItem<Check>[] => smokePlan().filter(inDevicesPlan);
 
 /** The name of the parity plan's item for one scene's hold page of one kind. */
 const parityItemId = (scene: BenchScene, kind: string) => `parity-${scene}-${kind}`;
@@ -3336,6 +3383,7 @@ export function startupPlan({ runs = STARTUP_RUNS }: PlanSettings = {}): PlanIte
 export const REPORT_ON_TOP_PLANS: ReadonlySet<string> = new Set([
 	'checks',
 	'smoke',
+	'devices',
 	'parity',
 	'memory',
 	'depth',
@@ -3401,6 +3449,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	record: recordPlan,
 	checks: checksPlan,
 	smoke: smokePlan,
+	devices: devicesPlan,
 	parity: parityPlan,
 	bench: benchPlan,
 	showcase: showcasePlan,

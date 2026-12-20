@@ -160,6 +160,10 @@ export interface SketchEngine {
 	 * that show later. Call it in the setup, or before the work's own first wait, so the scene
 	 * never settles in the gap before it. Work named after the scene has settled does not reopen
 	 * it. A swap ends the holds of the scene that it replaces, so the new scene names its own work.
+	 *
+	 * Work that rejects tells the engine that the scene lacks a part, so the calibration of a first
+	 * run then measures nothing, and the next start tries again. A sketch that catches the error,
+	 * to log it, must throw it again.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
 }
@@ -294,6 +298,13 @@ export interface SketchOptions {
 	 * default is true, and the page's `?tier=off` switch keeps the tier out too.
 	 */
 	lowestTier?: boolean;
+	/**
+	 * True when the sketch starts the calibration of a first run itself, with
+	 * `ctx.quality.calibrate()`. A game that opens with a menu sets it: the engine would otherwise
+	 * measure the menu, which is lighter than play. It has no effect on a page whose `presetCheck`
+	 * is not `first-run`. The default is false.
+	 */
+	calibrateOnCall?: boolean;
 	/**
 	 * Where loads keep data that the engine and the sketch make from their inputs, such as
 	 * transcoded KTX2 textures and the namespaces that `assets.cache` gives. A store of your own

@@ -103,6 +103,20 @@ describe('Drawing', () => {
 		expect(failures).toEqual([]);
 	});
 
+	it('lets the first frame of the new device count as a first frame', async () => {
+		const { slots, drawing, last } = setup();
+		Atomics.store(slots, Slot.PipelinesBuilt, 240);
+		last().lose('driver reset');
+		await settle();
+		expect(Atomics.load(slots, Slot.GpuEpoch)).toBe(1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+		// The same for a page that comes back from the back/forward cache.
+		Atomics.store(slots, Slot.PipelinesBuilt, 300);
+		drawing.enterPageCache();
+		await drawing.leavePageCache();
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
+	});
+
 	it('reports the loss after too many within a minute', async () => {
 		const { slots, failures, last } = setup();
 		for (let loss = 0; loss <= MAX_RECOVERIES; loss++) {

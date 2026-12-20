@@ -4,20 +4,17 @@
 // next frame on. A change of preset, or of a setting fixed while a preset runs, restarts the
 // preset: the first frame after it waits for its new pipelines, as the first frame of the engine
 // does, and the change resolves once the thread that draws has taken that frame. The settings fixed
-// while a preset runs keep the values that the engine started with, as the page's options do, until
-// the thread that draws can change them. A setting that the sketch chose itself keeps its value
-// when the engine's preset check lowers the preset. A sketch's own systems register budgets, whose
-// scale the frame-budget governor lowers with its other steps.
+// when the engine starts keep their values, as the page's options do. A setting that the sketch
+// chose itself keeps its value when the engine's preset check changes the preset. A sketch's own
+// systems register budgets, whose scale the frame-budget governor lowers with its other steps.
 
 import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
-import type { CheckTiming, PresetCheck, PresetCheckTiming } from '../quality/check';
+import type { CalibrationTiming, PresetCheck, PresetCheckTiming } from '../quality/check';
 import {
-	antialiasRank,
 	capTextureMemory,
 	checkSettings,
 	LIVE_SETTINGS,
-	lowered,
 	presetArgument,
 	presetIndex,
 	presetSettings,
@@ -49,15 +46,29 @@ export interface QualityStart {
 	 */
 	keepCopies?: boolean;
 	/**
-	 * When the engine checks the preset after its first frame: during play, or before it, as the
-	 * page chose. Without it, the engine checks no preset.
+	 * When the engine checks the preset after its first frame: during play, before it, or before it
+	 * as the calibration of a first run, as the page chose. Without it, the engine checks no preset.
 	 */
 	check?: PresetCheckTiming;
+	/**
+	 * Who chose the preset: a name that the page gave or the player picked, or `'auto'` for the
+	 * engine. Without it, the engine did.
+	 */
+	choice?: QualityPreset | 'auto';
+	/**
+	 * The preset that the engine runs without a choice of the page or the player: the stored result
+	 * of its measurement, or the device's own. Without it, the preset that starts.
+	 */
+	automatic?: QualityPreset;
+	/** The heaviest preset that a first run's calibration tries, on a start that calibrates. */
+	calibrateTo?: QualityPreset;
+	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
+	calibrationLoadMs?: number;
 	/**
 	 * The check's times, where a test shortens them so it covers the same rules without the wait.
 	 * The engine leaves it out, and the check's constants apply.
 	 */
-	checkTiming?: Partial<CheckTiming>;
+	checkTiming?: Partial<CalibrationTiming>;
 	/**
 	 * The rounds that an earlier start of the sketch measured before its check ended, as the page
 	 * stored them. The start runs the preset that they lowered to, and its check goes on from them.
@@ -110,10 +121,10 @@ export interface QualityUpdate {
 	check?: PresetCheck;
 	checked?: true;
 	/**
-	 * The preset that the sketch asked for with `setPreset`, where it did. The page keeps it for the
-	 * sketch's next start, as the visitor's own choice.
+	 * What the sketch asked for with `setPreset`, where it did. The page keeps a preset for the
+	 * sketch's next start, as the visitor's own choice, and forgets that choice with `'auto'`.
 	 */
-	choice?: QualityPreset;
+	choice?: QualityPreset | 'auto';
 }
 
 /**
@@ -253,6 +264,12 @@ export interface Quality {
 	 */
 	readonly highest: QualityPreset;
 	/**
+	 * Who chose the preset, for a menu to mark: `'auto'` when the engine did, or the preset that the
+	 * player picked with `setPreset` or the page named. The engine can run a lighter preset than the
+	 * one picked, which `preset` gives: the GPU path caps it, and a start after a crash lowers it.
+	 */
+	readonly choice: QualityPreset | 'auto';
+	/**
 	 * The settings in use: the preset's values, with the values of the page's options and the
 	 * changes that `set` made.
 	 */
@@ -289,15 +306,28 @@ export interface Quality {
 	set(settings: Partial<QualitySettings>): Promise<void>;
 	/**
 	 * Switches to another preset at a point that the sketch picks, such as a menu or a loading
-	 * screen. Every setting that changes during play takes the new preset's value, including the
-	 * settings that `set` changed, apart from those that the page's options give. The settings
-	 * fixed when the engine starts, such as `antialias`, keep their values. The GPU path caps the
-	 * preset, as it caps the page's choice. The promise resolves once
-	 * the engine has drawn a frame at the new preset with all of its pipelines built. Until then
-	 * the last frame stays on screen, and the sketch's frames wait. A name that is no preset throws
-	 * E1213.
+	 * screen. Every setting takes the new preset's value, including the settings that `set`
+	 * changed, apart from those that the page's options give and `gpuOcclusion`, which is fixed when
+	 * the engine starts. The GPU path caps the preset, as it caps the page's choice. The promise
+	 * resolves once the engine has drawn a frame at the new preset with all of its pipelines built.
+	 * Until then the last frame stays on screen, and the sketch's frames wait.
+	 *
+	 * The browser keeps the preset as the player's pick for the next start. With `'auto'` it forgets
+	 * the pick, and the engine runs the preset of its own choice: the one that it measured on this
+	 * device, or the device's default before it has. Another name throws E1213.
 	 */
-	setPreset(preset: QualityPreset): Promise<void>;
+	setPreset(preset: QualityPreset | 'auto'): Promise<void>;
+	/**
+	 * Calibrates the preset of a game's first run with the scene as it stands, for 10 seconds at
+	 * most, and resolves when it ends. Call it once a demanding view of play is on screen and
+	 * before the player takes control, in a sketch whose `calibrateOnCall` option is true. The
+	 * sketch goes on updating meanwhile, and `setPreset` ends it. Resolves with true when it found a
+	 * preset. It resolves with false when the scene still loads after 10 seconds, on a display that
+	 * saves power, and when a pick ends it. It also resolves with false, at once, when there is
+	 * nothing to find: the page's `presetCheck` is not `first-run`, or this browser keeps a result
+	 * or the player's pick.
+	 */
+	calibrate(): Promise<boolean>;
 	/**
 	 * Registers a budget for a system of the sketch's own, such as its AI or its particles, and
 	 * returns it. The frame-budget governor gives every budget one scale from 0 to 1, each no lower
@@ -445,9 +475,10 @@ export class SketchQuality implements Quality {
 	 * when the engine starts, at their start values.
 	 */
 	private readonly options: Partial<QualitySettings>;
-	/** True when the page's own options fix the anti-aliasing mode, which no preset changes. */
-	private readonly antialiasFixed: boolean;
 	readonly highest: QualityPreset;
+	choice: QualityPreset | 'auto';
+	/** The preset of the engine's own choice. */
+	private automatic: QualityPreset;
 	private readonly textureCapMiB: number;
 	/** How many times the sketch asked for a preset, which ends a preset check that runs. */
 	private requests = 0;
@@ -474,8 +505,9 @@ export class SketchQuality implements Quality {
 		const kept: Record<string, unknown> = { ...start.options };
 		for (const [name, value] of Object.entries(startValues(start.settings))) kept[name] ??= value;
 		this.options = kept as Partial<QualitySettings>;
-		this.antialiasFixed = start.options.antialias !== undefined;
 		this.highest = start.highest;
+		this.choice = start.choice ?? 'auto';
+		this.automatic = start.automatic ?? start.preset;
 		this.textureCapMiB = start.textureCapMiB ?? Number.POSITIVE_INFINITY;
 		const { settings } = this;
 		this.governor = governor ?? {
@@ -505,6 +537,13 @@ export class SketchQuality implements Quality {
 				return false;
 			},
 		};
+	}
+
+	/** Runs the calibration of a first run, which the sketch runner gives. */
+	runCalibration: () => Promise<boolean> = () => Promise.resolve(false);
+
+	calibrate(): Promise<boolean> {
+		return this.runCalibration();
 	}
 
 	get renderScale(): number {
@@ -546,12 +585,19 @@ export class SketchQuality implements Quality {
 		return this.requests;
 	}
 
-	setPreset(preset: QualityPreset): Promise<void> {
+	/** True once the sketch asked for a named preset, which no calibration of its start replaces. */
+	get picked(): boolean {
+		return this.requests > 0 && this.choice !== 'auto';
+	}
+
+	setPreset(preset: QualityPreset | 'auto'): Promise<void> {
 		const wanted = presetArgument(preset);
-		const next = presetIndex(wanted) > presetIndex(this.highest) ? this.highest : wanted;
+		const named = wanted === 'auto' ? this.automatic : wanted;
+		const next = presetIndex(named) > presetIndex(this.highest) ? this.highest : named;
+		this.choice = wanted === 'auto' ? wanted : next;
 		this.requests++;
 		this.owned.clear();
-		return this.update(next, this.presetValues(next, this.options), undefined, next);
+		return this.update(next, this.presetValues(next, this.options), undefined, this.choice);
 	}
 
 	/**
@@ -576,43 +622,15 @@ export class SketchQuality implements Quality {
 	}
 
 	/**
-	 * The preset check's step to a lighter preset: `next`, or the next lighter one without it. The
-	 * settings that the page's options give, and those that the sketch chose itself, keep their
-	 * values. A device can move to a lighter
-	 * anti-aliasing mode while it runs, so the lower preset gives that too: the check lowers a
-	 * tablet from Medium to Low, whose FXAA costs half of MSAA's draws. A heavier mode stays as the
-	 * device started with it. `check` is the check's rounds so far, which the page hears of with
-	 * the lower preset.
+	 * The preset check's step to the preset `to`. The settings that the page's options give, and
+	 * those that the sketch chose itself, keep their values. `check` is the check's rounds so far,
+	 * which the page hears of with the new preset.
 	 */
-	lower(check?: PresetCheck, next: QualityPreset = lowered(this.preset, 1)): Promise<void> {
+	step(check: PresetCheck | undefined, to: QualityPreset): Promise<void> {
 		const kept: Record<string, unknown> = { ...this.options };
 		const current = this.settings as unknown as Record<string, unknown>;
 		for (const name of this.owned) kept[name] = current[name];
-		const wanted = presetSettings(next).antialias;
-		if (
-			!this.antialiasFixed &&
-			antialiasRank(wanted) < antialiasRank(current.antialias as QualitySettings['antialias'])
-		) {
-			kept.antialias = wanted;
-			// The device keeps the lighter mode for the rest of the session, so every later preset
-			// keeps it too, and the settings never name a mode that the canvas is not drawing.
-			this.options.antialias = wanted;
-		}
-		return this.update(next, this.presetValues(next, kept as Partial<QualitySettings>), check);
-	}
-
-	/**
-	 * The preset check's return to a heavier preset after a trial gained too little, or to the
-	 * start preset after a heavier trial missed. The settings that the page's options give, and
-	 * those that the sketch chose itself, keep their values. The anti-aliasing mode never grows
-	 * heavier than the one that the device draws. `check` is the check's rounds so far, which the
-	 * page hears of with the restored preset.
-	 */
-	restore(check: PresetCheck | undefined, next: QualityPreset): Promise<void> {
-		const kept: Record<string, unknown> = { ...this.options };
-		const current = this.settings as unknown as Record<string, unknown>;
-		for (const name of this.owned) kept[name] = current[name];
-		return this.update(next, this.presetValues(next, kept as Partial<QualitySettings>), check);
+		return this.update(to, this.presetValues(to, kept as Partial<QualitySettings>), check);
 	}
 
 	/** The settings of `preset`, with `kept`'s values, under the device's texture memory cap. */
@@ -645,6 +663,7 @@ export class SketchQuality implements Quality {
 	 * the check's result when it measured one.
 	 */
 	report(check: PresetCheck | undefined): void {
+		if (check?.rounds.length) this.automatic = this.preset;
 		this.apply(
 			{
 				preset: this.preset,
@@ -682,7 +701,7 @@ export class SketchQuality implements Quality {
 		preset: QualityPreset,
 		settings: Partial<QualitySettings>,
 		check?: PresetCheck,
-		choice?: QualityPreset,
+		choice?: QualityPreset | 'auto',
 	): Promise<void> {
 		const current = this.settings as unknown as Record<string, unknown>;
 		const changed: QualitySettingName[] = [];

@@ -10,7 +10,9 @@
 </p>
 
 <p align="center">
-  Faster than three.js. Runs well in the browser on a wide range of devices. Made for coding agents.
+  Faster than three.js. In a battle of soldiers and mechs, each with its own animation, three.js
+  drops below 20 fps at 597. null3D draws 10,000 at 30 fps on the same laptop. Runs well on
+  computers, tablets and phones. Made for coding agents.
 </p>
 
 <div align="center">
@@ -34,7 +36,7 @@
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-still.png" />
       <source type="image/avif" srcset="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-720.avif" />
-      <img src="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-960.webp" alt="A looping video of null3D demos. In a speed test on one laptop, three.js draws 14 fps and null3D 120 fps. The same scene then runs on a laptop, a tablet and a phone. The video ends on an island at sunset under the null3D logo." width="880" />
+      <img src="https://raw.githubusercontent.com/null3d-engine/null3d/readme-media/readme-video-960.webp" alt="A looping video of null3D demos. The camera flies over an island, from the open sea to a church, up to a hilltop tower, and down an avenue of cypresses. In a speed test on one laptop, three.js draws 14 fps and null3D 120 fps. The video then shows a misty creek, a wind-blown meadow and a city at night. The same scene runs on a laptop, a tablet and a phone. The video ends on the evening sea under the null3D logo." width="880" />
     </picture>
   </a>
   <br />
@@ -45,13 +47,49 @@
 
 null3D aims at three things: speed, wide device compatibility and coding with agents.
 
-- **Faster than three.js.** In a battle of animated soldiers, three.js drops below 20 fps at 597 soldiers. null3D draws 10,000 at 30 fps on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
-- **Runs well on a wide range of devices.** The same scene runs in the browser on computers, tablets and phones, old and new. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs).
-- **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine. Every error has a page that says how to fix it. The command line tool lets an agent see and change the live scene.
+- **Faster than three.js.** Each speed test adds load until either engine drops below 20 fps, on the same laptop. [Run the speed tests](#speed-tests-against-threejs) in your own browser.
+- **Runs well on a wide range of devices.** The same scene runs in the browser on computers, tablets and phones, old and new. The engine draws with WebGPU, or with WebGL2 where WebGPU is missing, and fits its work to each device. See [where it runs](#where-it-runs), including the devices that its tests run on.
+- **Made for coding agents.** [Two agent skills](#for-ai-agents) come with the engine, and the prompt below starts a scene or a port. Every engine error has a code and a fix, with a [page that explains it](https://null3d.dev/docs/errors/index/). The command line tool lets an agent see and change the live scene.
 
 The core is Rust compiled to WebAssembly, and it runs on worker threads. The page's main thread stays free for the page. You write scenes in TypeScript.
 
-null3D is young. Until version 1.0, a minor release can change the API. The [releases page](https://github.com/null3d-engine/null3d/releases) lists every change.
+## Ways to use null3D
+
+| | Best for | Start |
+| --- | --- | --- |
+| **Your coding agent** | Claude Code, Codex, Cursor or any agent that runs commands: describe the scene or the port, and the agent builds it, draws frames and fixes what it sees | [Paste this into your agent](#paste-this-into-your-agent), and install the skills with `bunx skills add` |
+| **A new project by hand** | Building a sketch in TypeScript | [Quickstart](#quickstart) |
+| **A port from three.js** | Moving an existing three.js or React Three Fiber app to null3D, keeping its look | [Porting from three.js](#porting-from-threejs) and the `null3d-port-threejs` skill |
+| **The command line** | Frames without a person watching, image tests, benchmarks and a live connection to the scene | [The `null3d` command](https://null3d.dev/docs/cli/null3d/) |
+
+## Paste this into your agent
+
+Claude Code, Codex, Cursor or any other agent that runs commands builds a scene or a port from these prompts. Change the bold part to your own scene or project.
+
+**New scene**
+
+> Make a null3D scene: **a product viewer with a phone turning on a stone pedestal**.
+> Create the project with `bunx @null3d/cli create my-scene`, then run `bun install` in it (needs Bun 1.4.3 or newer). Install the `null3d-develop` skill with `bunx skills add https://null3d.dev/skills/null3d-develop` if it is not installed, and read it. The engine docs are in `node_modules/@null3d/engine/docs/`; start with `getting-started/first-scene` and `concepts/architecture`.
+> Write the scene in `src/sketch.ts` with `defineSketch`, and keep HTML and page code in `src/page.ts`. Use only calls that the docs and the engine's type declarations show, and check the `@null3d/*` add-on packages before you write a generator, control or effect yourself. Make no objects, arrays or strings inside `onUpdate`.
+> Draw a frame with `bunx @null3d/cli shot --out frame.png`, open the image, and fix what you see. When an engine call or the page fails, read the error code, the fix it prints, and the page `docs/errors/<code>.md` in the engine's docs. Run `bunx @null3d/cli test` before you report the work as done. Show me the final images and the sketch.
+
+**Port from three.js**
+
+> Port the three.js project at **/path/to/project** to null3D in a new folder `my-port`.
+> Create the project with `bunx @null3d/cli create my-port`, then run `bun install` in it (needs Bun 1.4.3 or newer). Install the `null3d-port-threejs` skill with `bunx skills add https://null3d.dev/skills/null3d-port-threejs` if it is not installed, and read it.
+> Run the skill's scanner on the original project first. Tell me what needs a hand rewrite, what is unsupported, and the workaround you propose for each, before you write code. Capture baseline frames of the original app, then keep the same look and compare each frame with `bunx @null3d/cli shot`. Use only calls that the installed engine's docs and type declarations show. When an engine call or the page fails, read the error code, the fix it prints, and the page `docs/errors/<code>.md`. Run `bunx @null3d/cli test` before you report the work as done. Show me the final frames beside the originals.
+
+**Another engine**
+
+Babylon.js, Unity, Godot and plain WebGL projects have no scanner or mapping. The port is a rewrite by intent. Use the new-scene prompt with the porting instruction: install `null3d-develop` with `bunx skills add https://null3d.dev/skills/null3d-develop` and read it, map each part of the original to a null3D concept from the docs, capture baseline frames of the original before you start, and compare with `bunx @null3d/cli shot`.
+
+Needs Bun 1.4.3 or newer. The prompt reads the engine's docs from the installed package, so it matches the installed version. When an engine call or the page fails, the engine prints the error code, the fix and a link to its page, and the command line tool prints the page and dev server errors that the frame collected. For example:
+
+```text
+E1438: the render worker runs null3D 0.1.5, and this page runs null3D 0.1.6.
+```
+
+[For AI agents](#for-ai-agents) lists the skills, the MCP server and the files that `create` writes.
 
 ## Quickstart
 
@@ -111,11 +149,13 @@ Each speed test draws one scene in both engines. It adds load until the frame ra
 
 | Speed test | null3D | three.js |
 | --- | --- | --- |
-| [Battle](https://null3d.dev/demos/compare/battle/): animated soldiers and mechs | 10,000 at 30 fps, the test's top | Below 20 fps at 597 |
+| [Battle](https://null3d.dev/demos/compare/battle/): soldiers and mechs, each with its own skeleton and animation | 10,000 at 30 fps, the test's top | Below 20 fps at 597 |
 | [Factory](https://null3d.dev/demos/compare/factory/): moving parts of robot arms | 50,000 at 58 fps, the test's top | Below 20 fps at 8,600 |
 | [Night town](https://null3d.dev/demos/compare/night-town/): lights in a rainy town | 1,020 lights at 55.9 fps | 1,020 lights at 22.8 fps |
 
 The top of a test is where the test stops, not a limit of null3D. Each test's page plays a recording of both engines side by side, and **Run it yourself** runs the test live in your browser.
+
+Battle builds its characters the usual way in both engines. Each soldier and mech is its own copy of the model, with its own skeleton and animation. In three.js, each copy has its own `AnimationMixer`. The test does not cover crowds that share poses or draw far characters as flat pictures.
 
 ### Benchmarks
 
@@ -133,7 +173,6 @@ The benchmarks run the same scene code in both engines. They time the CPU work p
 - null3D loses when nothing moves. Any WebGPU frame costs about 0.075 ms of CPU time in Chrome, even an empty one. three.js's WebGL renderer draws the still boxes in about 0.07 ms.
 - The moving boxes' figure leaves out the code that moves them, which costs the same in both engines. The whole frame took 2.62 ms against 3.17 ms.
 - The desert runs against three.js's meshlet renderer, which is built for huge meshes. Its range covers a walk and a flight, with and without shadows.
-- On an iPad Pro in Safari, 256,000 moving boxes took 16.44 ms per frame, against 31.32 ms.
 
 From a clone of this repository, `bun run bench:run` measures the moving boxes in both engines on your own computer. The [performance guide](https://null3d.dev/docs/guides/performance/) shows how to measure your own scene fairly.
 
@@ -183,11 +222,18 @@ A null3D scene runs in every current browser on computers, tablets and phones, a
 
 On a high-end Android phone in Chrome without WebGPU, the engine picks WebGL2 and its Low preset. There the Ocean, Wet street, Galaxy and Character demos run at 60 fps at full resolution.
 
-The engine's test pages run on real devices, not only on emulators:
+<!-- tested devices: bun tools/tested-devices.ts --readme writes this part -->
 
-- **Phones:** iPhones from the iPhone 13 to the iPhone 18 Pro, and Pixels from the Pixel 6 to the Pixel 11. Galaxy S24 and S25 phones, and budget phones such as the Galaxy M32 and the Redmi Note 13.
-- **Tablets and computers:** iPads, Galaxy Tabs, Macs and Windows PCs.
-- **Browsers:** Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
+null3D aims to support 90% of the phones, tablets and computers first sold in the last five years (as of December 2026). We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work. <!-- outside date -->
+
+The engine's device tests pass on these real devices, in the browser beside each name:
+
+- **Phones:** iPhone 14 (Safari).
+- **Tablets:** Galaxy Tab S11 (Chrome).
+
+[Tested devices](https://null3d.dev/docs/concepts/tested-devices/) gives the memory, the system, the browser version, the GPU path and the date for each one.
+
+<!-- end of tested devices -->
 
 Older browsers, down to Safari 18, Chrome and Edge 91, and Firefox 89, get WebGL2. In browsers older than those, `createEngine` fails with a clear error. [Phones](https://null3d.dev/docs/guides/phones/) shows how to build a scene that runs well on a phone, and desktop apps can ship the game in [Electron](https://null3d.dev/docs/guides/electron/).
 
@@ -214,7 +260,7 @@ Every demo runs live in your browser at [null3d.dev/demos](https://null3d.dev/de
 - **Interaction.** Keyboard, pointer, touch and gamepad [input](https://null3d.dev/docs/api/input/), [picking](https://null3d.dev/docs/api/raycast/), camera controls, and [HTML labels](https://null3d.dev/docs/api/ui/) that follow objects. A [physics library](https://null3d.dev/docs/guides/physics/) of your choice runs in your sketch.
 - **Fits each device.** Four [quality presets](https://null3d.dev/docs/concepts/quality-presets/), chosen from facts about the device and never from browser or GPU names. On phones and tablets, dynamic resolution and a frame budget hold the frame rate. A desktop keeps its picture. Sketches run on [phones and tablets](https://null3d.dev/docs/guides/phones/) with no changes.
 - **Fast start.** The [start guide](https://null3d.dev/docs/guides/start-time/) cuts the wait before the first frame. [Loading screens](https://null3d.dev/docs/guides/loading-screens/) name the step that the viewer waits for.
-- **Shipping.** [Deploying](https://null3d.dev/docs/guides/deploying/) covers hosts and their headers. Games can [play offline](https://null3d.dev/docs/guides/offline-play/) after the first visit and ship as [desktop apps with Electron](https://null3d.dev/docs/guides/electron/). The [accessibility guide](https://null3d.dev/docs/guides/accessibility/) shows how the page tells screen readers what the scene shows.
+- **Shipping.** [Deploying](https://null3d.dev/docs/guides/deploying/) covers hosts and their headers. A site with its own build follows [Add null3D to an existing website](https://null3d.dev/docs/guides/existing-websites/). Games can [play offline](https://null3d.dev/docs/guides/offline-play/) after the first visit and ship as [desktop apps with Electron](https://null3d.dev/docs/guides/electron/). The [accessibility guide](https://null3d.dev/docs/guides/accessibility/) shows how the page tells screen readers what the scene shows.
 - **Testing.** [Image tests](https://null3d.dev/docs/guides/testing/) draw the same frame on every run. A [deterministic simulation](https://null3d.dev/docs/guides/deterministic-simulation/) keeps game rules replayable, for example to check a score on a server.
 - **Tools.** The [command line tool](https://null3d.dev/docs/cli/null3d/) makes projects, draws frames, runs image tests and measures your page. Each error has a code and a [page that says how to fix it](https://null3d.dev/docs/errors/index/).
 
@@ -255,18 +301,25 @@ The full [three.js to null3D mapping](https://null3d.dev/docs/porting/threejs-ma
 ## For AI agents
 
 - Two agent skills come with the engine. [null3d-develop](skills/null3d-develop/SKILL.md) builds and speeds up null3D projects. [null3d-port-threejs](skills/null3d-port-threejs/SKILL.md) ports three.js and React Three Fiber apps.
-- `bunx @null3d/cli create` writes an `AGENTS.md` into each new project, and a hook that Claude Code and Codex both run.
+- `bunx @null3d/cli create` writes an `AGENTS.md` into each new project, and a hook that Claude Code and Codex both run. The hook checks the rules in that file before each command and each edit.
 - `bunx @null3d/cli mcp` serves the running scene to an agent over the Model Context Protocol. The agent lists and changes objects, captures a frame, and reads the figures, errors and render graph. [Debugging](https://null3d.dev/docs/guides/debugging/) shows how.
 - Every docs page has an ID, such as `concepts/architecture`, so an agent finds the page for an API by name. The pages ship inside the engine package, so they match the installed engine.
 
-Install the skills in Claude Code as a plugin:
+Install both skills in Claude Code, Codex, Cursor or another agent tool with [`skills`](https://github.com/vercel-labs/skills):
 
 ```sh
-claude plugin marketplace add null3d-engine/null3d
-claude plugin install null3d@null3d
+bunx skills add https://null3d.dev/skills/null3d-develop
+bunx skills add https://null3d.dev/skills/null3d-port-threejs
 ```
 
-[Working with AI agents](https://null3d.dev/docs/guides/agents/) shows how to install them in claude.ai, the Claude desktop app and other agent tools.
+[Working with AI agents](https://null3d.dev/docs/guides/agents/) shows how to install the skills in claude.ai, the Claude desktop app and other agent tools, and holds the prompts above.
+
+## Limits
+
+- Until version 1.0, a minor release can change the API. The [releases page](https://github.com/null3d-engine/null3d/releases) lists every change.
+- The engine has no physics of its own. A [physics library](https://null3d.dev/docs/guides/physics/) such as Rapier or cannon-es runs in the sketch worker.
+- A still scene costs more CPU than three.js. Any WebGPU frame costs about 0.075 ms of CPU time in Chrome even when empty, so on the benchmark of 100,000 still boxes null3D takes 0.20 ms and three.js's WebGL renderer takes 0.07 ms. When objects move, null3D is faster.
+- Browsers give WebGPU only to secure pages. Over plain HTTP, the engine draws with WebGL2.
 
 ## Contributing
 

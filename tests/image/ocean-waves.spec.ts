@@ -5,7 +5,12 @@
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
-test.describe.configure({ mode: 'parallel' });
+/** The time that the page may take to publish its reads, in milliseconds. */
+const PAGE_WAIT = 120_000;
+
+// A test may take the page's whole wait and the browser's own start and close, so a slow software
+// GPU meets the page's limit, which says what the page did, before the test's.
+test.describe.configure({ mode: 'parallel', timeout: PAGE_WAIT + 30_000 });
 
 /** What the page reports once its reads have landed. */
 interface WavesResult {
@@ -20,6 +25,10 @@ interface WavesResult {
 	slopes: number[][];
 	cpuSlopes: number[][];
 	frames: number[];
+	/** Each band's texels along the tile's first column, then along the border past its last one. */
+	edges: number[][];
+	/** Each band's border column that its own stamp gives at the tile's first column. */
+	borderCpu: number[][];
 	later: { time: number; gpu: number[][]; stamps: number[] };
 	tiles: number[];
 	grid: number;
@@ -66,7 +75,7 @@ const ORDERS = [
 
 async function waves(page: Page, query: string): Promise<WavesResult> {
 	await page.goto(`ocean-waves.html?${query}`);
-	const result = await pageResult<WavesResult>(page, 120_000);
+	const result = await pageResult<WavesResult>(page, PAGE_WAIT);
 	expect(result.ok).toBe(true);
 	expect(result.error).toBeUndefined();
 	return result;
@@ -146,6 +155,21 @@ for (const { tier, query } of TIERS) {
 				`${tier} band ${band}: slopes to ${slopeCpu.toFixed(3)}, the worst differs by ${slopeWorst.toFixed(4)}`,
 			);
 			expect(slopeWorst).toBeLessThan(SLOPE_TOLERANCE);
+			// The surface blends between texels, so two tiles meet without a line only when the
+			// border past the tile's last column repeats its first. A read of the border can copy a
+			// later frame than the first column's read, so the border is checked against the first
+			// column that its own stamp gives.
+			const [edge, border] = result.edges.slice(band * 2, band * 2 + 2) as [number[], number[]];
+			const expected = result.borderCpu[band] as number[];
+			expect(edge.some((value) => Math.abs(value) > 0.001)).toBe(true);
+			expect(border.length).toBe(expected.length);
+			for (let at = 0; at < border.length; at++) {
+				if (at % 4 === 3) expect(border[at]).toBeCloseTo(expected[at] as number, 3);
+				else
+					expect(Math.abs((border[at] as number) - (expected[at] as number))).toBeLessThan(
+						TOLERANCE,
+					);
+			}
 		}
 	});
 }

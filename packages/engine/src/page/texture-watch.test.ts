@@ -37,12 +37,36 @@ describe('texture load watch', () => {
 		jest.useFakeTimers();
 		const { warnings, watch } = watcher();
 		watch.begin();
-		watch.report({ address: '/press.ktx2', seconds: 1, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/press.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
 		jest.advanceTimersByTime(29_999);
 		expect(warnings).toEqual([]);
 		jest.advanceTimersByTime(1);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/press.ktx2');
+		expect(warnings[0]).toContain('its first map to upload');
+		watch.destroy();
+	});
+
+	test('names the reason that the last report gave', () => {
+		jest.useFakeTimers();
+		const { warnings, watch } = watcher();
+		watch.begin();
+		watch.report('first-view', 0.5, {
+			address: '/later.glb',
+			reason: 'turn',
+			seconds: 4,
+			stalled: false,
+		});
+		jest.advanceTimersByTime(30_000);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain('/later.glb');
+		expect(warnings[0]).toContain('its turn behind an earlier residency group');
+		expect(warnings[0]).toContain('may be blocked');
 		watch.destroy();
 	});
 
@@ -50,9 +74,19 @@ describe('texture load watch', () => {
 		jest.useFakeTimers();
 		const { warnings, watch } = watcher();
 		watch.begin();
-		watch.report({ address: '/first.ktx2', seconds: 1, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/first.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
 		jest.advanceTimersByTime(20_000);
-		watch.report({ address: '/second.ktx2', seconds: 2, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/second.ktx2',
+			reason: 'upload',
+			seconds: 2,
+			stalled: false,
+		});
 		jest.advanceTimersByTime(20_000);
 		expect(warnings).toEqual([]);
 		jest.advanceTimersByTime(10_000);
@@ -66,11 +100,21 @@ describe('texture load watch', () => {
 		const { warnings, watch, setHidden } = watcher();
 		setHidden(true);
 		watch.begin();
-		watch.report({ address: '/hidden.ktx2', seconds: 1, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/hidden.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
 		jest.advanceTimersByTime(60_000);
 		expect(warnings).toEqual([]);
 		setHidden(false);
-		watch.report({ address: '/visible.ktx2', seconds: 2, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/visible.ktx2',
+			reason: 'upload',
+			seconds: 2,
+			stalled: false,
+		});
 		jest.advanceTimersByTime(30_000);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/visible.ktx2');
@@ -81,7 +125,12 @@ describe('texture load watch', () => {
 		jest.useFakeTimers();
 		const { warnings, watch } = watcher();
 		watch.begin();
-		watch.report({ address: '/resident.ktx2', seconds: 1, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/resident.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
 		watch.resident();
 		jest.advanceTimersByTime(30_000);
 		expect(warnings).toEqual([]);
@@ -92,11 +141,58 @@ describe('texture load watch', () => {
 		watch.destroy();
 	});
 
+	test("arms after residency only while a later group's reports give work left", () => {
+		jest.useFakeTimers();
+		const { warnings, watch } = watcher();
+		watch.begin();
+		watch.report('first-view', 1);
+		watch.resident();
+		// A later group loads after the start, and its last report gives the work finished.
+		watch.report('detail', 0.4, {
+			address: '/detail.ktx2',
+			reason: 'full-chain',
+			seconds: 1,
+			stalled: false,
+		});
+		watch.report('detail', 1);
+		jest.advanceTimersByTime(60_000);
+		expect(warnings).toEqual([]);
+		// Another later group goes quiet with work left, and the watch names its last wait.
+		watch.report('boat', 0.2, { address: '/boat.glb', reason: 'load', seconds: 1, stalled: false });
+		jest.advanceTimersByTime(30_000);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain('/boat.glb');
+		watch.destroy();
+	});
+
+	test('stays armed while one group has work left after another finished', () => {
+		jest.useFakeTimers();
+		const { warnings, watch } = watcher();
+		watch.begin();
+		watch.resident();
+		watch.report('detail', 0.5, {
+			address: '/detail.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
+		watch.report('far', 0.5);
+		watch.report('far', 1);
+		jest.advanceTimersByTime(30_000);
+		expect(warnings).toHaveLength(1);
+		watch.destroy();
+	});
+
 	test('a destroy stops the watch for good, and a later start does not arm it', () => {
 		jest.useFakeTimers();
 		const { warnings, watch } = watcher();
 		watch.begin();
-		watch.report({ address: '/done.ktx2', seconds: 1, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/done.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
 		watch.destroy();
 		watch.begin();
 		jest.advanceTimersByTime(60_000);
@@ -107,8 +203,13 @@ describe('texture load watch', () => {
 		jest.useFakeTimers();
 		const { warnings, watch } = watcher();
 		watch.begin();
-		watch.report({ address: '/last.ktx2', seconds: 1, stalled: false });
-		watch.report(undefined);
+		watch.report('first-view', 0.5, {
+			address: '/last.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
+		watch.report('first-view', 0.5);
 		jest.advanceTimersByTime(30_000);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/last.ktx2');
@@ -119,8 +220,13 @@ describe('texture load watch', () => {
 		jest.useFakeTimers();
 		const { warnings, watch } = watcher();
 		watch.begin();
-		watch.report({ address: '/named.ktx2', seconds: 1, stalled: false });
-		watch.report({ address: '', seconds: 2, stalled: false });
+		watch.report('first-view', 0.5, {
+			address: '/named.ktx2',
+			reason: 'upload',
+			seconds: 1,
+			stalled: false,
+		});
+		watch.report('first-view', 0.5, { address: '', reason: 'upload', seconds: 2, stalled: false });
 		jest.advanceTimersByTime(30_000);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/named.ktx2');

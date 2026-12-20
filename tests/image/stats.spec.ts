@@ -27,8 +27,8 @@ const TOOLTIP = `${OVERLAY} #mode-tip`;
 const TARGET_BUTTON = `${OVERLAY} button[aria-describedby=target-tip]`;
 const TARGET_TIP = `${OVERLAY} #target-tip`;
 
-// The preset is fixed, so the overlay and the sketch's figures show one preset while the test
-// reads them: an automatic start may trial a heavier preset during play.
+// Each test that compares the overlay with the engine's mode fixes the preset, so both show one
+// preset while the test reads them: an automatic start can change the preset during play.
 const MODES = [
 	...ENGINE_MODES.map((mode) => ({ ...mode, query: `gpu=webgpu&preset=high&${mode.query}` })),
 	{ ...ENGINE_MODES[0], name: 'pipelined, WebGL2', query: 'gpu=webgl2&preset=high' },
@@ -133,7 +133,7 @@ for (const mode of MODES)
 test('the stats overlay counts the draws of a WebGPU page that culls on the CPU', async ({
 	page,
 }) => {
-	const result = await openStats(page, 'gpu=webgpu&direct=on');
+	const result = await openStats(page, 'gpu=webgpu&preset=high&direct=on');
 	// The forced switch proves that this page draws directly, where no culled readback will come.
 	expect(result.drawPath).toBe('forced');
 	expect(result.directDraws).toBe(true);
@@ -148,7 +148,7 @@ for (const gpu of ['webgpu', 'webgl2'])
 	test(`the stats overlay counts the GPU memory of instance rows and a shadow map, on ${gpu}`, async ({
 		page,
 	}) => {
-		const result = await openStats(page, `gpu=${gpu}&instances=${ROWS}`);
+		const result = await openStats(page, `gpu=${gpu}&preset=high&instances=${ROWS}`);
 		expect(statsProblems(result)).toEqual([]);
 		const { figures, instances, overlay } = result;
 		if (!figures || !instances || !overlay) throw new Error('the page gave no figures');
@@ -199,7 +199,7 @@ test("the stats overlay shows an add-on feature's setting, budget, memory and GP
 test('the stats overlay leaves out the figures that the browser does not give, and its memory adds up', async ({
 	page,
 }) => {
-	const result = await openStats(page, 'gpu=webgl2&no-page-memory');
+	const result = await openStats(page, 'gpu=webgl2&preset=high&no-page-memory');
 	expect(statsProblems(result)).toEqual([]);
 	expect(Object.keys(result.overlay?.figures ?? {})).not.toContain('js-heap');
 	expect(Object.keys(result.overlay?.figures ?? {})).not.toContain('page-memory');
@@ -366,7 +366,7 @@ test("the stats overlay shows the display's rate above a lower target, with a fa
 	page,
 }) => {
 	// A target of 30 fps sits below the rate of any display that the tests run on.
-	const result = await openStats(page, 'gpu=webgl2&target-fps=30');
+	const result = await openStats(page, 'gpu=webgl2&preset=high&target-fps=30');
 	expect(statsProblems(result)).toEqual([]);
 	// The page's result can come before the engine measures the display's refresh rate, and until
 	// then the overlay shows the target alone, with no sign and no display mark. The checks wait for
@@ -399,7 +399,7 @@ test("the stats overlay shows the display's rate above a lower target, with a fa
 test("the stats overlay shows the target once where it is the display's full rate", async ({
 	page,
 }) => {
-	const result = await openStats(page, 'gpu=webgl2&target-fps=display');
+	const result = await openStats(page, 'gpu=webgl2&preset=high&target-fps=display');
 	expect(statsProblems(result)).toEqual([]);
 	const figures = result.overlay?.figures ?? {};
 	expect(figures.display).toBeUndefined();

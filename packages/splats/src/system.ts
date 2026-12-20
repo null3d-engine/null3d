@@ -12,7 +12,6 @@
 // a small index, so the cloud starts at once and the loader fetches only the chunks that the
 // selection asks for, nearest first.
 import {
-	checkAddonVersion,
 	declareAddonNamespace,
 	type FeatureHandle,
 	FeatureHost,
@@ -26,6 +25,7 @@ import { fetch as hostFetch } from '@null3d/engine/host/services/network';
 import { utf8Decode } from '@null3d/engine/host/services/text';
 import { setTimeout } from '@null3d/engine/host/services/timers';
 import { url as hostUrl, locationHref } from '@null3d/engine/host/services/url';
+import { checkAddonVersion } from '@null3d/engine/version';
 import { chunkSplats } from './chunks';
 import { splatsFeature } from './feature';
 import { checkSplats, type SplatData, splatsError } from './format';

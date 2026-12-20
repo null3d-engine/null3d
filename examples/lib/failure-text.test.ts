@@ -27,6 +27,12 @@ describe('the text a failed demo shows', () => {
 		}
 	});
 
+	it('explains a shader that the GPU refused', () => {
+		const shown = friendlyFailure(failure('E1309', 'the GPU refused a shader of the engine.'));
+		expect(shown.retry).toBe(false);
+		expect(shown.text).toContain('cannot draw this scene with WebGPU');
+	});
+
 	it('keeps any other failure as the engine said it', () => {
 		const error = failure('E1404', 'the render worker failed: a draw list is truncated at word 12');
 		expect(friendlyFailure(error)).toEqual({

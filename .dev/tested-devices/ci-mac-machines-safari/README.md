@@ -6,6 +6,7 @@
 - GPU:
 - GPU paths: WebGL2; no WebGPU
 - Where: GitHub Actions, in each full CI run: pull requests ready for review, and main after each merge
+- Memory:
 
 ## Known issues
 

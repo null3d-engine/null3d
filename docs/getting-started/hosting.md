@@ -44,7 +44,9 @@ A WebAssembly module built for shared memory cannot load on a page without it, s
 | Build | Loaded when | What you get |
 | --- | --- | --- |
 | Threaded | The page is isolated | Sketch code and rendering in workers, with parallel job workers |
-| Single-threaded | Any other case | The same API and features, with one engine at a time, on one thread |
+| Single-threaded | Any other case | The same API and features, with one engine at a time. The sketch, the engine and the drawing all run on the page's main thread. |
+
+Long work in a sketch's setup then blocks scrolling, taps and the page's own scripts. Split it into slices of a few milliseconds, and test the page without the headers on a mid-range phone.
 
 In the single-threaded build, a page runs one engine at a time. A second `createEngine` fails with [E1415](../errors/E1415.md) until the first stops. Draw several views with one engine ([Multiple views](../guides/multiple-views.md)).
 
@@ -87,6 +89,15 @@ add_header Cross-Origin-Embedder-Policy require-corp always;
 
 GitHub Pages cannot send custom headers, so a null3D page there runs single-threaded.
 
+Where a page embeds other sites, send `Document-Isolation-Policy: isolate-and-credentialless` in place of the two headers, as [Pages that embed other sites](#pages-that-embed-other-sites) explains. In `_headers`:
+
+```text
+/*
+  Document-Isolation-Policy: isolate-and-credentialless
+```
+
+On Vercel, give one header entry that key and value in place of the two. In nginx, use `add_header Document-Isolation-Policy isolate-and-credentialless always;`.
+
 ## What isolation changes
 
 `Cross-Origin-Opener-Policy: same-origin` cuts the link between your page and any cross-origin window it opens. A sign-in flow that opens a popup on another site and waits for a message through `window.opener` stops working. Check such flows before you turn isolation on. Under `require-corp`, files from other origins also need to opt in, as [Files from other sites](#files-from-other-sites) explains.
@@ -99,6 +110,18 @@ With `require-corp`, the browser loads a file from another origin only when that
 - The header `Cross-Origin-Resource-Policy: cross-origin`.
 
 Files from the page's own origin need nothing.
+
+## Pages that embed other sites
+
+The two headers also restrict the frames on a page. A booking calendar or a payment form from another site can stop loading. Where you cannot change that site, send this header in place of the two:
+
+```http
+Document-Isolation-Policy: isolate-and-credentialless
+```
+
+It isolates the page alone, so its frames load as before. Chrome for desktop isolates the page from version 137, and Chrome for Android from version 146. Firefox and Safari ignore the header, so the engine runs single-threaded there.
+
+The page's own scripts, worker scripts and `.wasm` files need no header of their own. A cross-origin file that the page loads without CORS loads without its cookies and credentials. With `isolate-and-require-corp` in place of `isolate-and-credentialless`, cross-origin files need CORS or `Cross-Origin-Resource-Policy`, as [Files from other sites](#files-from-other-sites) explains. Files on a CDN that the page loads in CORS mode, such as the engine's build files, still need the CDN's CORS header.
 
 ## Content-Security-Policy
 
@@ -168,18 +191,19 @@ The engine's shader text compresses well with Brotli, which finds text that repe
 
 | The host sends | The engine's JavaScript | The engine core | Together |
 | --- | --- | --- | --- |
-| Brotli | 217 KB | 627 KB | 844 KB |
-| gzip at level 9 | 404 KB | 818 KB | 1.2 MB |
-| gzip at level 6, a common setting for compression on the fly | 429 KB | 829 KB | 1.2 MB |
-| Files as they are | 2.0 MB | 2.0 MB | 4.0 MB |
+| Brotli at level 11, its best | 243 KB | 650 KB | 893 KB |
+| Brotli at level 4, a common setting for compression on the fly | 303 KB | 836 KB | 1.1 MB |
+| gzip at level 9 | 332 KB | 849 KB | 1.2 MB |
+| gzip at level 6, a common setting for compression on the fly | 340 KB | 850 KB | 1.2 MB |
+| Files as they are | 2.2 MB | 2.1 MB | 4.3 MB |
 
 The figures are for a pipelined page on WebGL2, the largest start. They come from the repository's size report of a production build.
 
 <details>
 <summary>Technical details: what the start figures count</summary>
 
-- The JavaScript counts the engine's code for the page and its workers, the WebGL2 renderer, and the largest shader file that a start can load. A WebGPU start downloads about 14 KB less after Brotli, because its shader file is smaller.
-- The core counts the core's WebAssembly file, 602 KB after Brotli, and its JavaScript glue, 25 KB.
+- The JavaScript counts the engine's code for the page and its workers, the WebGL2 renderer, and the largest shader file that a start can load. A WebGPU start downloads about 15 KB less after Brotli. Its shader file is about 19 KB smaller, and its renderer is a little larger.
+- The core counts the core's WebAssembly file, 624 KB after Brotli, and its JavaScript glue, 26 KB.
 - Neither counts the page's own code or the scene's files.
 - A kilobyte here is 1,024 bytes. The browser's network panel counts 1,000 bytes to the kB, so it shows figures about 2% larger.
 
@@ -307,6 +331,8 @@ export default defineConfig({ plugins: [null3d({ https: true, certDir: 'certs' }
 ```
 
 Without `certDir`, the plugin reads `cert.pem` and `key.pem` from `target/dev-cert` in the project.
+
+With `https` on, the server listens on every network your computer is in. To keep it on your computer alone, set `server.host` to `'127.0.0.1'` in `vite.config.ts`, or start it with `vite --host 127.0.0.1`.
 
 The plugin serves this HTTPS over HTTP/1.1, because Safari on an iPad sometimes stops over HTTP/2. For other browsers, the `http2: true` option serves HTTP/2, which sends every request at once.
 

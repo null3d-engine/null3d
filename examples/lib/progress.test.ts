@@ -208,10 +208,12 @@ describe('StartMeter', () => {
 });
 
 describe('LoadMeter', () => {
-	it('rounds a phase to the whole percent that a card shows', () => {
+	it('rounds a phase down to the whole percent that a card shows, so only a whole measure is full', () => {
 		const meter = new LoadMeter();
 		expect(meter.show({ key: 'files', text: 'Files', value: 0.004 }).value).toBe(0);
-		expect(meter.show({ key: 'files', text: 'Files', value: 0.335 }).value).toBe(0.34);
+		expect(meter.show({ key: 'files', text: 'Files', value: 0.29 }).value).toBe(0.29);
+		expect(meter.show({ key: 'files', text: 'Files', value: 0.335 }).value).toBe(0.33);
+		expect(meter.show({ key: 'files', text: 'Files', value: 0.996 }).value).toBe(0.99);
 		expect(meter.show({ key: 'files', text: 'Files', value: 1 }).value).toBe(1);
 	});
 
@@ -240,35 +242,35 @@ describe('LoadMeter', () => {
 });
 
 describe('LaterTextures', () => {
-	const textures = (done: number, total: number, group?: string) =>
-		({ done, total, unit: 'textures', group }) as const;
+	const textures = (done: number, total: number, group?: string, fraction?: number) =>
+		({ done, total, unit: 'textures', group, fraction }) as const;
 
-	it("counts every later group's uploads against its counted textures, and leaves the first view to the overlay", () => {
+	it("weighs every later group's share of done work by its textures, and leaves the first view to the overlay", () => {
 		const later = new LaterTextures();
-		expect(later.note('texture-decode', textures(10, 10, 'first-view'))).toBe(false);
-		expect(later.note('core-download', { done: 5, total: 10, unit: 'bytes' })).toBe(false);
+		expect(later.note(textures(10, 10, 'first-view', 0.5))).toBe(false);
+		expect(later.note({ done: 5, total: 10, unit: 'bytes' })).toBe(false);
 		expect(later.share()).toBeUndefined();
-		expect(later.note('texture-decode', textures(2, 8, 'detail'))).toBe(true);
-		expect(later.note('texture-upload', textures(1, 2, 'detail'))).toBe(true);
-		expect(later.note('texture-decode', textures(0, 2, 'far'))).toBe(true);
-		// 1 of the 10 textures that the two groups counted is on the GPU.
+		expect(later.note(textures(2, 8, 'detail', 0))).toBe(true);
+		expect(later.note(textures(1, 8, 'detail', 0.125))).toBe(true);
+		expect(later.note(textures(0, 2, 'far', 0))).toBe(true);
+		// An eighth of the detail group's 8 textures, and none of the far group's 2.
 		expect(later.share()).toBe(10);
-		later.note('texture-upload', textures(7, 8, 'detail'));
-		later.note('texture-upload', textures(2, 2, 'far'));
+		later.note(textures(7, 8, 'detail', 0.875));
+		later.note(textures(2, 2, 'far', 1));
 		expect(later.share()).toBe(90);
-		later.note('texture-upload', textures(8, 8, 'detail'));
+		later.note(textures(8, 8, 'detail', 1));
 		expect(later.share()).toBe(100);
 	});
 
-	it('holds its share while a model that arrives raises the total', () => {
+	it('holds its share while a model that arrives adds a group, and shows no full bar before the end', () => {
 		const later = new LaterTextures();
-		later.note('texture-decode', textures(4, 4, 'detail'));
-		later.note('texture-upload', textures(2, 4, 'detail'));
-		expect(later.share()).toBe(50);
-		later.note('texture-decode', textures(4, 12, 'detail'));
-		expect(later.share()).toBe(50);
-		later.note('texture-upload', textures(9, 12, 'detail'));
-		expect(later.share()).toBe(75);
+		later.note(textures(4, 4, 'detail', 0.9));
+		expect(later.share()).toBe(90);
+		later.note(textures(0, 12, 'boat', 0));
+		expect(later.share()).toBe(90);
+		later.note(textures(12, 12, 'boat', 0.995));
+		later.note(textures(4, 4, 'detail', 0.999));
+		expect(later.share()).toBe(99);
 	});
 
 	it('reads 100 only for a finished count', () => {

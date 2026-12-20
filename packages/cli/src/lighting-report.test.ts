@@ -38,7 +38,7 @@ const scene = () => ({
 	warnings: [
 		{ code: 'W1446', message: 'the mesh "Wall" draws black: no light reaches it' },
 		{ code: 'W1443', message: 'the mesh "Floor" lacks the light map coordinates' },
-		{ code: 'W1447', message: 'the light "Lamp" stands within 1 m of a large surface' },
+		{ code: 'W1447', message: 'the light "Lamp" stands within 1 world unit of a large surface' },
 		{ code: 'W1401', message: 'a warning from another check' },
 	],
 });

@@ -6,6 +6,7 @@
 - GPU: Qualcomm Adreno 830 (WebGPU adapter: qualcomm adreno-8xx)
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: BrowserStack's device cloud; BrowserStack Automate
+- Memory: 12 GB
 
 ## Known issues
 

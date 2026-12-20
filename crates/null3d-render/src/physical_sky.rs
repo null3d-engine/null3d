@@ -255,7 +255,7 @@ impl SkyUniform {
                 a.cloud_coverage,
                 a.cloud_density,
             ],
-            cloud_place: [a.cloud_elevation, a.time, 0.0, 0.0],
+            cloud_place: [a.cloud_elevation, a.time, a.clouds.definition, 0.0],
             layers: LayersUniform::of(&a.clouds, a.time, a.aerial_perspective, a.place_of(camera)),
         }
     }

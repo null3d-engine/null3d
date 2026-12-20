@@ -12,6 +12,7 @@ import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
 import type { CoreDevice } from '../page/limits';
 import type { GlTimingMode } from '../page/switches';
+import type { QualityPreset } from '../quality/presets';
 import type { FramePacing } from '../render/loop';
 import type { GpuErrorKind } from '../render/loss';
 import type { DrawingPreload, Tier } from '../render/renderer';
@@ -188,7 +189,11 @@ export type RendererRequest =
  * arrives: start the downloads of that path's renderers, of the device's shaders and of the
  * features that the start preloads, and on WebGPU the request for the device.
  */
-export type ShaderPreload = DrawingPreload & { type: 'load-shaders' };
+export type ShaderPreload = DrawingPreload & {
+	type: 'load-shaders';
+	/** The chosen GPU path's start files of the drawing thread, which download together. */
+	startFiles?: readonly string[];
+};
 
 export type WorkerReply =
 	| {
@@ -301,8 +306,8 @@ export type WorkerReply =
 	/**
 	 * How many of a residency group's texture loads finished decoding or failed, or have reached
 	 * the GPU, out of the loads that started. The counts move as loads start and finish, coalesced
-	 * to a few messages a second. The other figures give the stage's speed, estimate, texel bytes
-	 * and the texture it waits for.
+	 * to a few messages a second. The other figures give the stage's speed, estimate, texel bytes,
+	 * the group's share of done work, and the item it waits for.
 	 */
 	| {
 			type: 'asset-progress';
@@ -314,6 +319,7 @@ export type WorkerReply =
 			etaSeconds?: number;
 			texelBytesDone?: number;
 			texelBytesTotal?: number;
+			fraction?: number;
 			current?: TextureProgressCurrent;
 	  }
 	/**
@@ -321,7 +327,14 @@ export type WorkerReply =
 	 * A start with no texture reports it as soon as the setup has returned.
 	 */
 	| { type: 'textures-resident' }
+	/** The scene is built, without waiting for the preset check. */
+	| { type: 'built' }
 	| { type: 'settled' }
+	/**
+	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
+	 * one that waits for the scene to settle, and tests nothing yet.
+	 */
+	| { type: 'calibrating'; done: number; total: number; preset: QualityPreset; waits?: boolean }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
 	/** A load or a texture first named a residency group, which takes `id` from 0. */

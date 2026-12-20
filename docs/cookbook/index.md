@@ -33,6 +33,7 @@ The recipes that load files name them as a project serves them from its `public`
 - [A screen that shows another camera](#a-screen-that-shows-another-camera): draw a camera to a texture.
 - [Screens in the world](#screens-in-the-world): draw a canvas on a mesh.
 - [Hide what walls hide](#hide-what-walls-hide): skip objects behind large blockers.
+- [A quality menu for the player](#a-quality-menu-for-the-player): let the player choose the level.
 
 
 ## Select objects with the pointer
@@ -698,6 +699,67 @@ On WebGPU, the sketch culls only on desktops at High or Ultra, unless you pass `
 
 Occlusion culling saves GPU time only where occluders hide many objects, such as the buildings along a street. Each occluder costs some work of its own. So measure your scene with occlusion culling on and off: `engine.measure()` counts the objects that it hid. [Culling](../concepts/culling.md) explains both methods, and which presets turn them on.
 
+## A quality menu for the player
+
+The engine chooses a quality level for each device. This menu lets the player change it, and go back to the engine's choice. The sketch switches the level, because only `quality.setPreset` in the sketch can do that. The sketch also tells the page what the player chose, which level runs, and the heaviest one that the device can run.
+
+```ts
+import { defineSketch, type QualityPreset } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials, quality, page }) => {
+  scene.setBackground('#8fb3cf');
+  scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 1.5, 4], target: [0, 0, 0] }));
+  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
+  scene.createAmbientLight({ intensity: 0.5 });
+  scene.createMesh({ mesh: geometry.box(), material: materials.standard({ color: '#c49a5a' }) });
+
+  let told: QualityPreset | undefined;
+  const tell = () => {
+    told = quality.preset;
+    page.post('quality', { choice: quality.choice, level: told, highest: quality.highest });
+  };
+  // The engine's own check can lower the level too, and the menu then shows it. Other changes of
+  // the settings leave the menu alone.
+  quality.onChange(() => {
+    if (quality.preset !== told) tell();
+  });
+  page.onMessage(async (name, data) => {
+    if (name === 'set-quality') await quality.setPreset(data as 'auto' | QualityPreset);
+    if (name === 'set-quality' || name === 'show-quality') tell();
+  });
+});
+```
+
+The page holds the menu, a `<select id="quality">` beside the canvas. The first entry is the engine's own choice. The page turns off the levels that the device cannot run:
+
+```ts
+// page.ts
+import { createEngine, type QualityPreset } from '@null3d/engine';
+
+const LEVELS: QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
+const canvas = document.querySelector('canvas') as HTMLCanvasElement;
+const menu = document.querySelector('#quality') as HTMLSelectElement;
+
+const engine = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url) });
+engine.onSketchMessage((name, data) => {
+  if (name !== 'quality') return;
+  const { choice, level, highest } = data as {
+    choice: 'auto' | QualityPreset;
+    level: QualityPreset;
+    highest: QualityPreset;
+  };
+  const levels = LEVELS.map((value) => new Option(value, value, false, value === choice));
+  for (const option of levels.slice(LEVELS.indexOf(highest) + 1)) option.disabled = true;
+  const automatic = choice === 'auto' ? `automatic (${level})` : 'automatic';
+  menu.replaceChildren(new Option(automatic, 'auto', false, choice === 'auto'), ...levels);
+});
+menu.addEventListener('change', () => engine.postToSketch('set-quality', menu.value));
+engine.postToSketch('show-quality');
+```
+
+The engine keeps the player's choice in the browser, and the next start runs it ([Repeat visits](../concepts/quality-presets.md#repeat-visits)). So do not pass the `preset` option to `createEngine` here, because it wins over the choice at every start. "Automatic" forgets the choice and runs the engine's own level again. A game can have that level measured once, at its first run on the device: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run).
+
+The settings change at once, the anti-aliasing too ([Switching presets](../api/quality.md#switching-presets)). On phones and tablets the engine still lowers the render scale when frames take too long, at every level.
 
 ## Related pages
 

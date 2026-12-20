@@ -22,6 +22,7 @@ import {
 	type CameraBounds,
 	createCinematic,
 	routePosition,
+	routeShots,
 	routeStart,
 	routeTimeline,
 	type Shot,
@@ -336,8 +337,11 @@ const params = hostUrl(importMetaUrl()).searchParams;
  */
 const LATER = { group: 'detail', progressive: true } as const;
 
+/** The shots that the Auto camera plays: this scene's own, or the ones that the address gives. */
+const ROUTE = routeShots(params, SHOTS);
+
 /** The places that the camera's route visits, where the island's people walk as models. */
-const WATCH = SHOTS.map((shot) => shot.position);
+const WATCH = ROUTE.map((shot) => shot.position);
 
 export default defineSketch(
 	// The island's frames are limited by the sketch thread, not the GPU: the governor's lowest tier
@@ -393,7 +397,7 @@ export default defineSketch(
 			layers: CAMERA_LAYERS,
 		});
 		scene.setActiveCamera(camera);
-		const opening = SHOTS[0]?.target ?? [0, 25, 0];
+		const opening = ROUTE[0]?.target ?? [0, 25, 0];
 		const target: [number, number, number] = [opening[0], opening[1], opening[2]];
 
 		// The analytic sky that Low would draw matches the physical sky only in its mean light over the whole
@@ -489,7 +493,7 @@ export default defineSketch(
 		});
 
 		const film = createCinematic(ctx, camera, {
-			shots: SHOTS,
+			shots: ROUTE,
 			start: routeStart(params),
 			target,
 			groups: controls.groups,
@@ -514,7 +518,7 @@ export default defineSketch(
 		// The ground's first blocks start to build for the first view while the rest of the setup
 		// runs, and the page's loading card waits for them.
 		const first = new Float32Array(6);
-		routePosition(routeTimeline(SHOTS), routeStart(params), first);
+		routePosition(routeTimeline(ROUTE), routeStart(params), first);
 		land.update(first);
 		ctx.engine.settleAfter(land.ready);
 		const sea = createSea(ctx, camera);
@@ -527,10 +531,11 @@ export default defineSketch(
 			...(grownFirst ? {} : { load: LATER }),
 		});
 		// The town's models stand in the kit's place once they land, and its night takes over then.
-		const settleTown = (): Promise<void> =>
-			town.settle().then((made) => {
-				night = made;
-			});
+		const settleTown = async (): Promise<unknown> => {
+			const made = await town.settle();
+			night = made.night;
+			return made.failure;
+		};
 		// A first frame that waits for the town starts its models' loads now, beside the trees' build.
 		const townSettled = grownFirst ? settleTown() : undefined;
 		// `?poolwater=off` is a documented cost switch, like `?walkers`: the pools within reach of the
@@ -568,30 +573,22 @@ export default defineSketch(
 		});
 		// A live page loads the models after its first frame, so the load never holds the first frame.
 		// The placeholders move meanwhile, and they leave when the models stand.
-		const settleTraffic = (): Promise<void> =>
-			loadLifeModels(ctx, LATER).then(
-				(models) => {
-					try {
-						const grown = createTraffic(ctx, models, trafficOptions);
-						const previous = traffic;
-						traffic = grown;
-						sound.setTraffic(traffic);
-						previous.destroy();
-					} catch (error) {
-						log(
-							'warn',
-							'island: the people and vehicle models could not stand, so the placeholders stay',
-							error,
-						);
-					}
-				},
-				(error: unknown) =>
-					log(
-						'warn',
-						'island: the people and vehicle models are unavailable, so the placeholders stay',
-						error,
-					),
-			);
+		const settleTraffic = async (): Promise<void> => {
+			try {
+				const grown = createTraffic(ctx, await loadLifeModels(ctx, LATER), trafficOptions);
+				const previous = traffic;
+				traffic = grown;
+				sound.setTraffic(traffic);
+				previous.destroy();
+			} catch (error) {
+				log(
+					'warn',
+					'island: the people and vehicle models did not load or stand, so the placeholders stay',
+					error,
+				);
+				throw error;
+			}
+		};
 		// The cypresses need no species assets, so a page that grows the rest later places them before
 		// the first frame.
 		if (!grownFirst) createCypressSpires(ctx);
@@ -608,14 +605,18 @@ export default defineSketch(
 		 */
 		const batches = 3;
 		let stood = 0;
-		// The page's loading card waits for the three, and for the light that the stage's maps give.
-		let allStood: () => void = () => {};
-		const grown = new Promise<void>((resolve) => {
-			allStood = resolve;
+		// The page's loading card waits for the three, and for the light that the stage's maps give. A
+		// batch that failed fails the whole once all have ended, so an island without a part never
+		// chooses the quality preset.
+		let end: (failure?: unknown) => void = () => {};
+		const grown = new Promise<void>((resolve, reject) => {
+			end = (failure) => (failure === undefined ? resolve() : reject(failure));
 		});
-		const landed = (): void => {
+		let failure: unknown;
+		const landed = (error?: unknown): void => {
+			failure ??= error;
 			page.post('growing', { done: ++stood, total: batches });
-			if (stood === batches) allStood();
+			if (stood === batches) end(failure);
 		};
 		if (!grownFirst) {
 			page.post('growing', { done: 0, total: batches });
@@ -624,16 +625,19 @@ export default defineSketch(
 		}
 		const loadLater = (): void => {
 			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
+				.then((grown) => {
+					trees = grown;
+					sound.setWind(grown.wind);
+				})
 				.then(
-					(grown) => {
-						trees = grown;
-						sound.setWind(grown.wind);
+					() => landed(),
+					(error: unknown) => {
+						log('error', error);
+						landed(error);
 					},
-					(error: unknown) => log('error', error),
-				)
-				.then(landed);
+				);
 			void settleTown().then(landed, landed);
-			void settleTraffic().then(landed);
+			void settleTraffic().then(() => landed(), landed);
 		};
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
 		if (grownFirst) {

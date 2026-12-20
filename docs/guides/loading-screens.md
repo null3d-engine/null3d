@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play, before it or once at a game's first run; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -28,7 +28,7 @@ Then comes warm-up: the GPU builds a pipeline for each kind of object in the sce
 
 ## The progress loader
 
-Every scene ships with a progress loader. The page starts with the loader over the canvas, and the loader stays until `engine.firstFrame` and `engine.texturesResident` resolve.
+Every scene ships with a progress loader. The page starts with the loader over the canvas, and the loader stays until `engine.firstFrame` and `engine.texturesResident` resolve. A product or marketing page is the exception. Its text and stills of the scene show from the first paint, with no loader ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
 
 The loader reports these phases, in this order:
 
@@ -36,10 +36,10 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | `done` counts the loads that finished decoding or failed. `total` counts the loads that started, and it grows as the sketch starts more. It covers the loads of files; a texture made from data is not a load |
-| Upload the textures | `onProgress` reports `texture-upload` with counts and texel bytes | The textures the GPU holds, out of those that decoded, and the uploaded texel bytes out of those that decoded |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | `done` counts the textures that finished decoding or failed. `total` counts the textures that the group's loads started, and it grows only as a load starts or a model names its images. It covers the loads of files; a texture made from data is not a load |
+| Upload the textures | `onProgress` reports `texture-upload` with counts, texel bytes and `fraction` | The first maps the GPU holds, out of the textures that started. `fraction` is the group's share of done work, weighted by texel bytes, full chains included. It never falls |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
-| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
+| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()`, and `onProgress` reports `pipelines` | The pipelines that are built, out of those that started to build |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident`, or `engine.resident()` for a scene with a later texture group |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
@@ -50,15 +50,31 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A scene that loads a [later group of textures](#textures-that-the-first-view-does-not-need) hides the loader at `engine.resident()` instead, because `engine.texturesResident` also waits for that group.
 
-`onProgress` also reports `sketch` after the setup. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
+`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
+
+The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)). A page can then show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
 The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. With upload-only frames it can finish before that promise. Those frames draw nothing. `?load-frames=off`, or a frame that must draw, makes the uploads follow again.
 
 A texture stage also gives a rate, an estimate, its texel bytes and the texture that it waits for. `perSecond` is the textures that the stage finished each second. It comes from the stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
 
-The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds now, out of `texelBytesTotal`, the full-level bytes of the textures that decoded so far. A dropped level, or a texture destroyed before its upload, keeps the done bytes below the total. `current` names the waiting texture, with its `address` and the `seconds` that it has waited. `stalled` is true when that stage's finished count has not moved for 30 seconds.
+The upload stage counts texel bytes too. `texelBytesTotal` is the full-level bytes of the textures that decoded so far. `texelBytesDone` counts a texture's full-level bytes once its full chain is on the GPU. While the full chain waits, it counts the reduced first map's chain.
 
-Show the texture's address and a note that the load takes longer than usual, rather than a bar that never moves. A running stage reports once a second while work remains, so these figures arrive without another count change.
+`fraction` gives the group's share of done work from 0 to 1. A texture that has not decoded, or a load that runs, weighs the mean of the decoded textures. The fraction never falls, and it is 1 only once the group has settled.
+
+`current` names the item that the stage waits for, with its `address`, its `reason` and the `seconds` that it has waited. The reason says what the item waits for:
+
+| Reason | The item waits for |
+| --- | --- |
+| `turn` | An earlier group's full chains, before its load starts |
+| `load` | Its file to download and parse |
+| `decode` | Its data to decode |
+| `upload` | The upload of its first map |
+| `first-frame` | The first frame, before its full chain uploads |
+| `full-chain` | The upload of its full chain |
+ `stalled` is true when that stage has made no progress for 30 seconds. A wait for a turn or for the first frame never stalls.
+
+Show the item's address and a note that the load takes longer than usual, rather than a bar that never moves. A group reports once a second while any of its work remains, its loads and full chains included. These figures therefore arrive without another count change. When no report arrives for 30 seconds while a group has work left, the page warns in the console: the thread that loads is blocked.
 
 An image that a glTF file holds inside itself, when it is not KTX2, decodes in the glTF worker while the file is read, so its decode count arrives when the parse ends. Embedded KTX2 data, images that a model names by address, and KTX2 files count one by one as each finishes. An embedded image names `<gltf> image 3` for its image 3, which tells it from a file. A stage's `current.address` uses that label, or a file's address.
 
@@ -168,7 +184,7 @@ The main bar moves through fixed shares of the start. A counted stream fills its
 
 The main bar never reaches 100% before the first frame. Hold it just below full, then fill it when `engine.firstFrame` and `engine.texturesResident` resolve.
 
-A later group's textures reach the GPU after the loader has gone. The demos count them in a small bar under the demo's title. The bar reads the `texture-upload` reports whose `group` is not `'first-view'`. It holds its figure while a model that lands raises the total, and it hides once the later groups' textures are all on the GPU.
+A later group's textures reach the GPU after the loader has gone. The demos count them in a small bar under the demo's title. The bar reads the `fraction` of the texture reports whose `group` is not `'first-view'`. The fraction never falls, so the bar never moves back, and it hides once the later groups' textures are all on the GPU.
 
 Each stream holds one sub-bar at a time. A new phase in a stream replaces the old one, so a finished bar never stays on the card. A phase carries a key, the text, an optional detail line such as the bytes, and an optional value. A new key starts a new measure.
 
@@ -227,8 +243,9 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - An asset load that fails rejects with an error that names the file and the cause. The sketch's setup throws, so `createEngine` rejects. Show `error.message` and the retry.
 - A shader file that a pipeline needs and did not download fails the thread that draws with [E1424](../errors/E1424.md). A GPU that is lost and not replaced fails with [E1302](../errors/E1302.md), and a failed engine thread with [E1404](../errors/E1404.md). `engine.onFailure` hears each of them. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start.
 - A page and a worker of two engine builds fail the start with [E1438](../errors/E1438.md), which names both versions. A dependency cache can serve an older build beside a newer one. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. A deployed build needs a new build and a host cache purge.
-- A retry is bounded: at most one, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
-- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404.
+- A retry is bounded: at most one, and only after E1404, whose cause can pass, or after [E1309](../errors/E1309.md), where the GPU refused a shader on WebGPU. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads.
+- Every retry puts a new canvas element in place of the old one. After E1309 the next engine draws with WebGL2 ([GPU tiers](../concepts/backends.md)), and a canvas that drew with WebGPU never can: a start on it fails with [E1419](../errors/E1419.md). A page that needs no other retry can use [`startWithFallback`](../concepts/backends.md), which does this step alone.
+- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404 or E1309.
 
 A retry covers both a start that rejects and a failure after it. A start's error waits for the fix text, so its message holds the fix. A failure after the start gains the fix in the same message a moment later.
 
@@ -239,11 +256,20 @@ Show `error.docs` at once, and re-read the message when it changes. E1438 names 
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 
 let engine: Engine | undefined;
+let canvas = document.querySelector('canvas')!;
 let retried = false;
 
-/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+/** Puts a new canvas element in place: one that drew with WebGPU can never draw with WebGL2. */
+const renewCanvas = () => {
+  const fresh = document.createElement('canvas');
+  fresh.className = canvas.className;           // copy what your page's CSS and scripts need
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+};
+
+/** True when the page may start again: once, and only after a failure that a new start can pass. */
 const mayRetry = (error: EngineError) => {
-  if (error.code !== 'E1404' || retried) return false;
+  if (!['E1404', 'E1309'].includes(error.code) || retried) return false;
   retried = true;
   return true;
 };
@@ -266,13 +292,16 @@ const start = async () => {
   try {
     await engine?.destroy();                    // a new scene, tab or model starts clean
     engine = await createEngine({
-      canvas: document.querySelector('canvas')!,
+      canvas,
       sketch: new URL('./sketch.ts', import.meta.url),
     });
     engine.onFailure((error) => {
       handled = true;                           // the failure handler owns this failure
       if (!mayRetry(error)) return showError(error, true);
-      void engine?.destroy().then(start);       // the same canvas takes the new engine
+      void engine?.destroy().then(() => {
+        renewCanvas();
+        return start();
+      });
     });
     await Promise.all([engine.firstFrame, engine.texturesResident]);
     showScene();                                // hide the loader here
@@ -281,6 +310,7 @@ const start = async () => {
     if (!mayRetry(error as EngineError)) return showError(error as EngineError);
     await engine?.destroy();
     engine = undefined;
+    renewCanvas();
     return start();
   }
 };
@@ -288,7 +318,7 @@ const start = async () => {
 
 `showFallback` shows the message and links its docs page, and `showScene` hides the loader.
 
-[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
+[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a page can start one more engine after a caught E1404, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried. [The fall back test](https://github.com/null3d-engine/null3d/blob/main/tests/image/path-fallback.spec.ts) proves the start with WebGL2 after E1309.
 
 A new scene, tab or model resets the loader. A change of scene in the same page should call `engine.swapScene` instead of destroying the engine: [Change the scene without a cold start](#change-the-scene-without-a-cold-start) shows its loader. When the page does start a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
 
@@ -307,7 +337,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 - A unit test of the stream routing. A `files` message goes to the files stream, and a `build` message goes to the scene stream. A new phase in a stream replaces the old one. A counted phase at its end leaves no bar.
 - A browser test that the loader appears, advances, and disappears at the first frame. It reads the `progressbar` role and the phase name, not a screenshot. It waits for the app's own first-frame hook, never a fixed sleep.
 - A browser test of a failed asset. Fail one asset's request, then check that the loader shows the error and the retry, and that no bar stays stuck.
-- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on the same canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
+- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on a new canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
 
 ## Pipelines and warm-up
 
@@ -396,9 +426,11 @@ await engine.settled;
 loader.hide();
 ```
 
-Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, fill that share at the first frame, and let the later stages fill the rest: the later groups' `texture-upload` counts and the sketch's own counted messages. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
+When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
 
-The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A product page or a game that should be usable at once reveals at the first frame instead.
+Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
+
+The wait costs the time that the later work takes. Use it where a visitor watches the whole scene from the start, such as a showcase or a demo. A game that should be playable at once reveals at the first frame instead. A content page waits for `engine.settled` too, but behind stills of the scene, not a loader ([3D scenes on content pages](content-pages.md#show-the-canvas-once-the-scene-has-built)).
 
 ## The preset check
 
@@ -418,6 +450,8 @@ const engine = await createEngine({
 ```
 
 The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
+
+A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
 
 <details>
 <summary>Technical details: what the check costs on each device</summary>
@@ -529,7 +563,7 @@ The listed files download beside the engine's own shaders, so the start waits on
 <details>
 <summary>Technical details: what a preload list builds before the first frame</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU a new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
+Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU only the shaders of passes, such as bloom's, compile ahead. A new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
 
 </details>
 

@@ -4,7 +4,7 @@ description: Build, extend, debug and speed up 3D web experiences made with the 
 compatibility: Needs Node.js 20.19 or a later 20 release, or Node.js 22.12 or newer, and a null3D project. The engine docs ship inside the engine package, so their version always matches the installed engine.
 metadata:
   skill-version: 0.1.0
-  engine-versions: "0.1"
+  engine-versions: "0.3.2"
 ---
 
 # Building with null3D
@@ -13,7 +13,7 @@ null3D is a high-performance browser 3D engine with a Rust core compiled to WebA
 
 ## 1. Find the docs that match the installed engine
 
-The engine docs are the source of truth. This skill describes null3D 0.1.0. A project may use another version: check it first.
+The engine docs are the source of truth. This skill describes null3D 0.3.2. A project may use another version: check it first.
 
 1. Find the engine version: `bunx @null3d/cli --version`, or the `@null3d/engine` entry in `package.json`.
 2. Read docs pages by ID, in this order:
@@ -102,14 +102,14 @@ Each rule gives its reason, which covers cases the rule does not name.
 3. Move many objects by writing arrays, not by setters in a loop: each setter crosses into WebAssembly, a typed-array write does not.
 4. Create `dynamic: true` objects only for what changes most frames; write arrays for those and batches.
 5. Pool short-lived objects such as bullets in a batch with a fixed capacity and `setActiveCount`. A structural change (create, destroy, a new mesh or material) rebuilds the draw tables; `setVisible` and `setActiveCount` do not. Create meshes, materials and batches at setup: the engine sizes memory for what the scene holds.
-6. Every scene ships with a loader: start, download, decode, build, prepare the GPU, ready. A determinate phase shows its value; an indeterminate one moves; concurrent work gets a sub-bar. Hide the loader once `engine.firstFrame` and `engine.texturesResident` resolve, or `engine.resident()` with a later texture `group`. Counts, `engine.settled`, failure, tests: `references/recipes.md` §8.
+6. Every scene but a content page ships with a loader: start, download, decode, build, prepare the GPU, ready. A determinate phase shows its value; an indeterminate one moves; concurrent work gets a sub-bar. Hide the loader once `engine.firstFrame` and `engine.texturesResident` resolve, or `engine.resident()` with a later texture `group`. Counts, `engine.settled`, failure, tests: `references/recipes.md` §8.
 
    Plan the first view at the mock-up stage: 20 s, 20 MiB, 80 MiB textures and 24 pipelines on a phone (`references/performance.md` §2). List the first view's files in `downloads` and start the rest after the first frame. Build only the first view in the setup, stage the rest hidden with `scene.warmUp()` and `engine.resident(group)`, then show them. Create every shader variant before play (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time#budget-a-start`).
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
 9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long on a phone or tablet, the governor lowers the quality. Desktops need `quality.set({ governor: true })` for it.
 
-   Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`)
+   Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`) Give each game a menu with the level, and then pass no `preset` option. (`cookbook/index`)
 10. Ship optimized assets: GPU-compressed KTX2 textures and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `.glb?optimized` import through the Vite plugin. It compresses with meshopt, stores raycast trees, bakes normal detail into roughness mips and pads UV islands (`assets pad` pads alone, keeping geometry). Then `assets audit` checks images against a budget file. It records each model's shader features, so the engine builds only those pipelines. Decoders load themselves: set no path or worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)
 11. Keep custom WGSL portable: only the three language features every browser shares, and flat interpolation as `@interpolate(flat, either)`. The build rejects other features, `enable` lines and `f16`, but cannot check the portable limits or `textureSample` in branches. Test those on each GPU path. (`shaders/wgsl-rules`)
 12. Never branch on GPU names or user agents; read `engine.capabilities`. A name does not say what is enabled; `capabilities.drawPath` says why the direct path is on or off.
@@ -193,7 +193,8 @@ Interaction:
 | Rules a server replays | `@null3d/engine/math`, `createMath`, `input: false` | `guides/deterministic-simulation` |
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
-| A product or marketing page | Fallback page first, a load deadline, reveal on `engine.firstFrame` and `engine.texturesResident`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
+| A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
+| A scene on an existing website | Engine and sketch as one static folder; load with `webpackIgnore` | `guides/existing-websites` |
 | Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
 
 Effects:
@@ -262,9 +263,9 @@ Read these when needed:
 - `references/testing-and-debugging.md`: `bunx @null3d/cli test`, image tests, device tests, the inspector, error codes and troubleshooting.
 - `references/e2e-testing.md`: a Playwright suite for a whole app or game: the real page, readiness, a test hook, state hashes and determinism.
 - `references/scene-testing.md`: test lanes and headless CI.
-- `references/content-pages.md`: product and marketing pages with a 3D scene: scroll-driven cameras, caching and crashes.
+- `references/content-pages.md`: product and marketing pages with a 3D scene: stills, scroll-driven cameras, caching and crashes.
 
 ## 10. Before you finish
 
 - An app's browser suite passes on the dev server and on the production build. It waits for a hook, never a fixed sleep, and asserts state, not screenshots (`references/e2e-testing.md`).
-- Before a release, also work through "Before you ship" in `references/testing-and-debugging.md`.
+- Before a release, also work through "Before you ship" in `references/testing-and-debugging.md`. Name a game's devices from real runs (`guides/choose-devices`).

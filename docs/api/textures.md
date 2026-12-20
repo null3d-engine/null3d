@@ -95,6 +95,8 @@ Each texture has its own sampler settings, from its options:
 - The filter of magnified texels, of minified texels and between mip levels: linear or nearest. It is linear by default.
 - Anisotropic filtering, which keeps a texture sharp on a surface seen at a slant, such as a floor. It reaches at most 16 samples, or the quality preset's cap (`maxAnisotropy`) when that is lower. A nearest filter turns it off. It is off by default.
 
+A glTF file's samplers carry no anisotropy, so a model's textures take the `anisotropy` option of [`assets.loadGltf`](assets.md#gltf-models).
+
 ![A grid of texture samples. The bottom row applies repeat, clamp and mirror wrap to the same picture, then shows nearest and linear filters.](../images/api/reference/textures/texture-wrap.webp)
 
 Wrap modes and the other texture checks.
@@ -330,9 +332,10 @@ A page that reports the scene fully detailed waits for `engine.texturesResident`
 When the engine memory is full, a frame can stop before it uploads the textures that wait. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall. The engine keeps running, and the uploads finish when memory frees.
 
 - `textures.pendingUploads` counts the textures that still wait, for a page that shows an upload phase.
-- `createEngine`'s `onProgress` reports the counts without any code in the sketch. `texture-decode` counts the setup's texture loads that decoded or failed. `texture-upload` counts those that the GPU holds. Each report names its residency group in `group`, and each group counts its own loads. Both count textures, and the upload stage also gives `texelBytesDone`, the bytes that the GPU holds now, out of `texelBytesTotal`, the full-level bytes that decoded. A dropped level or a texture destroyed before its upload keeps the done bytes below the total.
-- A texture stage also gives its rate (`perSecond`), its estimate (`etaSeconds`) and the texture that it waits for (`current`). `current` gives the texture's `address`, its wait in `seconds`, and `stalled`, which is true after that stage's finished count has not moved for 30 seconds. A page then shows which texture holds the load, rather than a bar that never moves. A running stage reports once a second while work remains.
-- The engine warns in the console when the page hears no texture report for 30 seconds, which names a thread that stopped rather than a texture that uploads slowly. The warning ignores a hidden document, where the browser gives the page no frames.
+- `createEngine`'s `onProgress` reports the counts without any code in the sketch. `texture-decode` counts the textures that decoded or failed, and `texture-upload` the first maps that the GPU holds. Both count against the textures that the group's loads started. Each report names its residency group in `group`, and each group counts its own loads.
+- The upload stage also gives `texelBytesDone` out of `texelBytesTotal`, the full-level bytes that decoded. A full chain counts once it is up. `fraction` gives the group's share of done work from 0 to 1, and it never falls ([Report the start's progress](engine.md#report-the-starts-progress)).
+- A texture stage also gives its rate (`perSecond`), its estimate (`etaSeconds`) and the item that it waits for (`current`). `current` gives the item's `address`, its `reason`, its wait in `seconds`, and `stalled`. `stalled` is true after that stage has made no progress for 30 seconds. A page then shows which item holds the load, rather than a bar that never moves. A group reports once a second while its work remains.
+- The engine warns in the console when the page hears no texture report for 30 seconds while a group has work left. A slow texture still reports, so such a silence means that a thread stopped. The warning ignores a hidden document, where the browser gives the page no frames.
 
 <details>
 <summary>Technical details: how texels reach the GPU</summary>

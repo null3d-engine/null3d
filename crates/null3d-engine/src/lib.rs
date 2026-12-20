@@ -4483,8 +4483,8 @@ pub fn set_light_value(light: u32, which: u32) -> u32 {
     })
 }
 
-/// Sets the number that each light created from now on starts with to the first call value, such
-/// as the shadow cascades of the quality preset.
+/// Sets the number of each light that was given none of its own to the first call value, such as
+/// the shadow cascades of the quality preset. It reaches existing lights and later ones.
 pub fn set_light_default(which: u32) -> u32 {
     with_engine(|e| {
         let [value] = e.call_values();
@@ -5776,8 +5776,11 @@ fn cloud_layers_of(values: &[f32]) -> CloudLayers {
         count: (value(at::CLOUD_LAYER_COUNT) as u32).min(MOST_LAYERS as u32),
         wind: value(at::CLOUD_WIND),
         wind_direction: value(at::CLOUD_WIND_DIRECTION),
+        wind_offset: value(at::CLOUD_WIND_OFFSET),
         boil: value(at::CLOUD_BOIL),
         growth: value(at::CLOUD_GROWTH),
+        variety: value(at::CLOUD_VARIETY),
+        definition: value(at::CLOUD_DEFINITION),
         seed: value(at::CLOUD_SEED) as u32,
         layers,
     }

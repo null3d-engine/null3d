@@ -37,6 +37,7 @@
 //   @null3d/engine/quality-presets
 //   @null3d/engine/stats
 //   @null3d/engine/texture-memory
+//   @null3d/engine/version
 //   @null3d/engine/wasm/*
 // Plugin interface version: 1
 
@@ -330,11 +331,14 @@ export interface CloudLayer {
 
 export interface CloudLayers {
 	boil?: number;
+	definition?: number;
 	growth?: number;
 	layers?: readonly CloudLayer[];
 	seed?: number;
+	variety?: number;
 	wind?: number;
 	windDirection?: number;
+	windOffset?: number;
 }
 
 export type ColorInput = number | readonly [number, number, number] | string;
@@ -607,6 +611,7 @@ export interface Engine {
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	saveRecording(): Promise<Uint8Array | undefined>;
+	readonly sceneBuilt: Promise<void>;
 	setPaused(paused: boolean): void;
 	readonly settled: Promise<void>;
 	simulateGpuLoss(): void;
@@ -663,10 +668,12 @@ export interface EngineMode {
 	renderFallback: RenderFallback | null;
 	renderThread: 'main' | 'render-worker' | 'sketch-worker';
 	sketchThread: SketchThread;
+	webgpuRefusal: null | string;
 }
 
 export interface EngineOptions {
 	antialias?: 'fxaa' | 'msaa' | 'none';
+	calibrationScreen?: boolean;
 	canvas: HTMLCanvasElement;
 	cloudSteps?: number;
 	debug?: DebugStartOptions;
@@ -709,6 +716,7 @@ export interface EngineOptions {
 	softwareOcclusion?: boolean;
 	stats?: StatsOverlayOptions | boolean;
 	still?: boolean;
+	storageKey?: string;
 	targetFps?: TargetFps;
 	textureMemoryMiB?: number;
 	transparent?: boolean;
@@ -1593,6 +1601,7 @@ export interface LoadFigures {
 }
 
 export interface LoadGltfOptions extends LoadGroupOptions, ProgressiveOptions {
+	anisotropy?: number;
 	decodedMemoryMiB?: number;
 	lightMapUvCheck?: 'error' | 'off' | 'warn';
 	maxLevels?: number;
@@ -2360,6 +2369,7 @@ export interface PresetCheck {
 	reused: boolean;
 	rounds: PresetCheckRound[];
 	targetFps: number;
+	unfinished?: true;
 }
 
 export interface PresetCheckRound {
@@ -2368,7 +2378,7 @@ export interface PresetCheckRound {
 	preset: QualityPreset;
 }
 
-export type PresetCheckTiming = 'before-play' | 'during-play';
+export type PresetCheckTiming = 'before-play' | 'during-play' | 'first-run';
 
 export declare class ProbeBake {
 	protected constructor();
@@ -2412,6 +2422,8 @@ export interface PropertyKeyframes {
 }
 
 export interface Quality {
+	calibrate(): Promise<boolean>;
+	readonly choice: 'auto' | QualityPreset;
 	readonly governor: QualityGovernor;
 	readonly highest: QualityPreset;
 	onChange(handler: (quality: Quality) => void): () => void;
@@ -2419,7 +2431,7 @@ export interface Quality {
 	readonly renderScale: number;
 	set(settings: Partial<QualitySettings>): Promise<void>;
 	setBudget(options: QualityBudgetOptions): QualityBudget;
-	setPreset(preset: QualityPreset): Promise<void>;
+	setPreset(preset: 'auto' | QualityPreset): Promise<void>;
 	readonly settings: Readonly<QualitySettings>;
 	readonly textureMemory: TextureMemory;
 }
@@ -2830,6 +2842,7 @@ export interface SketchMessagePage {
 
 export interface SketchOptions {
 	cache?: CacheStore | false;
+	calibrateOnCall?: boolean;
 	downloads?: readonly (URL | string)[];
 	fixedRate?: number;
 	lightingCheck?: LightingCheck;
@@ -3086,15 +3099,17 @@ export interface StartupProgress {
 	current?: TextureProgressCurrent;
 	done: number;
 	etaSeconds?: number;
+	fraction?: number;
 	group?: string;
 	perSecond?: number;
+	preset?: QualityPreset;
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
 	total: number;
-	unit: 'bytes' | 'pipelines' | 'textures';
+	unit: 'bytes' | 'ms' | 'pipelines' | 'textures';
 }
 
-export type StartupStage = 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'sketch' | 'texture-decode' | 'texture-upload';
+export type StartupStage = 'calibration' | 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'pipelines' | 'sketch' | 'texture-decode' | 'texture-upload';
 export type StatsCorner = 'bottom-right' | 'top-right';
 
 export interface StatsOverlayOptions {
@@ -3216,6 +3231,7 @@ export interface TextureOptions extends UploadOrderOptions, ProgressiveOptions {
 
 export interface TextureProgressCurrent {
 	address: string;
+	reason: TextureWaitReason;
 	seconds: number;
 	stalled: boolean;
 }
@@ -3230,6 +3246,7 @@ export type TextureValues<Wgsl> = string extends WgslTextures<Wgsl> ? {
 	readonly [Name in WgslTextures<Wgsl>]?: Texture;
 };
 
+export type TextureWaitReason = 'decode' | 'first-frame' | 'full-chain' | 'load' | 'turn' | 'upload';
 export type TextureWrap = 'clamp' | 'mirror' | 'repeat';
 
 declare class Textures {
@@ -3588,6 +3605,7 @@ export declare namespace quat {
 export declare function readDeviceHints(): DeviceHints;
 export declare function registerGltfExtension(handler: GltfExtensionHandler): () => void;
 export declare function runTask<T>(task: Task, input: unknown, transfer?: Transferable[]): Promise<T>;
+export declare function startWithFallback(canvas: HTMLCanvasElement, start: (canvas: HTMLCanvasElement) => Promise<Engine>): Promise<Engine>;
 export declare function timeOfDay(time: TimeOfDayPreset | number, options?: TimeOfDayOptions, out?: TimeOfDay): TimeOfDay;
 
 export declare namespace vec3 {
@@ -4490,6 +4508,14 @@ export declare function ktx2Format(families: FormatFamilies, data: Ktx2Data, web
 export declare function readKtx2Header(file: Uint8Array, itemBytes: number): Ktx2Header;
 export declare function textureBytes(format: TextureMemoryFormat, width: number, height: number, layers: number, levels: number): number;
 
+// Entry point @null3d/engine/version
+
+export { PLUGIN_INTERFACE_VERSION } from '@null3d/engine';
+export { PluginInterfaceRange } from '@null3d/engine';
+export { VERSION } from '@null3d/engine';
+export { checkAddonVersion } from '@null3d/engine';
+export { checkPluginInterface } from '@null3d/engine';
+
 // Entry point @null3d/engine/wasm/*
 
 // Files only, with no module.
@@ -4580,6 +4606,7 @@ declare const ERROR_FIXES: {
 	E1306: string;
 	E1307: string;
 	E1308: string;
+	E1309: string;
 	E1401: string;
 	E1402: string;
 	E1403: string;

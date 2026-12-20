@@ -675,7 +675,7 @@ It checks the add-on in the folder that you name, or in the current folder witho
 | Gate | What it checks |
 | --- | --- |
 | package | the folder has a manifest with a name and an entry file |
-| public API | the add-on's shipped code reaches the engine only through `@null3d/engine`, `@null3d/engine/stats` and the maths entry, `@null3d/engine/math` with its sub-paths; another package that it names loads on its own |
+| public API | the add-on's shipped code reaches the engine only through `@null3d/engine`, `@null3d/engine/version`, `@null3d/engine/stats` and the maths entry, `@null3d/engine/math` with its sub-paths; another package that it names loads on its own |
 | interface | the entry declares the plugin interface range that it works with, or, for a `@null3d/...` package, pins the exact engine version |
 | shaders | a build compiles the add-on's WGSL for WebGPU and WebGL2 |
 | sizes | each file that the add-on loads after the start holds to its budget: its own code to the budget for code, and the compiled WGSL that the build inlined in it to the budget for shader builds. The gate warns, and does not fail, when a file goes over a budget |
@@ -713,7 +713,7 @@ The command judges three codes:
 
 - W1446: a visible mesh that no light path reaches, so it draws black.
 - W1443: a mesh whose light map reads a set of texture coordinates that the mesh lacks.
-- W1447: a shadow-casting spot or point light that stands within 1 m of a large shadow receiver.
+- W1447: a shadow-casting spot or point light that stands within 1 world unit of a large shadow receiver.
 
 | Option | Effect | Without it |
 | --- | --- | --- |

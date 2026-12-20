@@ -97,7 +97,10 @@ fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
             frame.target_size.xy,
             frame.vignette,
         );
-    return vec4f(color.rgb * clouds.w, clouds.w);
+    // A dense cloud hides the sky behind it completely, so the sun's and moon's discs cannot
+    // show through the last few percent of its coverage.
+    let alpha = mix(clouds.w, 1.0, smoothstep(0.8, 0.94, clouds.w));
+    return vec4f(color.rgb * alpha, alpha);
 }
 
 /// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held

@@ -9,6 +9,7 @@ import { HEARTBEAT_NAME, MOST_TIME_SHARE } from '../pages/lib/runner-rules.ts';
 import { inShaderSet, type ShaderSet, variantInShaderSet } from '../pages/lib/shader-list.ts';
 import {
 	braveShieldsOf,
+	checkExtent,
 	deviceChecklist,
 	loadsPrebuilt,
 	parseArgs,
@@ -788,6 +789,7 @@ describe("the runner page's report", () => {
 		expect([...REPORT_ON_TOP_PLANS].sort()).toEqual([
 			'checks',
 			'depth',
+			'devices',
 			'memory',
 			'parity',
 			'smoke',
@@ -2598,5 +2600,14 @@ describe('the depth plan', () => {
 		expect(lines[7]).toBe(
 			`| depth-precision-reversed | webgl2 | reversed-gl (no EXT_clip_control) | 0 | ${'0 | '.repeat(11).trimEnd()}`,
 		);
+	});
+});
+
+describe('how much of a device a run checks', () => {
+	it('is the whole device only for a whole plan of its test pages', () => {
+		expect(checkExtent({ plan: 'devices' }, false)).toBe('complete');
+		expect(checkExtent({ plan: 'smoke' }, true)).toBe('again');
+		expect(checkExtent({ plan: 'smoke', only: ['uploads'] }, false)).toBe('part');
+		expect(checkExtent({ plan: 'bench' }, false)).toBeUndefined();
 	});
 });

@@ -734,7 +734,7 @@ describe('the lighting check', () => {
 		expect(scene.checkLighting()).toBeUndefined();
 		expect(warned).toHaveLength(1);
 		expect(warned[0]).toStartWith('null3D W1447: the shadow-casting light "Lamp"');
-		expect(warned[0]).toContain('stands 0.40 m from the mesh "Wall"');
+		expect(warned[0]).toContain('stands 0.40 world units from the mesh "Wall"');
 		// The report names it once too, and a later check adds no second warning.
 		expect(codes(await scene.lightingReport()).filter((code) => code === 'W1447')).toHaveLength(1);
 		scene.createMesh({ name: 'Rail', mesh: mesh(2), material: materials.standard() });
@@ -742,7 +742,7 @@ describe('the lighting check', () => {
 		expect(warned.filter((text) => text.includes('W1447'))).toHaveLength(1);
 	});
 
-	test('shows the measured gap below a centimetre as less than 0.01 m', async () => {
+	test('shows the measured gap below a hundredth of a world unit as less than 0.01 world units', async () => {
 		const { scene, materials, mesh, gaps } = lightingScene();
 		await checking(scene, 'warn');
 		const lamp = scene.createSpotLight({
@@ -766,7 +766,7 @@ describe('the lighting check', () => {
 		gaps.set(lamp.id, 0.004);
 		expect(scene.checkLighting()).toBeUndefined();
 		expect(warned).toHaveLength(1);
-		expect(warned[0]).toContain('stands less than 0.01 m from the mesh "Wall"');
+		expect(warned[0]).toContain('stands less than 0.01 world units from the mesh "Wall"');
 	});
 
 	test('gives no W1447 beyond the stated distance, for a light that casts no shadows, or for a mesh that receives none', async () => {
