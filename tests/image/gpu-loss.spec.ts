@@ -10,6 +10,10 @@ interface LossResult {
 	code: string | null;
 	framesAfter?: number;
 	lostMidFrame?: boolean;
+	/** The frames drawn while the page sat in the back/forward cache, or null without it. */
+	cachedFrames?: number | null;
+	/** The pictures of each device, with the size of each step of its first and its newest one. */
+	pictures?: { drawn: number; first: string[]; last: string[] }[];
 	error?: string;
 }
 
@@ -36,6 +40,53 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			expect(result.code).toBeNull();
 			expect(result.framesAfter ?? 0).toBeGreaterThan(0);
 		});
+	}
+}
+
+/** How often each size stands in the steps of a picture. */
+const countSizes = (steps: readonly string[]) => {
+	const counts = new Map<string, number>();
+	for (const size of steps) counts.set(size, (counts.get(size) ?? 0) + 1);
+	return counts;
+};
+
+// The first picture on a new device must be a normal one. A picture over the whole canvas takes a slow
+// phone's GPU for far longer than the asked size, and a picture that leaves a step out looks wrong.
+const WHOLE = '320x180';
+for (const gpu of ['webgpu', 'webgl2'] as const) {
+	for (const [way, wayQuery] of [
+		['a GPU loss', ''],
+		['the back/forward cache', '&cache'],
+	] as const) {
+		for (const [size, scaleQuery, scene] of [
+			['half the size', '&scale=0.5', '160x90'],
+			['the whole size', '', WHOLE],
+		] as const) {
+			test(`the first picture after ${way} is a normal one at ${size} on ${gpu}`, async ({
+				page,
+			}) => {
+				await page.goto(
+					`gpu-loss.html?gpu=${gpu}&simulate&steps&threads=off${wayQuery}${scaleQuery}`,
+				);
+				const result = await pageResult<LossResult>(page, 60_000);
+				expect(result.error).toBeUndefined();
+				expect(result.code).toBeNull();
+				// No frame while the page is cached shows that the engine had given its GPU back.
+				expect(result.cachedFrames).toBe(wayQuery === '' ? null : 0);
+				expect(result.pictures).toHaveLength(2);
+				const [old, renewed] = result.pictures ?? [];
+				const normal = countSizes(old?.last ?? []);
+				const first = countSizes(renewed?.first ?? []);
+				const shown = `normal: ${old?.last.join(' ')}; first: ${renewed?.first.join(' ')}`;
+				console.log(`${gpu}, ${way}, ${size}: ${shown}`);
+				// The scene's own step and bloom's smaller ones.
+				expect(normal.get(scene) ?? 0, shown).toBeGreaterThan(0);
+				expect(normal.size, shown).toBeGreaterThan(3);
+				for (const [step, count] of normal)
+					expect(first.get(step) ?? 0, `${step} in ${shown}`).toBeGreaterThanOrEqual(count);
+				expect(first.get(WHOLE), shown).toBe(normal.get(WHOLE));
+			});
+		}
 	}
 }
 
