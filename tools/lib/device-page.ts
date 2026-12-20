@@ -256,7 +256,7 @@ A row is here when the newest full check of that device and browser passed. The 
 - Change the quality preset while the scene draws.
 - Draw test scenes, and compare each picture with its reference. The scenes cover textures, models, animation, shadows, lights, transparency, post effects and custom shaders.
 
-Each row gives the number of test pages and the version of null3D that ran. "After 0.3.2" means a build of the engine between that release and the next one. A device leaves the list when a later run fails or stops before its end, also when that run holds only a part of the pages. It comes back when a new full check passes. A shorter check alone does not put a device on the list. Most of the devices stand in the data centre of a service that rents out real phones, tablets and computers.
+Each row gives the number of test pages and the version of null3D that ran. "After 0.3.2" means a build of the engine between that release and the next one. A device leaves the list when a later run of the device tests fails or stops before its end, also when that run holds only a part of the pages. It comes back when a new full check passes. A shorter check alone does not put a device on the list. Most of the devices stand in the data centre of a service that rents out real phones, tablets and computers.
 
 The list says nothing about speed, because the test scenes are small. [Phones](../guides/phones.md) shows how to build a scene that runs well on a phone.
 

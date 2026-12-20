@@ -228,7 +228,7 @@ null3D aims to support 90% of the phones, tablets and computers first sold in th
 
 The engine's device tests pass on these real devices, in the browser beside each name:
 
-- **Phones:** iPhone 14 (Safari), iPhone 17 (Safari).
+- **Phones:** iPhone 14 (Safari).
 - **Tablets:** Galaxy Tab S11 (Chrome).
 
 [Tested devices](https://null3d.dev/docs/concepts/tested-devices/) gives the memory, the system, the browser version, the GPU path and the date for each one.
