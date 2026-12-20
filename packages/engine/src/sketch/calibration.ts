@@ -8,8 +8,8 @@
 // Where the device's own preset misses, it goes down one step instead, and takes the step back when
 // it gains too little, as the preset check does. A lost GPU counts as a miss. A fixed time limits
 // the whole run: shader builds and switches count, and time in the background does not. A heavier
-// preset starts only while its shortest trial still fits. The rules and the times live in
-// quality/check.ts.
+// preset starts only while its shortest trial still fits. A run that ends with a preset still to
+// measure says that it is unfinished. The rules and the times live in quality/check.ts.
 
 import {
 	CALIBRATION_TIMING,
@@ -139,12 +139,14 @@ export async function calibratePreset(
 		losses = host.losses();
 		return losses !== before;
 	};
-	const at = (preset: QualityPreset): PresetCheck => ({
+	/** The check that ends at `preset`, `unfinished` when its time ended with a preset to try. */
+	const at = (preset: QualityPreset, unfinished = false): PresetCheck => ({
 		from,
 		targetFps,
 		rounds: [...rounds],
 		reused: false,
 		endedAt: preset,
+		...(unfinished && { unfinished }),
 	});
 	/** Measures the preset that runs, at most `tries` times while it misses and time is left. */
 	const trial = async (tries: number): Promise<Trial> => {
@@ -180,7 +182,7 @@ export async function calibratePreset(
 		// A new GPU device has no pipelines yet, so the switch then waits for them.
 		if (found === 'lost') await host.change(at(to), to);
 		else await host.back(at(to), to);
-		return at(to);
+		return at(to, found === 'untested');
 	};
 
 	const settleLimitMs = Math.min(timing.settleLimitMs, loadMs ?? timing.settleLimitMs);
@@ -222,13 +224,14 @@ export async function calibratePreset(
 			!missed ||
 			!measured ||
 			improved(missed, measured);
-		return gained ? at(lighter) : back(first, next);
+		return gained ? at(lighter, next === 'untested' && found === 'misses') : back(first, next);
 	}
 
 	let held = first;
 	for (;;) {
 		const next = above(held, highest);
-		if (next === undefined || left() < trialMs) return at(held);
+		if (next === undefined) return at(held);
+		if (left() < trialMs) return at(held, true);
 		const tried = await change(next, at(held), TRIES);
 		if (tried === 'stopped') return undefined;
 		if (tried !== 'holds') return back(held, tried);

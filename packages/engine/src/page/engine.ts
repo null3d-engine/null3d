@@ -3154,14 +3154,14 @@ async function startEngine(
 			// runs without the engine measuring again.
 			if (update.choice !== undefined) {
 				savePresetChoice(gameKey, update.choice);
-				runsCalibrated = update.choice === 'auto' && calibrationStore?.result !== undefined;
+				runsCalibrated = update.choice === 'auto' && calibrationStore?.settled === true;
 				notePlay();
 			}
 			if (update.check) {
 				if (update.checked) mode.presetCheck = update.check;
 				checkStore?.save(update.check, maxTarget);
 				calibrationStore?.save(update.check, update.checked === true, maxTarget);
-				runsCalibrated = calibrationStore?.result !== undefined;
+				runsCalibrated = calibrationStore?.settled === true;
 				if (update.checked) notePlay();
 			}
 			if (update.checked) {
@@ -3768,7 +3768,11 @@ async function startEngine(
 			!calibrationStore.waits &&
 			!calibrated &&
 			history.crashed === 0;
-		const kept = calibrated?.check ?? (switches.freshCheck ? undefined : calibrationStore?.result);
+		const kept = choosesItself
+			? calibrated?.check
+			: switches.freshCheck
+				? undefined
+				: calibrationStore?.result;
 		const automatic = kept
 			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
 			: earlier

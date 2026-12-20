@@ -9,11 +9,12 @@
 // preset check to end, and reports what the check had measured when createEngine resolved. It also
 // reports a first run's calibration: each report of it, and whether the engine's card showed and is
 // gone. It reports the sketch's preset and settings twice: from the setup, and once the check has
-// ended. ?key= passes createEngine's storage key, and ?card=off turns the card off. With
-// ?calibrate=call, the sketch calibrates during play, once the check at the start has ended. With
-// ?calibrate=grown, the setup names work that loads textures after the first frame, and the page
-// reports what had happened when that work ended and when the scene settled. With ?calibrate=never,
-// that work never ends, and neither does the preset check, so the page does not wait for it.
+// ended. ?key= passes createEngine's storage key, ?pick= has the sketch change the preset as a
+// player does, and ?card=off turns the card off. With ?calibrate=call, the sketch calibrates during
+// play, once the check at the start has ended. With ?calibrate=grown, the setup names work that
+// loads textures after the first frame, and the page reports what had happened when that work ended
+// and when the scene settled. With ?calibrate=never, that work never ends, and neither does the
+// preset check, so the page does not wait for it.
 import {
 	createEngine,
 	type EngineOptions,
@@ -114,6 +115,12 @@ run('quality', async () => {
 		engine.postToSketch('set', JSON.parse(set));
 		[changed, refused] = await Promise.all([message('changed'), message('refused')]);
 	}
+	const pick = params.get('pick');
+	let picked: unknown;
+	if (pick !== null) {
+		engine.postToSketch('pick', pick);
+		picked = await message('picked');
+	}
 	const wait = Number(params.get('wait') ?? 0);
 	if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
@@ -126,6 +133,7 @@ run('quality', async () => {
 		played,
 		changed,
 		refused,
+		picked,
 		calibration,
 		calibrationAtStart,
 		calibrated,

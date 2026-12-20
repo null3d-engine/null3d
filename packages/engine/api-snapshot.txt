@@ -2299,6 +2299,7 @@ export interface PresetCheck {
 	reused: boolean;
 	rounds: PresetCheckRound[];
 	targetFps: number;
+	unfinished?: true;
 }
 
 export interface PresetCheckRound {

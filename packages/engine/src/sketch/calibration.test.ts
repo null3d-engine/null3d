@@ -160,6 +160,39 @@ test('reports the share that has passed, which never falls and never passes the 
 	);
 });
 
+test('says that it is unfinished when its time ends before the next preset was measured', async () => {
+	const end = async (options: HostOptions) => {
+		const { result, measured } = await calibrate(options);
+		return [measured, result?.endedAt, result?.unfinished];
+	};
+	// Shader builds that take all the time, at the first switch, at a later one and on the way down.
+	expect(await end({ buildMs: { medium: 60_000 } })).toEqual([['low'], 'low', true]);
+	expect(await end({ buildMs: { high: 60_000 } })).toEqual([['low', 'medium'], 'medium', true]);
+	expect(await end({ start: 'medium', rates: { medium: 30 }, buildMs: { low: 60_000 } })).toEqual([
+		['medium', 'medium'],
+		'low',
+		true,
+	]);
+	// Medium held so late that no trial of High fits, so no switch to it begins.
+	const late = await calibrate({ buildMs: { medium: 5500 } });
+	expect(late.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	expect(late.reports.map(([, , preset]) => preset)).not.toContain('high');
+	// The heaviest preset held, or a preset was measured and missed.
+	expect(await end({})).toEqual([['low', 'medium', 'high'], 'high', undefined]);
+	expect(await end({ rates: { medium: 40 } })).toEqual([
+		['low', 'medium', 'medium'],
+		'low',
+		undefined,
+	]);
+	expect(await end({ losesAt: 'medium' })).toEqual([['low'], 'low', undefined]);
+	// A lost GPU decides, even where the lighter preset got no measurement after it.
+	expect(await end({ start: 'medium', losesAt: 'medium', buildMs: { low: 60_000 } })).toEqual([
+		[],
+		'low',
+		undefined,
+	]);
+});
+
 test('an engine that stops gives no result', async () => {
 	const { result } = await calibrate({ stopsAfterRestore: 'medium' });
 	expect(result).toBeUndefined();
