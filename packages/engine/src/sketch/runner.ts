@@ -28,9 +28,7 @@ import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failu
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import {
-	ANTIALIAS_FXAA,
 	ANTIALIAS_MSAA,
-	ANTIALIAS_NONE,
 	CORE_NOT_COUNTED,
 	LIGHT_VALUE_HERO_SIZE,
 	LIGHT_VALUE_SHADOW_CASCADES,
@@ -57,6 +55,7 @@ import {
 	cellTableWarning,
 	MATERIAL_WARNING_PLACES,
 	materialTableWarning,
+	type SceneOutput,
 } from '../page/limits';
 import { FULL_SCALE, thousandths } from '../quality/budget';
 import type { PresetCheck } from '../quality/check';
@@ -936,13 +935,12 @@ export class SketchRunner {
 	 * effect or the subsurface blur moved a device that started on the 8-bit path.
 	 */
 	private canvasSceneColor = FORMAT_CANVAS;
-	/**
-	 * True when the scene color is the packed small float format and the device writes it by
-	 * rounding toward zero, so the scene shaders dither their writes into it.
-	 */
-	private canvasSceneColorTruncates = false;
-	/** The anti-aliasing mode that the device draws with now, which is at most the start's. */
+	/** The code of the anti-aliasing mode that the canvas draws with now. */
 	private canvasAntialias = 0;
+	/** The output of the anti-aliasing mode that the preset asks for. */
+	private output: SceneOutput;
+	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
+	private effectsHdr = false;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
 	private fogOn = false;
 	/** The volumetric fog's slices that the `fogSlices` setting gives. */
@@ -1052,8 +1050,8 @@ export class SketchRunner {
 		const { slots } = sketch.control;
 		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
-		this.canvasSceneColorTruncates = device.sceneColorTruncates;
 		this.canvasAntialias = device.antialias;
+		this.output = device;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
 			sketch.jobWorkers,
@@ -1081,30 +1079,11 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
-		const {
-			shadowTiles,
-			shadowTileSize,
-			pointLightShadows,
-			shadowCascades,
-			shadowMapSize,
-			heroTileSize,
-			morphTargets,
-		} = sketch.quality.settings;
-		glue.setShadowTiles(shadowTiles, shadowTileSize, pointLightShadows);
-		glue.setMorphTargets(morphTargets);
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
 		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
-		// Directional lights that name no cascades, map size or hero tile size take the preset's.
-		const values = this.core.callValues();
-		values[0] = shadowCascades;
-		glue.setLightDefault(LIGHT_VALUE_SHADOW_CASCADES);
-		values[0] = shadowMapSize;
-		glue.setLightDefault(LIGHT_VALUE_SHADOW_MAP_SIZE);
-		values[0] = heroTileSize;
-		glue.setLightDefault(LIGHT_VALUE_HERO_SIZE);
 		if (sketch.jobWorkers > 0) {
 			// The page ends the job workers' loops through these words when the engine stops, and
 			// lets them run the browser's measurement of its memory through the yield word.
@@ -1804,8 +1783,8 @@ export class SketchRunner {
 				desktop: this.sketch.quality.desktop === true,
 				userChosen: this.sketch.quality.userChosen === true,
 				timing: this.sketch.quality.checkTiming,
-				lower: (check, to) => quality.lower(check, to),
-				restore: (check, to) => quality.restore(check, to),
+				lower: (check, to) => quality.step(check, to),
+				restore: (check, to) => quality.step(check, to),
 				drawFrame,
 				uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
 				maxTargetFps,
@@ -2538,6 +2517,7 @@ export class SketchRunner {
 	 */
 	private applyFrameSettings(settings: QualitySettings): void {
 		this.followAntialias(settings);
+		this.applyPresetSizes(settings);
 		const low = thousandths(settings.minRenderScale);
 		const high = thousandths(settings.maxRenderScale);
 		this.heldScale = high;
@@ -2614,19 +2594,47 @@ export class SketchRunner {
 	 * scene colour stays the one the device draws now, so HDR color that an effect moved an 8-bit
 	 * start to outlasts the lowering.
 	 */
-	private followAntialias(settings: QualitySettings): void {
-		const wanted =
-			settings.antialias === 'msaa'
-				? ANTIALIAS_MSAA
-				: settings.antialias === 'fxaa'
-					? ANTIALIAS_FXAA
-					: ANTIALIAS_NONE;
-		if (wanted === this.canvasAntialias || wanted === ANTIALIAS_MSAA) return;
+	private applyPresetSizes(settings: QualitySettings): void {
 		const { glue } = this.sketch;
-		this.canvasAntialias = wanted;
-		this.preloads.setUsable('coverage', false);
-		if (glue.setCanvasOutput(this.canvasSceneColor, wanted, this.canvasSceneColorTruncates) !== 0)
-			this.report(coreFailure(glue, 'quality.set'));
+		glue.setShadowTiles(settings.shadowTiles, settings.shadowTileSize, settings.pointLightShadows);
+		glue.setMorphTargets(settings.morphTargets);
+		const values = this.core.callValues();
+		values[0] = settings.shadowCascades;
+		glue.setLightDefault(LIGHT_VALUE_SHADOW_CASCADES);
+		values[0] = settings.shadowMapSize;
+		glue.setLightDefault(LIGHT_VALUE_SHADOW_MAP_SIZE);
+		values[0] = settings.heroTileSize;
+		glue.setLightDefault(LIGHT_VALUE_HERO_SIZE);
+	}
+
+	/**
+	 * Moves the canvas to the output of the anti-aliasing mode that the preset asks for. The frame's
+	 * passes and pipelines follow the change. An effect that moved an 8-bit start to HDR color keeps
+	 * HDR color in every mode.
+	 */
+	private followAntialias(settings: QualitySettings): void {
+		this.setOutput(this.sketch.device.outputs[settings.antialias], 'quality.setPreset');
+	}
+
+	/**
+	 * Draws the scene with `output` from the next frame on, or with its HDR color once an effect
+	 * needs it. Returns true when that changed how the canvas draws.
+	 */
+	private setOutput(output: SceneOutput, call: string): boolean {
+		this.output = output;
+		const { glue } = this.sketch;
+		const sceneColor = this.effectsHdr ? output.effectsSceneColor : output.sceneColor;
+		const antialias = this.effectsHdr ? output.effectsAntialias : output.antialias;
+		if (sceneColor === this.canvasSceneColor && antialias === this.canvasAntialias) return false;
+		this.canvasSceneColor = sceneColor;
+		this.canvasAntialias = antialias;
+		this.preloads.setUsable('coverage', antialias === ANTIALIAS_MSAA);
+		const truncates = this.effectsHdr
+			? output.effectsSceneColorTruncates
+			: output.sceneColorTruncates;
+		if (glue.setCanvasOutput(sceneColor, antialias, truncates) !== 0)
+			this.report(coreFailure(glue, call));
+		return true;
 	}
 
 	/**
@@ -2814,7 +2822,6 @@ export class SketchRunner {
 			this.bloomOn = on;
 			this.governor.setBloom(on, this.bloomSetting);
 		}
-		const { device, glue } = this.sketch;
 		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
 		const { quality } = this;
 		const blur = quality.settings.subsurfaceSamples > 0 && quality.chose('subsurfaceSamples');
@@ -2822,20 +2829,9 @@ export class SketchRunner {
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
 		// it again.
 		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
-		if (device.effectsSceneColor === FORMAT_CANVAS) return false;
-		this.canvasSceneColor = device.effectsSceneColor;
-		this.canvasSceneColorTruncates = device.effectsSceneColorTruncates;
-		this.canvasAntialias = device.effectsAntialias;
-		this.preloads.setUsable('coverage', device.effectsAntialias === ANTIALIAS_MSAA);
-		if (
-			glue.setCanvasOutput(
-				device.effectsSceneColor,
-				device.effectsAntialias,
-				device.effectsSceneColorTruncates,
-			) !== 0
-		)
-			this.report(coreFailure(glue, 'post.set'));
-		return true;
+		if (this.output.effectsSceneColor === FORMAT_CANVAS) return false;
+		this.effectsHdr = true;
+		return this.setOutput(this.output, 'post.set');
 	}
 
 	/** Calls each of the sketch's handlers with `value`, and reports each error that one throws. */

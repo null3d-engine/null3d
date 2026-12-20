@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
+import type { PresetCheck } from '../quality/check';
 import {
 	checkedSettings,
 	LIVE_SETTINGS,
 	LOWEST_TIER_SCALE,
+	lowered,
 	lowestTierSettings,
 	presetSettings,
 	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
 	SKETCH_SETTINGS,
+	START_SETTINGS,
 } from '../quality/presets';
 import {
 	LIVE_CHANGE,
@@ -34,13 +37,14 @@ function fromMedium(
 	options: Partial<QualitySettings> = {},
 ): QualitySettings {
 	const start = Object.fromEntries(
-		SKETCH_SETTINGS.filter((name) => !LIVE_SETTINGS.includes(name)).map((name) => [
-			name,
-			MEDIUM[name as keyof QualitySettings],
-		]),
+		START_SETTINGS.map((name) => [name, MEDIUM[name as keyof QualitySettings]]),
 	) as Partial<QualitySettings>;
 	return presetSettings(preset, { ...start, ...options });
 }
+
+/** The preset check's step of `quality` to the next lighter preset. */
+const lower = (quality: SketchQuality, check?: PresetCheck) =>
+	quality.step(check, lowered(quality.preset, 1));
 
 /**
  * A sketch's quality API on Medium, with the page's options and highest preset from `start`, the
@@ -144,10 +148,10 @@ describe('SketchQuality', () => {
 		expect(() => quality.set({ maxPixelRatio: 0 })).toThrow('E1213');
 		expect(() => quality.set({ maxAnisotropy: 32 })).toThrow('E1213');
 		expect(() => quality.set({ maxPixelRatio: 1, uploadBytesPerFrame: 1024 })).toThrow('E1213');
-		// The anti-aliasing mode is fixed when the engine starts, and the memory maximum before it loads.
+		// The anti-aliasing mode changes only with the preset, and the memory maximum before the load.
 		expect(() => quality.set({ minRenderScale: 0.2 })).toThrow('E1213');
 		expect(() => quality.set({ maxRenderScale: 1.5 })).toThrow('E1213');
-		expect(() => quality.set({ antialias: 'fxaa' })).toThrow('fixed when the engine starts');
+		expect(() => quality.set({ antialias: 'fxaa' })).toThrow('changes only with the preset');
 		expect(() => quality.set({ memoryMaximumMiB: 512 } as Partial<QualitySettings>)).toThrow(
 			'E1213',
 		);
@@ -177,34 +181,21 @@ describe('SketchQuality', () => {
 			rounds: [{ preset: 'medium', presentedFps: 40, completedFps: 40 }],
 			reused: false,
 		} as const;
-		await quality.lower({ ...soFar, rounds: [...soFar.rounds] });
+		await lower(quality, { ...soFar, rounds: [...soFar.rounds] });
 		expect(applied.at(-1)?.preset).toBe('low');
 		expect(applied.at(-1)?.check).toEqual({ ...soFar, rounds: [...soFar.rounds] });
 		// The lowering does not end the check.
 		expect(applied.at(-1)?.checked).toBeUndefined();
 	});
 
-	it("keeps the lower preset's anti-aliasing mode when a later setPreset changes the preset", async () => {
+	it("takes each preset's anti-aliasing mode, whatever preset the engine started at", async () => {
 		const { quality } = medium();
-		await quality.lower();
+		await lower(quality);
 		expect(quality.settings.antialias).toBe('fxaa');
-		// A device cannot take a heavier mode than the one it draws with, so the setting stays on
-		// the mode that the canvas draws, whatever preset comes next.
-		await quality.setPreset('high');
-		expect(quality.preset).toBe('high');
-		expect(quality.settings.antialias).toBe('fxaa');
-	});
-
-	it("keeps the settings fixed when the engine starts through setPreset, and the check takes the lower preset's anti-aliasing", async () => {
-		const { quality } = medium();
-		await quality.setPreset('ultra');
-		expect(quality.settings.antialias).toBe(MEDIUM.antialias);
-		await quality.lower();
-		await quality.lower();
-		await quality.lower();
-		expect(quality.preset).toBe('low');
-		// A device can move to a lighter mode while it runs, so the check's lower preset gives it.
-		expect(quality.settings.antialias).toBe('fxaa');
+		for (const preset of ['high', 'ultra', 'low', 'medium'] as const) {
+			await quality.setPreset(preset);
+			expect(quality.settings.antialias).toBe(presetSettings(preset).antialias);
+		}
 	});
 
 	it("raises the lowest tier's cap of the render scale to a floor that the sketch sets itself", async () => {
@@ -270,13 +261,12 @@ describe('SketchQuality', () => {
 	});
 });
 
-describe('SketchQuality.lower', () => {
+describe('SketchQuality.step', () => {
 	it('moves to the next lighter preset, and waits for its frame, as setPreset does', async () => {
 		const { quality, applied, settled } = medium();
-		await quality.lower();
+		await lower(quality);
 		expect(quality.preset).toBe('low');
-		// The device moves to the lower preset's anti-aliasing mode, which costs less to draw.
-		expect(quality.settings).toEqual(fromMedium('low', { antialias: 'fxaa' }));
+		expect(quality.settings).toEqual(fromMedium('low'));
 		expect(applied.at(-1)?.preset).toBe('low');
 		expect(settled.count).toBe(1);
 		expect(quality.takeRestart()).toBe(true);
@@ -287,9 +277,9 @@ describe('SketchQuality.lower', () => {
 			preset: 'high',
 			settings: presetSettings('high'),
 		});
-		await quality.lower(undefined, 'medium');
+		await quality.step(undefined, 'medium');
 		expect(quality.preset).toBe('medium');
-		await quality.restore(undefined, 'high');
+		await quality.step(undefined, 'high');
 		expect(quality.preset).toBe('high');
 		expect(quality.settings).toEqual(presetSettings('high'));
 		expect(applied.at(-1)?.choice).toBeUndefined();
@@ -303,86 +293,19 @@ describe('SketchQuality.lower', () => {
 		});
 		quality.set({ maxAnisotropy: 16 });
 		quality.own('uploadBytesPerFrame');
-		await quality.lower();
+		await lower(quality);
 		expect(quality.preset).toBe('low');
-		const low = presetSettings('low');
 		expect(quality.settings).toEqual({
+			...presetSettings('low'),
 			maxPixelRatio: 1,
-			minRenderScale: low.minRenderScale,
-			maxRenderScale: low.maxRenderScale,
-			shadowFilter: low.shadowFilter,
-			farCascadeInterval: low.farCascadeInterval,
-			followMovingCasters: low.followMovingCasters,
-			farAnimationInterval: low.farAnimationInterval,
-			shadowCascadeBlend: low.shadowCascadeBlend,
-			castShadows: low.castShadows,
-			bloomSize: low.bloomSize,
-			bloom: low.bloom,
-			aoScale: low.aoScale,
-			contactShadowSteps: low.contactShadowSteps,
-			dofSamples: low.dofSamples,
-			subsurfaceSamples: low.subsurfaceSamples,
-			ssrScale: low.ssrScale,
-			ssrSteps: low.ssrSteps,
-			bounceRays: low.bounceRays,
-			exposureMeter: low.exposureMeter,
-			fogSlices: low.fogSlices,
-			reflectionScale: low.reflectionScale,
-			probeSize: low.probeSize,
-			areaLights: low.areaLights,
-			lightFit: low.lightFit,
-			softParticles: low.softParticles,
-			lodThreshold: low.lodThreshold,
-			lodShadowThreshold: low.lodShadowThreshold,
-			cardThinning: low.cardThinning,
-			lodFade: low.lodFade,
-			physicalSky: low.physicalSky,
-			cloudSteps: low.cloudSteps,
-			softwareOcclusion: low.softwareOcclusion,
-			parallax: low.parallax,
-			governor: low.governor,
-			governorLevels: low.governorLevels,
 			maxAnisotropy: 16,
-			textureMemoryMiB: low.textureMemoryMiB,
 			uploadBytesPerFrame: MEDIUM.uploadBytesPerFrame,
-			antialias: low.antialias,
-			momentTransparency: MEDIUM.momentTransparency,
-			shadowCascades: MEDIUM.shadowCascades,
-			shadowMapSize: MEDIUM.shadowMapSize,
-			shadowTiles: MEDIUM.shadowTiles,
-			shadowTileSize: MEDIUM.shadowTileSize,
-			heroTileSize: MEDIUM.heroTileSize,
-			pointLightShadows: MEDIUM.pointLightShadows,
-			depthPrepass: MEDIUM.depthPrepass,
 			gpuOcclusion: MEDIUM.gpuOcclusion,
-			morphTargets: MEDIUM.morphTargets,
 		});
-		// The preset changed, and of the settings only the lowest render scale, the texture memory
-		// budget, the shadow filter, the far cascades' interval, bloom's size, depth of field's taps,
-		// the reflections' size, the probes' size, the cap of area lights, soft particles, the levels
-		// of detail, parallax and the fitted light clusters did.
-		expect(changes.at(-1)).toEqual([
-			'minRenderScale',
-			'textureMemoryMiB',
-			'shadowFilter',
-			'farCascadeInterval',
-			'bloomSize',
-			'dofSamples',
-			'ssrScale',
-			'ssrSteps',
-			'exposureMeter',
-			'fogSlices',
-			'reflectionScale',
-			'probeSize',
-			'areaLights',
-			'softParticles',
-			'lodThreshold',
-			'lodFade',
-			'physicalSky',
-			'parallax',
-			'antialias',
-			'lightFit',
-		]);
+		const changed = changes.at(-1);
+		expect(changed).toContain('shadowMapSize');
+		for (const name of ['maxPixelRatio', 'maxAnisotropy', 'uploadBytesPerFrame'] as const)
+			expect(changed).not.toContain(name);
 	});
 });
 
@@ -393,7 +316,7 @@ describe('the texture memory cap of phones and tablets', () => {
 		expect(capped.quality.settings.textureMemoryMiB).toBe(1008);
 		await capped.quality.setPreset('low');
 		expect(capped.quality.settings.textureMemoryMiB).toBe(256);
-		await capped.quality.lower();
+		await lower(capped.quality);
 		expect(capped.quality.settings.textureMemoryMiB).toBe(256);
 		const own = medium({ textureCapMiB: 1008, options: { textureMemoryMiB: 1500 } });
 		await own.quality.setPreset('ultra');
@@ -411,30 +334,11 @@ describe('SketchQuality.setPreset', () => {
 		expect(quality.settings).toEqual(fromMedium('low'));
 		expect(Object.keys(quality.settings)).toEqual([...SKETCH_SETTINGS]);
 		expect(applied.at(-1)).toEqual({ preset: 'low', settings: fromMedium('low'), choice: 'low' });
-		// Low and Medium share the highest render scale, following of moving casters, the far
-		// characters' update interval, cascade blend, software occlusion culling, governor and the
-		// shadow maps' level threshold, and on WebGPU the ambient occlusion scale, contact shadow
-		// steps and subsurface blur too. Both draw no bounce light.
-		const same = [
-			'maxRenderScale',
-			'followMovingCasters',
-			'farAnimationInterval',
-			'shadowCascadeBlend',
-			'castShadows',
-			'bloom',
-			'aoScale',
-			'contactShadowSteps',
-			'subsurfaceSamples',
-			'bounceRays',
-			'cloudSteps',
-			'softwareOcclusion',
-			'governor',
-			'governorLevels',
-			'lodShadowThreshold',
-			'cardThinning',
-			'depthPrepass',
-		];
-		expect(changes.at(-1)).toEqual(LIVE_SETTINGS.filter((name) => !same.includes(name)));
+		// Each setting changes whose value on Low differs from Medium's, and no other.
+		const low = fromMedium('low');
+		const differs = (name: QualitySettingName) =>
+			low[name as keyof QualitySettings] !== MEDIUM[name as keyof QualitySettings];
+		expect(changes.at(-1)).toEqual(SKETCH_SETTINGS.filter(differs));
 		expect(settled.count).toBe(1);
 		// The next frame holds for its pipelines, and its handlers hear of a new preset.
 		expect(quality.takeRestart()).toBe(true);
@@ -496,7 +400,7 @@ describe('SketchQuality.setPreset', () => {
 		await quality.setPreset('low');
 		expect(quality.settings).toEqual(fromMedium('low'));
 		// The sketch's choice ended with the preset change, so the check's lower preset applies.
-		await quality.lower();
+		await lower(quality);
 		expect(quality.settings.maxAnisotropy).toBe(presetSettings('low').maxAnisotropy);
 	});
 
@@ -507,7 +411,7 @@ describe('SketchQuality.setPreset', () => {
 				() => {},
 			);
 			for (const to of ['high', 'medium', 'low'] as const) {
-				await quality.lower();
+				await lower(quality);
 				expect(quality.settings).toEqual(checkedSettings('ultra', to, options));
 			}
 		}

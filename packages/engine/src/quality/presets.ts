@@ -34,10 +34,10 @@ export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
 export { QUALITY_PRESETS };
 
 /**
- * When a setting can change: `live` during play, `start` only when the preset starts, and `load`
- * only before the engine loads, as the engine's memory is fixed then.
+ * When a setting can change: `live` during play, `preset` only with the preset, `start` only when
+ * the engine starts, and `load` only before the engine loads, as the engine's memory is fixed then.
  */
-export type SettingChange = 'live' | 'start' | 'load';
+export type SettingChange = 'live' | 'preset' | 'start' | 'load';
 
 /**
  * The values a setting takes: a range of numbers, `flag` for true or false, or a list of choices
@@ -361,22 +361,22 @@ export const QUALITY_SETTINGS = {
 	// FXAA on Low, which phones draw: MSAA's samples cost them more memory traffic.
 	antialias: {
 		presets: ['fxaa', 'msaa', 'msaa', 'msaa'],
-		changes: 'start',
+		changes: 'preset',
 		values: ['none', 'fxaa', 'msaa'],
 	},
 	// The cascades of a directional light's shadows, and the texels on each side of each cascade's
-	// layer of the shadow map, for each light that names neither. A light takes them when it is
-	// created, and the shadow map's size follows from them. One cascade spreads its texels over the
+	// layer of the shadow map, for each light that names neither. The shadow map's size follows from
+	// them. One cascade spreads its texels over the
 	// whole shadow distance, which blurs the near shadows, so Low keeps two. Medium keeps three,
 	// as two make the near shadows coarser on a tablet's sharp screen.
 	shadowCascades: {
 		presets: [2, 3, 3, 4],
-		changes: 'start',
+		changes: 'preset',
 		values: { min: 1, max: 4, whole: true },
 	},
 	shadowMapSize: {
 		presets: [1024, 2048, 2048, 4096],
-		changes: 'start',
+		changes: 'preset',
 		values: [512, 1024, 2048, 4096],
 	},
 	// The tiles of the shadow atlas that spot and point lights cast their shadows into: a spot light
@@ -385,13 +385,13 @@ export const QUALITY_SETTINGS = {
 	// keeps them while some light casts.
 	shadowTiles: {
 		presets: [4, 8, 16, 24],
-		changes: 'start',
+		changes: 'preset',
 		values: { min: 0, max: 24, whole: true },
 	},
 	// Texels on each side of each tile of the shadow atlas. A tile takes 4 bytes per texel.
 	shadowTileSize: {
 		presets: [512, 512, 1024, 1024],
-		changes: 'start',
+		changes: 'preset',
 		values: [256, 512, 1024, 2048],
 	},
 	// Texels on each side of the tile that holds the sun's hero object. The tile is a layer of the
@@ -400,13 +400,13 @@ export const QUALITY_SETTINGS = {
 	// cascades' texels are finer.
 	heroTileSize: {
 		presets: [1024, 2048, 2048, 4096],
-		changes: 'start',
+		changes: 'preset',
 		values: [1024, 2048, 4096],
 	},
 	// Point lights cast shadows into six tiles each, so only the heavier presets turn them on.
 	pointLightShadows: {
 		presets: [false, false, true, true],
-		changes: 'start',
+		changes: 'preset',
 		values: 'flag',
 	},
 	// Moment transparency: the blended surfaces draw into a store of four depth moments and a
@@ -416,7 +416,7 @@ export const QUALITY_SETTINGS = {
 	// of anti-aliasing, so a scene that wants it turns it on and pays for it (D-261).
 	momentTransparency: {
 		presets: [false, false, false, false],
-		changes: 'start',
+		changes: 'preset',
 		values: 'flag',
 	},
 	depthPrepass: SHARED_SETTINGS.depthPrepass,
@@ -436,7 +436,7 @@ export const QUALITY_SETTINGS = {
 	// every weight. Low keeps three.js's old limit of 8 active targets.
 	morphTargets: {
 		presets: [8, 16, 32, 64],
-		changes: 'start',
+		changes: 'preset',
 		values: { min: 1, max: 256, whole: true },
 	},
 	memoryMaximumMiB: SHARED_SETTINGS.memoryMaximumMiB,
@@ -723,16 +723,15 @@ export interface QualitySettings {
 	governorLevels: boolean;
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
-	 * smooths edges in the final pass, and `none` leaves them sharp. The mode is fixed when the
-	 * engine starts: the page's `antialias` option of `createEngine` sets it, and `set` does not
-	 * take it.
+	 * smooths edges in the final pass, and `none` leaves them sharp. The mode changes with the
+	 * preset. The page's `antialias` option of `createEngine` fixes it, and `set` does not take it.
 	 */
 	antialias: 'none' | 'fxaa' | 'msaa';
 	/**
 	 * True to blend the camera's blended surfaces in the moment transparency layer, which needs no
 	 * sort and is nearer an exact back-to-front blend than `blending: 'weighted'` is, and which
-	 * draws those surfaces twice. The mode is fixed when the engine starts: the page's
-	 * `momentTransparency` option of `createEngine` sets it, and `set` does not take it.
+	 * draws those surfaces twice. The page's `momentTransparency` option of `createEngine` sets it,
+	 * and `set` does not take it.
 	 */
 	momentTransparency: boolean;
 	/**
@@ -844,6 +843,15 @@ export const SKETCH_SETTINGS: readonly QualitySettingName[] = settingsThatChange
 export const LIVE_SETTINGS: readonly QualitySettingName[] = settingsThatChange(
 	(change) => change === 'live',
 );
+
+/** The settings that every preset keeps as the engine started with them. */
+export const START_SETTINGS: readonly QualitySettingName[] = settingsThatChange(
+	(change) => change === 'start',
+);
+
+/** True when `value` names a quality preset. */
+export const isPreset = (value: unknown): value is QualityPreset =>
+	(QUALITY_PRESETS as readonly unknown[]).includes(value);
 
 /** A preset's place in the order, from 0 for Low to 3 for Ultra. */
 export function presetIndex(preset: QualityPreset): number {
@@ -958,19 +966,19 @@ export function capTextureMemory(
 	return settings;
 }
 
-/** The settings in `settings` that a sketch reads but cannot change during play. */
+/** The settings in `settings` that are fixed when the engine starts, so every preset keeps them. */
 export function startValues(settings: QualitySettings): Partial<QualitySettings> {
 	const values: Record<string, unknown> = {};
 	const all = settings as unknown as Record<string, unknown>;
-	for (const name of SKETCH_SETTINGS) if (!LIVE_SETTINGS.includes(name)) values[name] = all[name];
+	for (const name of START_SETTINGS) values[name] = all[name];
 	return values as Partial<QualitySettings>;
 }
 
 /**
- * The settings of a start on `from` that the preset check lowered to `to`: `to`'s values for the
- * settings that change during play, and `from`'s for those fixed at the start, with the values in
- * `options` where the page's options give them. These are the settings that the check's steps
- * leave, so a start that reuses an earlier check runs them from its first frame.
+ * The settings of a start on `from` that the preset check moved to `to`: `to`'s values, with
+ * `from`'s for the settings fixed at the start, and the values in `options` where the page's
+ * options give them. These are the settings that the check's steps leave, so a start that reuses
+ * an earlier check runs them from its first frame.
  */
 export function checkedSettings(
 	from: QualityPreset,
@@ -980,21 +988,7 @@ export function checkedSettings(
 ): QualitySettings {
 	const start = presetSettings(from, options, tier);
 	if (to === from) return start;
-	const kept: Partial<QualitySettings> = { ...options, ...startValues(start) };
-	// A device can move to a lighter anti-aliasing mode while it runs, and to none heavier, so the
-	// lower preset gives the mode. It keeps the mode the start's when the lower preset asks for a
-	// heavier one, and the page's own option always wins.
-	if (options.antialias === undefined) {
-		const wanted = presetSettings(to).antialias;
-		kept.antialias =
-			antialiasRank(wanted) < antialiasRank(start.antialias) ? wanted : start.antialias;
-	}
-	return presetSettings(to, kept, tier);
-}
-
-/** How heavy an anti-aliasing mode is: each step costs more than the one before. */
-export function antialiasRank(mode: QualitySettings['antialias']): number {
-	return mode === 'msaa' ? 2 : mode === 'fxaa' ? 1 : 0;
+	return presetSettings(to, { ...options, ...startValues(start) }, tier);
 }
 
 /** "a, b or c", for the choices in an error message. */
@@ -1052,8 +1046,8 @@ export function checkSettings(
 		if (!(names as readonly string[]).includes(name))
 			throw new EngineError(
 				'E1213',
-				QUALITY_SETTINGS[name as QualitySettingName]?.changes === 'start'
-					? `${call} got ${name}, which is fixed when the engine starts. Set it with the ${name} option of createEngine().`
+				SKETCH_SETTINGS.includes(name as QualitySettingName)
+					? `${call} got ${name}, which ${START_SETTINGS.includes(name as QualitySettingName) ? 'is fixed when the engine starts' : 'changes only with the preset'}. Set it with the ${name} option of createEngine().`
 					: `${call} got "${name}", which is not a setting it takes. It takes ${listOf(names)}.`,
 			);
 		const { values } = QUALITY_SETTINGS[name as QualitySettingName];

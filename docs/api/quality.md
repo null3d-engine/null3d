@@ -58,7 +58,7 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 
 The API reference lists every setting with what it takes and when it changes: [`QualitySettings`](reference/quality.md#qualitysettings). The engine's own doc comments make that list, so it holds every setting of this version. [Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset) gives each preset's value of each setting.
 
-Most settings change during play. The preset tables' "Changes" column names the ones that stay fixed from the start, which the page's `createEngine` options set.
+Most settings change during play. The preset tables' "Changes" column names the ones that change only with the preset, and the one that stays fixed from the start. The page's `createEngine` options set both kinds.
 
 ## Changing settings during play
 

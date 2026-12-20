@@ -13,11 +13,9 @@ import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
 import type { CheckTiming, PresetCheck, PresetCheckTiming } from '../quality/check';
 import {
-	antialiasRank,
 	capTextureMemory,
 	checkSettings,
 	LIVE_SETTINGS,
-	lowered,
 	presetArgument,
 	presetIndex,
 	presetSettings,
@@ -445,8 +443,6 @@ export class SketchQuality implements Quality {
 	 * when the engine starts, at their start values.
 	 */
 	private readonly options: Partial<QualitySettings>;
-	/** True when the page's own options fix the anti-aliasing mode, which no preset changes. */
-	private readonly antialiasFixed: boolean;
 	readonly highest: QualityPreset;
 	private readonly textureCapMiB: number;
 	/** How many times the sketch asked for a preset, which ends a preset check that runs. */
@@ -474,7 +470,6 @@ export class SketchQuality implements Quality {
 		const kept: Record<string, unknown> = { ...start.options };
 		for (const [name, value] of Object.entries(startValues(start.settings))) kept[name] ??= value;
 		this.options = kept as Partial<QualitySettings>;
-		this.antialiasFixed = start.options.antialias !== undefined;
 		this.highest = start.highest;
 		this.textureCapMiB = start.textureCapMiB ?? Number.POSITIVE_INFINITY;
 		const { settings } = this;
@@ -576,43 +571,15 @@ export class SketchQuality implements Quality {
 	}
 
 	/**
-	 * The preset check's step to a lighter preset: `next`, or the next lighter one without it. The
-	 * settings that the page's options give, and those that the sketch chose itself, keep their
-	 * values. A device can move to a lighter
-	 * anti-aliasing mode while it runs, so the lower preset gives that too: the check lowers a
-	 * tablet from Medium to Low, whose FXAA costs half of MSAA's draws. A heavier mode stays as the
-	 * device started with it. `check` is the check's rounds so far, which the page hears of with
-	 * the lower preset.
+	 * The preset check's step to the preset `to`. The settings that the page's options give, and
+	 * those that the sketch chose itself, keep their values. `check` is the check's rounds so far,
+	 * which the page hears of with the new preset.
 	 */
-	lower(check?: PresetCheck, next: QualityPreset = lowered(this.preset, 1)): Promise<void> {
+	step(check: PresetCheck | undefined, to: QualityPreset): Promise<void> {
 		const kept: Record<string, unknown> = { ...this.options };
 		const current = this.settings as unknown as Record<string, unknown>;
 		for (const name of this.owned) kept[name] = current[name];
-		const wanted = presetSettings(next).antialias;
-		if (
-			!this.antialiasFixed &&
-			antialiasRank(wanted) < antialiasRank(current.antialias as QualitySettings['antialias'])
-		) {
-			kept.antialias = wanted;
-			// The device keeps the lighter mode for the rest of the session, so every later preset
-			// keeps it too, and the settings never name a mode that the canvas is not drawing.
-			this.options.antialias = wanted;
-		}
-		return this.update(next, this.presetValues(next, kept as Partial<QualitySettings>), check);
-	}
-
-	/**
-	 * The preset check's return to a heavier preset after a trial gained too little, or to the
-	 * start preset after a heavier trial missed. The settings that the page's options give, and
-	 * those that the sketch chose itself, keep their values. The anti-aliasing mode never grows
-	 * heavier than the one that the device draws. `check` is the check's rounds so far, which the
-	 * page hears of with the restored preset.
-	 */
-	restore(check: PresetCheck | undefined, next: QualityPreset): Promise<void> {
-		const kept: Record<string, unknown> = { ...this.options };
-		const current = this.settings as unknown as Record<string, unknown>;
-		for (const name of this.owned) kept[name] = current[name];
-		return this.update(next, this.presetValues(next, kept as Partial<QualitySettings>), check);
+		return this.update(to, this.presetValues(to, kept as Partial<QualitySettings>), check);
 	}
 
 	/** The settings of `preset`, with `kept`'s values, under the device's texture memory cap. */

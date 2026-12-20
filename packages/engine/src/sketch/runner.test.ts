@@ -6,7 +6,7 @@ import * as C from '../generated/core';
 import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
-import type { CoreDevice } from '../page/limits';
+import type { CoreDevice, SceneOutput } from '../page/limits';
 import { GovernorLoop } from '../quality/governor';
 import {
 	checkedSettings,
@@ -62,7 +62,7 @@ import {
 	type SketchOptions,
 } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
-import type { QualityStart, QualityUpdate } from './quality';
+import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
 	FRAMES_TO_RECOVER,
 	JOB_TIMED_WORK,
@@ -118,6 +118,7 @@ const KEPT_ARGUMENTS = new Set([
 	'setDepthPrepass',
 	'setShadowQuality',
 	'setLightDefault',
+	'setMorphTargets',
 	'setCanvasOutput',
 	'drawDebugLines',
 ]);
@@ -613,6 +614,22 @@ const TEST_CHECK_TIMING = {
 	windowMs: 200,
 };
 
+/** The output of a device that draws HDR color with MSAA, from the start and for the effects. */
+const output: SceneOutput = {
+	sceneColor: FORMAT_RGBA16_FLOAT,
+	sceneColorTruncates: false,
+	antialias: C.ANTIALIAS_MSAA,
+	effectsSceneColor: FORMAT_RGBA16_FLOAT,
+	effectsSceneColorTruncates: false,
+	effectsAntialias: C.ANTIALIAS_MSAA,
+};
+
+/** The outputs of a device whose MSAA output is `msaa`, where the other modes smooth at one sample. */
+function outputsOf(msaa: SceneOutput): CoreDevice['outputs'] {
+	const mode = (antialias: number) => ({ ...msaa, antialias, effectsAntialias: antialias });
+	return { none: mode(C.ANTIALIAS_NONE), fxaa: mode(C.ANTIALIAS_FXAA), msaa };
+}
+
 /**
  * A runner of a sketch whose callbacks come from `callbacks`, with a log of what each frame ran.
  * `quality` replaces the page's quality start. With `drawing`, a stand-in for the thread that
@@ -747,12 +764,8 @@ async function start(
 				depth: 'reversed',
 				parallelCompile: true,
 				freshShaders: false,
-				sceneColor: FORMAT_RGBA16_FLOAT,
-				sceneColorTruncates: false,
-				antialias: C.ANTIALIAS_MSAA,
-				effectsSceneColor: FORMAT_RGBA16_FLOAT,
-				effectsSceneColorTruncates: false,
-				effectsAntialias: C.ANTIALIAS_MSAA,
+				...output,
+				outputs: outputsOf({ ...output, ...device }),
 				occlusionTargets: true,
 				motionTargets: [true, true],
 				transparent: false,
@@ -2239,8 +2252,8 @@ describe('SketchRunner', () => {
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		expect(moves()).toEqual([]);
 		// The check's step is the runner's own, not part of a sketch's quality API.
-		const quality = context.quality as unknown as { lower(): Promise<void> };
-		await quality.lower();
+		const quality = context.quality as unknown as SketchQuality;
+		await quality.step(undefined, 'low');
 		runner.step(1000 / 60);
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
@@ -2264,8 +2277,8 @@ describe('SketchRunner', () => {
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		runner.step(0);
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
-		const quality = context.quality as unknown as { lower(): Promise<void> };
-		await quality.lower();
+		const quality = context.quality as unknown as SketchQuality;
+		await quality.step(undefined, 'low');
 		expect(context.quality.settings.antialias).toBe('fxaa');
 		runner.step(1000 / 60);
 		runner.step(2000 / 60);

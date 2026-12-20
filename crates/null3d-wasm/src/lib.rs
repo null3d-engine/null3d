@@ -4678,8 +4678,8 @@ pub fn set_light_value(light: u32, which: u32) -> u32 {
     })
 }
 
-/// Sets the number that each light created from now on starts with to the first call value, such
-/// as the shadow cascades of the quality preset.
+/// Sets the number of each light that was given none of its own to the first call value, such as
+/// the shadow cascades of the quality preset. It reaches existing lights and later ones.
 #[wasm_bindgen(js_name = setLightDefault)]
 pub fn set_light_default(which: u32) -> u32 {
     with_engine(|e| {
