@@ -241,7 +241,53 @@ Other devices: a Pixel 6 (Mali-G78, Android 12), a Pixel 8 (Mali-G715, Android 1
 
 Workaround in the engine: the render graph gives the resolves that keep their samples a texture of their own, on every device. Nothing else shares that texture, in the same plan or a later one ([`PlannedTexture::resolved_from_kept`](../crates/null3d-render/src/graph/compile.rs)). It costs 4 bytes for each pixel of the render size in `rg11b10ufloat`, and only in a frame that draws in two parts. It adds no pass and no write. On the Pixel 7, the test scenes of wide lines, sprites and transparency at High had lost pixels in 25, 16 and 6 tiles before, and have them in none with it. Two other ways also gave the right picture on that page and were not taken. Keeping the samples on the last resolve writes 16 bytes more for each pixel to memory in every frame. A copy between the passes needs the same memory as the second texture, and the copy on top.
 
+The driver decides, or the Android version. Two more Pixel 7 ran the report's page in TestMu's device cloud, both in Chrome 149. The one with Android 13 and driver r38p1 loses the same pixels. The one with Android 14 and driver r44p0 loses none.
+
 To report: the four steps above, to Chromium with the driver's version.
+
+## Mali-G710: a line with two discards leaves black gaps in the surface behind it
+
+Status: not reported yet.
+
+- Device, driver and browser: Pixel 7 (Mali-G710, driver r36p0, Android 13) in Chrome 152, WebGPU.
+- Seen in: a dashed wide line in front of a wall, with MSAA. In the gaps between the dashes, the wall is missing, and the clear color shows.
+
+What happens: the wall and the line draw in one pass, the wall first. The line's fragment shader discards the gaps between the dashes in one test and the corners outside its round ends in another. The line itself draws right, but the wall behind the discarded fragments never appears.
+
+The cases below draw one line at 640 x 360 on the Low preset, with one part of the shader changed at a time:
+
+| The line's fragment shader | Dark pixels |
+| --- | --- |
+| As it was: tests for the dashes, then for the round ends or the world width | 1,914 |
+| Only the two tests for the dashes, both in one branch | 0 |
+| A test for the dashes and one for the round ends | 1,880 |
+| A test for the dashes and one for the world width | 1,910 |
+| The reasons in two variables, and two discards in a row at the end | 1,914 |
+| All tests, and the dash tests run whatever the row's flag says | 0 |
+| All tests, and one fixed color as the result | 0 |
+| The reasons in one variable, and one discard before the color | 0 |
+| The reasons in one variable, and one discard at the end | 0 |
+
+So two separate discards are part of the cause, and their place is not. They are not all of it: without the flag's branch, or with no work for the color, the wall is whole. Two discards in a row at the end failed in the line shader. The same form drew whole on this phone in lit and unlit surfaces with an alpha test and a fade between levels of detail. That was tried with fences that a map cuts out, and with nothing else.
+
+A page without the engine shows it as well. It draws a wall and one square in one pass at 640 x 360. The square's shader reads a flag from a uniform, and under that flag it discards in two tests. A third test, inside a branch of its own, discards outside the round ends. Wall pixels that are missing:
+
+| The square's shader, and the pass | Missing pixels |
+| --- | --- |
+| Two tests for the edges under the flag, then the round ends | 75,168 |
+| A test for an edge and one for dashes under the flag, then the round ends | 60,192 |
+| The same with 4 samples, or with the wall drawn after the square | 60,192 |
+| The same with no depth texture | 0 |
+| Only one test under the flag, then the round ends | 0 |
+| Two tests under the flag, then a third that no branch holds | 0 |
+| Two tests in a row with no flag | 0 |
+| The same reasons in one variable, and one discard | 0 |
+
+The first case came out the same in 5 of 5 rounds. A Pixel 6 (Mali-G78), a Pixel 8 and a Pixel 9 (Mali-G715) and a Galaxy Tab A9 Plus (Adreno 619) lose nothing in any round, in Chrome 152 too. Two more Pixel 7 lose nothing either, in Chrome 149 with the drivers r38p1 (Android 13) and r44p0 (Android 14). Driver and browser both differ there, so it is open which one decides.
+
+The fragments that the shader discards seem to write their depth all the same. This fits both orders: a wall that draws later fails the depth test there, and a wall that drew before counts as hidden. This is a conclusion from the cases, not something that the driver says.
+
+Workaround in the engine: the line shader gathers its reasons in one variable and discards once, before it works out the color. A check over every built shader counts inside each function, and refuses one function that discards in more than one test (`each_function_drops_fragments_in_one_test` in [build.rs](../crates/null3d-shaders/tests/build.rs)).
 
 ## Adreno 619: the first pass on a device that draws gets nothing from indirect draws
 
