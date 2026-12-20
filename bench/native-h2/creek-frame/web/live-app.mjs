@@ -164,7 +164,7 @@ export async function withPhone(app, buildName, use) {
  * wrong GPU call on purpose, so one failure after that line is the answer to the call. A failure before
  * the line, a second one after it and a crash refuse the run.
  */
-function refusalIn(text, planned) {
+export function refusalIn(text, planned) {
 	const at = planned === undefined ? -1 : text.indexOf(planned);
 	if (at < 0) return failureIn(text);
 	const early = deathIn(text) ?? failureIn(text.slice(0, at));
