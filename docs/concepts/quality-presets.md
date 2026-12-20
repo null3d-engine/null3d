@@ -296,7 +296,7 @@ const engine = await createEngine({
 });
 ```
 
-The calibration can end sooner than its total, and its last report is always full. Hide the screen at that report. While a calibration that the sketch started waits for the scene, `done` is 0.
+The calibration can end sooner than its total, and its last report is always full. Hide the screen at that report. A full report says that the calibration ended, not that it found a preset, so do not tell the player that the quality is set. While a calibration that the sketch started waits for the scene, `done` is 0.
 
 ## Switching presets
 

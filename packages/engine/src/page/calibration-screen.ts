@@ -13,7 +13,8 @@ export class CalibrationScreen {
 		card.setAttribute('aria-label', 'Setting the graphics quality');
 		card.setAttribute('aria-valuemin', '0');
 		card.setAttribute('aria-valuemax', '100');
-		card.textContent = 'Setting the graphics quality for this device. This runs only once.';
+		card.textContent =
+			'Setting the graphics quality for this device. This normally runs only once.';
 		Object.assign(card.style, {
 			position: 'fixed',
 			transform: 'translate(-50%, -100%)',
