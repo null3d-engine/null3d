@@ -530,8 +530,10 @@ async function runDemo(demo: Demo): Promise<void> {
 	const sketch = new URL(demo.sketch);
 	for (const [key, value] of params) if (key !== 'demo') sketch.searchParams.set(key, value);
 	// Where the GPU refuses the engine's shaders on WebGPU, the demo starts again on a new canvas. The
-	// first start then leaves none of its controls and labels.
+	// first start then leaves none of its controls and labels, and the page shows the refusal only when
+	// no second start follows it.
 	let attempt = new AbortController();
+	let showRefusal: (() => void) | undefined;
 	try {
 		await startWithFallback(canvas, (canvas) => {
 			attempt.abort();
@@ -552,9 +554,13 @@ async function runDemo(demo: Demo): Promise<void> {
 				// A production build reads no switches, so the page reads ?stats=off itself.
 				stats: params.get('stats') !== 'off',
 				signal: attempt.signal,
+				onRefused: (show) => {
+					showRefusal = show;
+				},
 			});
 		});
 	} catch (error) {
+		if ((error as { code?: string } | undefined)?.code === 'E1309') showRefusal?.();
 		sheet.showError(error instanceof Error ? error.message : String(error));
 		sheet.open();
 	}
