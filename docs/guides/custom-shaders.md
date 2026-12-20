@@ -267,9 +267,9 @@ fn surface(input: SurfaceInput) -> Surface {
 
 These rules apply to a shared module:
 
-- The `#define_import_path` line comes first. The path has one or more names joined by `::`, and each listed file has a path of its own. Paths that start with `null3d::` are reserved for the engine's library.
+- The `#define_import_path` line comes before the module's imports and code. Only blank lines, comments and WGSL directives, such as `requires`, can come before it, and each directive must. The path has one or more names joined by `::`, and each listed file has a path of its own. Paths that start with `null3d::` are reserved for the engine's library.
 - A module can import the engine's modules and your other listed modules. Modules cannot import each other in a circle.
-- A module declares functions, structs and constants. It declares no uniforms, textures or samplers, because the shader that draws declares those. Sample a texture in that shader, and pass the sampled value to the module's function.
+- A module declares functions, structs and constants. It declares no uniforms, storage buffers, textures or samplers, because the shader that draws declares those, and the engine sets their bindings for each kind of shader. Read a uniform or sample a texture in that shader, and pass the value to the module's function.
 - A module follows the [WGSL rules for portable shaders](../shaders/wgsl-rules.md). It cannot use `alias`, a name with a double underscore, or a struct field whose name ends in a digit or an underscore.
 - A script cannot import a listed module, because the module draws nothing. To read its text, add `?raw` to the path.
 

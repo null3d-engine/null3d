@@ -80,7 +80,7 @@ pub(crate) fn prefix_of(source: &str) -> String {
 
 /// The names that the WGSL declares at module scope: functions, structs, constants, globals,
 /// aliases and overrides.
-fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
+pub(crate) fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
     let mut names = HashSet::new();
     let mut depth = 0usize;
     let mut index = 0;

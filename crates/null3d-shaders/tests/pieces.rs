@@ -514,6 +514,119 @@ fn effects_join_with_the_items_of_the_modules_that_each_was_built_with() {
     }
 }
 
+/// Joins the effects' pieces into the group host on both paths, checks each joined shader as a
+/// browser would, and gives the WGSL and the GLSL.
+fn join_group(effects: &[&EffectOutput]) -> [String; 2] {
+    let hosts = host("effect_group");
+    let pieces = |build: &str| -> Vec<&PieceOutput> {
+        effects
+            .iter()
+            .map(|effect| &effect.pieces.group[build])
+            .collect()
+    };
+    let wgsl = join_wgsl(
+        &hosts["webgpu"].wgsl.as_ref().unwrap().source,
+        &pieces("webgpu"),
+        None,
+    );
+    validate(&wgsl);
+    let glsl = join_glsl(&host_glsl(&hosts, "webgl2"), &pieces("webgl2"), None);
+    check_glsl(&glsl);
+    [wgsl, glsl]
+}
+
+/// The composer gives a module the defines of the effect that imports it, so one module's function
+/// has a body for each value of a define that it tests. Each body joins under a name of its own.
+#[test]
+fn effects_that_set_a_define_that_their_module_tests_join_with_both_bodies() {
+    let grade = vec![ModuleSource {
+        path: "shaders/grade.wgsl".to_owned(),
+        source: "#define_import_path site::grade\nfn graded(c: vec4f) -> vec4f {\n#ifdef SOFT\n    return c * 0.375;\n#else\n    return c;\n#endif\n}\n".to_owned(),
+    }];
+    let calls = |define: &str| {
+        format!(
+            "{define}#import site::grade\nfn effect(input: EffectInput) -> vec4f {{\n    return grade::graded(input.color);\n}}\n"
+        )
+    };
+    let soft = compile_with(&calls("#define SOFT\n"), grade.clone());
+    let plain = compile_with(&calls(""), grade.clone());
+    let again = compile_with(&calls("\n#define SOFT\n"), grade);
+    for text in join_group(&[&soft, &plain, &again]) {
+        assert_eq!(text.matches("0.375").count(), 1, "{text}");
+    }
+}
+
+/// A module's function calls an engine function whose name another engine module also declares.
+/// The call reads the same whether or not the effect also uses the other one.
+#[test]
+fn a_modules_call_of_an_engine_function_reads_the_same_beside_its_namesake() {
+    let grade = vec![ModuleSource {
+        path: "shaders/grade.wgsl".to_owned(),
+        source: "#define_import_path site::grade\n#import null3d::color::{linear_to_srgb}\nfn graded(c: vec4f) -> vec4f {\n    return vec4f(linear_to_srgb(c.rgb), c.a);\n}\n".to_owned(),
+    }];
+    let alone = compile_with(
+        "#import site::grade\nfn effect(input: EffectInput) -> vec4f {\n    return grade::graded(input.color);\n}\n",
+        grade.clone(),
+    );
+    let beside = compile_with(
+        "#import site::grade\n#import null3d::half\nfn effect(input: EffectInput) -> vec4f {\n    return grade::graded(vec4f(half::linear_to_srgb(input.color.rgb), 1.0));\n}\n",
+        grade,
+    );
+    join_group(&[&alone, &beside]);
+}
+
+/// Two engine modules declare functions of one name with different bodies. Effects that each call
+/// one of them join, and a piece that folds into the final pass shares the host's own copy.
+#[test]
+fn engine_functions_of_one_name_join_and_fold_without_a_second_copy() {
+    let calls = |module: &str| {
+        format!(
+            "#import null3d::{module}\nfn effect(input: EffectInput) -> vec4f {{\n    return vec4f({module}::linear_to_srgb(input.color.rgb), 1.0);\n}}\n"
+        )
+    };
+    let color = compile(&calls("color"));
+    let half = compile(&calls("half"));
+    join_group(&[&color, &half]);
+    let fold = host("final_effects");
+    let host_wgsl = &fold["webgpu"].wgsl.as_ref().unwrap().source;
+    assert!(host_wgsl.contains("fn linear_to_srgb("), "{host_wgsl}");
+    let pieces = [&color.pieces.fold["webgpu"], &half.pieces.fold["webgpu"]];
+    let joined = join_wgsl(host_wgsl, &pieces, None);
+    validate(&joined);
+    for (name, count) in [
+        ("linear_to_srgb", 1),
+        ("linear_to_srgb_null3d_half", 1),
+        ("linear_to_srgb_null3d_color", 0),
+    ] {
+        let head = format!("fn {name}(");
+        let defined = joined.lines().filter(|line| line.starts_with(&head));
+        assert_eq!(defined.count(), count, "{name}: {joined}");
+    }
+    check_glsl(&join_glsl(
+        &host_glsl(&fold, "webgl2"),
+        &[&color.pieces.fold["webgl2"], &half.pieces.fold["webgl2"]],
+        None,
+    ));
+}
+
+/// An effect's define reaches the engine's modules too: here it selects the 8-bit path's body of a
+/// function of the output transform. That body joins beside the host's own one under another name.
+#[test]
+fn an_effect_that_sets_a_define_of_an_engine_module_joins_beside_one_that_does_not() {
+    let calls = |define: &str| {
+        format!(
+            "{define}#import null3d::tonemap::{{Output, scene_color_write}}\nfn effect(input: EffectInput) -> vec4f {{\n    var output: Output;\n    return vec4f(scene_color_write(input.color.rgb, input.pixel, output), 1.0);\n}}\n"
+        )
+    };
+    let mapped = compile(&calls("#define TONE_MAP\n"));
+    let plain = compile(&calls(""));
+    let [wgsl, _] = join_group(&[&mapped, &plain]);
+    let defined = wgsl
+        .lines()
+        .filter(|line| line.starts_with("fn ") && line.contains("scene_color_write("));
+    assert_eq!(defined.count(), 2, "{wgsl}");
+}
+
 /// The hosts' chains take the input's members, in the order the structure declares them, because
 /// the WebGL2 build flattens the structure away (`flatten.rs`). The engine's joiner writes the
 /// same members in the same order (`GLSL_INPUT` in `packages/engine/src/gpu/effect-joiner.ts`),

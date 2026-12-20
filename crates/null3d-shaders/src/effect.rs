@@ -410,6 +410,7 @@ impl Compiler {
             &variants,
             None,
             words.as_ref(),
+            None,
             &str::to_owned,
             &mut errors,
         );
@@ -489,54 +490,25 @@ impl Compiler {
         key: &str,
         piece: &Piece,
     ) -> Result<BTreeMap<String, PieceOutput>, BuildError> {
-        let variants: BTreeMap<String, Variant> = host
-            .variants()
-            .iter()
-            .map(|(name, variant)| {
-                let mut defs = variant.defs.clone();
-                let mut permutations = variant.permutations.clone();
-                defs.push(
-                    if piece.curve {
-                        "EFFECT_PIECE_CURVE"
-                    } else {
-                        "EFFECT_PIECE"
-                    }
-                    .to_owned(),
-                );
-                if piece.depth {
-                    defs.push("EFFECT_DEPTH".to_owned());
-                    if variant.has(Target::Wgsl) {
-                        permutations.push(DEPTH_MULTISAMPLED.to_owned());
-                    }
-                }
-                defs.sort();
-                let variant = Variant {
-                    defs,
-                    permutations,
-                    required: Vec::new(),
-                    targets: variant.targets.clone(),
-                };
-                (name.clone(), variant)
-            })
-            .collect();
         let source = format!("{}{}", host.source(), piece.added);
         let mut errors = BuildError::default();
-        let built = self.variants(
-            piece.path,
-            &source,
-            host.pipelines(),
-            &variants,
-            None,
-            None,
-            &str::to_owned,
-            &mut errors,
-        );
-        host.place_problems(&mut errors, piece.path, piece.added, PIECE_NOTE);
-        errors.or(())?;
         let mut pieces = BTreeMap::new();
-        for (name, variant) in &variants {
-            let own = self.host_build(host, key, name)?;
-            for build in variant.builds(name) {
+        for (name, variant) in host.variants() {
+            let (own, names) = self.host_build(host, key, name)?;
+            let variant = piece.variant(variant);
+            let builds = variant.builds(name);
+            let built = self.variants(
+                piece.path,
+                &source,
+                host.pipelines(),
+                &BTreeMap::from([(name.clone(), variant)]),
+                None,
+                None,
+                Some(&names),
+                &str::to_owned,
+                &mut errors,
+            );
+            for build in builds {
                 let Some(output) = built.get(&build.name) else {
                     continue;
                 };
@@ -545,6 +517,8 @@ impl Compiler {
                 pieces.insert(build.name, extracted);
             }
         }
+        host.place_problems(&mut errors, piece.path, piece.added, PIECE_NOTE);
+        errors.or(())?;
         Ok(pieces)
     }
 }
@@ -561,4 +535,34 @@ struct Piece<'a> {
     curve: bool,
     /// True for an effect that reads the scene's depth.
     depth: bool,
+}
+
+impl Piece<'_> {
+    /// The piece's builds of a variant of its host: the host's defs with the piece's, and a build
+    /// that reads multisampled depth on WebGPU for an effect that reads depth.
+    fn variant(&self, host: &Variant) -> Variant {
+        let mut defs = host.defs.clone();
+        let mut permutations = host.permutations.clone();
+        defs.push(
+            if self.curve {
+                "EFFECT_PIECE_CURVE"
+            } else {
+                "EFFECT_PIECE"
+            }
+            .to_owned(),
+        );
+        if self.depth {
+            defs.push("EFFECT_DEPTH".to_owned());
+            if host.has(Target::Wgsl) {
+                permutations.push(DEPTH_MULTISAMPLED.to_owned());
+            }
+        }
+        defs.sort();
+        Variant {
+            defs,
+            permutations,
+            required: Vec::new(),
+            targets: host.targets.clone(),
+        }
+    }
 }

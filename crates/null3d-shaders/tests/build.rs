@@ -1015,6 +1015,25 @@ fn library_modules_that_import_each_other_in_a_cycle_are_rejected() {
     assert_eq!(problem.line, Some(2));
 }
 
+/// The engine's own library build names the lib folder for an import that no module declares, not
+/// the Vite plugin's option, which no engine file can use.
+#[test]
+fn a_library_module_that_imports_no_module_names_the_lib_folder() {
+    let library = [(
+        "a.wgsl",
+        "#define_import_path null3d::a\n#import null3d::gone\nfn fa() -> f32 { return null3d::gone::fb(); }\n",
+    )];
+    let problem = only_problem(build(&project(MESH, &[("v", BOTH_TARGETS)], &library)));
+    assert!(
+        problem
+            .message
+            .contains("no module has the import path `null3d::gone`: no file in the lib folder"),
+        "{problem}"
+    );
+    assert!(!problem.message.contains("shaders.modules"), "{problem}");
+    assert_eq!((problem.line, problem.column), (Some(2), Some(17)));
+}
+
 #[test]
 fn the_same_problem_in_several_variants_is_listed_once() {
     let source = "@fragment\nfn fs_main() -> @location(0) vec4f {\n    var c = vec4f(0.0);\n    c.xy = vec2f(1.0);\n    return c;\n}\n";

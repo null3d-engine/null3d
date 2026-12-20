@@ -2,9 +2,7 @@
 //! between its own shaders, the composers that import them, and the source files each variant uses,
 //! prepared for the checks.
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::collections::BTreeSet;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use naga::Handle;
 use naga::valid::Capabilities;
@@ -16,7 +14,6 @@ use serde::Deserialize;
 
 use crate::position::{Position, locate};
 use crate::scan::{Kind, Token, tokenize};
-use crate::textures::resource_declarations;
 use crate::{Problem, composition, features, half, pieces, shader_path};
 
 /// The folder of library modules, inside the shader folder.
@@ -76,16 +73,74 @@ pub(crate) struct LibraryModule {
     /// True when the module does its math in 16-bit floats. Builds without `shader-f16` get it
     /// widened to 32-bit floats, and on WebGL2 its functions run at `mediump`.
     pub half: bool,
-    /// For a module of the project, the prefix of its items' names in the pieces of effects, which
-    /// a hash of its text and of the modules it imports makes its own. `None` for a module of the
-    /// engine.
+    /// For a module of the project, a hash of its text and of the modules it imports, which starts
+    /// the prefix of its items' names in the pieces of effects. `None` for a module of the engine.
     pub prefix: Option<String>,
+    /// The shader defs that the module's text, or the text of a module that it imports, tests or
+    /// writes into its code. Their values choose the bodies of its functions.
+    pub tested: BTreeSet<String>,
 }
 
 /// A module that waits for its place in the library, and the import paths that its code uses.
 struct Pending {
     module: LibraryModule,
     imports: Vec<String>,
+}
+
+/// What the composer reads of a module before it builds it: the import path that the module
+/// declares, the import paths that its code uses, and the shader defs that its own text tests.
+struct Header {
+    name: Option<String>,
+    imports: Vec<String>,
+    tested: BTreeSet<String>,
+}
+
+impl Header {
+    /// Reads the header of the module at `path`, or gives the problem that stops the composer, at
+    /// its place in the file.
+    fn read(preprocessor: &Preprocessor, path: &str, source: &str) -> Result<Self, Problem> {
+        match preprocessor.get_preprocessor_metadata(source, false) {
+            Ok(metadata) => Ok(Self {
+                name: metadata.name,
+                imports: get_preprocessor_data(source)
+                    .1
+                    .into_iter()
+                    .map(|import| import.import)
+                    .collect(),
+                tested: metadata.effective_defs.into_iter().collect(),
+            }),
+            Err(e) => Err(Problem::at(
+                path,
+                composition::offset(&e, 0, source).map(|at| locate(source, source, at)),
+                format!("the shader composer cannot read this module: {e}"),
+            )),
+        }
+    }
+
+    /// The module that waits for its place in the library under the import path `name`. A module
+    /// of the project takes a prefix in the pieces of effects, and does its math in 32-bit floats.
+    fn into_pending(
+        self,
+        name: String,
+        file: &str,
+        path: &str,
+        source: &str,
+        project: bool,
+    ) -> Pending {
+        Pending {
+            imports: self.imports,
+            module: LibraryModule {
+                decoration: Composer::decorated_name(Some(&name), ""),
+                name,
+                file: file.to_owned(),
+                path: path.to_owned(),
+                source: source.to_owned(),
+                half: !project && half::enables_f16(source),
+                prefix: project.then(String::new),
+                tested: self.tested,
+            },
+        }
+    }
 }
 
 /// The library modules, each after the modules it imports: the engine's, then the project's.
@@ -95,6 +150,8 @@ pub(crate) struct Library {
     engine: usize,
     /// The project's modules as the last request gave them.
     project: Vec<ModuleSource>,
+    /// The names that two or more of the engine's modules declare.
+    shared: HashSet<String>,
 }
 
 impl Library {
@@ -119,17 +176,14 @@ impl Library {
             }
             problems.extend(features::check_directive_placement(&path, source));
             let expected = format!("{IMPORT_PREFIX}{stem}");
-            let declared = match preprocessor.get_preprocessor_metadata(source, false) {
-                Ok(metadata) => metadata.name,
-                Err(e) => {
-                    problems.push(Problem::in_file(
-                        &path,
-                        format!("the shader composer cannot read this module: {e}"),
-                    ));
+            let header = match Header::read(&preprocessor, &path, source) {
+                Ok(header) => header,
+                Err(problem) => {
+                    problems.push(problem);
                     continue;
                 }
             };
-            if declared.as_deref() != Some(expected.as_str()) {
+            if header.name.as_deref() != Some(expected.as_str()) {
                 problems.push(Problem::in_file(
                     &path,
                     format!(
@@ -138,29 +192,31 @@ impl Library {
                 ));
                 continue;
             }
-            pending.push(Pending {
-                imports: used_imports(source),
-                module: LibraryModule {
-                    decoration: Composer::decorated_name(Some(&expected), ""),
-                    name: expected,
-                    file: file.clone(),
-                    path,
-                    source: source.clone(),
-                    half: half::enables_f16(source),
-                    prefix: None,
-                },
-            });
+            pending.push(header.into_pending(expected, file, &path, source, false));
         }
         if !problems.is_empty() {
             return Err(problems);
         }
+        let mut declared: HashMap<&str, usize> = HashMap::new();
+        for Pending { module, .. } in &pending {
+            for name in pieces::declared_names(&tokenize(&module.source)) {
+                *declared.entry(name).or_default() += 1;
+            }
+        }
+        let shared = declared.into_iter().filter(|&(_, count)| count > 1);
         let mut library = Self {
             modules: Vec::with_capacity(pending.len()),
             engine: pending.len(),
             project: Vec::new(),
+            shared: shared.map(|(name, _)| name.to_owned()).collect(),
         };
         library.add(pending)?;
         Ok(library)
+    }
+
+    /// True when two or more of the engine's modules declare `name`.
+    pub fn shares(&self, name: &str) -> bool {
+        self.shared.contains(name)
     }
 
     /// True when `sources` are the project's modules that the library holds.
@@ -208,7 +264,7 @@ impl Library {
                     problems.push(Problem::at(
                         &module.path,
                         Some(import_position(&module.source, import)),
-                        unknown_import(import),
+                        unknown_import(import, module.prefix.is_none()),
                     ));
                 }
             }
@@ -229,27 +285,23 @@ impl Library {
                 mut module,
                 imports,
             } = pending.remove(index);
-            // The text of the modules that this one imports decides what its functions do, so it
-            // enters the hash that sets its items apart.
+            // The text of the modules that this one imports, and the defs that they test, decide
+            // what its functions do.
+            let imported: Vec<&LibraryModule> = imports
+                .iter()
+                .filter_map(|import| self.modules.iter().find(|m| m.name == *import))
+                .collect();
+            for other in &imported {
+                module.tested.extend(other.tested.iter().cloned());
+            }
             if module.prefix.is_some() {
                 let mut hashed = module.source.clone();
-                for import in &imports {
-                    hashed.extend(self.piece_prefix(import));
-                }
+                hashed.extend(imported.iter().filter_map(|other| other.prefix.as_deref()));
                 module.prefix = Some(pieces::prefix_of(&hashed));
             }
             self.modules.push(module);
         }
         Ok(())
-    }
-
-    /// The prefix of a project module's items in the pieces of effects, by its import path.
-    fn piece_prefix(&self, name: &str) -> Option<&str> {
-        self.project_modules()
-            .iter()
-            .find(|module| module.name == name)?
-            .prefix
-            .as_deref()
     }
 
     /// The prefixes of every module of the project, which the hash of an effect that imports them
@@ -356,8 +408,9 @@ impl Library {
     }
 
     /// The files one variant uses, as the variant sees them: the entry shader first, then each
-    /// library module that the variant's code refers to. The composer's preprocessor applies the
-    /// shader defs and keeps every line in place, so places found here map back to the files.
+    /// library module that the variant's code refers to. `defs` are the shader defs that the
+    /// composer gives every file of the build ([`composed_defs`]). The composer's preprocessor
+    /// applies them and keeps every line in place, so places found here map back to the files.
     /// A file that the preprocessor rejects has no text here: composition then fails on it with a
     /// message that shows the place.
     pub fn prepare<'a>(
@@ -367,8 +420,6 @@ impl Library {
         source: &'a str,
         defs: &HashMap<String, ShaderDefValue>,
     ) -> Vec<Prepared<'a>> {
-        let mut defs = defs.clone();
-        defs.extend(get_preprocessor_data(source).2);
         let mut queue: Vec<(&str, &str, &str, bool)> = vec![(path, "", source, false)];
         let mut queued = vec![false; self.modules.len()];
         let mut prepared = Vec::new();
@@ -376,7 +427,7 @@ impl Library {
         while let Some(&(path, decoration, source, engine)) = queue.get(next) {
             next += 1;
             let text = preprocessor
-                .preprocess(source, &defs)
+                .preprocess(source, defs)
                 .map(|output| output.preprocessed_source)
                 .unwrap_or_default();
             for (index, module) in self.modules.iter().enumerate() {
@@ -418,6 +469,17 @@ impl Library {
         }
         text
     }
+}
+
+/// The shader defs that the composer gives every file of a build: the build's own `defs`, and the
+/// values that the entry shader's `#define` lines set.
+pub(crate) fn composed_defs(defs: &[String], source: &str) -> HashMap<String, ShaderDefValue> {
+    let mut composed: HashMap<String, ShaderDefValue> = defs
+        .iter()
+        .map(|def| (def.clone(), ShaderDefValue::Bool(true)))
+        .collect();
+    composed.extend(get_preprocessor_data(source).2);
+    composed
 }
 
 /// The functions and constants of a composed module that half precision modules declare.
@@ -491,16 +553,38 @@ pub(crate) fn owner<'v, 'a>(views: &'v [View<'a>], name: &'v str) -> (&'v View<'
         .unwrap_or((&views[0], name))
 }
 
-/// The import paths of the modules whose items `source` uses.
-fn used_imports(source: &str) -> Vec<String> {
-    let imports = get_preprocessor_data(source).1;
-    imports.into_iter().map(|import| import.import).collect()
+/// The byte ranges of the `#import` statements of `source`, each from its `#import` to the end of
+/// its line, or to the line that closes its braces.
+fn import_statements(source: &str) -> Vec<std::ops::Range<usize>> {
+    let mut statements = Vec::new();
+    let mut open: Option<(usize, usize)> = None;
+    let mut start = 0;
+    for line in source.split_inclusive('\n') {
+        let end = start + line.len();
+        let braces = |depth: usize| {
+            let opened = depth + line.matches('{').count();
+            opened.saturating_sub(line.matches('}').count())
+        };
+        open = match open {
+            Some((from, depth)) => Some((from, braces(depth))),
+            None if line.trim_start().starts_with("#import") => Some((start, braces(0))),
+            None => None,
+        };
+        if let Some((from, 0)) = open {
+            statements.push(from..end);
+            open = None;
+        }
+        start = end;
+    }
+    statements.extend(open.map(|(from, _)| from..source.len()));
+    statements
 }
 
-/// The place in `source` where its `#import` lines name the module `import`: the last part of the
-/// module's path, which may sit alone inside the braces of a path that several modules share.
+/// The place in `source` where its `#import` statements name the module `import`: the last part of
+/// the module's path, which may sit alone inside the braces of a path that several modules share.
 fn import_position(source: &str, import: &str) -> Position {
     let tokens = tokenize(source);
+    let statements = import_statements(source);
     let last = import.rsplit("::").next().unwrap_or(import);
     let at = tokens
         .windows(2)
@@ -508,16 +592,27 @@ fn import_position(source: &str, import: &str) -> Position {
             matches!(pair[0].text, "::" | "{" | "," | "import")
                 && pair[1].kind == Kind::Ident
                 && pair[1].text == last
+                && statements
+                    .iter()
+                    .any(|range| range.contains(&pair[1].start))
         })
         .map_or(0, |pair| pair[1].start);
     locate(source, source, at)
 }
 
-/// What to say of an import path that no module declares.
-pub(crate) fn unknown_import(import: &str) -> String {
-    format!(
-        "no module has the import path `{import}`. The engine's library has none of that name, and no file that the Vite plugin's `shaders.modules` option lists declares it. Check the path, or add the module's file to the option."
-    )
+/// What to say of an import path that no module declares, in a file of the engine's shaders when
+/// `engine` is true. A project that lists no modules and the check of an add-on give the compiler
+/// the same request, so the message for other files speaks to both.
+pub(crate) fn unknown_import(import: &str, engine: bool) -> String {
+    if engine {
+        format!(
+            "no module has the import path `{import}`: no file in the lib folder declares it. Check the path, or add the module to the lib folder."
+        )
+    } else {
+        format!(
+            "no module has the import path `{import}`. The engine's library has no module of that name, and no file in the Vite plugin's `shaders.modules` option declares it. Check the path. To share a module of your project, add its file to that option. The WGSL of an add-on can import only the engine's library."
+        )
+    }
 }
 
 /// The problem of modules that import each other in a circle, at the import that the first of them
@@ -561,6 +656,36 @@ fn is_import_path(name: &str) -> bool {
     })
 }
 
+/// The module-scope variables of `tokens` that a shader binds: each `var` without the `private`
+/// or `workgroup` address space, which are uniforms, storage buffers, textures and samplers. Each
+/// is given by the token of its name.
+fn bound_variables<'t, 'a>(tokens: &'t [Token<'a>]) -> Vec<&'t Token<'a>> {
+    let mut found = Vec::new();
+    let mut depth = 0usize;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.text {
+            "{" | "(" | "[" => depth += 1,
+            "}" | ")" | "]" => depth = depth.saturating_sub(1),
+            "var" if depth == 0 => {
+                let mut name = index + 1;
+                if tokens.get(name).is_some_and(|t| t.text == "<") {
+                    let space = tokens.get(name + 1).map(|t| t.text);
+                    if matches!(space, Some("private" | "workgroup")) {
+                        continue;
+                    }
+                    while tokens.get(name).is_some_and(|t| t.text != ">") {
+                        name += 1;
+                    }
+                    name += 1;
+                }
+                found.extend(tokens.get(name).filter(|t| t.kind == Kind::Ident));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Reads a project's modules and checks each alone, and their import paths against each other.
 fn read_project(sources: &[ModuleSource]) -> Result<Vec<Pending>, Vec<Problem>> {
     let preprocessor = Preprocessor::default();
@@ -569,19 +694,14 @@ fn read_project(sources: &[ModuleSource]) -> Result<Vec<Pending>, Vec<Problem>> 
     for ModuleSource { path, source } in sources {
         let place = |at: usize| Some(locate(source, source, at));
         problems.extend(features::check_directive_placement(path, source));
-        let name = match preprocessor.get_preprocessor_metadata(source, false) {
-            Ok(metadata) => metadata.name,
-            Err(e) => {
-                let position = composition::offset(&e, 0, source).and_then(place);
-                problems.push(Problem::at(
-                    path,
-                    position,
-                    format!("the shader composer cannot read this module: {e}"),
-                ));
+        let mut header = match Header::read(&preprocessor, path, source) {
+            Ok(header) => header,
+            Err(problem) => {
+                problems.push(problem);
                 continue;
             }
         };
-        let Some(name) = name else {
+        let Some(name) = header.name.take() else {
             problems.push(Problem::at(
                 path,
                 place(0),
@@ -615,33 +735,19 @@ fn read_project(sources: &[ModuleSource]) -> Result<Vec<Pending>, Vec<Problem>> 
             problems.push(Problem::at(path, declared_at, message));
             continue;
         }
-        let tokens = tokenize(source);
-        for declaration in resource_declarations(&tokens) {
-            // A declaration with its own binding belongs to a shader that binds it itself.
-            if declaration.first + 1 == declaration.name {
-                let name = &tokens[declaration.name];
-                problems.push(Problem::at(
-                    path,
-                    place(name.start),
-                    format!(
-                        "a shared module declares no textures and no samplers, and `{}` is one. Declare the texture in the shader that samples it, and give the module's function the sampled value.",
-                        name.text
-                    ),
-                ));
-            }
+        // The engine lays out the bindings of each kind of shader, so only the shader that reads a
+        // resource may declare it.
+        for variable in bound_variables(&tokenize(source)) {
+            problems.push(Problem::at(
+                path,
+                place(variable.start),
+                format!(
+                    "a shared module declares no uniforms, storage buffers, textures or samplers, and `{}` is one. Declare it in the shader that reads it, and give the module's function the value that it reads.",
+                    variable.text
+                ),
+            ));
         }
-        pending.push(Pending {
-            imports: used_imports(source),
-            module: LibraryModule {
-                decoration: Composer::decorated_name(Some(&name), ""),
-                name,
-                file: path.clone(),
-                path: path.clone(),
-                source: source.clone(),
-                half: false,
-                prefix: Some(String::new()),
-            },
-        });
+        pending.push(header.into_pending(name, path, path, source, true));
     }
     if problems.is_empty() {
         Ok(pending)

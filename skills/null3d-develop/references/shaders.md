@@ -488,9 +488,9 @@ null3d({ shaders: { modules: ['shaders/bump.wgsl'] } });
 
 Each material, effect, tone curve, sky layer or full shader then writes `#import site::bump::{bump_height}`. The rules:
 
-- The `#define_import_path` line comes first. Choose any path that does not start with `null3d::`, and give each file its own.
+- Put the `#define_import_path` line above the module's imports and code. Only blank lines, comments and WGSL directives such as `requires` go above it, and each directive must. Choose any path that does not start with `null3d::`, and give each file its own.
 - A module may import engine modules and other listed modules, but not in a circle.
-- A module declares no uniforms, textures or samplers. Sample in the shader that draws, and pass the value to the module's function.
+- A module declares no uniforms, storage buffers, textures or samplers: the compiler refuses each one at its line. Read or sample in the shader that draws, and pass the value to the module's function.
 - No `alias`, no double underscore in a name, and no struct field whose name ends in a digit or an underscore.
 - Do not import a listed module from TypeScript. Add `?raw` to read its text.
 - The error "no module has the import path" means that the path is misspelled or the file is not in `shaders.modules`.

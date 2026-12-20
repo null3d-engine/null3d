@@ -196,6 +196,7 @@ impl Compiler {
                 &variants,
                 None,
                 None,
+                None,
                 &str::to_owned,
                 errors,
             );

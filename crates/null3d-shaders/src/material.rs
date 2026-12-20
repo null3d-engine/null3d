@@ -1016,6 +1016,7 @@ impl Compiler {
             &variants,
             material.share,
             words.as_ref(),
+            None,
             &str::to_owned,
             &mut errors,
         );
@@ -1109,6 +1110,7 @@ impl Compiler {
             &variants,
             material.share,
             words.as_ref(),
+            None,
             &str::to_owned,
             &mut errors,
         );

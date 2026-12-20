@@ -23,7 +23,7 @@ fn bump_height(p: vec2f) -> f32 {
 const NOISE: &str = "#define_import_path site::noise
 
 fn grain(p: vec2f) -> f32 {
-    return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.547);
+    return fract(dot(p, vec2f(0.75, 0.375)));
 }
 ";
 
@@ -189,11 +189,56 @@ fn each_rule_names_the_file_and_the_place_that_break_it() {
         (
             vec![module(
                 "a.wgsl",
+                "#define_import_path site::water::height\n#import site::terrain::height\nfn f() -> f32 { return height::h(); }\n",
+            )],
+            "a.wgsl",
+            (2, 24),
+            "no module has the import path `site::terrain::height`",
+        ),
+        (
+            vec![module(
+                "a.wgsl",
                 "#define_import_path site::a\nvar height: texture_2d<f32>;\n",
             )],
             "a.wgsl",
             (2, 5),
-            "declares no textures",
+            "declares no uniforms, storage buffers, textures or samplers, and `height` is one",
+        ),
+        (
+            vec![module(
+                "a.wgsl",
+                "#define_import_path site::a\n@group(3) @binding(9) var spot_map: texture_2d<f32>;\n",
+            )],
+            "a.wgsl",
+            (2, 27),
+            "`spot_map` is one",
+        ),
+        (
+            vec![module(
+                "a.wgsl",
+                "#define_import_path site::a\nvar linear: sampler;\n",
+            )],
+            "a.wgsl",
+            (2, 5),
+            "`linear` is one",
+        ),
+        (
+            vec![module(
+                "a.wgsl",
+                "#define_import_path site::a\nvar<uniform> spot_values: vec4f;\n",
+            )],
+            "a.wgsl",
+            (2, 14),
+            "`spot_values` is one",
+        ),
+        (
+            vec![module(
+                "a.wgsl",
+                "#define_import_path site::a\n@group(0) @binding(0) var<storage, read> rows: array<f32>;\n",
+            )],
+            "a.wgsl",
+            (2, 42),
+            "`rows` is one",
         ),
         (
             vec![module(
@@ -225,6 +270,32 @@ fn each_rule_names_the_file_and_the_place_that_break_it() {
         );
         assert!(problem.message.contains(message), "{problem}");
     }
+}
+
+/// A project's message for an import that no module declares names the option that lists the
+/// project's modules, and says that an add-on's WGSL imports only the engine's library: the check
+/// of an add-on builds it without the option.
+#[test]
+fn an_unknown_import_speaks_to_projects_and_to_add_ons() {
+    let problem = only_problem(material(&mut compiler(), SURFACE, Vec::new()));
+    for part in [
+        "no module has the import path `site::bump`",
+        "add its file to that option",
+        "The WGSL of an add-on can import only the engine's library",
+    ] {
+        assert!(problem.message.contains(part), "{problem}");
+    }
+}
+
+/// A module may keep its own state in `private` variables, which no shader binds.
+#[test]
+fn a_module_may_declare_private_variables() {
+    let modules = [module(
+        "a.wgsl",
+        "#define_import_path site::a\nvar<private> seed: f32;\nfn next() -> f32 { seed = fract(seed + 0.5); return seed; }\n",
+    )];
+    let names = compiler().check_modules(&modules);
+    assert_eq!(names.expect("the module passes"), ["site::a"]);
 }
 
 /// A module outside the cycle that imports one inside it waits too, and the problem leaves it out.
@@ -371,9 +442,9 @@ fn each_request_sees_its_own_modules_alone() {
     let mut compiler = compiler();
     material(&mut compiler, SURFACE, bump_and_noise()).expect("the material builds");
     let mut edited = bump_and_noise();
-    edited[1].source = NOISE.replace("78.233", "71.375");
+    edited[1].source = NOISE.replace("0.375", "0.4375");
     let built = material(&mut compiler, SURFACE, edited).expect("the edited module builds");
-    both_paths_hold(&built.variants, "71.375");
+    both_paths_hold(&built.variants, "0.4375");
 
     let problem = only_problem(material(&mut compiler, SURFACE, Vec::new()));
     assert_eq!(problem.file.as_deref(), Some("src/wall.wgsl"), "{problem}");

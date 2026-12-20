@@ -3,19 +3,57 @@
 //! which keeps the WGSL and GLSL output short and readable. A name that two items share keeps its
 //! module path as a suffix instead.
 //!
-//! In a host of effects' pieces, each item of a project's module takes its module's prefix. The
-//! engine joins pieces that separate builds made, where two modules may give one name to functions
-//! that differ.
+//! The engine joins the pieces of effects as text, and each piece comes from a build of its own
+//! (see `pieces.rs`). Where two pieces hold an item of one name, the join keeps one of them, so the
+//! name must say everything that decides the item's text: the module, the values of the shader
+//! defs that the module and the modules it imports test, and the names of the items that it
+//! calls. A piece's build therefore names a library item from these alone, and never from the
+//! other items that its build happens to hold.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use naga::{Module, UniqueArena};
+use naga_oil::compose::ShaderDefValue;
 
 use crate::library::{Library, LibraryModule};
+use crate::pieces;
 
-/// Replaces decorated names in `module` with plain names. `pieces` says that the module is a host
-/// of effects' pieces.
-pub(crate) fn undecorate(module: &mut Module, library: &Library, pieces: bool) {
+/// What the build of a host of pieces, without a piece, names, as the builds of its pieces take it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HostNames {
+    /// The composer's names of the library items that the host's build gives their plain names.
+    pub plain: HashSet<String>,
+    /// The shader defs of the host's build, with the values that its WGSL defines.
+    pub defs: HashMap<String, ShaderDefValue>,
+}
+
+/// How a build names the items of library modules.
+pub(crate) enum Naming<'a> {
+    /// A build that a page uses as it is. An item takes its plain name where no other item of the
+    /// build has that name, and the module's path after it where one does.
+    Alone,
+    /// The build of an effect's piece for a build of `host`. `defs` are the shader defs that the
+    /// composer gave its files, and `declared` the names that its entry shader declares.
+    ///
+    /// An item of the engine keeps the name that the host's build gives it, where the defs that
+    /// its module tests have the host's values. Otherwise it takes its plain name only where no
+    /// other of the engine's modules declares that name, and a prefix that the defs' values set
+    /// where those differ from the host's. An item of the project's takes a prefix that its
+    /// module's text and the defs' values set.
+    Piece {
+        host: &'a HostNames,
+        defs: &'a HashMap<String, ShaderDefValue>,
+        declared: &'a HashSet<&'a str>,
+    },
+}
+
+/// Replaces decorated names in `module` with names that `naming` gives. Returns the decorated
+/// names of the items that took their plain names.
+pub(crate) fn undecorate(
+    module: &mut Module,
+    library: &Library,
+    naming: &Naming,
+) -> HashSet<String> {
     let split = |name: &str| -> Option<(String, &LibraryModule)> {
         library.modules().iter().find_map(|m| {
             name.strip_suffix(&m.decoration)
@@ -27,14 +65,27 @@ pub(crate) fn undecorate(module: &mut Module, library: &Library, pieces: bool) {
         let plain = split(name).map_or_else(|| name.to_owned(), |(item, _)| item);
         *counts.entry(plain).or_default() += 1;
     }
-    let rename = |name: &mut Option<String>| {
-        if let Some((item, from)) = name.as_deref().and_then(split) {
-            *name = Some(match &from.prefix {
-                Some(prefix) if pieces => format!("{prefix}{item}"),
-                _ if counts[&item] == 1 => item,
-                _ => format!("{item}_{}", from.name.replace("::", "_")),
-            });
+    let mut plain = HashSet::new();
+    let mut rename = |name: &mut Option<String>| {
+        let Some(decorated) = name.as_deref() else {
+            return;
+        };
+        let Some((item, from)) = split(decorated) else {
+            return;
+        };
+        let renamed = match naming {
+            Naming::Alone if counts[&item] == 1 => item.clone(),
+            Naming::Alone => with_path(&item, from),
+            Naming::Piece {
+                host,
+                defs,
+                declared,
+            } => piece_name(decorated, &item, from, library, host, defs, declared),
+        };
+        if renamed == item {
+            plain.insert(decorated.to_owned());
         }
+        *name = Some(renamed);
     };
 
     for (_, function) in module.functions.iter_mut() {
@@ -56,10 +107,55 @@ pub(crate) fn undecorate(module: &mut Module, library: &Library, pieces: bool) {
         let mut ty = ty.clone();
         rename(&mut ty.name);
         if types.insert(ty, module.types.get_span(handle)) != handle {
-            return;
+            return plain;
         }
     }
     module.types = types;
+    plain
+}
+
+/// `item` with the path of its module after it, as two items of one build that share a name take.
+fn with_path(item: &str, from: &LibraryModule) -> String {
+    format!("{item}_{}", from.name.replace("::", "_"))
+}
+
+/// The name of `item`, which the composer calls `decorated`, in the build of a piece.
+fn piece_name(
+    decorated: &str,
+    item: &str,
+    from: &LibraryModule,
+    library: &Library,
+    host: &HostNames,
+    defs: &HashMap<String, ShaderDefValue>,
+    declared: &HashSet<&str>,
+) -> String {
+    let state = || -> String {
+        let values = from.tested.iter();
+        values
+            .map(|def| format!("{def}={:?};", defs.get(def)))
+            .collect()
+    };
+    if let Some(text) = &from.prefix {
+        let prefix = pieces::prefix_of(&format!("{text}{}", state()));
+        return format!("{prefix}{item}");
+    }
+    let changed = from
+        .tested
+        .iter()
+        .any(|def| defs.get(def) != host.defs.get(def));
+    let anchored = !changed && host.plain.contains(decorated);
+    let plain = !declared.contains(item) && (anchored || !library.shares(item));
+    let name = if plain {
+        item.to_owned()
+    } else {
+        with_path(item, from)
+    };
+    if changed {
+        let prefix = pieces::prefix_of(&format!("{}{}", from.name, state()));
+        format!("{prefix}{name}")
+    } else {
+        name
+    }
 }
 
 /// The names of the module's named types, functions, global variables, constants, overrides and

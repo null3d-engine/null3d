@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use naga_oil::compose::{Composer, ComposerError, ComposerErrorInner};
 
+use crate::SHADER_DIR;
 use crate::library::{Library, View, unknown_import};
 use crate::position::{Position, locate};
 use crate::scan::tokenize;
@@ -61,10 +62,16 @@ pub(crate) fn describe(
         }
         _ => None,
     };
+    let message = match &error.inner {
+        ComposerErrorInner::ImportNotFound(import, _) => {
+            unknown_import(import, path.starts_with(SHADER_DIR))
+        }
+        inner => message(inner),
+    };
     Described {
+        message: clash.unwrap_or_else(|| library.undecorate(&message)),
         path,
         position,
-        message: clash.unwrap_or_else(|| library.undecorate(&message(&error.inner))),
     }
 }
 
@@ -155,7 +162,6 @@ fn message(error: &ComposerErrorInner) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         }
-        ComposerErrorInner::ImportNotFound(import, _) => unknown_import(import),
         ComposerErrorInner::InvalidIdentifier { original, .. } => format!(
             "an imported module cannot declare `{original}`. It declares no `alias`, no struct member whose name ends in a digit or an underscore, and no name with a double underscore. Write the type out in place of an alias, or give the item another name."
         ),
