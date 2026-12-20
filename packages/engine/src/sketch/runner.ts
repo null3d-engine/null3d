@@ -725,6 +725,8 @@ export class SketchRunner {
 	private allFullResident = false;
 	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
 	private settleHolds = 0;
+	/** True once work that the current scene named failed, so the scene may lack a part. */
+	private namedWorkFailed = false;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
 	/** True once the host heard that the scene settled, which it hears once per engine. */
@@ -1488,9 +1490,11 @@ export class SketchRunner {
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const check = this.holdsFrames ? undefined : this.sketch.quality.check;
 			if (check === 'first-run') {
-				// A sketch that calibrates later leaves the start with no check to wait for.
+				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
+				// check to wait for.
 				if (this.calibration) await this.calibration;
-				else if (options.calibrateOnCall || this.quality.picked) this.quality.report(undefined);
+				else if (options.calibrateOnCall || this.quality.picked || this.namedWorkFailed)
+					this.quality.report(undefined);
 				// The work that the sketch named stands only later in play, so the calibration measures
 				// the scene then.
 				else if (this.settleHolds > 0) this.calibratesSettled = true;
@@ -1710,6 +1714,7 @@ export class SketchRunner {
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
 		this.settleHolds = 0;
+		this.namedWorkFailed = false;
 		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
@@ -1768,6 +1773,7 @@ export class SketchRunner {
 			this.holdsFrames ||
 			this.calibrated ||
 			quality.picked ||
+			this.namedWorkFailed ||
 			this.sketch.quality.check !== 'first-run'
 		)
 			return Promise.resolve(false);
@@ -1814,18 +1820,24 @@ export class SketchRunner {
 	 * The preset check during play: the frame loop draws the scene and runs the sketch, and the
 	 * check measures its frames. The governor waits until the check ends. A preset that the sketch
 	 * asks for itself ends the check, which then reports no result: the sketch chose its preset.
+	 * Named work that fails ends a calibration in the same way while it waits for the scene.
 	 */
 	private async checkDuringPlay(): Promise<boolean> {
 		const { slots } = this.sketch.control;
 		const { quality } = this;
-		const requests = quality.presetRequests;
+		const { preset: from, presetRequests: requests } = quality;
+		const lacksPart = () => this.calibrating && this.namedWorkFailed && quality.preset === from;
 		this.checking = true;
 		try {
 			return await this.checkPreset(async () => {
 				if (Atomics.load(slots, Slot.Running) === 0) return false;
 				// The frame that the sketch records next, which has every change made before this call.
 				await reached(slots, Slot.FramesTaken, nextFrame(this.recorded.frame));
-				return Atomics.load(slots, Slot.Running) !== 0 && quality.presetRequests === requests;
+				return (
+					Atomics.load(slots, Slot.Running) !== 0 &&
+					quality.presetRequests === requests &&
+					!lacksPart()
+				);
 			});
 		} finally {
 			this.checking = false;
@@ -1991,7 +2003,8 @@ export class SketchRunner {
 	/**
 	 * Holds the settled signal until `work` ends, whether it fulfils or rejects, or until a swap
 	 * replaces the scene that named it. Work named after the scene settled does not reopen the
-	 * signal.
+	 * signal. Work that rejects leaves the scene without a part, and a calibration of such a scene
+	 * would keep a preset that is too heavy for the whole one, so it gives no result.
 	 */
 	private settleAfter(work: PromiseLike<unknown>): void {
 		if (this.settledReported) return;
@@ -2000,7 +2013,10 @@ export class SketchRunner {
 		const release = () => {
 			if (scene === this.settleScene) this.settleHolds--;
 		};
-		Promise.resolve(work).then(release, release);
+		Promise.resolve(work).then(release, () => {
+			if (scene === this.settleScene) this.namedWorkFailed = true;
+			release();
+		});
 	}
 
 	/**
@@ -2061,7 +2077,7 @@ export class SketchRunner {
 		// for the settled signal, which the calibration holds until it ends.
 		if (this.calibratesSettled) {
 			this.calibratesSettled = false;
-			if (this.quality.picked) this.quality.report(undefined);
+			if (this.quality.picked || this.namedWorkFailed) this.quality.report(undefined);
 			else void this.calibrate();
 			return;
 		}

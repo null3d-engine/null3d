@@ -4318,6 +4318,53 @@ describe('SketchRunner and quality presets', () => {
 			scaledBudget(10_000),
 		);
 
+	for (const when of ['in the setup', 'during play', 'after the call'] as const)
+		it(
+			`calibrates no scene whose named work failed ${when}, and settles all the same`,
+			async () => {
+				let fail = (_error: Error) => {};
+				const work = new Promise<void>((_, reject) => {
+					fail = reject;
+				});
+				const events: string[] = [];
+				const asks = when === 'after the call';
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					async ({ engine }) => {
+						engine.settleAfter(work);
+						if (when === 'in the setup') {
+							fail(new Error('a model file did not load'));
+							await new Promise((resolve) => setTimeout(resolve, 0));
+						}
+						return {};
+					},
+					{ calibrateOnCall: asks },
+					{
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16 },
+						calibrating: (_done, _total, _preset, waits) => events.push(waits ? 'waits' : 'tests'),
+						settled: () => events.push('settled'),
+					},
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					const measured = asks ? context.quality.calibrate() : undefined;
+					let frames = 0;
+					await play(runner, control, () => ++frames > 10);
+					fail(new Error('a model file did not load'));
+					await play(runner, control, () => events.includes('settled'));
+					expect(events).toEqual(asks ? ['waits', 'settled'] : ['settled']);
+					expect(context.quality.preset).toBe('low');
+					expect(updates.some((update) => update.check?.rounds.length)).toBe(false);
+					expect(updates.some((update) => update.checked)).toBe(true);
+					if (measured) expect(await measured).toBe(false);
+					expect(await context.quality.calibrate()).toBe(false);
+				} finally {
+					stopDrawing();
+				}
+			},
+			scaledBudget(10_000),
+		);
+
 	it(
 		'ends a calibration during play at the preset that the player picks',
 		async () => {

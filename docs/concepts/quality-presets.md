@@ -271,6 +271,7 @@ Some starts give no result. The next start then calibrates again, but for the la
 - The player leaves during the calibration. A page that is hidden when it ends, as after a visit to the app switcher, never counts as a crash.
 - The display refreshes at half the target or less, as a phone that saves power at 30 Hz does. Every preset holds that rate, so the engine keeps the device's preset for this start and stores nothing.
 - The scene does not settle within 10 seconds after the setup, as one that loads parts of its world without end. It plays at the device's preset. After two such starts, a start waits 2 seconds and calibrates only when the scene has settled by then. Name loads that take longer with `engine.settleAfter`, and the calibration waits for them.
+- Work that the setup named with `engine.settleAfter` failed, such as the load of a model file. A scene without that part would give a preset that is too heavy for the whole one. So the engine keeps the device's preset for this start. A sketch that catches the error to log it must throw it again, or the engine takes the work as done.
 - Three calibrations vanished without an end while the page showed, and left no note of a trial. The game then plays at the device's preset and calibrates no more.
 - The start before crashed the tab. When it crashed while a heavier preset was on trial, the last preset that held is the result, and the heavier one is never tried again. A picture that freezes on trial, and a GPU that does not come back, count the same.
 

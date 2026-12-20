@@ -452,8 +452,11 @@ export default defineSketch(async (ctx) => {
 	const groups = WITHOUT.has('plants') ? 1 : 2;
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
-	const failed = (error: unknown): void =>
+	/** Logs the error, and passes it on: a scene without a part must not choose the quality preset. */
+	const failed = (error: unknown): never => {
 		console.error('creek: a model file did not load, so its part of the garden stays bare', error);
+		throw error;
+	};
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;

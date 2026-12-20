@@ -569,28 +569,21 @@ export default defineSketch(
 		});
 		// A live page loads the models after its first frame, so the load never holds the first frame.
 		// The placeholders move meanwhile, and they leave when the models stand.
-		const settleTraffic = (): Promise<void> =>
-			loadLifeModels(ctx, LATER).then(
-				(models) => {
-					try {
-						const grown = createTraffic(ctx, models, trafficOptions);
-						const previous = traffic;
-						traffic = grown;
-						sound.setTraffic(traffic);
-						previous.destroy();
-					} catch (error) {
-						console.warn(
-							'island: the people and vehicle models could not stand, so the placeholders stay',
-							error,
-						);
-					}
-				},
-				(error: unknown) =>
-					console.warn(
-						'island: the people and vehicle models are unavailable, so the placeholders stay',
-						error,
-					),
-			);
+		const settleTraffic = async (): Promise<void> => {
+			try {
+				const grown = createTraffic(ctx, await loadLifeModels(ctx, LATER), trafficOptions);
+				const previous = traffic;
+				traffic = grown;
+				sound.setTraffic(traffic);
+				previous.destroy();
+			} catch (error) {
+				console.warn(
+					'island: the people and vehicle models did not load or stand, so the placeholders stay',
+					error,
+				);
+				throw error;
+			}
+		};
 		// The cypresses need no species assets, so a page that grows the rest later places them before
 		// the first frame.
 		if (!grownFirst) createCypressSpires(ctx);
@@ -607,14 +600,21 @@ export default defineSketch(
 		 */
 		const batches = 3;
 		let stood = 0;
-		// The page's loading card waits for the three, and for the light that the stage's maps give.
-		let allStood: () => void = () => {};
-		const grown = new Promise<void>((resolve) => {
-			allStood = resolve;
+		// The page's loading card waits for the three, and for the light that the stage's maps give. A
+		// batch that failed fails the whole once all have ended, so an island without a part never
+		// chooses the quality preset.
+		let end: (failure?: unknown) => void = () => {};
+		const grown = new Promise<void>((resolve, reject) => {
+			end = (failure) => (failure === undefined ? resolve() : reject(failure));
 		});
+		let failure: unknown;
 		const landed = (): void => {
 			page.post('growing', { done: ++stood, total: batches });
-			if (stood === batches) allStood();
+			if (stood === batches) end(failure);
+		};
+		const failed = (error: unknown): void => {
+			failure ??= error;
+			landed();
 		};
 		if (!grownFirst) {
 			page.post('growing', { done: 0, total: batches });
@@ -623,16 +623,16 @@ export default defineSketch(
 		}
 		const loadLater = (): void => {
 			void createTrees(ctx, camera, { spires: false, wind, load: LATER })
-				.then(
-					(grown) => {
-						trees = grown;
-						sound.setWind(grown.wind);
-					},
-					(error: unknown) => console.error(error),
-				)
-				.then(landed);
-			void settleTown().then(landed, landed);
-			void settleTraffic().then(landed);
+				.then((grown) => {
+					trees = grown;
+					sound.setWind(grown.wind);
+				})
+				.then(landed, (error: unknown) => {
+					console.error(error);
+					failed(error);
+				});
+			void settleTown().then(landed, failed);
+			void settleTraffic().then(landed, failed);
 		};
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
 		if (grownFirst) {

@@ -176,6 +176,8 @@ engine.settleAfter(
 );
 ```
 
+Work that fails leaves the scene without a part, so let its promise reject. `engine.settled` resolves all the same, but the [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again. A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
+
 ## Options
 
 `defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
