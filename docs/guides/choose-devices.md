@@ -180,6 +180,7 @@ The engine picks a quality level for the device and checks it in the first secon
 
 - Call `quality.setPreset` in the sketch. The engine keeps the player's choice in the browser, and the next start uses it.
 - Do not pass the `preset` option to `createEngine` in such a game. It wins over the player's choice at every start.
+- Put "Automatic" first in the menu, which `quality.setPreset('auto')` selects. The engine then forgets the choice and runs its own level.
 - Turn off the levels above `quality.highest` in the menu, because the GPU path cannot run them.
 - Change the level in a menu or on a loading screen, where a short wait does not show.
 

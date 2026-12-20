@@ -176,6 +176,8 @@ engine.settleAfter(
 );
 ```
 
+Work that fails leaves the scene without a part, so let its promise reject. `engine.settled` resolves all the same, but the [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again. A development build warns of this once, with the error. A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
+
 ## Options
 
 `defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
@@ -184,6 +186,7 @@ engine.settleAfter(
 | --- | --- | --- |
 | `fixedRate` | 60 | Fixed steps per second of sketch time, a number above 0: how often `onFixedUpdate` runs |
 | `maxFixedSteps` | 8 | The most fixed steps that one frame runs, a whole number from 1 up, after a slow frame |
+| `calibrateOnCall` | false | `true` when the sketch starts the calibration of a first run itself, with `quality.calibrate()`, as a game that opens with a menu does: [The view to calibrate with](../concepts/quality-presets.md#the-view-to-calibrate-with) |
 | `lowestTier` | true | `false` keeps the governor out of its [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), which cuts the render scale and bloom. Set it when the sketch's own code, not the GPU, makes frames slow: the cuts cannot make that code faster. The page's `?tier=off` switch does the same. |
 | `cache` | the engine's own store | Where loads keep data that they make from files, such as transcoded KTX2 textures: a `CacheStore`, or `false` for none ([Choosing a store](assets.md#choosing-a-store)). The page's `?derived-cache=off` switch keeps none. |
 | `downloads` | none | The files that the setup loads, which start to download as soon as the module has loaded ([The download list](#the-download-list)) |

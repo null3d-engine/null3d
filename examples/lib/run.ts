@@ -127,7 +127,8 @@ const MAX_EARLY_MESSAGES = 256;
 /**
  * How long the overlay waits after the first frame for the scene to settle, in milliseconds. Past
  * it, the overlay leaves the drawn scene as it is and warns, so a scene that never settles cannot
- * keep the visitor out.
+ * keep the visitor out. A first run that calibrates has no limit: the calibration runs once the
+ * scene has settled, and the overlay covers it.
  */
 const SETTLE_LIMIT = 30_000;
 /** The codes of a texture stall, and of a stop that no failure caused, which `engine.settled` rejects with. */
@@ -398,6 +399,7 @@ export async function startDemo({
 	);
 	void engine.firstFrame.then(
 		() => {
+			if (new URLSearchParams(location.search).get('preset-check') === 'first-run') return;
 			const limit = setTimeout(() => {
 				if (shown) return;
 				console.warn(

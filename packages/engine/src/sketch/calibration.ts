@@ -1,0 +1,240 @@
+// The calibration of a game's first run, which the sketch runner loads when the page asks for it
+// and keeps no result yet. It draws the scene that the setup built, before the sketch's first
+// update, or the frames of play once the work that the setup named has ended. Its time starts once
+// the scene has settled, so a slow download costs the player none of it. It starts at the device's
+// own preset and goes up one preset at a time while each holds the target, up to the heaviest that
+// the device may run. The first preset that misses ends it, and the last one that held comes back.
+// A preset that misses gets a second measurement while time is left, so one hitch does not decide.
+// Where the device's own preset misses, it goes down one step instead, and takes the step back when
+// it gains too little, as the preset check does. A lost GPU counts as a miss. A fixed time limits
+// the whole run: shader builds and switches count, and time in the background does not. A heavier
+// preset starts only while its shortest trial still fits. A run that ends with a preset still to
+// measure says that it is unfinished. The rules and the times live in quality/check.ts.
+
+import {
+	CALIBRATION_TIMING,
+	type CalibrationTiming,
+	CHECK_SETTLE_WAIT_MS,
+	checkTargetFps,
+	holdsTarget,
+	improved,
+	type PresetCheck,
+	type PresetCheckRound,
+	raiseTarget,
+	slowDisplay,
+} from '../quality/check';
+import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
+import { RingSums, Role, refreshRate, SUM_BUSY_MS, SUM_RECORDS } from '../shared/metrics';
+import {
+	type CheckHost,
+	type CheckStart,
+	drawFor,
+	measure,
+	settle,
+	waitSettled,
+} from './preset-check';
+
+/** The least time in ms between two reports of the calibration's progress. */
+const REPORT_INTERVAL_MS = 100;
+
+/** Hears how far the calibration is: the ms that have passed, the limit, and the preset it tests. */
+export type CalibrationReporter = (done: number, total: number, preset: QualityPreset) => void;
+
+/**
+ * The host with the calibration's own clock, which stands still while the page is hidden or paused.
+ * After `begin`, each frame and each `tick` report the progress when a report is due. `begin` takes
+ * the ms that the limit counts from before it, and gives the time at which the limit ends.
+ */
+function timedHost(host: CheckHost, limitMs: number, report: CalibrationReporter) {
+	let away = 0;
+	const now = () => host.now() - away;
+	let start = Number.POSITIVE_INFINITY;
+	let reported = Number.NEGATIVE_INFINITY;
+	const begin = (spentMs: number) => {
+		start = now() - spentMs;
+		tick();
+		return start + limitMs;
+	};
+	const tick = () => {
+		if (now() < start || now() - reported < REPORT_INTERVAL_MS) return;
+		reported = now();
+		report(Math.min(now() - start, limitMs), limitMs, host.preset);
+	};
+	const drawFrame = async () => {
+		const resumes = host.resumes();
+		const before = host.now();
+		const drawn = await host.drawFrame();
+		if (host.resumes() !== resumes) away += host.now() - before;
+		if (drawn) tick();
+		return drawn;
+	};
+	const clock: CheckHost = Object.create(host, {
+		now: { value: now },
+		drawFrame: { value: drawFrame },
+	});
+	return { clock, tick, begin };
+}
+
+/** The preset one step above `preset`, or undefined above `highest`. */
+function above(preset: QualityPreset, highest: QualityPreset): QualityPreset | undefined {
+	const next = presetIndex(preset) + 1;
+	return next <= presetIndex(highest) ? QUALITY_PRESETS[next] : undefined;
+}
+
+/** What a trial found. `untested` had no time left, `lost` lost the GPU, and `stopped` the engine. */
+type Trial = 'holds' | 'misses' | 'untested' | 'lost' | 'stopped';
+
+/** The most times that a trial measures a preset which misses. */
+const TRIES = 2;
+
+/**
+ * Draws frames for `ms`, and resolves with true when the GPU finished each of them within the
+ * period of `fps` on average, so a low refresh rate is the display's own and not the GPU's. It
+ * resolves with undefined when the engine stopped.
+ */
+async function lightFor(host: CheckHost, ms: number, fps: number): Promise<boolean | undefined> {
+	const completed = new RingSums(host.metrics, Role.Completion);
+	if (!(await drawFor(host, ms))) return undefined;
+	completed.add();
+	const frames = completed.sums[SUM_RECORDS] as number;
+	return frames > 0 && (completed.sums[SUM_BUSY_MS] as number) * fps <= frames * 1000;
+}
+
+/** What a calibration runs with. */
+export interface CalibrationPlan {
+	/** The heaviest preset to try. */
+	highest: QualityPreset;
+	/** Where it begins, as `checkStart` gives it. */
+	start: CheckStart;
+	/** The longest wait for the scene to settle, in ms, below the calibration's own. */
+	loadMs?: number;
+	/** The ms of the limit that went by before the calibration, as for reading the display. */
+	spentMs?: number;
+	report?: CalibrationReporter;
+}
+
+/**
+ * Calibrates the preset with a plan, as the module's notes say. Each switch hands the page the
+ * rounds so far, with the preset to keep should the next one end the tab. Resolves with the rounds
+ * and the preset that the engine runs, or undefined when the engine stopped. It gives no rounds, and
+ * reports nothing, for a scene that never settles. It gives none either on a display too slow to
+ * tell the presets apart, whose rate is then the target.
+ */
+export async function calibratePreset(
+	host: CheckHost,
+	{ highest, start, loadMs, spentMs = 0, report = () => {} }: CalibrationPlan,
+): Promise<PresetCheck | undefined> {
+	const timing: CalibrationTiming = { ...CALIBRATION_TIMING, ...host.timing };
+	const { clock, tick, begin } = timedHost(host, timing.limitMs, report);
+	const trialMs = timing.graceMs + timing.windowMs;
+	let end = Number.POSITIVE_INFINITY;
+	const left = () => end - clock.now();
+	const rounds: PresetCheckRound[] = [];
+	const { from } = start;
+	let { targetFps } = start;
+	let losses = host.losses();
+	/** True when the GPU was lost since the last call. */
+	const lost = () => {
+		const before = losses;
+		losses = host.losses();
+		return losses !== before;
+	};
+	/** The check that ends at `preset`, `unfinished` when its time ended with a preset to try. */
+	const at = (preset: QualityPreset, unfinished = false): PresetCheck => ({
+		from,
+		targetFps,
+		rounds: [...rounds],
+		reused: false,
+		endedAt: preset,
+		...(unfinished && { unfinished }),
+	});
+	/** Measures the preset that runs, at most `tries` times while it misses and time is left. */
+	const trial = async (tries: number): Promise<Trial> => {
+		let found: Trial = 'untested';
+		for (let k = 0; k < tries && left() >= trialMs; k++) {
+			const uploadWaitMs = Math.min(timing.uploadWaitMs, left() - trialMs);
+			const round = await measure(clock, { ...timing, uploadWaitMs }, () => left() >= trialMs);
+			if (round === undefined) return 'stopped';
+			if (lost()) return 'lost';
+			if (round === null) break;
+			targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
+			rounds.push(round);
+			if (holdsTarget(round, targetFps)) return 'holds';
+			found = 'misses';
+		}
+		return found;
+	};
+	/**
+	 * Switches to `to`, waits until it draws at play's rate, and tries it. The switch stops where no
+	 * trial fits any more, which the trial then finds.
+	 */
+	const change = async (to: QualityPreset, check: PresetCheck, tries: number): Promise<Trial> => {
+		await host.change(check, to, () => {
+			tick();
+			return left() >= trialMs;
+		});
+		const waitMs = Math.min(CHECK_SETTLE_WAIT_MS, Math.max(0, left() - trialMs));
+		if (!(await settle(clock, waitMs))) return 'stopped';
+		return lost() ? 'lost' : trial(tries);
+	};
+	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */
+	const back = async (to: QualityPreset, found: Trial): Promise<PresetCheck> => {
+		// A new GPU device has no pipelines yet, so the switch then waits for them.
+		if (found === 'lost') await host.change(at(to), to);
+		else await host.back(at(to), to);
+		return at(to, found === 'untested');
+	};
+
+	const settleLimitMs = Math.min(timing.settleLimitMs, loadMs ?? timing.settleLimitMs);
+	const loadEnd = clock.now() + settleLimitMs;
+	if (!(await waitSettled(clock, { ...timing, settleLimitMs }))) return undefined;
+	// The frame rate of a scene that still loads says nothing about play.
+	if (clock.now() >= loadEnd) return at(host.preset);
+	// A GPU that was lost while the scene loaded is no trial's.
+	lost();
+	end = begin(spentMs);
+	const fullFps = checkTargetFps(0, host.maxTargetFps);
+	const light = await lightFor(clock, timing.warmUpMs, fullFps);
+	if (light === undefined) return undefined;
+	// A GPU that falls behind slows the refresh rate's reading, so a low one counts only where the
+	// GPU had room, or where the meter read it before the calibration's frames.
+	const refreshHz = refreshRate(host.metrics);
+	if (light && slowDisplay(refreshHz, host.maxTargetFps)) targetFps = refreshHz;
+	else if (light || refreshHz >= fullFps) targetFps = Math.max(targetFps, refreshHz);
+	targetFps = checkTargetFps(targetFps, host.maxTargetFps);
+	if (slowDisplay(targetFps, host.maxTargetFps)) return at(host.preset);
+
+	const first = host.preset;
+	const found = await trial(TRIES);
+	if (found === 'stopped') return undefined;
+	if (found === 'untested') return at(first);
+	if (found !== 'holds') {
+		const lighter = lowered(first, 1);
+		const missed = rounds.at(-1);
+		if (lighter === first) return at(first);
+		const next = await change(lighter, at(lighter), 1);
+		if (next === 'stopped') return undefined;
+		// A lighter preset that never got its trial stays: the one before it is known to miss.
+		if (next === 'untested') await host.hold();
+		const measured = rounds.at(-1);
+		const gained =
+			found === 'lost' ||
+			next === 'untested' ||
+			next === 'lost' ||
+			!missed ||
+			!measured ||
+			improved(missed, measured);
+		return gained ? at(lighter, next === 'untested' && found === 'misses') : back(first, next);
+	}
+
+	let held = first;
+	for (;;) {
+		const next = above(held, highest);
+		if (next === undefined) return at(held);
+		if (left() < trialMs) return at(held, true);
+		const tried = await change(next, at(held), TRIES);
+		if (tried === 'stopped') return undefined;
+		if (tried !== 'holds') return back(held, tried);
+		held = next;
+	}
+}

@@ -641,6 +641,7 @@ export interface EngineMode {
 
 export interface EngineOptions {
 	antialias?: 'fxaa' | 'msaa' | 'none';
+	calibrationScreen?: boolean;
 	canvas: HTMLCanvasElement;
 	cloudSteps?: number;
 	debug?: DebugStartOptions;
@@ -683,6 +684,7 @@ export interface EngineOptions {
 	softwareOcclusion?: boolean;
 	stats?: StatsOverlayOptions | boolean;
 	still?: boolean;
+	storageKey?: string;
 	targetFps?: TargetFps;
 	textureMemoryMiB?: number;
 	transparent?: boolean;
@@ -2297,6 +2299,7 @@ export interface PresetCheck {
 	reused: boolean;
 	rounds: PresetCheckRound[];
 	targetFps: number;
+	unfinished?: true;
 }
 
 export interface PresetCheckRound {
@@ -2305,7 +2308,7 @@ export interface PresetCheckRound {
 	preset: QualityPreset;
 }
 
-export type PresetCheckTiming = 'before-play' | 'during-play';
+export type PresetCheckTiming = 'before-play' | 'during-play' | 'first-run';
 
 export declare class ProbeBake {
 	protected constructor();
@@ -2349,6 +2352,8 @@ export interface PropertyKeyframes {
 }
 
 export interface Quality {
+	calibrate(): Promise<boolean>;
+	readonly choice: 'auto' | QualityPreset;
 	readonly governor: QualityGovernor;
 	readonly highest: QualityPreset;
 	onChange(handler: (quality: Quality) => void): () => void;
@@ -2356,7 +2361,7 @@ export interface Quality {
 	readonly renderScale: number;
 	set(settings: Partial<QualitySettings>): Promise<void>;
 	setBudget(options: QualityBudgetOptions): QualityBudget;
-	setPreset(preset: QualityPreset): Promise<void>;
+	setPreset(preset: 'auto' | QualityPreset): Promise<void>;
 	readonly settings: Readonly<QualitySettings>;
 	readonly textureMemory: TextureMemory;
 }
@@ -2762,6 +2767,7 @@ export interface SketchEngine {
 
 export interface SketchOptions {
 	cache?: CacheStore | false;
+	calibrateOnCall?: boolean;
 	downloads?: readonly (URL | string)[];
 	fixedRate?: number;
 	lightingCheck?: LightingCheck;
@@ -3021,13 +3027,14 @@ export interface StartupProgress {
 	fraction?: number;
 	group?: string;
 	perSecond?: number;
+	preset?: QualityPreset;
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
 	total: number;
-	unit: 'bytes' | 'pipelines' | 'textures';
+	unit: 'bytes' | 'ms' | 'pipelines' | 'textures';
 }
 
-export type StartupStage = 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'pipelines' | 'sketch' | 'texture-decode' | 'texture-upload';
+export type StartupStage = 'calibration' | 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'pipelines' | 'sketch' | 'texture-decode' | 'texture-upload';
 export type StatsCorner = 'bottom-right' | 'top-right';
 
 export interface StatsOverlayOptions {

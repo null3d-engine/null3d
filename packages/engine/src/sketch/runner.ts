@@ -28,9 +28,7 @@ import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failu
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import {
-	ANTIALIAS_FXAA,
 	ANTIALIAS_MSAA,
-	ANTIALIAS_NONE,
 	CORE_NOT_COUNTED,
 	LIGHT_VALUE_HERO_SIZE,
 	LIGHT_VALUE_SHADOW_CASCADES,
@@ -57,14 +55,16 @@ import {
 	cellTableWarning,
 	MATERIAL_WARNING_PLACES,
 	materialTableWarning,
+	type SceneOutput,
 } from '../page/limits';
 import { FULL_SCALE, thousandths } from '../quality/budget';
-import type { PresetCheck } from '../quality/check';
+import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
 	presetSettings,
 	presetValue,
+	type QualityPreset,
 	type QualitySettings,
 	SKETCH_SETTINGS,
 	tierRestoreSettings,
@@ -156,6 +156,7 @@ import type {
 } from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
+import type { CheckHost } from './preset-check';
 import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
@@ -210,6 +211,24 @@ const MAIN_BUTTON = 1;
  */
 export type SceneSwapStage = 'dispose' | 'setup' | 'first-frame';
 
+/**
+ * How the calibration switches presets: it builds the new preset's pipelines while `building` says
+ * to go on, or goes back to a preset whose pipelines are built. `drawFrame` draws its frames.
+ * `requests` counts the presets that the sketch asked for before it: one more ends the switch.
+ */
+interface PresetSwitch {
+	building?: () => boolean;
+	drawFrame(): Promise<boolean>;
+	requests: number;
+}
+
+/** The longest that frames draw nothing so the meter reads the display's rate, in ms. */
+const DISPLAY_READ_MS = 1200;
+
+/** True when the preset check runs after the setup and before the sketch's first update. */
+const checksBeforePlay = (check: PresetCheckTiming | undefined): boolean =>
+	check === 'before-play' || check === 'first-run';
+
 export interface SketchCore {
 	glue: CoreGlue;
 	memory: WebAssembly.Memory;
@@ -228,6 +247,11 @@ export interface SketchCore {
 	loadFrames?: boolean;
 	/** The quality preset and settings that the page chose. */
 	quality: QualityStart;
+	/**
+	 * Tells the page how far the calibration of a first run is: the ms that have passed, the most
+	 * that it takes, and the preset that it tests.
+	 */
+	calibrating?(done: number, total: number, preset: QualityPreset, waits?: boolean): void;
 	/** Gives the page the quality preset and settings after each change. */
 	applyQuality(update: QualityUpdate): void;
 	/** The GPU path the engine chose, and what it offers, as the page reports it. */
@@ -441,6 +465,8 @@ export function startListedFiles(files: ListedFiles, sketch: SketchDefinition, b
 	);
 }
 
+/** The frames in a row with no build, after which a preset that builds ahead has every pipeline. */
+const BUILT_QUIET_FRAMES = 2;
 /** The most frames that a warm-up follows ordinary rebuilds for, waiting for one that builds none. */
 const WARM_QUIET_FRAMES = 16;
 /**
@@ -699,6 +725,8 @@ export class SketchRunner {
 	private allFullResident = false;
 	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
 	private settleHolds = 0;
+	/** The first failure of work that the current scene named, which may leave it without a part. */
+	private namedWorkFailure: { readonly error: unknown; told: boolean } | undefined;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
 	/** True once the host heard that the scene settled, which it hears once per engine. */
@@ -936,13 +964,12 @@ export class SketchRunner {
 	 * effect or the subsurface blur moved a device that started on the 8-bit path.
 	 */
 	private canvasSceneColor = FORMAT_CANVAS;
-	/**
-	 * True when the scene color is the packed small float format and the device writes it by
-	 * rounding toward zero, so the scene shaders dither their writes into it.
-	 */
-	private canvasSceneColorTruncates = false;
-	/** The anti-aliasing mode that the device draws with now, which is at most the start's. */
+	/** The code of the anti-aliasing mode that the canvas draws with now. */
 	private canvasAntialias = 0;
+	/** The output of the anti-aliasing mode that the preset asks for. */
+	private output: SceneOutput;
+	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
+	private effectsHdr = false;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
 	private fogOn = false;
 	/** The volumetric fog's slices that the `fogSlices` setting gives. */
@@ -1012,6 +1039,18 @@ export class SketchRunner {
 	 * the check measures each preset at the full render scale.
 	 */
 	private checking = false;
+	/** How the calibration's current switch draws its frames. */
+	private switching: PresetSwitch | undefined;
+	/** True while the calibration's frames only build pipelines or read the display's rate. */
+	private drawsNothing = false;
+	/** The calibration of this start, once the start or the sketch asked for it. */
+	private calibration: Promise<boolean> | undefined;
+	/** True while a calibration runs. */
+	private calibrating = false;
+	/** True once a calibration of this start found a preset. */
+	private calibrated = false;
+	/** True while the calibration of this start waits for the scene to settle during play. */
+	private calibratesSettled = false;
 	/**
 	 * The refresh rate that the thread that draws measured when the sketch's setup returned, before
 	 * the frames of play loaded the GPU, or 0 before it measured one. The preset check's target and
@@ -1052,8 +1091,8 @@ export class SketchRunner {
 		const { slots } = sketch.control;
 		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
-		this.canvasSceneColorTruncates = device.sceneColorTruncates;
 		this.canvasAntialias = device.antialias;
+		this.output = device;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
 			sketch.jobWorkers,
@@ -1081,30 +1120,11 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
-		const {
-			shadowTiles,
-			shadowTileSize,
-			pointLightShadows,
-			shadowCascades,
-			shadowMapSize,
-			heroTileSize,
-			morphTargets,
-		} = sketch.quality.settings;
-		glue.setShadowTiles(shadowTiles, shadowTileSize, pointLightShadows);
-		glue.setMorphTargets(morphTargets);
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
 		if (device.recordsShaders) glue.setListsFades(true);
 		this.frameTimes = device.gpuOcclusion ? new RingFrames(metrics, Role.Completion) : undefined;
-		// Directional lights that name no cascades, map size or hero tile size take the preset's.
-		const values = this.core.callValues();
-		values[0] = shadowCascades;
-		glue.setLightDefault(LIGHT_VALUE_SHADOW_CASCADES);
-		values[0] = shadowMapSize;
-		glue.setLightDefault(LIGHT_VALUE_SHADOW_MAP_SIZE);
-		values[0] = heroTileSize;
-		glue.setLightDefault(LIGHT_VALUE_HERO_SIZE);
 		if (sketch.jobWorkers > 0) {
 			// The page ends the job workers' loops through these words when the engine stops, and
 			// lets them run the browser's measurement of its memory through the yield word.
@@ -1215,6 +1235,7 @@ export class SketchRunner {
 			},
 			textures.memory,
 		);
+		this.quality.runCalibration = () => this.calibrate(this.setUp);
 		this.textures = textures;
 		if (sketch.quality.lowest === true) {
 			// The page started in the tier, so the settings carry its values already. Remember the
@@ -1412,7 +1433,7 @@ export class SketchRunner {
 	 */
 	private beginLoads(): void {
 		if (!this.sketch.device.softwareRenderer || this.holdsFrames) return;
-		if (this.sketch.quality.check === 'before-play') return;
+		if (checksBeforePlay(this.sketch.quality.check)) return;
 		const tasks = jobTasks();
 		if (tasks) tasks.reserveFrameWorker = false;
 	}
@@ -1468,7 +1489,17 @@ export class SketchRunner {
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const check = this.holdsFrames ? undefined : this.sketch.quality.check;
-			if (check === 'before-play') await this.checkPreset(() => this.drawSetupFrame());
+			if (check === 'first-run') {
+				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
+				// check to wait for.
+				if (this.calibration) await this.calibration;
+				else if (options.calibrateOnCall || this.quality.picked || this.lacksPart())
+					this.quality.report(undefined);
+				// The work that the sketch named stands only later in play, so the calibration measures
+				// the scene then.
+				else if (this.settleHolds > 0) this.calibratesSettled = true;
+				else await this.calibrate();
+			} else if (check === 'before-play') await this.checkBeforePlay();
 			// Warm-ups that the setup started without waiting for them publish their frames first, so
 			// the frame loop never records while a setup frame does.
 			await this.setupFrames;
@@ -1683,6 +1714,7 @@ export class SketchRunner {
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
 		this.settleHolds = 0;
+		this.namedWorkFailure = undefined;
 		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
@@ -1729,20 +1761,83 @@ export class SketchRunner {
 	}
 
 	/**
+	 * Calibrates the preset of a first run, once for each start: with frames that it publishes
+	 * itself before play, and with the frame loop's during play. It starts at the whole render scale
+	 * and every setting of the preset, whatever the governor lowered before.
+	 */
+	private calibrate(asked = false): Promise<boolean> {
+		// A calibration that runs takes a second call too, whoever makes it.
+		if (this.calibrating && this.calibration) return this.calibration;
+		const { quality } = this;
+		if (
+			this.holdsFrames ||
+			this.calibrated ||
+			quality.picked ||
+			this.sketch.quality.check !== 'first-run' ||
+			this.lacksPart()
+		)
+			return Promise.resolve(false);
+		this.calibrating = true;
+		this.calibratesSettled = false;
+		// The page hears at once of a call during play, while the scene still loads.
+		if (asked) this.sketch.calibrating?.(0, CALIBRATION_LIMIT_MS, quality.preset, true);
+		const run = this.setUp ? this.calibrateDuringPlay() : this.checkBeforePlay();
+		this.calibration = run
+			.then((measured) => {
+				this.calibrated = measured;
+				return measured;
+			})
+			.finally(() => {
+				this.calibrating = false;
+			});
+		return this.calibration;
+	}
+
+	/**
+	 * The preset check or the calibration before play, with frames that it publishes itself. A
+	 * preset that the sketch asks for meanwhile ends it without a result, as during play.
+	 */
+	private checkBeforePlay(): Promise<boolean> {
+		const { quality } = this;
+		const requests = quality.presetRequests;
+		return this.checkPreset(
+			async () => (await this.drawSetupFrame()) && quality.presetRequests === requests,
+		);
+	}
+
+	private async calibrateDuringPlay(): Promise<boolean> {
+		const { governor } = this;
+		governor.setOn(false);
+		this.applyGovernedSteps();
+		try {
+			return await this.checkDuringPlay();
+		} finally {
+			governor.setOn(this.quality.settings.governor);
+		}
+	}
+
+	/**
 	 * The preset check during play: the frame loop draws the scene and runs the sketch, and the
 	 * check measures its frames. The governor waits until the check ends. A preset that the sketch
 	 * asks for itself ends the check, which then reports no result: the sketch chose its preset.
+	 * Named work that fails ends a calibration in the same way while it waits for the scene.
 	 */
-	private async checkDuringPlay(): Promise<void> {
+	private async checkDuringPlay(): Promise<boolean> {
 		const { slots } = this.sketch.control;
 		const { quality } = this;
-		const requests = quality.presetRequests;
+		const { preset: from, presetRequests: requests } = quality;
+		const dropped = () => this.calibrating && quality.preset === from && this.lacksPart();
 		this.checking = true;
 		try {
-			await this.checkPreset(async () => {
+			return await this.checkPreset(async () => {
 				if (Atomics.load(slots, Slot.Running) === 0) return false;
-				await reached(slots, Slot.FramesTaken, nextFrame(Atomics.load(slots, Slot.FramesTaken)));
-				return Atomics.load(slots, Slot.Running) !== 0 && quality.presetRequests === requests;
+				// The frame that the sketch records next, which has every change made before this call.
+				await reached(slots, Slot.FramesTaken, nextFrame(this.recorded.frame));
+				return (
+					Atomics.load(slots, Slot.Running) !== 0 &&
+					quality.presetRequests === requests &&
+					!dropped()
+				);
 			});
 		} finally {
 			this.checking = false;
@@ -1758,21 +1853,24 @@ export class SketchRunner {
 	 * first frame, while the scene keeps drawing. A check that cannot load leaves the preset as it
 	 * is. It goes on from the rounds that an earlier start measured before its check ended, when the
 	 * page gives them. While the engine runs, the page hears of each lowering with the rounds so
-	 * far, and that the check ended, with its result when it measured one.
+	 * far, and that the check ended, with its result when it measured one. Resolves
+	 * with true when it measured.
 	 */
-	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<void> {
+	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
 		let check: PresetCheck | undefined;
 		try {
 			check = await this.measurePreset(drawFrame);
 		} catch (error) {
 			console.warn(`null3D could not check the quality preset: ${messageOf(error)}`);
 		}
-		if (this.core.stopped || Atomics.load(this.sketch.control.slots, Slot.Running) === 0) return;
+		if (this.core.stopped || Atomics.load(this.sketch.control.slots, Slot.Running) === 0)
+			return false;
 		try {
 			this.quality.report(check);
 		} catch (error) {
 			console.warn(`null3D could not report the quality preset check: ${messageOf(error)}`);
 		}
+		return check !== undefined && check.rounds.length > 0;
 	}
 
 	/**
@@ -1782,37 +1880,102 @@ export class SketchRunner {
 	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
 		await this.warmUp();
 		if (!(await drawFrame())) return undefined;
-		const loading = import('./preset-check');
+		const { glue, maxTargetFps } = this.sketch;
+		const { quality } = this;
+		const { calibrateTo, resume } = this.sketch.quality;
+		const calibrates = this.calibrating;
+		const loading = Promise.all([
+			import('./preset-check'),
+			calibrates ? import('./calibration') : undefined,
+		]);
 		let loaded = false;
 		const settled = () => {
 			loaded = true;
 		};
 		loading.then(settled, settled);
-		while (!loaded) if (!(await drawFrame())) return undefined;
-		const { glue, maxTargetFps } = this.sketch;
-		const { quality } = this;
-		const { checkPreset, checkStart } = await loading;
-		return checkPreset(
-			{
-				metrics: this.metrics,
-				get preset() {
-					return quality.preset;
-				},
-				now: () => performance.now(),
-				settled: () => this.sceneSettled(),
-				highest: quality.highest,
-				desktop: this.sketch.quality.desktop === true,
-				userChosen: this.sketch.quality.userChosen === true,
-				timing: this.sketch.quality.checkTiming,
-				lower: (check, to) => quality.lower(check, to),
-				restore: (check, to) => quality.restore(check, to),
-				drawFrame,
-				uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
-				maxTargetFps,
-				resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
+		// A setup too short for the meter leaves the display's rate unread, and the scene's own load
+		// would slow a reading from now on. So frames that draw nothing read it first.
+		const readsFrom = performance.now();
+		const readUntil = readsFrom + DISPLAY_READ_MS;
+		let readMs = 0;
+		const readsDisplay = () =>
+			calibrates && refreshRate(this.metrics) === 0 && performance.now() < readUntil;
+		try {
+			while (!loaded || readsDisplay()) {
+				this.drawsNothing = readsDisplay();
+				if (!(await drawFrame())) return undefined;
+				if (this.drawsNothing) readMs = performance.now() - readsFrom;
+			}
+		} finally {
+			this.drawsNothing = false;
+		}
+		if (calibrates && this.setupRefreshHz === 0) this.setupRefreshHz = refreshRate(this.metrics);
+		const [{ checkPreset, checkStart }, calibration] = await loading;
+		const step = async (check: PresetCheck, to: QualityPreset, building?: () => boolean) => {
+			this.switching = { building, drawFrame, requests: quality.presetRequests };
+			try {
+				await quality.step(check, to);
+			} finally {
+				this.switching = undefined;
+			}
+		};
+		const host: CheckHost = {
+			metrics: this.metrics,
+			get preset() {
+				return quality.preset;
 			},
-			checkStart(quality.preset, this.setupRefreshHz, maxTargetFps, this.sketch.quality.resume),
+			now: () => performance.now(),
+			settled: () => this.sceneSettled(),
+			highest: quality.highest,
+			desktop: this.sketch.quality.desktop === true,
+			userChosen: this.sketch.quality.userChosen === true,
+			timing: this.sketch.quality.checkTiming,
+			change: (check, to, building) =>
+				building ? step(check, to, building) : quality.step(check, to),
+			back: (check, to) => step(check, to),
+			hold: () => this.settle(true),
+			drawFrame,
+			uploading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
+			maxTargetFps,
+			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
+			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
+		};
+		const start = checkStart(
+			quality.preset,
+			this.setupRefreshHz,
+			maxTargetFps,
+			calibrates ? undefined : resume,
 		);
+		return calibration
+			? calibration.calibratePreset(host, {
+					highest: calibrateTo ?? quality.highest,
+					start,
+					loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
+					spentMs: readMs,
+					report: (done, total, preset) => this.sketch.calibrating?.(done, total, preset),
+				})
+			: checkPreset(host, start);
+	}
+
+	/**
+	 * Draws a switch of the preset as `switching` says. Resolves with true when the switch's frame
+	 * was drawn, or when its time ran out while its pipelines built.
+	 */
+	private async drawSwitch({ building, drawFrame }: PresetSwitch): Promise<boolean> {
+		if (!building) return drawFrame();
+		// Frames that load and draw nothing build the pipelines, and the frame before them stays on
+		// screen, so the switch can stop at any of them.
+		const { slots } = this.sketch.control;
+		this.drawsNothing = true;
+		try {
+			for (let quiet = 0; quiet < BUILT_QUIET_FRAMES; ) {
+				if (!(await drawFrame()) || !building()) return true;
+				quiet = Atomics.load(slots, Slot.PipelinesBuilding) === 0 ? quiet + 1 : 0;
+			}
+		} finally {
+			this.drawsNothing = false;
+		}
+		return false;
 	}
 
 	/** Makes the promise that the current setup's `ctx.engine.firstFrame` gives, and returns it. */
@@ -1840,7 +2003,8 @@ export class SketchRunner {
 	/**
 	 * Holds the settled signal until `work` ends, whether it fulfils or rejects, or until a swap
 	 * replaces the scene that named it. Work named after the scene settled does not reopen the
-	 * signal.
+	 * signal. Work that rejects leaves the scene without a part, and a calibration of such a scene
+	 * would keep a preset that is too heavy for the whole one, so it gives no result.
 	 */
 	private settleAfter(work: PromiseLike<unknown>): void {
 		if (this.settledReported) return;
@@ -1849,7 +2013,27 @@ export class SketchRunner {
 		const release = () => {
 			if (scene === this.settleScene) this.settleHolds--;
 		};
-		Promise.resolve(work).then(release, release);
+		Promise.resolve(work).then(release, (error: unknown) => {
+			if (scene === this.settleScene) this.namedWorkFailure ??= { error, told: false };
+			release();
+		});
+	}
+
+	/**
+	 * True when named work of the scene failed, so a calibration would measure a scene without a
+	 * part. Callers ask only where a calibration would run. A development build then says once why
+	 * this start has none.
+	 */
+	private lacksPart(): boolean {
+		const failure = this.namedWorkFailure;
+		if (!failure) return false;
+		if (DEV && !failure.told) {
+			failure.told = true;
+			console.warn(
+				`null3D does not calibrate at this start, because work that the sketch named with engine.settleAfter failed: ${messageOf(failure.error)}`,
+			);
+		}
+		return true;
 	}
 
 	/**
@@ -1906,6 +2090,14 @@ export class SketchRunner {
 		}
 		if (this.quietSince < 0) this.quietSince = now;
 		if (now - this.quietSince < SETTLE_QUIET_MS) return;
+		// The scene stands whole for the first time, behind the loading screen of a page that waits
+		// for the settled signal, which the calibration holds until it ends.
+		if (this.calibratesSettled) {
+			this.calibratesSettled = false;
+			if (this.quality.picked || this.lacksPart()) this.quality.report(undefined);
+			else void this.calibrate();
+			return;
+		}
 		this.settledReported = true;
 		this.sketch.settled?.();
 	}
@@ -2151,9 +2343,11 @@ export class SketchRunner {
 	 * check. A frame with no upload of the first view waiting gains nothing, since a later group's
 	 * textures upload behind frames that draw, and a frame whose draws a probe captures, a GPU pick
 	 * waits for, or whose pass reads the frame before must draw, because the work that it records
-	 * is lost otherwise.
+	 * is lost otherwise. The frames that build a preset's pipelines ahead draw for a GPU pick alone,
+	 * since the core keeps a probe's capture until a frame draws.
 	 */
 	private loadsOnlyFrame(play: boolean): boolean {
+		if (this.drawsNothing && !this.switchEnded) return this.sketch.glue.pickWaiting() === 0;
 		if (
 			!play ||
 			!this.loadFrames ||
@@ -2190,6 +2384,8 @@ export class SketchRunner {
 	 */
 	private async settle(drawn: boolean): Promise<void> {
 		if (this.holdsFrames) return;
+		const { switching } = this;
+		if (switching && !this.switchEnded && (await this.drawSwitch(switching))) return;
 		const { slots } = this.sketch.control;
 		const target = this.setUp ? nextFrame(this.recorded.frame) : await this.queueSetupFrame();
 		await reached(slots, Slot.PipelinesBuilt, target);
@@ -2211,6 +2407,22 @@ export class SketchRunner {
 			}
 		}
 		if (drawn) await reached(slots, Slot.FramesTaken, target);
+	}
+
+	/** True when the sketch asked for a preset of its own during the calibration's switch. */
+	private get switchEnded(): boolean {
+		const { switching } = this;
+		return switching !== undefined && switching.requests !== this.quality.presetRequests;
+	}
+
+	/**
+	 * True when a frame of a new preset waits for its pipelines. A switch that builds them ahead, or
+	 * that goes back to a preset whose pipelines are built, never waits.
+	 */
+	private get holdsPipelines(): boolean {
+		const { switching } = this;
+		if (!switching || this.switchEnded) return true;
+		return !this.drawsNothing && switching.building !== undefined;
 	}
 
 	/** Publishes a setup frame after those already queued, and resolves with its number. */
@@ -2246,7 +2458,7 @@ export class SketchRunner {
 		)
 			await reached(slots, Slot.FramesTaken, this.recorded.frame);
 		const frame = this.frame(false);
-		Atomics.store(slots, Slot.PipelineHold, frame);
+		if (this.holdsPipelines) Atomics.store(slots, Slot.PipelineHold, frame);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
 		return frame;
@@ -2390,6 +2602,12 @@ export class SketchRunner {
 		// A later group's load that waits for this upload fails with the stall, not for ever.
 		this.residency.failTurns(error);
 		this.sketch.textureStall?.(error);
+		// The settled signal fails with the stall, so the loading screen leaves. A calibration would
+		// then change the preset in front of the player.
+		if (this.calibratesSettled) {
+			this.calibratesSettled = false;
+			this.quality.report(undefined);
+		}
 	}
 
 	/**
@@ -2538,6 +2756,7 @@ export class SketchRunner {
 	 */
 	private applyFrameSettings(settings: QualitySettings): void {
 		this.followAntialias(settings);
+		this.applyPresetSizes(settings);
 		const low = thousandths(settings.minRenderScale);
 		const high = thousandths(settings.maxRenderScale);
 		this.heldScale = high;
@@ -2606,27 +2825,50 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Moves the canvas to a lighter anti-aliasing mode that a preset asks for. A device fixes its
-	 * mode when it starts, so a lower preset keeps the start's MSAA unless the canvas moves: the
-	 * preset check lowers a tablet from Medium to Low that way, and MSAA draws the low preset at
-	 * twice the cost of its own FXAA. The scene colour draws with either mode, and the frame's
-	 * passes and pipelines follow the change. No mode heavier than the start's can begin. The
-	 * scene colour stays the one the device draws now, so HDR color that an effect moved an 8-bit
-	 * start to outlasts the lowering.
+	 * Gives the core the sizes that only a preset changes: the shadow atlas, the morph targets, and
+	 * the cascades, map size and hero tile size of the directional lights that name none.
+	 */
+	private applyPresetSizes(settings: QualitySettings): void {
+		const { glue } = this.sketch;
+		glue.setShadowTiles(settings.shadowTiles, settings.shadowTileSize, settings.pointLightShadows);
+		glue.setMorphTargets(settings.morphTargets);
+		const values = this.core.callValues();
+		values[0] = settings.shadowCascades;
+		glue.setLightDefault(LIGHT_VALUE_SHADOW_CASCADES);
+		values[0] = settings.shadowMapSize;
+		glue.setLightDefault(LIGHT_VALUE_SHADOW_MAP_SIZE);
+		values[0] = settings.heroTileSize;
+		glue.setLightDefault(LIGHT_VALUE_HERO_SIZE);
+	}
+
+	/**
+	 * Moves the canvas to the output of the anti-aliasing mode that the preset asks for. The frame's
+	 * passes and pipelines follow the change. An effect that moved an 8-bit start to HDR color keeps
+	 * HDR color in every mode.
 	 */
 	private followAntialias(settings: QualitySettings): void {
-		const wanted =
-			settings.antialias === 'msaa'
-				? ANTIALIAS_MSAA
-				: settings.antialias === 'fxaa'
-					? ANTIALIAS_FXAA
-					: ANTIALIAS_NONE;
-		if (wanted === this.canvasAntialias || wanted === ANTIALIAS_MSAA) return;
+		this.setOutput(this.sketch.device.outputs[settings.antialias], 'quality.setPreset');
+	}
+
+	/**
+	 * Draws the scene with `output` from the next frame on, or with its HDR color once an effect
+	 * needs it. Returns true when that changed how the canvas draws.
+	 */
+	private setOutput(output: SceneOutput, call: string): boolean {
+		this.output = output;
 		const { glue } = this.sketch;
-		this.canvasAntialias = wanted;
-		this.preloads.setUsable('coverage', false);
-		if (glue.setCanvasOutput(this.canvasSceneColor, wanted, this.canvasSceneColorTruncates) !== 0)
-			this.report(coreFailure(glue, 'quality.set'));
+		const sceneColor = this.effectsHdr ? output.effectsSceneColor : output.sceneColor;
+		const antialias = this.effectsHdr ? output.effectsAntialias : output.antialias;
+		if (sceneColor === this.canvasSceneColor && antialias === this.canvasAntialias) return false;
+		this.canvasSceneColor = sceneColor;
+		this.canvasAntialias = antialias;
+		this.preloads.setUsable('coverage', antialias === ANTIALIAS_MSAA);
+		const truncates = this.effectsHdr
+			? output.effectsSceneColorTruncates
+			: output.sceneColorTruncates;
+		if (glue.setCanvasOutput(sceneColor, antialias, truncates) !== 0)
+			this.report(coreFailure(glue, call));
+		return true;
 	}
 
 	/**
@@ -2814,7 +3056,6 @@ export class SketchRunner {
 			this.bloomOn = on;
 			this.governor.setBloom(on, this.bloomSetting);
 		}
-		const { device, glue } = this.sketch;
 		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
 		const { quality } = this;
 		const blur = quality.settings.subsurfaceSamples > 0 && quality.chose('subsurfaceSamples');
@@ -2822,20 +3063,9 @@ export class SketchRunner {
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
 		// it again.
 		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
-		if (device.effectsSceneColor === FORMAT_CANVAS) return false;
-		this.canvasSceneColor = device.effectsSceneColor;
-		this.canvasSceneColorTruncates = device.effectsSceneColorTruncates;
-		this.canvasAntialias = device.effectsAntialias;
-		this.preloads.setUsable('coverage', device.effectsAntialias === ANTIALIAS_MSAA);
-		if (
-			glue.setCanvasOutput(
-				device.effectsSceneColor,
-				device.effectsAntialias,
-				device.effectsSceneColorTruncates,
-			) !== 0
-		)
-			this.report(coreFailure(glue, 'post.set'));
-		return true;
+		if (this.output.effectsSceneColor === FORMAT_CANVAS) return false;
+		this.effectsHdr = true;
+		return this.setOutput(this.output, 'post.set');
 	}
 
 	/** Calls each of the sketch's handlers with `value`, and reports each error that one throws. */
@@ -3340,7 +3570,9 @@ export class SketchRunner {
 		this.readViewport();
 		// The governor judges the frames so far before the sketch's update, which then sees the
 		// render scale of this frame, and whose change handlers hear of a shadow step.
-		if (play && this.governorLoop && !this.checking) {
+		// A check keeps it from judging. Turned off, as a calibration has it, it only forgets its
+		// frames, so it starts anew afterwards.
+		if (play && this.governorLoop && (!this.checking || !this.governor.on)) {
 			this.governorLoop.now[0] = start;
 			this.governorLoop.frame(this.resumed);
 			this.resumed = false;
@@ -3546,7 +3778,8 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
 		// A load-only frame runs the frame's uploads and creates, so a still view must not rest it.
 		Atomics.store(slots, Slot.FrameRest0 + parity, loadsOnly ? 0 : glue.frameRests() ? 1 : 0);
-		if (this.loadFrames) Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
+		if (this.loadFrames || loadsOnly)
+			Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
 		// The frame may have made the plan's targets again, which leaves the other parity's list
 		// naming textures that the new plan replaced.
@@ -3556,7 +3789,8 @@ export class SketchRunner {
 		// The first frame that records after a restart, whether the sketch asked for it between
 		// frames or in this frame's own code, has the new settings, so the thread that draws holds it
 		// until its pipelines are built.
-		if (this.quality.takeRestart() || restart) Atomics.store(slots, Slot.PipelineHold, frame);
+		if ((this.quality.takeRestart() || restart) && this.holdsPipelines)
+			Atomics.store(slots, Slot.PipelineHold, frame);
 		this.core.refresh();
 		this.endPhase(Phase.Record);
 		this.frameOpen = false;

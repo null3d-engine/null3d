@@ -219,6 +219,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					built: () => replyToPage({ type: 'built' }),
 					settled: () => replyToPage({ type: 'settled' }),
+					calibrating: (done, total, preset, waits) =>
+						replyToPage({ type: 'calibrating', done, total, preset, waits }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),

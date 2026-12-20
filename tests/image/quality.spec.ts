@@ -7,7 +7,7 @@
 // takes the stored result of the preset check, or goes on from the rounds of a check that never
 // ended. A sketch changes its settings, its own upload budget stays until the setting changes, and
 // a setting that the engine does not take is refused. A sketch changes the preset, and no frame
-// draws without the pipelines of the new preset.
+// draws without the pipelines of the new preset. A first run calibrates the preset once.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { recordedWords } from '../../packages/cli/src/shader-words.js';
 import {
@@ -19,6 +19,7 @@ import {
 	checkedSettings,
 	lowered,
 	presetSettings,
+	QUALITY_PRESETS,
 	type QualityPreset,
 	type QualitySettings,
 } from '../../packages/engine/src/quality/presets.ts';
@@ -30,10 +31,11 @@ import {
 	HEAVY_SPHERES_SOFTWARE,
 	heavyCheckProblems,
 	PRESET_CHANGE,
-	PRESET_CHANGE_SWITCHES,
 	type PresetChangeResult,
 	presetChangeProblems,
+	presetChangeSwitches,
 } from '../lib/preset-checks.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 /** The texture settings that the core holds. */
 interface CoreSettings {
@@ -61,9 +63,25 @@ interface QualityResult {
 	presetCheckAtStart: PresetCheck | null;
 	tier: Tier;
 	hints: { coarsePointer: boolean; screenMinEdge: number; deviceMemoryGB: number | null };
+	/** The sketch's preset and settings during its setup. */
 	sketch: SketchReport & { preset: string };
+	/** The same once the preset check or the calibration has ended. */
+	played: SketchReport & { preset: string };
 	changed?: SketchReport;
 	refused?: string;
+	/** What the sketch reported after it changed the preset. */
+	picked?: SketchReport & { preset: QualityPreset; choice: string };
+	/** The reports of a first run's calibration. */
+	calibration: { done: number; total: number; preset?: QualityPreset }[];
+	/** How many of them came before the sketch asked for the calibration. */
+	calibrationAtStart: number;
+	/** What the sketch reported when the calibration that it asked for ended. */
+	calibrated?: SketchReport & { preset: QualityPreset; choice: string; measured: boolean };
+	/** For work that the setup named: the reports until it ended and until the scene settled. */
+	grown?: { reportsBefore: number; reports: number; checkAtSettled: PresetCheck | null };
+	/** Whether the engine's calibration card showed, and whether it is still there. */
+	cardSeen: boolean;
+	cardLeft: boolean;
 	notesAtFirstFrame: string[] | null;
 	notesAfterWait?: string[] | null;
 }
@@ -97,14 +115,86 @@ async function openQuality(page: Page, query: string): Promise<QualityResult> {
 	return result;
 }
 
+/**
+ * Prints when a first run's calibration came to each preset, in ms of its limit, and what each trial
+ * measured. A calibration that ends without a trial of the next preset then shows where its time went.
+ */
+function reportFirstRun(
+	gpu: string,
+	{ calibration, mode: { preset, presetCheck } }: QualityResult,
+) {
+	const steps = calibration
+		.filter((step, i) => i === 0 || step.preset !== calibration[i - 1]?.preset)
+		.map((step) => `${step.preset} at ${Math.round(step.done)} ms`);
+	const rounds = presetCheck?.rounds.map(
+		(round) => `${round.preset} ${round.presentedFps}/${round.completedFps}`,
+	);
+	console.log(
+		`a first run on ${gpu} ends at ${preset}: ${steps.join(', ')}; frames per second shown and finished: ${rounds?.join(', ')}, target ${presetCheck?.targetFps}`,
+	);
+}
+
+/**
+ * The run whose result stays after the first run `first` of the game. A run whose time ended before it
+ * had measured the next preset is repeated once, as on a slow test machine. The next start then
+ * calibrates again, and the heavier preset of the two stays unless the second run measured it.
+ */
+async function keptRun(page: Page, query: string, first: QualityResult): Promise<QualityResult> {
+	if (!first.mode.presetCheck?.unfinished) return first;
+	const second = await openQuality(page, query);
+	reportFirstRun('its second start', second);
+	const check = second.mode.presetCheck;
+	expect(check).toMatchObject({ from: 'low', reused: false });
+	const { preset } = first.mode;
+	const heavier = QUALITY_PRESETS.indexOf(preset) > QUALITY_PRESETS.indexOf(second.mode.preset);
+	const measured = check?.rounds.some((round) => round.preset === preset);
+	return check?.unfinished && heavier && !measured ? first : second;
+}
+
+/**
+ * The run of a game that plays at a preset which stays: its first run, or the start after a repeated
+ * one. So a page that then dies in play dies at the stored preset.
+ */
+async function openCalibrated(page: Page, query: string): Promise<QualityResult> {
+	const first = await openQuality(page, query);
+	if (!first.mode.presetCheck?.unfinished) return first;
+	await keptRun(page, query, first);
+	return openQuality(page, query);
+}
+
+/** The check that a later start gives for a run whose result stays. */
+const storedCheck = ({ mode }: QualityResult) =>
+	({ ...mode.presetCheck, unfinished: undefined, reused: true }) as PresetCheck;
+
 /** Crashes the page's renderer, as a phone does to a tab that uses too much memory. */
-async function crash(context: BrowserContext, page: Page): Promise<void> {
+async function crash(context: BrowserContext, page: Page): Promise<TabStorage> {
+	const storage = await page.evaluate(() => Object.entries(sessionStorage));
 	const cdp = await context.newCDPSession(page);
 	const crashed = page.waitForEvent('crash');
 	// The renderer dies before it can answer the command.
 	void cdp.send('Page.crash').catch(() => {});
 	await crashed;
 	await page.close();
+	return storage;
+}
+
+/** What a tab keeps in its own storage, which outlives a page that dies in it. */
+type TabStorage = [string, string][];
+
+/**
+ * A page that the player reloads in the tab that kept `storage` after its page died. Playwright
+ * cannot load a crashed page again, so a new page gets that tab's storage, and the kind of that load,
+ * before its own code runs. Without a storage, it is a page in a new tab.
+ */
+async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Page> {
+	const page = await context.newPage();
+	if (storage.length > 0)
+		await page.addInitScript((items) => {
+			for (const [key, value] of items) sessionStorage.setItem(key, value);
+			const { prototype } = Reflect.get(globalThis, 'PerformanceNavigationTiming');
+			Object.defineProperty(prototype, 'type', { value: 'reload' });
+		}, storage);
+	return page;
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
@@ -189,6 +279,234 @@ test.describe('on a phone', () => {
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
 		// No preset is lighter than Low, so the engine does not check it.
 		expect(result.mode.presetCheck).toBeNull();
+	});
+
+	for (const [gpu, highest] of [
+		['webgpu', 'high'],
+		['compat', 'medium'],
+		['webgl2', 'medium'],
+	] as const)
+		test(`a first run calibrates the preset once, for 10 seconds at most, on ${gpu}`, async ({
+			page,
+		}) => {
+			// A low target holds on a slow test machine too, so the calibration goes up from Low.
+			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=calibrated`;
+			const first = await openQuality(page, query);
+			reportFirstRun(gpu, first);
+			const { preset, presetCheck } = first.mode;
+			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
+			expect(presetCheck?.rounds[0]?.preset).toBe('low');
+			expect(QUALITY_PRESETS.indexOf(preset)).toBeLessThanOrEqual(QUALITY_PRESETS.indexOf(highest));
+			// The setup ran at the device's preset, and the sketch plays at the calibrated one.
+			expect([first.sketch.preset, first.played.preset]).toEqual(['low', preset]);
+			const { calibration } = first;
+			expect(calibration.map(({ done, total }) => done <= total && total === 10_000)).not.toContain(
+				false,
+			);
+			expect(calibration.at(-1)).toMatchObject({ done: 10_000, preset });
+			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
+			// The next start plays at once, under the game's name and not the sketch's address.
+			const kept = await keptRun(page, query, first);
+			// The calibration went up from Low, in the first run or in the second after a short time.
+			expect(kept.mode.presetCheck?.rounds.length).toBeGreaterThan(1);
+			const later = await openQuality(page, query);
+			expect(later.mode.presetCheck).toEqual(storedCheck(kept));
+			expect([later.mode.preset, later.sketch.preset]).toEqual(Array(2).fill(kept.mode.preset));
+			// Both starts play with the same settings.
+			expect(kept.played.settings).toEqual(later.sketch.settings);
+			expect([later.calibration, later.cardSeen]).toEqual([[], false]);
+		});
+
+	test('a game whose calibration code does not arrive plays, and keeps its stored result', async ({
+		page,
+	}) => {
+		const query = 'gpu=webgl2&preset-check=first-run&target-fps=2&key=lost';
+		const kept = await keptRun(page, query, await openQuality(page, query));
+		const { preset } = kept.mode;
+		expect(preset).not.toBe('low');
+		const firstRunCode = /\/first-run[^/?]*\.[jt]s(\?|$)/;
+		let refused = 0;
+		await routeUntilEnded(page, firstRunCode, (route) => {
+			refused++;
+			return route.abort();
+		});
+		// The start plays at the device's preset, and no check of either kind measures it.
+		const without = await openQuality(page, query);
+		expect(refused).toBeGreaterThan(0);
+		expect([without.mode.preset, without.mode.presetCheck]).toEqual(['low', null]);
+		expect([without.calibration, without.cardSeen]).toEqual([[], false]);
+		endRoutes(page);
+		const later = await openQuality(page, query);
+		expect(later.mode.presetCheck).toEqual(storedCheck(kept));
+		expect([later.mode.preset, later.calibration]).toEqual([preset, []]);
+	});
+
+	for (const gpu of ['webgpu', 'webgl2'] as const)
+		test(`a sketch calibrates its first run during play on ${gpu}`, async ({ page }) => {
+			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=menu&calibrate=call`;
+			const first = await openQuality(page, query);
+			reportFirstRun(gpu, first);
+			// The start plays at Low and measures nothing until the sketch asks.
+			expect([first.sketch.preset, first.presetCheckAtStart, first.calibrationAtStart]).toEqual([
+				'low',
+				null,
+				0,
+			]);
+			const { preset, presetCheck } = first.mode;
+			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
+			expect(first.calibrated).toMatchObject({ preset, choice: 'auto', measured: true });
+			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
+			// The next start has the result, so the sketch's call measures nothing.
+			const stayed = await keptRun(page, query, first);
+			// The calibration went up from Low, in the first run or in the second after a short time.
+			expect(stayed.mode.presetCheck?.rounds.length).toBeGreaterThan(1);
+			const kept = stayed.mode.preset;
+			const later = await openQuality(page, query);
+			expect(later.sketch.preset).toBe(kept);
+			expect(later.calibrated).toMatchObject({ preset: kept, measured: false });
+			expect(later.calibration).toEqual([]);
+		});
+
+	for (const gpu of ['webgpu', 'webgl2'] as const)
+		test(`a first run measures the scene once its named work has ended on ${gpu}`, async ({
+			page,
+		}) => {
+			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=grown&calibrate=grown`;
+			const first = await openQuality(page, query);
+			reportFirstRun(gpu, first);
+			const { preset, presetCheck } = first.mode;
+			// The start resolves and plays without a measurement, and the scene then settles during
+			// play with its full textures. The settled signal comes after the calibration.
+			expect([first.presetCheckAtStart, first.grown?.reportsBefore]).toEqual([null, 0]);
+			expect(first.grown?.reports).toBeGreaterThan(1);
+			expect(first.grown?.checkAtSettled).toEqual(presetCheck);
+			expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: preset });
+			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
+			const stayed = await keptRun(page, query, first);
+			// The calibration went up from Low, in the first run or in the second after a short time.
+			expect(stayed.mode.presetCheck?.rounds.length).toBeGreaterThan(1);
+			const kept = stayed.mode.preset;
+			const later = await openQuality(page, query);
+			expect([later.sketch.preset, later.calibration]).toEqual([kept, []]);
+		});
+
+	test("a start at the player's pick measures nothing, and 'auto' runs an unfinished calibration's preset", async ({
+		page,
+	}) => {
+		// A first run whose time ended before it had measured High, and a pick that came after it.
+		await page.addInitScript(() => {
+			if (localStorage.length > 0) return;
+			const round = (preset: string) => ({ preset, presentedFps: 60, completedFps: 60 });
+			const unfinished = {
+				from: 'low',
+				targetFps: 60,
+				rounds: [round('low'), round('medium')],
+				reused: false,
+				endedAt: 'medium',
+				unfinished: true,
+			};
+			localStorage.setItem(
+				'null3d.calibration:unfinished',
+				JSON.stringify({ ended: false, loads: 0, unfinished }),
+			);
+			localStorage.setItem('null3d.preset:unfinished', 'high');
+		});
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=unfinished';
+		const first = await openQuality(page, `${query}&pick=auto`);
+		expect([first.sketch.preset, first.mode.presetCheck, first.calibration]).toEqual([
+			'high',
+			null,
+			[],
+		]);
+		expect(first.picked).toMatchObject({ preset: 'medium', choice: 'auto' });
+		// Without a pick the game calibrates once more, from the device's own preset.
+		const second = await openQuality(page, query);
+		expect(second.mode.presetCheck).toMatchObject({ from: 'low', reused: false });
+		expect(second.calibration.length).toBeGreaterThan(1);
+	});
+
+	test('a first run whose scene never settles keeps no crash note during play', async ({
+		page,
+	}) => {
+		const query = 'gpu=webgl2&preset-check=first-run&key=never&calibrate=never&wait=7000';
+		const result = await openQuality(page, query);
+		expect(result.notesAtFirstFrame).toHaveLength(1);
+		expect(result.notesAfterWait).toEqual([]);
+		expect([result.mode.presetCheck, result.calibration]).toEqual([null, []]);
+	});
+
+	test('a game that dies in its tab at its calibrated preset starts lighter once, never for good', async ({
+		context,
+	}) => {
+		// Each page plays past the first seconds, which the crash note covers, before it dies.
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=ends&wait=7000';
+		const presets: QualityPreset[] = [];
+		const notes: string[][] = [];
+		let tab: TabStorage = [];
+		for (let k = 0; k < 4; k++) {
+			const page = await inTabOf(context, tab);
+			const { mode } = await openCalibrated(page, query);
+			expect(mode.crashedStarts).toBe(0);
+			presets.push(mode.preset);
+			tab = await crash(context, page);
+			notes.push(tab.map(([key]) => key.split(':')[0] ?? ''));
+		}
+		const [first = 'low'] = presets;
+		expect(first).not.toBe('low');
+		expect(notes).toEqual(Array(4).fill(['null3d.play']));
+		expect(presets).toEqual([first, lowered(first, 1), first, lowered(first, 1)]);
+	});
+
+	test('a page that vanishes with its tab during play changes nothing', async ({ context }) => {
+		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=closes&wait=7000';
+		const presets: QualityPreset[] = [];
+		for (let k = 0; k < 3; k++) {
+			const page = await context.newPage();
+			presets.push((await openCalibrated(page, query)).mode.preset);
+			await crash(context, page);
+		}
+		expect(new Set(presets).size).toBe(1);
+	});
+
+	test.describe('a page that vanishes while the calibration tries a heavier preset', () => {
+		const TRIAL = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=trial';
+		/** Opens the game, and lets its page crash once a preset held and the next one is on trial. */
+		const vanish = async (context: BrowserContext) => {
+			const page = await context.newPage();
+			await page.goto(`quality.html?${TRIAL}`);
+			await page.waitForFunction(
+				() =>
+					Object.entries(localStorage).some(
+						([key, value]) =>
+							key.startsWith('null3d.calibration:') &&
+							['"endedAt"', '"ended":false', '"running"'].every((part) => value.includes(part)),
+					),
+				undefined,
+				{ timeout: STALL_MS, polling: 20 },
+			);
+			await crash(context, page);
+		};
+		/** Whether the next start runs a stored preset. The player then closes its tab. */
+		const reused = async (context: BrowserContext) => {
+			const page = await context.newPage();
+			const { mode } = await openQuality(page, TRIAL);
+			await page.close();
+			return mode.presetCheck?.reused;
+		};
+
+		test('rests once, then twice, and calibrates again each time', async ({ context }) => {
+			await vanish(context);
+			expect(await reused(context)).toBe(true);
+			await vanish(context);
+			expect([await reused(context), await reused(context)]).toEqual([true, true]);
+			await vanish(context);
+		});
+	});
+
+	test('a game with a screen of its own turns the calibration card off', async ({ page }) => {
+		const result = await openQuality(page, 'gpu=webgl2&preset-check=first-run&card=off');
+		expect(result.calibration.length).toBeGreaterThan(1);
+		expect(result.cardSeen).toBe(false);
 	});
 
 	test('the governor runs on a phone at every preset (D-474)', async ({ page }) => {
@@ -408,7 +726,7 @@ test("the page's antialias option replaces the preset's mode, which a sketch can
 	expect([result.mode.preset, result.sketch.settings.antialias]).toEqual(['low', 'msaa']);
 	expect(result.changed).toBeUndefined();
 	expect(result.refused).toContain(
-		'E1213: quality.set() got antialias, which is fixed when the engine starts. Set it with the antialias option of createEngine().',
+		'E1213: quality.set() got antialias, which changes only with the preset. Set it with the antialias option of createEngine().',
 	);
 });
 
@@ -443,11 +761,20 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 		}) => {
 			const result = await openPresetChange(
 				page,
-				[`gpu=${gpu}`, ...PRESET_CHANGE_SWITCHES, mode.query].join('&'),
+				[`gpu=${gpu}`, ...presetChangeSwitches(PRESET_CHANGE), mode.query].join('&'),
 			);
 			expect(presetChangeProblems(result, PRESET_CHANGE.from, PRESET_CHANGE.to)).toEqual([]);
 		});
 	}
+
+	test(`setPreset goes up from Low with a start at Low's settings on ${gpu}`, async ({ page }) => {
+		const up = { from: 'low', to: gpu === 'webgpu' ? 'high' : 'medium' } as const;
+		const result = await openPresetChange(
+			page,
+			[`gpu=${gpu}`, ...presetChangeSwitches(up)].join('&'),
+		);
+		expect(presetChangeProblems(result, up.from, up.to)).toEqual([]);
+	});
 
 	test(`a new pipeline without a warm-up skips the draws that need it on ${gpu}`, async ({
 		page,

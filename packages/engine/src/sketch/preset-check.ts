@@ -16,6 +16,7 @@
 // check ended. The rules and the thresholds live in quality/check.ts.
 
 import {
+	type CalibrationTiming,
 	CHECK_SETTLE_FRAMES,
 	CHECK_SETTLE_INTERVAL_MS,
 	CHECK_SETTLE_WAIT_MS,
@@ -49,17 +50,21 @@ export interface CheckHost {
 	/** True when the visitor chose the preset, which an upward trial never goes above. */
 	readonly userChosen: boolean;
 	/** The check's times, where a test shortens them; without it, the constants apply. */
-	readonly timing?: Partial<CheckTiming>;
+	readonly timing?: Partial<CalibrationTiming>;
 	/**
-	 * Switches to the lighter preset `to`, and resolves once its first frame is on screen. `check`
-	 * is the check's rounds so far, whose last missed its target, for the page to keep.
+	 * Switches to the preset `to`, and resolves once its first frame is on screen. `check` is the
+	 * check's rounds so far, for the page to keep. `building` is asked on each frame while the
+	 * preset's pipelines build: with false, the switch stops there, and the frame before stays on
+	 * screen until the next switch.
 	 */
-	lower(check: PresetCheck, to: QualityPreset): Promise<void>;
+	change(check: PresetCheck, to: QualityPreset, building?: () => boolean): Promise<void>;
 	/**
-	 * Switches back to the heavier preset `to`, and resolves once its first frame is on screen.
-	 * `check` is the check's rounds so far, for the page to keep a lowering that may come back.
+	 * Switches back to the preset `to`, whose pipelines are all built, without a wait for those of
+	 * the preset that it leaves.
 	 */
-	restore(check: PresetCheck, to: QualityPreset): Promise<void>;
+	back(check: PresetCheck, to: QualityPreset): Promise<void>;
+	/** Draws a frame with every pipeline of the preset built, after a switch to it that stopped. */
+	hold(): Promise<void>;
 	/**
 	 * Draws a frame of the scene as it stands, and resolves once the thread that draws has taken
 	 * it: with false when the engine stopped.
@@ -71,16 +76,18 @@ export interface CheckHost {
 	maxTargetFps: number;
 	/** How many times the page showed again after it was hidden, or resumed after a pause. */
 	resumes(): number;
+	/** How many times the browser took the GPU away, after which every pipeline builds again. */
+	losses(): number;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */
-async function drawWhile(host: CheckHost, until: () => boolean): Promise<boolean> {
+export async function drawWhile(host: CheckHost, until: () => boolean): Promise<boolean> {
 	while (until()) if (!(await host.drawFrame())) return false;
 	return true;
 }
 
 /** Draws frames for `ms`; resolves false when the engine stopped. */
-async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
+export async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
 	const end = host.now() + ms;
 	return drawWhile(host, () => host.now() < end);
 }
@@ -91,7 +98,7 @@ async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
  * that has not settled within `settleLimitMs` is measured anyway, so a busy page still gets a
  * check.
  */
-async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolean> {
+export async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolean> {
 	const deadline = host.now() + timing.settleLimitMs;
 	let quietSince = -1;
 	while (host.now() < deadline) {
@@ -106,12 +113,12 @@ async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolea
 /**
  * Draws frames after the first frame, and after a switch, until the GPU has finished enough
  * frames at play's rate. So the frame that carries the first frame's long finish, or the new
- * preset's pipelines and remade shadow map, does not fall inside the next measured window.
- * Resolves false when the engine stopped.
+ * preset's pipelines and remade shadow map, does not fall inside the next measured window. It
+ * waits for `waitMs` at most. Resolves false when the engine stopped.
  */
-async function settle(host: CheckHost): Promise<boolean> {
+export async function settle(host: CheckHost, waitMs = CHECK_SETTLE_WAIT_MS): Promise<boolean> {
 	const completed = new RingSums(host.metrics, Role.Completion);
-	const end = host.now() + CHECK_SETTLE_WAIT_MS;
+	const end = host.now() + waitMs;
 	let settled = 0;
 	while (host.now() < end) {
 		if (!(await host.drawFrame())) return false;
@@ -160,13 +167,23 @@ export function checkStart(
 
 /**
  * Measures one sustained window of the preset that runs, after a short grace and while textures
- * upload. A round during which the page was hidden measures again. Undefined when the engine
- * stopped.
+ * upload. A round during which the page was hidden measures again while `repeats` allows it, and
+ * gives null otherwise. Undefined when the engine stopped.
  */
-async function measure(
+export async function measure(
 	host: CheckHost,
 	timing: CheckTiming,
-): Promise<PresetCheckRound | undefined> {
+	repeats: () => boolean,
+): Promise<PresetCheckRound | null | undefined>;
+export async function measure(
+	host: CheckHost,
+	timing: CheckTiming,
+): Promise<PresetCheckRound | undefined>;
+export async function measure(
+	host: CheckHost,
+	timing: CheckTiming,
+	repeats = () => true,
+): Promise<PresetCheckRound | null | undefined> {
 	for (;;) {
 		const resumes = host.resumes();
 		const graceEnd = host.now() + timing.graceMs;
@@ -179,7 +196,10 @@ async function measure(
 		if (!(await drawWhile(host, () => host.now() < windowEnd))) return undefined;
 		presented.add();
 		completed.add();
-		if (host.resumes() !== resumes) continue;
+		if (host.resumes() !== resumes) {
+			if (repeats()) continue;
+			return null;
+		}
 		return {
 			preset: host.preset,
 			presentedFps: rateOf(presented),
@@ -224,7 +244,7 @@ export async function checkPreset(
 	 * check then measures steady play. Undefined when the engine stopped.
 	 */
 	const takeBack = async (): Promise<PresetCheck | undefined> => {
-		await host.restore(ended(first.preset), first.preset);
+		await host.change(ended(first.preset), first.preset);
 		return (await settle(host)) ? keep() : undefined;
 	};
 	// A first High that holds comfortably trials the next preset above it, where the GPU path and
@@ -238,7 +258,7 @@ export async function checkPreset(
 		holdsComfortably(first, targetFps);
 	if (trialsUp) {
 		const above = host.highest;
-		await host.restore(pass(), above);
+		await host.change(pass(), above);
 		if (!(await settle(host))) return undefined;
 		const trial = await measure(host, timing);
 		if (!trial) return undefined;
@@ -251,7 +271,7 @@ export async function checkPreset(
 	if (holdsTarget(first, targetFps)) return keep();
 	if (presetIndex(first.preset) <= presetIndex(floor)) return keep();
 	const to = presetAfterMiss(first);
-	await host.lower(pass(), to);
+	await host.change(pass(), to);
 	if (!(await settle(host))) return undefined;
 	const lowerRound = await measure(host, timing);
 	if (!lowerRound) return undefined;
