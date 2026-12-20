@@ -4,6 +4,7 @@
 // canvas blank, and a file that never arrives must not hold the first frame.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
 interface JoinMissingResult {
 	error?: string;
@@ -49,13 +50,13 @@ for (const tier of ['webgpu', 'webgl2'])
 			expect(apart.litShare).toBeGreaterThan(0.5);
 			for (const [file, address] of Object.entries(FILES)) {
 				let asked = 0;
-				await page.context().route(address, (route) => {
+				await routeUntilEnded(page.context(), address, (route) => {
 					asked++;
 					return route.abort();
 				});
 				warnings.length = 0;
 				const missing = await drawn(page, `gpu=${tier}${added}&picture=${apart.picture}`);
-				await page.context().unroute(address);
+				endRoutes(page);
 				console.log(`joined effects, requests for the missing ${file} file: ${asked}`);
 				expect(asked, `the requests for the ${file} file`).toBeGreaterThan(0);
 				expect(asked, `the requests for the ${file} file`).toBeLessThan(10);

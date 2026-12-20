@@ -3,9 +3,8 @@ import type { CustomShader } from '../shared/images';
 import { type DeviceShaderSet, ShaderLoadError } from './device-shaders';
 import { JoinedBuilds } from './effect-join';
 
-/** The longest wait for the joiner's tries, which a busy machine can stretch, and for a test of them. */
+/** The longest wait for the joiner's tries, which a busy machine can stretch. */
 const ANSWER_LIMIT_MS = 20_000;
-const TEST_LIMIT_MS = 30_000;
 
 describe('JoinedBuilds', () => {
 	const warn = spyOn(console, 'warn').mockImplementation(() => {});
@@ -61,40 +60,32 @@ describe('JoinedBuilds', () => {
 		return true;
 	}
 
-	it(
-		'stops waiting for a joiner that never loads, after a few tries',
-		async () => {
-			let loads = 0;
-			const ask = asking(() => {
-				loads++;
-				return Promise.reject(new Error('404 Not Found'));
-			});
-			expect(ask()).toBe(false);
-			expect(ask()).toBe(false);
-			expect(loads).toBe(1);
-			await expect(answerOf(ask)).rejects.toThrow(ShaderLoadError);
-			for (let poll = 0; poll < 3; poll++) expect(ask).toThrow(ShaderLoadError);
-			expect(ask).toThrow('could not download the code that joins custom effects: 404 Not Found');
-			expect(loads).toBe(3);
-		},
-		TEST_LIMIT_MS,
-	);
+	it('stops waiting for a joiner that never loads, after a few tries', async () => {
+		let loads = 0;
+		const ask = asking(() => {
+			loads++;
+			return Promise.reject(new Error('404 Not Found'));
+		});
+		expect(ask()).toBe(false);
+		expect(ask()).toBe(false);
+		expect(loads).toBe(1);
+		await expect(answerOf(ask)).rejects.toThrow(ShaderLoadError);
+		for (let poll = 0; poll < 3; poll++) expect(ask).toThrow(ShaderLoadError);
+		expect(ask).toThrow('could not download the code that joins custom effects: 404 Not Found');
+		expect(loads).toBe(3);
+	});
 
-	it(
-		'joins once a later try loads the joiner',
-		async () => {
-			let loads = 0;
-			const ask = asking(() =>
-				loads++ === 0
-					? Promise.reject(new Error('no network'))
-					: Promise.resolve({ joinShaders: () => ({}) } as never),
-			);
-			expect(ask()).toBe(false);
-			expect(await answerOf(ask)).toBe(true);
-			expect(loads).toBe(2);
-		},
-		TEST_LIMIT_MS,
-	);
+	it('joins once a later try loads the joiner', async () => {
+		let loads = 0;
+		const ask = asking(() =>
+			loads++ === 0
+				? Promise.reject(new Error('no network'))
+				: Promise.resolve({ joinShaders: () => ({}) } as never),
+		);
+		expect(ask()).toBe(false);
+		expect(await answerOf(ask)).toBe(true);
+		expect(loads).toBe(2);
+	});
 
 	it('sends shaders that a device without background compiles keeps apart back, and says why once', () => {
 		const joins = new JoinedBuilds(new Map());
