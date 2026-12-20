@@ -938,10 +938,17 @@ connected until later GPU work ends, so a new surface that is made too early fai
   ticks the device until that work ends: in that tick, Dawn destroys first and reports afterwards. A
   completion that `wgpuInstanceProcessEvents` sees first proves nothing. Only the JavaScript thread
   waits, for at most two seconds.
-- A frame whose window is missing, changing or refused draws off screen, and the log gives the
-  reason. The next frame tries the window again. When a window that is there refuses every frame for
-  five seconds, the canvas reports the error to the engine, and the app learns that its scene
-  failed.
+- A new canvas size replaces the window's images, at a turn of the phone, in split screen or after a
+  change of quality. Android 11 and older free the old images at once, even while the GPU still draws
+  to them, and the Mali GPU of the Galaxy M32 is then lost
+  (`OrphanSwapchain` in Android's `vulkan/libvulkan/swapchain.cpp`). There the JavaScript thread
+  first waits until the GPU has ended its frames, for at most two seconds. Android 12 and later keep
+  an image until its frame ends, so they need no wait. A configuration that changes nothing keeps the
+  images. During the wait the window shows its last frame, which Android stretches to the new shape.
+- A frame whose window is missing, changing or refused, or whose wait ran out, draws off screen, and
+  the log gives the reason. The next frame tries the window again. When a window that is there
+  refuses every frame for five seconds, the canvas reports the error to the engine, and the app
+  learns that its scene failed.
 - `WindowGate` (`native/host/window_gate.h`) guards each call that touches the window: the
   configuration, the acquire and the present. `releaseSurface` first turns away later calls, then
   waits for the one that runs. Scripts, shader compiles and GPU work run outside the gate. The wait

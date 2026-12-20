@@ -1205,7 +1205,7 @@ bool TextureAspectFromString(const std::string& name, WGPUTextureAspect* aspect)
 namespace {
 
 // The pause between two looks at the GPU's progress.
-constexpr std::chrono::microseconds kReleasePollInterval{500};
+constexpr std::chrono::microseconds kWorkPollInterval{500};
 
 void SubmitNothing(WGPUDevice device) {
 	WGPUQueue queue = wgpuDeviceGetQueue(device);
@@ -1496,32 +1496,44 @@ void Bridge::ReleaseSurface(WGPUSurface surface, const DeviceReference& device) 
 bool Bridge::WaitForReleasedSurfaces(std::chrono::milliseconds limit) {
 	const auto deadline = std::chrono::steady_clock::now() + limit;
 	while (!released_devices_.empty()) {
-		if (!DestroyReleasedSurfaces(released_devices_.back().get(), deadline)) return false;
+		const DeviceReference& device = released_devices_.back();
+		// Dawn destroys released objects only in a device tick that sees a submission end. Every other
+		// call that sees it first leaves them in place until a later submission. So this submits work
+		// of its own and then only ticks the device. The tick destroys first and calls back afterwards.
+		SubmitNothing(device.get());
+		if (!FinishWork(device.get(), MarkWork(device), deadline)) return false;
 		released_devices_.pop_back();
 	}
 	return true;
 }
 
-bool Bridge::DestroyReleasedSurfaces(
-	WGPUDevice device, std::chrono::steady_clock::time_point deadline) {
-	// Dawn destroys released objects only in a device tick that sees a submission end. Every other
-	// call that sees it first leaves them in place until a later submission. So this submits work of
-	// its own and then only ticks the device. The tick destroys first and calls back afterwards.
-	SubmitNothing(device);
-	auto destroyed = std::make_shared<bool>(false);
+bool Bridge::FreesImagesInUse() const { return platform_.FreesWindowImagesInUse(); }
+
+WorkMark Bridge::MarkWork(const DeviceReference& device) {
+	auto mark = std::make_shared<bool>(false);
 	WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = &QueueWorkDoneCallback;
 	callback.userdata1 = new QueueWorkDoneRequest{
-		[destroyed](WGPUQueueWorkDoneStatus, std::string) { *destroyed = true; }};
-	WGPUQueue queue = wgpuDeviceGetQueue(device);
+		[mark](WGPUQueueWorkDoneStatus, std::string) { *mark = true; }};
+	WGPUQueue queue = wgpuDeviceGetQueue(device.get());
 	wgpuQueueOnSubmittedWorkDone(queue, callback);
 	wgpuQueueRelease(queue);
-	while (!*destroyed) {
+	return mark;
+}
+
+bool Bridge::WaitForWork(
+	const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) {
+	return FinishWork(device.get(), mark, std::chrono::steady_clock::now() + limit);
+}
+
+bool Bridge::FinishWork(
+	WGPUDevice device, const WorkMark& mark, std::chrono::steady_clock::time_point deadline) {
+	while (!*mark) {
 		wgpuDeviceTick(device);
-		if (*destroyed) break;
+		if (*mark) break;
 		if (std::chrono::steady_clock::now() >= deadline) return false;
-		std::this_thread::sleep_for(kReleasePollInterval);
+		std::this_thread::sleep_for(kWorkPollInterval);
 	}
 	return true;
 }
@@ -2632,6 +2644,12 @@ TextureDescriptor CanvasTextureDescriptor(const CanvasConfiguration& configurati
 	return descriptor;
 }
 
+// True when both configurations ask for the same images from the same device.
+bool SameImages(const CanvasConfiguration& a, const CanvasConfiguration& b) {
+	return a.device == b.device && a.format == b.format && a.usage == b.usage &&
+		a.width == b.width && a.height == b.height && a.view_formats == b.view_formats;
+}
+
 DeviceReference RetainDevice(WGPUDevice device) {
 	wgpuDeviceAddRef(device);
 	return DeviceReference(device, &wgpuDeviceRelease);
@@ -2727,12 +2745,7 @@ bool CanvasContext::AcceptRefusal(const std::string& reason, std::string* error)
 
 bool CanvasContext::ConfigureOffscreen(
 	const CanvasConfiguration& configuration, std::string* error) {
-	const bool kept = offscreen_ && configuration.device == configuration_.device &&
-		configuration.format == configuration_.format &&
-		configuration.usage == configuration_.usage && configuration.width == configuration_.width &&
-		configuration.height == configuration_.height &&
-		configuration.view_formats == configuration_.view_formats;
-	if (!kept) {
+	if (!offscreen_ || !SameImages(configuration, configuration_)) {
 		TextureDescriptor descriptor = CanvasTextureDescriptor(configuration);
 		std::shared_ptr<Texture> offscreen = configuration.device->CreateTexture(descriptor, error);
 		if (!offscreen) return false;
@@ -2760,14 +2773,22 @@ CanvasContext::WindowResult CanvasContext::ConfigureWindow(
 		*error = reason;
 		return WindowResult::Refused;
 	};
-	current_.reset();
 	WindowSurface& window = bridge_->window_surface();
+	// A configuration that changes nothing keeps the window's images. A frame that already drew to one
+	// takes the long way, because its next texture must be a new one.
+	if (surface_configured_ && !current_ && window.current() != nullptr && !window.IsStale() &&
+		window.generation() == surface_generation_ && SameImages(configuration, configuration_) &&
+		configuration.alpha_mode == configuration_.alpha_mode) {
+		return WindowResult::Ready;
+	}
+	current_.reset();
 	WGPUSurface surface = window.Ensure(configuration.device->handle());
 	if (surface == nullptr) {
 		return refuse(
 			window.releasing() ? "the window's previous surface is still in use"
 							   : "the platform surface is not available");
 	}
+	if (!window.FinishFrames()) return refuse("the GPU still draws the window's previous frames");
 	const WindowGate::Entry entry = bridge_->platform().EnterWindow(window.generation());
 	if (!entry.owns_lock()) return refuse("the window changed");
 	WGPUSurfaceCapabilities capabilities = WGPU_SURFACE_CAPABILITIES_INIT;

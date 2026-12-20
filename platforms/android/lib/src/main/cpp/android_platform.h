@@ -72,6 +72,7 @@ public:
 	bool HasWindowSurface() const override { return true; }
 	uint64_t SurfaceGeneration() const override;
 	WindowGate::Entry EnterWindow(uint64_t generation) override;
+	bool FreesWindowImagesInUse() const override;
 	WGPUSurface CreateDawnSurface(WGPUInstance instance) override;
 
 	double DisplayIntervalMs() const override;

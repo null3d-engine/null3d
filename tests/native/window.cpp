@@ -1,16 +1,19 @@
 // Checks the rules for the one graphics surface of a window, with a system that stands in for
 // Android and Dawn. The window takes one connection at a time, and a surface that a device drew to
-// lets go of the window only when that device's later work ends.
+// lets go of the window only when that device's later work ends. A new configuration frees the images
+// of the previous one at once, as Android 11 and older do, or keeps them until the GPU is done.
 
 #include "webgpu/window_surface.h"
 #include "window_gate.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <map>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -18,6 +21,7 @@ using null3d::host::WindowGate;
 using null3d::host::webgpu::DeviceReference;
 using null3d::host::webgpu::WindowSurface;
 using null3d::host::webgpu::WindowSurfaceSystem;
+using null3d::host::webgpu::WorkMark;
 using std::chrono::milliseconds;
 
 int g_failures = 0;
@@ -38,6 +42,16 @@ public:
 	int surfaces = 0;
 	int waits = 0;
 	bool refused = false;
+	int work_waits = 0;
+	// True on a system that frees replaced images at once.
+	bool frees_in_use = true;
+	// The frames that were submitted, and those that the GPU has ended.
+	int frames = 0;
+	int frames_done = 0;
+	// The last frame that drew to the images of the current configuration.
+	int window_frame = 0;
+	// True when a configuration freed images that the GPU still drew to.
+	bool freed_in_use = false;
 
 	uint64_t WindowGeneration() const override { return generation; }
 
@@ -80,6 +94,27 @@ public:
 		return true;
 	}
 
+	bool FreesImagesInUse() const override { return frees_in_use; }
+
+	WorkMark MarkWork(const DeviceReference&) override {
+		marks.push_back({frames, std::make_shared<bool>(frames <= frames_done)});
+		return marks.back().mark;
+	}
+
+	bool WaitForWork(const DeviceReference&, const WorkMark& mark, milliseconds limit) override {
+		++work_waits;
+		// A GPU that hangs must not hold the script for long.
+		Check(limit > milliseconds(0) && limit <= milliseconds(2000), "a wait has no short limit");
+		// The GPU ends one frame during a wait.
+		frames_done = std::min(frames_done + 1, frames);
+		for (const Mark& one : marks) *one.mark = one.frame <= frames_done;
+		return *mark;
+	}
+
+	void Configure() {
+		if (window_frame > frames_done && frees_in_use) freed_in_use = true;
+	}
+
 private:
 	void Destroy(WGPUSurface surface) {
 		const int target = windows_.at(surface);
@@ -87,6 +122,12 @@ private:
 		if (held != connected_.end() && held->second == surface) connected_.erase(held);
 	}
 
+	struct Mark {
+		int frame;
+		WorkMark mark;
+	};
+
+	std::vector<Mark> marks;
 	std::map<WGPUSurface, int> windows_;
 	std::map<int, WGPUSurface> connected_;
 	std::map<WGPUSurface, bool> dying_;
@@ -134,6 +175,31 @@ void CheckSlowRelease() {
 	Check(system.surfaces == 1, "a surface was made before the old one was destroyed");
 	Draw(system, window, "after the slow release");
 	Check(!window.releasing() && system.waits == 3, "the release did not end with its wait");
+}
+
+void CheckNewSize() {
+	FakeSystem system;
+	WindowSurface window(system);
+	Check(window.FinishFrames() && system.work_waits == 0, "a window that nobody drew to had a wait");
+	Draw(system, window, "at the start");
+	WGPUSurface first = window.current();
+	// Two frames for the window are on their way, so one wait is too short.
+	system.frames = system.window_frame = 2;
+	Check(!window.FinishFrames(), "a new size did not wait for a frame that still draws");
+	// The frames that go off screen meanwhile need no wait, or a slow GPU would never end it.
+	++system.frames;
+	Check(window.FinishFrames(), "a new size waited for a frame that was drawn off screen");
+	system.Configure();
+	Check(!system.freed_in_use, "a new size freed images that the GPU still drew to");
+	Check(window.current() == first, "a new size replaced the surface");
+	Draw(system, window, "at the new size");
+	system.frames = system.window_frame = 6;
+	Check(!window.FinishFrames(), "a second new size did not wait for the frames before it");
+
+	// A system that keeps the replaced images needs no wait.
+	system.frees_in_use = false;
+	system.work_waits = 0;
+	Check(window.FinishFrames() && system.work_waits == 0, "a system that keeps its images had a wait");
 }
 
 void CheckNewDevice() {
@@ -230,6 +296,7 @@ void CheckGate() {
 int main() {
 	CheckSameWindow();
 	CheckSlowRelease();
+	CheckNewSize();
 	CheckNewDevice();
 	CheckStaleSurface();
 	CheckMissingWindow();
