@@ -173,7 +173,6 @@ The benchmarks run the same scene code in both engines. They time the CPU work p
 - null3D loses when nothing moves. Any WebGPU frame costs about 0.075 ms of CPU time in Chrome, even an empty one. three.js's WebGL renderer draws the still boxes in about 0.07 ms.
 - The moving boxes' figure leaves out the code that moves them, which costs the same in both engines. The whole frame took 2.62 ms against 3.17 ms.
 - The desert runs against three.js's meshlet renderer, which is built for huge meshes. Its range covers a walk and a flight, with and without shadows.
-- On an iPad Pro in Safari, 256,000 moving boxes took 16.44 ms per frame, against 31.32 ms.
 
 From a clone of this repository, `bun run bench:run` measures the moving boxes in both engines on your own computer. The [performance guide](https://null3d.dev/docs/guides/performance/) shows how to measure your own scene fairly.
 
@@ -223,11 +222,18 @@ A null3D scene runs in every current browser on computers, tablets and phones, a
 
 On a high-end Android phone in Chrome without WebGPU, the engine picks WebGL2 and its Low preset. There the Ocean, Wet street, Galaxy and Character demos run at 60 fps at full resolution.
 
-The engine's test pages run on real devices, not only on emulators:
+<!-- tested devices: bun tools/tested-devices.ts --readme writes this part -->
 
-- **Phones:** iPhones from the iPhone 13 to the iPhone 18 Pro, and Pixels from the Pixel 6 to the Pixel 11. Galaxy S24 and S25 phones, and budget phones such as the Galaxy M32 and the Redmi Note 13.
-- **Tablets and computers:** iPads, Galaxy Tabs, Macs and Windows PCs.
-- **Browsers:** Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
+null3D aims to support 90% of the phones, tablets and computers first sold in the last five years (as of December 2026). We support devices first sold in the last five years. Older devices may work, but we do not test them or promise that they work. <!-- outside date -->
+
+The engine's device tests pass on these real devices, in the browser beside each name:
+
+- **Phones:** iPhone 14 (Safari), iPhone 17 (Safari).
+- **Tablets:** Galaxy Tab S11 (Chrome).
+
+[Tested devices](https://null3d.dev/docs/concepts/tested-devices/) gives the memory, the system, the browser version, the GPU path and the date for each one.
+
+<!-- end of tested devices -->
 
 Older browsers, down to Safari 18, Chrome and Edge 91, and Firefox 89, get WebGL2. In browsers older than those, `createEngine` fails with a clear error. [Phones](https://null3d.dev/docs/guides/phones/) shows how to build a scene that runs well on a phone, and desktop apps can ship the game in [Electron](https://null3d.dev/docs/guides/electron/).
 

@@ -1,11 +1,12 @@
 # Galaxy M32 (SM-M326B) in Chrome
 
-- Device: Galaxy M32 (SM-M326B), 385 x 854 at 1.875x, 8 cores
+- Device: Galaxy M32 5G (SM-M326B), 385 x 854 at 1.875x, 8 cores
 - OS: Android 11
 - Browser: Chrome 152.0.7977.54 (BrowserStack)
 - GPU: Mali-G57 MC3
 - GPU paths: compatibility mode, WebGL2
 - Where: BrowserStack Automate
+- Memory:
 
 ## Known issues
 

@@ -6,6 +6,7 @@
 - GPU: Apple GPU
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: TestingBot's device cloud
+- Memory: 8 GB
 
 ## Known issues
 

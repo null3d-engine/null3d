@@ -6,6 +6,7 @@
 - GPU: Apple GPU; WebGPU adapter: apple
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: a Mac, the server
+- Memory: 36 GB
 
 ## Known issues
 

@@ -5,6 +5,7 @@
 // `bun run devices:record` prints every run's plans and results as well.
 import { posix } from 'node:path';
 import { labelledParagraph } from './decisions';
+import { DEVICE_MODELS } from './device-models';
 import { readIfExists, walkFiles } from './files';
 
 export const RECORD_DIR = '.dev/tested-devices';
@@ -25,17 +26,46 @@ const FOLDER_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** A run file's name: the run's date as eight digits, then lowercase words joined by hyphens. */
 const RUN_NAME = /^\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 
+/**
+ * How much of its plan a run covers: the whole plan, a short selection that still checks the whole
+ * device, the plan's start only, the rest after such a start, pages that failed before, or a part
+ * that checks one change and not the device.
+ */
+const EXTENTS = ['complete', 'short', 'stopped early', 'the rest', 'again', 'part'] as const;
+
+/** What a run checked: the build, the pages with their results, and what it ran on. */
+export interface Check {
+	commit: string;
+	/** The release that the build equals, or "after" and the release that it follows. */
+	version: string;
+	extent: (typeof EXTENTS)[number];
+	/** The number of pages that passed, and of pages that the device's GPU paths left out. */
+	passed: number;
+	skipped: number;
+	failed: string[];
+	/** The pages that failed in an earlier run of the same build and passed in this one. */
+	passedAgain: string[];
+	/** True for a run that stopped and left no counts, whose numbers here are then 0. */
+	notCounted?: boolean;
+	/** The system, the browser with its version, and the GPU paths that the run found. */
+	on?: { system: string; browser: string; paths: string };
+}
+
 export interface Run {
 	path: string;
 	/** The plans that ran, with their dates and commits. */
 	plans: string;
 	result: string;
+	/** What the run says about the whole device, when it checked more than one change. */
+	check?: Check;
 }
 
 export interface DeviceRow {
 	/** The folder's repository path. */
 	folder: string;
 	facts: Facts;
+	/** The memory of the device that ran, or the sizes that the model is sold with. */
+	memory: string;
 	/** The known issues, one paragraph each. */
 	issues: string[];
 	/** The runs, oldest first. */
@@ -104,23 +134,33 @@ export function sentenceLines(text: string, atSemicolons = false): string {
 }
 
 /** The README of a device and browser's folder: a title, the facts, and the known issues. */
-export function readmeText(title: string, facts: Facts, issues: readonly string[]): string {
-	const list = FACTS.map((fact) => `- ${fact}:${facts[fact] ? ` ${facts[fact]}` : ''}`);
+export function readmeText(
+	title: string,
+	facts: Facts,
+	issues: readonly string[],
+	memory = '',
+): string {
+	const line = (name: string, value: string) => `- ${name}:${value ? ` ${value}` : ''}`;
+	const list = [...FACTS.map((fact) => line(fact, facts[fact])), line('Memory', memory)];
 	const issueText = issues.length
 		? issues.map((issue) => sentenceLines(issue)).join('\n\n')
 		: 'None recorded.';
 	return `# ${title}\n\n${list.join('\n')}\n\n${ISSUES_HEADING}\n\n${issueText}\n`;
 }
 
-/** A run file: the plans that ran, then the result. */
-export const runText = (plans: string, result: string) =>
-	`Plans: ${sentenceLines(plans, true)}\n\nResult: ${sentenceLines(result)}\n`;
+/** A run file: the plans that ran, what it says about the whole device, then the result. */
+export const runText = (plans: string, result: string, check?: Check) =>
+	[
+		`Plans: ${sentenceLines(plans, true)}`,
+		...(check ? [checkText(check)] : []),
+		`Result: ${sentenceLines(result)}\n`,
+	].join('\n\n');
 
 /**
  * The device's name: its facts up to the first comma outside brackets. It keeps notes in brackets,
  * such as a model number, but not a source's name, such as "BrowserStack's device list".
  */
-function deviceName(device: string): string {
+export function deviceName(device: string): string {
 	let depth = 0;
 	let end = device.length;
 	for (let i = 0; i < device.length; i++) {
@@ -136,7 +176,12 @@ function deviceName(device: string): string {
 }
 
 /** The browser's name without its version or notes, such as "Chrome on iOS" or "Samsung Internet". */
-export const browserName = (browser: string) => browser.match(/^[^\d,(.]*/)?.[0]?.trim() ?? '';
+export const browserName = (browser: string) =>
+	browser.match(/^[^,(.]*?(?=\s+\d|[,(.]|$)/)?.[0]?.trim() ?? '';
+
+/** The name that `DEVICE_MODELS` knows a device by: its name without the maker's code, such as "(SM-S921B)". */
+export const modelName = (facts: Facts) =>
+	deviceName(facts.Device).replace(/\s*\((?=[^)]*\d)(?=[^)]*[A-Z])[A-Z0-9]+(?:-[A-Z0-9]+)*\)/g, '');
 
 /** A folder's title, such as "Pixel 9 in Chrome". */
 export const rowTitle = (facts: Facts) =>
@@ -174,23 +219,134 @@ export function recordFiles(root: string): Map<string, string> {
 function readReadme(
 	path: string,
 	text: string,
-): { facts: Facts; issues: string[]; problems: string[] } {
+): { facts: Facts; memory: string; issues: string[]; problems: string[] } {
 	const problems: string[] = [];
 	if (!/^# \S/.test(text))
 		problems.push(`${path}: start the file with a title line, "# <device> in <browser>"`);
-	const facts = {} as Facts;
-	for (const fact of FACTS) {
-		const match = text.match(new RegExp(`^- ${fact}:(?: (.*))?$`, 'm'));
-		if (!match) problems.push(`${path}: add the line "- ${fact}: <text>", empty when nobody knows`);
-		facts[fact] = match?.[1]?.trim() ?? '';
-	}
+	const line = (name: string) => {
+		const match = text.match(new RegExp(`^- ${name}:(?: (.*))?$`, 'm'));
+		if (!match) problems.push(`${path}: add the line "- ${name}: <text>", empty when nobody knows`);
+		return match?.[1]?.trim() ?? '';
+	};
+	const facts = Object.fromEntries(FACTS.map((fact) => [fact, line(fact)])) as Facts;
+	const memory = line('Memory');
+	if (!(modelName(facts) in DEVICE_MODELS))
+		problems.push(
+			`${path}: add "${modelName(facts)}" to tools/lib/device-models.ts, with its source`,
+		);
 	const at = text.indexOf(`\n${ISSUES_HEADING}\n`);
 	if (at === -1)
 		problems.push(
 			`${path}: add a "${ISSUES_HEADING}" section, with "None recorded." when there are none`,
 		);
 	const issues = at === -1 ? [] : paragraphs(text.slice(at + ISSUES_HEADING.length + 2));
-	return { facts, issues: issues.join(' ') === 'None recorded.' ? [] : issues, problems };
+	return { facts, memory, issues: issues.join(' ') === 'None recorded.' ? [] : issues, problems };
+}
+
+/** The page names in one line of a run file, each in code marks. */
+const pageNames = (text: string, label: string) =>
+	[...(text.match(new RegExp(`^${label}: (.*)$`, 'm'))?.[1] ?? '').matchAll(/`([^`]+)`/g)].map(
+		(match) => match[1] as string,
+	);
+
+/** The lines of a run file that say what the run checked, from "Check: abc123def, null3D 0.3.2" on. */
+export function checkText(check: Check): string {
+	const { commit, version, extent, passed, skipped, failed, passedAgain, on } = check;
+	const list = (label: string, pages: readonly string[]) =>
+		pages.length ? [`${label}: ${pages.map((page) => `\`${page}\``).join(', ')}`] : [];
+	const counts = check.notCounted
+		? NOT_COUNTED
+		: `${passed} passed, ${skipped} skipped, ${failed.length} failed`;
+	return [
+		`Check: ${commit}, null3D ${version}, ${extent}, ${counts}`,
+		...(on ? [`On: ${on.system}; ${on.browser}; ${on.paths}`] : []),
+		...list('Failed', failed),
+		...list('Passed again', passedAgain),
+	].join('\n');
+}
+
+/** Stands for the counts of a run that stopped and left none. */
+const NOT_COUNTED = 'counts not recorded';
+
+/** The plans that check a whole device, by the end of the run file's name. */
+const CHECKS_DEVICE = /-(?:smoke|devices|checks)\.md$/;
+/** The first day whose runs must say what they checked, as the file names give it. */
+const CHECK_NEEDED_FROM = '20261201';
+
+/** The fewest pages that a complete or a short check holds. A run of fewer pages checks a part. */
+const FEWEST_PAGES = 25;
+
+/**
+ * What a run says about the whole device. It needs a "Check:" line when its plan checks a device,
+ * so a run that failed cannot hide behind an older one that passed. `checkedBefore` tells that an
+ * older run of the device has the line. The counts must be those of the result's text and of the
+ * named pages.
+ */
+function readCheck(
+	path: string,
+	text: string,
+	result: string,
+	checkedBefore: boolean,
+): { check?: Check; problem?: string } {
+	const line = text.match(/^Check: (.*)$/m)?.[1];
+	const stopped = line?.match(
+		/^([0-9a-f]{7,40}), null3D ((?:after )?\d+\.\d+\.\d+), stopped early, counts not recorded$/,
+	);
+	if (stopped) {
+		const [, commit = '', version = ''] = stopped;
+		const counts = { passed: 0, skipped: 0, failed: [], passedAgain: [], notCounted: true };
+		return { check: { commit, version, extent: 'stopped early', ...counts } };
+	}
+	if (line === undefined) {
+		const needed =
+			CHECKS_DEVICE.test(path) && (checkedBefore || posix.basename(path) >= CHECK_NEEDED_FROM);
+		return needed
+			? {
+					problem:
+						'add a "Check:" line: the commit, the version, how much of the plan ran, and the counts',
+				}
+			: {};
+	}
+	const [, commit = '', version = '', said, ...counts] =
+		line.match(
+			/^([0-9a-f]{7,40}), null3D ((?:after )?\d+\.\d+\.\d+), ([a-z ]+), (\d+) passed, (\d+) skipped, (\d+) failed$/,
+		) ?? [];
+	const extent = EXTENTS.find((name) => name === said);
+	if (!extent)
+		return {
+			problem: `write its Check line as "Check: <commit>, null3D <version, or "after" and the release before it>, <${EXTENTS.join(' | ')}>, N passed, N skipped, N failed"`,
+		};
+	const [passed = 0, skipped = 0, failedCount = 0] = counts.map(Number);
+	const failed = pageNames(text, 'Failed');
+	if (failed.length !== failedCount)
+		return {
+			problem: `its Check line counts ${failedCount} failed pages, and its "Failed:" line names ${failed.length}`,
+		};
+	const inText = result.match(/(\d+) passed(?:, (\d+) skipped)?, (\d+) failed/);
+	if (
+		inText &&
+		[passed, skipped, failedCount].some((count, i) => count !== Number(inText[i + 1] ?? 0))
+	)
+		return { problem: `its Check line differs from its result, "${inText[0]}"` };
+	const whole = extent === 'complete' || extent === 'short';
+	if (whole && passed + failedCount < FEWEST_PAGES)
+		return { problem: `a check of ${passed + failedCount} pages is a part, not ${extent}` };
+	const [, system, browser, paths] = text.match(/^On: ([^;\n]+); ([^;\n]+); ([^;\n]+)$/m) ?? [];
+	const on = system && browser && paths ? { system, browser, paths } : undefined;
+	if (!on && (whole || extent === 'the rest'))
+		return { problem: 'add the line "On: <system>; <browser and version>; <GPU paths>"' };
+	return {
+		check: {
+			commit,
+			version,
+			extent,
+			passed,
+			skipped,
+			failed,
+			passedAgain: pageNames(text, 'Passed again'),
+			...(on ? { on } : {}),
+		},
+	};
 }
 
 /**
@@ -233,7 +389,13 @@ export function readRecord(files: ReadonlyMap<string, string>): {
 		}
 		const read = readReadme(posix.join(folder, 'README.md'), readme);
 		problems.push(...read.problems);
-		const row: DeviceRow = { folder, facts: read.facts, issues: read.issues, runs: [] };
+		const row: DeviceRow = {
+			folder,
+			facts: read.facts,
+			memory: read.memory,
+			issues: read.issues,
+			runs: [],
+		};
 		for (const [path, text] of runs.sort(([a], [b]) => a.localeCompare(b))) {
 			const plans = labelledParagraph(text, 'Plans');
 			// The result runs to the end of the file, so a long one may take several paragraphs.
@@ -242,7 +404,14 @@ export function readRecord(files: ReadonlyMap<string, string>): {
 			if (!plans)
 				problems.push(`${path}: add a "Plans:" paragraph: the plans that ran, with their dates`);
 			if (!result) problems.push(`${path}: add a "Result:" paragraph under the plans`);
-			row.runs.push({ path, plans, result });
+			const { check, problem } = readCheck(
+				path,
+				text,
+				result,
+				row.runs.some((run) => run.check),
+			);
+			if (problem) problems.push(`${path}: ${problem}`);
+			row.runs.push({ path, plans, result, ...(check ? { check } : {}) });
 		}
 		if (row.runs.length === 0) problems.push(`${folder}: add a file for each run`);
 		rows.push(row);
@@ -267,10 +436,10 @@ function groupOf({ facts }: DeviceRow): (typeof GROUPS)[number] {
 const cell = (text: string) => text.replaceAll('|', '\\|');
 
 /** A Markdown table row, with an empty cell left as one space. */
-const tableRow = (cells: readonly string[]) =>
+export const tableRow = (cells: readonly string[]) =>
 	`|${cells.map((text) => (text ? ` ${cell(text)} ` : ' ')).join('|')}|`;
 
-const tableHead = (columns: readonly string[]) =>
+export const tableHead = (columns: readonly string[]) =>
 	[`| ${columns.join(' | ')} |`, `| ${columns.map(() => '---').join(' | ')} |`].join('\n');
 
 /** A row's text, with its links rebased from the file that holds it onto the page's folder. */
@@ -584,10 +753,11 @@ export function runEntryText(
 	facts: Facts,
 	plans: string,
 	result: string,
+	check?: Check,
 ): string {
 	const found = findFolders(rows, facts);
 	const file = `${run}.md`;
-	const body = runText(plans, result);
+	const body = runText(plans, result, check);
 	if (found.length === 1) {
 		const row = found[0] as DeviceRow;
 		// The README's device, GPU and place hold more than a runner page can find, so only a

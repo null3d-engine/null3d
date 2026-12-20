@@ -6,6 +6,7 @@
 - GPU: ANGLE (Microsoft Basic Render Driver, Direct3D11): a software renderer, no GPU
 - GPU paths: WebGL2
 - Where: BrowserStack Automate
+- Memory:
 
 ## Known issues
 
