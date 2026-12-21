@@ -34,6 +34,7 @@ The test `tests/image/failures.spec.ts` covers five cases through the page's API
 | Work fails during the setup, which then ends without an error | Both reject when the setup ends. The check during play that starts then ends at once, with no result | The work's error, once, when the setup ends |
 | Work fails during the setup, with the preset check before play | Both reject when the setup ends. The check draws its first frame, then ends with no result, so that frame is on the screen before `createEngine` resolves | The work's error, once, when the setup ends |
 | Work fails while the preset check before play measures | Both reject when the setup ends, after the check. The check keeps its result | The work's error, once, when the setup ends |
+| Work fails while a calibration that the setup awaits measures | Both reject when the setup ends. The calibration ends with no result, unless it has switched the preset, and stores nothing | The work's error, once, when the setup ends |
 | The setup fails, for example because it awaits the work | The start's or the swap's own failure | Only the setup's failure, through `createEngine` or `swapScene` |
 | Work fails while the preset check during play or a calibration measures | `sceneBuilt` rejects at once, and `settled` when the check or the calibration ends | The work's error, once, at the failure |
 | Work fails while the check or a calibration waits for the scene to settle | Both reject at once. The check or the calibration stops, with no result | The work's error, once, at the failure |
@@ -64,7 +65,7 @@ The options look the same.
 - The calibration that waits for the scene before it starts ends at once too. The check during play that starts on a scene whose named work failed in the setup ends before it draws a frame.
 - The check before play on such a scene draws its warm-up frame and the frame after it, then ends with no result. Thus, the first frame is on the screen before `createEngine` resolves, as the engine page says. Before play, the check waits only for the first maps, so work that fails while it measures leaves its result.
 - The sketch thread tells the page of each failure at once, and with one more report, `settledFailed`, that `engine.settled` fails. The page rejects that signal with the first failure that it heard.
-- A calibration that measures and has not switched the preset ends at its next frame. One that has switched goes on to its end.
+- A calibration that measures and has not switched the preset ends at its next frame, before play and during play. One that has switched goes on to its end.
 - The text of a rejection value never throws, and the hold is released before the text is made. So the failure always reports, and no wait hangs on it.
 - A value with no text gives the words "a value that has no text". Such a value is an object with no prototype, a revoked proxy, or a value whose text or message throws. An Error whose message is not a string gives the text of that message.
 - An engine error keeps the detail that it was made with, so the quote needs no table of fixes. The detail is a field under a registered symbol that is not enumerable: a printed error and a copy of an error leave it out. One shared descriptor defines each such field, and the error makes no other object for it. An error that carries its own fix is quoted without it too.
@@ -102,5 +103,5 @@ Rejected:
 - The docs describe the failure in the pages for the engine, the sketch, loading screens, content pages, testing and debugging. The develop skill does so in its recipes, content page rules and quick reference.
 - The earlier unit tests of the texture stall now run with the engine running, as after a page started it. Thus, the stop check applies to them. They run no preset check, so each signal fails at once there.
 - Unit tests cover a stall and named work during the check during play and during a calibration. Each case runs while the check or the calibration waits for the scene, and while it measures. A unit test also stops the engine while the check measures. The browser tests read when the page's signals and the check end after the failure.
-- Unit tests also cover a calibration after a scene settled from a stall. They cover the check before play too, with work that fails in the setup and while it measures.
+- Unit tests also cover a calibration after a scene settled from a stall. They cover the check before play too, with work that fails in the setup and while it measures. A calibration that the setup awaits is covered with work that fails while it measures.
 - The error tests read that a printed error and a copy of an error leave the detail out.

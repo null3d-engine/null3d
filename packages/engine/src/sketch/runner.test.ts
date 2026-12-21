@@ -5498,6 +5498,45 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'calibrates no scene in a setup that awaits the calibration, when named work fails while it measures',
+		async () => {
+			let fail = (_error: Error) => {};
+			const work = new Promise<void>((_, reject) => {
+				fail = reject;
+			});
+			const events: string[] = [];
+			const measured: boolean[] = [];
+			const error = spyOn(console, 'error').mockImplementation(() => {});
+			try {
+				const { context, updates, stopDrawing } = await start(
+					async ({ engine, quality }) => {
+						engine.settleAfter(work);
+						measured.push(await quality.calibrate());
+						return {};
+					},
+					undefined,
+					{
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16 },
+						// The first report comes as the calibration begins to measure the settled scene.
+						calibrating: () => fail(new Error('a model file did not load')),
+						workFailed: () => events.push('failed'),
+					},
+				);
+				stopDrawing();
+				expect(measured).toEqual([false]);
+				expect(events).toEqual(['failed']);
+				expect(updates.some((update) => update.check?.rounds.length)).toBe(false);
+				expect(updates.filter((update) => update.checked)).toHaveLength(1);
+				expect(await context.quality.calibrate()).toBe(false);
+			} finally {
+				error.mockRestore();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'ends a calibration before play at the preset that the player picks',
 		async () => {
 			const { context, updates, stopDrawing } = await start(

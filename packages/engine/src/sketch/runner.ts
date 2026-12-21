@@ -1861,15 +1861,27 @@ export class SketchRunner {
 	}
 
 	/**
-	 * The preset check or the calibration before play, with frames that it publishes itself. A
-	 * preset that the sketch asks for meanwhile ends it without a result, as during play.
+	 * The preset check or the calibration before play, with frames that it publishes itself. It ends
+	 * as `checkGoesOn` says, as during play.
 	 */
 	private checkBeforePlay(): Promise<boolean> {
+		const goesOn = this.checkGoesOn();
+		return this.checkPreset(async () => (await this.drawSetupFrame()) && goesOn());
+	}
+
+	/**
+	 * Makes the test that each frame of a check or a calibration passes, before play and during
+	 * play. A preset that the sketch asks for itself ends the check, which then reports no result:
+	 * the sketch chose its preset. Named work that leaves the scene without a part ends a
+	 * calibration in the same way while it has not switched the preset, since a scene without a
+	 * part would keep a preset too heavy for the whole one.
+	 */
+	private checkGoesOn(): () => boolean {
 		const { quality } = this;
-		const requests = quality.presetRequests;
-		return this.checkPreset(
-			async () => (await this.drawSetupFrame()) && quality.presetRequests === requests,
-		);
+		const { preset: from, presetRequests: requests } = quality;
+		return () =>
+			quality.presetRequests === requests &&
+			!(this.calibrating && quality.preset === from && this.lacksPart());
 	}
 
 	private async calibrateDuringPlay(): Promise<boolean> {
@@ -1885,28 +1897,19 @@ export class SketchRunner {
 
 	/**
 	 * The preset check during play: the frame loop draws the scene and runs the sketch, and the
-	 * check measures its frames. The governor waits until the check ends. A preset that the sketch
-	 * asks for itself ends the check, which then reports no result: the sketch chose its preset.
-	 * Named work that leaves the scene without a part ends a calibration in the same way while it
-	 * has not switched the preset. A failure of the scene's settling fails the page's settled
-	 * signal at the end.
+	 * check measures its frames. The governor waits until the check ends. It ends as `checkGoesOn`
+	 * says. A failure of the scene's settling fails the page's settled signal at the end.
 	 */
 	private async checkDuringPlay(): Promise<boolean> {
 		const { slots } = this.sketch.control;
-		const { quality } = this;
-		const { preset: from, presetRequests: requests } = quality;
-		const dropped = () => this.calibrating && quality.preset === from && this.lacksPart();
+		const goesOn = this.checkGoesOn();
 		this.checking = true;
 		try {
 			return await this.checkPreset(async () => {
 				if (Atomics.load(slots, Slot.Running) === 0) return false;
 				// The frame that the sketch records next, which has every change made before this call.
 				await reached(slots, Slot.FramesTaken, nextFrame(this.recorded.frame));
-				return (
-					Atomics.load(slots, Slot.Running) !== 0 &&
-					quality.presetRequests === requests &&
-					!dropped()
-				);
+				return Atomics.load(slots, Slot.Running) !== 0 && goesOn();
 			});
 		} finally {
 			this.checking = false;
