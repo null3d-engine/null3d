@@ -13,7 +13,8 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - A shader imports from a project module as it imports from the engine's library. A project module may import engine modules and other project modules.
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
-- Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop. The tests read and validate the joined WGSL with naga. For the joined WebGL2 shader, they check that each function is defined once and before its calls, and that each call has the function's number of parameters. No GLSL compiler reads it in the tests.
+- Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop.
+- The tests validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
 - On the dev server, an edit to a module updates every shader that reaches it, directly or through another module. It counts as an edit of each of those shaders. A shader that does not compile stops only its own update and shows only its own error.
 - The shader cache never serves a result of an older module. An edit of a module that a shader does not reach keeps that shader's cached result.
 - The engine's built shaders stay byte-identical, and a project that lists no modules sends the same compile requests as before.
@@ -37,6 +38,8 @@ The options draw the same pixels: a function gives the same result from a module
 
 A small project drew three materials that share a module, which imports a second module, on both GPU paths in Chrome on a Mac's GPU. Both paths drew the shared function the same way. An edit of the second module on the dev server changed all three materials in place, and no page reloaded.
 
+The effects of two join tests were joined once with the engine's joiner, in the group host and in the final pass. One test shares functions with struct values and loops, and the other calls `fbm2` after `worley2`. Chrome for Testing 156 on an Apple M5 Max (ANGLE on Metal) compiled and linked all four WebGL2 shaders.
+
 ## Decision
 
 The project lists its modules in the plugin's options, with paths relative to Vite's root. The compiler checks the whole list once: each file has an import path, no path is reserved or repeated, and no import closes a circle. It then adds the project's modules to the composer that holds the engine's library, so both resolve by one mechanism.
@@ -56,7 +59,9 @@ The text of a module's item does not follow from the module's text alone. The sh
 
 Before this rule, the join failed in two cases. One effect set a `#define` that its module tests, and another effect did not, so one name had two texts. Two effects called the engine's `linear_to_srgb`, one of the color module and one of the half-precision module. The engine's own builds join no pieces, so their output stays byte-identical.
 
-On WebGL2, the join also failed when a shared function took, returned or held a struct, or had a loop. The WebGL2 build splits each struct value into values without names. naga's GLSL writer names those values, the flag of each loop with a continuing block, and the flag of a `continue` inside a switch. It counts these names across the whole shader, so a function's text changed with the functions before it. The engine's `fbm2` after `worley2`, which both loop, failed in the same way. Each GLSL function of a piece now numbers these names from its own start. A name of the shader's other items keeps its place, and no made name takes it. Only the items of pieces change, so the engine's own builds stay byte-identical.
+On WebGL2, the join also failed when a shared function took, returned or held a struct, or had a loop. The engine's `fbm2` after `worley2`, which both loop, failed in the same way. The WebGL2 build splits each struct value into values without names, and naga's GLSL writer names them. It also names the flag of each loop with a continuing block, and the flag of a `continue` inside a switch.
+
+The writer counts these names across the whole shader, so a function's text changed with the functions before it. Each GLSL function of a piece now numbers these names from its own start. A name of the shader's other items keeps its place, and no made name takes it. Only the items of pieces change, so the engine's own builds stay byte-identical.
 
 A module declares no uniforms, storage buffers, textures or samplers. The engine lays out the bindings of each kind of shader from the shader's own WGSL. A custom material's own rule refuses a texture with a binding of its own. The same line in a module compiled into a binding that the engine's layout does not have.
 
@@ -64,7 +69,9 @@ A uniform without a binding in a module failed in the shader composer, with a me
 
 A page may need a new load of a module to take new WGSL. The plugin then gives the update to Vite, as it does for a file that reaches no module. Vite reloads the page, or a project's own `import.meta.hot.accept` handler takes the new module.
 
-Only a file whose module failed to load gets its reload from the plugin. Vite passes no update through a module whose first load failed, because no page ran it. Without the plugin's reload, such a page would not reload.
+Only a file whose module failed to load gets its reload from the plugin, once its WGSL compiles. Vite passes no update through a module whose first load failed, because no page ran it. Without the plugin's reload, such a page would not reload.
+
+The reload makes each open page load its modules again. So the plugin forgets the failure when the reload goes out, and a load that fails again notes it again. Before this rule, a file that no page loaded again after its fix made every later edit of its modules reload all pages.
 
 After an edit to a module, each file that reaches it compiles again. Each file that compiles goes to the pages, and each file that does not shows its own error. A file that fails as it failed before the edit adds nothing new to the overlay. The overlay keeps the error that it shows while its file still gives it.
 
@@ -97,7 +104,7 @@ Options rejected:
 ## Consequences
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
-- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and `effect.rs` gives each piece build the names of its host's build. `pieces.rs` numbers the GLSL writer's own names in each function of a piece.
+- `crates/null3d-shaders/src/names.rs` names the items of joined pieces. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece.
 - `packages/vite-plugin/src/wgsl-modules.ts` reads the files and finds what each WGSL reaches. `shader-list.ts` holds the option, and `index.ts` updates the pages after an edit of a module.
 - The [shader cache's key](D-175-vite-plugin-shader-cache.md) covers the modules that the WGSL reaches.
 - An add-on's shaders still cannot import another add-on's WGSL ([D-224](D-224-addon-namespaces.md), [D-265](D-265-wind-field-first-stage.md)).

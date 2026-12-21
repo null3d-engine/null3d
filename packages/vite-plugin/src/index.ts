@@ -769,7 +769,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const sharedOf = new Map<string, readonly string[]>();
 	/**
 	 * The files whose module failed to load. Vite's own update stops at such a module, so the
-	 * plugin reloads the pages once the file's WGSL compiles.
+	 * plugin reloads the pages once the file's WGSL compiles. The reload makes each page that runs
+	 * the file load it again, so the file leaves the set then, and a load that fails again adds it
+	 * again.
 	 */
 	const failedLoads = new Set<string>();
 	/** The error that each file's WGSL gave when it last did not compile, as text. */
@@ -880,6 +882,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			const paths = reloads.map((file) => projectPath(root, file)).join(', ');
 			environment.logger.info(`null3D page reload ${paths}`, { timestamp: true });
 			environment.hot.send({ type: 'full-reload', path: '*' });
+			for (const file of reloads) failedLoads.delete(file);
 			shown = undefined;
 			return { sent: [], again: [] };
 		}
