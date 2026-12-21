@@ -167,71 +167,95 @@ without a fault, and was reverted.
 
 The repair bounds the upload queue in the native WebGPU device and makes the wait honest. Before a
 write that would take the queued upload bytes past 1 MB or the queued write calls past 64, the device
-waits on the oldest unreached queue mark; a write of 256 KB or more is waited for before the script
-posts more work. It stops posting loading work once the host says the app is leaving.
-`WaitForWork` checks its deadline before each tick and never ticks a device that is being destroyed;
-the wait and its fault line therefore end at the 2.0 s bound when the surface is still held. The window
-is released once at a stop, and a surface whose wait ran out stays recorded until the reaper ends its
-device. A new surface on the same window waits for that release for up to 10 s, looking every 10 ms
-whether the host is ending. When the wait runs out, that start makes no further attempt on the held
-window: `RequestAdapter` and `ConfigureWindow` fail with
+waits on the oldest unreached queue mark; a write of 256 KB or more waits for its own mark before the
+script posts more work. A single write larger than 1 MB passes when the queue is empty, and command
+submissions and frames are not capped. It stops posting loading work once the host says the app is
+leaving; after the script hears the close, a save's work goes on without the cap.
+`WaitForWork` checks its deadline before each tick and never ticks a device that is destroyed, ending
+or lost; the wait and its fault line therefore end at the 2.0 s bound when the surface is still held.
+The window is released once at a stop, and a released surface whose wait ran out stays held for the
+window it came from. The reaper counts each job that carries the bridge and releases that window's
+held surface once, after the last such job has ended its devices and the library; a waiter wakes only
+then, and a second job does not decrement the hold again. A new surface on that window waits for the
+release for up to 10 s, looking every 10 ms whether the host is ending; a surface on another window
+does not wait. When the wait runs out, that start makes no further attempt on the held window:
+`RequestAdapter` and `ConfigureWindow` fail with
 `the window's previous surface is still held after 10 s`. When the host ends during the wait,
 `RequestAdapter` reports `the window is closing` and `ConfigureWindow` refuses the window with the
 same text.
 `CheckHeldSurfaceWaits` covers an attached stop and an early release. `CheckHeldSurfaceGuardFails`
-covers a surface held past the guard and the host's end during it, and checks that no surface is made.
-`CheckDestroyStaysBounded` keeps queued work ahead of the release past the bound: the wait ends at 2 s,
-the surface stays held, and the next owner waits.
+covers a surface held past the guard, another window that does not wait, the host's end during the
+wait, and checks that no surface is made on the held window. `CheckDestroyStaysBounded` keeps queued
+work ahead of the release past the bound: the wait ends at 2 s, the surface stays held, and the next
+owner waits. `CheckBridgeBounds` checks the wait loop's deadline before every tick and its refusal to
+tick a destroyed, ending or lost device; the 1 MB, 64-call and 256 KB upload rules, their timeout
+fallback and a lone large write; and one hold released only after the last reaper job, with per-window
+waiters.
 
 The measuring app's write probe drained the queue before each write and timed the write call with its
 mark. On the Tab A9+ High load the largest single write was 8,449,488 bytes (8.4 ms) and the longest
 single-write batch was 41.6 ms (8,199,936 bytes); the Low load's largest write was 4,378,272 bytes. On
 the Pixel 9 Low load the largest write was 4,378,272 bytes and the longest single-write batch was
 1.1 ms. No single write passes about 1 s, so the 256 KB wait keeps at most one such write and 1 MB of
-smaller writes in flight at a stop.
+smaller writes in flight at a stop. The probe timed writes only: frames and command submissions are not
+capped, and one large write above 1 MB passes when the queue is empty. On weak phones a too-heavy stop
+during a load can still spend up to the 2.0 s window step and end at about 2.3 to 2.8 s. The lead
+accepted that as the bounded fallback inside the 5.0 s whole-close hard end: the 2.0 s free-script
+rule is for a player leave that the script is free to hear, not a game-initiated too-heavy stop during
+a load. A slow frame, a large write or GPU execution over 2 s still reaches the fault line, with the
+surface held and the guard.
 
 Waits and their bounds: close clock 5.0 s; script hear 4.0 s; free script close 2.0 s; window release
-mark and frame wait 2.0 s each; upload batch mark and large-write mark 10 s, both aborted at once when
-the host ends and neither started for loading work after the leave; held-surface guard 10 s, looked at
-every 10 ms for the host's end; window refusal 5 s. Every wait that can run during a close ends inside
-the 5.0 s close clock.
+mark and frame wait 2.0 s each; upload batch mark and large-write mark 10 s, both cut short at once
+when the host ends and neither started for loading work after the leave, and a 10 s timeout during a
+load lets later loading work continue uncapped until a later bound is crossed; held-surface guard 10 s,
+looked at every 10 ms for the host's end; window refusal 5 s. Every wait that can run during a close
+ends inside the 5.0 s close clock.
 
-With the fixed app (`reopen25.apk`, `c93bd6398c25`; smoke `smoke25.apk`, `012ef407ee97`) the Android 16
-and Android 10 emulator self tests pass. On the Galaxy Tab A9+ the High steady run lost the GPU 35.2 s
-after its start and recovered at the lowest quality level; its first frame came at 51.5 s, the scene
-was ready at 99.8 s, and the idle BACK close heard in 459 ms, spent 1154 ms in the window step and
-ended in 2019 ms with no fault line. The Low run with no extras lost the GPU at 24.5 s, drew its first
-frame at 43.3 s and posted too-heavy at 69.1 s during the load; its close heard in 29 ms, saved in
-30 ms, spent 1128 ms in the window step and ended in 1394 ms with no fault line. The High scene was
-ready in 99.8 s against 99 s with the old app, 120 s with the first fixed app and 104 to 117 s in
-earlier runs.
+With the fixed app (`reopen26.apk`, `bbe7db9a5dc9`; smoke `smoke26.apk`, `b40c627c194e`) the Android 16
+and Android 10 emulator self tests pass. On the Galaxy Tab A9+ the High steady run lost the GPU 35.0 s
+after its start and recovered at the lowest quality level; its first frame came at 51.2 s, the scene
+was ready at 100.6 s, and the idle BACK close heard in 694 ms, spent 1224 ms in the window step and
+ended in 2367 ms with no fault line. The Low run with no extras lost the GPU at 28.7 s, drew its first
+frame at 53.6 s and posted too-heavy at 83.8 s during the load; its close heard in 51 ms, saved in
+62 ms, spent 932 ms in the window step and ended in 1286 ms with no fault line.
+The High scene ready ranges: the old app gave 99 and 116.7 s; the first fixed 2 MB builds gave 103.8,
+117.0 and 119.5 s; two earlier experimental builds (`f91e7de05c71` and `470ff14721cf`) also capped
+command submissions (4 MB in 4 batches, then one submit in flight) and reached scene ready at 170 s
+and 174 s without completing the steady probe; the upload-only cap removed that stall. The ranges
+overlap (medians about 108 s old and 117 s first fixed), and the final `reopen26.apk` gave 100.6 s.
+The High steady close heard in 694 ms; its save ended 21 ms later, so the heard time was a script-step
+wait before the save, not the save. Earlier cap builds heard in 2, 3, 22 and 66 ms, and the old app in
+119 and 140 ms; the same roughly 1 s heard wait appears in load-3-s cases of earlier apps (reopen21
+1026 ms, reopen24 1108 ms) and in the Pixel 9 leaf 4 above, so this one sample does not show it comes
+from this change. Its close ended 2367 ms, 367 ms over D-490's 2.0 s rule for a script free to hear:
+the heard wait was 694 ms, the window step 1224 ms, and the rest of the close 449 ms; the window wait
+stayed under its 2.0 s bound with no fault line.
 
-With the fixed measuring app (`gap-reopen25.apk`, `3581c5f73e36`) the five leaves passed on the
+With the fixed measuring app (`gap-reopen26.apk`, `0967df45472f`) the five leaves passed on the
 Pixel 9 and the S21, with 5 of 5 leaves meeting open builds before the scene was ready on each. On the
-Pixel 9 the closes took 0.52 to 1.05 s; closes 1 and 2 held 208.1 MB and closes 4 and 5 held 224.1 MB
-against 228.9; 26 threads after the first close and 25 after the last, 137 files, no GPU library
-thread. On the S21 the closes took 0.58 to 0.85 s; closes 1 and 2 held 262.9 MB and closes 4 and 5
-held 269.7 MB against 289.2; after the heap gave its free memory back, closes 2 and 3 held 267.1 MB
-and closes 4 and 5 held 270.0 MB against 280.4; 30 threads, 108 files, no GPU library thread.
+Pixel 9 the closes took 0.50 to 2.32 s: leaf 4 heard of its end after 1832 ms and its save ended 13
+ms later, so the script was not free to hear and the close after it heard took 0.49 s; closes 1 and 2
+held 213.6 MB and closes 4 and 5 held 225.1 MB against 235.0; 25 threads after the first close and 25
+after the last, 136 files, no GPU library thread. On the S21 the closes took 0.52 to 1.00 s; closes 1 and 2 held 251.3 MB and closes 4 and 5 held
+258.7 MB against 276.4; after the heap gave its free memory back, closes 2 and 3 held 255.7 MB and
+closes 4 and 5 held 259.5 MB against 268.5; 30 threads, 108 files, no GPU library thread.
 
-Three clean sessions of `reopen25.apk` on the Pixel 9 closed all 24 cases in 0.16 to 0.95 s, none over
-2.0 s and none with a script error, crash or hang; the scene code started in 2.7 to 4.5 s, usual. A
-fourth session whose scene code started slowly (3.3 to 6.3 s) had all 8 closes under 2.0 s too. Load
+Three sessions of `reopen26.apk` on the Pixel 9 closed all 24 cases in 0.17 to 1.35 s, none over
+2.0 s and none with a script error, crash or hang; the scene code started in 2.7 to 3.8 s, usual. Load
 before and after on the Pixel 9: `reopen24.apk` ready cases gave first picture / ready 8.85 / 17.29,
-8.82 / 17.20 and 8.60 / 16.96 s (mean 8.76 / 17.15); three clean `reopen25.apk` sessions gave
-9.01 / 18.01, 8.47 / 17.38 and 9.0 / 18.9 s (mean 8.83 / 18.10, first picture +0.8% and ready
-+5.5%); the earlier build with the same 1 MB and 256 KB rule (`d1b8964be4ed`) gave 8.94 / 17.55,
-8.56 / 17.06 and 8.37 / 17.04 s (mean 8.62 / 17.22). The slow session gave 11.29 / 21.62 s. Across
-the six sessions with this cap the means were 8.73 / 17.66 s, a first-picture change of -0.3% and a
-ready change of +3.0%; the cap stayed at 1 MB.
+8.82 / 17.20 and 8.60 / 16.96 s (mean 8.76 / 17.15); `reopen26.apk` gave 8.61 / 17.04, 8.74 / 17.58
+and 8.43 / 17.38 s (mean 8.59 / 17.33, first picture -1.9% and ready +1.1%). The old app's full
+reopen range was 0.09 to 1.33 s (0.79 s ready-case max; one load-3-s case heard in 1108 ms). The cap
+stayed at 1 MB: the Pixel 9 showed no load cost.
 
 On the Android 10 emulator a measuring build held the first release mark for 3 s and paused device
-ticks, so the GPU did not finish the work ahead of the release. A BACK close spent 2026 ms in the
-window step, logged the fault line, kept the surface with the device until the reaper released it 129
-ms after the close, and ended in 2070 ms. A stop and restart in one window spent 1999 ms in the window
-step, logged the fault line, released the surface 83 ms after the stop, and the restart drew the
+ticks, so the GPU did not finish the work ahead of the release. A BACK close spent 2003 ms in the
+window step, logged the fault line, kept the surface with the device until the reaper released it 108
+ms after the close, and ended in 2075 ms. A stop and restart in one window spent 2000 ms in the window
+step, logged the fault line, released the surface 107 ms after the stop, and the restart drew the
 scene. With the reaper holding the old surface for 15 s, `RequestAdapter` reported
-`the window's previous surface is still held after 10 s` 10.065 s after the stop, and the start failed
+`the window's previous surface is still held after 10 s` 10.066 s after the stop, and the start failed
 cleanly and made no surface.
 
 How the data was produced: `tools/native/window-stress-android.ts` and the close lines in the log of

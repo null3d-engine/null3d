@@ -2,6 +2,7 @@
 
 #include "build_queue.h"
 #include "platform.h"
+#include "bridge_bounds.h"
 #include "window_surface.h"
 
 #include <webgpu/webgpu.h>
@@ -403,11 +404,12 @@ public:
 	void WaitForContextRelease();
 	// True once Stop has handed the bridge to the reaper.
 	bool handedOff() const;
-	// True when the stop left a surface that the reaper still owns.
-	bool surface_release_pending() const { return surface_release_pending_; }
 	// Hands one device handle that still has builds in work to the reaper: it is destroyed after the
 	// script context is gone. Used by a device that is destroyed while its builds run.
 	void RetireEndingHandle(WGPUDevice handle);
+	// The reaper records each job that carries a bridge and calls back when its work is done.
+	void ReaperJobQueued();
+	void ReaperJobDone();
 	void ProcessEvents();
 
 	Platform& platform() { return platform_; }
@@ -461,6 +463,7 @@ public:
 private:
 	friend class Device;
 	uint64_t WindowGeneration() const override;
+	uint64_t WindowId() const override;
 	WGPUSurface CreateSurface() override;
 	void ReleaseSurface(WGPUSurface surface) override;
 	bool FreesImagesInUse() const override;
@@ -469,7 +472,7 @@ private:
 	bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark,
 		std::chrono::milliseconds limit) override;
-	PreviousRelease WaitForPreviousRelease() override;
+	PreviousRelease WaitForPreviousRelease(uint64_t window) override;
 	bool DeviceCanTick(const DeviceReference& device) const;
 	// True while a frame holds the canvas's texture.
 	bool HasPendingCanvas() const;
@@ -487,7 +490,7 @@ private:
 	std::condition_variable state_cv_;
 	bool stop_entered_ = false;
 	std::atomic<bool> window_released_{false};
-	bool surface_release_pending_ = false;
+	ReaperHold held_surface_;
 	std::atomic<bool> handed_off_{false};
 	bool context_released_ = false;
 	std::mutex boxes_mutex_;
@@ -642,7 +645,10 @@ public:
 	// Waits for a large upload to finish before the script posts more work.
 	void WaitAfterLargeWrite(const WorkMark& mark, size_t bytes);
 	// True while the library may process events for this device without a device end running.
-	bool CanTick() const { return !destroyed_ && !destroy_pending_; }
+	bool CanTick() const {
+		return DeviceCanTickNow(destroyed_, destroy_pending_,
+			lost_.load(std::memory_order_acquire));
+	}
 	void PushErrorScope(WGPUErrorFilter filter, std::string* error);
 	void PopErrorScope(
 		std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done,
@@ -654,11 +660,6 @@ public:
 	void RequestWorkDoneNotification(std::string* error);
 
 private:
-	struct PendingBatch {
-		WorkMark mark;
-		size_t bytes = 0;
-		bool submit = false;
-	};
 	void SubmitHandles(const WGPUCommandBuffer* handles, size_t count, bool any_commands);
 	void AddBuild(std::function<void()> build);
 
@@ -671,14 +672,13 @@ private:
 	CompatibilityLimits compatibility_limits_{};
 	std::shared_ptr<void> box_;
 	std::shared_ptr<QueueWorkDoneChannel> work_done_;
-	std::deque<PendingBatch> pending_batches_;
-	size_t pending_batch_bytes_ = 0;
-	size_t pending_writes_ = 0;
+	PendingUploads uploads_;
 	BuildQueue builds_;
 	// Keeps the device while builds wait, as a build that runs does. The end of the bridge lets go.
 	std::shared_ptr<Device> held_by_builds_;
 	// Set by Silence at a close: no handler runs and the reaper owns the device's end.
 	std::atomic<bool> silenced_{false};
+	std::atomic<bool> lost_{false};
 	// Script thread only. A destroy that waits for the builds handed over to answer.
 	bool destroy_pending_ = false;
 	bool destroyed_ = false;

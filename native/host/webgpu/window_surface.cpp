@@ -20,16 +20,18 @@ WGPUSurface WindowSurface::Ensure(WGPUDevice device) {
 	// The generation is read before the surface is made, so a window that changes in between leaves
 	// this surface out of date, never wrongly current.
 	const uint64_t generation = system_.WindowGeneration();
+	const uint64_t window = system_.WindowId();
 	const bool other_device = device != nullptr && device_ != nullptr && device_.get() != device;
 	if (generation != generation_ || other_device) Release();
 	if (surface_ != nullptr) return surface_;
 	// A wait that ran out or met the host's end keeps this start from trying the held window again.
 	if (previous_release_ != PreviousRelease::Released) return nullptr;
 	if (!WaitUntilDestroyed(kWorkWait)) return nullptr;
-	previous_release_ = system_.WaitForPreviousRelease();
+	previous_release_ = system_.WaitForPreviousRelease(window);
 	if (previous_release_ != PreviousRelease::Released) return nullptr;
 	surface_ = system_.CreateSurface();
 	generation_ = generation;
+	window_id_ = window;
 	return surface_;
 }
 

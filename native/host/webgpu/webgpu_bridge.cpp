@@ -31,19 +31,10 @@ DeviceReference RetainDeviceReference(WGPUDevice device) {
 }
 
 // A surface whose stop waited out its limit stays owned by the device until the reaper ends it.
-// Another bridge on the window waits here before it makes a surface of its own.
-std::mutex held_surface_mutex;
-std::condition_variable held_surface_cv;
-int held_surfaces = 0;
-
-void HoldSurfaceForReaper() {
-	std::lock_guard<std::mutex> lock(held_surface_mutex);
-	++held_surfaces;
-}
-
-void ReleaseHeldSurface() {
-	std::lock_guard<std::mutex> lock(held_surface_mutex);
-	if (--held_surfaces == 0) held_surface_cv.notify_all();
+// A new surface on that window waits here; a surface on another window does not.
+HeldWindows& HeldSurfaceWindows() {
+	static HeldWindows windows;
+	return windows;
 }
 
 // The longest a new surface waits for the reaper to let go of an earlier stop's surface, and how
@@ -1319,11 +1310,6 @@ namespace {
 // The pause between two looks at the GPU's progress.
 constexpr std::chrono::microseconds kWorkPollInterval{500};
 
-// The most queued upload bytes and upload calls that a device keeps in flight.
-constexpr size_t kMaxPendingBatchBytes = 1 * 1024 * 1024;
-constexpr size_t kMaxPendingWrites = 64;
-// A write of this size or more is waited for before the script posts more work.
-constexpr size_t kLargeWriteBytes = 256 * 1024;
 // The longest wait for one batch mark while a load submits more work.
 constexpr std::chrono::seconds kBatchWait{10};
 
@@ -1433,10 +1419,9 @@ private:
 			job.instance = nullptr;
 		}
 		job.boxes.clear();
-		const bool held = job.bridge && job.bridge->surface_release_pending();
-		job.bridge.reset();
-		if (held) ReleaseHeldSurface();
 		if (job.purge) ReturnFreedMemory();
+		if (job.bridge) job.bridge->ReaperJobDone();
+		job.bridge.reset();
 	}
 
 	std::mutex mutex_;
@@ -1495,10 +1480,8 @@ void Bridge::ReleaseWindow() {
 	must_end_ = nullptr;
 	if (!window_surface_.Destroy()) {
 		platform_.LogFault("the window surface was not destroyed when the WebGPU bridge stopped");
-		if (!surface_release_pending_) {
-			surface_release_pending_ = true;
-			HoldSurfaceForReaper();
-		}
+		const uint64_t window = window_surface_.windowId();
+		if (held_surface_.Hold(window)) HeldSurfaceWindows().Hold(window);
 	}
 }
 
@@ -1535,6 +1518,7 @@ void Bridge::Stop() {
 	job.instance = instance;
 	job.boxes = std::move(boxes);
 	job.purge = true;
+	job.bridge->ReaperJobQueued();
 	DeviceReaper::Shared().Enqueue(std::move(job));
 }
 
@@ -1562,7 +1546,15 @@ void Bridge::RetireEndingHandle(WGPUDevice handle) {
 	job.wait_for_release = true;
 	job.raw_devices.push_back(handle);
 	job.purge = false;
+	job.bridge->ReaperJobQueued();
 	DeviceReaper::Shared().Enqueue(std::move(job));
+}
+
+void Bridge::ReaperJobQueued() { held_surface_.JobQueued(); }
+
+void Bridge::ReaperJobDone() {
+	const uint64_t window = held_surface_.JobDone();
+	if (window != 0) HeldSurfaceWindows().Release(window);
 }
 
 void Bridge::ProcessEvents() {
@@ -1798,6 +1790,12 @@ void Bridge::RecordReplayProcessEvents(double ms) {
 
 uint64_t Bridge::WindowGeneration() const { return platform_.SurfaceGeneration(); }
 
+uint64_t Bridge::WindowId() const {
+	const SurfaceHandle handle = platform_.NativeSurfaceHandle();
+	if (handle.kind != SurfaceHandleKind::NativeWindow) return 0;
+	return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle.pointer));
+}
+
 WGPUSurface Bridge::CreateSurface() {
 	return instance_ == nullptr ? nullptr : platform_.CreateDawnSurface(instance_);
 }
@@ -1835,18 +1833,10 @@ WorkMark Bridge::SubmitMark(const DeviceReference& device) {
 	return mark;
 }
 
-PreviousRelease Bridge::WaitForPreviousRelease() {
-	const auto deadline = std::chrono::steady_clock::now() + kHeldSurfaceWait;
-	std::unique_lock<std::mutex> lock(held_surface_mutex);
-	while (held_surfaces != 0) {
-		if (EndRequested()) return PreviousRelease::Stopped;
-		const auto now = std::chrono::steady_clock::now();
-		if (now >= deadline) return PreviousRelease::Held;
-		const auto slice = std::min(deadline, now + kHeldSurfacePoll);
-		if (held_surface_cv.wait_until(lock, slice, [] { return held_surfaces == 0; }))
-			return PreviousRelease::Released;
-	}
-	return PreviousRelease::Released;
+PreviousRelease Bridge::WaitForPreviousRelease(uint64_t window) {
+	return HeldSurfaceWindows().Wait(
+		window, std::chrono::duration_cast<std::chrono::milliseconds>(kHeldSurfaceWait),
+		kHeldSurfacePoll, [this] { return EndRequested(); });
 }
 
 bool Bridge::DeviceCanTick(const DeviceReference& device) const {
@@ -1859,23 +1849,11 @@ bool Bridge::DeviceCanTick(const DeviceReference& device) const {
 
 bool Bridge::WaitForWork(
 	const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) {
-	if (limit <= std::chrono::milliseconds::zero()) {
-		// A look without a wait still processes the device's events once, but never a device that is ending.
-		if (!mark->reached && DeviceCanTick(device)) TickDevice(device.get());
-		return mark->reached;
-	}
-	const auto deadline = std::chrono::steady_clock::now() + limit;
-	while (!mark->reached) {
-		if (must_end_ && must_end_()) return false;
-		if (std::chrono::steady_clock::now() >= deadline) return false;
-		// A device that is ending would wait inside the library for its whole queue, past the limit.
-		if (DeviceCanTick(device)) {
-			TickDevice(device.get());
-			if (mark->reached) break;
-		}
-		std::this_thread::sleep_for(kWorkPollInterval);
-	}
-	return true;
+	return WaitForWorkLoop(
+		limit, kWorkPollInterval, [] { return std::chrono::steady_clock::now(); },
+		[&] { return mark->reached; }, [&] { return must_end_ && must_end_(); },
+		[&] { return DeviceCanTick(device); },
+		[&] { TickDevice(device.get()); });
 }
 
 void Bridge::RequestAdapter(
@@ -2101,6 +2079,8 @@ void Device::SetErrorHandler(ErrorHandler handler) {
 }
 
 void Device::NotifyLost(WGPUDeviceLostReason reason, const std::string& message) {
+	// A lost device may already sit in the library's disconnect path, so no wait of this host ticks it.
+	lost_.store(true, std::memory_order_release);
 	// The reaper may report the end of a silenced device on its own thread. It touches no build queue
 	// and calls no handler.
 	if (silenced_.load(std::memory_order_acquire)) return;
@@ -2170,9 +2150,7 @@ void Device::EndOnReaper() {
 
 void Device::Silence() {
 	silenced_.store(true, std::memory_order_release);
-	pending_batches_.clear();
-	pending_batch_bytes_ = 0;
-	pending_writes_ = 0;
+	uploads_.Clear();
 	builds_.Drop();
 	SetLostHandler({});
 	SetErrorHandler({});
@@ -2326,55 +2304,30 @@ bool Device::QueueWorkAllowed() const {
 }
 
 bool Device::ReserveQueueWork(size_t bytes, bool submit) {
-	if (!QueueWorkAllowed()) return false;
-	if (bridge_ && bridge_->EndRequested()) {
-		// A save can still draw a picture; its work is not loading work and takes no cap.
-		pending_batches_.clear();
-		pending_batch_bytes_ = 0;
-		pending_writes_ = 0;
-		return true;
-	}
-	// A frame or other command submission is paced by the engine's own loop; the cap bounds uploads.
-	if (submit) return true;
-	while (!pending_batches_.empty() &&
-		   (pending_batch_bytes_ + bytes > kMaxPendingBatchBytes ||
-			pending_writes_ >= kMaxPendingWrites)) {
-		PendingBatch oldest = std::move(pending_batches_.front());
-		pending_batches_.pop_front();
-		pending_batch_bytes_ -= oldest.bytes;
-		--pending_writes_;
-		const DeviceReference reference = RetainDeviceReference(handle_);
-		const bool reached = bridge_ &&
-			bridge_->WaitForWork(reference, oldest.mark, kBatchWait);
-		if (!reached) {
-			pending_batches_.clear();
-			pending_batch_bytes_ = 0;
-			pending_writes_ = 0;
-			return QueueWorkAllowed() && !(bridge_ && bridge_->EndRequested());
-		}
-		if (!QueueWorkAllowed()) return false;
-	}
-	return true;
+	return uploads_.Reserve(
+		bytes, submit, [this] { return QueueWorkAllowed(); },
+		[this] { return bridge_ && bridge_->EndRequested(); },
+		[this](const WorkMark& mark) {
+			const DeviceReference reference = RetainDeviceReference(handle_);
+			return bridge_ && bridge_->WaitForWork(reference, mark, kBatchWait);
+		});
 }
 
 WorkMark Device::NoteQueueWork(size_t bytes, bool submit) {
-	if (submit || !QueueWorkAllowed() || (bridge_ && bridge_->EndRequested())) return nullptr;
-	WorkMark mark = bridge_->MarkWork(RetainDeviceReference(handle_));
-	pending_batches_.push_back(PendingBatch{mark, bytes, false});
-	pending_batch_bytes_ += bytes;
-	++pending_writes_;
-	return mark;
+	if (!bridge_) return nullptr;
+	return uploads_.Note(
+		bytes, submit, QueueWorkAllowed(), bridge_->EndRequested(),
+		[this] { return bridge_->MarkWork(RetainDeviceReference(handle_)); });
 }
 
 void Device::WaitAfterLargeWrite(const WorkMark& mark, size_t bytes) {
-	if (bytes < kLargeWriteBytes || !mark || !bridge_ || !QueueWorkAllowed()) return;
-	const DeviceReference reference = RetainDeviceReference(handle_);
-	if (bridge_->WaitForWork(reference, mark, kBatchWait)) {
-		// This mark stands behind every earlier queued write, so the queue has drained.
-		pending_batches_.clear();
-		pending_batch_bytes_ = 0;
-		pending_writes_ = 0;
-	}
+	if (!bridge_) return;
+	uploads_.WaitAfterLarge(
+		mark, bytes, QueueWorkAllowed(),
+		[this](const WorkMark& waited) {
+			const DeviceReference reference = RetainDeviceReference(handle_);
+			return bridge_->WaitForWork(reference, waited, kBatchWait);
+		});
 }
 
 void Device::WriteBuffer(

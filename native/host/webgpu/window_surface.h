@@ -31,6 +31,8 @@ public:
 
 	// Changes each time the platform attaches, replaces or releases its window.
 	virtual uint64_t WindowGeneration() const = 0;
+	// Identifies the platform's current window, or zero when there is none.
+	virtual uint64_t WindowId() const { return 0; }
 	// Makes a surface for the current window, or returns null when there is none.
 	virtual WGPUSurface CreateSurface() = 0;
 	// Gives up a surface. A device that used it destroys it later, behind work that follows.
@@ -44,9 +46,11 @@ public:
 	// True once the GPU has reached the device's mark, waiting at most this long.
 	virtual bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) = 0;
-	// Waits until a surface that an earlier stop could not destroy has let go of the window. Reports
+	// Waits until a surface that an earlier stop could not destroy has let go of this window. Reports
 	// a wait that ran out, or one that the host's end stopped.
-	virtual PreviousRelease WaitForPreviousRelease() { return PreviousRelease::Released; }
+	virtual PreviousRelease WaitForPreviousRelease(uint64_t /*window*/) {
+		return PreviousRelease::Released;
+	}
 };
 
 // Owns the one graphics surface of the platform's window.
@@ -73,6 +77,8 @@ public:
 	WGPUSurface current() const { return surface_; }
 	// The window generation of the current surface.
 	uint64_t generation() const { return generation_; }
+	// The window that the last surface belonged to.
+	uint64_t windowId() const { return window_id_; }
 	// True while a released surface still holds its window.
 	bool releasing() const { return released_end_ != nullptr; }
 	// Records the device that draws to the surface, whose GPU work its destruction waits for.
@@ -130,6 +136,7 @@ private:
 	DeviceReference released_device_;
 	WorkMark released_end_;
 	uint64_t generation_ = 0;
+	uint64_t window_id_ = 0;
 	uint32_t refusals_ = 0;
 	PreviousRelease previous_release_ = PreviousRelease::Released;
 	Clock::time_point refused_since_{};

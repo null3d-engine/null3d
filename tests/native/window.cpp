@@ -3,6 +3,7 @@
 // lets go of the window only when that device's later work ends. A new configuration frees the images
 // of the previous one at once, as Android 11 and older do, or keeps them until the GPU is done.
 
+#include "webgpu/bridge_bounds.h"
 #include "webgpu/window_surface.h"
 #include "window_gate.h"
 
@@ -19,11 +20,16 @@
 namespace {
 
 using null3d::host::WindowGate;
+using null3d::host::webgpu::DeviceCanTickNow;
 using null3d::host::webgpu::DeviceReference;
+using null3d::host::webgpu::HeldWindows;
+using null3d::host::webgpu::PendingUploads;
 using null3d::host::webgpu::PreviousRelease;
+using null3d::host::webgpu::ReaperHold;
 using null3d::host::webgpu::WindowSurface;
 using null3d::host::webgpu::WindowSurfaceSystem;
 using null3d::host::webgpu::WorkEnd;
+using null3d::host::webgpu::WaitForWorkLoop;
 using null3d::host::webgpu::WorkMark;
 using std::chrono::milliseconds;
 
@@ -40,6 +46,7 @@ void Check(bool ok, const std::string& what) {
 class FakeSystem final : public WindowSurfaceSystem {
 public:
 	uint64_t generation = 1;
+	uint64_t window_id = 1;
 	int window = 1;
 	int surfaces = 0;
 	bool refused = false;
@@ -55,6 +62,7 @@ public:
 	bool freed_in_use = false;
 	// True while a surface from an earlier stop waits for the reaper to end its device.
 	bool held_surface = false;
+	uint64_t held_window = 1;
 	bool never_releases = false;
 	bool stopping = false;
 	int previous_release_waits = 0;
@@ -62,6 +70,7 @@ public:
 	bool never_cleans = false;
 
 	uint64_t WindowGeneration() const override { return generation; }
+	uint64_t WindowId() const override { return window_id; }
 
 	WGPUSurface CreateSurface() override {
 		if (window == 0) return nullptr;
@@ -111,9 +120,9 @@ public:
 		return mark->reached;
 	}
 
-	PreviousRelease WaitForPreviousRelease() override {
+	PreviousRelease WaitForPreviousRelease(uint64_t window) override {
 		++previous_release_waits;
-		if (!held_surface) return PreviousRelease::Released;
+		if (!held_surface || held_window != window) return PreviousRelease::Released;
 		if (stopping) return PreviousRelease::Stopped;
 		if (never_releases) return PreviousRelease::Held;
 		// The reaper ended the device and destroyed the released surface it held.
@@ -375,6 +384,16 @@ void CheckHeldSurfaceGuardFails() {
 	Check(next.Ensure(FakeDevice(0).get()) == nullptr &&
 			system.previous_release_waits == guard_waits && next.previousReleaseTimedOut(),
 		"the guard waited again in the same start after it ran out");
+	const int held_surfaces = system.surfaces;
+	system.window_id = 2;
+	system.window = 2;
+	WindowSurface other(system);
+	Check(other.Ensure(FakeDevice(0).get()) != nullptr &&
+			other.current() != nullptr && system.surfaces == held_surfaces + 1 &&
+			!other.previousReleaseTimedOut(),
+		"another window waited for or refused a held surface");
+	system.window_id = 1;
+	system.window = 1;
 	system.stopping = true;
 	WindowSurface stopped(system);
 	Check(stopped.Ensure(FakeDevice(0).get()) == nullptr,
@@ -411,6 +430,210 @@ void CheckDestroyStaysBounded() {
 	Check(system.previous_release_waits == 1,
 		"a new surface did not wait after a bounded stop");
 	Check(!system.refused, "the held surface still held the window after its release");
+}
+
+void CheckBridgeBounds() {
+	HeldWindows windows;
+	windows.Hold(7);
+	Check(windows.Count(7) == 1 && windows.Count(8) == 0, "a held window was not counted alone");
+	Check(windows.Wait(8, milliseconds(20), milliseconds(1), [] { return false; }) ==
+			PreviousRelease::Released,
+		"a wait on another window waited for a held surface");
+	Check(windows.Wait(7, milliseconds(20), milliseconds(1), [] { return false; }) ==
+			PreviousRelease::Held,
+		"the held window's wait did not run out");
+	Check(windows.Wait(7, milliseconds(20), milliseconds(1), [] { return true; }) ==
+			PreviousRelease::Stopped,
+		"the held window's wait did not notice the host's end");
+	std::atomic<bool> returned{false};
+	PreviousRelease result = PreviousRelease::Held;
+	std::thread waiter([&] {
+		result = windows.Wait(7, milliseconds(2000), milliseconds(1), [] { return false; });
+		returned.store(true);
+	});
+	std::this_thread::sleep_for(milliseconds(20));
+	Check(!returned.load(), "the wait returned before the surface was released");
+	windows.Release(7);
+	waiter.join();
+	Check(result == PreviousRelease::Released && windows.Count(7) == 0,
+		"the wait did not wake when the surface was released");
+	windows.Release(7);
+	Check(windows.Count(7) == 0, "a second release underflowed the held count");
+
+	ReaperHold hold;
+	Check(!hold.Hold(0), "a held surface was kept without a window");
+	Check(hold.Hold(11) && !hold.Hold(11), "one hold was taken twice");
+	hold.JobQueued();
+	hold.JobQueued();
+	Check(hold.JobDone() == 0 && hold.held(), "the first of two jobs released the hold");
+	Check(hold.JobDone() == 11 && !hold.held(), "the last job did not release the hold");
+	Check(hold.JobDone() == 0 && hold.jobs() == 0, "the job count underflowed");
+
+	HeldWindows reaper_windows;
+	ReaperHold reaper;
+	Check(reaper.Hold(21), "the reaper hold failed");
+	reaper_windows.Hold(21);
+	reaper.JobQueued();
+	reaper.JobQueued();
+	std::atomic<bool> woken{false};
+	PreviousRelease woken_with = PreviousRelease::Held;
+	std::thread release_waiter([&] {
+		woken_with = reaper_windows.Wait(21, milliseconds(2000), milliseconds(1), [] { return false; });
+		woken.store(true);
+	});
+	std::this_thread::sleep_for(milliseconds(20));
+	uint64_t released = reaper.JobDone();
+	if (released != 0) reaper_windows.Release(released);
+	Check(released == 0 && !woken.load(),
+		"the surface was released before every reaper job of the bridge ended");
+	released = reaper.JobDone();
+	if (released != 0) reaper_windows.Release(released);
+	release_waiter.join();
+	Check(released == 21 && woken.load() && woken_with == PreviousRelease::Released &&
+			reaper_windows.Count(21) == 0,
+		"the last reaper job did not wake the waiter once");
+
+	int ticks = 0;
+	int calls = 0;
+	const auto fake_now = [&] {
+		return WindowSurface::Clock::time_point{} + milliseconds(calls++ == 0 ? 0 : 25);
+	};
+	Check(!WaitForWorkLoop(milliseconds(20), std::chrono::microseconds(1), fake_now,
+			  [] { return false; }, [] { return false; }, [] { return true; },
+			  [&] { ++ticks; }) &&
+			ticks == 0,
+		"the wait ticked after its deadline had passed");
+	int spinning = 0;
+	auto missed_now = [&] {
+		return WindowSurface::Clock::time_point{} +
+			milliseconds(spinning++);
+	};
+	Check(!WaitForWorkLoop(milliseconds(3), std::chrono::microseconds(100), missed_now,
+			  [] { return false; }, [] { return false; }, [] { return false; },
+			  [&] { ++ticks; }) &&
+			ticks == 0,
+		"the wait ticked a device that cannot tick");
+	Check(!WaitForWorkLoop(milliseconds(20), std::chrono::microseconds(1), fake_now,
+			  [] { return false; }, [] { return true; }, [] { return true; },
+			  [&] { ++ticks; }) &&
+			ticks == 0,
+		"the wait ticked after the host's end");
+	bool reached = false;
+	Check(WaitForWorkLoop(milliseconds(20), std::chrono::microseconds(1),
+			  [] { return WindowSurface::Clock::time_point{}; }, [&] { return reached; },
+			  [] { return false; }, [] { return true; }, [&] { reached = true; }),
+		"the wait did not finish when the mark was reached");
+	Check(WaitForWorkLoop(milliseconds(0), std::chrono::microseconds(1),
+			  [] { return WindowSurface::Clock::time_point{}; }, [] { return false; },
+			  [] { return false; }, [] { return false; }, [&] { ++ticks; }) == false &&
+			ticks == 0,
+		"the zero-limit probe ticked a device that cannot tick");
+	Check(DeviceCanTickNow(false, false, false) && !DeviceCanTickNow(true, false, false) &&
+			!DeviceCanTickNow(false, true, false) && !DeviceCanTickNow(false, false, true),
+		"a destroyed, ending or lost device was tickable");
+	Check(PendingUploads::kMaxPendingBatchBytes == 1024 * 1024 &&
+			PendingUploads::kMaxPendingWrites == 64 &&
+			PendingUploads::kLargeWriteBytes == 256 * 1024,
+		"the upload bound values changed");
+	PendingUploads uploads;
+	auto make_mark = [] { return std::make_shared<WorkEnd>(); };
+	const WorkMark first = uploads.Note(600 * 1024, false, true, false, make_mark);
+	const WorkMark second = uploads.Note(400 * 1024, false, true, false, make_mark);
+	Check(first && second && uploads.bytes() == 1000 * 1024 && uploads.writes() == 2,
+		"two writes under the bound were not kept");
+	WorkMark waited;
+	Check(uploads.Reserve(
+			  100 * 1024, false, [] { return true; }, [] { return false; },
+			  [&](const WorkMark& mark) {
+				  waited = mark;
+				  return true;
+			  }) &&
+			waited == first && uploads.bytes() == 400 * 1024 && uploads.writes() == 1,
+		"a write past the byte bound did not wait on the oldest mark");
+	Check(!uploads.Note(1, false, true, true, make_mark) &&
+			!uploads.Note(1, true, true, false, make_mark) &&
+			!uploads.Note(1, false, false, false, make_mark),
+		"a write was noted when it could not go");
+	PendingUploads many;
+	std::vector<WorkMark> marks;
+	for (size_t i = 0; i < PendingUploads::kMaxPendingWrites; ++i)
+		marks.push_back(many.Note(1, false, true, false, make_mark));
+	WorkMark oldest;
+	Check(many.writes() == 64 &&
+			many.Reserve(
+				1, false, [] { return true; }, [] { return false; },
+				[&](const WorkMark& mark) {
+					oldest = mark;
+					return true;
+				}) &&
+			oldest == marks.front() && many.writes() == 63 && many.bytes() == 63,
+		"a write past the write-call bound did not wait on the oldest mark");
+	bool extra_waited = false;
+	Check(many.Reserve(
+			  0, true, [] { return true; }, [] { return false; },
+			  [&](const WorkMark&) {
+				  extra_waited = true;
+				  return true;
+			  }) &&
+			!extra_waited,
+		"a frame submission waited on the upload cap");
+	Check(many.Reserve(100, false, [] { return true; }, [] { return true; },
+			  [](const WorkMark&) { return false; }) &&
+			many.writes() == 0 && many.bytes() == 0,
+		"a save's write after the close was heard took the cap");
+	PendingUploads stopped;
+	auto allowed = true;
+	stopped.Note(700 * 1024, false, true, false, make_mark);
+	stopped.Note(700 * 1024, false, true, false, make_mark);
+	Check(!stopped.Reserve(
+			  1, false, [&] { return allowed; }, [] { return false; },
+			  [&](const WorkMark&) {
+				  allowed = false;
+				  return false;
+			  }) &&
+			stopped.writes() == 0,
+		"a stopped write kept its queue or was allowed");
+	PendingUploads timed_out;
+	timed_out.Note(700 * 1024, false, true, false, make_mark);
+	timed_out.Note(700 * 1024, false, true, false, make_mark);
+	Check(timed_out.Reserve(1, false, [] { return true; }, [] { return false; },
+			  [](const WorkMark&) { return false; }) &&
+			timed_out.writes() == 0,
+		"a timed-out batch wait did not fall back to uncapped work");
+	PendingUploads large;
+	const WorkMark small_mark = large.Note(1, false, true, false, make_mark);
+	bool small_waited = false;
+	Check(!large.WaitAfterLarge(
+			  small_mark, PendingUploads::kLargeWriteBytes - 1, true,
+			  [&](const WorkMark&) {
+				  small_waited = true;
+				  return true;
+			  }) &&
+			!small_waited,
+		"a small write waited after itself");
+	const WorkMark large_mark = large.Note(PendingUploads::kLargeWriteBytes, false, true, false, make_mark);
+	bool large_waited = false;
+	Check(large.WaitAfterLarge(
+			  large_mark, PendingUploads::kLargeWriteBytes, true,
+			  [&](const WorkMark& mark) {
+				  large_waited = mark == large_mark;
+				  return true;
+			  }) &&
+			large_waited && large.writes() == 0 && large.bytes() == 0,
+		"a large write was not waited for or did not drain the queue");
+	PendingUploads large_timeout;
+	const WorkMark lost_mark =
+		large_timeout.Note(PendingUploads::kLargeWriteBytes, false, true, false, make_mark);
+	Check(!large_timeout.WaitAfterLarge(
+			  lost_mark, PendingUploads::kLargeWriteBytes, true,
+			  [](const WorkMark&) { return false; }) &&
+			large_timeout.writes() == 1,
+		"a timed-out large-write wait changed the queue");
+	PendingUploads lone;
+	Check(lone.Reserve(8 * 1024 * 1024, false, [] { return true; }, [] { return false; },
+			  [](const WorkMark&) { return false; }) &&
+			lone.writes() == 0,
+		"a lone write larger than the cap was refused");
 }
 
 void CheckGate() {
@@ -519,6 +742,7 @@ int main() {
 	CheckHeldSurfaceWaits(true);
 	CheckHeldSurfaceGuardFails();
 	CheckDestroyStaysBounded();
+	CheckBridgeBounds();
 	CheckGate();
 	if (g_failures > 0) return 1;
 	std::printf("the window keeps to one surface at a time\n");
