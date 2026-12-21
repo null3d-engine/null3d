@@ -187,6 +187,70 @@ describe('joinShaders', () => {
 		);
 		expect(source).not.toContain('return tone_curve_hook_color;');
 	});
+
+	it('writes an item that a tone curve shares with a member once, before the chain', () => {
+		// The final pass defines its curve's hook after its chain, on both paths.
+		const host: ShaderVariants = {
+			webgpu: {
+				permutation: 0,
+				wgsl: {
+					source: HOST_WGSL.replace(
+						'@fragment',
+						'fn tone_curve_hook(tone_curve_hook_color: vec3<f32>) -> vec3<f32> {\n    return tone_curve_hook_color;\n}\n\n@fragment',
+					),
+					pipelines: {},
+				},
+				glsl: null,
+			},
+			webgl2: {
+				permutation: 0,
+				wgsl: null,
+				glsl: {
+					main: {
+						vertex: { source: 'vertex', uniformBlocks: [], textures: [] },
+						fragment: {
+							source: HOST_GLSL.replace(
+								'void main()',
+								'vec3 tone_curve_hook(vec3 tone_curve_hook_color) {\n    return tone_curve_hook_color;\n}\n\nvoid main()',
+							),
+							uniformBlocks: [],
+							textures: [],
+						},
+					},
+				},
+			},
+		};
+		const curve: PieceBuilds = {
+			webgpu: {
+				permutation: 0,
+				wgsl: { items: ['fn helper() {}\n', 'fn c_toneCurve() {}\n'], run: 'c_toneCurve' },
+				glsl: null,
+			},
+			webgl2: {
+				permutation: 0,
+				wgsl: null,
+				glsl: {
+					items: ['void helper() {}\n', 'vec3 c_toneCurve() {}\n'],
+					run: 'c_toneCurve',
+					uniformBlocks: [],
+					textures: [],
+				},
+			},
+		};
+		const member = [{ pieces: pieces('a'), slot: 0 }];
+		const wgsl = joinShaders(host, member, curve, 'wgsl').webgpu?.wgsl?.source ?? '';
+		const glsl = joinShaders(host, member, curve, 'glsl').webgl2?.glsl?.main?.fragment.source ?? '';
+		for (const [source, helper, own, hook] of [
+			[wgsl, 'fn helper()', 'fn c_toneCurve()', 'fn tone_curve_hook('],
+			[glsl, 'void helper()', 'vec3 c_toneCurve()', 'vec3 tone_curve_hook('],
+		] as const) {
+			expect(source.split(helper)).toHaveLength(2);
+			expect(source.indexOf(helper)).toBeLessThan(source.indexOf(' effect_chain('));
+			// The curve's own item stays in the hook's place.
+			expect(source.indexOf(own)).toBeGreaterThan(source.indexOf(' effect_chain('));
+			expect(source.indexOf(own)).toBeLessThan(source.indexOf(hook));
+		}
+	});
 });
 
 describe('replaceFunction', () => {

@@ -14,7 +14,9 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
 - Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop.
+- A custom tone curve can share a function with the effects that fold with it into the final pass. The function can come from a project module or from the engine's library. The final pass then holds one copy of it on both GPU paths.
 - The tests validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
+- For the curve, the tests fold two pairs into the final pass. In one, an effect and a curve share a function of a project module. In the other, they share the engine's `fbm2`, which the final pass does not hold. On WebGPU naga validates each joined shader, and on WebGL2 the check above runs on each.
 - On the dev server, an edit to a module updates every shader that reaches it, directly or through another module. It counts as an edit of each of those shaders. A shader that does not compile stops only its own update and shows only its own error.
 - The shader cache never serves a result of an older module. An edit of a module that a shader does not reach keeps that shader's cached result.
 - The engine's built shaders stay byte-identical, and a project that lists no modules sends the same compile requests as before.
@@ -27,10 +29,11 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ | not applicable | 0 |
 | Files whose bytes differ after the names of joined items follow their final text | not applicable | 0 |
 | Files whose bytes differ after the GLSL of pieces counts its made names in each function | not applicable | 0 |
+| Files whose bytes differ after a curve writes only the items that the effects do not hold | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
-The last two rows compare the set before and after each change of the names, in the same way. No file of the set holds a joined piece, so neither change can reach it.
+The last three rows compare the set before and after each later change, in the same way. No file of the set holds a joined piece, so no such change can reach it. The last change is in the engine's joiner, which runs only in the browser, and the build said that the set was up to date.
 
 ## Look
 
@@ -39,6 +42,8 @@ The options draw the same pixels: a function gives the same result from a module
 A small project drew three materials that share a module, which imports a second module, on both GPU paths in Chrome on a Mac's GPU. Both paths drew the shared function the same way. An edit of the second module on the dev server changed all three materials in place, and no page reloaded.
 
 The effects of two join tests were joined once with the engine's joiner, in the group host and in the final pass. One test shares functions with struct values and loops, and the other calls `fbm2` after `worley2`. Chrome for Testing 156 on an Apple M5 Max (ANGLE on Metal) compiled and linked all four WebGL2 shaders.
+
+The two curve tests' effects and curves were also folded into the final pass with the engine's joiner. The same browser compiled and linked both WebGL2 shaders, and each held one copy of its shared function.
 
 ## Decision
 
@@ -62,6 +67,10 @@ Before this rule, the join failed in two cases. One effect set a `#define` that 
 On WebGL2, the join also failed when a shared function took, returned or held a struct, or had a loop. The engine's `fbm2` after `worley2`, which both loop, failed in the same way. The WebGL2 build splits each struct value into values without names, and naga's GLSL writer names them. It also names the flag of each loop with a continuing block, and the flag of a `continue` inside a switch.
 
 The writer counts these names across the whole shader, so a function's text changed with the functions before it. Each GLSL function of a piece now numbers these names from its own start. A name of the shader's other items keeps its place, and no made name takes it. Only the items of pieces change, so the engine's own builds stay byte-identical.
+
+A curve's fold failed on both GPU paths when the curve and an effect called the same function. It came from a project module, or from an engine module that the final pass does not hold. The joiner wrote the effects' items before the chain and the curve's items before the hook, and it removed repeats only inside each group. So the final pass defined the function twice, both GPU paths refused it, and the engine drew the effects in a pass each.
+
+The final pass defines the chain before the hook. So the joiner writes each shared item before the chain only, and writes before the hook only the curve's items that no effect holds. On WebGL2, where GLSL needs a function's definition before its calls, the curve's items can then call the shared item.
 
 A module declares no uniforms, storage buffers, textures or samplers. The engine lays out the bindings of each kind of shader from the shader's own WGSL. A custom material's own rule refuses a texture with a binding of its own. The same line in a module compiled into a binding that the engine's layout does not have.
 
@@ -105,6 +114,7 @@ Options rejected:
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
 - `crates/null3d-shaders/src/names.rs` names the items of joined pieces. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece.
+- `packages/engine/src/gpu/effect-joiner.ts` writes each item that a tone curve shares with the effects once, before the final pass's chain.
 - `packages/vite-plugin/src/wgsl-modules.ts` reads the files and finds what each WGSL reaches. `shader-list.ts` holds the option, and `index.ts` updates the pages after an edit of a module.
 - The [shader cache's key](D-175-vite-plugin-shader-cache.md) covers the modules that the WGSL reaches.
 - An add-on's shaders still cannot import another add-on's WGSL ([D-224](D-224-addon-namespaces.md), [D-265](D-265-wind-field-first-stage.md)).
