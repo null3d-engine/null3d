@@ -1,12 +1,14 @@
-//! Pieces of custom effects and tone curves, joined into the engine's hosts as the engine joins
-//! them at run time: each effect's items before the host's chain, a curve's before the final pass's
-//! hook, each shared item once, and a chain that calls each effect in turn. naga then reads and
-//! validates the joined WGSL.
+//! Pieces of custom effects and tone curves, joined into the engine's built hosts by the engine's
+//! own joiner (`packages/engine/src/gpu/effect-joiner.ts`, which Bun runs): each effect's items
+//! before the host's chain, a curve's before the final pass's hook, each shared item once, and a
+//! chain that calls each effect in turn. naga then reads and validates the joined WGSL, and a
+//! check of the joined GLSL stands in for a WebGL2 driver.
 
 mod subset;
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use null3d_shaders::{
     Compiler, EffectOutput, EffectSource, Inputs, ModuleSource, PieceOutput, PostTemplates,
@@ -109,146 +111,64 @@ fn host(name: &str) -> BTreeMap<String, VariantOutput> {
     output.shaders.remove(name).expect("the host's builds")
 }
 
-/// The byte range of the top-level function `name` in a shader that naga wrote: from the start of
-/// its line to its closing brace's line end. A call sits indented, so only the definition starts
-/// its line with a type or `fn`.
-fn function_span(source: &str, name: &str) -> std::ops::Range<usize> {
-    let mut at = 0;
-    for line in source.split_inclusive('\n') {
-        let first = line.chars().next().unwrap_or(' ');
-        if !first.is_whitespace() && line.contains(&format!(" {name}(")) {
-            let open = at + line.find('{').expect("a function's line opens its body");
-            let mut depth = 0;
-            for (offset, byte) in source[open..].bytes().enumerate() {
-                match byte {
-                    b'{' => depth += 1,
-                    b'}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            let end = open + offset + 1;
-                            let end = source[end..]
-                                .find('\n')
-                                .map_or(source.len(), |n| end + n + 1);
-                            return at..end;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        at += line.len();
-    }
-    panic!("no function {name}");
-}
+/// The engine's joiner, which joins the pieces into a host's builds at run time.
+const JOINER: &str = "../../packages/engine/src/gpu/effect-joiner.ts";
 
-/// `host` with the effects' `items` and `chain` in place of its `effect_chain`, and with a curve's
-/// items and `hook` in place of its `tone_curve_hook`, as the engine's joiner writes them: each
-/// item once, in the order of its first place. The final pass defines the chain before the hook, so
-/// an item that the curve shares with the effects is written before the chain only, and the
-/// curve's own items after it can call it.
-fn join_text<'a>(
-    host: &str,
-    items: &[&'a String],
-    chain: &str,
-    curve: Option<(&'a [String], String)>,
+/// Joins pieces into the build `build` of `hosts` with the engine's own joiner, which Bun runs:
+/// `effects`, with slots from 0, in place of the host's `effect_chain`, and a curve in place of
+/// the final pass's `tone_curve_hook`. Gives the joined WGSL, or the joined GLSL fragment shader.
+fn join_pieces(
+    hosts: &BTreeMap<String, VariantOutput>,
+    build: &str,
+    effects: &[&PieceOutput],
+    curve: Option<&PieceOutput>,
 ) -> String {
-    let mut written: Vec<&str> = Vec::new();
-    let mut text = host.to_owned();
-    let span = function_span(&text, "effect_chain");
-    let own = write_once(items.iter().copied(), &mut written);
-    text.replace_range(span, &format!("{own}\n{chain}"));
-    if let Some((items, hook)) = curve {
-        let span = function_span(&text, "tone_curve_hook");
-        let own = write_once(items, &mut written);
-        text.replace_range(span, &format!("{own}\n{hook}"));
-    }
-    text
-}
-
-/// The `items` that `written` does not hold, each once and joined by line ends. `written` holds
-/// them too after the call.
-fn write_once<'a>(
-    items: impl IntoIterator<Item = &'a String>,
-    written: &mut Vec<&'a str>,
-) -> String {
-    let start = written.len();
-    for item in items {
-        if !written.contains(&item.as_str()) {
-            written.push(item);
-        }
-    }
-    written[start..].join("\n")
-}
-
-/// Joins pieces into a host's WGSL as the engine's joiner does (`join_text`): the effects' items
-/// and their chain in place of `effect_chain`, with the effects' slots from 0, and a curve's items
-/// and its call in place of `tone_curve_hook`.
-fn join_wgsl(host: &str, effects: &[&PieceOutput], curve: Option<&PieceOutput>) -> String {
-    let mut items: Vec<&String> = Vec::new();
-    let mut chain =
-        String::from("fn effect_chain(start: EffectInput) -> vec4<f32> {\n    var link = start;\n");
-    for (slot, piece) in effects.iter().enumerate() {
-        let wgsl = piece.wgsl.as_ref().expect("a WGSL piece");
-        items.extend(&wgsl.items);
-        chain.push_str(&format!("    link.color = {}(link, {slot}u);\n", wgsl.run));
-    }
-    chain.push_str("    return link.color;\n}\n");
-    let curve = curve.map(|curve| {
-        let wgsl = curve.wgsl.as_ref().expect("a WGSL piece");
-        let hook = format!(
-            "fn tone_curve_hook(c: vec3<f32>) -> vec3<f32> {{\n    return saturate({}(c));\n}}\n",
-            wgsl.run
-        );
-        (wgsl.items.as_slice(), hook)
-    });
-    join_text(host, &items, &chain, curve)
-}
-
-/// Joins pieces into a host's GLSL fragment shader as the engine's joiner does (`join_text`): the
-/// effects' items and their chain in place of `effect_chain`, with the effects' slots from 0, and a
-/// curve's items and its call in place of `tone_curve_hook`.
-///
-/// The chain carries the input's members, not the structure: the WebGL2 build flattens a
-/// structure parameter into one parameter for each member (`flatten.rs`), so a chain that named
-/// `EffectInput` and passed it to a run function would not build on a driver. A GLSL call is
-/// positional, so the names here are the chain's own. Keep this in step with the members in
-/// `GLSL_INPUT` of `packages/engine/src/gpu/effect-joiner.ts`.
-fn join_glsl(host: &str, effects: &[&PieceOutput], curve: Option<&PieceOutput>) -> String {
-    let members: [(&str, &str); 6] = [
-        ("vec4", "chain_color"),
-        ("vec2", "chain_uv"),
-        ("vec2", "chain_pixel"),
-        ("vec2", "chain_size"),
-        ("float", "chain_time"),
-        ("uint", "chain_layer"),
-    ];
-    let parameters: Vec<String> = members.iter().map(|(t, n)| format!("{t} {n}")).collect();
-    let unchanged: Vec<&str> = members[1..].iter().map(|(_, n)| *n).collect();
-    let mut items: Vec<&String> = Vec::new();
-    let mut chain = format!(
-        "vec4 effect_chain({}) {{\n    vec4 link = {};\n",
-        parameters.join(", "),
-        members[0].1
+    let host = &hosts[build];
+    let target = if host.wgsl.is_some() { "wgsl" } else { "glsl" };
+    let joiner = Path::new(env!("CARGO_MANIFEST_DIR")).join(JOINER);
+    let script = format!(
+        "import {{ joinShaders }} from {};\n\
+         const {{ host, members, curve, target }} = await Bun.stdin.json();\n\
+         const joined = joinShaders(host, members, curve ?? undefined, target);\n\
+         process.stdout.write(JSON.stringify(joined));\n",
+        serde_json::to_string(&joiner).expect("the joiner's path as JSON")
     );
-    for (slot, piece) in effects.iter().enumerate() {
-        let glsl = piece.glsl.as_ref().expect("a GLSL piece");
-        items.extend(&glsl.items);
-        chain.push_str(&format!(
-            "    link = {}(link, {}, {slot}u);\n",
-            glsl.run,
-            unchanged.join(", ")
-        ));
-    }
-    chain.push_str("    return link;\n}\n");
-    let curve = curve.map(|curve| {
-        let glsl = curve.glsl.as_ref().expect("a GLSL piece");
-        let hook = format!(
-            "vec3 tone_curve_hook(vec3 color) {{\n    return clamp({}(color), vec3(0.0), vec3(1.0));\n}}\n",
-            glsl.run
-        );
-        (glsl.items.as_slice(), hook)
+    let members: Vec<serde_json::Value> = effects
+        .iter()
+        .enumerate()
+        .map(|(slot, piece)| {
+            serde_json::json!({ "pieces": BTreeMap::from([(build, piece)]), "slot": slot })
+        })
+        .collect();
+    let request = serde_json::json!({
+        "host": BTreeMap::from([(build, host)]),
+        "members": members,
+        "curve": curve.map(|piece| BTreeMap::from([(build, piece)])),
+        "target": target,
     });
-    join_text(host, &items, &chain, curve)
+    let mut child = Command::new("bun")
+        .arg("-e")
+        .arg(script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("Bun runs the engine's joiner");
+    serde_json::to_writer(child.stdin.take().expect("the joiner's input"), &request)
+        .expect("the request reaches the joiner");
+    let output = child.wait_with_output().expect("the joiner finishes");
+    assert!(
+        output.status.success(),
+        "the engine's joiner failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let joined: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("the joined builds as JSON");
+    let source = match target {
+        "wgsl" => &joined[build]["wgsl"]["source"],
+        _ => &joined[build]["glsl"]["main"]["fragment"]["source"],
+    };
+    source.as_str().expect("the joined shader").to_owned()
 }
 
 /// The name of the function that a line of naga's GLSL starts to define: a line at the first
@@ -457,10 +377,10 @@ fn joined_effects_make_a_valid_group_shader() {
     let split = compile(SPLIT);
     let gain = compile(GAIN);
     let fog = compile(FOG);
-    let host = hosts["webgpu"].wgsl.as_ref().unwrap();
     // The neighbor reader first, then two effects that join it, one of them twice.
-    let joined = join_wgsl(
-        &host.source,
+    let joined = join_pieces(
+        &hosts,
+        "webgpu",
         &[
             &split.pieces.group["webgpu"],
             &gain.pieces.group["webgpu"],
@@ -473,8 +393,9 @@ fn joined_effects_make_a_valid_group_shader() {
     assert_eq!(joined.matches("fn effectColor(").count(), 1);
     // Each instance of the same effect reads the block at its own slot.
     assert!(joined.contains("(link, 1u)") && joined.contains("(link, 3u)"));
-    let multisampled = join_wgsl(
-        &host.source,
+    let multisampled = join_pieces(
+        &hosts,
+        "webgpu",
         &[
             &gain.pieces.group["webgpu"],
             &fog.pieces.group["webgpu_depth_multisampled"],
@@ -483,9 +404,9 @@ fn joined_effects_make_a_valid_group_shader() {
     );
     validate(&multisampled);
     assert!(multisampled.contains("texture_multisampled_2d"));
-    let glsl = host_glsl(&hosts, "webgl2");
-    let joined = join_glsl(
-        &glsl,
+    let joined = join_pieces(
+        &hosts,
+        "webgl2",
         &[
             &split.pieces.group["webgl2"],
             &gain.pieces.group["webgl2"],
@@ -523,11 +444,10 @@ fn effects_join_with_the_items_of_the_modules_that_each_was_built_with() {
         |build: &str| [&first, &second, &third].map(|effect| effect.pieces.group[build].clone());
     let hosts = host("effect_group");
     let pieces = effects("webgpu");
-    let host_wgsl = &hosts["webgpu"].wgsl.as_ref().unwrap().source;
-    let joined = join_wgsl(host_wgsl, &pieces.each_ref(), None);
+    let joined = join_pieces(&hosts, "webgpu", &pieces.each_ref(), None);
     validate(&joined);
     let pieces = effects("webgl2");
-    let joined_glsl = join_glsl(&host_glsl(&hosts, "webgl2"), &pieces.each_ref(), None);
+    let joined_glsl = join_pieces(&hosts, "webgl2", &pieces.each_ref(), None);
     check_glsl(&joined_glsl);
     for text in [&joined, &joined_glsl] {
         assert_eq!(text.matches("1.125").count(), 1, "{text}");
@@ -555,14 +475,16 @@ fn join(name: &str, effects: &[&EffectOutput], curve: Option<&EffectOutput>) -> 
             .map(|effect| piece_for(effect, name, build))
             .collect()
     };
-    let wgsl = join_wgsl(
-        &hosts["webgpu"].wgsl.as_ref().unwrap().source,
+    let wgsl = join_pieces(
+        &hosts,
+        "webgpu",
         &pieces("webgpu"),
         curve.map(|curve| piece_for(curve, name, "webgpu")),
     );
     validate(&wgsl);
-    let glsl = join_glsl(
-        &host_glsl(&hosts, "webgl2"),
+    let glsl = join_pieces(
+        &hosts,
+        "webgl2",
         &pieces("webgl2"),
         curve.map(|curve| piece_for(curve, name, "webgl2")),
     );
@@ -626,7 +548,7 @@ fn engine_functions_of_one_name_join_and_fold_without_a_second_copy() {
     let host_wgsl = &fold["webgpu"].wgsl.as_ref().unwrap().source;
     assert!(host_wgsl.contains("fn linear_to_srgb("), "{host_wgsl}");
     let pieces = [&color.pieces.fold["webgpu"], &half.pieces.fold["webgpu"]];
-    let joined = join_wgsl(host_wgsl, &pieces, None);
+    let joined = join_pieces(&fold, "webgpu", &pieces, None);
     validate(&joined);
     for (name, count) in [
         ("linear_to_srgb", 1),
@@ -637,8 +559,9 @@ fn engine_functions_of_one_name_join_and_fold_without_a_second_copy() {
         let defined = joined.lines().filter(|line| line.starts_with(&head));
         assert_eq!(defined.count(), count, "{name}: {joined}");
     }
-    check_glsl(&join_glsl(
-        &host_glsl(&fold, "webgl2"),
+    check_glsl(&join_pieces(
+        &fold,
+        "webgl2",
         &[&color.pieces.fold["webgl2"], &half.pieces.fold["webgl2"]],
         None,
     ));
@@ -875,7 +798,7 @@ fn an_effect_and_a_curve_that_share_a_module_function_fold_with_one_copy() {
     );
     let [wgsl, glsl] = join("final_effects", &[&effect], Some(&curve));
     assert_eq!(definitions(&wgsl, &glsl, "lifted"), [1, 1], "{glsl}");
-    assert!(wgsl.contains("toneCurve(c))") && glsl.contains("toneCurve(color)"));
+    assert!(wgsl.contains("toneCurve(color))") && glsl.contains("toneCurve(color)"));
 }
 
 /// An effect and a tone curve that call an engine function that the final pass does not hold fold
@@ -902,7 +825,7 @@ fn an_effect_and_a_curve_that_share_an_engine_function_fold_with_one_copy() {
     }
     let [wgsl, glsl] = join("final_effects", &[&effect], Some(&curve));
     assert_eq!(defined(&wgsl, &glsl, "fbm2_"), [1, 1], "{glsl}");
-    assert!(wgsl.contains("toneCurve(c))") && glsl.contains("toneCurve(color)"));
+    assert!(wgsl.contains("toneCurve(color))") && glsl.contains("toneCurve(color)"));
 }
 
 /// The hosts' chains take the input's members, in the order the structure declares them, because
@@ -947,30 +870,36 @@ fn the_host_chains_take_the_input_members_in_the_structure_order() {
 #[test]
 fn effects_and_a_curve_fold_into_a_valid_final_pass() {
     let hosts = host("final_effects");
-    let host = hosts["webgpu"].wgsl.as_ref().unwrap();
     let gain = compile(GAIN);
     let edge = compile(EDGE);
     let curve = compile(REINHARD);
-    let joined = join_wgsl(
-        &host.source,
+    let joined = join_pieces(
+        &hosts,
+        "webgpu",
         &[&edge.pieces.fold["webgpu"], &gain.pieces.fold["webgpu"]],
         Some(&curve.pieces.fold["webgpu"]),
     );
     validate(&joined);
-    assert!(joined.contains("toneCurve(c)"));
+    assert!(joined.contains("toneCurve(color)"));
     // Without a curve the hook keeps the built-in curves.
-    validate(&join_wgsl(
-        &host.source,
+    validate(&join_pieces(
+        &hosts,
+        "webgpu",
         &[&gain.pieces.fold["webgpu"]],
         None,
     ));
-    let glsl = host_glsl(&hosts, "webgl2");
-    check_glsl(&join_glsl(
-        &glsl,
+    check_glsl(&join_pieces(
+        &hosts,
+        "webgl2",
         &[&edge.pieces.fold["webgl2"], &gain.pieces.fold["webgl2"]],
         Some(&curve.pieces.fold["webgl2"]),
     ));
-    check_glsl(&join_glsl(&glsl, &[&gain.pieces.fold["webgl2"]], None));
+    check_glsl(&join_pieces(
+        &hosts,
+        "webgl2",
+        &[&gain.pieces.fold["webgl2"]],
+        None,
+    ));
 }
 
 #[test]
@@ -1008,13 +937,15 @@ fn an_effect_with_a_loop_joins_and_folds_without_the_hosts_functions() {
         }
     }
     let group = host("effect_group");
-    validate(&join_wgsl(
-        &group["webgpu"].wgsl.as_ref().unwrap().source,
+    validate(&join_pieces(
+        &group,
+        "webgpu",
         &[&rays.pieces.group["webgpu"], &gain.pieces.group["webgpu"]],
         None,
     ));
-    check_glsl(&join_glsl(
-        &host_glsl(&group, "webgl2"),
+    check_glsl(&join_pieces(
+        &group,
+        "webgl2",
         &[&rays.pieces.group["webgl2"], &gain.pieces.group["webgl2"]],
         None,
     ));
@@ -1023,17 +954,23 @@ fn an_effect_with_a_loop_joins_and_folds_without_the_hosts_functions() {
         vec![&rays.pieces.fold["webgpu"]],
         vec![&gain.pieces.fold["webgpu"], &rays.pieces.fold["webgpu"]],
     ] {
-        validate(&join_wgsl(
-            &fold["webgpu"].wgsl.as_ref().unwrap().source,
+        validate(&join_pieces(
+            &fold,
+            "webgpu",
             &effects,
             Some(&curve.pieces.fold["webgpu"]),
         ));
     }
-    let glsl = host_glsl(&fold, "webgl2");
-    check_glsl(&glsl);
-    check_glsl(&join_glsl(&glsl, &[&rays.pieces.fold["webgl2"]], None));
-    check_glsl(&join_glsl(
-        &glsl,
+    check_glsl(&host_glsl(&fold, "webgl2"));
+    check_glsl(&join_pieces(
+        &fold,
+        "webgl2",
+        &[&rays.pieces.fold["webgl2"]],
+        None,
+    ));
+    check_glsl(&join_pieces(
+        &fold,
+        "webgl2",
         &[&gain.pieces.fold["webgl2"], &rays.pieces.fold["webgl2"]],
         Some(&curve.pieces.fold["webgl2"]),
     ));

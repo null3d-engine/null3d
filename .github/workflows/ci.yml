@@ -433,8 +433,8 @@ jobs:
       # depend on, the Cargo files, the toolchain and nextest's settings. Their other parts run
       # every workspace test, which reads every crate and, outside them, the generated engine
       # modules that two crates check, a test fixture, a test page's table, the engine's error
-      # codes, two add-ons' shaders, the test environments, the fuzz harness's seed files and the
-      # compiler's runner script. Nine
+      # codes, two add-ons' shaders, the test environments, the fuzz harness's seed files, the
+      # compiler's runner script and the engine's effect joiner, which the join tests run. Nine
       # landings in ten change none of those files. A file outside the crates that the crates' code
       # names belongs in that list.
       #
@@ -466,7 +466,7 @@ jobs:
         id: hashes
         run: |
           echo "rust-shaders=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml') }}" >> "$GITHUB_OUTPUT"
-          echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
+          echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts', 'packages/engine/src/gpu/effect-joiner.ts') }}" >> "$GITHUB_OUTPUT"
           echo "shader-compiler=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shader-compiler.ts', 'packages/vite-plugin/src/compiler-calls.js', 'packages/vite-plugin/src/shader-compiler.ts', 'packages/vite-plugin/src/shader-types.ts', 'package.json') }}" >> "$GITHUB_OUTPUT"
           echo "plugin=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shaders.ts', 'tools/lib/shader-modules.ts', 'tools/lib/fixture.ts', 'tools/lib/wgsl-modules.ts', 'tools/lib/walk.ts', 'tools/lib/build-cache.ts', 'tests/lib/run-budget.ts', 'packages/vite-plugin/**', 'package.json', 'bun.lock') }}" >> "$GITHUB_OUTPUT"
           echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/**', 'tests/pages/sketches/shaders/**', 'examples/showroom/**', 'examples/splat-garden/**') }}" >> "$GITHUB_OUTPUT"
@@ -556,6 +556,11 @@ jobs:
       - name: Install the pinned Rust toolchain
         if: steps.passed.outputs.cache-hit != 'true'
         run: rustup toolchain install
+      # The shader crate's join tests run the engine's effect joiner, a TypeScript file, with Bun.
+      - uses: oven-sh/setup-bun@v2
+        if: steps.passed.outputs.cache-hit != 'true'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/optimized-shader-crates
         if: steps.passed.outputs.cache-hit != 'true'
       # The registry and the downloaded crates, which a commit's changes do not touch. The built

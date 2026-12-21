@@ -29,8 +29,8 @@ const GLSL_COLOR = 'chain_color';
  * positional, so the chain's own names serve, and a piece's run takes the same members in the same
  * order, followed by the slot.
  * The members follow the structure: a member added there, moved or given another type must be
- * added, moved or retyped here too. `check_glsl` in the shader crate's `tests/pieces.rs` fails
- * when a chain's call does not fit the run function it calls.
+ * added, moved or retyped here too. The shader crate's join tests (`tests/pieces.rs`) run this
+ * joiner on the built hosts, and fail when a chain's call does not fit the run function it calls.
  */
 const GLSL_INPUT: readonly (readonly [type: string, name: string])[] = [
 	['vec4', GLSL_COLOR],
@@ -141,8 +141,8 @@ function joinGlsl(
  * the curve's items and the `hook` that calls its run function in place of its `tone_curve_hook`.
  * Each item is written once: the final pass defines the chain before the hook, so an item that the
  * curve shares with a member stays before the chain only, where the curve's own items after it can
- * call it. `check_glsl` in the shader crate's `tests/pieces.rs` fails when GLSL calls a function
- * before its definition.
+ * call it. The shader crate's join tests (`tests/pieces.rs`) run this joiner on the built final
+ * pass, and fail when the GLSL defines a function twice or calls it before its definition.
  */
 function withPieces(
 	source: string,

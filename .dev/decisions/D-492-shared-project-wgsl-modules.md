@@ -16,7 +16,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - A module declares no private variables. The compiler refuses each one at its line in the module's file.
 - Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop. It holds too where the names of two functions' variables met before, such as `blur`'s `h_size` beside `blur_h`'s `size`.
 - A custom tone curve can share a function with the effects that fold with it into the final pass. The function can come from a project module or from the engine's library. The final pass then holds one copy of it on both GPU paths.
-- The tests validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
+- The tests join the pieces into the engine's built hosts with the engine's own joiner, which Bun runs. They validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
 - For the curve, the tests fold two pairs into the final pass. In one, an effect and a curve share a function of a project module. In the other, they share the engine's `fbm2`, which the final pass does not hold. On WebGPU naga validates each joined shader, and on WebGL2 the check above runs on each.
 - On the dev server, an edit to a module updates every shader that reaches it, directly or through another module. It counts as an edit of each of those shaders. A shader that does not compile stops only its own update and shows only its own error.
 - The shader cache never serves a result of an older module. An edit of a module that a shader does not reach keeps that shader's cached result.
@@ -86,6 +86,8 @@ The build fails where such a name still meets another name of the module, as nag
 
 The engine's two hosts of joined effects are such builds, so their two files of the set change (see Data). No other file of the set holds a build of a joined shader.
 
+The crate's join tests run the engine's own joiner (`effect-joiner.ts`) through Bun, on the engine's built hosts and the pieces that the crate builds. Before, the tests held a copy of the joiner's rules in Rust, and the two copies could differ without a test that failed. With the joiner of the commit before the curve's fold fix, the two curve tests fail. CI's Rust test jobs install Bun for this, and their key covers the joiner's file.
+
 A curve's fold failed on both GPU paths when the curve and an effect called the same function. It came from a project module, or from an engine module that the final pass does not hold. The joiner wrote the effects' items before the chain and the curve's items before the hook, and it removed repeats only inside each group. So the final pass defined the function twice, both GPU paths refused it, and the engine drew the effects in a pass each.
 
 The final pass defines the chain before the hook. So the joiner writes each shared item before the chain only, and writes before the hook only the curve's items that no effect holds. On WebGL2, where GLSL needs a function's definition before its calls, the curve's items can then call the shared item.
@@ -147,6 +149,7 @@ Options rejected:
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
 - `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece.
+- The crate's join tests (`tests/pieces.rs`) run the engine's joiner, so CI's Rust test jobs install Bun.
 - `packages/engine/src/gpu/effect-joiner.ts` writes each item that a tone curve shares with the effects once, before the final pass's chain.
 - `packages/vite-plugin/src/wgsl-modules.ts` reads the files and finds what each WGSL reaches. `shader-list.ts` holds the option, and `index.ts` updates the pages after an edit of a module.
 - The [shader cache's key](D-175-vite-plugin-shader-cache.md) covers the modules that the WGSL reaches.
