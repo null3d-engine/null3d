@@ -6,7 +6,7 @@
 
 mod subset;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -876,13 +876,33 @@ fn private_variables(text: &str, prefix: &str) -> Vec<(String, String)> {
                     (declared, format!("{ty}()"))
                 }
             };
-            let name = head
-                .split([':', '['])
-                .next()
-                .unwrap_or(head)
-                .trim()
-                .to_owned();
-            (name.starts_with(prefix) && !name.ends_with("_uniforms")).then_some((name, value))
+            // GLSL may write a precision before the type, so the name is the last word.
+            let head = head.split([':', '[']).next().unwrap_or(head).trim();
+            let name = head.rsplit(' ').next().unwrap_or(head).to_owned();
+            // The WebGL2 build splits the uniforms' struct into a variable for each member.
+            let own = name.strip_prefix(prefix)?;
+            let uniforms = own == "uniforms"
+                || own
+                    .strip_prefix("uniforms_")
+                    .and_then(|member| member.strip_suffix('_'))
+                    .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+            (!uniforms).then_some((name, value))
+        })
+        .collect()
+}
+
+/// The constants of joined WGSL or GLSL, each with the text of its value.
+fn constants(text: &str) -> HashMap<&str, &str> {
+    text.lines()
+        .filter_map(|line| {
+            let declared = line.strip_prefix("const ")?.strip_suffix(';')?;
+            let (head, value) = declared.split_once(" = ")?;
+            // WGSL names the constant before its type, and GLSL after it.
+            let name = match head.split_once(':') {
+                Some((name, _)) => name,
+                None => head.rsplit(' ').next()?,
+            };
+            Some((name.trim(), value))
         })
         .collect()
 }
@@ -907,48 +927,62 @@ fn function_lines<'a>(text: &'a str, tail: &str) -> Vec<&'a str> {
     body
 }
 
-/// Two copies of one effect in a join call one run function, and the joined shader holds the
-/// effect's private variables once. Each copy's run sets each variable to its first value before
-/// it calls the effect, so each copy starts where a pass of its own starts, on both paths and in
-/// both hosts.
-#[test]
-fn each_copy_of_an_effect_starts_from_the_first_values_of_its_private_variables() {
-    let counter = compile(COUNTER);
-    assert!(counter.joins, "the counter reads only its own pixel");
-    let run = &counter.pieces.group["webgpu"].wgsl.as_ref().unwrap().run;
+/// Joins two copies of `effect` into both hosts on both paths. Checks that the joined shader holds
+/// `names`, the effect's private variables, once each, and that the copies call one run function.
+/// Each copy's run sets each variable to its first value before it calls the effect, itself or in
+/// a function of the piece that it calls without arguments, so each copy starts where a pass of its
+/// own starts.
+fn assert_copies_start_from_first_values(effect: &EffectOutput, names: &[&str]) {
+    assert!(effect.joins, "the effect reads only its own pixel");
+    let run = &effect.pieces.group["webgpu"].wgsl.as_ref().unwrap().run;
     let prefix = run.trim_end_matches("effect_piece_main");
     let effect_call = format!("{prefix}effect(");
     for host in ["effect_group", "final_effects"] {
-        for text in join(host, &[&counter, &counter], None) {
+        for text in join(host, &[effect, effect], None) {
             let variables = private_variables(&text, prefix);
-            let mut names: Vec<&str> = variables
+            let mut found: Vec<&str> = variables
                 .iter()
                 .map(|(name, _)| name.strip_prefix(prefix).unwrap())
                 .collect();
-            names.sort_unstable();
+            found.sort_unstable();
             assert_eq!(
-                names,
-                ["calls", "grain", "tint", "weights"],
-                "{host}: each private variable once, the one that the define leaves out not at all\n{text}"
+                found, names,
+                "{host}: each private variable once, one that a define leaves out not at all\n{text}"
             );
             let body = function_lines(&text, "effect_piece_main");
             let calls = body
                 .iter()
                 .position(|line| line.contains(&effect_call))
                 .unwrap_or_else(|| panic!("{host}: the run calls the effect\n{text}"));
+            let mut before: Vec<&str> = body[..calls].to_vec();
+            let called: Vec<&str> = body[..calls]
+                .iter()
+                .filter_map(|line| line.trim().strip_suffix("();"))
+                .filter(|name| name.starts_with(prefix))
+                .collect();
+            for name in called {
+                before.extend(function_lines(&text, name));
+            }
             // The WebGL2 build fills an array's value one element at a time in a temporary array
             // first (`glsl.rs`), so there the run sets the array to that temporary.
             let glsl = !text.contains("var<private> ");
+            let constants = constants(&text);
             for (name, value) in &variables {
-                let reset = if glsl && value.contains("](") {
-                    format!("    {name} = ")
-                } else {
-                    format!("    {name} = {value};")
+                let head = format!("    {name} = ");
+                // naga writes a variable's first value with each constant's value in its place.
+                let sets = |line: &&str| {
+                    line.strip_prefix(&head)
+                        .and_then(|set| set.strip_suffix(';'))
+                        .is_some_and(|set| {
+                            (glsl && value.contains("](") && set.starts_with("_n3d_array"))
+                                || set == value
+                                || constants.get(set) == Some(&value.as_str())
+                        })
                 };
                 assert!(
-                    body[..calls].iter().any(|line| line.starts_with(&reset)),
+                    before.iter().any(sets),
                     "{host}: the run sets `{name}` to {value} before it calls the effect\n{}",
-                    body.join("\n")
+                    before.join("\n")
                 );
             }
             assert_eq!(
@@ -956,6 +990,104 @@ fn each_copy_of_an_effect_starts_from_the_first_values_of_its_private_variables(
                 3,
                 "{host}: one run, which both copies call\n{text}"
             );
+        }
+    }
+}
+
+#[test]
+fn each_copy_of_an_effect_starts_from_the_first_values_of_its_private_variables() {
+    assert_copies_start_from_first_values(
+        &compile(COUNTER),
+        &["calls", "grain", "tint", "weights"],
+    );
+}
+
+/// The run function of an effect's piece takes the input and the slot as `input` and `slot`. An
+/// effect may give those names to its own constants and private variables: a private variable that
+/// starts from a constant `slot`, one named `input`, and one named `slot` beside the uniforms,
+/// which the run loads from its slot. Each keeps its meaning in each copy. One variable sits in a
+/// block that the preprocessor opens with a space after `#`, and a `#define` after the block
+/// selects it, as the preprocessor reads defines from the whole file.
+const NAMED_LIKE_THE_RUN: [&str; 2] = [
+    "const slot: u32 = 3u;
+var<private> idx: u32 = slot;
+var<private> input: f32 = 0.5;
+# ifdef SPACED
+var<private> spaced = 0.25;
+# else
+var<private> unspaced = 0.75;
+# endif
+#define SPACED
+
+fn effect(pixel: EffectInput) -> vec4f {
+    idx += 1u;
+    input += 0.25;
+    spaced += 0.125;
+    return pixel.color * f32(idx) * input * spaced;
+}
+",
+    "struct Uniforms { gain: f32 }
+const input: f32 = 0.75;
+var<private> slot: f32 = input;
+
+fn effect(pixel: EffectInput) -> vec4f {
+    slot += uniforms.gain;
+    return pixel.color * slot;
+}
+",
+];
+
+#[test]
+fn an_effects_names_keep_their_meaning_beside_the_runs_parameters() {
+    for (source, names) in NAMED_LIKE_THE_RUN
+        .into_iter()
+        .zip([&["idx", "input", "spaced"][..], &["slot"]])
+    {
+        assert_copies_start_from_first_values(&compile(source), names);
+    }
+}
+
+/// A module's functions each build an array from values that are not constants. The WebGL2 build
+/// moves each such array into a helper array of its own name (`glsl.rs`). Effects that call
+/// different sets of the functions, and an effect and a curve, hold one text of each shared
+/// function, so each join defines it once.
+#[test]
+fn a_module_function_that_builds_an_array_reads_the_same_in_every_piece() {
+    let pick = vec![ModuleSource {
+        path: "shaders/pick.wgsl".to_owned(),
+        source: "#define_import_path site::pick
+fn first(c: vec4f, i: u32) -> vec4f {
+    let x = array<vec4f, 2>(c, c * 0.5)[i];
+    return x;
+}
+fn second(c: vec4f, i: u32) -> vec4f {
+    let y = array<vec4f, 2>(c * 0.25, c)[i];
+    return y;
+}
+"
+        .to_owned(),
+    }];
+    let effect = |body: &str| {
+        compile_with(
+            &format!(
+                "#import site::pick\nfn effect(input: EffectInput) -> vec4f {{\n    return {body};\n}}\n"
+            ),
+            pick.clone(),
+        )
+    };
+    let second = effect("pick::second(input.color, 1u)");
+    let both = effect("pick::first(input.color, 0u) + pick::second(input.color, 1u)");
+    let curve = compile_with(
+        "#import site::pick\nfn toneCurve(color: vec3f) -> vec3f {\n    let c = vec4f(color, 1.0);\n    return pick::first(c, 1u).rgb + pick::second(c, 0u).rgb;\n}\n",
+        pick.clone(),
+    );
+    for [wgsl, glsl] in [
+        join("effect_group", &[&second, &both], None),
+        join("final_effects", &[&second], Some(&curve)),
+    ] {
+        assert!(glsl.contains("_n3d_array1["), "the helper arrays\n{glsl}");
+        for name in ["first", "second"] {
+            assert_eq!(definitions(&wgsl, &glsl, name), [1, 1], "{name}\n{glsl}");
         }
     }
 }

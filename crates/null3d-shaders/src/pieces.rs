@@ -31,6 +31,11 @@ const HOOKS: [&str; 4] = [
 /// The function of an effect's piece that the chain calls with the input and the effect's slot.
 pub(crate) const EFFECT_RUN: &str = "effect_piece_main";
 
+/// The function of an effect's piece that sets its private variables to the values that they
+/// start from, which the run calls first. It takes no parameters: the run's parameters would hide
+/// an effect's constant or private variable of the same name, and here each name is the effect's.
+const EFFECT_START: &str = "effect_piece_start";
+
 /// The private global that holds an effect's uniforms in its piece.
 const UNIFORMS_GLOBAL: &str = "uniforms";
 
@@ -161,26 +166,35 @@ pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
 }
 
 /// The WGSL that a piece's build adds after an effect's own `source`: its loader, which reads the
-/// block at a slot, the private global that holds its uniforms, and the run function. The run sets
-/// each private variable of the effect to the value that it starts from, fills the uniforms and
-/// calls the effect. The build gives all of it the effect's prefix.
+/// block at a slot, the private global that holds its uniforms, the function that starts the
+/// effect's private variables, and the run function. The run calls that function, fills the
+/// uniforms and calls the effect. An effect without private variables gets no such function. The
+/// build gives all of it the effect's prefix.
 pub(crate) fn effect_glue(source: &str, piece_loader: Option<&str>) -> String {
     let resets = private_resets(source);
+    let (start, call) = if resets.is_empty() {
+        (String::new(), String::new())
+    } else {
+        (
+            format!("\nfn {EFFECT_START}() {{\n{resets}}}\n"),
+            format!("    {EFFECT_START}();\n"),
+        )
+    };
     match piece_loader {
         Some(loader) => format!(
-            "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{resets}    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
+            "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
             struct_name = uniforms::STRUCT,
             load = uniforms::EFFECT_PIECE_LOADER,
         ),
         None => format!(
-            "\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{resets}    return effect(input);\n}}\n"
+            "{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    return effect(input);\n}}\n"
         ),
     }
 }
 
 /// WGSL lines that set each private variable that an effect's `source` declares to the value that
 /// it starts from: its first value, or else its type's zero value. The copies of one effect in a
-/// join share its items, its private variables among them, so each copy's run starts with these
+/// join share its items, its private variables among them, so each copy's run first runs these
 /// lines, and each copy then starts where a pass of its own starts. The preprocessor's lines that
 /// select a declaration select its line too.
 fn private_resets(source: &str) -> String {
@@ -199,15 +213,19 @@ fn private_resets(source: &str) -> String {
                 let Some((name, value)) = private_start(source, &tokens[index..]) else {
                     continue;
                 };
-                while let Some((_, line)) = conditions.next_if(|(at, _)| *at < token.start) {
-                    if line.starts_with("#endif") {
-                        blocks.pop();
-                    } else if line.starts_with("#else") {
-                        if let Some(block) = blocks.last_mut() {
-                            block.push(line);
+                while let Some((_, line, directive)) =
+                    conditions.next_if(|(at, _, _)| *at < token.start)
+                {
+                    match directive {
+                        Conditional::End => {
+                            blocks.pop();
                         }
-                    } else {
-                        blocks.push(vec![line]);
+                        Conditional::Branch => {
+                            if let Some(block) = blocks.last_mut() {
+                                block.push(line);
+                            }
+                        }
+                        Conditional::Open => blocks.push(vec![line]),
                     }
                 }
                 for line in blocks.iter().flatten() {
@@ -225,9 +243,38 @@ fn private_resets(source: &str) -> String {
     resets
 }
 
+/// What a line of the preprocessor does to its conditional blocks.
+enum Conditional {
+    /// `#if`, `#ifdef` or `#ifndef` opens a block.
+    Open,
+    /// `#else`, alone or before another condition, starts another branch of the open block.
+    Branch,
+    /// `#endif` closes the open block.
+    End,
+}
+
+/// What `line`, trimmed, does to the preprocessor's conditional blocks. The preprocessor reads
+/// spaces between `#` and the word, so this does too.
+fn conditional(line: &str) -> Option<Conditional> {
+    let word = line.strip_prefix('#')?.trim_start();
+    let opens = ["ifdef", "ifndef", "if"].iter().any(|open| {
+        word.strip_prefix(open)
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    });
+    if opens {
+        Some(Conditional::Open)
+    } else if word.starts_with("else") {
+        Some(Conditional::Branch)
+    } else if word.starts_with("endif") {
+        Some(Conditional::End)
+    } else {
+        None
+    }
+}
+
 /// The preprocessor's lines of `source` that open a conditional block, start another branch of
-/// one or close one, each with the place where it starts.
-fn conditional_lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
+/// one or close one, each with the place where it starts and what it does.
+fn conditional_lines(source: &str) -> impl Iterator<Item = (usize, &str, Conditional)> {
     source
         .split_inclusive('\n')
         .scan(0, |at, line| {
@@ -235,11 +282,7 @@ fn conditional_lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
             *at += line.len();
             Some((start, line.trim()))
         })
-        .filter(|(_, line)| {
-            ["#if", "#else", "#endif"]
-                .iter()
-                .any(|start| line.starts_with(start))
-        })
+        .filter_map(|(start, line)| conditional(line).map(|directive| (start, line, directive)))
 }
 
 /// The name of the private variable that `tokens` declare from their first, `var`, and the WGSL
@@ -610,6 +653,11 @@ var<private> a: i32 = 2;
 var<private> b: array<f32, 2>;
 #endif
 #endif
+# ifdef C
+var<private> c = 0.5;
+  #  else ifdef D
+var<private> d = 0.25;
+# endif
 fn effect(input: EffectInput) -> vec4f {
     var local = 1.0;
     return input.color * local;
@@ -631,14 +679,27 @@ fn effect(input: EffectInput) -> vec4f {
     b = array<f32, 2>();
 #endif
 #endif
+# ifdef C
+    c = 0.5;
+#endif
+# ifdef C
+#  else ifdef D
+    d = 0.25;
+#endif
 "
         );
+        // The run's parameters hide no name of the effect in the function that sets the values.
         let glue = effect_glue(source, None);
-        assert!(glue.contains("vec4f {\n    calls = f32();\n"), "{glue}");
         assert!(
-            glue.contains("#endif\n    return effect(input);\n}"),
+            glue.starts_with("\nfn effect_piece_start() {\n    calls = f32();\n"),
             "{glue}"
         );
+        assert!(
+            glue.ends_with("#endif\n}\n\nfn effect_piece_main(input: EffectInput, slot: u32) -> vec4f {\n    effect_piece_start();\n    return effect(input);\n}\n"),
+            "{glue}"
+        );
+        let plain = "fn effect(input: EffectInput) -> vec4f {\n    return input.color;\n}\n";
+        assert!(!effect_glue(plain, None).contains(EFFECT_START));
     }
 
     #[test]
