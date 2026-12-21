@@ -14,9 +14,11 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
 - A module declares no private variables. The compiler refuses each one at its line in the module's file.
-- The build adds WGSL after the WGSL of a custom material, an effect and a tone curve, and into its texture calls. An `#import` line of such a shader cannot bind a name that the added WGSL uses. The shader cannot declare a name that the added WGSL declares either.
+- The build adds WGSL after the WGSL of a custom material, an effect and a tone curve, and into its texture calls. Its `#import` lines cannot bind the name of a function, a type or a global that the added WGSL declares or uses. The shader cannot declare a name that the added WGSL declares either.
+- A parameter or a local variable of the added WGSL does not count. The text that the added WGSL copies from the shader's own lines does not count either. The letters of a number count, such as the `u` of `0u`.
 - The error names the shader's line. For an item of a project module, a second error names the module's line. This holds for each kind of material, for an effect's own pass and its pieces, and for a curve's piece. A sky layer, a full shader and a plain shader get no WGSL after their own.
-- A custom effect may declare private variables of its own. In a joined shader, each copy of the effect starts from their first values, as in a pass of its own. The run that the chain calls for each copy first calls a function without parameters that sets them. So an effect's constant or private variable keeps its meaning when it has the name of a run's parameter, such as `slot` or `input`.
+- A custom effect may declare private variables of its own. A private variable may start from an imported constant or have an imported struct as its type.
+- In a joined shader, each copy of the effect starts from their first values, as in a pass of its own. The run that the chain calls for each copy first calls a function without parameters that sets them. So an effect's constant or private variable keeps its meaning when it has the name of a run's parameter, such as `slot` or `input`.
 - Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop. It holds when a shared function builds an array from values that are not constants. It holds too where the names of two functions' variables met before, such as `blur`'s `h_size` beside `blur_h`'s `size`.
 - A custom tone curve can share a function with the effects that fold with it into the final pass. The function can come from a project module or from the engine's library. The final pass then holds one copy of it on both GPU paths.
 - The tests join the pieces into the engine's built hosts with the engine's own joiner, which Bun runs. They validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
@@ -41,6 +43,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after the preprocessor lines count after any white space and an effect cannot take a host item's name | not applicable | 0 |
 | Files whose bytes differ after an effect's imports cannot bind a name of its added WGSL | not applicable | 0 |
 | Files whose bytes differ after the imports of every kind of shader cannot bind a name of its added WGSL | not applicable | 0 |
+| Files whose bytes differ after an import may take the name of a parameter or a copied value of the added WGSL | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
@@ -60,7 +63,9 @@ The next row compares the set at a24ec8aa4 with the set after the two changes th
 
 The next row compares the set at baabae14f with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
 
-The last row compares the set at 12850dc1e with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The check only refuses WGSL. It changes no WGSL that the build writes.
+The next row compares the set at 12850dc1e with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The check only refuses WGSL. It changes no WGSL that the build writes.
+
+The last row compares the set at f7d57d267 with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The change refuses less WGSL, and the glue that the build writes is the same text.
 
 ## Look
 
@@ -162,7 +167,7 @@ An effect that declares a name of a host's item that the added WGSL uses now get
 
 The preprocessor puts an imported item in place of each later use of its name, in the added WGSL too. So an `#import` line that bound the reader's name to a module's function took the reader's place in each joined copy, with no error. An import of the run's name or the loader's name failed with a message that named no line.
 
-The build now refuses each name that an `#import` line binds where the added WGSL uses it. The added WGSL includes the hook's call of the piece, for an effect and a tone curve. The error names the import line. When the item comes from a project module under that name, a second error names the module's line.
+The build now refuses each name that an `#import` line binds where the added WGSL declares or reads it at module scope. The added WGSL includes the hook's call of the piece, for an effect and a tone curve. The error names the import line. When the item comes from a project module under that name, a second error names the module's line.
 
 The scan reads the import lines as the preprocessor does, and it gets the bound names from the preprocessor's own reader. The check runs before the effect's own build, so an import that its own code also uses gets the same error.
 
@@ -181,6 +186,26 @@ A sky layer is built after its template's lines, a full shader after one directi
 A second module test builds an effect with uniforms and one with a texture, each with an import of `effect_value`. It builds each of the five kinds of material with an import of `custom_value`. A material with a texture imports the layers' array, and other cases import and declare both loaders.
 
 An import under another name builds, and no build holds the module's value. Without the check, the two effects build and read the module on both paths. The other ten cases fail with no line.
+
+The first form of the check counted every name of the added WGSL but a field after `.`. That refused two kinds of import that change nothing.
+
+The lines that set an effect's private variables copy the value that each variable starts from, or its type, from the effect's own line. The preprocessor reads the copy as it reads that line.
+
+So the check refused an effect whose private variable started from an imported constant, such as `PI` of `null3d::math`. It also refused one whose private variable had an imported struct as its type, in each form of import. The build before modules had no such check, and built such effects.
+
+The preprocessor leaves a field after `.`, an attribute after `@` and a part of a path after `::` as they are. It gives a parameter or a local variable the item's name together with each use of it, which stays the function's own. Yet the check refused imports named like a parameter of the added WGSL. Such names are `color` in a tone curve, `slot` in an effect and `id` in a material.
+
+The check now reads the glue with an empty body in the function that sets the private variables. It counts only the names that the added WGSL declares or reads at module scope. Fields, attributes, parts of paths, struct members, and parameters and locals where they are in scope stay out.
+
+The preprocessor also reads the letters of a number as a name, such as the `u` of `0u`, and puts an imported item there. The loaders write such numbers. Without a count of those letters, the check would pass an import of `u`, and the build would fail inside the engine's WGSL. The check counts them, so the error names the import line.
+
+A join test builds four effects. Their private variables start from `PI` or from a project module's constant, by name, with `as` and by the module's name. Two have the module's struct as their type, and pass a pointer to the variable to the module's function, as the guides advise.
+
+Each copy in both hosts on both paths starts from the variable's first value. Without the change, all four effects are refused.
+
+A module test builds a curve that imports `color`, an effect that imports `slot`, and materials that import `id` and the local `v0`. Each path calls the module's function. Imports of `effect_piece_curve`, `effect_value_at`, `custom_value` and `u` are still refused, and the error's two other ways to import the item build. Without the count of a number's letters, the import of `u` fails inside the standard material.
+
+A second join test joins the effect and the curve. Without the change, the three tests fail.
 
 The preprocessor lines that select a declaration also select its line in that function. They are read as the preprocessor reads them: with spaces after `#` too, and with the comments taken out. So a line inside a comment selects nothing, and a comment after a line stays out of its copy. The build's own scanner of WGSL finds the comments, and it nests block comments as WGSL does.
 

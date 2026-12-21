@@ -11,8 +11,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use null3d_shaders::{
-    Compiler, EffectOutput, EffectSource, Inputs, ModuleSource, PieceOutput, PostTemplates,
-    VariantOutput,
+    BuildError, Compiler, EffectOutput, EffectSource, Inputs, ModuleSource, PieceOutput,
+    PostTemplates, VariantOutput,
 };
 use subset::repository_subset;
 
@@ -88,20 +88,23 @@ fn compile(source: &str) -> EffectOutput {
 
 /// Builds an effect that may import `modules` of its project.
 fn compile_with(source: &str, modules: Vec<ModuleSource>) -> EffectOutput {
+    try_compile_with(source, modules).expect("the WGSL builds")
+}
+
+/// Builds an effect that may import `modules` of its project, or gives its problems.
+fn try_compile_with(source: &str, modules: Vec<ModuleSource>) -> Result<EffectOutput, BuildError> {
     let inputs = Inputs::read(&root()).expect("the repository's shaders");
     let templates = PostTemplates::load(&inputs).expect("the templates of effects and curves");
     let mut compiler = Compiler::new(&inputs.files).expect("the shader library");
-    compiler
-        .compile_effect(
-            &templates,
-            &EffectSource {
-                path: "src/sketch.ts".to_owned(),
-                source: source.to_owned(),
-                words: None,
-                modules,
-            },
-        )
-        .expect("the WGSL builds")
+    compiler.compile_effect(
+        &templates,
+        &EffectSource {
+            path: "src/sketch.ts".to_owned(),
+            source: source.to_owned(),
+            words: None,
+            modules,
+        },
+    )
 }
 
 /// The engine's builds of a host shader, by build name, from a build of that shader alone.
@@ -933,6 +936,23 @@ fn function_lines<'a>(text: &'a str, tail: &str) -> Vec<&'a str> {
     body
 }
 
+/// The private variable of `names` that the variable `name` of joined WGSL or GLSL stands for. The
+/// WebGL2 build gives a private variable of a struct one variable for each member, named after the
+/// variable and the member's place (`flatten.rs`), and naga adds `_` to a name that ends with a
+/// digit.
+fn struct_owner<'a>(name: &'a str, names: &[&str]) -> &'a str {
+    let member = name
+        .strip_suffix('_')
+        .and_then(|name| name.rsplit_once('_'))
+        .filter(|(owner, place)| {
+            names.contains(owner) && !place.is_empty() && place.bytes().all(|b| b.is_ascii_digit())
+        });
+    match member {
+        Some((owner, _)) if !names.contains(&name) => owner,
+        _ => name,
+    }
+}
+
 /// Joins two copies of `effect` into both hosts on both paths. Checks that the joined shader holds
 /// `names`, the effect's private variables, once each, and that the copies call one run function.
 /// Each copy's run sets each variable to its first value before it calls the effect, itself or in
@@ -948,7 +968,7 @@ fn assert_copies_start_from_first_values(effect: &EffectOutput, names: &[&str]) 
             let variables = private_variables(&text, prefix);
             let mut found: Vec<&str> = variables
                 .iter()
-                .map(|(name, _)| name.strip_prefix(prefix).unwrap())
+                .map(|(name, _)| struct_owner(name.strip_prefix(prefix).unwrap(), names))
                 .collect();
             found.sort_unstable();
             assert_eq!(
@@ -1078,6 +1098,150 @@ fn an_effects_names_keep_their_meaning_beside_the_runs_parameters() {
         .zip([&["idx", "input", "spaced"][..], &["slot"]])
     {
         assert_copies_start_from_first_values(&compile(source), names);
+    }
+}
+
+/// A module of the project that shares a constant, a struct, and a function that takes a private
+/// variable of that struct by pointer. A module declares no private variables, so an effect that
+/// keeps the state declares the variable and passes a pointer to it.
+const SHARED: &str = "#define_import_path site::shared
+const START_GAIN: f32 = 0.5;
+struct Rng { state: u32 }
+fn next(rng: ptr<private, Rng>) -> f32 {
+    (*rng).state = (*rng).state * 747796405u + 2891336453u;
+    return f32((*rng).state >> 8u) / 16777216.0;
+}
+";
+
+/// A private variable may start from an imported constant, or have an imported struct as its
+/// type, in each form of import. The run's copy of its start value reads the same items as the
+/// effect's own line, so each effect builds, and each copy in a join starts where a pass of its
+/// own starts.
+#[test]
+fn private_variables_that_start_from_imported_items_join_and_each_copy_starts_from_them() {
+    let shared = vec![ModuleSource {
+        path: "shaders/shared.wgsl".to_owned(),
+        source: SHARED.to_owned(),
+    }];
+    let cases: [(&str, &[&str]); 4] = [
+        (
+            "#import null3d::math::{PI}
+var<private> angle: f32 = PI;
+fn effect(input: EffectInput) -> vec4f {
+    angle += 0.25;
+    return input.color * sin(angle);
+}
+",
+            &["angle"],
+        ),
+        (
+            "#import site::shared::{START_GAIN, Rng, next}
+var<private> gain: f32 = START_GAIN;
+var<private> rng: Rng;
+fn effect(input: EffectInput) -> vec4f {
+    gain += next(&rng);
+    return input.color * gain;
+}
+",
+            &["gain", "rng"],
+        ),
+        (
+            "#import site::shared::{START_GAIN as SG}
+var<private> gain: f32 = SG;
+fn effect(input: EffectInput) -> vec4f {
+    gain += 0.25;
+    return input.color * gain;
+}
+",
+            &["gain"],
+        ),
+        (
+            "#import site::shared
+var<private> gain: f32 = shared::START_GAIN;
+var<private> rng: shared::Rng;
+fn effect(input: EffectInput) -> vec4f {
+    gain += shared::next(&rng);
+    return input.color * gain;
+}
+",
+            &["gain", "rng"],
+        ),
+    ];
+    let built: Vec<Result<EffectOutput, BuildError>> = cases
+        .iter()
+        .map(|(source, _)| try_compile_with(source, shared.clone()))
+        .collect();
+    let refused: Vec<String> = cases
+        .iter()
+        .zip(&built)
+        .filter_map(|((source, _), result)| {
+            result
+                .as_ref()
+                .err()
+                .map(|error| format!("{source}{error}"))
+        })
+        .collect();
+    assert!(refused.is_empty(), "{}", refused.join("\n\n"));
+    for ((_, names), effect) in cases.iter().zip(built) {
+        assert_copies_start_from_first_values(&effect.expect("the WGSL builds"), names);
+    }
+}
+
+/// The WGSL that a piece's build adds names parameters `slot` and `color`. An import of an item
+/// under such a name reaches none of the added WGSL's own names: the preprocessor gives a parameter
+/// the item's name together with each of its uses. So the effect and the curve build, their pieces
+/// join, and the joined shader calls the module's functions.
+#[test]
+fn an_import_named_like_a_parameter_of_the_added_wgsl_joins() {
+    let locals = vec![ModuleSource {
+        path: "shaders/locals.wgsl".to_owned(),
+        source: "#define_import_path site::locals
+fn slot(x: f32) -> f32 {
+    return x * 0.59375;
+}
+fn color(c: vec3f) -> vec3f {
+    return c * 0.71875;
+}
+"
+        .to_owned(),
+    }];
+    let effect = compile_with(
+        "#import site::locals::{slot}
+struct Uniforms { gain: f32 }
+fn effect(input: EffectInput) -> vec4f {
+    return input.color * slot(uniforms.gain);
+}
+",
+        locals.clone(),
+    );
+    let curve = compile_with(
+        "#import site::locals::{color}
+fn toneCurve(c: vec3f) -> vec3f {
+    return color(c);
+}
+",
+        locals,
+    );
+    assert!(effect.joins, "the effect reads only its own pixel");
+    for (joined, marks) in [
+        (
+            join("effect_group", &[&effect, &effect], None),
+            &["0.59375"][..],
+        ),
+        (
+            join("final_effects", &[&effect], Some(&curve)),
+            &["0.59375", "0.71875"],
+        ),
+    ] {
+        for (text, mark) in joined
+            .iter()
+            .flat_map(|text| marks.iter().map(move |m| (text, m)))
+        {
+            assert!(
+                text.contains(mark),
+                "the joined shader lacks {mark}\n{text}"
+            );
+        }
     }
 }
 
