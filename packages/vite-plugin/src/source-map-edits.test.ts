@@ -99,38 +99,70 @@ describe('shiftedMapText', () => {
 describe('stableFileReferences', () => {
 	const known = 'P4DPfwIRieI8P6q8r4JZRw';
 	const unknown = '8HSUfh7cJHNFxCkInNzNXw';
-	const map = (names: string[]) =>
-		JSON.stringify({ version: 3, names, sources: ['a.ts'], sourcesContent: [names.join(';')] });
-
-	it('gives each known reference in a map file and an inline map a stand-in of its length', () => {
-		const names = [
-			`import.meta.ROLLDOWN_FILE_URL_${known}`,
-			`import.meta.ROLLDOWN_FILE_URL_${known}_930ea2be1a65dd92e9dfb2e2`,
-			`import.meta.ROLLUP_FILE_URL_${unknown}`,
-		];
-		const inline = `x;\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map(names)).toString('base64')}`;
+	const names = [
+		`import.meta.ROLLDOWN_FILE_URL_${known}`,
+		`import.meta.ROLLDOWN_FILE_URL_${known}_930ea2be1a65dd92e9dfb2e2`,
+		`import.meta.ROLLUP_FILE_URL_${unknown}`,
+	];
+	const map = () => ({
+		version: 3,
+		names: [...names],
+		sources: ['a.ts'],
+		sourcesContent: [names.join(';')],
+	});
+	const fileNameOf = (reference: string) => {
+		if (reference !== known) throw new Error('unknown reference');
+		return 'assets/a-1234.bin';
+	};
+	/** A bundle with an entry script and its map file, and the script's map object and its reads. */
+	const withMapFile = () => {
+		const object = { value: map(), reads: 0 };
 		const bundle = {
 			'a.js': {
 				type: 'chunk',
 				fileName: 'a.js',
 				code: 'x;',
+				isEntry: true,
 				sourcemapFileName: 'a.js.map',
+				get map() {
+					object.reads++;
+					return object.value;
+				},
+				set map(value) {
+					object.value = value;
+				},
+			},
+			'a.js.map': { type: 'asset', fileName: 'a.js.map', source: JSON.stringify(map()) },
+		} as unknown as Rollup.OutputBundle;
+		const mapFile = () => JSON.parse((bundle['a.js.map'] as Rollup.OutputAsset).source as string);
+		return { bundle, object, mapFile };
+	};
+	const inline = `x;\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map())).toString('base64')}`;
+	const withInlineMap = () =>
+		({
+			'b.js': {
+				type: 'chunk',
+				fileName: 'b.js',
+				code: inline,
+				isEntry: true,
+				sourcemapFileName: null,
 				map: null,
 			},
-			'a.js.map': { type: 'asset', fileName: 'a.js.map', source: map(names) },
-			'b.js': { type: 'chunk', fileName: 'b.js', code: inline, sourcemapFileName: null, map: null },
-		} as unknown as Rollup.OutputBundle;
-		const fileNameOf = (reference: string) => {
-			if (reference !== known) throw new Error('unknown reference');
-			return 'assets/a-1234.bin';
-		};
-		stableFileReferences(bundle, fileNameOf);
-		const fromFile = JSON.parse((bundle['a.js.map'] as Rollup.OutputAsset).source as string);
-		const code = (bundle['b.js'] as Rollup.OutputChunk).code;
-		const fromInline = JSON.parse(
-			Buffer.from(/base64,(\S+)/.exec(code)?.[1] ?? '', 'base64').toString('utf8'),
+		}) as unknown as Rollup.OutputBundle;
+	const inlineMap = (bundle: Rollup.OutputBundle) =>
+		JSON.parse(
+			Buffer.from(
+				/base64,(\S+)/.exec((bundle['b.js'] as Rollup.OutputChunk).code)?.[1] ?? '',
+				'base64',
+			).toString('utf8'),
 		);
-		for (const edited of [fromFile, fromInline]) {
+
+	it('gives each known reference in a map file and an inline map a stand-in of its length', () => {
+		const page = withMapFile();
+		stableFileReferences(page.bundle, fileNameOf, { sourcemap: true, worker: false });
+		const inlined = withInlineMap();
+		stableFileReferences(inlined, fileNameOf, { sourcemap: 'inline', worker: false });
+		for (const edited of [page.mapFile(), inlineMap(inlined)]) {
 			expect(edited.names.map((name: string) => name.length)).toEqual(
 				names.map((name) => name.length),
 			);
@@ -139,6 +171,22 @@ describe('stableFileReferences', () => {
 			expect(edited.names[2]).toBe(names[2]);
 			expect(edited.sourcesContent).toEqual([edited.names.join(';')]);
 		}
-		expect(fromInline.names).toEqual(fromFile.names);
+		expect(inlineMap(inlined).names).toEqual(page.mapFile().names);
+		// In the page build, the bundler writes the map file, so the map object stays unread.
+		expect(page.object.reads).toBe(0);
+	});
+
+	it("gives the map object of a worker build's entry the same stand-ins as its map file", () => {
+		const worker = withMapFile();
+		stableFileReferences(worker.bundle, fileNameOf, { sourcemap: 'hidden', worker: true });
+		const { names: edited, sourcesContent } = worker.mapFile();
+		expect(edited).not.toEqual(names);
+		expect(worker.object.value).toMatchObject({ names: edited, sourcesContent });
+	});
+
+	it('edits nothing in a build without source maps', () => {
+		const bundle = withInlineMap();
+		stableFileReferences(bundle, fileNameOf, { sourcemap: false, worker: true });
+		expect((bundle['b.js'] as Rollup.OutputChunk).code).toBe(inline);
 	});
 });

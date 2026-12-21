@@ -176,16 +176,21 @@ const FILE_REFERENCE = /(import\.meta\.ROLL(?:UP|DOWN)_FILE_URL_)([\w$]{22})((?:
 /**
  * Gives each reference to an emitted file in the source maps of a build's scripts a stand-in that
  * follows the file alone. The bundler numbers its references in the order in which the build
- * emits files, and that order changes from build to build. Its code holds addresses in their
+ * emits files, and that order can change from build to build. Its code holds addresses in their
  * place, but its maps keep the expressions that held the references, among their names. The
  * stand-in is the hash of the referenced file's name, at the length of what it replaces, so two
  * builds of one input write the same maps, and no column of a map moves. A reference that
- * `fileNameOf` does not know stays as it is.
+ * `fileNameOf` does not know stays as it is. A build without source maps has nothing to edit.
  */
 export function stableFileReferences(
 	bundle: Rollup.OutputBundle,
 	fileNameOf: (reference: string) => string,
+	build: {
+		readonly sourcemap: Rollup.NormalizedOutputOptions['sourcemap'];
+		readonly worker: boolean;
+	},
 ): void {
+	if (!build.sourcemap) return;
 	const stable = (text: string) =>
 		text.includes('_FILE_URL_')
 			? text.replace(FILE_REFERENCE, (whole, start: string, reference: string, query: string) => {
@@ -201,18 +206,19 @@ export function stableFileReferences(
 	for (const file of Object.values(bundle)) {
 		if (file.type !== 'chunk') continue;
 		const mapFile = file.sourcemapFileName === null ? undefined : bundle[file.sourcemapFileName];
-		if (mapFile?.type === 'asset') {
-			const text = sourceText(mapFile.source);
-			const edited = stable(text);
-			if (edited === text) continue;
-			mapFile.source = edited;
-		} else {
+		if (mapFile?.type !== 'asset') {
 			const code = inlineMapsEdited(file.code, stable);
-			if (code === file.code) continue;
-			file.code = code;
+			if (code !== file.code) file.code = code;
+			continue;
 		}
-		// Vite writes the map of a worker's entry from this object, and the bundle keeps an edit of
-		// it only once the script's map is set.
+		const text = sourceText(mapFile.source);
+		const edited = stable(text);
+		if (edited === text) continue;
+		mapFile.source = edited;
+		// The bundler writes the edited map file. Vite writes the map file of a worker's entry from
+		// the entry's map object instead, and the bundle keeps an edit of that object only once the
+		// script's map is set.
+		if (!build.worker || !file.isEntry) continue;
 		const map = file.map;
 		if (map === null) continue;
 		map.names = map.names.map(stable);

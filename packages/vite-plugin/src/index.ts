@@ -954,8 +954,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							name: 'null3d:stable-file-references',
 							generateBundle: {
 								order: 'post',
-								handler(_options, bundle) {
-									stableFileReferences(bundle, (reference) => this.getFileName(reference));
+								handler(options, bundle) {
+									stableFileReferences(bundle, (reference) => this.getFileName(reference), {
+										sourcemap: options.sourcemap,
+										worker: true,
+									});
 								},
 							},
 						},
@@ -1358,9 +1361,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// After Vite's own plugins, which add the worker builds' files and the pages to the bundle.
 		generateBundle: {
 			order: 'post',
-			handler(_options, bundle) {
+			handler(options, bundle) {
 				// First, so that each script's name and hash below follow its final map.
-				stableFileReferences(bundle, (reference) => this.getFileName(reference));
+				stableFileReferences(bundle, (reference) => this.getFileName(reference), {
+					sourcemap: options.sourcemap,
+					worker: false,
+				});
 				// The scripts that a worker imports run there, where the page's preload helper has no
 				// document to read.
 				if (workerChunks.size > 0)
