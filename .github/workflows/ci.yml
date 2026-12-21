@@ -453,10 +453,11 @@ jobs:
       # The plugin's hash names the files that decide what the compiler and the shader modules
       # hold, and the plugin and test helpers that its tests import. Its tests' own hash names only
       # the files outside the plugin that its tests read: two WGSL files with the declarations that
-      # the tests compare with them, the showroom's floor shaders, which a test imports, and the
-      # water add-on's underwater shader, which a test reads by its path. A file that a script reads
-      # by a path from its own folder or from the root belongs in its part's hash too, and
-      # tools/lib/ci-workflow.test.ts fails on one that the hash leaves out. The packing test's
+      # the tests compare with them, the showroom's floor shaders and the fading leaves' test
+      # helper, which a test imports, and the water add-on's underwater shader and the demos' plant
+      # sway, which a test reads by its path. A file that a script reads by a path from its own
+      # folder or from the root belongs in its part's hash too, and tools/lib/ci-workflow.test.ts
+      # fails on one that the hash leaves out. The packing test's
       # parts each key instead on the `.wgsl` files and the scripts with tagged WGSL of their share
       # of the test pages, the fixtures and the demos, which the next step hashes: a change to a
       # page or a demo that holds no WGSL passes them again. A key on the whole folders changes with
