@@ -71,6 +71,8 @@ A pattern in the page build also meets a fault of Vite 8.3.8. Its preload step r
 
 So the build first writes that map object into the map file of each script that the step edits, and then moves it ([implementation notes](../implementation-notes.md#a-sketch-module-that-does-not-load)). The map file of each other script stays as the bundler and the other plugins wrote it.
 
+A script that the step edits takes Vite's map object in its map file, as Vite's own map file does. A plugin may edit such a map file after Vite's step and before the null3D plugin's last step. With a pattern, that edit is lost. Such a plugin edits the map object too, or runs after the null3D plugin.
+
 Without this, a profile of the build charges a function's work to its neighbour on the line. The allocation check then fails a function whose budget it does not know.
 
 The module's text is a template literal, the form that the minifier gave it before, so the files keep their size. The build adds each set's words to the words that the list checks, so a listed word that only a custom shader holds still counts. The build prints what it wrote.
