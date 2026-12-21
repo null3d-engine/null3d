@@ -44,6 +44,7 @@ The test `tests/image/failures.spec.ts` covers five cases through the page's API
 | A value with no text: an object with no prototype, a revoked proxy, or a value whose text or message throws | Both reject, and the message says that the value has no text | The same words |
 | An Error whose message is not a string | Both reject with the text of that message | The same text |
 | `destroy()` began | Signals that still wait reject with the stop's error | Nothing, for named work and for a texture stall |
+| The GPU is lost for good (E1302) | `onFailure` hears E1302 first. Signals that still wait reject with E1302, and so does a `settled` that a measuring check held after E1448. A signal that already failed with E1448 stays so | Work that fails later, until `destroy()`, still reaches `onSketchError` and the console |
 | A swap replaced the scene | The new scene's work decides | Nothing |
 
 ## Look
