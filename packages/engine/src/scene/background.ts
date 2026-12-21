@@ -809,6 +809,7 @@ export class SceneBackground implements ViewHolder {
 	 */
 	set(source: BackgroundSource, options: BackgroundOptions | undefined): void {
 		if (DEV) checkBackground(source, options);
+		this.core.prepareBackgroundWrite();
 		const values = this.block();
 		values[BACKGROUND_VALUE_INTENSITY] = options?.intensity ?? 1;
 		values[BACKGROUND_VALUE_BLUR] = options?.blur ?? 0;

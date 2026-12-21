@@ -6,6 +6,7 @@
 // separate calls.
 
 import {
+	SCENE_BATCH_BACKGROUND_SOURCE,
 	SCENE_BATCH_CAPACITY,
 	SCENE_BATCH_EMIT_PARTICLE_FRAME,
 	SCENE_BATCH_MARK_PARTICLE_VALUES,
@@ -23,6 +24,7 @@ const BATCHED = new Set([
 	'setMaterialValues',
 	'emitParticleFrame',
 	'markParticleValues',
+	'setBackgroundSource',
 ]);
 
 /**
@@ -47,6 +49,9 @@ const READ_ONLY = new Set([
 	'sceneCapacity',
 	'sceneArrays',
 	'arraysMovedAddress',
+	'meshMemoryBytes',
+	'raycast',
+	'raycastBatch',
 	'lastErrorCode',
 	'lastErrorDetail',
 	'sceneBatchAddress',
@@ -71,6 +76,8 @@ export class SceneBatch implements ViewHolder {
 	private readonly layers = new Map<number, number>();
 	/** The world matrix of each handle read since the last core call that can change transforms. */
 	private readonly matrices = new Map<number, Float64Array>();
+	/** True while a background source record waits for its flush. */
+	private backgroundPending = false;
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -94,6 +101,7 @@ export class SceneBatch implements ViewHolder {
 	stop(): void {
 		this.records = 0;
 		this.after = [];
+		this.backgroundPending = false;
 		this.clearReads();
 		this.dropViews();
 	}
@@ -113,6 +121,7 @@ export class SceneBatch implements ViewHolder {
 		const records = this.records;
 		if (records !== 0) {
 			this.records = 0;
+			this.backgroundPending = false;
 			const status = this.raw.flushSceneBatch(records);
 			if (status !== 0) {
 				this.after = [];
@@ -158,6 +167,26 @@ export class SceneBatch implements ViewHolder {
 			this.matrices.set(handle, held);
 		}
 		held.set(matrix);
+	}
+
+	/** Flushes a pending background write before its values block is written again. */
+	prepareBackgroundWrite(): void {
+		if (this.backgroundPending) this.flush();
+	}
+
+	/** Forgets cached texture layers after a core call that can change them. */
+	invalidateLayers(): void {
+		this.layers.clear();
+	}
+
+	/** Forgets cached world matrices after a core call that can change transforms. */
+	invalidateMatrices(): void {
+		this.matrices.clear();
+	}
+
+	/** Forgets the cached core readings after a core call outside this batch. */
+	invalidateReads(): void {
+		this.clearReads();
 	}
 
 	/** Forgets every value read from core state that a later core call can change. */
@@ -231,6 +260,12 @@ export class SceneBatch implements ViewHolder {
 			case 'markParticleValues':
 				view[at] = SCENE_BATCH_MARK_PARTICLE_VALUES;
 				view[at + 1] = args[0] as number;
+				break;
+			case 'setBackgroundSource':
+				view[at] = SCENE_BATCH_BACKGROUND_SOURCE;
+				view[at + 1] = args[0] as number;
+				view[at + 2] = args[1] as number;
+				this.backgroundPending = true;
 				break;
 			default:
 				throw new Error(`the scene batch has no record for ${property}`);

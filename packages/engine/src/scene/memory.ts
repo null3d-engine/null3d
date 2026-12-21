@@ -168,6 +168,26 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.batches.flush();
 	}
 
+	/** Forgets cached core readings after a core call that did not pass through the batch. */
+	invalidateSceneReads(): void {
+		this.batches.invalidateReads();
+	}
+
+	/** Forgets cached texture layers after a core call that can change them. */
+	invalidateSceneLayers(): void {
+		this.batches.invalidateLayers();
+	}
+
+	/** Forgets cached world matrices after a core call that can change transforms. */
+	invalidateSceneMatrices(): void {
+		this.batches.invalidateMatrices();
+	}
+
+	/** Flushes a pending background write before the background values block is written. */
+	prepareBackgroundWrite(): void {
+		this.batches.prepareBackgroundWrite();
+	}
+
 	/**
 	 * Checks a core call's result: a status (0 for success) or a handle, id or address (0 for
 	 * failure). Throws the core's error, naming the call.

@@ -3425,6 +3425,12 @@ fn apply_scene_batch(e: &mut Engine, words: &[u32], records: usize) -> u32 {
                     .particles_mut()
                     .mark_values(record[1]);
             }
+            batch::BACKGROUND_SOURCE => {
+                let status = apply_background_source(e, record[1], record[2]);
+                if status != 0 {
+                    return status;
+                }
+            }
             _ => return render_failure(render_detail::UNKNOWN_MATERIAL, 0),
         }
     }
@@ -5988,44 +5994,46 @@ pub fn set_occlusion_buffer(pixels: u32) -> u32 {
 /// Draws a background source behind every object, or none.
 #[wasm_bindgen(js_name = setBackgroundSource)]
 pub fn set_background_source(kind: u32, texture: u32) -> u32 {
-    with_engine(|e| {
-        use constants::background_value as at;
-        let values = &e.background_values;
-        let value = |place: u32| values[place as usize];
-        let three = |place: u32| std::array::from_fn(|k| value(place + k as u32));
-        let sky = sky_of(&values[..]);
-        let atmosphere = atmosphere_of(&values[..]);
-        let (intensity, blur, rotation) =
-            (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
-        let settings = e.renderer.settings_mut();
-        let texture = match texture_or_none(settings, texture) {
-            Ok(texture) => texture,
-            Err(failure) => return failure,
-        };
-        use constants::background_kind as kind_of;
-        let source = match kind {
-            kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
-            kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
-            kind_of::CUBEMAP => Some(BackgroundSource::Cubemap(texture)),
-            kind_of::SKY => Some(BackgroundSource::Sky(sky)),
-            kind_of::ATMOSPHERE => Some(BackgroundSource::Atmosphere(atmosphere)),
-            _ => None,
-        };
-        let draws = source.filter(|source| {
-            matches!(
-                source,
-                BackgroundSource::Sky(_) | BackgroundSource::Atmosphere(_)
-            ) || !texture.is_none()
-        });
-        settings.set_background_source(draws.map(|source| Background {
+    with_engine(|e| apply_background_source(e, kind, texture))
+}
+
+/// Draws the background source `kind` and `texture` from the engine's background values block.
+fn apply_background_source(e: &mut Engine, kind: u32, texture: u32) -> u32 {
+    use constants::background_value as at;
+    let values = &e.background_values;
+    let value = |place: u32| values[place as usize];
+    let three = |place: u32| std::array::from_fn(|k| value(place + k as u32));
+    let sky = sky_of(&values[..]);
+    let atmosphere = atmosphere_of(&values[..]);
+    let (intensity, blur, rotation) = (value(at::INTENSITY), value(at::BLUR), three(at::ROTATION));
+    let settings = e.renderer.settings_mut();
+    let texture = match texture_or_none(settings, texture) {
+        Ok(texture) => texture,
+        Err(failure) => return failure,
+    };
+    use constants::background_kind as kind_of;
+    let source = match kind {
+        kind_of::TEXTURE => Some(BackgroundSource::Texture(texture)),
+        kind_of::ENVIRONMENT => Some(BackgroundSource::Environment(texture)),
+        kind_of::CUBEMAP => Some(BackgroundSource::Cubemap(texture)),
+        kind_of::SKY => Some(BackgroundSource::Sky(sky)),
+        kind_of::ATMOSPHERE => Some(BackgroundSource::Atmosphere(atmosphere)),
+        _ => None,
+    };
+    let draws = source.filter(|source| {
+        matches!(
             source,
-            intensity,
-            blur,
-            rotation,
-            sun_visibility: 1.0,
-        }));
-        0
-    })
+            BackgroundSource::Sky(_) | BackgroundSource::Atmosphere(_)
+        ) || !texture.is_none()
+    });
+    settings.set_background_source(draws.map(|source| Background {
+        source,
+        intensity,
+        blur,
+        rotation,
+        sun_visibility: 1.0,
+    }));
+    0
 }
 
 /// Draws layer `template` over the background from the next frame on, with its share of the sun

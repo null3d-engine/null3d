@@ -322,6 +322,8 @@ pub mod scene_batch {
     pub const EMIT_PARTICLE_FRAME: u32 = 3;
     /// Marks a particle system's values for the next frame's upload: its id.
     pub const MARK_PARTICLE_VALUES: u32 = 4;
+    /// Draws a background source from the background values block: its kind and texture.
+    pub const BACKGROUND_SOURCE: u32 = 5;
     /// The 32-bit words in one record.
     pub const WORDS: u32 = 12;
     /// The records that the block holds before TypeScript flushes it.
@@ -1563,6 +1565,7 @@ pub fn typescript() -> String {
                 ("MATERIAL_VALUES", scene_batch::MATERIAL_VALUES),
                 ("EMIT_PARTICLE_FRAME", scene_batch::EMIT_PARTICLE_FRAME),
                 ("MARK_PARTICLE_VALUES", scene_batch::MARK_PARTICLE_VALUES),
+                ("BACKGROUND_SOURCE", scene_batch::BACKGROUND_SOURCE),
                 ("WORDS", scene_batch::WORDS),
                 ("CAPACITY", scene_batch::CAPACITY),
             ],

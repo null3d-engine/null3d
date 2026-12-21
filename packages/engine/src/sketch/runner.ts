@@ -3593,8 +3593,10 @@ export class SketchRunner {
 			if (unmarked) this.report(unmarked);
 		}
 		const { glue } = this.sketch;
+		this.core.flushSceneBatch();
 		if (late) glue.updateLateTransforms();
 		else glue.updateTransforms();
+		this.core.invalidateSceneMatrices();
 		this.core.refresh();
 		this.endPhase(Phase.Transforms);
 	}
@@ -3644,6 +3646,7 @@ export class SketchRunner {
 		this.recorded.frame = frame;
 		if (play) time.frame++;
 		this.record.begin(frame);
+		this.core.invalidateSceneReads();
 		this.updateFailed = false;
 		this.frameOpen = true;
 		this.timingPhases = this.holding || this.record.measuring;
@@ -3724,6 +3727,8 @@ export class SketchRunner {
 			}
 		}
 		this.endPhase(Phase.Update);
+		// The sketch's writes reach the core before its frame steps read them.
+		this.core.flushSceneBatch();
 		// Job workers woken now start while the engine applies the frame's commands; woken before
 		// the sketch's update, they would spin through it and sleep again.
 		glue.prepareJobs();
@@ -3765,7 +3770,9 @@ export class SketchRunner {
 			const lighting = this.context.scene.checkLighting();
 			if (lighting) this.report(lighting);
 		}
+		this.core.flushSceneBatch();
 		glue.updateBatches(frame);
+		this.core.invalidateSceneMatrices();
 		if (!this.cellsWarned && glue.cellsRefused() !== 0) {
 			this.cellsWarned = true;
 			console.warn(cellTableWarning());
@@ -3776,10 +3783,12 @@ export class SketchRunner {
 		// Read after the epoch and before a GPU reset, which needs it. The count then covers every
 		// frame that an old device replayed, as the thread that draws skips the old device's frames
 		// that it takes later, with their releases of images.
+		this.core.flushSceneBatch();
 		glue.syncTextures(
 			Atomics.load(slots, Slot.ImagesArrived),
 			Atomics.load(slots, Slot.FramesTaken),
 		);
+		this.core.invalidateSceneLayers();
 		if (epoch !== this.gpuEpoch) {
 			// A new GPU device has none of the old one's objects: this frame creates them all again.
 			if (glue.resetGpu() !== 0) this.report(coreFailure(glue, 'the GPU reset'));
@@ -3810,7 +3819,9 @@ export class SketchRunner {
 			glue.setCloudReference(true);
 		}
 		this.frameOutOfMemory = false;
+		this.core.flushSceneBatch();
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
+		this.core.invalidateSceneLayers();
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);
 		if (DEV && this.debugDraw) {
@@ -3821,7 +3832,9 @@ export class SketchRunner {
 				this.report(error);
 			}
 		}
+		this.core.flushSceneBatch();
 		const recorded = glue.recordFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
+		this.core.invalidateSceneLayers();
 		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
