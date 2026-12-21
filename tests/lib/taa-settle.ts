@@ -57,17 +57,17 @@ export function settleNote(view: SettleView, asked?: number): string {
 }
 
 /**
- * The lead that the next capture is expected to have. The newest lead predicts the next capture
- * until the observed leads show a shorter pattern that repeats at least once; then that pattern
- * predicts the next lead. A steady lead predicts itself, and one that alternates predicts the other
- * value.
+ * The lead that the next capture is expected to have. The shortest pattern that the last two
+ * copies of the observed leads repeat predicts the next lead: a steady lead predicts itself, an
+ * alternating one predicts the other value, and a lead that began with other values still predicts
+ * from its repeating end. Without a repeated copy, the newest lead predicts the next capture.
  */
 function predictedLead(leads: readonly number[]): number {
 	const count = leads.length;
 	if (count === 0) return 0;
-	for (let period = 1; period < count; period++) {
+	for (let period = 1; 2 * period <= count; period++) {
 		let repeats = true;
-		for (let i = period; i < count; i++) {
+		for (let i = count - period; i < count; i++) {
 			if (leads[i] !== leads[i - period]) {
 				repeats = false;
 				break;
