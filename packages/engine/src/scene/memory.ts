@@ -135,7 +135,9 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	 * core writes the matrix into its own memory, so a read allocates nothing.
 	 */
 	readWorldMatrix(handle: number, out: Float64Array): number {
-		const held = this.batches.cachedWorldMatrix(handle);
+		// A core without the batch entry points may change matrices outside its calls, as tests do.
+		const cached = this.batches.enabled;
+		const held = cached ? this.batches.cachedWorldMatrix(handle) : undefined;
 		if (held !== undefined) {
 			out.set(held);
 			return 0;
@@ -145,7 +147,7 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.grown();
 		this.worldMatrixView ??= this.f64(this.glue.worldMatrixAddress(), out.length);
 		out.set(this.worldMatrixView);
-		this.batches.rememberWorldMatrix(handle, out);
+		if (cached) this.batches.rememberWorldMatrix(handle, out);
 		return 0;
 	}
 
