@@ -1,6 +1,6 @@
 # D-491: Colors that are light go above 1
 
-Status: decided and built. The owner approved the API. One choice is open for the owner: whether the day cycle's fog keeps its brightest channel at 1.
+Status: decided and built. The owner approved the API, and decided that the day cycle's fog keeps its brightest channel at 1.
 
 Summary: The fog's, background and emissive colors, a pass's clear color and the color of unlit surfaces take linear components from 0 to 65504. Reflectance and light colors stay at 0 to 1, and a `specularColor` takes any number from 0 to the largest 32-bit float, as glTF allows. A `vec3f` uniform keeps any three finite numbers.
 
@@ -43,13 +43,46 @@ Without the limit, a background of 65504 at an exposure of 4 asks for 262,016. A
 
 A sum in the scene color can still pass the limit after the shaders write. Two colors above 32,752 that blend by adding do, and so does a weighted layer's weight times a bright color. Some GPUs then store infinity.
 
-The final pass, bloom, depth of field and the automatic exposure read the scene color through `limit_hdr`. The temporal resolve does too (`color_at` in `taa.wgsl`). Without it, the spread of its neighborhood turns infinity into NaN. The history then keeps the NaN, and the final pass draws it black.
+The final pass, bloom, depth of field and the automatic exposure read the scene color through `limit_hdr`. The temporal resolve needs each color that it uses within the limit too. Without the limit, the spread of its neighborhood turns infinity into NaN. The history then keeps the NaN, and the final pass draws it black.
 
 The resolve also limits the color that it writes, which is the next frame's history. Its box clamps each YCoCg channel apart, so a corner of the box can lie past every neighbor's RGB value.
 
 Take five neighbors of (65472, 65472, 0) and four of (65472, 0, 0). A history of (65472, 65472, 65472) then comes out with a red of 81,840. A history weight of 0.9 stores 80,203, which some GPUs store as infinity.
 
-The final pass limits each texel that it reads in the same way. So on a Mac's GPU a clear past the limit draws white with or without the core's limit. The spec's brightest background passes either way. The core's limit keeps the clear in the range that every other reader of the scene color gets.
+The resolve limits each color that it reads through `limit_hdr`. Those are the nine colors of its neighborhood (`color_at` in `taa.wgsl`) and the opaque-only copy's color. It limits the color that it writes in the same way. A value below the limit keeps its bits, so a scene within the limit draws as before.
+
+Rejected for the resolve:
+
+- **A test of the bits of the nine colors.** The neighborhood took its colors as read and kept the largest bits of their channels without the sign. Only where those bits passed the limit's bits did it make the box again from limited colors. It gave the same box with less work on WebGPU but more on WebGL2, and it takes more code and shader size.
+- **The center texel taken from the caller.** 574009b64's loop skipped the center's second read. With each read limited, that loop took 0.06 ms more of the WebGPU pass than the base's loop. On the thin scene at Low that was 2.256 against 2.197 ms.
+- **The colors kept in a list, then tested and limited in loops of their own.** The pass took 0.83 ms more than the base's.
+- **A box that closes on the pixel's own color where a channel passes the limit.** It drops the history of those pixels. It was also no cheaper than the bits test: 0.03 ms slower on WebGPU and the same on WebGL2.
+- **No limit on the reads, only on what the resolve writes.** An infinite neighbor then turns the history NaN. The output's NaN test reads a computed value, so it may fold away, and where it holds, the pixels around the texel draw black.
+
+The table gives the guard's cost on a Mac's GPU, in ms of GPU time per frame that the resolve adds. The base column is cc7032ace's resolve shader, before this record. The middle column is the chosen form, and the last column is the bits test.
+
+Each figure is the median of three runs. The three shaders ran in turns, and each run played the scene with the resolve off and on in turns. The WebGPU figures in brackets are the resolve pass's own time.
+
+| Path, scene, preset | Base | Each read limited (chosen) | Bits test |
+| --- | --- | --- | --- |
+| WebGPU, thin, Low | 1.518 (2.109) | 1.604 (2.203) | 1.580 (2.176) |
+| WebGPU, thin, Medium | 1.703 (2.447) | 1.779 (2.537) | 1.756 (2.520) |
+| WebGPU, grass, Low | 1.488 (2.628) | 1.583 (2.719) | 1.552 (2.692) |
+| WebGL2, thin, Low | 1.306 | 1.381 | 1.417 |
+| WebGL2, thin, Medium | 1.695 | 1.822 | 1.872 |
+| WebGL2, grass, Low | 1.279 | 1.321 | 1.390 |
+
+The chosen form costs 0.08 to 0.10 ms on WebGPU and 0.04 to 0.13 ms on WebGL2. The bits test costs 0.02 to 0.03 ms less on WebGPU, and 0.04 to 0.07 ms more on WebGL2. On WebGPU each of its runs was faster than each run of the chosen form. On WebGL2 each was slower in the thin scene at Low.
+
+So the resolve limits each read. The bits test is not faster on both paths, and a limit of each read takes less code and shader size.
+
+An earlier run timed 574009b64's resolve against the base on the same cases. It cost 0.13 to 0.15 ms on WebGPU and 0.07 to 0.14 ms on WebGL2.
+
+The grass scene at Medium is left out. On WebGL2 it varies by more than the resolve's cost, with base runs from -0.05 to 1.69 ms.
+
+How the data was produced: a short script opened the light-scene cost page, `tests/pages/taa-quality.html?mode=cost`, at 1920 x 1080 for each case. It ran in the job queue's quiet window, with the GPU timing switches of `GPU_TIMING_ARGS`, which turn Dawn's timestamp rounding off. Chrome for Testing 156.0.8078.80 drew on the Mac's GPU, an Apple M5 Max with 18 CPU cores. The load average was 1.4 to 9.8 before and after each case.
+
+The final pass limits each texel that it reads through `limit_hdr`. So on a Mac's GPU a clear past the limit draws white with or without the core's limit. The spec's brightest background passes either way. The core's limit keeps the clear in the range that every other reader of the scene color gets.
 
 The unit tests in `output.rs`, `fog.rs` and `gpu_driven/mod.rs` guard the three exposed colors.
 
@@ -91,7 +124,7 @@ In a scene in real units, the nits go in `emissiveIntensity`. `docs/concepts/col
 
 A `vec3f` uniform takes a hex color, or an array of any three finite numbers, negative ones included. A uniform need not be a color, such as a direction of [-1, 0.5, 0]. Its shader decides what the numbers mean, so neither the range nor the exposure applies. The E1204 for a value that is neither form gives no range.
 
-The approval names "a scene pass's `clearColor`" and "unlit". A reflection pass's `clearColor` takes the same range, and so do sprites, points and unlit lines. The same rule covers them: they are light that reaches the camera or that a surface gives off.
+The approval names "a scene pass's `clearColor`" and "unlit". A reflection pass's `clearColor` takes the same range, and so do sprites, points and unlit lines. The same rule covers them: they are light that reaches the camera or that a surface gives off. On 2026-12-21 the owner kept these four kinds in that range. <!-- outside date -->
 
 E1204's message gives the range of the input that threw, also for a hex string or a name. The error's fix tells the reader to take the range from the message.
 
@@ -105,11 +138,11 @@ Rejected:
 - **The range of a light for a `vec3f` uniform's array.** The approved API leaves custom uniforms as they are, and a uniform that is no color would then throw.
 - **`specularColor` held to 1.** glTF allows more, and a file that gives more would lose the brighter highlight that its author asked for.
 
-## Open choice for the owner
+## Day-cycle fog
 
 The day cycle (`timeOfDay`) scales its fog's color down until its brightest channel is 1 (`holdFogPeak` in `time-of-day.ts`). Fog takes colors to 65504, so the fog's range gives the scale no reason. Without the scale, the fog near sunset would match the horizon, as the module means it to.
 
-But the change would alter the look of every scene that uses the day cycle, and their pictures. So the scale stays until the owner decides.
+But the change would alter the look of every scene that uses the day cycle, and their pictures. On 2026-12-21 the owner decided that the day cycle keeps the scale, so its fog's brightest channel stays at 1. <!-- outside date -->
 
 ## Consequences
 

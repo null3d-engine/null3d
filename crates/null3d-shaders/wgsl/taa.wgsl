@@ -167,8 +167,7 @@ fn sample_history(uv: vec2f) -> vec4f {
 
 /// The box in YCoCg that the history may take: its brightness and chroma within this frame's
 /// neighborhood, a box around the 3 x 3 colors' mean as wide as their mean spread, inside their
-/// smallest and largest values, and widened to hold the `centre` color. The centre's own texel
-/// is `centre_color`, which the caller has read already.
+/// smallest and largest values, and widened to hold the `centre` color.
 fn neighborhood_box(centre: vec2i, centre_color: vec3f) -> TemporalBox {
     var smallest = vec3f(1e30);
     var largest = vec3f(-1e30);
@@ -177,11 +176,7 @@ fn neighborhood_box(centre: vec2i, centre_color: vec3f) -> TemporalBox {
     var index = 0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            var rgb = centre_color;
-            if (x != 0 || y != 0) {
-                rgb = color_at(centre + vec2i(x, y)).rgb;
-            }
-            let c = temporal_ycocg(rgb);
+            let c = temporal_ycocg(color_at(centre + vec2i(x, y)).rgb);
             colors[index] = c;
             index++;
             smallest = min(smallest, c);
