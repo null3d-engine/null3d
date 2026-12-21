@@ -36,10 +36,13 @@ async function withoutIsolation(page: Page): Promise<void> {
 }
 
 /** The worker probe's script, in development and in a production build. */
-const PROBE_WORKER = /\/probe-worker[^/]*\.(js|ts)(\?|$)/;
+const PROBE_WORKER = /\/probe-worker(?:-[^/]*)?\.(js|ts)(\?|$)/;
 
-/** The job workers' script, which every job worker loads. */
-const JOB_WORKER = /\/job-worker[^/]*\.(js|ts)(\?|$)/;
+/**
+ * The job workers' script, which every job worker loads. The pattern names the worker's own file,
+ * so it leaves the page's job-workers host module alone.
+ */
+const JOB_WORKER = /\/job-worker(?:-[^/]*)?\.(js|ts)(\?|$)/;
 
 /**
  * Serves `body` in place of the worker probe's script. The response keeps the server's headers,

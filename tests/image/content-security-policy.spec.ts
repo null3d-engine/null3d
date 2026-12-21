@@ -133,7 +133,7 @@ async function leakedAfterStop(
 		const page = await context.newPage();
 		const violations = await withPolicy(page, STRICT_POLICY_WITH_DATA);
 		// Registered after the policy's route, so it answers a job worker's script first.
-		if (blockJobWorkers) await page.route(/job-worker[^/]*\.js$/, (route) => route.abort());
+		if (blockJobWorkers) await page.route(/\/job-worker(?:-[^/]*)?\.js$/, (route) => route.abort());
 		const workers: { name: string; closed?: number }[] = [];
 		page.on('worker', (worker) => {
 			const entry: { name: string; closed?: number } = { name: workerName(worker) };
