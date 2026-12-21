@@ -452,7 +452,11 @@ jobs:
       #
       # The plugin's hash names the files that decide what the compiler and the shader modules
       # hold, and the plugin and test helpers that its tests import. Its tests' own hash names the
-      # two files whose declarations they compare. The packing test's parts each key instead on the
+      # files outside the plugin that its tests read: the two whose declarations they compare, the
+      # demo files that they import, and the water add-on's underwater shader, which a test reads by
+      # its path. A file that a script reads by a path from its own folder belongs in its part's
+      # hash too, and tools/lib/ci-workflow.test.ts fails on one that the hash leaves out. The
+      # packing test's parts each key instead on the
       # `.wgsl` files and the scripts with tagged WGSL of their share of the test pages, the
       # fixtures and the demos, which the next step hashes: a change to a page or a demo that holds
       # no WGSL passes them again. A key on the whole folders changes with almost every push, and
@@ -472,7 +476,7 @@ jobs:
           echo "rust-test-build=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
           echo "shader-compiler=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shader-compiler.ts', 'packages/vite-plugin/src/compiler-calls.js', 'packages/vite-plugin/src/shader-compiler.ts', 'packages/vite-plugin/src/shader-types.ts', 'package.json') }}" >> "$GITHUB_OUTPUT"
           echo "plugin=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shaders.ts', 'tools/lib/shader-modules.ts', 'tools/lib/fixture.ts', 'tools/lib/wgsl-modules.ts', 'tools/lib/walk.ts', 'tools/lib/build-cache.ts', 'tests/lib/run-budget.ts', 'packages/vite-plugin/**', 'package.json', 'bun.lock') }}" >> "$GITHUB_OUTPUT"
-          echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/**', 'tests/pages/sketches/shaders/**', 'examples/showroom/**', 'examples/splat-garden/**') }}" >> "$GITHUB_OUTPUT"
+          echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/**', 'tests/pages/sketches/shaders/**', 'examples/showroom/**', 'examples/splat-garden/**', 'packages/water/src/underwater.wgsl') }}" >> "$GITHUB_OUTPUT"
       - name: The parts' keys, and the jobs whose every part passed
         id: passes
         env:

@@ -303,6 +303,18 @@ const GENERATED = 'packages/engine/src/generated/';
 const scriptsWithImports = (start: readonly string[]) =>
 	withImports(ROOT, start, (file) => file.startsWith(GENERATED));
 
+/**
+ * The files and folders of the repository, by their paths from the root, that `file` names by a
+ * path from its own folder, as `join(import.meta.dir, '../x')` or `import.meta.dirname` does. The
+ * root itself is no such path.
+ */
+function filesReadBeside(file: string): string[] {
+	const text = readFileSync(join(ROOT, file), 'utf8');
+	return [...text.matchAll(/import\.meta\.dir(?:name)?\s*,\s*'([^']+)'/g)]
+		.map(([, path = '']) => relative(ROOT, resolve(ROOT, dirname(file), path)))
+		.filter((path) => path !== '' && !path.startsWith('..') && existsSync(join(ROOT, path)));
+}
+
 /** The globs of each hash that the passes job's step works out, by the hash's name. */
 function passHashGlobs(): Map<string, string[]> {
 	const step = jobNamed('passes').steps?.find(({ id }) => id === 'hashes');
@@ -1097,6 +1109,7 @@ describe("CI's workflow", () => {
 
 	it('names in each pass key every script that its part starts, with their imports', () => {
 		const hashes = passHashGlobs();
+		let reads = 0;
 		for (const [name, { hashes: names }] of Object.entries(PASS_KEYED)) {
 			const job = jobNamed(name);
 			const globs = names.flatMap((hash) => hashes.get(hash) ?? []);
@@ -1115,13 +1128,26 @@ describe("CI's workflow", () => {
 				(file) => !file.startsWith(GENERATED) && !patterns.some((pattern) => pattern.test(file)),
 			);
 			expect(missing, name).toEqual([]);
+			// A file or a folder that a script reads by its path from the script's own folder.
+			const read = [...files].flatMap((file) =>
+				file.startsWith(GENERATED) ? [] : filesReadBeside(file),
+			);
+			const unkeyed = read.filter(
+				(path) =>
+					!path.startsWith(GENERATED) &&
+					!patterns.some((pattern) => pattern.test(path) || pattern.test(`${path}/x`)),
+			);
+			expect(unkeyed, name).toEqual([]);
+			reads += read.length;
 			// A part that reads the build job's shader modules names the files they are built from.
 			if ([...files].some((file) => file.startsWith(GENERATED)))
 				expect(globs, name).toEqual(
 					expect.arrayContaining(['crates/null3d-shaders/**', 'tools/shaders.ts']),
 				);
 		}
+		expect(reads).toBeGreaterThan(0);
 	});
+
 	it("names in the Rust tests' key every file outside the crates that the crates' code names", () => {
 		// A path such as "../../packages/engine/src/errors/codes.ts" counts from the file that names
 		// it, as include_str! reads it, or from its crate, as a path joined to the crate's folder does.
