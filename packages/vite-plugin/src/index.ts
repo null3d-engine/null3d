@@ -113,9 +113,7 @@ import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
 	editedWithInlineMaps,
 	replaceOnLines,
-	shiftedInlineMap,
-	shiftedMappings,
-	shiftedMapText,
+	rewriteWithMaps,
 	sourceText,
 	stableFileReferences,
 } from './source-map-edits.ts';
@@ -1452,17 +1450,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							return address.startsWith('.') ? address : `./${address}`;
 						},
 					);
-					// Every copy of the file's source map takes the same edits. The bundler wrote the
-					// map file beside the file and the map inside its last comment from the map it
-					// held before, and which of them a build holds follows its source map mode.
-					const moved = shiftedInlineMap(rewritten, edits);
-					if (file.type === 'chunk') {
-						file.code = moved;
-						if (file.map) file.map.mappings = shiftedMappings(file.map.mappings, edits);
-					} else file.source = moved;
-					const mapFile = bundle[`${file.fileName}.map`];
-					if (mapFile?.type === 'asset')
-						mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+					rewriteWithMaps(bundle, file, rewritten, edits);
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
 				// would fail its pipeline on a device, so the build fails first and names it.

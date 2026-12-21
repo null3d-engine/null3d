@@ -89,5 +89,5 @@ Options rejected:
 - `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`.
 - A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds a random part, so two builds never share one, even with the same host name and process id.
 - A fetch removes any such file that has not changed for an hour. No build can see the builds in other containers, but a fetch takes seconds. A long unpack also marks its files as changed every minute, so a live build's files never look an hour old. A download that gets no byte for five minutes fails and falls back, so a stalled one never looks an hour old either.
-- `source-map-edits.ts` gives the edits of each rewritten address. The build moves the columns of the chunk's map and of the map file beside each file by them.
+- `source-map-edits.ts` gives the edits of each rewritten address. The build moves by them the columns of the map file beside each file and of the map in its last comment. A script's map object keeps the bundler's columns, because the bundler writes no file from it ([D-102](D-102-offline-play.md)). A unit test checks that the step moves both copies and leaves that object unread.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

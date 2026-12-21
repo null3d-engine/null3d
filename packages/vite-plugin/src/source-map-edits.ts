@@ -248,3 +248,22 @@ export function shiftedInlineMap(text: string, edits: readonly LineEdit[]): stri
 	const moved = Buffer.from(shiftedMapText(json, edits), 'utf8').toString('base64');
 	return `${text.slice(0, end - data.length)}${moved}${text.slice(end)}`;
 }
+
+/**
+ * Gives a file of the bundle its `text`, which already holds `edits`, and moves by the same edits
+ * the copies of its source map that the bundler writes: the map inside its last comment and the
+ * map file beside it. A script's map object stays as the bundler made it, because the bundler
+ * writes no file from it, and a read of it converts the whole map.
+ */
+export function rewriteWithMaps(
+	bundle: Rollup.OutputBundle,
+	file: Rollup.OutputChunk | Rollup.OutputAsset,
+	text: string,
+	edits: readonly LineEdit[],
+): void {
+	const moved = shiftedInlineMap(text, edits);
+	if (file.type === 'chunk') file.code = moved;
+	else file.source = moved;
+	const mapFile = bundle[`${file.fileName}.map`];
+	if (mapFile?.type === 'asset') mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+}

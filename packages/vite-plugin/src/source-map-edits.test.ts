@@ -4,6 +4,7 @@ import { decodeMappings } from '../../cli/src/source-names.js';
 import {
 	type LineEdit,
 	replaceOnLines,
+	rewriteWithMaps,
 	shiftedInlineMap,
 	shiftedMappings,
 	shiftedMapText,
@@ -93,6 +94,66 @@ describe('shiftedMapText', () => {
 		const moved = JSON.parse(shiftedMapText(json, edits));
 		expect(moved).toEqual({ ...JSON.parse(json), mappings: shiftedMappings('AAAA,UACA', edits) });
 		expect(decodeMappings(moved.mappings)[0]?.[1]?.[0]).toBe(9);
+	});
+});
+
+describe('rewriteWithMaps', () => {
+	const map = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA,UACA' };
+	// The address replaces the two letters of the mark, so the second segment moves on.
+	const edits: LineEdit[] = [{ line: 0, start: 2, end: 4, delta: 5 }];
+	const moved = { ...map, mappings: shiftedMappings(map.mappings, edits) };
+	const comment = (value: object) =>
+		`//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(value)).toString('base64')}`;
+	/** A bundle with `file` and, when `mapFile`, the map file beside it. */
+	const bundleOf = (file: Rollup.OutputChunk | Rollup.OutputAsset, mapFile: boolean) => {
+		const bundle: Record<string, object> = { [file.fileName]: file };
+		if (mapFile) {
+			const fileName = `${file.fileName}.map`;
+			bundle[fileName] = { type: 'asset', fileName, source: JSON.stringify(map) };
+		}
+		return bundle as unknown as Rollup.OutputBundle;
+	};
+	/** A script with the code before the rewrite, and the reads of its map object. */
+	const script = (code: string) => {
+		const reads = { count: 0 };
+		const file = {
+			type: 'chunk',
+			fileName: 'a.js',
+			code,
+			get map() {
+				reads.count++;
+				return { ...map };
+			},
+		} as unknown as Rollup.OutputChunk;
+		return { file, reads };
+	};
+	const mapFileOf = (bundle: Rollup.OutputBundle, name: string) =>
+		JSON.parse((bundle[`${name}.map`] as Rollup.OutputAsset).source as string);
+
+	it("moves a script's map file and inline map, and leaves its map object unread", () => {
+		const withFile = script('abMKcd;');
+		const files = bundleOf(withFile.file, true);
+		rewriteWithMaps(files, withFile.file, 'abADDRESScd;', edits);
+		expect(withFile.file.code).toBe('abADDRESScd;');
+		expect(mapFileOf(files, 'a.js')).toEqual(moved);
+		const inline = script(`abMKcd;\n${comment(map)}`);
+		rewriteWithMaps(
+			bundleOf(inline.file, false),
+			inline.file,
+			`abADDRESScd;\n${comment(map)}`,
+			edits,
+		);
+		expect(inline.file.code).toBe(`abADDRESScd;\n${comment(moved)}`);
+		// The bundler writes neither copy from the map object.
+		expect([withFile.reads.count, inline.reads.count]).toEqual([0, 0]);
+	});
+
+	it("moves the map file beside a worker build's file", () => {
+		const file = { type: 'asset', fileName: 'w.js', source: 'abMKcd;' } as Rollup.OutputAsset;
+		const files = bundleOf(file, true);
+		rewriteWithMaps(files, file, 'abADDRESScd;', edits);
+		expect(file.source).toBe('abADDRESScd;');
+		expect(mapFileOf(files, 'w.js')).toEqual(moved);
 	});
 });
 
