@@ -27,8 +27,9 @@ export type WithDetail = { [ERROR_DETAIL]?: unknown };
 /**
  * The descriptor of an error's detail, which every error shares. The field is not enumerable, so
  * a printed error and a copy of an error leave the detail out, and no error makes an object for it.
+ * It stays writable and configurable, so a second write replaces the detail and never throws.
  */
-const DETAIL: PropertyDescriptor = { value: undefined };
+const DETAIL: PropertyDescriptor = { value: undefined, writable: true, configurable: true };
 
 /** Keeps `detail` on `error` under its key, as a field that is not enumerable. */
 export function keepDetail(error: Error, detail: string): void {

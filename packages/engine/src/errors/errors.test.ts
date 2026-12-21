@@ -6,7 +6,7 @@ import { checkNumber, checkVector, DEV } from './checks';
 import { ERRORS } from './codes';
 import { type CoreErrors, coreFailure } from './core-failure';
 import { EngineError, isErrorCode, setErrorFixes } from './engine-error';
-import { EngineErrorWithFix, ERROR_DETAIL, type WithDetail } from './engine-error-core';
+import { EngineErrorWithFix, ERROR_DETAIL, keepDetail, type WithDetail } from './engine-error-core';
 import { ERROR_FIXES, type ErrorCode, type ErrorFixes } from './fixes';
 import { WARNINGS } from './warnings';
 
@@ -107,6 +107,14 @@ describe('EngineError', () => {
 			expect(Object.getOwnPropertySymbols({ ...error })).toEqual([]);
 			expect(inspect(error)).not.toContain('null3d.errorDetail');
 		}
+	});
+
+	it('takes a second write of its detail, which stays out of a copy of the error', () => {
+		const error = new EngineError('E1108', 'what failed.', false);
+		keepDetail(error, 'what failed first.');
+		(error as WithDetail)[ERROR_DETAIL] = 'what failed last.';
+		expect((error as WithDetail)[ERROR_DETAIL]).toBe('what failed last.');
+		expect(Object.getOwnPropertySymbols({ ...error })).toEqual([]);
 	});
 
 	it('keeps the usual check for a subclass', () => {

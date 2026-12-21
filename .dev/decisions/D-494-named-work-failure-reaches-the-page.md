@@ -69,6 +69,7 @@ The options look the same.
 - The text of a rejection value never throws, and the hold is released before the text is made. So the failure always reports, and no wait hangs on it.
 - A value with no text gives the words "a value that has no text". Such a value is an object with no prototype, a revoked proxy, or a value whose text or message throws. An Error whose message is not a string gives the text of that message.
 - An engine error keeps the detail that it was made with, so the quote needs no table of fixes. The detail is a field under a registered symbol that is not enumerable: a printed error and a copy of an error leave it out. One shared descriptor defines each such field, and the error makes no other object for it. An error that carries its own fix is quoted without it too.
+- The detail's field stays writable and configurable, so a second write, as from a subclass, replaces it and never throws.
 - An error that the page rebuilds from another thread's whole message keeps that thread's fix in its detail. No named work receives such an error. The page rebuilds only its own replies, and the sketch thread makes its loads' errors from a code and a detail.
 - A page's `onSketchError` handler that throws reaches the console, as a stop handler does. The other handlers, the start and the swap go on.
 - The thread's running flag tells a stop. The stop clears it at its start, so a load that the stop cuts off finds it cleared. A texture stall that a frame finds after that reports nothing. The page also hears nothing of a failure of `engine.settled` that waited for a check that the stop ended.
@@ -104,4 +105,4 @@ Rejected:
 - The earlier unit tests of the texture stall now run with the engine running, as after a page started it. Thus, the stop check applies to them. They run no preset check, so each signal fails at once there.
 - Unit tests cover a stall and named work during the check during play and during a calibration. Each case runs while the check or the calibration waits for the scene, and while it measures. A unit test also stops the engine while the check measures. The browser tests read when the page's signals and the check end after the failure.
 - Unit tests also cover a calibration after a scene settled from a stall. They cover the check before play too, with work that fails in the setup and while it measures. A calibration that the setup awaits is covered with work that fails while it measures.
-- The error tests read that a printed error and a copy of an error leave the detail out.
+- The error tests read that a printed error and a copy of an error leave the detail out. They also read that a second write of the detail replaces it without an error.
