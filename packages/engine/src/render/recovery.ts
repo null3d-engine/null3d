@@ -202,11 +202,10 @@ export class Drawing<R extends Recoverable> {
 		// the scene as its cause, also where the browser then refuses a new device.
 		const cause = lowered && workedLong(device) ? 'too-heavy' : 'lost';
 		if (next === 'end') {
-			const tried = lowered ? ', also after a start for the lowest quality level' : '';
-			this.fail(
-				`${reason}, and the GPU was lost ${rule.count} times in a row before a picture held for a minute${tried}`,
-				{ cause, ...facts },
-			);
+			this.fail(`${reason}, and the GPU ${rule.lossDetail(facts.losses)}`, {
+				cause,
+				...facts,
+			});
 			return;
 		}
 		Atomics.store(slots, Slot.LossLevel, next === 'same' ? 0 : rule.fixed ? 2 : 1);

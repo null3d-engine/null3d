@@ -55,6 +55,8 @@ export class LossRule {
 	lowest = false;
 	/** True once the governor may no longer raise the level that a loss lowered. */
 	fixed = false;
+	/** True when the last `next` ended the engine behind long work at the lowest level. */
+	heavy = false;
 	private recent: number[] = [];
 	/** The losses in a row that each came within `REPEAT_MS` of the one before. */
 	private chain = 0;
@@ -80,11 +82,23 @@ export class LossRule {
 		// loss means another cause, and the game goes on.
 		const heavyAtLowest =
 			this.lowest && !raised && this.chain >= REPEATED_LOSSES && workedLong(device);
+		this.heavy = heavyAtLowest;
 		if (this.count >= LAST_LOSS || hungAtLowest || heavyAtLowest) return 'end';
 		const lower = !held || this.recent.length >= REPEATED_LOSSES || this.fixed;
 		// A raise that held for a while has ended the lowest level, so the next loss may lower it again.
 		if (lower) this.lowest = true;
 		else if (raised) this.lowest = false;
 		return lower ? 'lowest' : 'same';
+	}
+
+	/**
+	 * How the loss reads in the engine's message: how often the GPU was lost and whether the lowest
+	 * level was tried. A picture that held for a minute starts the count again, so an end behind
+	 * long work at the lowest level that follows one gives the total losses instead.
+	 */
+	lossDetail(losses: number): string {
+		const tried = this.lowest ? ', also after a start for the lowest quality level' : '';
+		if (this.heavy && this.count === 0) return `was lost ${losses} times${tried}`;
+		return `was lost ${this.count} times in a row before a picture held for a minute${tried}`;
 	}
 }

@@ -370,7 +370,7 @@ To test both steps, call `engine.simulateGpuLoss()`.
 When the pictures held for less than a minute, the engine starts the next device in [the lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), because a smaller picture often draws where the full one hangs. It does the same at the third loss within ten minutes. A preset that the player or the game fixed does not hold it back. The tier applies to this start only, and a fast computer leaves it after a few seconds. The engine stops and reports E1302:
 
 - at the third loss in a row without a picture that held for a minute
-- at the second loss, when the GPU finished no frame in the tier
+- at the second loss in a row, when the device in the tier got a frame and never finished it. A device lost before it got a frame gets another start in the tier, and the third loss ends
 - at a further loss in the tier, when the GPU had worked on one frame for a second or longer
 - when the browser gives no new device.
 

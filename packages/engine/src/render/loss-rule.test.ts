@@ -104,6 +104,47 @@ describe('LossRule', () => {
 		expect(play([held, held, held, { ...held, lost: 700 }]).at(-1)).toBe('same');
 	});
 
+	it('names the total losses when long work at the lowest level ends after a held picture', () => {
+		const held = { finished: 5, lost: 75, worked: 2030 };
+		const rule = new LossRule();
+		expect(play([held, held, held, held], rule)).toEqual(['same', 'same', 'lowest', 'end']);
+		expect(rule.count).toBe(0);
+		expect(rule.lossDetail(4)).toBe(
+			'was lost 4 times, also after a start for the lowest quality level',
+		);
+		const mixed = new LossRule();
+		expect(play([{ lost: 24, worked: 2030 }, held, held], mixed)).toEqual([
+			'lowest',
+			'same',
+			'end',
+		]);
+		expect(mixed.lossDetail(3)).toBe(
+			'was lost 3 times, also after a start for the lowest quality level',
+		);
+	});
+
+	it('names the losses in a row when a hung frame at the lowest level ends the engine', () => {
+		const short = { finished: 5, lost: 30 };
+		const rule = new LossRule();
+		expect(play([short, short, short], rule)).toEqual(['lowest', 'lowest', 'end']);
+		expect(rule.lossDetail(3)).toBe(
+			'was lost 3 times in a row before a picture held for a minute, also after a start for the lowest quality level',
+		);
+		const hung = new LossRule();
+		expect(
+			play(
+				[
+					{ lost: 24, worked: 2030 },
+					{ lost: 24, worked: 2030 },
+				],
+				hung,
+			),
+		).toEqual(['lowest', 'end']);
+		expect(hung.lossDetail(2)).toBe(
+			'was lost 2 times in a row before a picture held for a minute, also after a start for the lowest quality level',
+		);
+	});
+
 	it('lets a fast computer play on that loses its GPU every three minutes', () => {
 		const other = { finished: 1, lost: 180, worked: 80 };
 		const answers = play(Array(20).fill(other));

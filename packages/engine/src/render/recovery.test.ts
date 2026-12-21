@@ -275,6 +275,29 @@ describe('Drawing', () => {
 		);
 	});
 
+	it('reports the total losses when long work at the lowest level ends after held pictures', async () => {
+		const clock = performance.now;
+		let now = 1000;
+		performance.now = () => now;
+		try {
+			const run = setup();
+			for (let loss = 0; loss < 4; loss++) {
+				run.loops.at(-1)?.shown();
+				await run.last().finish(true);
+				now += 61_000;
+				run.draw();
+				await run.loseAfter(2030);
+			}
+			expect(run.renderers).toHaveLength(4);
+			expect(run.failures).toEqual([
+				'GPU hang, and the GPU was lost 4 times, also after a start for the lowest quality level',
+			]);
+			expect(run.facts).toEqual([{ cause: 'too-heavy', losses: 4, milliseconds: 2030 }]);
+		} finally {
+			performance.now = clock;
+		}
+	});
+
 	it('reports the loss when no new renderer starts', async () => {
 		const { failures, last } = setup(async () => {
 			throw new Error('no adapter');
