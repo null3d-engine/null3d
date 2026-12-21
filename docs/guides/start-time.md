@@ -239,6 +239,7 @@ A production build with the null3D Vite plugin adds a small script to the head o
 - Add no `<link rel="preload">` for the core. The HTML cannot know which build the device takes, and a wrong guess downloads 0.6 MB more. Safari can also download the core twice.
 - Create the engine as soon as the page can. A page that waits for something else first, such as a framework's hydration, delays every step that the engine takes while the core downloads.
 - The dev server's pages have no early script.
+- Vite adds the script only to the HTML pages that it builds. [Start the downloads from the page's head](existing-websites.md#start-the-downloads-from-the-pages-head) shows how a page of Gatsby, Next.js or a CMS adds it.
 - A page that loads the engine from a CDN adds the script itself, as [A page with no bundler: the CDN build](../getting-started/cdn.md#start-the-core-early) shows.
 
 ## What the engine does while the core downloads

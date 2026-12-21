@@ -18,6 +18,7 @@ import null3d, {
 	inlineLimit,
 	missingCoreFiles,
 	NOTICES_FILE,
+	type OfflineFiles,
 	QUERY_EXTENSION_PARAM,
 	queryExtensionMiddleware,
 	sameOriginMiddleware,
@@ -191,47 +192,53 @@ describe('the HTTPS server', () => {
 	});
 });
 
+/**
+ * A project whose engine entry, and the module it shares with the early script, name the core, with
+ * the given files added or put in place of its own.
+ */
+function earlyProject(files: Readonly<Record<string, string>> = {}): string {
+	const engine = 'node_modules/@null3d/engine';
+	return fixture({
+		'package.json': '{"name":"demo","private":true}',
+		'index.html': '<script type="module" src="/main.js"></script>',
+		'main.js': "import { core } from '@null3d/engine';\nconsole.log(core);\n",
+		[`${engine}/package.json`]: JSON.stringify({
+			name: '@null3d/engine',
+			sideEffects: false,
+			exports: {
+				'.': './lib/index.js',
+				'./early-core': './src/page/early-core.ts',
+				'./wasm/*': './dist/wasm/*',
+				'./package.json': './package.json',
+			},
+		}),
+		[`${engine}/lib/index.js`]:
+			"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+		[`${engine}/src/page/early-core.ts`]: readFileSync(
+			join(import.meta.dir, '../../engine/src/page/early-core.ts'),
+			'utf8',
+		),
+		[`${engine}/src/shared/dev.ts`]: readFileSync(
+			join(import.meta.dir, '../../engine/src/shared/dev.ts'),
+			'utf8',
+		),
+		[`${engine}/dist/wasm/threaded/null3d.js`]: 'x',
+		[`${engine}/dist/wasm/threaded/null3d_bg.wasm`]: 'x',
+		[`${engine}/dist/wasm/single/null3d.js`]: 'x',
+		[`${engine}/dist/wasm/single/null3d_bg.wasm`]: 'x',
+		...files,
+	});
+}
+
+/** Every file in a folder and the folders inside it. */
+function filesIn(folder: string): string[] {
+	return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(folder, entry.name);
+		return entry.isDirectory() ? filesIn(path) : [path];
+	});
+}
+
 describe('the early core script', () => {
-	/** A project whose engine entry, and the module it shares with the early script, name the core. */
-	function earlyProject(): string {
-		const engine = 'node_modules/@null3d/engine';
-		return fixture({
-			'package.json': '{"name":"demo","private":true}',
-			'index.html': '<script type="module" src="/main.js"></script>',
-			'main.js': "import { core } from '@null3d/engine';\nconsole.log(core);\n",
-			[`${engine}/package.json`]: JSON.stringify({
-				name: '@null3d/engine',
-				exports: {
-					'.': './lib/index.js',
-					'./early-core': './src/page/early-core.ts',
-					'./wasm/*': './dist/wasm/*',
-					'./package.json': './package.json',
-				},
-			}),
-			[`${engine}/lib/index.js`]:
-				"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
-			[`${engine}/src/page/early-core.ts`]: readFileSync(
-				join(import.meta.dir, '../../engine/src/page/early-core.ts'),
-				'utf8',
-			),
-			[`${engine}/src/shared/dev.ts`]: readFileSync(
-				join(import.meta.dir, '../../engine/src/shared/dev.ts'),
-				'utf8',
-			),
-			[`${engine}/dist/wasm/threaded/null3d.js`]: 'x',
-			[`${engine}/dist/wasm/threaded/null3d_bg.wasm`]: 'x',
-			[`${engine}/dist/wasm/single/null3d.js`]: 'x',
-			[`${engine}/dist/wasm/single/null3d_bg.wasm`]: 'x',
-		});
-	}
-
-	function filesIn(folder: string): string[] {
-		return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
-			const path = join(folder, entry.name);
-			return entry.isDirectory() ? filesIn(path) : [path];
-		});
-	}
-
 	it.each(['index.html', 'main.js'] as const)(
 		'writes an early script with no imports for the %s build',
 		async (input) => {
@@ -346,6 +353,211 @@ describe('earlyCoreTag', () => {
 				'/',
 			),
 		).toBeUndefined();
+	});
+});
+
+describe('the files for the head of a page that Vite does not build', () => {
+	const ENGINE = 'node_modules/@null3d/engine';
+	/**
+	 * The scene of the guide to existing websites. Its sketch starts a task, and also loads later a
+	 * module that it uses at once, which the plugin gives a file of its own.
+	 */
+	const SCENE = {
+		'scene/package.json': '{"name":"scene","private":true}',
+		'scene/engine-entry.ts': `export { createEngine } from '@null3d/engine';
+export const SKETCH = new URL('./sketch.ts', import.meta.url);
+`,
+		'scene/sketch.ts': `import { scene } from './scene.ts';
+export const task = new URL('./task.ts', import.meta.url);
+export const later = () => import('./scene.ts');
+export default scene;
+`,
+		'scene/scene.ts': `import { defineSketch } from '@null3d/engine';
+export const scene = defineSketch(() => {});
+`,
+		'scene/task.ts': `import { defineTask } from '@null3d/engine';
+export default defineTask(() => {});
+`,
+	};
+	/**
+	 * An engine whose page, sketch and task each use other parts of it, so the bundler splits it into
+	 * chunks that import each other. The sketch's file names the core too, as the engine's own may.
+	 */
+	const SPLIT_ENGINE = {
+		[`${ENGINE}/lib/index.js`]: `export { createEngine } from './page.js';
+export { defineSketch } from './sketch.js';
+export { defineTask } from './task.js';
+`,
+		[`${ENGINE}/lib/page.js`]: `import { register } from './register.js';
+export const createEngine = () => register('engine');
+`,
+		[`${ENGINE}/lib/sketch.js`]: `import { register } from './register.js';
+export const defineSketch = (setup) => register('sketch', setup);
+`,
+		[`${ENGINE}/lib/task.js`]: `import { table } from './table.js';
+export const defineTask = (task) => table.push(task);
+`,
+		[`${ENGINE}/lib/register.js`]: `import { core } from './core.js';
+import { table } from './table.js';
+export const register = (...values) => table.push(core, ...values);
+`,
+		[`${ENGINE}/lib/table.js`]: 'export const table = (globalThis.null3dTable ??= []);\n',
+		[`${ENGINE}/lib/core.js`]: `import { URL_SWITCHES } from '../src/shared/dev.ts';
+export const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];
+`,
+	};
+	const EARLY = /^assets\/early-core-[\w-]{8}\.js$/;
+
+	/** The files that a built script imports statically, directly or through others, after it. */
+	function imported(folder: string, script: string): string[] {
+		const scanner = new Bun.Transpiler({ loader: 'js' });
+		const seen = new Set([script]);
+		for (const file of seen)
+			for (const { path, kind } of scanner.scanImports(readFileSync(join(folder, file), 'utf8')))
+				if (kind === 'import-statement') seen.add(join(dirname(file), path));
+		return [...seen].slice(1);
+	}
+
+	/** Builds `root` for production, and returns the folder that it wrote with its list of files. */
+	async function built(root: string, config: UserConfig, plugins: Plugin[] = []) {
+		await build({
+			root,
+			logLevel: 'silent',
+			configFile: false,
+			plugins: [...plugins, null3d()],
+			...config,
+		});
+		const folder = resolve(root, config.build?.outDir ?? 'dist');
+		const list: OfflineFiles = JSON.parse(readFileSync(join(folder, FILES_LIST), 'utf8'));
+		return { folder, list };
+	}
+
+	/** Checks a list against the files that the build wrote: each one is there, in the right order. */
+	function expectHead(folder: string, list: OfflineFiles, key: string, entry: string): void {
+		const [first, second, ...rest] = list.head[key] ?? [];
+		expect(first).toMatch(EARLY);
+		expect(second).toBe(entry);
+		expect(rest.toSorted()).toEqual(imported(folder, entry).sort());
+		for (const file of list.head[key] ?? []) {
+			expect(existsSync(join(folder, file))).toBe(true);
+			expect(list.start).toContain(file);
+		}
+	}
+
+	it("names the entry's files for the setup of the guide to existing websites", async () => {
+		const root = join(earlyProject({ ...SPLIT_ENGINE, ...SCENE }), 'scene');
+		const { folder, list } = await built(root, {
+			base: './',
+			build: {
+				outDir: '../static/scene',
+				emptyOutDir: true,
+				modulePreload: false,
+				rollupOptions: {
+					input: { entry: 'engine-entry.ts' },
+					preserveEntrySignatures: 'exports-only',
+					output: { entryFileNames: 'entry.js' },
+				},
+			},
+		});
+		// The sketch, its task and the module that it also loads later are entries to the bundler too,
+		// and no page loads them.
+		expect(Object.keys(list.head)).toEqual(['entry.js']);
+		expectHead(folder, list, 'entry.js', 'entry.js');
+		expect(imported(folder, 'entry.js').length).toBeGreaterThan(1);
+	});
+
+	it.each(['./', '/', '/app/', 'https://cdn.example.com/app/'])(
+		'lists each entry that loads the core, by its own name, with the base %s',
+		async (base) => {
+			const root = earlyProject({
+				...SPLIT_ENGINE,
+				'play.js': "import { createEngine } from '@null3d/engine';\ncreateEngine();\n",
+				'view.js': "import { createEngine } from '@null3d/engine';\nexport { createEngine };\n",
+				'late.js': "export const start = () => import('@null3d/engine');\n",
+				'plain.js': 'export const title = document.title;\n',
+			});
+			const { folder, list } = await built(root, {
+				base,
+				build: {
+					rollupOptions: {
+						input: { play: 'play.js', view: 'view.js', late: 'late.js', plain: 'plain.js' },
+						preserveEntrySignatures: 'exports-only',
+						output: { entryFileNames: 'js/[name]/main.js' },
+					},
+				},
+			});
+			// A page whose script loads the engine later, or never, must not start the core's download.
+			expect(Object.keys(list.head).sort()).toEqual(['js/play/main.js', 'js/view/main.js']);
+			for (const key of Object.keys(list.head)) expectHead(folder, list, key, key);
+		},
+	);
+
+	it('lists an HTML page by its own path, with the files that the page loads', async () => {
+		const script = '<script type="module" src="/main.js"></script>';
+		const root = earlyProject({
+			...SPLIT_ENGINE,
+			'main.js': "import { createEngine } from '@null3d/engine';\ncreateEngine();\n",
+			'index.html': script,
+			'play/index.html': script,
+			'own.html': `<script type="module">import '/main.js'; console.log('own');</script>`,
+			'plain.html': '<script type="module">console.log(1)</script>',
+		});
+		const pages = ['index.html', 'own.html', 'plain.html', 'play/index.html'];
+		const { folder, list } = await built(root, {
+			base: './',
+			build: { rollupOptions: { input: pages.map((page) => join(root, page)) } },
+		});
+		// Vite puts a page's entry into the page when the entry only imports other files, so the list
+		// must hold the files that the page itself names.
+		expect(Object.keys(list.head).sort()).toEqual(pages.filter((page) => page !== 'plain.html'));
+		for (const page of Object.keys(list.head)) {
+			const files = list.head[page] as string[];
+			const html = readFileSync(join(folder, page), 'utf8');
+			const named = [...html.matchAll(/(?:src|href)="([^"]+\.js)"/g)].map((match) =>
+				join(dirname(page), match[1] as string),
+			);
+			expect(files[0]).toMatch(EARLY);
+			expect(files.toSorted()).toEqual(named.sort());
+			for (const file of files) expect(existsSync(join(folder, file))).toBe(true);
+		}
+	});
+
+	it('lists no files when the build has no early script', async () => {
+		// An alias hides the engine's name from the step that adds the early script.
+		const root = earlyProject();
+		const { list } = await built(root, {
+			resolve: { alias: { '@null3d/engine': join(root, ENGINE, 'lib/index.js') } },
+			build: { rollupOptions: { input: 'main.js' } },
+		});
+		expect(list.start.length).toBeGreaterThan(0);
+		expect(list.head).toEqual({});
+	});
+
+	it('keeps the lists when a file that the bundle lost joins the build', async () => {
+		const root = earlyProject({
+			'main.js': `import { core } from '@null3d/engine';
+console.log(core, new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
+`,
+			'worker.js': "console.log(new URL('./table.bin', import.meta.url));\n",
+			'table.bin': 'x'.repeat(8192),
+		});
+		const lost: Plugin = {
+			name: 'lost-worker-file',
+			enforce: 'pre',
+			generateBundle: {
+				order: 'post',
+				handler(_options, bundle) {
+					for (const name of Object.keys(bundle)) if (name.endsWith('.bin')) delete bundle[name];
+				},
+			},
+		};
+		const { folder, list } = await built(root, { build: { rollupOptions: { input: 'main.js' } } }, [
+			lost,
+		]);
+		const table = list.start.find((file) => file.endsWith('.bin')) as string;
+		expect(existsSync(join(folder, table))).toBe(true);
+		const [entry] = Object.keys(list.head) as [string];
+		expectHead(folder, list, entry, entry);
 	});
 });
 

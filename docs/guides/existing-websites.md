@@ -1,7 +1,7 @@
 ---
 id: guides/existing-websites
 title: Add null3D to an existing website
-summary: "Build the engine and sketch as static files, load them from a page your site builds, pass state, handle navigation, record the shader list and choose the isolation header."
+summary: "Build the engine and sketch as static files, load them from a page your site builds, start the downloads from its head, pass state, handle navigation, record the shader list and choose the isolation header."
 ---
 
 # Add null3D to an existing website
@@ -50,7 +50,7 @@ The entry exports `createEngine` and `SKETCH`. The sketch is an address that the
 
 Run `bunx vite build` in the folder. Build the folder before the site builds, so its static folder holds the files at publish time. `outDir` is relative to the folder's root. Gatsby serves `static/scene`, and Next.js serves `public/scene`. A webpack or other site copies the folder into its output, or into the folder that its server serves. A site with no bundler copies the folder to its web server.
 
-The plugin also writes `null3d-files.json`, which lists the files that the start loads and those of each feature, as [Offline play](offline-play.md) describes.
+The plugin also writes `null3d-files.json` into the folder. It names the files for the page's head, which [Start the downloads from the page's head](#start-the-downloads-from-the-pages-head) uses. It also lists the files that the start loads and those of each feature, as [Offline play](offline-play.md) describes.
 
 ## Load the entry from the page
 
@@ -67,7 +67,83 @@ const engine = await entry.createEngine({
 
 A site with no bundler uses the same `import()` without the comment. A site that another bundler builds uses its own syntax for an address it must leave alone, or imports from a variable. The folder can sit at a sub-path, such as `/app/scene/entry.js`.
 
-The build's early core script starts the core download as soon as the page's HTML arrives. The renderer and shader files for the chosen GPU path start when `createEngine` runs, after its GPU probe, while the core downloads. Call `createEngine` as soon as the page has its canvas, not after hydration, so those downloads overlap the core.
+Call `createEngine` as soon as the page has its canvas, not after hydration. It starts the rest of the downloads: the workers, the sketch, and the renderer and shader files for the GPU path that its probe picks. With the tags of the next section in the page's head, those downloads overlap the core's.
+
+## Start the downloads from the page's head
+
+A page that Vite builds gets a small script in its head, the early core script. The script starts the engine core's download as soon as the HTML arrives. It also holds the list of the renderer and shader files that each GPU path needs. Here your site makes the page, so your site adds the script.
+
+Without it, the browser asks for the core only after your page's scripts, the entry and the entry's imports have arrived. The tags of this section brought the first frame of a one-box scene 0.6 seconds sooner, on a simulated phone link of 150 ms and 10 Mbit/s.
+
+The build names the files for the head in `null3d-files.json`. Its `head` field has a list for each entry, by the entry's file:
+
+```json
+{
+  "head": {
+    "entry.js": ["assets/early-core-DRbV3Hx0.js", "entry.js", "assets/src-tUb5QWNE.js"]
+  }
+}
+```
+
+1. Add the first file as `<script type="module" async src="...">`. This is the early core script, the only one that runs early.
+2. Add each other file as `<link rel="modulepreload" href="...">`. The browser downloads the entry and its imports at once, and runs them when the page imports the entry.
+
+Put the folder's address in front of each path, because the paths are relative to the folder. The file names change with each build, so read the list when the site builds. This helper writes the tags for a site whose build runs JavaScript:
+
+```js
+// scene-head.js, which the site's build runs
+import { readFileSync } from 'node:fs';
+
+/** The tags for a page that loads the folder's entry from `address`, such as '/scene/'. */
+export function sceneHead(folder, address) {
+  const { head } = JSON.parse(readFileSync(`${folder}/null3d-files.json`, 'utf8'));
+  const [early, ...modules] = head['entry.js'];
+  return [
+    `<script type="module" async src="${address}${early}"></script>`,
+    ...modules.map((file) => `<link rel="modulepreload" href="${address}${file}">`),
+  ].join('\n');
+}
+```
+
+In Gatsby, `gatsby-ssr.js` adds the tags to the HTML of the page that shows the scene:
+
+```jsx
+// gatsby-ssr.js
+const React = require('react');
+const { head } = require('./static/scene/null3d-files.json');
+
+exports.onRenderBody = ({ pathname, setHeadComponents }) => {
+  if (pathname !== '/product/') return;
+  const [early, ...modules] = head['entry.js'];
+  setHeadComponents([
+    <script key={early} type="module" async src={`/scene/${early}`} />,
+    ...modules.map((file) => <link key={file} rel="modulepreload" href={`/scene/${file}`} />),
+  ]);
+};
+```
+
+In the App Router of Next.js, a server component renders the tags, and React moves them into the page's head:
+
+```tsx
+// app/product/scene-head.tsx, which app/product/page.tsx renders
+import files from '../../public/scene/null3d-files.json';
+
+export function SceneHead() {
+  const [early, ...modules] = files.head['entry.js'];
+  return (
+    <>
+      <script type="module" async src={`/scene/${early}`} />
+      {modules.map((file) => (
+        <link key={file} rel="modulepreload" href={`/scene/${file}`} />
+      ))}
+    </>
+  );
+}
+```
+
+- Add the tags only to pages that start the engine as they load. On a page that starts it on a click, the early core script downloads the core for visitors who never click.
+- The folder can sit at another address than the page, such as `/app/scene/` or `https://cdn.example.com/scene/`. The early core script finds the core and the start's files from its own address. Files on another origin need the CORS header that [Files from other sites](../getting-started/hosting.md#files-from-other-sites) describes.
+- `head` has no list for an entry that loads the engine later, with `import()`, or never.
 
 ## Pass the page's state
 

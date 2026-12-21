@@ -1,0 +1,3 @@
+# The permutation words that the fixture's page draws with, one hexadecimal word on each line.
+0x00000000
+0x00000100

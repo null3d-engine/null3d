@@ -12,6 +12,8 @@
 // and entry scripts name, directly or through other files, except a feature's own files. A feature
 // takes the files that its own files name, except the start's files and other features' files.
 // A file that nothing names goes to the start, so a list never leaves out a file a page may need.
+//
+// The list also names the files for the head of a page that Vite does not build, by entry.
 import { createHash } from 'node:crypto';
 import { posix, relative, resolve, sep } from 'node:path';
 import type { Plugin, Rollup } from 'vite';
@@ -29,6 +31,27 @@ export interface OfflineFiles {
 	start: string[];
 	/** The files that each feature downloads on its first use, by the feature's name. */
 	features: Record<string, string[]>;
+	/**
+	 * The modules for the head of a page that loads an entry, by the entry's file: an entry script,
+	 * or an HTML page of the build. The first is the early core script, which the page adds as
+	 * `<script type="module" async src>`. The entry and the files that it imports statically follow,
+	 * each for a `<link rel="modulepreload" href>`. An entry that does not load the engine core with
+	 * its static imports has no list.
+	 */
+	head: Record<string, string[]>;
+}
+
+/** Puts the groups of a build's files together, with the version that follows from the files. */
+export function offlineList({
+	start,
+	features,
+	head,
+}: Omit<OfflineFiles, 'version'>): OfflineFiles {
+	const version = createHash('sha256')
+		.update(JSON.stringify({ start, features }))
+		.digest('hex')
+		.slice(0, 16);
+	return { version, start, features, head };
 }
 
 /**
@@ -140,8 +163,11 @@ export interface ListedFile {
 /** Files that no page loads: source maps. */
 const UNLISTED = /\.map$/;
 
-/** The list of the files of a build. */
-export function offlineFiles(files: readonly ListedFile[]): OfflineFiles {
+/** The list of the files of a build, with the `head` lists of its entries. */
+export function offlineFiles(
+	files: readonly ListedFile[],
+	head: OfflineFiles['head'] = {},
+): OfflineFiles {
 	const listed = files.filter((file) => !UNLISTED.test(file.fileName));
 	const byName = new Map(listed.map((file) => [file.fileName, file]));
 	const named = namedFiles(listed);
@@ -180,9 +206,41 @@ export function offlineFiles(files: readonly ListedFile[]): OfflineFiles {
 		for (const name of own) grouped.add(name);
 	}
 	for (const file of listed) if (!grouped.has(file.fileName)) start.add(file.fileName);
-	const list = { start: [...start].sort(), features };
-	const version = createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0, 16);
-	return { version, ...list };
+	return offlineList({ start: [...start].sort(), features, head });
+}
+
+/** The entry chunk, then the chunks that it imports statically, directly or through others. */
+function staticChunks(
+	entry: Rollup.OutputChunk,
+	bundle: Rollup.OutputBundle,
+): Rollup.OutputChunk[] {
+	const seen = new Map<string, Rollup.OutputChunk>([[entry.fileName, entry]]);
+	for (const chunk of seen.values())
+		for (const name of chunk.imports) {
+			const imported = bundle[name];
+			if (imported?.type === 'chunk' && !seen.has(name)) seen.set(name, imported);
+		}
+	return [...seen.values()];
+}
+
+/**
+ * The files for the head of a page that loads `entry`: the early script, the entry and the chunks
+ * that it imports statically. Undefined when those chunks do not load the engine core, as such a
+ * page has no use for the early script. The core files are the WebAssembly files that the early
+ * script names, and a chunk loads the core when it names one of them too.
+ */
+export function headFiles(
+	early: Rollup.OutputChunk,
+	entry: Rollup.OutputChunk,
+	bundle: Rollup.OutputBundle,
+): string[] | undefined {
+	const cores = Object.values(bundle)
+		.filter((file) => file.type === 'asset' && file.fileName.endsWith('.wasm'))
+		.map((file) => posix.basename(file.fileName))
+		.filter((name) => early.code.includes(name));
+	const chunks = staticChunks(entry, bundle);
+	if (!chunks.some((chunk) => cores.some((name) => chunk.code.includes(name)))) return undefined;
+	return [...new Set([early, ...chunks].map((chunk) => chunk.fileName))];
 }
 
 /** The files that each file's text names by their file names, which hold the bundler's hashes. */
