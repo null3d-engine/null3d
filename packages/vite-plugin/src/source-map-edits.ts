@@ -253,7 +253,7 @@ export function shiftedInlineMap(text: string, edits: readonly LineEdit[]): stri
  * Gives a file of the bundle its `text`, which already holds `edits`, and moves by the same edits
  * the copies of its source map that the bundler writes: the map inside its last comment and the
  * map file beside it. A script's map object stays as the bundler made it, because the bundler
- * writes no file from it, and a read of it converts the whole map.
+ * writes no file from it.
  */
 export function rewriteWithMaps(
 	bundle: Rollup.OutputBundle,
