@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+	SCENE_BATCH_BACKGROUND_SOURCE,
 	SCENE_BATCH_EMIT_PARTICLE_FRAME,
 	SCENE_BATCH_MARK_PARTICLE_VALUES,
 	SCENE_BATCH_MATERIAL_VALUE,
@@ -62,6 +63,21 @@ function makeCore(withBatch = true) {
 			return 0;
 		},
 		worldMatrixAddress: () => WORLD_MATRIX,
+		backgroundValues: () => BATCH,
+		setBackgroundSource(kind: number, texture: number) {
+			log.push(`direct background ${kind} ${texture}`);
+			direct.push({ kind: 'background', a: kind, b: texture, c: 0, values: [] });
+			return 0;
+		},
+		raycast: (_kind: number, _layers: number) => {
+			log.push('raycast');
+			return 0;
+		},
+		meshMemoryBytes: () => {
+			log.push('meshMemoryBytes');
+			return 0;
+		},
+		textureStat: () => 0,
 		updateTransforms() {
 			log.push('updateTransforms');
 			return 0;
@@ -90,7 +106,9 @@ function makeCore(withBatch = true) {
 										? 'emit'
 										: op === SCENE_BATCH_MARK_PARTICLE_VALUES
 											? 'mark'
-											: `unknown ${op}`,
+											: op === SCENE_BATCH_BACKGROUND_SOURCE
+												? 'background'
+												: `unknown ${op}`,
 						a: words[at + 1] as number,
 						b: words[at + 2] as number,
 						c: words[at + 3] as number,
@@ -149,6 +167,32 @@ describe('scene batch', () => {
 			{ kind: 'emit', a: 3, b: 0, c: 0, values: [] },
 			{ kind: 'mark', a: 3, b: 0, c: 0, values: [] },
 		]);
+	});
+
+	it('flushes a pending background before the background block is written again', () => {
+		const { core, log, batched } = makeCore();
+		core.glue.backgroundValues();
+		expect(log).toEqual([]);
+		core.glue.setBackgroundSource(3, 7);
+		core.prepareBackgroundWrite();
+		expect(log).toEqual(['flush 1']);
+		expect(batched).toEqual([{ kind: 'background', a: 3, b: 7, c: 0, values: [] }]);
+		core.prepareBackgroundWrite();
+		expect(log).toEqual(['flush 1']);
+		core.glue.setBackgroundSource(4, 8);
+		core.glue.updateTransforms();
+		expect(log).toEqual(['flush 1', 'flush 1', 'updateTransforms']);
+	});
+
+	it('does not flush reads that the pending writes cannot change', () => {
+		const { core, log } = makeCore();
+		core.glue.setMaterialValue(1, 2);
+		core.glue.raycast(0, 1);
+		core.glue.meshMemoryBytes();
+		core.glue.textureStat(0, 0);
+		expect(log).toEqual(['raycast', 'meshMemoryBytes']);
+		core.glue.updateTransforms();
+		expect(log).toEqual(['raycast', 'meshMemoryBytes', 'flush 1', 'updateTransforms']);
 	});
 
 	it('caches a world matrix until a core call that can change transforms', () => {
