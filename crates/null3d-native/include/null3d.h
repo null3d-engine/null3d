@@ -94,7 +94,8 @@ uint64_t null3d_memory_size(void);
 /**
  * Ends the loops of the job workers: each `null3d_jobWorkerLoop` returns 0 once its work at hand is
  * done. Call it before `null3d_destroyEngine`. The next `null3d_initEngine` makes new workers' places,
- * of any count. Start the threads of an engine after its `null3d_initEngine`.
+ * of any count, and frees the old ones. So end the threads of an engine before the next
+ * `null3d_initEngine`, and start its own after it.
  */
 void null3d_stop_job_workers(void);
 

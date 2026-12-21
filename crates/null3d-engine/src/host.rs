@@ -36,6 +36,8 @@ mod native {
     use std::sync::OnceLock;
     use std::time::Instant;
 
+    use null3d_core::jobs::JobSystem;
+
     /// The functions of the program that runs the core. Any thread that runs the core may call them.
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -90,16 +92,12 @@ mod native {
     /// or destroys the engine. A page does the same through the words at `jobsWakeAddress` and
     /// `jobsStopAddress`, with the browser's wake call, which reaches no native thread.
     pub fn stop_job_workers() {
-        if let Some(jobs) = crate::JOBS.get() {
-            jobs.shutdown();
-        }
+        crate::JOBS.used(JobSystem::shutdown);
     }
 
     /// Wakes every job worker that waits for work, so that it reads the yield word again, as the
     /// browser's wake call on the word at `jobsWakeAddress` does in a page.
     pub fn wake_job_workers() {
-        if let Some(jobs) = crate::JOBS.get() {
-            jobs.wake();
-        }
+        crate::JOBS.used(JobSystem::wake);
     }
 }

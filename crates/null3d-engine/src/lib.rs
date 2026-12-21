@@ -957,7 +957,7 @@ pub fn destroy_engine() {
 /// Serves the job system on job worker `index` until it returns: 0 at stop, 1 for a call, 2 to
 /// yield to the thread's own tasks.
 pub fn job_worker_loop(index: u32) -> u32 {
-    match JOBS.wait().worker_loop(index) {
+    match JOBS.used_once_made(|jobs| jobs.worker_loop(index)) {
         LoopExit::Stopped => 0,
         LoopExit::Called => 1,
         LoopExit::Yielded => 2,
@@ -966,30 +966,24 @@ pub fn job_worker_loop(index: u32) -> u32 {
 
 /// Asks job worker `index` to leave its loop to run a task.
 pub fn call_job_worker(index: u32) {
-    if let Some(jobs) = JOBS.get() {
-        jobs.call_worker(index);
-    }
+    JOBS.used(|jobs| jobs.call_worker(index));
 }
 
 /// Ends one task call of job worker `index`.
 pub fn job_worker_call_done(index: u32) {
-    if let Some(jobs) = JOBS.get() {
-        jobs.call_done(index);
-    }
+    JOBS.used(|jobs| jobs.call_done(index));
 }
 
 /// The task calls of job worker `index` that it has not finished.
 pub fn job_worker_calls(index: u32) -> u32 {
-    JOBS.get().map_or(0, |jobs| jobs.pending_calls(index))
+    JOBS.used(|jobs| jobs.pending_calls(index)).unwrap_or(0)
 }
 
 /// Counts the frame chunk that job worker `index` held when its loop failed as done and as
 /// failed, so the sketch thread's wait for it ends. The worker's own thread calls it after the
 /// failure.
 pub fn job_worker_failed(index: u32) {
-    if let Some(jobs) = JOBS.get() {
-        jobs.worker_failed(index);
-    }
+    JOBS.used(|jobs| jobs.worker_failed(index));
 }
 
 /// The work of the parallel loops that the sketch thread handed out since the last call, in the

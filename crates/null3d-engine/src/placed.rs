@@ -64,68 +64,191 @@ impl<const N: usize> Deref for Words<N> {
 }
 
 /// The job system of the thread's engine. A page gives each threaded engine new statics, so one
-/// system lasts as long as they do. A native process keeps its statics from one engine to the next,
-/// so there a new system takes the place of one that has stopped. The stopped one stays allocated,
-/// because a job worker may still be on its way out of it.
+/// system lasts as long as they do.
+#[cfg(target_arch = "wasm32")]
+pub struct Jobs(OnceLock<JobSystem>);
+/// The job system of the process's engine. A native process keeps its statics from one engine to the
+/// next, so a new system takes the place of one that has stopped, and frees it.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Jobs {
-    first: OnceLock<Placed<JobSystem>>,
-    #[cfg(not(target_arch = "wasm32"))]
-    later: AtomicPtr<JobSystem>,
+    current: AtomicPtr<JobSystem>,
+    /// Filled once there is a system, for a job worker that waits for the first one.
+    made: OnceLock<()>,
+    /// The calls that use a system now and that any thread may make. It lies outside the systems, so
+    /// a call counts itself before it looks which system there is.
+    users: AtomicU32,
 }
 
+#[cfg(target_arch = "wasm32")]
 impl Jobs {
     pub const fn new() -> Self {
-        Self {
-            first: OnceLock::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            later: AtomicPtr::new(std::ptr::null_mut()),
-        }
+        Self(OnceLock::new())
     }
 
     /// The job system, once `initEngine` has made one.
     #[inline(always)]
     pub fn get(&'static self) -> Option<&'static JobSystem> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(later) = self.later() {
-            return Some(later);
-        }
-        match self.first.get() {
-            Some(jobs) => Some(jobs),
-            None => None,
+        self.0.get()
+    }
+
+    /// Runs `work` with the job system, if there is one. Any thread may call it.
+    #[inline(always)]
+    pub fn used<R>(&'static self, work: impl FnOnce(&JobSystem) -> R) -> Option<R> {
+        self.0.get().map(work)
+    }
+
+    /// Runs `work` with the job system, after a wait for it. Any thread may call it.
+    #[inline(always)]
+    pub fn used_once_made<R>(&'static self, work: impl FnOnce(&JobSystem) -> R) -> R {
+        work(self.0.wait())
+    }
+
+    /// Whether [`Jobs::set`] may put a new system in the place of `jobs`.
+    #[inline(always)]
+    pub fn gives_way(_jobs: &JobSystem) -> bool {
+        false
+    }
+
+    /// Makes `jobs` the job system, and returns whether it is. Only the sketch thread calls it,
+    /// when there is no system.
+    pub fn set(&self, jobs: JobSystem) -> bool {
+        self.0.set(jobs).is_ok()
+    }
+}
+
+/// One call in the count of a job system's users, until it ends or panics.
+#[cfg(not(target_arch = "wasm32"))]
+struct Counted<'a>(&'a AtomicU32);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<'a> Counted<'a> {
+    fn new(users: &'a AtomicU32) -> Self {
+        users.fetch_add(1, Ordering::SeqCst);
+        Self(users)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Jobs {
+    pub const fn new() -> Self {
+        Self {
+            current: AtomicPtr::new(std::ptr::null_mut()),
+            made: OnceLock::new(),
+            users: AtomicU32::new(0),
         }
     }
 
-    /// The job system, after a wait for the first one.
-    pub fn wait(&'static self) -> &'static JobSystem {
-        let first = self.first.wait();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(later) = self.later() {
-            return later;
-        }
-        first
+    /// The job system, once `initEngine` has made one. Only the sketch thread calls it; any other
+    /// uses [`Jobs::used`].
+    #[inline(always)]
+    pub fn get(&'static self) -> Option<&'static JobSystem> {
+        // SAFETY: the pointer is null or names the system that `set` put there. The sketch thread is
+        // also the one that puts another in its place, and it keeps no reference past an engine.
+        unsafe { self.current.load(Ordering::Acquire).as_ref() }
+    }
+
+    /// Runs `work` with the job system, if there is one. Any thread may call it. The system stays
+    /// allocated until `work` returns, also when the program starts another engine meanwhile.
+    pub fn used<R>(&'static self, work: impl FnOnce(&JobSystem) -> R) -> Option<R> {
+        let _counted = Counted::new(&self.users);
+        // SAFETY: the pointer is null or names the system that `set` put there. `set` frees a system
+        // only when it counts no user after it has replaced it. This call counted itself before this
+        // read, so it got the newer system or keeps the older one.
+        unsafe { self.current.load(Ordering::SeqCst).as_ref() }.map(work)
+    }
+
+    /// Runs `work` as [`Jobs::used`] does, after a wait for the first system.
+    pub fn used_once_made<R>(&'static self, work: impl FnOnce(&JobSystem) -> R) -> R {
+        self.made.wait();
+        self.used(work)
+            .expect("a job system stays once there is one")
     }
 
     /// Whether [`Jobs::set`] may put a new system in the place of `jobs`.
     #[inline(always)]
     pub fn gives_way(jobs: &JobSystem) -> bool {
-        cfg!(not(target_arch = "wasm32")) && jobs.is_shut_down()
+        jobs.is_shut_down()
     }
 
     /// Makes `jobs` the job system, and returns whether it is. Only the sketch thread calls it,
     /// when there is no system or the one there gives way.
     pub fn set(&self, jobs: JobSystem) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.first.get().is_some() {
-            self.later
-                .store(Box::into_raw(Box::new(jobs)), Ordering::Release);
-            return true;
-        }
-        self.first.set(placed(jobs)).is_ok()
+        self.replace(jobs);
+        true
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn later(&self) -> Option<&'static JobSystem> {
-        // SAFETY: the pointer is null or names a system that `set` leaked, which nothing frees.
-        unsafe { self.later.load(Ordering::Acquire).as_ref() }
+    /// Puts `jobs` in the place of a stopped system, and returns whether it freed that one. A system
+    /// that a call still uses stays allocated for good, because nothing says when the call ends.
+    fn replace(&self, jobs: JobSystem) -> bool {
+        let stopped = self
+            .current
+            .swap(Box::into_raw(Box::new(jobs)), Ordering::SeqCst);
+        let _ = self.made.set(());
+        if stopped.is_null() {
+            return false;
+        }
+        // SAFETY: nothing has freed the system yet, because only this function does.
+        debug_assert!(unsafe { &*stopped }.is_shut_down());
+        if self.users.load(Ordering::SeqCst) != 0 {
+            return false;
+        }
+        // SAFETY: the address came from a box. No call uses the system, and each that comes
+        // now finds the new one.
+        drop(unsafe { Box::from_raw(stopped) });
+        true
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[allow(clippy::disallowed_methods)] // Native job workers are threads.
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::thread;
+
+    use null3d_core::jobs::JobConfig;
+
+    use super::*;
+
+    fn system(workers: u32) -> JobSystem {
+        JobSystem::with_config(JobConfig {
+            workers,
+            ..JobConfig::default()
+        })
+    }
+
+    #[test]
+    fn a_stopped_job_system_goes_once_no_worker_uses_it() {
+        static JOBS: Jobs = Jobs::new();
+        assert!(!JOBS.replace(system(1)));
+        let (entered, has_entered) = channel();
+        let (leave, may_leave) = channel::<()>();
+        let worker = thread::spawn(move || {
+            JOBS.used_once_made(|jobs| {
+                entered.send(()).unwrap();
+                may_leave.recv().unwrap();
+                (jobs.worker_count(), jobs.is_shut_down())
+            })
+        });
+        has_entered.recv().unwrap();
+        JOBS.get().unwrap().shutdown();
+        // The worker has not left the first system, so it stays.
+        assert!(!JOBS.replace(system(2)));
+        assert_eq!(JOBS.get().unwrap().worker_count(), 2);
+        leave.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), (1, true));
+        assert_eq!(JOBS.used(JobSystem::worker_count), Some(2));
+        // A call that panics does not count any more.
+        let failed = thread::spawn(|| JOBS.used(|_| panic!("a call fails in this test")));
+        assert!(failed.join().is_err());
+        JOBS.used(JobSystem::shutdown);
+        assert!(JOBS.replace(system(3)));
+        assert_eq!(JOBS.get().unwrap().worker_count(), 3);
     }
 }

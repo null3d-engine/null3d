@@ -131,6 +131,32 @@ fn engines_with_other_counts_of_job_workers_follow_one_another() {
 }
 
 #[test]
+fn engines_that_follow_one_another_take_no_more_memory_each() {
+    let _alone = ALONE.lock();
+    let run = || {
+        assert_eq!(start(2), 0, "{}", null3d_lastErrorCode());
+        let threads = threads(2);
+        null3d_stop_job_workers();
+        for thread in threads {
+            assert_eq!(thread.join().unwrap(), 0);
+        }
+        null3d_destroyEngine();
+        null3d_engine::heap::bytes_in_use()
+    };
+    // The job system of the engine that ran last stays until the next one starts.
+    let one = run();
+    let mut last = one;
+    for _ in 0..8 {
+        last = run();
+    }
+    // The test harness allocates too, though far less than one job system for each engine.
+    assert!(
+        last < one + 16 * 1024,
+        "{one} bytes after one engine, {last} after nine"
+    );
+}
+
+#[test]
 fn text_is_good_until_the_same_threads_next_text() {
     let version = null3d_engineVersion();
     thread::spawn(|| null3d_engineVersion().length)
