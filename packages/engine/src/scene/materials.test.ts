@@ -133,6 +133,7 @@ import {
 	type MapChanges,
 	type Material,
 	Materials,
+	type StandardValues,
 	slotOwners,
 } from './resources';
 import { ShaderPreloads } from './shader-preloads';
@@ -655,6 +656,57 @@ describe('Material.set', () => {
 		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(F32_MAX);
 	});
 
+	test('refuses each number of a pair, a transform, a scale or a depth bias past the largest 32-bit float with E1108, and one that is not finite with E1203', () => {
+		const { table, materials } = fakeCore();
+		const largest = Math.fround(3.4e38);
+		const paint = materials.standard({
+			normalScale: [largest, -largest],
+			uvTransform: { offset: [-largest, largest], repeat: [largest, 1], rotation: -largest },
+			bumpScale: -largest,
+			lightMapRepeat: [largest, 1],
+			iridescenceThicknessRange: [0, largest],
+			attenuationDistance: largest,
+			depthBias: { constant: -largest, slopeScale: largest },
+		});
+		const sticker = materials.decal();
+		const before = table.map((row) => [...row]);
+		for (const [bad, code] of [
+			[Number.NaN, 'E1203'],
+			[Number.NEGATIVE_INFINITY, 'E1203'],
+			[1e39, 'E1108'],
+			[-1e39, 'E1108'],
+		] as const) {
+			for (const values of [
+				{ normalScale: [1, bad] },
+				{ clearcoatNormalScale: [bad, 1] },
+				{ uvTransform: { offset: [bad, 0] } },
+				{ uvTransform: { repeat: [1, bad] } },
+				{ uvTransform: { rotation: bad } },
+				{ mapUvTransforms: { normalMap: { repeat: [bad, 1] } } },
+				{ bumpScale: bad },
+				{ displacementScale: bad },
+				{ displacementBias: bad },
+				{ lightMapOffset: [bad, 0] },
+				{ lightMapRepeat: [1, bad] },
+				{ iridescenceThicknessRange: [100, bad] },
+				{ attenuationDistance: bad },
+			] as StandardValues[]) {
+				expect(thrown(() => materials.standard(values)).code).toBe(code);
+				expect(thrown(() => paint.set(values)).code).toBe(code);
+			}
+			expect(thrown(() => sticker.set({ angleFade: [bad, 1] })).code).toBe(code);
+			expect(thrown(() => materials.unlit({ depthBias: { constant: bad } })).code).toBe(code);
+			expect(thrown(() => materials.standard({ depthBias: { slopeScale: bad } })).code).toBe(code);
+		}
+		expect(thrown(() => paint.set({ iridescenceThicknessRange: [0, 1e39] })).message).toStartWith(
+			'E1108: materials.standard.set() got the iridescenceThicknessRange 1e+39, outside 0 to the largest 32-bit float, about 3.4e38.',
+		);
+		expect(thrown(() => paint.set({ uvTransform: { repeat: [1e39, 1] } })).message).toStartWith(
+			'E1108: materials.standard.set() got the uvTransform repeat 1e+39, outside minus the largest 32-bit float to the largest 32-bit float, about 3.4e38.',
+		);
+		expect(table.map((row) => [...row])).toEqual(before);
+	});
+
 	test('passes the features that the material fixes when it is created', () => {
 		const { features, materials } = fakeCore();
 		materials.standard({ doubleSided: true, flatShading: true });
@@ -778,7 +830,19 @@ describe('Material.set', () => {
 		expect(sways).toEqual([0, 120]);
 		const bad = thrown(() => materials.shader({ wgsl: compiledMaterial(), swayDistance: -1 }));
 		expect(bad.code).toBe('E1108');
-		expect(bad.message).toStartWith('E1108: materials.shader() got the swayDistance -1;');
+		expect(bad.message).toStartWith(
+			'E1108: materials.shader() got the swayDistance -1, outside 0 to the largest 32-bit float, about 3.4e38.',
+		);
+		// The sway distance follows the rule of every material number.
+		for (const [distance, code] of [
+			[Number.NaN, 'E1203'],
+			[Number.POSITIVE_INFINITY, 'E1203'],
+			[1e39, 'E1108'],
+		] as const)
+			expect(
+				thrown(() => materials.shader({ wgsl: compiledMaterial(), swayDistance: distance })).code,
+			).toBe(code);
+		expect(sways).toEqual([0, 120]);
 	});
 
 	test('only the internal option sends a custom material to the one-sample layer', () => {
@@ -1757,7 +1821,9 @@ describe('Material.set', () => {
 		);
 		const bias = thrown(() => materials.unlit({ depthBias: { slopeScale: Number.NaN } }));
 		expect(bias.code).toBe('E1203');
-		expect(bias.message).toStartWith('E1203: materials.unlit() got NaN for depthBias.slopeScale.');
+		expect(bias.message).toStartWith(
+			'E1203: materials.unlit() got NaN for the depthBias.slopeScale, which takes a finite number.',
+		);
 		expect(table).toHaveLength(0);
 	});
 

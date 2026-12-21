@@ -2927,16 +2927,21 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['edgeFade', 1],
 ];
 
-/** The highest value that each ranged value takes, by its name. */
-const ONE_VALUE_MAX: ReadonlyMap<string, number> = new Map(RANGED);
+/** The lowest and the highest value that a material number takes. */
+type NumberRange = readonly [least: number, most: number];
+
+/** A number's range from 0 to the largest 32-bit float. */
+const FROM_ZERO: NumberRange = [0, F32_MAX];
 
 /**
- * The lowest value of each number that `setUniform` takes, where it is not 0: the thin film's
- * index of refraction, and the stretch's direction, which takes any angle.
+ * The lowest and the highest value of each number that `setUniform` takes, by its name, so a
+ * track finds both ends with one lookup. Each ranged value starts at 0, the thin film's index of
+ * refraction at 1, and the stretch's direction takes any angle.
  */
-const ONE_VALUE_LEAST: ReadonlyMap<string, number> = new Map([
-	['iridescenceIor', 1],
-	['anisotropyRotation', -F32_MAX],
+const ONE_VALUE_RANGE: ReadonlyMap<string, NumberRange> = new Map<string, NumberRange>([
+	...RANGED.map(([name, most]) => [name, [0, most]] as const),
+	['iridescenceIor', [1, F32_MAX]],
+	['anisotropyRotation', [-F32_MAX, F32_MAX]],
 ]);
 
 /** Each whole-number value's name, in `RANGED`'s order, for the development checks. */
@@ -3306,38 +3311,47 @@ function hasLayers(options: StandardOptions): boolean {
 	);
 }
 
-/** Throws E1203 for a pair, a transform or a scale with a number that is not finite. */
+/**
+ * Throws, for each number of the scales and the transforms of `values`, E1203 for one that is not
+ * finite and E1108 for one past the largest 32-bit float on either side.
+ */
 function checkNumbers(values: AnyValues, call: string): void {
-	const {
-		normalScale,
-		clearcoatNormalScale,
-		uvTransform,
-		bumpScale,
-		displacementScale,
-		displacementBias,
-	} = values;
-	const numbers = [
-		...(normalScale ?? []),
-		...(clearcoatNormalScale ?? []),
-		...(uvTransform?.offset ?? []),
-		...(uvTransform?.repeat ?? []),
-		uvTransform?.rotation ?? 0,
-		bumpScale ?? 0,
-		displacementScale ?? 0,
-		displacementBias ?? 0,
-	];
-	for (const transform of Object.values(values.mapUvTransforms ?? {}))
-		if (transform !== undefined)
-			numbers.push(
-				...(transform.offset ?? []),
-				...(transform.repeat ?? []),
-				transform.rotation ?? 0,
-			);
-	if (!numbers.every(Number.isFinite))
-		throw new EngineError(
-			'E1203',
-			`${call}() got a normalScale, clearcoatNormalScale, uvTransform, mapUvTransforms, bumpScale, displacementScale or displacementBias that is not finite.`,
-		);
+	checkComponents(call, 'normalScale', values.normalScale);
+	checkComponents(call, 'clearcoatNormalScale', values.clearcoatNormalScale);
+	checkTransform(call, 'uvTransform', values.uvTransform);
+	for (const [slot, transform] of Object.entries(values.mapUvTransforms ?? {}))
+		checkTransform(call, `${slot} transform`, transform);
+	for (const name of ['bumpScale', 'displacementScale', 'displacementBias'] as const) {
+		const value = values[name];
+		if (value !== undefined) checkNumber(call, name, value);
+	}
+}
+
+/**
+ * Throws, for each number of the texture transform `transform`, which messages name `label`, E1203
+ * for one that is not finite and E1108 for one past the largest 32-bit float on either side.
+ */
+function checkTransform(call: string, label: string, transform: UvTransform | undefined): void {
+	if (transform === undefined) return;
+	checkComponents(call, `${label} offset`, transform.offset);
+	checkComponents(call, `${label} repeat`, transform.repeat);
+	if (transform.rotation !== undefined) checkNumber(call, `${label} rotation`, transform.rotation);
+}
+
+/**
+ * Throws, for each number of `numbers`, a pair or a scale of the material value `label`, E1203 for
+ * one that is not finite and E1108 for a finite one outside `least` to `most`.
+ */
+function checkComponents(
+	call: string,
+	label: string,
+	numbers: readonly number[] | undefined,
+	least?: number,
+	most?: number,
+): void {
+	if (numbers === undefined) return;
+	for (let k = 0; k < numbers.length; k++)
+		checkNumber(call, label, numbers[k] as number, least, most);
 }
 
 /**
@@ -3358,7 +3372,7 @@ function checkValues(values: AnyValues, call: string): void {
 		['lightMapRepeat', values.lightMapRepeat],
 	] as const) {
 		if (pair === undefined) continue;
-		checkPair(call, name, pair);
+		checkComponents(call, name, pair);
 		if (pair.length !== 2)
 			throw new EngineError(
 				'E1108',
@@ -3373,11 +3387,10 @@ function checkValues(values: AnyValues, call: string): void {
 	};
 	if (iridescenceIor !== undefined) checkNumber(call, 'iridescenceIor', iridescenceIor, 1, F32_MAX);
 	if (iridescenceThicknessRange !== undefined) {
-		checkPair(call, 'iridescenceThicknessRange', iridescenceThicknessRange);
+		checkComponents(call, 'iridescenceThicknessRange', iridescenceThicknessRange, 0);
 		if (
 			!(
 				iridescenceThicknessRange.length === 2 &&
-				iridescenceThicknessRange[0] >= 0 &&
 				iridescenceThicknessRange[0] <= iridescenceThicknessRange[1]
 			)
 		)
@@ -3386,10 +3399,9 @@ function checkValues(values: AnyValues, call: string): void {
 				`${call}() got the iridescenceThicknessRange ${JSON.stringify(iridescenceThicknessRange)}; it takes two thicknesses in nanometers, the first no larger than the second.`,
 			);
 	}
-	if (anisotropyRotation !== undefined)
-		checkNumber(call, 'anisotropyRotation', anisotropyRotation, -F32_MAX, F32_MAX);
+	if (anisotropyRotation !== undefined) checkNumber(call, 'anisotropyRotation', anisotropyRotation);
 	if (angleFade !== undefined) {
-		checkPair(call, 'angleFade', angleFade);
+		checkComponents(call, 'angleFade', angleFade);
 		if (
 			!(
 				angleFade.length === 2 &&
@@ -3406,10 +3418,10 @@ function checkValues(values: AnyValues, call: string): void {
 	if (ior !== undefined) checkNumber(call, 'ior', ior, 1, F32_MAX);
 	if (distance !== undefined && distance !== Number.POSITIVE_INFINITY) {
 		checkFinite(call, 'attenuationDistance', distance);
-		if (!(distance > 0))
+		if (!(distance > 0 && distance <= F32_MAX))
 			throw new EngineError(
 				'E1108',
-				`${call}() got the attenuationDistance ${distance}; it takes more than 0, or Infinity.`,
+				`${call}() got the attenuationDistance ${distance}; it takes more than 0 up to the largest 32-bit float, or Infinity.`,
 			);
 	}
 	for (let k = 0; k < RANGED.length; k++) {
@@ -3428,16 +3440,6 @@ function checkFinite(call: string, label: string, value: number): void {
 		);
 }
 
-/** Throws E1203 for a pair `pair` of the material value `name` with a number that is not finite. */
-function checkPair(call: string, name: string, pair: readonly number[]): void {
-	for (let k = 0; k < pair.length; k++)
-		if (!Number.isFinite(pair[k]))
-			throw new EngineError(
-				'E1203',
-				`${call}() got [${pair.join(', ')}] for the ${name}, which takes finite numbers.`,
-			);
-}
-
 /** How a message names `bound`, one end of a material number's range. */
 function boundName(bound: number): string {
 	if (bound === F32_MAX) return 'the largest 32-bit float, about 3.4e38';
@@ -3447,14 +3449,15 @@ function boundName(bound: number): string {
 
 /**
  * Throws E1203 for a number `value` of the material value `label` that is not finite, and E1108
- * for a finite one outside `least` to `most`.
+ * for a finite one outside `least` to `most`, which default to the largest 32-bit float on either
+ * side.
  */
 function checkNumber(
 	call: string,
 	label: string,
 	value: number,
-	least: number,
-	most: number,
+	least = -F32_MAX,
+	most = F32_MAX,
 ): void {
 	checkFinite(call, label, value);
 	if (value < least || value > most)
@@ -3905,13 +3908,8 @@ function sendOneNumber(
 		let label = name;
 		for (let k = 0; k < RANGED.length; k++)
 			if ((RANGED[k] as readonly [string, number])[0] === name) label = RANGED_NAMES[k] as string;
-		checkNumber(
-			call,
-			label,
-			core.callValues()[0] as number,
-			ONE_VALUE_LEAST.get(name) ?? 0,
-			ONE_VALUE_MAX.get(name) ?? F32_MAX,
-		);
+		const range = ONE_VALUE_RANGE.get(name) ?? FROM_ZERO;
+		checkNumber(call, label, core.callValues()[0] as number, range[0], range[1]);
 	}
 	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
 		const numbers = core.callValues();
@@ -4091,8 +4089,9 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 };
 
 /**
- * Throws E1217 for an option that fixes the material's pipeline but takes no such value, and
- * E1203 for a depth bias that is not a finite number. Call it inside `if (DEV)`.
+ * Throws E1217 for an option that fixes the material's pipeline but takes no such value, and, for
+ * a number of the depth bias, E1203 for one that is not finite and E1108 for one past the largest
+ * 32-bit float on either side. Call it inside `if (DEV)`.
  */
 function checkFeatures(options: StandardOptions, call: string): void {
 	const { alphaMode, blending, depthBias, transmission } = options;
@@ -4154,11 +4153,8 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got the blending ${JSON.stringify(blending)}; it takes 'normal', 'additive', 'multiply' or 'weighted'.`,
 		);
-	for (const key of ['constant', 'slopeScale'] as const) {
-		const value = depthBias?.[key] ?? 0;
-		if (!Number.isFinite(value))
-			throw new EngineError('E1203', `${call}() got ${value} for depthBias.${key}.`);
-	}
+	for (const key of ['constant', 'slopeScale'] as const)
+		checkNumber(call, `depthBias.${key}`, depthBias?.[key] ?? 0);
 }
 
 /**
@@ -5259,9 +5255,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		this.noteLighting();
 		if (typeof value === 'number') {
-			const least = ONE_VALUE_LEAST.get(name) ?? 0;
-			const most = ONE_VALUE_MAX.get(name) ?? F32_MAX;
-			core.callValues()[0] = Math.max(least, Math.min(value, most));
+			const range = ONE_VALUE_RANGE.get(name) ?? FROM_ZERO;
+			core.callValues()[0] = Math.max(range[0], Math.min(value, range[1]));
 			sendOneNumber(core, this.id, this.oneCall, name, this);
 			return;
 		}
@@ -5788,15 +5783,8 @@ export class Materials {
 				'E1217',
 				`${call}() got a clear coat, a sheen or iridescence, but its WGSL never names the surface's layers, so it has no builds that light them. Set them in fn surface, such as s.clearcoat = 1.0 or s.sheenColor = vec3f(1.0).`,
 			);
-		if (
-			DEV &&
-			options.swayDistance !== undefined &&
-			!(Number.isFinite(options.swayDistance) && options.swayDistance >= 0)
-		)
-			throw new EngineError(
-				'E1108',
-				`${call}() got the swayDistance ${options.swayDistance}; it takes a finite 0 or more, and leaves it out for an offset that moves at every distance.`,
-			);
+		if (DEV && options.swayDistance !== undefined)
+			checkNumber(call, 'swayDistance', options.swayDistance, 0, F32_MAX);
 		const uniforms = new Map(compiled.uniforms.map((u) => [u.name, u]));
 		for (const name of uniforms.keys())
 			if (STANDARD_VALUES.has(name))

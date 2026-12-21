@@ -106,7 +106,9 @@ Roughness and metalness.
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
 
-A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. An `anisotropyRotation` stays within that float on either side. The material's values reach the GPU as 32-bit floats, so a larger number would be infinity there. A development build refuses such a number, as [Ranges](#ranges) says.
+A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. So do the two thicknesses of `iridescenceThicknessRange`. Every other number stays within that float on either side, such as `anisotropyRotation`, each number of a scale or a texture transform, and the depth bias.
+
+The material's values reach the GPU as 32-bit floats, so a larger number would be infinity there. A development build refuses such a number, as [Ranges](#ranges) says.
 
 The next page, [Material layers](material-layers.md), explains the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](environment.md#the-environment).
 
@@ -711,8 +713,8 @@ A custom material can reflect a [reflection pass](render.md#reflection-passes). 
 
 When a factory, `set` or `setUniform` gets a value that the tables above do not allow, development builds throw an error:
 
-- A number that is not finite, such as NaN or infinity, throws [E1203](../errors/E1203.md). This applies to each number of the Standard values and Decals tables, and to a depth bias. It also applies to the numbers of a pair or a transform, such as `lightMapRepeat` or `uvTransform`. Only `attenuationDistance` takes Infinity.
-- A finite number outside its range in the Standard values or Decals table throws [E1108](../errors/E1108.md).
+- A number that is not finite, such as NaN or infinity, throws [E1203](../errors/E1203.md). This applies to each number of the Standard values and Decals tables, and to a depth bias. It also applies to the numbers of a pair or a transform, such as `lightMapRepeat` or `uvTransform`, and to a custom material's `swayDistance`. Only `attenuationDistance` takes Infinity.
+- A finite number outside its range throws [E1108](../errors/E1108.md). A number past the largest 32-bit float is outside every range.
 - An `alphaMode` or `blending` that the engine does not know throws [E1217](../errors/E1217.md). So does a `lightMapDirection` without a `lightMap`, and the `weighted` blending on a custom material or on a material with `transmission`. A map that `setMaps` cannot give throws E1217 too: [Changing the maps](#changing-the-maps) lists them.
 
 A release build leaves these number checks out, so a number outside its range reaches the GPU as it is. The color checks run in every build: a color outside its range throws [E1204](../errors/E1204.md) from a factory, `set` or `setUniform`, release builds included.
