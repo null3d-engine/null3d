@@ -33,13 +33,35 @@ test('a scene whose settling fails while the check waits for it ends the check w
 	expect(check.clock).toBeLessThan(500 + 100);
 });
 
+/**
+ * Runs a check, and gives the host's clock at the first frame that the check draws once the
+ * metrics header records that it measures, or undefined when no such frame comes.
+ */
+async function measuresFrom(check: ReturnType<typeof host>): Promise<number | undefined> {
+	const draw = check.drawFrame;
+	let from: number | undefined;
+	check.drawFrame = () => {
+		if (from === undefined && checkMeasuresAt(check.metrics) > 0) from = check.clock;
+		return draw();
+	};
+	await checkPreset(check);
+	return from;
+}
+
 test('the metrics header records when the check begins to measure, and nothing for a scene whose settling failed', async () => {
+	// The record comes at the end of the wait for the scene, before the first warm-up frame: after a
+	// second of settling and 300 ms of quiet, or once the settle limit passes.
 	const settles = host({ settledAt: 1000 });
 	expect(checkMeasuresAt(settles.metrics)).toBe(0);
-	await checkPreset(settles);
-	expect(checkMeasuresAt(settles.metrics)).toBeGreaterThan(0);
+	const settledFrom = await measuresFrom(settles);
+	expect(settledFrom).toBeGreaterThanOrEqual(1000 + 300);
+	expect(settledFrom).toBeLessThan(1000 + 300 + 100);
+	const busy = host({ settledAt: Number.POSITIVE_INFINITY, timing: { settleLimitMs: 3000 } });
+	const limitFrom = await measuresFrom(busy);
+	expect(limitFrom).toBeGreaterThanOrEqual(3000);
+	expect(limitFrom).toBeLessThan(3000 + 100);
 	const fails = host({ settledAt: Number.POSITIVE_INFINITY, failedAt: 500 });
-	await checkPreset(fails);
+	expect(await measuresFrom(fails)).toBeUndefined();
 	expect(checkMeasuresAt(fails.metrics)).toBe(0);
 });
 

@@ -110,7 +110,8 @@ export async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
  * the scene's settling failed. Such a scene never settles for the page, whose settled signal fails
  * as the check ends, and a stalled scene's frames fail for memory. A scene that has not settled
  * within `settleLimitMs` is measured anyway, so a busy page still gets a check. When it resolves
- * with true, it records the time in the metrics header: the start of the measurement.
+ * with true, whether the scene settled or the limit passed, it records the time in the metrics
+ * header: the start of the measurement.
  */
 export async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolean> {
 	const deadline = host.now() + timing.settleLimitMs;
