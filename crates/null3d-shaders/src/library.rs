@@ -656,10 +656,9 @@ fn is_import_path(name: &str) -> bool {
     })
 }
 
-/// The module-scope variables of `tokens` that a shader binds: each `var` without the `private`
-/// or `workgroup` address space, which are uniforms, storage buffers, textures and samplers. Each
-/// is given by the token of its name.
-fn bound_variables<'t, 'a>(tokens: &'t [Token<'a>]) -> Vec<&'t Token<'a>> {
+/// The module-scope variables of `tokens`, each given by the token of its name and its address
+/// space: `None` where the `var` names none, as a texture or a sampler does.
+fn module_variables<'t, 'a>(tokens: &'t [Token<'a>]) -> Vec<(&'t Token<'a>, Option<&'a str>)> {
     let mut found = Vec::new();
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate() {
@@ -668,17 +667,20 @@ fn bound_variables<'t, 'a>(tokens: &'t [Token<'a>]) -> Vec<&'t Token<'a>> {
             "}" | ")" | "]" => depth = depth.saturating_sub(1),
             "var" if depth == 0 => {
                 let mut name = index + 1;
+                let mut space = None;
                 if tokens.get(name).is_some_and(|t| t.text == "<") {
-                    let space = tokens.get(name + 1).map(|t| t.text);
-                    if matches!(space, Some("private" | "workgroup")) {
-                        continue;
-                    }
+                    space = tokens.get(name + 1).map(|t| t.text);
                     while tokens.get(name).is_some_and(|t| t.text != ">") {
                         name += 1;
                     }
                     name += 1;
                 }
-                found.extend(tokens.get(name).filter(|t| t.kind == Kind::Ident));
+                found.extend(
+                    tokens
+                        .get(name)
+                        .filter(|t| t.kind == Kind::Ident)
+                        .map(|t| (t, space)),
+                );
             }
             _ => {}
         }
@@ -736,16 +738,23 @@ fn read_project(sources: &[ModuleSource]) -> Result<Vec<Pending>, Vec<Problem>> 
             continue;
         }
         // The engine lays out the bindings of each kind of shader, so only the shader that reads a
-        // resource may declare it.
-        for variable in bound_variables(&tokenize(source)) {
-            problems.push(Problem::at(
-                path,
-                place(variable.start),
-                format!(
+        // resource may declare it. Effects and a tone curve that import one module join into one
+        // shader, which holds each of the module's items once, so a private variable of the module
+        // would carry one effect's value into the next. A workgroup variable serves compute shaders
+        // alone, which join nothing.
+        for (variable, space) in module_variables(&tokenize(source)) {
+            let message = match space {
+                Some("workgroup") => continue,
+                Some("private") => format!(
+                    "a shared module declares no private variables, and `{}` is one. Effects and tone curves that import one module join into one shader, where they would share it. Declare the variable in the shader that uses it, and give the module's function a pointer to it.",
+                    variable.text
+                ),
+                _ => format!(
                     "a shared module declares no uniforms, storage buffers, textures or samplers, and `{}` is one. Declare it in the shader that reads it, and give the module's function the value that it reads.",
                     variable.text
                 ),
-            ));
+            };
+            problems.push(Problem::at(path, place(variable.start), message));
         }
         pending.push(header.into_pending(name, path, path, source, true));
     }

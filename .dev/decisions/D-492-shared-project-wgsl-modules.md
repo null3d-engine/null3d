@@ -13,6 +13,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - A shader imports from a project module as it imports from the engine's library. A project module may import engine modules and other project modules.
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
+- A module declares no private variables. The compiler refuses each one at its line in the module's file.
 - Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop.
 - A custom tone curve can share a function with the effects that fold with it into the final pass. The function can come from a project module or from the engine's library. The final pass then holds one copy of it on both GPU paths.
 - The tests validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
@@ -74,7 +75,18 @@ The final pass defines the chain before the hook. So the joiner writes each shar
 
 A module declares no uniforms, storage buffers, textures or samplers. The engine lays out the bindings of each kind of shader from the shader's own WGSL. A custom material's own rule refuses a texture with a binding of its own. The same line in a module compiled into a binding that the engine's layout does not have.
 
-A uniform without a binding in a module failed in the shader composer, with a message that named no line. The compiler now refuses each resource at its line in the module. Its message says to declare the resource in the shader that reads it. A module can still declare `var<private>` and `var<workgroup>` variables, which take no binding.
+A uniform without a binding in a module failed in the shader composer, with a message that named no line. The compiler now refuses each resource at its line in the module. Its message says to declare the resource in the shader that reads it.
+
+A module declares no private variables either (`var<private>`). Effects that share a module join into one shader, with the tone curve in a fold, and the join writes each module item once. A private variable of the module would then be one variable for all of them. Each would start from the value that the one before it left, while drawn apart each starts from the initial value.
+
+So the joined picture would differ from the picture drawn apart. The compiler refuses such a variable at its line. Its message says to declare the variable in the shader that uses it, and to give the module's function a pointer to it. The crate's module test checks the refusal and its place.
+
+The refusal is the simplest of three correct ways. The other two were rejected:
+
+- A copy of the variable for each effect. Each function that reads it, and each function that calls one of those, would need a copy too, with names of its own.
+- No join for a group or fold whose members share such a variable. The engine would have to tell such a variable from the private global that holds each effect's uniforms. Such effects would then draw a pass each without any message.
+
+A module can still declare `var<workgroup>` variables, which take no binding. Only compute shaders use them, and those join nothing.
 
 A page may need a new load of a module to take new WGSL. The plugin then gives the update to Vite, as it does for a file that reaches no module. Vite reloads the page, or a project's own `import.meta.hot.accept` handler takes the new module.
 

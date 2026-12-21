@@ -243,6 +243,15 @@ fn each_rule_names_the_file_and_the_place_that_break_it() {
         (
             vec![module(
                 "a.wgsl",
+                "#define_import_path site::a\nvar<private> seed: f32;\nfn next() -> f32 { seed = fract(seed + 0.5); return seed; }\n",
+            )],
+            "a.wgsl",
+            (2, 14),
+            "declares no private variables, and `seed` is one",
+        ),
+        (
+            vec![module(
+                "a.wgsl",
                 "#define_import_path site::a\nfn f() -> f32 { return 1.0; }\nenable subgroups;\n",
             )],
             "a.wgsl",
@@ -287,12 +296,13 @@ fn an_unknown_import_speaks_to_projects_and_to_add_ons() {
     }
 }
 
-/// A module may keep its own state in `private` variables, which no shader binds.
+/// A module may declare `workgroup` variables, which no shader binds. Only compute shaders use
+/// them, and those join nothing.
 #[test]
-fn a_module_may_declare_private_variables() {
+fn a_module_may_declare_workgroup_variables() {
     let modules = [module(
         "a.wgsl",
-        "#define_import_path site::a\nvar<private> seed: f32;\nfn next() -> f32 { seed = fract(seed + 0.5); return seed; }\n",
+        "#define_import_path site::a\nvar<workgroup> tile: array<f32, 64>;\nfn keep(i: u32, v: f32) { tile[i] = v; }\n",
     )];
     let names = compiler().check_modules(&modules);
     assert_eq!(names.expect("the module passes"), ["site::a"]);
