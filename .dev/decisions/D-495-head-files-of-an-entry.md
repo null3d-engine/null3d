@@ -31,7 +31,7 @@ The engine folder of `tests/fixtures/existing-website`, a scene of one box, with
 
 The ranges do not overlap. The tags brought the first frame 586 ms sooner on the threaded page and 593 ms sooner on the single-threaded one. No CI benchmark times this start, so the guide gives no figure.
 
-How the data was produced: the page of `tests/image/existing-website.spec.ts` ran in headless Chrome, at cc7032ace with this change. The Mac had a GPU of its own. Chrome's network emulation gave the page's own requests 150 ms each and 10 Mbit/s, with an empty cache for each load. The server sent the files uncompressed over HTTP/1.1 and held nothing back.
+How the data was produced: the page of `tests/image/existing-website.spec.ts` ran in headless Chrome, at cc7032ace with this change. The computer was a Mac with an Apple GPU. Chrome's network emulation gave the page's own requests 150 ms each and 10 Mbit/s, with an empty cache for each load. The server sent the files uncompressed over HTTP/1.1 and held nothing back.
 
 The threaded page loaded the folder from its own origin, and the single-threaded page from another one. The two runs followed one another, at load averages between 11 and 33. The times count from the start of the page's load, as the page's `performance.now()` gives them.
 
