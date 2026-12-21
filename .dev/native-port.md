@@ -351,15 +351,17 @@ bun run build:native --android
   `Null3dSceneView.showTooHeavy()`. The view stops the scene and tells the player in one sentence that
   the device is not powerful enough for this game. The game decides from what the engine measured, not
   from the phone's name, so a later, lighter version runs there with no change. The text is the string
-  resource `null3d_too_heavy`, and the log holds `NULL3D_SCENE_TOO_HEAVY` with the model.
+  resource `null3d_too_heavy`, and the log holds `NULL3D_SCENE_TOO_HEAVY` with the model alone.
 - An engine failure can end the frames while the game runs, such as E1302 when the GPU does not come
-  back. Where the engine names the cause `too-heavy` (`error.gpu.cause`), the view shows the text for a
-  device that is not powerful enough. For every other cause, and without one, it shows the string
-  resource `null3d_stopped`, with the engine's code when the error has one. That text blames nothing,
-  because a driver fault proves nothing about the game. The log holds `NULL3D_SCENE_STOPPED` with the
-  model and the whole error.
-- Each of the four texts has a button below it that closes the app. Its word is the string resource
-  `null3d_close`.
+  back. Where the engine names the cause `too-heavy` (`error.gpu.cause`), the view shows the too-heavy
+  text. For every other cause, and without one, it shows `null3d_stopped`, with the engine's code
+  when the error has one. That text blames nothing, because a driver fault proves nothing about the
+  game. The log holds `NULL3D_SCENE_STOPPED` with the model and the whole failure, or
+  `NULL3D_SCENE_TOO_HEAVY` with both when the cause is `too-heavy`.
+- A stop that reports no failure logs nothing and shows no text.
+- Each of the four texts has a Close button below it that closes the app when the view sits in an
+  activity's window. Its word is the string resource `null3d_close`. A view whose context and parents
+  hold no activity shows the text without the button.
 - The library's manifest asks for Vulkan 1.1 as a required feature, so Google Play offers a game only
   to devices that have it. Each game inherits the line. The manifest also says that a touch screen
   is optional, because the host reads a mouse, keys and gamepads too.
