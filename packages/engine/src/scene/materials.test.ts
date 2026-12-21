@@ -2577,34 +2577,46 @@ describe('uniforms of materials.shader', () => {
 		const before = [...(custom[0] as number[])];
 		for (const [name, value, message] of [
 			['count', 2.5, 'got 2.5 for the u32 uniform count; it takes a whole number.'],
-			['speed', Number.NaN, 'got null for the f32 uniform speed; it takes a number.'],
-			['scale', 1, 'got 1 for the vec2f uniform scale; it takes an array of 2 numbers.'],
+			[
+				'speed',
+				Number.NaN,
+				'got null for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
+			[
+				'scale',
+				1,
+				'got 1 for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
+			],
 			[
 				'scale',
 				[1, 2, 3],
-				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				'scale',
 				[1, Number.NaN],
-				'got [1,null] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,null] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				'scale',
 				['0.5', 1],
-				'got ["0.5",1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got ["0.5",1] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				'scale',
 				[null, 1],
-				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			['speeed', 2, 'got speeed, which it does not take'],
-			['speed', 1e39, 'got 1e+39 for the f32 uniform speed; it takes a number.'],
+			[
+				'speed',
+				1e39,
+				'got 1e+39 for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
 			[
 				'scale',
 				[1, -1e39],
-				'got [1,-1e+39] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,-1e+39] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 		] as const) {
 			const error = thrown(() => water.setUniform(name as never, value as never));
@@ -2626,16 +2638,22 @@ describe('uniforms of materials.shader', () => {
 				{ speeed: 2 },
 				"got speeed, which is not a uniform of the material's WGSL. Its uniforms: speed, tint, scale, count.",
 			],
-			[{ speed: 'fast' }, 'got "fast" for the f32 uniform speed; it takes a number.'],
+			[
+				{ speed: 'fast' },
+				'got "fast" for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
 			[{ count: 2.5 }, 'got 2.5 for the u32 uniform count; it takes a whole number.'],
-			[{ speed: -1e39 }, 'got -1e+39 for the f32 uniform speed; it takes a number.'],
+			[
+				{ speed: -1e39 },
+				'got -1e+39 for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
 			[
 				{ scale: [1, 2, 3] },
-				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				{ roughness: 0.5, tint: [1, 2] },
-				'got [1,2] for the vec3f uniform tint; it takes an array of 3 numbers, or a color.',
+				'got [1,2] for the vec3f uniform tint; it takes a color, or an array of 3 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 		] as const) {
 			const error = thrown(() => water.set(values));

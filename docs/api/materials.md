@@ -108,7 +108,7 @@ Roughness and metalness.
 
 A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. So do the two thicknesses of `iridescenceThicknessRange`. Every other number stays within that float on either side, such as `anisotropyRotation`, each number of a scale or a texture transform, and the depth bias.
 
-The GPU takes a depth bias's `constant` as a 32-bit whole number. A constant past that range moves the surface as far as the end of the range does.
+The engine holds a depth bias's `constant` as a 32-bit whole number on both GPU paths. WebGPU takes it as such a number. WebGL2 takes a fraction, and gets the whole number that the engine holds. A constant past the range of 32-bit whole numbers moves the surface as far as the end of the range does.
 
 The material's values reach the GPU as 32-bit floats. A number a little past the largest 32-bit float rounds to that float there, such as 3.4028235e38, which is how Rust and numpy print it. A number that rounds past that float would be infinity there. A development build refuses such a number, as [Ranges](#ranges) says.
 

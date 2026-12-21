@@ -218,7 +218,7 @@ const DOCS = {
 		example:
 			"E1216: materials.shader.set() got speeed, which is not a uniform of the material's WGSL.",
 		fixDetails:
-			'| WGSL type | Give |\n| --- | --- |\n| `f32` | a number |\n| `i32` | a whole number |\n| `u32` | a whole number |\n| `vec2f` | an array of 2 numbers |\n| `vec3f` | an array of 3 numbers, or a color |\n| `vec4f` | an array of 4 numbers |\n| `texture_2d<f32>` | a texture of one layer |\n| `texture_2d_array<f32>` | a texture of one or more layers, from `textures.fromData()` with a depth or a KTX2 file of layers |',
+			'| WGSL type | Give |\n| --- | --- |\n| `f32` | a number from about -3.4e38 to 3.4e38, which stays finite as a 32-bit float |\n| `i32` | a whole number |\n| `u32` | a whole number |\n| `vec2f` | an array of 2 numbers from about -3.4e38 to 3.4e38 |\n| `vec3f` | a color, or an array of 3 numbers from about -3.4e38 to 3.4e38 |\n| `vec4f` | an array of 4 numbers from about -3.4e38 to 3.4e38 |\n| `texture_2d<f32>` | a texture of one layer |\n| `texture_2d_array<f32>` | a texture of one or more layers, from `textures.fromData()` with a depth or a KTX2 file of layers |',
 		fixDetailsSummary: 'the value that each WGSL type takes',
 		see: ['guides/custom-shaders'],
 	},

@@ -99,7 +99,8 @@ Effects import from the shader library as materials do, such as `#import null3d:
 Declare uniforms as `struct Uniforms`, and read them as `uniforms.name`. A custom material reads its own as `material.name`, but the other rules are the same:
 
 - The types are `f32`, `i32`, `u32`, `vec2f`, `vec3f` and `vec4f`, in at most 32 numbers. Each `vec3f` and `vec4f` starts a group of four.
-- A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear. Its array takes any three numbers that stay finite as 32-bit floats, which the shader reads as they are.
+- An `f32` and each number of a `vec2f`, `vec3f` or `vec4f` take any value from about -3.4e38 to 3.4e38, the range that stays finite as a 32-bit float.
+- A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear. The shader reads its array as it is.
 - The `uniforms` option gives the first values, and a uniform without one starts at 0.
 - TypeScript types the `uniforms` option and `setEffectUniform` from the struct, so a wrong name fails the type check. At run time a wrong name or value throws [E1216](../errors/E1216.md).
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place, rather than a new array each frame.

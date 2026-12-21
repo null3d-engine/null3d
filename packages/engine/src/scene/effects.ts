@@ -32,7 +32,7 @@ import type { EffectPieces, PieceBuilds } from '../gpu/effect-join';
 import { fitsF32, hexValue, invalidColor } from '../math/hex';
 import { writeHexColor } from './color';
 import type { CoreMemory } from './memory';
-import { type CompiledWgsl, textureSlots } from './resources';
+import { type CompiledWgsl, textureSlots, UNIFORM_FLOATS, uniformTakes } from './resources';
 import type { BuildsLoader, ShaderTemplates } from './shader-templates';
 import type { Texture } from './textures';
 import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
@@ -229,28 +229,11 @@ function checkBloom(compiled: CompiledEffect, level: number | undefined, call: s
 	return -1;
 }
 
-/** The numbers each type of uniform takes. */
-const UNIFORM_FLOATS: Readonly<Record<UniformType, number>> = {
-	f32: 1,
-	i32: 1,
-	u32: 1,
-	vec2f: 2,
-	vec3f: 3,
-	vec4f: 4,
-};
-
-/** What a uniform of `type` takes, for an error. */
-function takes(type: UniformType): string {
-	const count = UNIFORM_FLOATS[type];
-	if (count === 1) return type === 'f32' ? 'a number' : 'a whole number';
-	return `an array of ${count} numbers${count === 3 ? ', or a color' : ''}`;
-}
-
 /** E1216 for a value that a uniform does not take. */
 function wrongValue(uniform: EffectUniform, value: UniformValue, call: string): EngineError {
 	return new EngineError(
 		'E1216',
-		`${call}() got ${JSON.stringify(value)} for the ${uniform.type} uniform ${uniform.name}; it takes ${takes(uniform.type)}.`,
+		`${call}() got ${JSON.stringify(value)} for the ${uniform.type} uniform ${uniform.name}; it takes ${uniformTakes(uniform.type)}.`,
 	);
 }
 
